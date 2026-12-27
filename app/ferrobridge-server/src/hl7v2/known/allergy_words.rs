@@ -1,0 +1,158 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What a sender and the failures queue are told of an allergy. No specification
+//! governs the words: our own design.
+
+/// What a person or a sender is told of an allergy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Word {
+    /// The list no longer has an allergy that stands.
+    LeftOut,
+    /// The message asks to delete every allergy.
+    EveryOne,
+    /// It names no allergen.
+    Nameless,
+    /// It has no action code this receiver knows.
+    NoAction,
+    /// Nothing tells whether its words name an allergen or say that there is none.
+    Undecided,
+    /// The mapping stores no allergen of it.
+    NotTaken,
+    /// The sender calls it erroneous.
+    Erroneous,
+    /// Another segment of the message calls it erroneous.
+    CalledErroneous,
+    /// It changes one the record does not hold.
+    UnknownUpdate,
+    /// It deletes one the record does not hold.
+    UnknownDelete,
+    /// Several that stand could be the one that is meant.
+    Unclear,
+    /// The message both deletes the allergy and states it.
+    Contradicted,
+    /// It says that nothing changed, and says something else than the one that stands.
+    NotTheSame,
+    /// A list says something else of one that a message of changes stated.
+    ListDiffers,
+    /// A later message said something else of it.
+    Late,
+    /// Somebody else changed or removed the one that stands.
+    Touched,
+    /// The CDR does not serve the template it is stored on.
+    NoTemplate,
+    /// The CDR refuses its content.
+    Refused,
+    /// A person has to decide first in whose record the one that stands belongs.
+    Awaits,
+    /// The one that stands does so in the other record of a merged patient.
+    OtherRecord,
+    /// The one that stands could not be changed or deleted.
+    NotChanged,
+}
+
+impl Word {
+    /// Returns the field of the allergy it is about.
+    pub(super) const fn field(self) -> usize {
+        match self {
+            Self::Erroneous => 17,
+            Self::NoAction
+            | Self::UnknownUpdate
+            | Self::UnknownDelete
+            | Self::Contradicted
+            | Self::NotTheSame => 6,
+            _ => 3,
+        }
+    }
+
+    /// Returns the reason code and what is told.
+    #[must_use]
+    pub const fn told(self) -> (&'static str, &'static str) {
+        match self {
+            Self::LeftOut => (
+                "allergy-left-out",
+                "the record holds an allergy this sender stated before and this list leaves out: it stays in the record, so ask the sender whether it still holds, and correct the record by hand if it does not",
+            ),
+            Self::EveryOne => (
+                "allergies-deleted",
+                "this asks to delete every allergy sent before: nothing is deleted, so look which of them still hold, and correct the record by hand",
+            ),
+            Self::Nameless => (
+                "allergy-without-allergen",
+                "this allergy is not stored: it names no allergen",
+            ),
+            Self::NoAction => (
+                "allergy-action-unknown",
+                "this allergy is not stored: the action code (IAM-6) is not A, D, U or X, so nothing says what becomes of it",
+            ),
+            Self::Undecided => (
+                "allergy-in-words",
+                "this allergy is not stored: its allergen is in words, or in a code the terminology server of this receiver does not know, and without a severity or a reaction nothing shows that it is no statement such as 'no known allergies': send a code of a published coding system that this receiver knows, the severity or the reaction",
+            ),
+            Self::NotTaken => (
+                "allergy-not-taken",
+                "this is not stored as an allergy: its code says that there is no allergy or that nothing is known of one, or the mapping has no place for it",
+            ),
+            Self::Erroneous => (
+                "allergy-erroneous",
+                "the sender calls this allergy erroneous (IAM-17): it is not stored, and one that stands is unchanged, so correct the record by hand",
+            ),
+            Self::CalledErroneous => (
+                "allergy-called-erroneous",
+                "another segment of this message calls this allergy erroneous (IAM-17 E): it is not stored, and one that stands is unchanged, so ask the sender which of the two holds",
+            ),
+            Self::UnknownUpdate => (
+                "allergy-update-unknown",
+                "this changes an allergy (IAM-6 U) this receiver never got: it is not stored, so ask the sender to add it (IAM-6 A)",
+            ),
+            Self::UnknownDelete => (
+                "allergy-delete-unknown",
+                "this deletes an allergy (IAM-6 D) this receiver never got from this sender: nothing is deleted",
+            ),
+            Self::Unclear => (
+                "allergy-unclear",
+                "this allergy is not stored, and the ones of the same allergen that stand are unchanged: nothing tells which of them it changes, so look at them by hand",
+            ),
+            Self::Contradicted => (
+                "allergy-contradicted",
+                "this message both deletes this allergy (IAM-6 D) and states it: nothing is stored or deleted, so ask the sender which of the two holds",
+            ),
+            Self::NotTheSame => (
+                "allergy-not-the-same",
+                "this says that nothing changed (IAM-6 X), and it differs from the allergy that stands: the record is unchanged, so ask the sender to send the change (IAM-6 U)",
+            ),
+            Self::ListDiffers => (
+                "allergy-list-differs",
+                "this list differs in the type, the severity, the reaction or the date from what the sender's own message of changes (IAM) stated of this allergy: the record is unchanged, since a list has no field for the clinical status it would lose, so ask the sender to send the change (IAM-6 U)",
+            ),
+            Self::Late => (
+                "allergy-late",
+                "this is older than what a later message said of the same allergy, so it is not stored and the record is unchanged",
+            ),
+            Self::Touched => (
+                "allergy-changed-in-record",
+                "this allergy was changed or removed in the record since this sender's message was stored: the record is unchanged, so look which of the two holds",
+            ),
+            Self::NoTemplate => (
+                "allergy-without-template",
+                "this allergy is not stored, and the rest of the message is: the CDR does not serve the template ferrobridge_patient_summary.v1.1.0 that an allergy is stored on. Once it does, the sender has to state this allergy again in a new message, since this one counts as received",
+            ),
+            Self::Refused => (
+                "allergy-refused",
+                "this allergy is not stored, and the rest of the message is: the CDR refuses its content. The sender has to correct it and state it again in a new message, since this one counts as received",
+            ),
+            Self::Awaits => (
+                "allergy-awaits-decision",
+                "this allergy is not stored, changed or deleted, and the rest of the message is stored: two patients were separated again, and a person decides first in whose record the allergy of this allergen belongs: decide about it in the failures queue. Then the sender has to state this one again in a new message, since this one counts as received",
+            ),
+            Self::OtherRecord => (
+                "allergy-in-other-record",
+                "this changes or deletes an allergy that stands in the other record of a merged patient than the rest of the message goes into: that allergy is unchanged, and the rest of the message is stored, so correct it by hand",
+            ),
+            Self::NotChanged => (
+                "allergy-not-changed",
+                "this changes or deletes an allergy that stands, and the change was refused, since somebody else wrote it meanwhile or a message cannot replace what it holds: that allergy is unchanged, and the rest of the message is stored, so look which of the two holds and correct the record by hand",
+            ),
+        }
+    }
+}

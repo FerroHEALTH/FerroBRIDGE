@@ -748,6 +748,7 @@ pub const ANNEX_X: Project = Project {
         "ferrobridge_ehds_observation.context",
         "ferrobridge_ehds_organisation.context",
         "ferrobridge_ehds_patient.context",
+        "ferrobridge_ehds_patient_v1.context",
         "ferrobridge_ehds_pregnancy_history.context",
         "ferrobridge_ehds_pregnancy_status.context",
         "ferrobridge_ehds_procedure.context",
@@ -835,6 +836,8 @@ pub const ANNEX_X: Project = Project {
         shipped!("annex-x", "ferrobridge_ehds_specimen.context.yml"),
         shipped!("annex-x", "ferrobridge_ehds_patient.context.yml"),
         shipped!("annex-x", "ferrobridge_ehds_patient.yml"),
+        shipped!("annex-x", "ferrobridge_ehds_patient_v1.context.yml"),
+        shipped!("annex-x", "ferrobridge_ehds_patient_v1.yml"),
         shipped!(
             "annex-x",
             "ferrobridge_ehds_health_professional.context.yml"

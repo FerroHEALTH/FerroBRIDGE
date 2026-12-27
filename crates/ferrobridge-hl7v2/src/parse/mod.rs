@@ -25,6 +25,7 @@ mod arity;
 pub mod grouping;
 pub mod lex;
 mod place;
+mod precision;
 pub mod profile;
 mod required;
 pub mod structure;
@@ -275,6 +276,21 @@ impl Message {
     #[must_use]
     pub fn segments(&self) -> &[Segment] {
         &self.segments
+    }
+
+    /// Empties the field at `at`, as if the message left it out.
+    fn clear(&mut self, at: &Location) {
+        let mut of_id = (self.segments.iter_mut()).filter(|one| *one.id == *at.segment);
+        let segment = at
+            .sequence
+            .checked_sub(1)
+            .and_then(|place| of_id.nth(place));
+        let position = at.field.and_then(|field| field.checked_sub(1));
+        if let Some((segment, position)) = segment.zip(position)
+            && let Some(field) = segment.fields.get_mut(position)
+        {
+            *field = Field::default();
+        }
     }
 
     /// Returns the MSH segment.
@@ -531,6 +547,12 @@ pub enum Unplaced {
         /// The component's data type code, for example `HD`.
         data_type: &'static str,
     },
+    /// A degree of precision (TS.2) that is no code of HL7 table 0529, or a finer one than
+    /// its time has, so the time is read as its digits state it.
+    UnreadPrecision {
+        /// Where: the component or the subcomponent of the degree.
+        location: Location,
+    },
     /// The message declares an earlier version than the definitions, and is
     /// parsed against them: the legacy tables carry no tree of the structure
     /// at that version.
@@ -601,6 +623,7 @@ impl Unplaced {
             | Self::ExtraRepetition { location, .. }
             | Self::ExtraComponent { location, .. }
             | Self::ExtraSubcomponent { location, .. }
+            | Self::UnreadPrecision { location }
             | Self::MissingRequiredField { location, .. } => Some(location),
             Self::EarlierVersion { .. }
             | Self::VersionSelected { .. }
@@ -619,6 +642,7 @@ impl Unplaced {
             Self::ExtraRepetition { .. } => "extra-repetition",
             Self::ExtraComponent { .. } => "extra-component",
             Self::ExtraSubcomponent { .. } => "extra-subcomponent",
+            Self::UnreadPrecision { .. } => "unread-precision",
             Self::EarlierVersion { .. } => "earlier-version",
             Self::VersionSelected { .. } => "version-selected",
             Self::MissingRequiredField { .. } => "missing-required-field",
@@ -674,6 +698,18 @@ impl Parsed {
     #[must_use]
     pub const fn message(&self) -> &Message {
         &self.message
+    }
+
+    /// Returns this message with each field `places` names left empty, for a
+    /// receiver that reads the rest of a message without them.
+    ///
+    /// The segments keep their places, and nothing is parsed or refused anew.
+    #[must_use]
+    pub fn without(mut self, places: &[Location]) -> Self {
+        for at in places {
+            self.message.clear(at);
+        }
+        self
     }
 
     /// Returns the structure the message was grouped by.

@@ -10,7 +10,9 @@
 //! identifier" to `identifiers`. Coming out, an identity the endpoint minted
 //! becomes `Reference.reference` again, and every other identifier stays an
 //! identifier. A `PARTY_REF` tail (`ROLE.performer`) resolves the same way and
-//! must name a party the endpoint minted.
+//! must name a party the endpoint minted. A reference to a resource that
+//! travels with the request has no identity there, so its party takes the name
+//! and the identifier the resource states (`traverse/member.rs`).
 
 use fhir_types::codec::Value;
 use fhir_types::r4::primitives;
@@ -31,13 +33,17 @@ use crate::engine::lens::party::PartyLens;
 use crate::engine::lens::party_ref::PartyRefLens;
 use crate::engine::lens::party_ref::target_of;
 use crate::engine::lens::uid::LocatableRefLens;
+use crate::engine::outcome::Loss;
+use crate::engine::outcome::Warning;
 use crate::engine::rm::RmValue;
 use crate::engine::traverse::Binding;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::member::Named;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::target::FhirTarget;
+use crate::tree::Occurrence;
 use crate::tree::element::Table;
 
 /// Where a route writes the identity of a party.
@@ -216,10 +222,12 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Returns `value` with the identity of the reference `view` carries, when
     /// `value` is a party and `view` carries one, in the `shape` the route
-    /// writes.
+    /// writes. A reference to a resource of the request gives what that
+    /// resource says of the party instead (`Run::named_party`), and
+    /// a warning at `at` names what else it says.
     pub(super) fn identified(
-        &self,
-        mapping: &Mapping,
+        &mut self,
+        (mapping, at): (&Mapping, &Occurrence),
         view: &FhirValue,
         value: RmValue,
         shape: Shape,
@@ -230,7 +238,13 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let Some(literal) = PartyLens::deferred(reference) else {
             return Ok(value);
         };
-        let identity = self.identity_of(mapping, literal)?;
+        let identity = match self.named_party(mapping, literal, || Ok(party.clone()))? {
+            Named::Identity(identity) => identity,
+            Named::Party(party, left) => {
+                self.warn_left(mapping, at, left);
+                return Ok(RmValue::Party(party));
+            }
+        };
         Ok(RmValue::Party(match shape {
             Shape::Identifier => with_identifier(party, &identity),
             Shape::ExternalRef => PartyIdentifiedData {
@@ -238,6 +252,15 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 ..party
             },
         }))
+    }
+
+    /// Names the elements of a party of the request that the record leaves out.
+    pub(super) fn warn_left(&mut self, mapping: &Mapping, at: &Occurrence, parts: Vec<String>) {
+        if !parts.is_empty() {
+            let location = self.locate(mapping, at);
+            self.warnings
+                .push(Warning::new(Loss::PartyParts { parts }, location));
+        }
     }
 
     /// Returns `value` without the identity this endpoint minted, with the

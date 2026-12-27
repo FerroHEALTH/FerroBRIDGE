@@ -33,6 +33,7 @@ use super::{Codec, FrameError, Malformed, READ_CHUNK};
 pub struct Connection {
     refused: AtomicUsize,
     closing: AtomicBool,
+    unasked: AtomicBool,
     peer: Option<SocketAddr>,
     certificate: Option<CertificateDer<'static>>,
 }
@@ -44,6 +45,7 @@ impl Connection {
         Self {
             refused: AtomicUsize::new(0),
             closing: AtomicBool::new(false),
+            unasked: AtomicBool::new(false),
             peer,
             certificate: None,
         }
@@ -88,6 +90,18 @@ impl Connection {
         self.closing.store(true, Ordering::Release);
     }
 
+    /// Keeps the connection open when the handler returns no answer to the
+    /// frame being handled, whose sender asked for none (HL7 table 0155).
+    pub fn leave_unanswered(&self) {
+        self.unasked.store(true, Ordering::Release);
+    }
+
+    /// Returns whether the sender of the frame just handled asked for no answer,
+    /// and forgets it for the next one.
+    fn take_unasked(&self) -> bool {
+        self.unasked.swap(false, Ordering::AcqRel)
+    }
+
     /// Returns whether the handler asked for the connection to close after
     /// its answer.
     #[must_use]
@@ -100,7 +114,8 @@ impl Connection {
 ///
 /// The answer is the acknowledgment's bytes, framed by the listener. A
 /// handler that cannot answer a frame at all returns `None`, and the listener
-/// closes the connection.
+/// closes the connection, unless the handler says that the sender asked for no
+/// answer ([`Connection::leave_unanswered`]).
 pub trait Handler: Send + Sync + 'static {
     /// Answers one frame's message bytes, counting on `connection` what the
     /// connection's span reports.
@@ -425,12 +440,16 @@ async fn connection<H: Handler, S: AsyncRead + AsyncWrite + Unpin>(
             let span = tracing::Span::current();
             span.record("messages", messages);
             span.record("refused", counts.refused());
-            let Some(reply) = answered else {
-                return Ok(());
-            };
-            let mut out = BytesMut::new();
-            codec.encode(reply.as_slice(), &mut out)?;
-            stream.write_all(&out).await?;
+            let unasked = counts.take_unasked();
+            match answered {
+                Some(reply) => {
+                    let mut out = BytesMut::new();
+                    codec.encode(reply.as_slice(), &mut out)?;
+                    stream.write_all(&out).await?;
+                }
+                None if unasked => {}
+                None => return Ok(()),
+            }
             if counts.closing() {
                 tracing::debug!("MLLP connection closed after the answer, as the handler asked");
                 stream.shutdown().await?;

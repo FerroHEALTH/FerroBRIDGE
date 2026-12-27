@@ -302,31 +302,36 @@ resource it refused by its system and `type/id`, a
 change-feed consumer each event it parked, the inbound engine each work
 item it parked, the FHIR facade each write its mapping refused (by
 `Type/id`, or by type, mapping and cause when the resource has no id), and
-the HL7 v2 face each message it answered `AE` or `AR` (by sender and
-MSH-10) and what of an accepted message is not in the record (by sender,
+the HL7 v2 face each message it answered `AE` or `AR` (by sender,
+MSH-10 and a digest of its content, so a message without a number is kept too) and what of an accepted message is not in the record (by sender,
 segment and reason code), once per record: a lane that fails the record again counts one
 more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `change-feed`, `inbound`, `patient-record`), the `record` by id, the `mapping`, a
 `reason_code` (`mapping-refused`, `resource-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
-`terminology-failed`, `message-refused`, `message-rejected`, `version-not-read`, `death-not-registered`, `visit-unknown`, `visit-time-missing`, `visit-cancelled`, `visit-changed-since`, `visit-ends-before-start`, `visit-ended`, `visit-shared`, `visit-place-unnamed`, `visit-place-differs`, `death-still-stated`, `death-taken-back`, `death-in-visit`, `death-denied-since`, `death-not-in-index`, `patient-not-updated`, `patient-detail-lost`, `visit-not-in-record`, `visit-of-another-patient`,
-`not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `value-lost`, `result-taken-back`, `result-withdrawn-before`, `withdrawal-without-original`, `withdrawal-unclear`, `withdrawal-unnumbered`, `withdrawal-older`, `withdrawal-other-patient`, `withdrawal-changed-since`, `withdrawal-in-part`, `result-group-unstored`, `result-already-final`, `correction-older`, `result-status-alone`, `result-pending-with-value`, `result-status-missing`, `correction-unnumbered`, `correction-unclear`, `correction-ambiguous`, `correction-other-patient`, `correction-original-gone`, `correction-other-collection`, `correction-other-measurement`, `correction-in-part`, `order-busy`, `document-event-not-taken`, `patient-not-registered`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`, `time-unreadable`, `vaccination-time-after-message`, `vaccination-before-birth`, `document-time-after-message`,
-`patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `document-number-reused`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `draft-open`,
-`segment-not-in-record`, `result-not-in-record`, `range-not-in-record`, `field-not-in-record`, `disposition-not-in-record`, `death-not-in-record`, `restriction-not-kept`,
+`terminology-failed`, `message-refused`, `message-rejected`, `source-paused`, `version-not-read`, `death-not-registered`, `visit-unknown`, `visit-time-missing`, `visit-cancelled`, `visit-changed-since`, `visit-ends-before-start`, `visit-ended`, `visit-shared`, `visit-place-unnamed`, `visit-place-differs`, `death-still-stated`, `death-taken-back`, `death-in-visit`, `death-denied-since`, `death-not-in-index`, `patient-not-updated`, `patient-detail-lost`, `visit-not-in-record`, `visit-of-another-patient`,
+`not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `message-stored-in-part`, `an-earlier-message-is-not-finished`, `document-empty`, `value-lost`, `result-taken-back`, `withdrawn-copy-stands`, `result-withdrawn-before`, `withdrawal-without-original`, `withdrawal-unclear`, `withdrawal-original-unfound`, `withdrawal-unnumbered`, `withdrawal-older`, `withdrawal-other-patient`, `withdrawal-changed-since`, `withdrawal-in-part`, `result-group-unstored`, `result-already-final`, `correction-older`, `result-status-alone`, `result-pending-with-value`, `result-status-missing`, `report-status-missing`, `pending-text-not-stored`, `verified-part-replaced`, `result-value-left-out`, `correction-unnumbered`, `correction-unclear`, `correction-ambiguous`, `correction-other-patient`, `correction-original-gone`, `correction-other-collection`, `correction-other-measurement`, `correction-in-part`, `result-still-final`, `correction-original-unfound`, `order-busy`, `document-event-not-taken`, `patient-not-registered`, `patient-being-registered`, `registration-parked`, `identity-source-refused`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`, `time-unreadable`, `vaccination-time-after-message`, `vaccination-before-birth`, `document-time-after-message`,
+`patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `vaccination-awaits-move`, `vaccination-date-left-out`, `document-number-reused`, `document-number-of-another-patient`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `draft-open`,
+`allergy-left-out`, `allergies-deleted`, `allergy-without-allergen`, `allergy-action-unknown`, `allergy-in-words`, `allergy-not-taken`, `allergy-erroneous`, `allergy-called-erroneous`, `allergy-update-unknown`, `allergy-delete-unknown`, `allergy-unclear`, `allergy-contradicted`, `allergy-not-the-same`, `allergy-list-differs`, `allergy-late`, `allergy-changed-in-record`, `allergy-without-template`, `allergy-refused`, `allergy-awaits-decision`, `allergy-in-other-record`, `allergy-not-changed`,
+`segment-not-in-record`, `result-not-in-record`, `result-without-value`, `result-value-deleted`, `range-not-in-record`, `field-not-in-record`, `disposition-not-in-record`, `death-not-in-record`, `restriction-not-kept`,
 `another-persons-record`, `mixed`, `number-not-kept`) and the
 lane's `reason`, when
 it was first and last seen, its `tries`, its `state` and its `assignee`. A
 resolved or dismissed entry names how it was `settled`: the newest
 `resolved` or `dismissed` step of its history, with when, by whom and why. An
 open entry whose record the last run did not read names that step in `not_seen`.
+A refused HL7 v2 message that is sent again unchanged and taken resolves its
+entry. Another message under the same MSH-10, a corrected one too, leaves the entry
+open: dismiss it once the correction is in the record.
 It never carries a clinical value. The bridge keeps the queue in the state
 store, so a bridge without `[state]` answers `404`.
 
 The query takes `state` (`open`, the default, for `needs-mapping-change`,
 `waiting-to-retry`, `parked` and `needs-decision`, or one of those or `resolved` or
-`dismissed`), `lane`, `mapping`, `offset` and `limit` (50 by default, 200
+`dismissed`), `lane`, `mapping`, `reason_code` (one of those above, such as
+`visit-place-differs`), `offset` and `limit` (50 by default, 200
 at most). The answer holds the page, the `total` the filters select and the
 `counts` of open, resolved and dismissed failures over every lane, and the
-`mappings` that hold a failure in the selected states and lane, whatever
+`mappings` that hold a failure in the selected states, lane and reason, whatever
 `mapping` picks. A state
 or a lane the queue does not know answers `400`
 ([`bad-failures-request`](problems.md#bad-failures-request)).

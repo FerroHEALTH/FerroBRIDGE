@@ -50,6 +50,7 @@ use fhir_types::r4::primitives;
 use fhir_types::r4::primitives::Boolean;
 use fhirconnect::engine::terminology::{NoTerminology, Terminology, TerminologyError};
 
+use crate::facade::status::is_no_answer;
 use crate::terminology::cache::Cache;
 use crate::terminology::fetch::{Answer, Displayed, Lookup, Stored, fetch};
 
@@ -577,18 +578,13 @@ pub struct Uncarried {
 /// not.
 #[must_use]
 pub fn failed_upstream(error: &(dyn core::error::Error + 'static)) -> bool {
-    let mut cause = Some(error);
-    while let Some(current) = cause {
-        let node: &(dyn core::error::Error + 'static) =
-            match current.downcast_ref::<Arc<dyn core::error::Error + Send + Sync>>() {
-                Some(shared) => &**shared,
-                None => current,
-            };
-        if node.is::<fetch::UnexpectedAnswer>() {
-            return true;
-        }
-        if let Some(failure) = node.downcast_ref::<ferrobridge_term::error::Error>() {
-            return matches!(
+    causes(error)
+        .find_map(|cause| {
+            if cause.is::<fetch::UnexpectedAnswer>() {
+                return Some(true);
+            }
+            let failure = cause.downcast_ref::<ferrobridge_term::error::Error>()?;
+            Some(matches!(
                 failure,
                 ferrobridge_term::error::Error::Transport { .. }
                     | ferrobridge_term::error::Error::Timeout { .. }
@@ -599,11 +595,36 @@ pub fn failed_upstream(error: &(dyn core::error::Error + 'static)) -> bool {
                     | ferrobridge_term::error::Error::Refused { .. }
                     | ferrobridge_term::error::Error::Body { .. }
                     | ferrobridge_term::error::Error::BatchArity { .. }
-            );
-        }
-        cause = current.source();
-    }
-    false
+            ))
+        })
+        .unwrap_or(false)
+}
+
+/// Whether the terminology server answered a question and refused it, `error` or
+/// a cause of it: it works, and it does not say what was asked.
+///
+/// A status that says nothing of the question is none, such as a `403`, which refuses the
+/// bridge, or a `429` ([`is_no_answer`]).
+pub(crate) fn refused_question(error: &(dyn core::error::Error + 'static)) -> bool {
+    causes(error)
+        .find_map(|cause| cause.downcast_ref::<ferrobridge_term::error::Error>())
+        .filter(|failure| matches!(failure, ferrobridge_term::error::Error::Refused { .. }))
+        .and_then(ferrobridge_term::error::Error::upstream_status)
+        .is_some_and(|status| !is_no_answer(status))
+}
+
+/// Returns `error` and its causes, one a session shares taken out of its [`Arc`].
+fn causes<'e>(
+    error: &'e (dyn core::error::Error + 'static),
+) -> impl Iterator<Item = &'e (dyn core::error::Error + 'static)> {
+    core::iter::successors(Some(error), |cause| cause.source()).map(
+        |cause| -> &'e (dyn core::error::Error + 'static) {
+            match cause.downcast_ref::<Arc<dyn core::error::Error + Send + Sync>>() {
+                Some(shared) => &**shared,
+                None => cause,
+            }
+        },
+    )
 }
 
 /// An answer that names no translation.

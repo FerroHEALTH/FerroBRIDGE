@@ -11,7 +11,8 @@ use fhir_types::codec::Value;
 use super::plan::Mapped;
 use super::results::without_indexes;
 use super::standing::Asked;
-use super::{Ingest, Provenance, UnmappedEntries};
+use super::{Ingest, Provenance, Refused, UnmappedEntries};
+use crate::facade::status;
 
 /// The elements of a Bundle that are in the record.
 #[derive(Debug, Clone, Default)]
@@ -21,6 +22,9 @@ pub struct Arrived {
     elements: BTreeMap<String, BTreeSet<String>>,
     /// The `fullUrl` of each entry the record held before.
     settled: BTreeSet<String>,
+    /// The `fullUrl` of the first mapped entry whose composition holds something of a
+    /// resource, by that of the resource.
+    holders: BTreeMap<String, String>,
 }
 
 impl Arrived {
@@ -28,9 +32,11 @@ impl Arrived {
     /// the record held those at the places `settled` before.
     pub(super) fn of(mapped: &[Mapped], entries: &[Value], settled: &BTreeSet<usize>) -> Self {
         let mut elements: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut holders: BTreeMap<String, String> = BTreeMap::new();
         for entry in mapped {
             for arrival in &entry.arrived {
                 let url = arrival.reference().unwrap_or(&entry.full_url);
+                (holders.entry(url.to_owned())).or_insert_with(|| entry.full_url.clone());
                 let paths = elements.entry(url.to_owned()).or_default();
                 paths.extend(arrival.location().fhir().map(without_indexes));
             }
@@ -40,7 +46,18 @@ impl Arrived {
             .filter_map(|place| entries.get(*place)?.get("fullUrl")?.as_str())
             .map(str::to_owned)
             .collect();
-        Self { elements, settled }
+        Self {
+            elements,
+            settled,
+            holders,
+        }
+    }
+
+    /// Returns the `fullUrl` of the mapped entry whose composition holds something of the
+    /// resource `full_url`, `None` for one that was passed over or reached none.
+    #[must_use]
+    pub fn holder(&self, full_url: &str) -> Option<&str> {
+        self.holders.get(full_url).map(String::as_str)
     }
 
     /// Whether the record holds something of the resource `full_url`.
@@ -69,7 +86,14 @@ impl Arrived {
     pub fn without(mut self, dropped: &BTreeSet<String>) -> Self {
         self.elements.retain(|url, _| !dropped.contains(url));
         self.settled.retain(|url| !dropped.contains(url));
+        self.holders.retain(|url, _| !dropped.contains(url));
         self
+    }
+
+    /// Whether the record holds nothing of the Bundle.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.elements.is_empty() && self.settled.is_empty()
     }
 
     /// Whether the record held an entry of the Bundle before.
@@ -80,6 +104,38 @@ impl Arrived {
 }
 
 impl Ingest<'_> {
+    /// Returns what the compositions of `bundle` would hold, of each entry that
+    /// maps by itself, whatever becomes of the others. It writes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a template the CDR does not hold yet, and of a
+    /// server that did not answer, since nothing is known of the entry then.
+    pub async fn taken(
+        &self,
+        bundle: &Value,
+        unmapped: UnmappedEntries,
+        provenance: &Provenance,
+    ) -> Result<Arrived, Refused> {
+        let entries = bundle
+            .get("entry")
+            .and_then(Value::as_array)
+            .unwrap_or_default();
+        let partition = self
+            .map_entries(entries, unmapped, provenance, &Asked)
+            .await;
+        if let Some(refused) = partition.refused {
+            return Err(refused);
+        }
+        let mut unanswered = partition.failures;
+        unanswered.retain(|issue| issue.code() == status::UPSTREAM.issue());
+        if unanswered.is_empty() {
+            Ok(Arrived::of(&partition.mapped, entries, &BTreeSet::new()))
+        } else {
+            Err(Refused::of(status::UPSTREAM.status(), unanswered))
+        }
+    }
+
     /// Returns what the record holds of `bundle`, of which this ingest passes over
     /// the entries that stood before: each is mapped as at its first delivery, so what
     /// the mapping leaves out of it is not taken for stored. It writes nothing.

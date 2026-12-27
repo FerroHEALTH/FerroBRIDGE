@@ -688,6 +688,40 @@ fn an_allergy_with_no_coded_clinical_status_is_quoted_and_the_others_are_listed(
     Ok(())
 }
 
+/// An allergy of an HL7 v2 IAM states its status and its severity in the comment.
+#[test]
+fn an_allergy_with_no_clinical_status_is_quoted_with_its_comment_and_its_reactions()
+-> Result<(), Box<dyn Error>> {
+    let comment =
+        "Severity as sent (IAM-4): SV, Severe. Clinical status as sent (IAM-17): S, suspect";
+    let mut entry = holding(parsed(&allergy(PENICILLIN))?, "at0006", &words(comment))?;
+    let reactions = ["Rash", "Itch"].map(|reaction| {
+        json!({
+            "_type": "ELEMENT",
+            "name": { "_type": "DV_TEXT", "value": "Manifestation" },
+            "archetype_node_id": "at0006",
+            "value": words(reaction)
+        })
+    });
+    let items = entry["data"]["items"].as_array_mut().ok_or("the items")?;
+    items.retain(|item| item["archetype_node_id"] != "at0130");
+    items.push(json!({
+        "_type": "CLUSTER",
+        "name": { "_type": "DV_TEXT", "value": "Reaction event" },
+        "archetype_node_id": "openEHR-EHR-CLUSTER.adverse_reaction_event.v1",
+        "items": reactions
+    }));
+    let gathered = gather(&[consultation(&[entry])?]);
+    let [quoted] = gathered.quoted.as_slice() else {
+        return Err(format!("{} quoted", gathered.quoted.len()).into());
+    };
+    let line = quoted.line();
+    for said in ["Penicillin", "no clinical status", comment, "Rash", "Itch"] {
+        assert!(line.contains(said), "{said}: {line}");
+    }
+    Ok(())
+}
+
 // NOTE: CKM problem_diagnosis.v1 at0073 and problem_qualifier.v2 at0004 each take a text beside
 // their codes, and each may say "refuted".
 #[test]
@@ -797,5 +831,125 @@ fn a_document_with_a_newer_draft_is_counted_where_either_holds_an_entry()
         assert!(line.starts_with("1 document of the record has"), "{line}");
     }
     assert_eq!(None, gathered.rewritten_line("sectionMedications"));
+    Ok(())
+}
+
+/// A problem called "Resolved" in words stands among the current ones, so its
+/// entry says it, and no code is made of it.
+#[test]
+fn how_an_illness_stands_in_words_is_quoted() -> Result<(), Box<dyn Error>> {
+    let mapping = summary()?;
+    let elsewhere = json!({
+        "_type": "DV_CODED_TEXT", "value": "Gone",
+        "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "synthetic" },
+            "code_string": "gone"
+        }
+    });
+    for (node, about) in [
+        ("at0083", "resolution phase"),
+        ("at0089", "remission status"),
+        ("at0001", "episodicity"),
+        ("at0071", "occurrence"),
+    ] {
+        for (held, said) in [(words("Resolved"), "Resolved"), (elsewhere.clone(), "Gone")] {
+            let qualifier = "openEHR-EHR-CLUSTER.problem_qualifier.v2";
+            let mut entry = parsed(&problem(HYPERTENSION))?;
+            entry["data"]["items"]
+                .as_array_mut()
+                .ok_or("the items")?
+                .push(json!({
+                    "_type": "CLUSTER", "name": words("Status"),
+                    "archetype_node_id": qualifier,
+                    "archetype_details": {
+                        "_type": "ARCHETYPED",
+                        "archetype_id": { "_type": "ARCHETYPE_ID", "value": qualifier },
+                        "rm_version": "1.1.0"
+                    },
+                    "items": [{
+                        "_type": "ELEMENT", "name": words("How it stands"),
+                        "archetype_node_id": node, "value": held
+                    }]
+                }));
+            let entries = listed_by(&mapping, &gather(&[consultation(&[entry])?]), PROBLEMS_CODE)?;
+            let [condition] = entries.as_slice() else {
+                return Err(format!("{node}: {} conditions", entries.len()).into());
+            };
+            assert!(condition["clinicalStatus"].is_null(), "{node}: {condition}");
+            assert_eq!(
+                json!([{ "text": format!("{about} in the record: {said}") }]),
+                condition["note"],
+                "{node}: {condition}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// An interval states the class of its bounds and not its own parameter
+/// (openEHR ITS-JSON). An onset FHIR has no form for never takes the allergy with it.
+#[test]
+fn an_onset_goes_out_in_the_form_fhir_has_for_it_or_is_left_out() -> Result<(), Box<dyn Error>> {
+    let mapping = summary()?;
+    let interval = |class: &str, (lower, upper): (&str, &str), with_its_end: bool| {
+        json!({
+            "_type": "DV_INTERVAL",
+            "lower": { "_type": class, "value": lower },
+            "upper": { "_type": class, "value": upper },
+            "lower_included": true, "upper_included": with_its_end,
+            "lower_unbounded": false, "upper_unbounded": false
+        })
+    };
+    let age = |value: &str| json!({ "_type": "DV_DURATION", "value": value });
+    let (from, until) = ("2019-03-01T00:00:00Z", "2019-04-01T00:00:00Z");
+    let ages = ("P3Y", "P5Y");
+    // CKM adverse_reaction_risk.v2 at0133: a duration is an age or the time since.
+    let either = "in the record, which does not say whether this is the age at the onset or the \
+                  time since the onset";
+    for (onset, member, told) in [
+        (
+            interval("DV_DATE_TIME", (from, until), true),
+            "onsetPeriod",
+            json!({ "start": from, "end": until }),
+        ),
+        (
+            age("P5Y"),
+            "onsetString",
+            json!(format!("5 years {either}")),
+        ),
+        (
+            age("P1Y10D"),
+            "onsetString",
+            json!(format!("1 year 10 days {either}")),
+        ),
+        // Up to a date and not with it, and an interval of ages.
+        (
+            interval("DV_DATE_TIME", (from, until), false),
+            "",
+            Value::Null,
+        ),
+        (interval("DV_DURATION", ages, true), "", Value::Null),
+    ] {
+        let entry = holding(parsed(&allergy(PENICILLIN))?, "at0133", &onset)?;
+        let entries = listed_by(
+            &mapping,
+            &gather(&[consultation(&[entry])?]),
+            ALLERGIES_CODE,
+        )?;
+        let [allergy] = entries.as_slice() else {
+            return Err(format!("{onset}: {} allergies", entries.len()).into());
+        };
+        for one in [
+            "onsetDateTime",
+            "onsetPeriod",
+            "onsetAge",
+            "onsetRange",
+            "onsetString",
+        ] {
+            let expected = if one == member { &told } else { &Value::Null };
+            assert_eq!(expected, &allergy[one], "{one}: {allergy}");
+        }
+    }
     Ok(())
 }

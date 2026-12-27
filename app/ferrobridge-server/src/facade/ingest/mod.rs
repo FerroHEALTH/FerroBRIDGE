@@ -18,10 +18,11 @@
 
 pub mod arrived;
 pub(crate) mod binding;
-mod claim;
+pub(crate) mod claim;
 mod ehr_status;
 mod entries;
 mod held;
+mod ingested;
 pub(crate) mod linked;
 pub(crate) mod meaning;
 pub mod nodes;
@@ -32,7 +33,7 @@ mod reconcile;
 pub(crate) mod refusal;
 mod replace;
 mod results;
-mod several;
+pub mod several;
 pub(crate) mod single;
 pub mod standing;
 mod transaction;
@@ -151,8 +152,12 @@ pub enum Cause {
     /// The sender used the message number of a committed message for another
     /// one.
     NumberReused,
+    /// An earlier delivery consumed some entries of the Bundle and not the others.
+    ConsumedInPart,
     /// The identity source knows no patient by the identifier.
     PatientUnknown,
+    /// The patient has no identifier the identity source may be asked with.
+    NoAcceptedIdentifier,
     /// The identity source does not know the domain of the identifier.
     DomainUnknown,
     /// No loaded mapping takes any entry of the Bundle.
@@ -161,6 +166,8 @@ pub enum Cause {
     ResultUnclear,
     /// Somebody else wrote a version of the composition since it was checked.
     WrittenSince,
+    /// The same, after another part of the message was withdrawn already.
+    WrittenSinceInPart,
     /// A person has to decide first in whose record the composition belongs.
     AwaitsDecision,
     /// The patient was merged, has a record under the old number alone, and
@@ -171,8 +178,17 @@ pub enum Cause {
     TwoRecords,
     /// The author of the composition is still writing its latest version.
     BeingWritten,
+    /// Another delivery of the same source is being stored.
+    InFlight,
     /// An entry of the record holds several values where its resource takes one.
     SeveralValues,
+    /// The record holds a date of death and says that the person has not died.
+    DeathUnclear,
+    /// The record of a person or an organisation does not read as one, or holds
+    /// something its resource has no form for.
+    PartyUnreadable,
+    /// The CDR does not serve the template the mapping stores its entry on.
+    TemplateHeld,
 }
 
 impl Refused {
@@ -222,11 +238,27 @@ impl Refused {
         self
     }
 
+    /// Returns this refusal as one that comes after a part of the message was withdrawn.
+    #[must_use]
+    pub fn after_a_part(mut self) -> Self {
+        if self.cause == Some(Cause::WrittenSince) {
+            self.cause = Some(Cause::WrittenSinceInPart);
+        }
+        self
+    }
+
     /// Returns whether the sender used the number of a committed message for
     /// another one.
     #[must_use]
     pub const fn number_reused(&self) -> bool {
         matches!(self.cause, Some(Cause::NumberReused))
+    }
+
+    /// Returns whether the message number stands for a message that was committed,
+    /// this one in part or another one.
+    #[must_use]
+    pub const fn number_stands(&self) -> bool {
+        self.number_reused() || matches!(self.cause, Some(Cause::ConsumedInPart))
     }
 
     /// Returns the cause a lane names in words of its own, when it has one.
@@ -442,6 +474,9 @@ pub struct Committed {
     /// The `fullUrl` of each result of a message that has a node of its own in
     /// the composition, with the `uid` of that node.
     pub nodes: Vec<(String, String)>,
+    /// What gives the resources of the entry, when it gives several and
+    /// [`Self::id`] names none of them.
+    pub several: Option<Box<several::Several>>,
 }
 
 /// How the committed entries of a Bundle reached the CDR.
@@ -483,67 +518,6 @@ pub struct Ingested {
     entries: Vec<EntryOutcome>,
     /// What the compositions hold of the Bundle.
     arrived: arrived::Arrived,
-}
-
-impl Ingested {
-    /// Returns the EHR every composition lives in.
-    #[must_use]
-    pub const fn ehr_id(&self) -> &EhrId {
-        &self.ehr_id
-    }
-
-    /// Returns how the committed entries reached the CDR.
-    #[must_use]
-    pub const fn commit(&self) -> &Commit {
-        &self.commit
-    }
-
-    /// Returns the contribution that carries every committed composition,
-    /// when this delivery committed one.
-    #[must_use]
-    pub const fn contribution(&self) -> Option<&ContributionUid> {
-        match self.commit {
-            Commit::Contribution(ref uid) => Some(uid),
-            Commit::AlreadyConsumed => None,
-        }
-    }
-
-    /// Returns what the compositions hold of the Bundle.
-    #[must_use]
-    pub const fn arrived(&self) -> &arrived::Arrived {
-        &self.arrived
-    }
-
-    /// Returns one outcome per entry, in Bundle order.
-    #[must_use]
-    pub fn entries(&self) -> &[EntryOutcome] {
-        &self.entries
-    }
-
-    /// Returns the committed entries, in Bundle order.
-    pub fn committed(&self) -> impl Iterator<Item = &Committed> {
-        self.entries.iter().filter_map(|entry| match entry {
-            EntryOutcome::Committed(committed) => Some(committed),
-            EntryOutcome::Skipped(_) | EntryOutcome::Consumed(_) => None,
-        })
-    }
-
-    /// Returns the skipped entries, in Bundle order.
-    pub fn skipped(&self) -> impl Iterator<Item = &Skipped> {
-        self.entries.iter().filter_map(|entry| match entry {
-            EntryOutcome::Skipped(skipped) => Some(skipped),
-            EntryOutcome::Committed(_) | EntryOutcome::Consumed(_) => None,
-        })
-    }
-
-    /// Returns the entries another entry consumed through a `slotContext`,
-    /// in Bundle order.
-    pub fn consumed(&self) -> impl Iterator<Item = &Consumed> {
-        self.entries.iter().filter_map(|entry| match entry {
-            EntryOutcome::Consumed(consumed) => Some(consumed),
-            EntryOutcome::Committed(_) | EntryOutcome::Skipped(_) => None,
-        })
-    }
 }
 
 /// The ingest pipeline over one deployment's programs, store, CDR and
@@ -613,8 +587,10 @@ pub struct Ingest<'a> {
     corrections: BTreeMap<usize, nodes::Correction>,
     /// The compositions the Bundle's CONTRIBUTION withdraws.
     withdrawals: Vec<HierObjectId>,
-    /// The version a withdrawn composition has to stand at, when its caller
-    /// names one.
+    /// What the face holds for a Bundle in every replica while it is committed.
+    hold: Option<&'a dyn claim::Hold>,
+    /// The version each withdrawn composition has to stand at, of those whose
+    /// caller names one.
     withdrawn_at: Vec<String>,
     /// The EHR the withdrawn compositions are in.
     withdrawn_from: Option<EhrId>,
@@ -664,6 +640,7 @@ impl<'a> Ingest<'a> {
             updates: BTreeMap::new(),
             corrections: BTreeMap::new(),
             withdrawals: Vec::new(),
+            hold: None,
             withdrawn_at: Vec::new(),
             withdrawn_from: None,
         }

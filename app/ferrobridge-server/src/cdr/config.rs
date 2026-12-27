@@ -30,6 +30,12 @@ pub enum CdrCredentials {
     OAuth(Box<ClientCredentials>),
 }
 
+/// The longest one call to the CDR may take, `[cdr.endpoint] timeout`.
+///
+/// What a message holds of a document or a patient is given up five minutes after its
+/// commit began, so a commit has to be over by then, a renewed credential included.
+pub const LONGEST_CALL: Duration = Duration::from_mins(2);
+
 /// Everything one [`CdrClient`](crate::cdr::CdrClient) needs about one CDR.
 ///
 /// `base_url` is the openEHR REST API root, the path under which `/ehr`,

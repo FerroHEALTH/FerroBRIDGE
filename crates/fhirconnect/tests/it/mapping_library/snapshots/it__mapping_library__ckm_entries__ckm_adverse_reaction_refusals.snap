@@ -16,7 +16,6 @@ expression: "refused(IPS_ENTRIES, \"ferrobridge_library_adverse_reaction_risk.co
   "adverse_reaction_risk.v2.yml:212 fc-uncarried-tail",
   "adverse_reaction_risk.v2.yml:234 fc-uncarried-tail",
   "adverse_reaction_risk.v2.yml:254 fc-unpaired-types",
-  "adverse_reaction_risk.v2.yml:274 fc-anchor-without-children",
   "adverse_reaction_risk.v2.yml:294 fc-anchor-without-children",
   "adverse_reaction_risk.v2.yml:42 fc-uncarried-tail",
   "adverse_reaction_risk.v2.yml:49 fc-unknown-fhir-element",

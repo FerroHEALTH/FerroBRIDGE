@@ -296,6 +296,22 @@ pub fn of_extension_refusal(upstream: &crate::cdr::error::Upstream, query: &str)
     )
 }
 
+/// Whether `status`, which another server answered, says nothing of what it was asked: it
+/// failed (a `5xx`), it refused the credentials of the bridge (`401`, `403`, `407`), or it
+/// had no time for the question (`408`, `429`).
+#[must_use]
+pub(crate) fn is_no_answer(status: StatusCode) -> bool {
+    status.is_server_error()
+        || [
+            StatusCode::UNAUTHORIZED,
+            StatusCode::FORBIDDEN,
+            StatusCode::PROXY_AUTHENTICATION_REQUIRED,
+            StatusCode::REQUEST_TIMEOUT,
+            StatusCode::TOO_MANY_REQUESTS,
+        ]
+        .contains(&status)
+}
+
 /// What the facade answers, with the row that decided it.
 #[derive(Debug, Clone)]
 pub struct Answer {

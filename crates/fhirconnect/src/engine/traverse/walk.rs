@@ -137,6 +137,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 Direction::OpenehrToFhir => self.write_worded_time(mapping, parent)?,
             }
         }
+        if self.flags_another_value(mapping, parent, &admitted)? {
+            return Ok(Ran::Gated);
+        }
         let bindings = self.apply(mapping, parent, &admitted)?;
         for binding in &bindings {
             self.arrivals.enter(mapping.name(), &binding.fhir);
@@ -264,13 +267,16 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 } else {
                     at_tail
                 };
-                let class = held_class(at_tail, target.node().rm_type());
+                let classes = held_classes(at_tail, target.node().rm_type());
                 let text = scalar(at_tail);
-                if condition::matched(gate, text.as_deref(), &class) {
+                if classes
+                    .iter()
+                    .any(|class| condition::matched(gate, text.as_deref(), class))
+                {
                     read_at.push(unread::instance_of(target.node().flat_id(), &positions));
                 }
                 found.present = found.present.saturating_add(1);
-                found.types.push(class);
+                found.types.extend(classes);
                 found.values.extend(text);
             }
         }
@@ -929,14 +935,29 @@ fn text_of(value: &serde_json::Value) -> &serde_json::Value {
 /// `ELEMENT`, and tests `DV_CODED_TEXT`, the class of its value; a value
 /// states its class as `_type` (openEHR ITS-JSON). The node's declared class
 /// answers for a value that states none.
-fn held_class(value: &serde_json::Value, declared: &str) -> String {
-    let stated = value.get("_type").and_then(serde_json::Value::as_str);
-    let held = match stated {
-        Some("ELEMENT") => value
-            .get("value")
-            .and_then(|inner| inner.get("_type"))
-            .and_then(serde_json::Value::as_str),
-        other => other,
+fn held_classes(value: &serde_json::Value, declared: &str) -> Vec<String> {
+    let class_of = |value: &serde_json::Value| {
+        value
+            .get("_type")
+            .and_then(serde_json::Value::as_str)
+            .map(String::from)
     };
-    String::from(held.unwrap_or(declared))
+    let element = class_of(value).is_some_and(|class| class == "ELEMENT");
+    let held = if element {
+        value.get("value")
+    } else {
+        Some(value)
+    };
+    let class = held
+        .and_then(class_of)
+        .unwrap_or_else(|| String::from(declared));
+    let bound = ["lower", "upper"]
+        .into_iter()
+        .find_map(|bound| class_of(held?.get(bound)?))
+        .filter(|_| class == INTERVAL);
+    let interval = bound.map(|bound| format!("{INTERVAL}<{bound}>"));
+    core::iter::once(class).chain(interval).collect()
 }
+
+/// The class of an interval, which is generic in the class of its bounds.
+const INTERVAL: &str = "DV_INTERVAL";

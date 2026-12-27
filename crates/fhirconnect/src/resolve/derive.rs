@@ -68,7 +68,9 @@ pub const PAIRS: &[(&str, &[&str])] = &[
     ),
     ("DV_ORDINAL", &["CodeableConcept"]),
     ("DV_TIME", &["time"]),
-    ("DV_DURATION", &["Duration"]),
+    // NOTE: DV_DURATION.adoc names Duration alone; R4 datatypes.html#Age is a Quantity of the same
+    // UCUM codes, and no specification governs the wider pair: our own design.
+    ("DV_DURATION", &["Duration", "Age"]),
     // NOTE: DV_URI.adoc names url alone, which R4 datatypes.html#primitive derives from uri; no
     // specification governs the wider pair: our own design.
     ("DV_URI", &["url", "uri"]),

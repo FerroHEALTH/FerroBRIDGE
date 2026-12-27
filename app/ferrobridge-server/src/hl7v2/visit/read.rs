@@ -7,11 +7,12 @@ use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::map::convert;
 use ferrobridge_hl7v2::map::zone::Zones;
-use ferrobridge_hl7v2::parse::{Field, Message, Segment};
+use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use jiff::Timestamp;
 
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
+use crate::identity::recorded::Recorded;
 use crate::identity::visit::{TimeSource, Told, VisitField};
 
 /// What an ADT trigger does to a visit (HL7 v2.4 §3.3).
@@ -54,8 +55,10 @@ pub enum Edit {
 pub struct Said {
     /// What the message does.
     pub trigger: Trigger,
+    /// Whether it admits the patient (A01), which an arrival (A04) does not.
+    pub is_admission: bool,
     /// When its event was recorded, which orders the messages of one visit.
-    pub at: Timestamp,
+    pub at: Recorded,
     /// What it does to each part it names.
     pub edits: BTreeMap<VisitField, Edit>,
     /// When its event took place, `None` when EVN does not say it.
@@ -71,7 +74,7 @@ impl Said {
     pub fn happened(&self) -> Timestamp {
         let told = self.event.as_ref();
         told.and_then(|told| told.text.parse().ok())
-            .unwrap_or(self.at)
+            .unwrap_or(self.at.event())
     }
 
     /// Returns when the transfer an A12 cancels happened, `None` when EVN-6 does not
@@ -83,7 +86,7 @@ impl Said {
         let told = self.event.as_ref()?;
         // NOTE: a time that is no instant, such as a day alone, tells no transfer apart.
         let of = told.text.parse::<Timestamp>().ok()?;
-        (told.source == TimeSource::Occurred && of < self.at).then_some(of)
+        (told.source == TimeSource::Occurred && of < self.at.event()).then_some(of)
     }
 }
 
@@ -228,6 +231,7 @@ pub fn said(message: &Message, trigger: Trigger, zones: &Zones<'_>) -> Result<Sa
     };
     Ok(Said {
         trigger,
+        is_admission: message.message_type(2) == Some("A01"),
         at,
         edits,
         event,
@@ -279,6 +283,16 @@ fn event_time(message: &Message, zones: &Zones<'_>) -> Result<Option<Edit>, Unre
         (None, Some(recorded)) => time(recorded, TimeSource::Recorded, ("EVN", 2), zones).map(Some),
         (None, None) => Ok(None),
     }
+}
+
+/// Returns the field that says when the event happened (EVN-6, or EVN-2 without it) when it
+/// names its hour and no minute.
+#[must_use]
+pub fn event_hour(message: &Message) -> Option<Location> {
+    let event = segment(message, "EVN")?;
+    let field = if event.text(6).is_some() { 6 } else { 2 };
+    let text = event.text(field)?;
+    convert::is_hour_alone("dateTime", text).then(|| Location::segment("EVN", 1).with_field(field))
 }
 
 /// Returns what `message` says of the death of the patient: its time, that it

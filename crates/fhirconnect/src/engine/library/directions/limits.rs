@@ -31,28 +31,29 @@ use crate::engine::library::quantity_of;
 use crate::engine::library::refused;
 use crate::engine::library::ucum_amount;
 use crate::engine::library::ucum_quantity;
+use crate::engine::traverse::functions::Datum;
 use crate::engine::traverse::functions::MappingCodeError;
 use crate::engine::traverse::functions::Ports;
 
-/// Writes the maximum over a period in its place, and says in `beside` the
-/// maximum of one administration and of a lifetime.
-///
-/// The order holds the maximum for all its dosages, so a dosage that names
-/// none states so: beside one that does, the run refuses them.
+/// A maximum dose over a period, as the order holds it.
+#[derive(PartialEq)]
+pub(super) struct Limit {
+    /// The amount.
+    most: Datum,
+    /// The period.
+    period: Datum,
+}
+
+/// Reads the maximum dose over a period that `dosage` states.
 ///
 /// # Errors
 ///
 /// Returns [`MappingCodeError`] when the ratio names one side alone (R4
 /// `rat-1`), an amount the `DV_QUANTITY` cell refuses, or a period in no unit
 /// of time: a maximum that is not kept is a dose without its limit.
-pub(super) fn to_openehr(
-    dosage: &Dosage,
-    ports: Ports,
-    beside: &mut Vec<String>,
-) -> Result<Ports, MappingCodeError> {
-    others(dosage, beside);
+pub(super) fn over_a_period(dosage: &Dosage) -> Result<Option<Limit>, MappingCodeError> {
     let Some(ref ratio) = dosage.max_dose_per_period else {
-        return Ok(ports.with_none(LIMIT_AMOUNT).with_none(LIMIT_PERIOD));
+        return Ok(None);
     };
     let (Some(most), Some(over)) = (ratio.numerator.as_ref(), ratio.denominator.as_ref()) else {
         return Err(refused(
@@ -73,12 +74,46 @@ pub(super) fn to_openehr(
         )
     })?;
     let period = duration::to_iso(DIRECTIONS, value, unit)?;
-    Ok(ports
-        .with(
-            LIMIT_AMOUNT,
-            datum("DV_QUANTITY", &dv_quantity(DIRECTIONS, most)?),
-        )
-        .with(LIMIT_PERIOD, datum("DV_DURATION", &period)))
+    Ok(Some(Limit {
+        most: datum("DV_QUANTITY", &dv_quantity(DIRECTIONS, most)?),
+        period: datum("DV_DURATION", &period),
+    }))
+}
+
+/// Says a maximum dose over a period: `at most 30 mg per 1 d`.
+pub(super) fn said(limit: &Limit) -> String {
+    amount_over(limit.most.value(), limit.period.value())
+}
+
+/// Says the amount `most` over `period`.
+fn amount_over(most: &Value, period: &Value) -> String {
+    format!(
+        "at most {} per {}",
+        words::value(Some(most)),
+        words::value(Some(period))
+    )
+}
+
+/// Writes the maximum over a period in its place, and says in `beside` the
+/// maximum of one administration and of a lifetime.
+///
+/// The order holds the maximum for all its dosages, so a dosage that names
+/// none states so. One that is not theirs together stands in the text of its
+/// dosage by then ([`super::among`]).
+///
+/// # Errors
+///
+/// The errors of [`over_a_period`].
+pub(super) fn to_openehr(
+    dosage: &Dosage,
+    ports: Ports,
+    beside: &mut Vec<String>,
+) -> Result<Ports, MappingCodeError> {
+    others(dosage, beside);
+    Ok(match over_a_period(dosage)? {
+        Some(Limit { most, period }) => ports.with(LIMIT_AMOUNT, most).with(LIMIT_PERIOD, period),
+        None => ports.with_none(LIMIT_AMOUNT).with_none(LIMIT_PERIOD),
+    })
 }
 
 /// Says in `beside` the maximum of one administration and of a lifetime.
@@ -111,11 +146,7 @@ pub(super) fn to_fhir(ports: &Ports, dosage: &mut Dosage, beside: &mut Vec<Strin
         return;
     }
     beside.extend(limits.into_iter().map(|(most, over)| match (most, over) {
-        (Some(most), Some(over)) => format!(
-            "at most {} per {}",
-            words::value(Some(most)),
-            words::value(Some(over))
-        ),
+        (Some(most), Some(period)) => amount_over(most, period),
         (Some(most), None) => format!(
             "at most {}, over a period the order does not state",
             words::value(Some(most))

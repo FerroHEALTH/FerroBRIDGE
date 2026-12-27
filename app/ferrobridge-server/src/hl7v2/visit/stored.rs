@@ -34,6 +34,7 @@ use crate::facade::ingest::{EntryOutcome, Ingest, Ingested, Refused, Update};
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::death::Outcome;
 use crate::hl7v2::known::open::Open;
+use crate::hl7v2::times;
 use crate::identity::FhirResourceId;
 use crate::identity::placed::{self, Digest, Issuer, Key};
 use crate::identity::record::CompositionBinding;
@@ -154,9 +155,11 @@ pub struct Due {
     withdrawn: Option<Held>,
     /// Why a person should look at the message, which is taken all the same.
     notice: Option<&'static str>,
-    /// Whether the message cancels a transfer and names another place than the one
-    /// the patient stays at.
-    elsewhere: bool,
+    /// Why a person should look at the place the message names, when the patient stays
+    /// at another.
+    elsewhere: Option<places::Differs>,
+    /// The time of the event that names its hour and no minute, when the visit takes it.
+    hour: Option<Location>,
     /// What the message does to the death of the patient.
     death: Outcome,
 }
@@ -169,13 +172,16 @@ impl Due {
             tally.notices.push((at, why));
         }
         let key = self.key.claim();
-        if self.elsewhere {
+        if let Some(at) = &self.hour {
+            tally.notices.push((at.clone(), times::FULL_HOUR));
+        }
+        if let Some(differs) = self.elsewhere {
             let at = Location::segment("PV1", 1).with_field(3);
-            tally.notices.push((at, places::ELSEWHERE.1));
+            tally.notices.push((at, differs.why()));
             tally.open.push(Open {
-                key: format!("{key}/place"),
-                code: places::ELSEWHERE.0,
-                reason: places::ELSEWHERE.1.into(),
+                key: format!("{key}/{}", differs.key()),
+                code: places::DIFFERS,
+                reason: differs.why().into(),
                 composition: None,
             });
         }
@@ -201,9 +207,10 @@ impl Due {
         }
         if let Some(held) = &self.withdrawn {
             let withdrawn = vec![held.container.clone()];
-            ingest = ingest
-                .with_withdrawals(held.ehr_id.clone(), withdrawn)
-                .withdrawn_at(held.version.clone());
+            ingest = ingest.with_withdrawals(held.ehr_id.clone(), withdrawn);
+            if let Some(version) = held.version.clone() {
+                ingest = ingest.withdrawn_at([version]);
+            }
         }
         ingest
     }
@@ -415,13 +422,15 @@ pub async fn due(
         notice: held
             .as_ref()
             .and_then(|visit| plan::after_the_end(&visit.record, &said)),
-        elsewhere: false,
+        elsewhere: None,
+        hour: None,
         death,
     };
     let written = held
         .as_ref()
         .and_then(|visit| visit.record.written.version.clone());
-    let encounter = held.and_then(|visit| visit.record.encounter);
+    let held = held.map(|visit| visit.record);
+    let encounter = held.as_ref().and_then(|record| record.encounter.clone());
     match decided {
         Plan::Open { edits, next } => {
             let whole = encounter::merged(message, (&told, None), &edits);
@@ -451,8 +460,11 @@ pub async fn due(
         }
         Plan::Superseded => replace(bundle, position, unclaimed(told)),
     }
-    let next = due.next.as_ref();
-    due.elsewhere = next.is_some_and(|next| places::elsewhere(next, &said));
+    due.elsewhere = places::differs(held.as_ref(), &said, due.next.as_ref());
+    let is_taken = due.next.as_ref().zip(said.event.as_ref());
+    due.hour = is_taken
+        .filter(|(next, event)| moments::takes(next, event))
+        .and_then(|_taken| read::event_hour(message));
     Ok(Some(due))
 }
 

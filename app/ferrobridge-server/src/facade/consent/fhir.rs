@@ -10,7 +10,6 @@
 //! names every id it created. A read and a search export the directives in
 //! force, one `Consent` each.
 
-use axum::body::Bytes;
 use ferrohealth_smart::scope::Permission;
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
@@ -68,7 +67,7 @@ fn now() -> String {
 /// Returns the refusal of the media types, a `Consent` refused at a named
 /// element (`422`), a patient the caller may not reach, and every exchange
 /// failure through `facade::status::consent`.
-pub async fn create(cx: Context<'_>, body: &Bytes) -> Result<axum::response::Response, Refusal> {
+pub async fn create(cx: Context<'_>, body: &[u8]) -> Result<axum::response::Response, Refusal> {
     let settings = admit(cx.facade, cx.headers, &Uri::from_static("/"), Body::Present)?;
     let release = crate::facade::consent::release_of(
         cx.headers,
@@ -222,19 +221,14 @@ pub async fn search(
     }
     let asked = asked(pairs, release, if both { &PAGING } else { &[] })?;
     let client = cx.facade.client_for(cx.headers, cx.access).await?;
-    let reached = subject(
-        cx.facade,
-        &client,
-        cx.access,
-        Permission::Search,
-        Some(&asked.patient),
-    )
-    .await?;
-    let entries = if asked.matches {
-        directives(cx.facade, &client, &reached.ehr, settings, release).await?
-    } else {
-        Vec::new()
-    };
+    let records =
+        crate::facade::consent::records(cx.facade, &client, cx.access, &asked.patient).await?;
+    let mut entries = Vec::new();
+    if asked.matches {
+        for ehr in &records.ehrs {
+            entries.extend(directives(cx.facade, &client, ehr, settings, release).await?);
+        }
+    }
     if both {
         let mut lead = Vec::with_capacity(entries.len());
         for (id, resource) in entries {
@@ -245,8 +239,7 @@ pub async fn search(
                     reply::refusal(
                         StatusCode::BAD_GATEWAY,
                         Issue::error(IssueType::Exception).diagnosing(format!(
-                            "the EHR {} has no UUID id, so its cx.access directives have no {CONSENT} id",
-                            reached.ehr.as_str()
+                            "an EHR of the patient has no UUID id, so its access directives have no {CONSENT} id"
                         )),
                     )
                 })?;
@@ -276,7 +269,7 @@ pub async fn search(
     Ok(answer(
         StatusCode::OK,
         release,
-        &searchset(base, &self_link, entries)?,
+        &searchset(base, &self_link, (entries, records.caveat))?,
         &[],
     ))
 }
@@ -398,7 +391,8 @@ fn render(
 }
 
 /// Returns the `searchset` Bundle of `entries`, in either release (R4 and
-/// R5 `bundle.html`; `search.html` §3.1.1.5.2).
+/// R5 `bundle.html`; `search.html` §3.1.1.5.2), with an entry of the mode
+/// `outcome` that says `caveat`, which the total does not count.
 #[expect(
     clippy::disallowed_methods,
     reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
@@ -406,7 +400,7 @@ fn render(
 fn searchset(
     base: &str,
     self_link: &str,
-    entries: Vec<(Option<String>, Object)>,
+    (entries, caveat): (Vec<(Option<String>, Object)>, Option<&str>),
 ) -> Result<Object, Refusal> {
     let total: fhir_types::codec::Number = entries.len().to_string().parse().map_err(|_nan| {
         reply::refusal(
@@ -434,6 +428,7 @@ fn searchset(
             );
             Value::Object(entry)
         })
+        .chain(caveat.map(outcome_entry))
         .collect();
     Ok(Object::from([
         (
@@ -467,5 +462,27 @@ fn searchset(
             ]))]),
         ),
         (String::from("entry"), Value::Array(entry)),
+    ]))
+}
+
+/// Returns the entry that tells the reader of a search `caveat`.
+fn outcome_entry(caveat: &str) -> Value {
+    let text = |value: &str| Value::String(String::from(value));
+    let issue = Object::from([
+        (String::from("severity"), text("warning")),
+        (String::from("code"), text("incomplete")),
+        (String::from("diagnostics"), text(caveat)),
+    ]);
+    let outcome = Object::from([
+        (String::from("resourceType"), text("OperationOutcome")),
+        (
+            String::from("issue"),
+            Value::Array(vec![Value::Object(issue)]),
+        ),
+    ]);
+    let search = Object::from([(String::from("mode"), text("outcome"))]);
+    Value::Object(Object::from([
+        (String::from("resource"), Value::Object(outcome)),
+        (String::from("search"), Value::Object(search)),
     ]))
 }

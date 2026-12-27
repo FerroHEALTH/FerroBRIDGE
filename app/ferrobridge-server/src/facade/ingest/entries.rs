@@ -4,6 +4,7 @@
 //! The mapping of every entry of a Bundle, before anything reaches the CDR.
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
 use fhirconnect::engine::library::request::Standing;
@@ -15,6 +16,7 @@ use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::part;
 use crate::facade::patients::Named;
 use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
@@ -88,6 +90,15 @@ fn consumers_of(results: &[EntryResult<'_>]) -> BTreeMap<String, String> {
     consumers
 }
 
+/// Returns each literal reference that names the entry at `full_url`.
+fn names_of(full_url: &str, resource: Option<&Value>) -> impl Iterator<Item = String> + use<> {
+    let part = |name: &str| resource.and_then(|resource| resource.get(name)?.as_str());
+    let typed = part("resourceType")
+        .zip(part("id"))
+        .map(|(kind, id)| format!("{kind}/{id}"));
+    std::iter::once(full_url.to_owned()).chain(typed)
+}
+
 /// Returns the `fullUrl` of the entry that consumed the entry at `full_url`,
 /// another than itself.
 ///
@@ -100,16 +111,7 @@ fn consumer<'c>(
     full_url: &str,
     resource: &Value,
 ) -> Option<&'c str> {
-    let typed = match (
-        resource.get("resourceType").and_then(Value::as_str),
-        resource.get("id").and_then(Value::as_str),
-    ) {
-        (Some(kind), Some(id)) => Some(format!("{kind}/{id}")),
-        _ => None,
-    };
-    [Some(full_url.to_owned()), typed]
-        .into_iter()
-        .flatten()
+    names_of(full_url, Some(resource))
         .find_map(|key| consumers.get(&key))
         .filter(|by| by.as_str() != full_url)
         .map(String::as_str)
@@ -234,6 +236,19 @@ impl Ingest<'_> {
             results.push((full_url, resource, result));
         }
         let consumers = consumers_of(&results);
+        let sent: BTreeSet<String> = results
+            .iter()
+            .flat_map(|(full_url, resource, _)| names_of(full_url, *resource))
+            .collect();
+        for (_, _, result) in &mut results {
+            if let Ok(Mapping::Mapped(one, _)) = result {
+                // What the Bundle does not carry is read elsewhere and stays there, so nothing
+                // of it is lost.
+                one.through
+                    .retain(|(literal, _)| *literal != one.full_url && sent.contains(literal));
+                one.losses.extend(super::meaning::left_out(&one.through));
+            }
+        }
         let mut known = BTreeMap::new();
         for (full_url, resource, result) in results {
             if let Some(by) =
@@ -397,6 +412,11 @@ impl Ingest<'_> {
             Ok(program) => program,
             Err(not_mapped) => return Ok(not_mapped),
         };
+        if !self.updates.contains_key(&position)
+            && let Some(issue) = part::refused(program)
+        {
+            return Err(issue.at(String::from(full_url)));
+        }
         let link = &self.settings.subject;
         let subject = match local_subject(&inbound, locals, link) {
             Some(local) => local.map_err(|error| chain(&error)),
@@ -407,8 +427,9 @@ impl Ingest<'_> {
                 .diagnosing(text)
                 .at(String::from(full_url))
         })?;
-        let order = match self.order_at(program, position).await {
-            Ok(order) => order,
+        let writes = self.writes_at(program, position, provenance).await;
+        let (program, part, order) = match writes {
+            Ok(writes) => writes,
             Err(refused) => return Ok(Mapping::Held(refused)),
         };
         let Engined {
@@ -420,12 +441,13 @@ impl Ingest<'_> {
             arrived,
             reached,
             missing,
+            through,
         } = self
             .run_linking(
-                program,
+                &program,
                 &inbound,
                 provenance,
-                (Some(&InBundle), None, &order),
+                (Some(&InBundle), part.as_ref(), &order),
             )
             .await
             .map_err(|error| entry_refusal(&error, full_url))?;
@@ -436,7 +458,7 @@ impl Ingest<'_> {
                 position,
                 template_id: String::from(composition.template_id()),
                 inbound,
-                program: program.clone(),
+                program,
                 built: composition,
                 composition: Box::new(rm),
                 instant,
@@ -450,6 +472,8 @@ impl Ingest<'_> {
                 corrects: false,
                 compared: None,
                 missing,
+                through,
+                part: part.is_some(),
             }),
             subject,
         ))
@@ -513,6 +537,7 @@ impl Ingest<'_> {
             arrived,
             reached,
             missing,
+            through,
         } = self
             .run_linking(
                 &rooted,
@@ -539,6 +564,7 @@ impl Ingest<'_> {
         entry.losses = losses;
         entry.arrived = arrived;
         entry.missing = missing;
+        entry.through = through;
         entry.reached = reached;
         let nodes = std::mem::take(&mut entry.nodes);
         super::nodes::stamp(entry, nodes)

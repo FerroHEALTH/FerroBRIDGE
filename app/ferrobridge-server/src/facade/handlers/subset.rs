@@ -36,11 +36,11 @@ const NOT_CARRIED: &str = "https://ferrobridge.eu/fhir/StructureDefinition/not-c
 const LATER_DRAFT: &str = "https://ferrobridge.eu/fhir/StructureDefinition/later-draft";
 
 /// The extension that holds what the record says when no code of FHIR does.
-pub(super) const RECORDED: &str = "https://ferrobridge.eu/fhir/StructureDefinition/recorded-value";
+pub(crate) const RECORDED: &str = "https://ferrobridge.eu/fhir/StructureDefinition/recorded-value";
 
 /// What stands between the name of an element and its value in a quote of the
 /// record ([`fhirconnect::engine::library::quoted`]).
-const QUOTED: &str = " in the record: ";
+pub(crate) const QUOTED: &str = " in the record: ";
 
 /// Tags `body` when `losses` say that the record holds more of its entry than
 /// it carries.
@@ -70,10 +70,14 @@ pub(super) fn mark(body: &mut Object, losses: &[Warning]) {
 ///
 /// openEHR RM 1.1.0 EHR IM, `CARE_ENTRY.protocol`: how the information of an
 /// entry was arrived at, such as the day it was last looked at, which almost
-/// every entry holds. That of an `INSTRUCTION` is how to carry the order out, so
-/// it counts.
+/// every entry holds. That of an `INSTRUCTION` is how to carry the order out, and
+/// that of an `OBSERVATION` how the result was measured, such as at the bedside
+/// (CKM `laboratory_test_result.v1` `at0111`, `at0121`), so both count.
 fn tells_of_the_method(path: &str) -> bool {
-    path.contains("/protocol[") && !path.contains("[openEHR-EHR-INSTRUCTION.")
+    path.contains("/protocol[")
+        && !["[openEHR-EHR-INSTRUCTION.", "[openEHR-EHR-OBSERVATION."]
+            .iter()
+            .any(|entry| path.contains(entry))
 }
 
 /// Tags `body`, read from a finished version, with the word that its author or
@@ -303,6 +307,11 @@ mod tests {
             ),
             (
                 "/content[openEHR-EHR-INSTRUCTION.medication_order.v3]/protocol[at0005]/items[at0004]",
+                true,
+            ),
+            // A result measured at the bedside, whose method was left out.
+            (
+                "/content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/protocol[at0004]/items[at0111]",
                 true,
             ),
         ] {

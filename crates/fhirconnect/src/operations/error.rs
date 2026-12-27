@@ -13,6 +13,7 @@ use fhir_types::r4::operation_outcome::OperationOutcome;
 use openehr_mapping_core::template::PathError;
 
 use crate::engine::kept::turned::Turned;
+use crate::engine::outcome::Warning;
 use crate::engine::seam::ReferenceError;
 use crate::engine::traverse::defaults::UncodedLanguage;
 use crate::engine::traverse::error::EngineError;
@@ -125,6 +126,8 @@ pub enum OperationError {
     Turned {
         /// Each element that says so.
         turned: Vec<Turned>,
+        /// What the run noted as lost before it, in order.
+        warnings: Vec<Warning>,
     },
     /// The bundle carries more than one resource of the mapped type.
     #[error("the bundle carries {count} {resource} resources, and one run maps one")]
@@ -171,6 +174,8 @@ pub enum OperationError {
         /// The element the engine refused.
         #[source]
         source: Box<EngineError>,
+        /// What the run noted as lost before it, in order.
+        warnings: Vec<Warning>,
     },
     /// The composition could not be converted between its two serializations.
     #[error("the composition could not be converted between its serializations")]
@@ -272,17 +277,27 @@ impl OperationError {
 
     /// Returns the `OperationOutcome` this refusal answers with.
     ///
-    /// The issue is one `error`, because strictness is the default: a failed
-    /// mapping answers an outcome and no Bundle or composition.
+    /// The first issue is the one `error`, because strictness is the default: a
+    /// failed mapping answers an outcome and no Bundle or composition. The losses the
+    /// run noted before it follow, since one of them often says what to correct, such
+    /// as a reference that names no entry of the Bundle.
     #[must_use]
     pub fn outcome(&self) -> OperationOutcome {
+        let refusal = issues::issue(issues::ERROR, self.issue_type(), &self.rendered());
         OperationOutcome {
-            issue: vec![issues::issue(
-                issues::ERROR,
-                self.issue_type(),
-                &self.rendered(),
-            )],
+            issue: std::iter::once(refusal)
+                .chain(self.warnings().iter().map(issues::of_warning))
+                .collect(),
             ..OperationOutcome::default()
+        }
+    }
+
+    /// Returns what the run noted as lost before it was refused, in order.
+    #[must_use]
+    pub fn warnings(&self) -> &[Warning] {
+        match self {
+            Self::Mapping { warnings, .. } | Self::Turned { warnings, .. } => warnings,
+            _ => &[],
         }
     }
 

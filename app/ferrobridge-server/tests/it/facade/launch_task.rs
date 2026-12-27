@@ -198,12 +198,18 @@ async fn a_task_of_neither_launch_profile_is_refused() -> Result<(), Box<dyn Err
     task.as_object_mut().ok_or("an object")?.remove("input");
     let (status, body) = call(case.app(), post_task(&task.to_string())).await?;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
-    assert_eq!(Some("Task.input"), body["issue"][0]["location"][0].as_str());
+    assert_eq!(
+        Some("Task.input"),
+        body["issue"][0]["expression"][0].as_str()
+    );
     let mut fulfil: Value = serde_json::from_str(EHR_LAUNCH)?;
     fulfil["code"] = json!({"coding": [{"system": "http://hl7.org/fhir/CodeSystem/task-code", "code": "fulfill"}]});
     let (status, body) = call(case.app(), post_task(&fulfil.to_string())).await?;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
-    assert_eq!(Some("Task.code"), body["issue"][0]["location"][0].as_str());
+    assert_eq!(
+        Some("Task.code"),
+        body["issue"][0]["expression"][0].as_str()
+    );
     Ok(())
 }
 

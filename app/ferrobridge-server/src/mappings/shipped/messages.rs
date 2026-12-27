@@ -24,7 +24,12 @@ struct Messages {
 }
 
 /// Every shipped set for HL7 v2 messages, in name order.
-static MESSAGES: [Messages; 4] = [
+static MESSAGES: [Messages; 5] = [
+    Messages {
+        set: "hl7v2-allergy",
+        resource_type: "AllergyIntolerance",
+        profile: "http://hl7.eu/fhir/base/StructureDefinition/allergyIntolerance-eu-core",
+    },
     Messages {
         set: "hl7v2-document",
         resource_type: "DocumentReference",

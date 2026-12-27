@@ -525,6 +525,12 @@ pub enum Loss {
     /// An element of the resource that the composition does not hold, going
     /// into openEHR ([`crate::engine::kept`]).
     NotStored,
+    /// What the resources of the request say of a party beside the name and the
+    /// one identifier the record holds of it, going into openEHR.
+    PartyParts {
+        /// The elements, each by its resource type and its path.
+        parts: Vec<String>,
+    },
     /// A display the terminology server answered with a `warning` going into
     /// openEHR.
     ///
@@ -592,6 +598,11 @@ impl fmt::Display for Loss {
             Self::NotStored => {
                 f.write_str("the record does not hold this element, and it is stored without it")
             }
+            Self::PartyParts { ref parts } => write!(
+                f,
+                "the record holds the name and one identifier of this party, and does not hold {}",
+                parts.join(", ")
+            ),
             Self::DisplayWarned {
                 ref mapping,
                 ref system,

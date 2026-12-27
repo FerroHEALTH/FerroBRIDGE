@@ -10,17 +10,19 @@
 //! time (OBX-14) is another result. In a report by specimen the OBX segments
 //! between a specimen and its first OBR are of the specimen, and of no order.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::map::zone::Zones;
-use ferrobridge_hl7v2::parse::{Field, Message, Segment};
+use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use jiff::Timestamp;
 
 use super::plan::{Said, Status};
 use crate::hl7v2::layout::Layout;
 use crate::hl7v2::measured::{Stated, stated};
 use crate::hl7v2::origin;
+use crate::hl7v2::pending;
 use crate::hl7v2::said::{component, digest, named, number};
+use crate::hl7v2::status::NULL;
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
 use crate::identity::result::{Mark, Measured, Stored};
@@ -69,8 +71,11 @@ pub struct Unit {
     pub measured: Option<Measured>,
     /// The first moment that measurement can have ended.
     pub ended: Option<Timestamp>,
-    /// The code of the test (OBX-3.1), or its name without one.
+    /// The code of the test (OBX-3), or its name without one.
     pub code: String,
+    /// The digest of its text and what the failures queue knows that by, when it is
+    /// pending with one.
+    pub pending: Option<(Digest, String)>,
     /// Whether the message takes it back (OBX-11 `D`, `W`).
     pub withdraws: bool,
     /// Whether it names its own time (OBX-14).
@@ -156,6 +161,7 @@ pub fn orders<'a>(
         .header()
         .and_then(|header| header.text(7))
         .and_then(|made| times::instant(made, zones));
+    let control_id = message.control_id().unwrap_or_default();
     let segments = message.segments();
     let mut orders: Vec<Order<'a>> = Vec::new();
     let mut control: Option<&'a Segment> = None;
@@ -204,9 +210,24 @@ pub fn orders<'a>(
                 let time = results
                     .checked_sub(1)
                     .and_then(|place| measured.get(place)?.as_ref());
-                add(order, store, (segment, comments), (results, time, at));
+                let of_message = (at, control_id);
+                add(
+                    order,
+                    store,
+                    (segment, comments),
+                    (results, time, of_message),
+                );
             }
             _ => {}
+        }
+    }
+    // The text of a pending result is no value of it.
+    let texts = pending::texts(message, zones);
+    for unit in orders.iter_mut().flat_map(|order| &mut order.units) {
+        if let Some(first) = unit.segments.iter().find(|place| texts.contains(place)) {
+            let text = unit.said.value.take();
+            unit.said.values.clear();
+            unit.pending = text.map(|text| (text, pending::key(sender, control_id, *first)));
         }
     }
     for order in &mut orders {
@@ -224,14 +245,10 @@ fn add<'a>(
     order: &mut Order<'_>,
     store: &dyn Store,
     (segment, comments): (&'a Segment, impl Iterator<Item = &'a Segment>),
-    (sequence, time, at): (usize, Option<&Stated>, Option<Timestamp>),
+    (sequence, time, (at, control_id)): (usize, Option<&Stated>, (Option<Timestamp>, &str)),
 ) {
     let measured = time.map(|time| measured_at(store, time));
-    let what = digest(
-        store,
-        WHAT,
-        [identifier(segment, 3).as_str(), written(segment, 4)],
-    );
+    let what = digest(store, WHAT, test_of(segment));
     let valued = segment.field(5).is_some_and(Field::is_valued);
     let value = valued.then(|| {
         digest(
@@ -241,6 +258,7 @@ fn add<'a>(
         )
     });
     let (number, how) = number_of(store, segment);
+    let clears = written(segment, 5) == NULL;
     let comments: Vec<String> = comments
         .flat_map(|comment| named(comment).filter(|(position, _)| *position != 1))
         .map(|(_, text)| text)
@@ -260,26 +278,37 @@ fn add<'a>(
         (!text.is_empty()).then(|| digest(store, DEVICE, [text]))
     };
     let status = Status::of(segment.text(11));
-    let withdraws = segment
-        .text(11)
-        .is_some_and(|status| origin::WITHDRAWN.contains(&status));
+    let withdraws = withdraws(segment);
     let same = |unit: &&mut Unit| {
         unit.said.what == what && unit.measured == measured && unit.withdraws == withdraws
     };
+    let came = || {
+        let at = Location::segment("OBX", sequence).with_field(5);
+        format!("{at} of the message {control_id}")
+    };
+    let verified: BTreeMap<Digest, String> = value
+        .iter()
+        .filter(|_| status.is_verified())
+        .map(|value| (value.clone(), came()))
+        .collect();
     let Some(unit) = order.units.iter_mut().find(same) else {
         order.units.push(Unit {
             segments: vec![sequence],
             measured,
             ended: time.and_then(|time| time.ended),
             code: code(segment).to_owned(),
+            pending: None,
             withdraws,
             timed: segment.field(14).is_some_and(Field::is_valued),
             written: how,
             said: Said {
                 status,
                 what,
+                values: value.iter().cloned().collect(),
+                verified,
                 value,
                 number,
+                clears,
                 content: content(0),
                 mark: Mark {
                     device: device(),
@@ -296,19 +325,76 @@ fn add<'a>(
     let mark = &mut unit.said.mark;
     mark.read.extend(read(part));
     mark.device = mark.device.take().or_else(device);
+    unit.said.values.extend(value.clone());
+    unit.said.verified.extend(verified);
     unit.said.value = both(store, unit.said.value.take(), value);
     // A value in parts is no number.
     unit.said.number = None;
     if unit.written != how {
         unit.written = Written::Whole;
     }
+    unit.said.clears |= clears;
     // One part that corrects makes the unit a correction, and one that is open keeps it open.
-    unit.said.status = match (unit.said.status, status) {
-        (Status::Corrects, _) | (_, Status::Corrects) => Status::Corrects,
-        (Status::Open, _) | (_, Status::Open) => Status::Open,
-        (Status::Absent, Status::Absent) => Status::Absent,
-        (Status::Final | Status::Absent, Status::Final | Status::Absent) => Status::Final,
-    };
+    unit.said.status = unit.said.status.with(status);
+}
+
+/// Returns what names the test of `result` in its order: the test (OBX-3) and the
+/// sub-ID (OBX-4).
+fn test_of(result: &Segment) -> [String; 2] {
+    [identifier(result, 3), written(result, 4).to_owned()]
+}
+
+/// One OBX of a message.
+pub(in crate::hl7v2) struct Line<'m> {
+    /// Its place among the segments of the message, from zero.
+    pub(in crate::hl7v2) index: usize,
+    /// Its place among the OBX segments, from one.
+    pub(in crate::hl7v2) sequence: usize,
+    /// The segment.
+    pub(in crate::hl7v2) segment: &'m Segment,
+    /// The result it is a line of, the same for each line of one.
+    pub(in crate::hl7v2) of: Of,
+}
+
+/// What tells one result of a message from its others.
+///
+/// It is its order, its test and sub-ID, when it was measured, and whether it is taken
+/// back.
+pub(in crate::hl7v2) type Of = (usize, [String; 2], Option<[Vec<String>; 2]>, bool);
+
+/// Returns each OBX of `message` with the result it is a line of, its times read in
+/// `zones`.
+///
+/// The OBX of one order with one test, sub-ID and time are one result (HL7 v2.5.1
+/// §7.4.2.11), as [`orders`] finds them, and one that takes a value back is apart.
+pub(in crate::hl7v2) fn lines<'m>(message: &'m Message, zones: &Zones<'_>) -> Vec<Line<'m>> {
+    let layout = Layout::of(message);
+    let mut measured = stated(message, zones).into_iter();
+    let (mut order, mut sequence) = (0_usize, 0_usize);
+    let mut lines = Vec::new();
+    for (index, segment) in message.segments().iter().enumerate() {
+        if layout.opens(segment) {
+            order = order.saturating_add(1);
+        }
+        if segment.id() != "OBX" {
+            continue;
+        }
+        sequence = sequence.saturating_add(1);
+        let time = measured.next().flatten().map(|time| [time.from, time.to]);
+        lines.push(Line {
+            index,
+            sequence,
+            segment,
+            of: (order, test_of(segment), time, withdraws(segment)),
+        });
+    }
+    lines
+}
+
+/// Whether `result` takes back one sent before (OBX-11 `D`, `W`).
+fn withdraws(result: &Segment) -> bool {
+    let status = result.text(11);
+    status.is_some_and(|status| origin::WITHDRAWN.contains(&status))
 }
 
 /// Returns the digest of the number `result` holds without its unit, `None` for
@@ -354,7 +440,8 @@ fn canonical(text: &str) -> Option<String> {
 
 /// Sets the results `order` takes back apart from those it brings.
 ///
-/// One that comes with its replacement, final and with a value, is corrected by it.
+/// One that comes with its replacement, final in full or in a part and with a value, is
+/// corrected by it.
 // NOTE: HL7 v2.5.1 §7.4.2.11: "a replacement (corrected) result may be transmitted later", and no
 // text says what one in the same message is: our own design.
 fn apart(order: &mut Order<'_>) {
@@ -366,10 +453,13 @@ fn apart(order: &mut Order<'_>) {
             one.said.what == unit.said.what
                 && one.measured == unit.measured
                 && one.said.value.is_some()
-                && matches!(one.said.status, Status::Final | Status::Corrects)
+                && matches!(
+                    one.said.status,
+                    Status::Final | Status::FinalOpen | Status::Corrects | Status::CorrectsOpen
+                )
         });
         if let Some(anew) = anew {
-            anew.said.status = Status::Corrects;
+            anew.said.status = anew.said.status.with(Status::Corrects);
             order.replaced.extend(unit.segments);
         } else {
             order.withdrawn.push(unit);
@@ -408,12 +498,17 @@ fn written(segment: &Segment, position: usize) -> &str {
 }
 
 /// Returns what tells the test in the `field` of `segment` (OBR-4, OBX-3) from
-/// another: its code with the code's system, or its name without a code.
-fn identifier(segment: &Segment, field: usize) -> String {
+/// another: its code with the code's system, or its name without a code. A field with
+/// the alternate code or name alone is known by that.
+// NOTE: HL7 v2.5.1 chapter 2A, `CWE`: components 4 to 6 are the alternate identifier, its text
+// and its coding system.
+pub(in crate::hl7v2) fn identifier(segment: &Segment, field: usize) -> String {
     let part = |position| component(segment, field, position).unwrap_or_default();
-    match part(1) {
-        "" => format!("name:{}", part(2)),
-        code => format!("code:{}:{code}{}", code.len(), part(3)),
+    let is_alternate = part(1).is_empty() && part(2).is_empty();
+    let [code, name, system] = if is_alternate { [4, 5, 6] } else { [1, 2, 3] }.map(part);
+    match code {
+        "" => format!("name:{name}"),
+        code => format!("code:{}:{code}{system}", code.len()),
     }
 }
 
@@ -445,10 +540,12 @@ pub(super) fn withdrawn_without_value(message: &Message) -> Vec<bool> {
         .collect()
 }
 
-/// Returns the code of the test of `result`, or its name without one.
+/// Returns the code of the test of `result`, or its name without one, and the alternate
+/// ones when it has neither.
 fn code(result: &Segment) -> &str {
-    component(result, 3, 1)
-        .or_else(|| component(result, 3, 2))
+    [1, 2, 4, 5]
+        .into_iter()
+        .find_map(|position| component(result, 3, position))
         .unwrap_or_default()
 }
 
@@ -458,7 +555,7 @@ mod tests {
     use ferrobridge_hl7v2::map::zone::Zones;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::{canonical, orders};
+    use super::{canonical, codes, lines, orders};
     use crate::identity::store::MemoryStore;
 
     /// The number of each order of a message of `kind`, with its OBX segments.
@@ -478,6 +575,40 @@ mod tests {
                 (number, places.collect())
             })
             .collect()
+    }
+
+    #[test]
+    fn a_result_is_known_by_its_alternate_code_when_that_is_the_only_one() {
+        for (tests, is_one, code) in [
+            (
+                ["^^^2823-3^Potassium^LN", "^^^2951-2^Sodium^LN"],
+                false,
+                "2951-2",
+            ),
+            (
+                ["^^^2823-3^Potassium^LN", "^^^2823-3^Kalium^LN"],
+                true,
+                "2823-3",
+            ),
+            (["^^^^Potassium", "^^^^Sodium"], false, "Sodium"),
+            (["A^Test^L", "A^Test^L^2823-3^Potassium^LN"], true, "A"),
+            (["^Test", "^Test^^2823-3^Potassium^LN"], true, "Test"),
+        ] {
+            let results = tests.map(|test| format!("OBX|1|NM|{test}||5.4|mmol/L|||||F\r"));
+            let text = format!(
+                "MSH|^~\\&|LAB|NORTHLAB\rOBR|1||F-1|A^Panel^L\r{}",
+                results.concat()
+            );
+            let message = lex(&text, Charset::Ascii)
+                .expect("the message lexes")
+                .message;
+            let found = lines(&message, &Zones::of(&message, None));
+            let [first, second] = found.as_slice() else {
+                panic!("two results: {tests:?}");
+            };
+            assert_eq!(is_one, first.of == second.of, "{tests:?}");
+            assert_eq!(Some(&code), codes(&message).last(), "{tests:?}");
+        }
     }
 
     #[test]

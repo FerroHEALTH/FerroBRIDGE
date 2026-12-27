@@ -14,7 +14,11 @@
     reason = "the tests' fixtures and wire assertions are JSON"
 )]
 
+mod allergies;
 mod record;
+mod twice;
+mod underway;
+mod undone;
 
 use std::error::Error;
 use std::path::Path;
@@ -84,6 +88,7 @@ fn lane() -> Lane {
     lane.source()["profiles"] = json!({
         "Immunization": profile("vaccination"),
         "DocumentReference": profile("document"),
+        "AllergyIntolerance": "http://hl7.eu/fhir/base/StructureDefinition/allergyIntolerance-eu-core",
     });
     lane
 }
@@ -272,7 +277,7 @@ async fn a_signed_letter_without_a_text_is_refused_and_the_dictated_one_stays()
         refused(
             DOCUMENTS,
             (&first, &signed),
-            ("OBX^1^5", "cannot be stored", "DOC-0087"),
+            ("OBX^1^5", "has no text and no file", "DOC-0087"),
         )
         .await?;
     }

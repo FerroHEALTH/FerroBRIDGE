@@ -1,0 +1,159 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What the sender and the failures queue are told of a visit that is stored: an
+//! admission sent again, and an event time without its minutes.
+
+use std::error::Error;
+
+use ferrobridge_operator_api::failures::{FailureSummary, State};
+use ferrobridge_server::failures::queue::Filter;
+use serde_json::json;
+
+use super::super::segments;
+use super::{ADMITTED, Adt, Hospital, accepted};
+
+impl Hospital {
+    /// Returns the open entries of the failures queue with the reason `code`.
+    async fn listed(&self, code: &str) -> Result<Vec<FailureSummary>, Box<dyn Error>> {
+        let filter = Filter {
+            states: vec![State::NeedsDecision],
+            reason_code: Some(code.to_owned()),
+            limit: 50,
+            ..Filter::default()
+        };
+        Ok(self.queue.page(&filter).await?.failures)
+    }
+}
+
+/// Returns the message of `event` recorded and with the place as `at` says.
+fn named(
+    event: &'static str,
+    control: &'static str,
+    at: (&'static str, &'static str),
+) -> Adt<'static> {
+    let (recorded, place) = at;
+    Adt {
+        event,
+        control,
+        recorded,
+        place,
+        ..ADMITTED
+    }
+}
+
+/// An admission sent again after a transfer and after an update (#3412, #3482).
+#[tokio::test]
+async fn an_admission_sent_again_is_told_and_listed_and_moves_nobody() -> Result<(), Box<dyn Error>>
+{
+    // With EVN-6, the time of the admission itself, and without it.
+    for (event, occurred) in [("A02", ""), ("A08", ""), ("A02", "0900"), ("A08", "0900")] {
+        let Some(hospital) = Hospital::open().await? else {
+            return Ok(());
+        };
+        accepted(&hospital.send(ADMITTED).await?);
+        accepted(
+            &hospital
+                .send(named(event, "ADT-2", ("1200", "WARD-3")))
+                .await?,
+        );
+        let again = named("A01", "ADT-3", ("1400", "WARD-1^ROOM-1^BED-1")).written();
+        let again = if occurred.is_empty() {
+            again
+        } else {
+            let recorded = "EVN||202609251400+0200";
+            again.replace(recorded, &format!("{recorded}||||20260925{occurred}+0200"))
+        };
+        let again = hospital.answered(again.as_bytes(), "ADT-3").await?;
+        accepted(&again);
+        let warned = segments(&again.1, "ERR")
+            .iter()
+            .any(|err| err.contains("PV1^1^3") && err.contains("|W|"));
+        assert!(warned, "{event} {occurred}: {}", again.1);
+        let (_, composition) = hospital.visit().await?;
+        assert_eq!(
+            json!("WARD-3"),
+            composition["context"]["location"],
+            "{event}"
+        );
+        let listed = hospital.listed("visit-place-differs").await?;
+        assert_eq!(1, listed.len(), "{event}: {listed:?}");
+        assert_eq!("ADT-3", listed[0].record, "{event}");
+        hospital.serving.stop().await?;
+    }
+    Ok(())
+}
+
+/// A stay that was running when the site connected: the first message of it is an A08
+/// (#3482).
+#[tokio::test]
+async fn an_admission_sent_again_after_a_first_update_moves_nobody() -> Result<(), Box<dyn Error>> {
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    accepted(
+        &hospital
+            .send(named("A08", "ADT-1", ("1200", "WARD-5")))
+            .await?,
+    );
+    let again = hospital
+        .send(named("A01", "ADT-2", ("1400", "WARD-1")))
+        .await?;
+    accepted(&again);
+    let is_warned = |ack: &str| {
+        let mut errors = segments(ack, "ERR").into_iter();
+        errors.any(|err| err.contains("PV1^1^3") && err.contains("|W|"))
+    };
+    assert!(is_warned(&again.1), "{}", again.1);
+    let (_, composition) = hospital.visit().await?;
+    assert_eq!(json!("WARD-5"), composition["context"]["location"]);
+    let listed = hospital.listed("visit-place-differs").await?;
+    assert_eq!(1, listed.len(), "{listed:?}");
+    assert_eq!("ADT-2", listed[0].record);
+
+    // One that states a time after the A08 is another admission.
+    let new = Adt {
+        admitted: "202609251300+0200",
+        ..named("A01", "ADT-3", ("1500", "WARD-1"))
+    };
+    let answer = hospital.send(new).await?;
+    accepted(&answer);
+    assert!(!is_warned(&answer.1), "{}", answer.1);
+    let (_, composition) = hospital.visit().await?;
+    assert_eq!(json!("WARD-1"), composition["context"]["location"]);
+    hospital.serving.stop().await
+}
+
+#[tokio::test]
+async fn an_event_time_to_the_hour_that_starts_a_visit_is_told() -> Result<(), Box<dyn Error>> {
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    let hour = |adt: Adt<'_>| {
+        let recorded = format!("EVN||20260925{}", adt.recorded);
+        let alone = format!("EVN||20260925{}", adt.recorded.get(..2).unwrap_or_default());
+        adt.written().replace(&recorded, &alone)
+    };
+    let is_told = |ack: &str| {
+        let mut errors = segments(ack, "ERR").into_iter();
+        errors.any(|err| err.contains("EVN^1^2") && err.contains("full hour"))
+    };
+    let started = Adt {
+        admitted: "",
+        ..ADMITTED
+    };
+    let answer = hospital.answered(hour(started).as_bytes(), "ADT-1").await?;
+    accepted(&answer);
+    assert!(is_told(&answer.1), "{}", answer.1);
+    let (_, composition) = hospital.visit().await?;
+    assert_eq!(
+        json!("2026-09-25T09:00:00+02:00"),
+        composition["context"]["start_time"]["value"]
+    );
+    // An update takes nothing of its time.
+    let update = named("A08", "ADT-2", ("1000", "WARD-1^ROOM-1^BED-1"));
+    let answer = hospital.answered(hour(update).as_bytes(), "ADT-2").await?;
+    accepted(&answer);
+    assert!(!is_told(&answer.1), "{}", answer.1);
+    hospital.serving.stop().await
+}

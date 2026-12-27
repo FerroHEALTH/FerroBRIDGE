@@ -177,7 +177,9 @@ For the CDR, the bridge calls through the generated ITS-REST client of the
 `GET`, `PUT` or `DELETE` is sent again, after a failure to connect, a
 timeout, or a `5xx` other than `501`; a `POST` is sent once. A `401`, a `403`
 and a status the operation does not document are never retried.
-`[cdr.endpoint] timeout` is the per-request timeout of the client's HTTP engine.
+`[cdr.endpoint] timeout` is the per-request timeout of the client's HTTP engine, two
+minutes at most: an HL7 v2 message that has no answer of the CDR holds its document or
+patient for five minutes, and its commit has to be over by then.
 
 `[cdr] demographic` turns on the client of the ITS-REST 1.1.0 Demographic API,
 DEVELOPMENT: the reads, creates, updates and deletes of `PERSON`,
@@ -665,6 +667,7 @@ their files and their templates itself, so a set needs no path:
 | `hl7v2-document` | [documents over HL7 v2](../evaluate/hl7v2-document-mapping.md) |
 | `hl7v2-laboratory` | [laboratory results over HL7 v2](../evaluate/hl7v2-laboratory-mapping.md) |
 | `hl7v2-vaccination` | [vaccinations over HL7 v2](../evaluate/hl7v2-vaccination-mapping.md) |
+| `hl7v2-allergy` | [allergies over HL7 v2](hl7v2-face.md#allergies). `annex-x` holds the same mapping, so name one of the two |
 | `hl7v2-visit` | the visits that the ADT messages of HL7 v2 senders tell of |
 | `imaging` | the HL7 Europe Imaging Report |
 | `laboratory` | the HL7 Europe Laboratory Report |

@@ -2925,8 +2925,8 @@ resolve through the `[secrets]` directory of `ferrohealth-secret`. The
 HL7 v2 face routes each message by MSH-3 and MSH-4 to its MLLP source
 through that snapshot, checks the route against the connection's client
 certificate subject or peer network, and reads the source's settings; the
-file keeps only the listeners, and the TLS listener reads its client
-authorities file again when it changes. The audit outbox (`0010`)
+file keeps only the listeners, and the TLS listener reads its
+certificate, key and client authorities again when a file changes. The audit outbox (`0010`)
 holds each BALP `AuditEvent` until the Audit Record Repository takes it:
 the recorder commits the row before the answer, and each replica's
 `ihe-atna` forwarder claims the oldest unclaimed row for a lease with

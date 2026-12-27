@@ -41,6 +41,7 @@ pub mod mhd;
 pub(crate) mod orders;
 pub mod outcome;
 pub mod owned;
+mod part;
 pub mod party;
 pub mod patients;
 pub mod programs;
@@ -495,6 +496,7 @@ impl Facade {
             on_behalf: patients::on_behalf(access),
             asked: std::sync::Mutex::default(),
             unknown: std::sync::atomic::AtomicBool::default(),
+            withheld: std::sync::atomic::AtomicBool::default(),
         }
     }
 

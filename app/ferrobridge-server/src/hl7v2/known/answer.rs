@@ -7,6 +7,7 @@
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
+use super::allergy_words::Word;
 use super::{Note, Refusal, Why};
 use crate::hl7v2::answer::left_aside;
 
@@ -33,13 +34,26 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
             "vaccination-differs",
             "this vaccination was not stored, and the one stored before is unchanged: this receiver holds a vaccination of this patient with the same vaccine (RXA-5), lot (RXA-15) and time (RXA-3) and other content: ask the sender which of the two holds, and correct the record by hand",
         ),
+        Why::AwaitsMove => (
+            "vaccination-awaits-move",
+            "this vaccination was not stored: one with the same order number (ORC-3), or the same vaccine (RXA-5), lot (RXA-15) and time (RXA-3), and other content stands in the record of another person since a merge that was undone. Move that one to this patient first (failures queue, lane Patient record), then send this one again",
+        ),
         Why::DocumentTime => (
             "document-time-left-out",
             "this version of the document was not stored, and the one stored before is unchanged: that one states when the document was made and this one names no time (TXA-4, TXA-6): send it again with the time",
         ),
+        Why::Allergy => Word::Touched.told(),
+        Why::InPart => (
+            "message-stored-in-part",
+            "this same message came before, and a part of it was not stored then: nothing more of it is stored now, so what is missing has to come in a new message with a new MSH-10",
+        ),
         Why::Busy => (
             "sent-at-the-same-time",
-            "another message about the same document or the vaccinations of the same patient is being stored; send the message again",
+            "another message about the same document or the vaccinations or allergies of the same patient is being stored; send the message again",
+        ),
+        Why::Unfinished => (
+            "an-earlier-message-is-not-finished",
+            "an earlier message about the same document or the vaccinations of the same patient is in the record and was not acknowledged: send that message again first, then this one",
         ),
     }
 }
@@ -48,11 +62,11 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
 /// be sent again as it is, `AE` for any other.
 pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
     let (code, error) = match refusal.why {
-        Why::Busy => (Code::Reject, ErrorCode::Application),
-        Why::DocumentNumber | Why::VaccinationNumber => {
+        Why::Busy | Why::Unfinished | Why::AwaitsMove => (Code::Reject, ErrorCode::Application),
+        Why::DocumentNumber | Why::VaccinationNumber | Why::InPart => {
             (Code::Error, ErrorCode::DuplicateKeyIdentifier)
         }
-        Why::Vaccination => (Code::Error, ErrorCode::Application),
+        Why::Vaccination | Why::Allergy => (Code::Error, ErrorCode::Application),
         Why::DocumentTime => (Code::Error, ErrorCode::RequiredFieldMissing),
     };
     let (_, text) = of_known(refusal.why);
@@ -69,6 +83,7 @@ pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
 pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
     match note {
         Note::Changed(why) => of_known(why).1,
+        Note::Allergy(word) => word.told().1,
         Note::OtherPatient => OTHER_PATIENT.1,
         Note::Told => {
             "this vaccination is stored, and the record holds one of the same vaccine and day: one of the two is told from history (RXA-9) and the other is not, so look whether they are one"
@@ -84,6 +99,15 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
         }
         Note::Counted => {
             "this says neither when the vaccination was given (RXA-3) nor its order number (ORC-3), and the record holds as many that say the same: each of these is taken as one of those and not stored again, so send the date or the number of one that is another"
+        }
+        Note::Twice => {
+            "this message says the same vaccination twice, and this one has no order number of its own (ORC-3): it is stored once, so send a number for each if they are two"
+        }
+        Note::Awaited => {
+            "this vaccination was not stored again: it stands in the record of another person since a merge that was undone, until somebody moves it to this patient (failures queue, lane Patient record)"
+        }
+        Note::UnsureAway => {
+            "this vaccination is stored, and one that may be the same stands in the record of another person since a merge that was undone: once that one was moved to this patient (failures queue, lane Patient record), look whether they are one"
         }
         Note::AnotherWriter => {
             "this document names more than one person who wrote it (TXA-9): the first is stored as its author, and this name is not stored"

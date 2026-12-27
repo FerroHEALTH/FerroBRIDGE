@@ -15,7 +15,7 @@ use std::sync::Arc;
 use fhir_types::codec::Value;
 use http::StatusCode;
 
-use super::refusal::{ehr_refusal, stored_identifier};
+use super::refusal::{ehr_refusal, store_refusal, stored_identifier};
 use super::{Cause, Ingest, Mapped, Refused};
 use crate::cdr::ids::EhrId;
 use crate::facade::outcome::{Issue, IssueType};
@@ -64,6 +64,7 @@ impl Ingest<'_> {
             on_behalf: self.on_behalf.clone(),
             asked: std::sync::Mutex::default(),
             unknown: std::sync::atomic::AtomicBool::default(),
+            withheld: std::sync::atomic::AtomicBool::default(),
         }
         .named(subject)
         .await
@@ -96,6 +97,32 @@ impl Ingest<'_> {
     pub async fn ehrs_of_patient(&self, patient: &Value) -> Result<Vec<EhrId>, Refused> {
         let named = self.person_of(self.subject_of(patient)?).await?;
         self.ehrs_of(&named.person).await
+    }
+
+    /// Returns each composition that came in under the number of `patient`, a FHIR
+    /// `Patient`, with its EHR and its version container, but of those a person
+    /// left where they stand.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Ingest::ehrs_of_patient`].
+    pub async fn came_under(&self, patient: &Value) -> Result<Vec<(String, String)>, Refused> {
+        let named = self.person_of(self.subject_of(patient)?).await?;
+        let numbers: Vec<_> = named.number.into_iter().collect();
+        self.store
+            .came_under(&numbers)
+            .await
+            .map_err(|error| store_refusal(&error))
+    }
+
+    /// Returns the EHR in which something stands that this changes or withdraws, `None`
+    /// when it changes nothing that stands.
+    #[must_use]
+    pub fn changes_in(&self) -> Option<String> {
+        let changed = self.updates.values().next();
+        let changed = changed.map(|update| update.binding.ehr_id.clone());
+        let withdrawn = self.withdrawn_from.as_ref();
+        changed.or_else(|| withdrawn.map(|ehr| ehr.as_str().to_owned()))
     }
 
     /// Returns the EHR in which what `mapped` changes and this withdraws

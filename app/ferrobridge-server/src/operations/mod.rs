@@ -544,14 +544,15 @@ fn pinned(template: &str) -> OperationQuery {
 
 /// Returns the outcome of a run the terminology server failed.
 ///
-/// The issue keeps the refusal's rendered cause chain and takes the type
+/// The issue of the refusal keeps its rendered cause chain and takes the type
 /// `transient`, "a temporary failure" the caller may retry
 /// (<https://hl7.org/fhir/R4/valueset-issue-type.html>). No specification
 /// governs the status: our own design.
 fn upstream_outcome(error: &OperationError) -> OperationOutcome {
     let mut reported = error.outcome();
-    for issue in &mut reported.issue {
-        issue.code = Code::from("transient");
+    // The issues behind it are the losses the run noted before, which no second try changes.
+    if let Some(refusal) = reported.issue.first_mut() {
+        refusal.code = Code::from("transient");
     }
     reported
 }

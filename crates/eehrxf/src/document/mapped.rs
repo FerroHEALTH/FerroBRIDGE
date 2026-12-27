@@ -27,6 +27,10 @@ impl Document {
     /// the same renaming, so its references keep naming the run's results.
     /// The report is then set as [`Document::with_report`] sets one.
     ///
+    /// An imaging report's own words, its findings, comparison, impression and
+    /// recommendation, its history and its procedure, stand in the section the form
+    /// has for each, unless the caller writes that section itself.
+    ///
     /// # Errors
     ///
     /// [`DocumentError::Report`] when the form holds no report or already
@@ -86,8 +90,26 @@ impl Document {
                 }
             })
             .collect();
+        #[cfg(feature = "imaging")]
+        {
+            self.worded = super::imaging::worded(self.form, &report);
+        }
         self.report = Some(*report);
         Ok(results)
+    }
+
+    /// Adds each section the mapped report has the words of that the caller did
+    /// not write, in the form's order.
+    pub(super) fn take_worded(&mut self) {
+        for section in std::mem::take(&mut self.worded) {
+            let held = self
+                .sections
+                .iter()
+                .any(|held| held.slot.slice == section.slot.slice);
+            if !held {
+                self.sections.push(section);
+            }
+        }
     }
 }
 

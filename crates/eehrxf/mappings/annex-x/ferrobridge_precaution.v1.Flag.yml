@@ -4,7 +4,8 @@
 # 1.1.0) to a FHIR R4 Flag, the draft EEHRxF Annex X data group EHDSAlert:
 # the condition to heed as the code, its status and its valid period. An
 # active precaution is an `active` Flag; a resolved or refuted one is
-# `inactive`, which goes back in as resolved.
+# `inactive`, which goes back in as resolved. An alert with no status goes out
+# as `active`; the server gives one whose valid period has ended as `inactive`.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -88,6 +89,23 @@ mappings:
           targetAttribute: "defining_code/code_string"
           operator: "one of"
           criteria: "at0019"
+
+  # R4 has Flag.status 1..1, and an alert the client never sees is the worse error, so one that states no
+  # status is active (our own design).
+  - name: "statusAbsent"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0014]"
+      operator: "empty"
+    manual:
+      - name: "active"
+        fhir:
+          - path: "status"
+            value: "active"
 
   - name: "period"
     with:

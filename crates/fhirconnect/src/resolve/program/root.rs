@@ -45,6 +45,15 @@ impl Root {
         }
     }
 
+    /// Returns a copy of this root with the mappings `kept` admits.
+    pub(crate) fn only(&self, kept: impl Fn(&Mapping) -> bool) -> Self {
+        let mappings = self.mappings.iter().filter(|mapping| kept(mapping));
+        Self {
+            mappings: mappings.cloned().collect(),
+            ..self.clone()
+        }
+    }
+
     /// Returns the template node of this root, `None` when the template
     /// holds no node at the archetype's path.
     #[must_use]

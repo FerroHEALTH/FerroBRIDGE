@@ -20,6 +20,7 @@
 //! them. [`FhirResourceId`], [`ExternalResourceId`] and [`PersonId`] are the
 //! three this side owns.
 
+pub mod allergy;
 pub mod cache;
 pub mod claims;
 pub mod created;
@@ -32,6 +33,7 @@ pub mod message;
 pub mod person;
 pub mod placed;
 pub mod record;
+pub mod recorded;
 pub mod result;
 pub mod state;
 pub mod store;

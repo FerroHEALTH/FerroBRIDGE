@@ -1,0 +1,1 @@
+- An alert the record states no status for, or one it calls unknown, reaches a FHIR client. A search left it out, so nobody saw the warning. It is given as active, or as inactive when its valid period has ended, and its text says that the record states no status.

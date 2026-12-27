@@ -36,9 +36,11 @@ use ferrobridge_server::sources::{Fixed, Routes, Source};
 use ferrobridge_testkit::mllp_tls::{ClientIdentity, Keys, Pki};
 use ferrobridge_testkit::post_quantum::Peer;
 use ferrobridge_testkit::stubs::terminology;
+use ferrohealth_server::section::{ClientAuth, TlsSection};
 use ferrohealth_usage_report::window::{Counts, Window};
 use std::error::Error;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -174,8 +176,38 @@ const COMPLETIONS: [(&str, &str); 7] = [
     ("LA", "Legally authenticated"),
 ];
 
-/// A terminology server loaded with [`TRANSLATED`] and [`COMPLETIONS`], alone or in a
-/// `batch`. Every other translation states no match, and every other code is not found.
+/// The names of code systems (HL7 table 0396) the registry of the stub settles.
+const NAMED_SYSTEMS: [(&str, &str); 2] = [
+    ("RXNORM", "http://www.nlm.nih.gov/research/umls/rxnorm"),
+    ("SCT", "http://snomed.info/sct"),
+];
+
+/// The codes of an allergy the stub holds: a medicine of `RxNorm`, two of SNOMED CT, and of
+/// HL7's own tables a severity (0128) and clinical statuses (0438).
+const OF_ALLERGIES: [[&str; 3]; 6] = [
+    [NAMED_SYSTEMS[0].1, "7980", "penicillin G"],
+    [NAMED_SYSTEMS[1].1, "91935009", "Allergy to peanut"],
+    [NAMED_SYSTEMS[1].1, "716186003", "No known allergy"],
+    [
+        "http://terminology.hl7.org/CodeSystem/v2-0128",
+        "SV",
+        "Severe",
+    ],
+    [
+        "http://terminology.hl7.org/CodeSystem/v2-0438",
+        "S",
+        "suspect",
+    ],
+    [
+        "http://terminology.hl7.org/CodeSystem/v2-0438",
+        "I",
+        "confirmed but inactive",
+    ],
+];
+
+/// A terminology server loaded with [`TRANSLATED`], [`COMPLETIONS`] and
+/// [`OF_ALLERGIES`], alone or in a `batch`. Every other translation states no match, and
+/// every other code is not found.
 #[derive(Debug, Clone, Copy)]
 struct Tables;
 
@@ -205,6 +237,7 @@ impl Respond for Tables {
                 let completions = COMPLETIONS.map(|(code, display)| [COMPLETION, code, display]);
                 let known = translated
                     .chain(completions)
+                    .chain(OF_ALLERGIES)
                     .find(|[of, name, _]| system == *of && code == *name);
                 let Some([of, _, display]) = known else {
                     let absent =
@@ -264,6 +297,16 @@ async fn mount_terminology(server: &MockServer, maps: u32) {
         .with_priority(1)
         .mount(server)
         .await;
+    for named in NAMED_SYSTEMS {
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path("/r4/NamingSystem"))
+            .and(matchers::query_param("kind", "codesystem"))
+            .and(matchers::query_param("value", named.0))
+            .respond_with(terminology::code_system_names(&[named]))
+            .with_priority(1)
+            .mount(server)
+            .await;
+    }
     Mock::given(matchers::method("GET"))
         .and(matchers::path("/r4/NamingSystem"))
         .respond_with(terminology::naming_systems(&[]))
@@ -379,6 +422,34 @@ pub(crate) fn route(
     })
 }
 
+/// The TLS files of the test PKI.
+static TLS: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
+    let directory = tempfile::tempdir().expect("a directory");
+    write_tls(directory.path(), &PKI, &PKI).expect("the files are written");
+    directory
+});
+
+/// Writes the certificate and the key of `server`, and the authority of
+/// `clients`, to `directory`.
+fn write_tls(directory: &Path, server: &Pki, clients: &Pki) -> std::io::Result<()> {
+    std::fs::write(directory.join("chain.pem"), server.server_certificate())?;
+    std::fs::write(directory.join("key.pem"), server.server_key())?;
+    std::fs::write(directory.join("authorities.pem"), clients.ca())
+}
+
+/// Returns the listener's TLS over the files [`write_tls`] wrote to `directory`.
+fn tls_of(directory: &Path) -> Result<Tls, ferrohealth_server::tls::TlsError> {
+    Tls::open(&TlsSection {
+        certificate_file: directory.join("chain.pem"),
+        key_file: directory.join("key.pem"),
+        client_auth: ClientAuth::Required,
+        client_ca_file: Some(directory.join("authorities.pem")),
+        reload_interval: None,
+        healthcheck_identity_file: None,
+        min_version: ferrohealth_config::tls::TlsVersion::Tls13,
+    })
+}
+
 /// Returns the TLS listener's settings over the test PKI.
 pub(crate) fn listeners() -> Hl7v2Settings {
     Hl7v2Settings {
@@ -388,18 +459,7 @@ pub(crate) fn listeners() -> Hl7v2Settings {
         max_connections: core::num::NonZeroUsize::new(16).expect("a positive limit"),
         authority_max_age: Duration::from_secs(600),
         registration_wait: Duration::from_secs(5),
-        tls: Some(Tls {
-            acceptor: ferrobridge_hl7v2::mllp::tls::acceptor(
-                PKI.server_certificate().as_bytes(),
-                PKI.server_key().as_bytes(),
-                PKI.ca().as_bytes(),
-                ferrohealth_server::tls::provider(),
-                ferrohealth_server::tls::protocol_versions(
-                    ferrohealth_config::tls::TlsVersion::Tls13,
-                ),
-            )
-            .expect("the acceptor builds"),
-        }),
+        tls: Some(tls_of(TLS.path()).expect("the TLS files read")),
         plain: None,
     }
 }
@@ -685,11 +745,7 @@ impl Running {
         log: Option<Arc<AccessLog>>,
         opt: &str,
     ) -> Result<Self, Box<dyn Error>> {
-        let set = (
-            std::path::Path::new(FIXTURES),
-            "ferrobridge.diagnose.v1",
-            opt,
-        );
+        let set = (Path::new(FIXTURES), "ferrobridge.diagnose.v1", opt);
         Box::pin(Self::start_set(wiring, lookup, log, set)).await
     }
 
@@ -700,7 +756,17 @@ impl Running {
         wiring: Wiring,
         lookup: ResponseTemplate,
         log: Option<Arc<AccessLog>>,
-        (directory, template, opt): (&std::path::Path, &str, &str),
+        set: (&Path, &str, &str),
+    ) -> Result<Self, Box<dyn Error>> {
+        Self::start_echoing(wiring, lookup, log, (set, Echo::Sent)).await
+    }
+
+    /// Starts the same over a CDR that answers a contribution as `echo` says.
+    async fn start_echoing(
+        wiring: Wiring,
+        lookup: ResponseTemplate,
+        log: Option<Arc<AccessLog>>,
+        ((directory, template, opt), echo): ((&Path, &str, &str), Echo),
     ) -> Result<Self, Box<dyn Error>> {
         let cdr = MockServer::start().await;
         Mock::given(matchers::method("GET"))
@@ -719,7 +785,7 @@ impl Running {
             .respond_with(lookup)
             .mount(&cdr)
             .await;
-        mount_echo(&cdr, CONTAINERS, Echo::Sent).await;
+        mount_echo(&cdr, CONTAINERS, echo).await;
         let set = programs::read_set(directory)?;
         let templates =
             programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
@@ -741,10 +807,25 @@ impl Running {
         })
     }
 
+    /// Starts another replica: a face over the same CDR and state store, with
+    /// the mappings of `directory` and claims of its own.
+    async fn replica(&self, wiring: Wiring, directory: &Path) -> Result<Serving, Box<dyn Error>> {
+        let set = programs::read_set(directory)?;
+        let sets = std::slice::from_ref(&set);
+        let templates = programs::fetch_templates(sets, &client(&self.cdr), None).await?;
+        let facade = Facade::new(
+            programs::compile_sets(sets, &templates)?,
+            self.facade.store_handle(),
+            self.facade.client().clone(),
+            self.facade.settings().clone(),
+        );
+        Serving::start_routed(Arc::new(facade), wiring, None).await
+    }
+
     /// Has the CDR hold every template of the fixtures in another form than
     /// the server ships it, so each mapping waits for its own.
     pub(crate) async fn hold_templates(&self) -> Result<(), Box<dyn Error>> {
-        let set = programs::read_set(std::path::Path::new(FIXTURES))?;
+        let set = programs::read_set(Path::new(FIXTURES))?;
         let sets = std::slice::from_ref(&set);
         let templates = programs::fetch_templates(sets, &client(&self.cdr), None).await?;
         let holds = Arc::new(Holds::default());
@@ -843,6 +924,7 @@ mod authors;
 mod certificate;
 mod clinician;
 mod correction_record;
+mod disposition;
 mod documents;
 mod domains;
 mod dry_run;
@@ -866,6 +948,7 @@ mod repeats;
 mod reports;
 mod routes;
 mod same_order;
+mod senders;
 mod tables;
 mod times;
 mod translated;

@@ -8,6 +8,7 @@ use ferrobridge_server::hl7v2::death::{About, Dated, Outcome, Said, Word, decide
 use ferrobridge_server::hl7v2::visit::read::Trigger;
 use ferrobridge_server::identity::death::DeathRecord;
 use ferrobridge_server::identity::placed::Digest;
+use ferrobridge_server::identity::recorded::Recorded;
 use jiff::Timestamp;
 
 /// One message: what it does to a visit, the visit, its hour and what it says.
@@ -24,11 +25,11 @@ fn apply(record: &mut DeathRecord, told: Told, dated: Dated) -> Outcome {
     let (trigger, visit, hour, said) = told;
     let about = About {
         trigger,
-        visit: Digest::of(visit.as_bytes()),
-        numbered: !visit.is_empty(),
+        visit: (!visit.is_empty()).then(|| Digest::of(visit.as_bytes())),
         kept: true,
     };
     let at = Timestamp::from_second(hour * 3600).expect("an instant");
+    let at = at.into();
     decide(record, &about, Word { at, said, dated })
 }
 
@@ -46,6 +47,49 @@ fn run(messages: &[Told]) -> (Outcome, bool) {
 #[test]
 fn a_cancelled_discharge_takes_its_death_along() {
     assert_eq!((Outcome::TakenBack, false), run(&[DIED, CANCEL]));
+}
+
+#[test]
+fn a_cancel_without_a_visit_number_takes_no_death_back() {
+    let discharge = |hour| (Some(Trigger::Discharge), "", hour, Said::Died);
+    let cancel = (Some(Trigger::CancelDischarge), "", 14, Said::Nothing);
+    let two = [discharge(12), discharge(13), cancel];
+    assert_eq!((Outcome::StillStated, true), run(&two), "a person looks");
+    assert_eq!((Outcome::StillStated, true), run(&[discharge(12), cancel]));
+    // The death of another discharge that arrives after the cancel is taken.
+    assert_eq!((Outcome::AsSaid, true), run(&[cancel, discharge(13)]));
+}
+
+#[test]
+fn a_death_and_its_cancel_of_one_minute_are_ordered_by_their_messages() {
+    let word = |second: i64, said| {
+        let noon = Timestamp::from_second(12 * 3600).expect("an instant");
+        let made = Timestamp::from_second(12 * 3600 + second).expect("an instant");
+        Word {
+            at: Recorded::new(noon, Some(made)),
+            said,
+            dated: Dated::Unsaid,
+        }
+    };
+    let about = |trigger| About {
+        trigger: Some(trigger),
+        visit: Some(Digest::of(b"one")),
+        kept: true,
+    };
+    let died = |second| (about(Trigger::Discharge), word(second, Said::Died));
+    let cancel = |second| (about(Trigger::CancelDischarge), word(second, Said::Nothing));
+    for (messages, dead) in [
+        ([died(1), cancel(2)], false),
+        ([cancel(2), died(1)], false),
+        ([cancel(1), died(2)], true),
+        ([died(2), cancel(1)], true),
+    ] {
+        let mut record = DeathRecord::default();
+        for (about, word) in messages {
+            decide(&mut record, &about, word);
+        }
+        assert_eq!(dead, record.dead());
+    }
 }
 
 #[test]

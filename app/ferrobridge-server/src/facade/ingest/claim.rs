@@ -4,19 +4,36 @@
 //! The claims a delivery takes on its source keys before it reads the
 //! identity map.
 
+use std::fmt;
+
 use http::StatusCode;
 
+use crate::cdr::ids::EhrId;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::request::Inbound;
 use crate::identity::claims::Claim;
 use crate::identity::claims::Contended;
 use crate::identity::record::SourceVersion;
+use crate::identity::store::StoreError;
 
+use super::Cause;
 use super::Ingest;
 use super::Mapped;
 use super::Refused;
 use super::binding::resource_source;
+
+/// What a face holds for a Bundle in every replica while it is committed.
+///
+/// No specification governs it: our own design.
+#[async_trait::async_trait]
+pub(crate) trait Hold: fmt::Debug + Send + Sync {
+    /// Notes that the commit in the EHR `ehr_id` begins, before the CDR is called.
+    ///
+    /// Answers `false` when another delivery has taken what was held, so nothing
+    /// may be committed.
+    async fn begin(&self, ehr_id: &EhrId) -> Result<bool, StoreError>;
+}
 
 /// Returns the keys one Bundle delivery claims.
 ///
@@ -67,7 +84,18 @@ fn in_flight(at: impl IntoIterator<Item = String>) -> Refused {
             .diagnosing("another in-flight delivery holds this entry")
             .at(place)
     }));
-    Refused::of(StatusCode::CONFLICT, issues)
+    Refused::of(StatusCode::CONFLICT, issues).with_cause(Cause::InFlight)
+}
+
+/// Returns the refusal of a delivery whose hold another replica has taken over: a
+/// `503`, since the same delivery can be sent again as it is.
+pub(super) fn taken_over() -> Refused {
+    Refused::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        Issue::error(IssueType::Transient).diagnosing(
+            "another delivery about the same thing is in flight, so nothing is committed; retry once it settles",
+        ),
+    )
 }
 
 /// Returns the refusal of a delivery that commits a source its claim does
@@ -81,6 +109,14 @@ pub(super) fn unclaimed() -> Refused {
 }
 
 impl<'a> Ingest<'a> {
+    /// Returns this ingest telling `hold` of each EHR it commits a Bundle in, before
+    /// it does.
+    #[must_use]
+    pub(crate) const fn with_hold(mut self, hold: &'a dyn Hold) -> Self {
+        self.hold = Some(hold);
+        self
+    }
+
     /// Claims the source keys of `inbound` for one delivery.
     ///
     /// The caller takes the claim before it reads the identity map and holds

@@ -51,8 +51,9 @@ you use; the range is the same caret range.
   [`hl7v2-types`](https://docs.rs/hl7v2-types). A Z-segment, a segment out of
   place and a field past its segment's table are counted outcomes; a missing
   required segment or field is a refusal.
-- `ack`: the original-mode acknowledgment, `AA`, `AE` with one `ERR` per
-  refusal, or `AR`, echoing MSH-10 in MSA-2.
+- `ack`: the acknowledgment, echoing MSH-10 in MSA-2: `AA`, `AE` with one `ERR`
+  per refusal, or `AR` in original mode, and `CA`, `CE` or `CR` for a message
+  whose MSH-15 asks for an accept acknowledgment.
 - `write`: any message composed from segments, fields, repetitions,
   components and subcomponents in the message's delimiters, each value
   escaped by HL7 v2.9 chapter 2 §2.7.1 or echoed as read, checked against the

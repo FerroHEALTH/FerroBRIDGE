@@ -30,6 +30,7 @@ use crate::misfiled::carry;
 
 use super::Cause;
 use super::Ingest;
+use super::Provenance;
 use super::Refused;
 use super::refusal::{cdr_refusal, store_refusal};
 
@@ -67,14 +68,15 @@ pub(super) fn written_since() -> Refused {
 
 impl Ingest<'_> {
     /// Returns this ingest withdrawing the compositions `containers` name, which
-    /// stand in `ehr_id`, in the CONTRIBUTION [`Ingest::ingest_bundle`] commits.
+    /// stand in `ehr_id`, beside those it withdraws already, in the CONTRIBUTION
+    /// [`Ingest::ingest_bundle`] commits.
     ///
     /// One that is deleted already is passed over, and an entry that updates
     /// one of them refuses the Bundle.
     #[must_use]
     pub fn with_withdrawals(mut self, ehr_id: EhrId, containers: Vec<HierObjectId>) -> Self {
-        self.withdrawals = containers;
-        self.withdrawn_from = Some(ehr_id);
+        self.withdrawals.extend(containers);
+        self.withdrawn_from.get_or_insert(ehr_id);
         self
     }
 
@@ -82,7 +84,7 @@ impl Ingest<'_> {
     /// while that is its latest version, so nothing another writer stored since goes with it.
     #[must_use]
     pub fn withdrawn_at(mut self, versions: impl IntoIterator<Item = String>) -> Self {
-        self.withdrawn_at = versions.into_iter().collect();
+        self.withdrawn_at.extend(versions);
         self
     }
 
@@ -110,7 +112,9 @@ impl Ingest<'_> {
                 versions,
             });
         }
-        let (contribution, _returned) = self.commit_all(ehr_id, &[], &[], &versions).await?;
+        let (contribution, _returned) = self
+            .commit_all(ehr_id, (&[], &[], &versions), &Provenance::EachResource)
+            .await?;
         self.forget_withdrawn(&versions).await?;
         Ok(Withdrawn {
             contribution: Some(contribution),

@@ -78,6 +78,23 @@ fn an_ecg_that_only_a_device_has_read_is_no_final_report() -> Result<(), Box<dyn
     let said = only(&bundle, "Observation")?;
     assert_eq!(said["status"], "preliminary", "{said}");
     assert_eq!(said["code"]["text"], "Device interpretation", "{said}");
+    let coding = |system: &str, code: &str, display: &str| {
+        serde_json::json!([{
+            "system": format!("http://terminology.hl7.org/CodeSystem/{system}"),
+            "code": code,
+            "display": display
+        }])
+    };
+    assert_eq!(
+        said["category"][0]["coding"],
+        coding("observation-category", "procedure", "Procedure"),
+        "{said}"
+    );
+    assert_eq!(
+        said["code"]["coding"],
+        coding("v3-NullFlavor", "OTH", "other"),
+        "no code of the value set says what it is: {said}"
+    );
     assert_eq!(
         said["valueCodeableConcept"]["text"], "Synthetic possible infarction.",
         "{said}"

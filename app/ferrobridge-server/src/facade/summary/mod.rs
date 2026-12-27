@@ -393,13 +393,9 @@ async fn by_id(
     let person = patients.look_up(Subject::Patient(id.to_owned())).await?;
     let (demographic, class) = party::reach(client, &loaded)?;
     let held = party::get(demographic, class, PATIENT, uid.value()).await?;
-    let rendered = party::render(
-        facade.renders(),
-        &loaded,
-        &party::accept(&loaded, PATIENT, id, &held)?,
-        &held.version,
-    )
-    .await?;
+    let programs = facade.programs();
+    let accepted = party::accept(&programs, &loaded, (PATIENT, id), &held)?;
+    let rendered = party::render(facade.renders(), &accepted).await?;
     crate::cdr::reach::touched(
         crate::cdr::reach::Touch::Read,
         None,

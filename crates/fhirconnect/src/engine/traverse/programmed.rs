@@ -11,12 +11,14 @@
 //! whole FHIR element going in and the values at its ports coming out, and
 //! the engine writes what it returns where the binding places it.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
 use openehr_mapping_core::composition::PositionError;
 use openehr_mapping_core::composition::RmPosition;
 
+use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::SkipReason;
 use crate::engine::outcome::Warning;
@@ -75,6 +77,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         code: &str,
         ports: &[Port],
     ) -> Result<Vec<Binding>, EngineError> {
+        if let Some(taken) = self.admitted(mapping, (code, ports), inputs)? {
+            return self.values(mapping, parent, &taken);
+        }
         if let Some(taken) = self.chosen(mapping, code, inputs)? {
             for input in inputs.iter().filter(|input| !taken.contains(input)) {
                 let location = self.locate(mapping, input);
@@ -105,13 +110,53 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 self.arrives(mapping.name(), Some(target), (input, &binding.elements));
                 self.arrivals.narrow(member);
             }
-            let wrote = self.programmed_in(mapping, code, ports, &element, binding)?;
+            let taken = self.among(mapping, target, input, (code, &element))?;
+            let wrote = self
+                .programmed_in(mapping, code, ports, &taken, binding)
+                .map_err(|refused| refused_over(refused, &self.locate(mapping, input)))?;
             if wrote && (members.is_empty() || !held.is_empty()) {
                 self.takes(mapping, input, &held);
             }
             self.arrivals.end();
         }
         Ok(bindings)
+    }
+
+    /// Returns `element`, the one `input` names, as the function takes it beside
+    /// the other entries of its list.
+    fn among<'element>(
+        &self,
+        mapping: &Mapping,
+        target: &FhirTarget,
+        input: &Occurrence,
+        (code, element): (&str, &'element Value),
+    ) -> Result<Cow<'element, Value>, EngineError> {
+        let above = |indices: &[usize]| indices.split_last().map(|(_, above)| above.to_vec());
+        let list = above(input.indices());
+        let matches = self.matches_of(mapping.name(), target)?;
+        let others: Vec<(&Occurrence, &Value)> = matches
+            .iter()
+            .filter(|other| {
+                let at = other.occurrence();
+                at != input && list.is_some() && above(at.indices()) == list
+            })
+            .filter_map(|other| Some((other.occurrence(), other.value()?)))
+            .collect();
+        let functions = self.seams.functions();
+        let beside: Vec<&Value> = others.iter().map(|&(_, other)| other).collect();
+        let taken = functions.among(code, element, &beside).map_err(|source| {
+            let refused = refusal(mapping, code, source);
+            // The entry that is refused on its own is the one to name.
+            let named = core::iter::once((input, element))
+                .chain(others.iter().copied())
+                .find(|&(_, entry)| functions.among(code, entry, &[]).is_err())
+                .map(|(at, _)| self.locate(mapping, at));
+            match named {
+                Some(at) => refused_over(refused, &at),
+                None => refused,
+            }
+        })?;
+        Ok(taken.map_or(Cow::Borrowed(element), Cow::Owned))
     }
 
     /// Runs the function over every input going out of openEHR and writes the
@@ -187,6 +232,40 @@ impl<T: Table + ?Sized> Run<'_, T> {
         Ok(bindings)
     }
 
+    /// Returns the `inputs` a guard lets the row run over, and `None` for a function
+    /// that is none.
+    ///
+    /// Looking at a value carries nothing of it, so what a closed guard holds back is
+    /// named as left out.
+    fn admitted(
+        &self,
+        mapping: &Mapping,
+        (code, ports): (&str, &[Port]),
+        inputs: &[Occurrence],
+    ) -> Result<Option<Vec<Occurrence>>, EngineError> {
+        let admits = |values: &Ports| {
+            let functions = self.seams.functions();
+            let admits = functions.admits(code, values);
+            admits.map_err(|source| refusal(mapping, code, source))
+        };
+        if admits(&Ports::new())?.is_none() {
+            return Ok(None);
+        }
+        if self.direction == Direction::FhirToOpenehr {
+            return Ok(Some(inputs.to_vec()));
+        }
+        let mut taken = Vec::with_capacity(inputs.len());
+        for input in inputs {
+            let before = self.carried.take();
+            let values = self.held_at(mapping, ports, input);
+            self.carried.replace(before);
+            if admits(&values?)? == Some(true) {
+                taken.push(input.clone());
+            }
+        }
+        Ok(Some(taken))
+    }
+
     /// Returns the `inputs` a function that chooses among the entries of a list
     /// takes, every one coming out, and `None` for any other function.
     fn chosen(
@@ -208,6 +287,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
             if let Some(entry) = self.fhir_element(mapping, target, input)? {
                 entries.push(entry);
                 held.push(input);
+            }
+        }
+        if entries.len() > 1 {
+            for entry in &mut entries {
+                self.state_type(mapping, entry)?;
             }
         }
         Ok(functions.chosen(code, &entries).map(|places| {
@@ -479,6 +563,20 @@ impl<T: Table + ?Sized> Run<'_, T> {
         ports: &[Port],
         input: &Occurrence,
     ) -> Result<Option<Value>, EngineError> {
+        let values = self.held_at(mapping, ports, input)?;
+        self.seams
+            .functions()
+            .to_fhir(code, &values)
+            .map_err(|source| refusal(mapping, code, source))
+    }
+
+    /// Returns the values the ports of a function hold for one input instance.
+    fn held_at(
+        &self,
+        mapping: &Mapping,
+        ports: &[Port],
+        input: &Occurrence,
+    ) -> Result<Ports, EngineError> {
         let mut values = Ports::new();
         if let Some(anchor) = mapping.openehr() {
             let positions = Self::positions_of(mapping, input, anchor)?;
@@ -519,10 +617,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 values = values.with_each(port.name(), data);
             }
         }
-        self.seams
-            .functions()
-            .to_fhir(code, &values)
-            .map_err(|source| refusal(mapping, code, source))
+        Ok(values)
     }
 
     /// Returns the FHIR element one input occurrence names, `None` when the
@@ -647,6 +742,34 @@ fn refusal(mapping: &Mapping, code: &str, source: MappingCodeError) -> EngineErr
     EngineError::MappingCode {
         mapping: String::from(mapping.name()),
         code: String::from(code),
+        element: None,
         source: Box::new(source),
     }
+}
+
+/// Returns `refused` with the element at `location` named in it. An element that
+/// is not admitted is what is wrong, so its refusal names no mapping and no function.
+fn refused_over(mut refused: EngineError, location: &Location) -> EngineError {
+    if let EngineError::MappingCode {
+        element: ref mut over,
+        ref source,
+        ..
+    } = refused
+    {
+        let named = location.fhir().map(|path| {
+            location
+                .resource()
+                .map_or_else(|| path.to_owned(), |held| format!("{path} of {held}"))
+        });
+        if let (&MappingCodeError::NotAdmitted { reason }, Some(element)) =
+            (&**source, named.as_ref())
+        {
+            return EngineError::NotAdmitted {
+                element: element.clone(),
+                reason,
+            };
+        }
+        *over = named;
+    }
+    refused
 }

@@ -23,12 +23,22 @@ use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan as _};
 
+use crate::identity::recorded::Recorded;
 use crate::identity::visit::{TimeSource, Times, Told, VisitField, VisitRecord};
 
 /// The hours by which a day somewhere begins before, and ends after, the day in
 /// UTC.
 const AHEAD: i64 = 14;
 const BEHIND: i64 = 12;
+
+/// Whether `event`, when the event of a message took place, is the start or the end of
+/// the visit `record`, or since when the patient is at its place.
+#[must_use]
+pub fn takes(record: &VisitRecord, event: &Told) -> bool {
+    let place = record.places.standing();
+    let since = place.and_then(|place| place.since.as_ref());
+    [record.times.start(), record.times.end(), since].contains(&Some(event))
+}
 
 impl Times {
     /// Returns the start that stands.
@@ -86,7 +96,7 @@ impl Times {
     }
 
     /// Takes back every end told up to `at`.
-    pub(super) fn reopens(&mut self, at: Timestamp) {
+    pub(super) fn reopens(&mut self, at: Recorded) {
         self.reopened = self.reopened.max(Some(at));
         self.ends.retain(|held| held.at > at);
     }
@@ -137,12 +147,12 @@ fn ends_better(told: &Told, held: &Told) -> bool {
 /// Returns the latest instant `told` can mean, so a day alone is no earlier
 /// than an hour of it.
 fn latest(told: &Told) -> Timestamp {
-    span(&told.text).map_or(told.at, |(_, latest)| latest)
+    span(&told.text).map_or(told.at.event(), |(_, latest)| latest)
 }
 
 /// Returns the first and the last instant the FHIR `dateTime` `text` can mean:
 /// a day without a zone is that day anywhere.
-fn span(text: &str) -> Option<(Timestamp, Timestamp)> {
+pub(super) fn span(text: &str) -> Option<(Timestamp, Timestamp)> {
     if let Ok(instant) = text.parse::<Timestamp>() {
         return Some((instant, instant));
     }

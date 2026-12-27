@@ -1,0 +1,1 @@
+- A section of a European document or a patient summary whose text says more than its entries, such as what was left out or where an entry comes from, now has the narrative status `additional`. It had `generated`, with which a receiver may drop the text (#3442).

@@ -331,7 +331,15 @@ something else writes no row, and the run report counts it under `left_out` by r
 - A laboratory result that is not final: Registered, Partial, Preliminary, Cancelled or
   Entered in error (`CLUSTER.laboratory_test_analyte.v1`, Result status). So is each
   result of a report that was entered in error (`OBSERVATION.laboratory_test_result.v1`,
-  Overall test status). A result without a status, or with a code of your own, is written.
+  Overall test status).
+- A laboratory result that nothing says is final. Its own Result status counts, and where
+  it states none, the Overall test status of its test. Several statuses can stand beside
+  each other: one finished status (Final, Corrected, Amended or Appended) is enough, and one
+  that is not finished decides against it. A status in words or with a code of your own
+  decides nothing, so a result with nothing else is left out. A row reads as final, and no
+  CDM column says otherwise. If your system leaves the status out in both places or writes
+  its own, have it write a code of the archetype, and run the whole ETL again, without
+  `--resume` and `--since`: both pass over what did not change.
 
 An action in the state active counts as performed. That is a limit of what the state can
 say: a step such as a review also leaves an action active, and each archetype gives its
@@ -438,6 +446,9 @@ rows can tie on the commit instant. The `ORDER BY` of both queries therefore
 ends in `v/uid/value`, the uid of the `VERSION v[LATEST_VERSION]` variable,
 which names one row each, and the bridge refuses to load a query whose order
 ends in anything else.
+
+`[cdr.endpoint] timeout` is two minutes at most, and a longer one stops `etl run` too, so give a slow
+query a smaller `page_size`.
 
 The bridge also refuses a query that orders by a path it does not select
 under an alias, since it reads each key's value from the row, and a query

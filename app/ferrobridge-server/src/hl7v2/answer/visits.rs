@@ -3,13 +3,37 @@
 
 //! The answers to a message whose visit is not stored.
 
-use ferrobridge_hl7v2::ack::{Code, Error};
-use ferrobridge_hl7v2::parse::ErrorCode;
+use ferrobridge_hl7v2::ack::{Code, Error, Severity};
+use ferrobridge_hl7v2::parse::{ErrorCode, Location};
+use http::StatusCode;
 
-use super::{of_refusal, one, reason_of_refusal};
+use super::tally::Tally;
+use super::{Settled, of_refusal, one, reason_of_refusal};
 use crate::hl7v2::visit::plan::Refusal;
 use crate::hl7v2::visit::read::Unreadable;
 use crate::hl7v2::visit::stored;
+
+/// What the sender of a visit that names no clinician is told when the CDR refuses it.
+const UNATTENDED: &str = "the message names no clinician with a number and the authority that gave it, and the clinical data repository did not take the visit: it can ask for one, so send the operator (EVN-5) or a doctor (PV1-7) with both; what it answered follows";
+
+/// Returns the error of a message whose visit the CDR refused for its content while
+/// the message names no clinician, `None` for any other.
+pub(in crate::hl7v2) fn unattended(settled: &Settled, tally: &Tally) -> Option<Error> {
+    let Settled::Refused(refused) = settled else {
+        return None;
+    };
+    let of_content = [StatusCode::BAD_REQUEST, StatusCode::UNPROCESSABLE_ENTITY];
+    let is_refused = (refused.upstream()).is_some_and(|status| of_content.contains(&status));
+    (tally.is_unattended && is_refused).then(|| Error {
+        severity: Severity::Error,
+        locations: vec![
+            Location::segment("EVN", 1).with_field(5),
+            Location::segment("PV1", 1).with_field(7),
+        ],
+        code: ErrorCode::RequiredFieldMissing,
+        text: String::from(UNATTENDED),
+    })
+}
 
 /// Returns the answer to a message whose visit is not stored: `AR` when it is
 /// to be sent again as it is, and else `AE` at the field at fault.
@@ -81,5 +105,35 @@ pub(super) fn reason_of_visit(fault: &stored::Fault) -> Option<(&'static str, &'
         )),
         stored::Fault::Record(refused) => reason_of_refusal(refused),
         stored::Fault::Contended | stored::Fault::State(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use http::StatusCode;
+
+    use super::unattended;
+    use crate::facade::ingest::Refused;
+    use crate::facade::outcome::{Issue, IssueType};
+    use crate::hl7v2::answer::Settled;
+    use crate::hl7v2::answer::tally::Tally;
+
+    #[test]
+    fn a_visit_the_cdr_refuses_names_the_clinician_it_lacks() {
+        let refused = |status| {
+            let issues = vec![Issue::error(IssueType::Invalid)];
+            Settled::Refused(Refused::of(status, issues).with_upstream(Some(status)))
+        };
+        let tally = |is_unattended| Tally {
+            is_unattended,
+            ..Tally::default()
+        };
+        let of_content = refused(StatusCode::UNPROCESSABLE_ENTITY);
+        let told = unattended(&of_content, &tally(true)).expect("an error");
+        let places: Vec<String> = told.locations.iter().map(|at| at.erl('^')).collect();
+        assert_eq!(vec!["EVN^1^5", "PV1^1^7"], places);
+        assert!(unattended(&of_content, &tally(false)).is_none());
+        let down = refused(StatusCode::SERVICE_UNAVAILABLE);
+        assert!(unattended(&down, &tally(true)).is_none());
     }
 }

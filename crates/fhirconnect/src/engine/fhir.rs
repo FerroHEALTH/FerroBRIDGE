@@ -15,6 +15,7 @@ use fhir_types::codec::Json;
 use fhir_types::codec::Path;
 use fhir_types::codec::Primitive;
 use fhir_types::codec::Value;
+use fhir_types::r4::age::Age;
 use fhir_types::r4::attachment::Attachment;
 use fhir_types::r4::codeable_concept::CodeableConcept;
 use fhir_types::r4::coding::Coding;
@@ -84,6 +85,8 @@ pub enum FhirKind {
     Time,
     /// A `Duration`.
     Duration,
+    /// An `Age`.
+    Age,
     /// A `url`.
     Url,
     /// An `Attachment`.
@@ -136,6 +139,7 @@ impl FhirKind {
             "Count" => Some(Self::Count),
             "time" => Some(Self::Time),
             "Duration" => Some(Self::Duration),
+            "Age" => Some(Self::Age),
             "url" | "uri" => Some(Self::Url),
             "Attachment" => Some(Self::Attachment),
             "Range" => Some(Self::Range),
@@ -184,6 +188,7 @@ impl FhirKind {
             Self::Count => "Count",
             Self::Time => "time",
             Self::Duration => "Duration",
+            Self::Age => "Age",
             Self::Url => "url",
             Self::Attachment => "Attachment",
             Self::Range => "Range",
@@ -230,6 +235,8 @@ pub enum FhirValue {
     Time(Time),
     /// A `Duration`.
     Duration(Box<Duration>),
+    /// An `Age`.
+    Age(Box<Age>),
     /// A `url`.
     Url(Url),
     /// An `Attachment`.
@@ -294,6 +301,7 @@ impl FhirValue {
             Self::Count(_) => FhirKind::Count,
             Self::Time(_) => FhirKind::Time,
             Self::Duration(_) => FhirKind::Duration,
+            Self::Age(_) => FhirKind::Age,
             Self::Url(_) => FhirKind::Url,
             Self::Attachment(_) => FhirKind::Attachment,
             Self::Range(_) => FhirKind::Range,
@@ -368,6 +376,9 @@ impl FhirValue {
             FhirKind::Duration => object(value, element, kind)
                 .and_then(|object| Duration::from_json(object, &mut path).map_err(refuse))
                 .map(|duration| Self::Duration(Box::new(duration))),
+            FhirKind::Age => object(value, element, kind)
+                .and_then(|object| Age::from_json(object, &mut path).map_err(refuse))
+                .map(|age| Self::Age(Box::new(age))),
             FhirKind::Url => Url::from_json_parts(Some(value), None, &mut path)
                 .map(Self::Url)
                 .map_err(refuse),
@@ -421,6 +432,7 @@ impl FhirValue {
             Self::Count(ref count) => complex(count.to_json()),
             Self::Time(ref time) => primitive(time.value_json()),
             Self::Duration(ref duration) => complex(duration.to_json()),
+            Self::Age(ref age) => complex(age.to_json()),
             Self::Url(ref url) => primitive(url.value_json()),
             Self::Attachment(ref attachment) => complex(attachment.to_json()),
             Self::Range(ref range) => complex(range.to_json()),

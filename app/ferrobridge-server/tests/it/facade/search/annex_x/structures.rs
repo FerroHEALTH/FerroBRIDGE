@@ -13,12 +13,16 @@
 
 use std::error::Error;
 
+use axum::body::Body;
 use fhirconnect::engine::traverse::error::EngineError;
+use http::Request;
 use http::StatusCode;
+use http::header;
 use serde_json::{Value, json};
 
 use super::super::super::BASE_URL;
 use super::super::super::VERSION_ONE;
+use super::super::super::call;
 use super::super::super::settings;
 use super::super::super::stub::mount_read;
 use super::super::SUBJECT;
@@ -26,6 +30,7 @@ use super::super::get;
 use super::super::matches;
 use super::super::mount_rows;
 use super::annex_x;
+use super::annex_x_stored;
 use super::composition_of;
 use super::entry_row;
 use super::groups::group_body_structure;
@@ -243,6 +248,92 @@ async fn each_other_part_of_the_site_has_a_place() -> Result<(), Box<dyn Error>>
     assert_eq!(
         "Mid-clavicular line",
         landmark["extension"][0]["valueCodeableConcept"]["text"]
+    );
+    Ok(())
+}
+
+/// The interactions the statement offers for the type `named`.
+fn offered(statement: &Value, named: &str) -> Vec<String> {
+    statement["rest"][0]["resource"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|resource| resource["type"] == named)
+        .flat_map(|resource| resource["interaction"].as_array().into_iter().flatten())
+        .filter_map(|interaction| interaction["code"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// A diagnosis holds the site, and a `BodyStructure` does not state its name
+/// (#3163).
+#[tokio::test]
+async fn a_body_structure_on_its_own_is_refused_before_the_cdr_is_asked()
+-> Result<(), Box<dyn Error>> {
+    let harness = annex_x_stored().await?;
+    let group = group_body_structure();
+    let mut resource = group.resource.clone();
+    resource["meta"] = json!({ "profile": [group.profile] });
+    let entry = json!({
+        "fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-000000003163",
+        "resource": resource,
+        "request": { "method": "POST", "url": "BodyStructure" }
+    });
+    let transaction = json!({ "resourceType": "Bundle", "type": "transaction", "entry": [entry] });
+    for (path, sent) in [("/fhir/BodyStructure", &resource), ("/fhir", &transaction)] {
+        let (status, body) = call(
+            harness.app(),
+            Request::post(path)
+                .header(header::CONTENT_TYPE, "application/fhir+json")
+                .body(Body::from(sent.to_string()))?,
+        )
+        .await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{path}: {body}");
+        let told = body.to_string();
+        for named in ["not created on its own", "items[at0002]"] {
+            assert!(told.contains(named), "{path}, {named}: {body}");
+        }
+    }
+    // The dry run says what the create says.
+    let (status, body) = call(
+        harness.app(),
+        Request::post("/fhir/BodyStructure/$validate")
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(resource.to_string()))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!("error", body["issue"][0]["severity"], "{body}");
+    assert!(body.to_string().contains("items[at0002]"), "{body}");
+    // A specimen stands in its report, whose name it does not state either.
+    let specimen = json!({
+        "resourceType": "Specimen",
+        "meta": { "profile": ["http://hl7.eu/fhir/laboratory/StructureDefinition/Specimen-eu-lab"] },
+        "type": { "text": "Synthetic specimen" }
+    });
+    let (status, body) = call(
+        harness.app(),
+        Request::post("/fhir/Specimen")
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(specimen.to_string()))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    assert!(
+        body.to_string().contains("not created on its own"),
+        "{body}"
+    );
+    for (method, path) in [("GET", "/ehr"), ("POST", "/ehr"), ("POST", "/query")] {
+        assert_eq!(0, harness.received(method, path).await, "{method} {path}");
+    }
+    let (_, statement) = get(&harness, "metadata").await?;
+    assert_eq!(
+        vec!["read", "vread", "update", "search-type"],
+        offered(&statement, "BodyStructure"),
+        "{statement}"
+    );
+    assert!(
+        offered(&statement, "Condition").contains(&String::from("create")),
+        "a diagnosis is created: {statement}"
     );
     Ok(())
 }

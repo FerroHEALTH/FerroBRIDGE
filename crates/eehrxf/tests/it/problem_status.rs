@@ -19,7 +19,8 @@ use serde_json::{Value, json};
 /// One record of a problem and what is told of it.
 #[derive(Debug)]
 pub(crate) struct Case {
-    /// The values of the qualifier, each its element, its code and its words.
+    /// The values of the qualifier, each its element, its code and its words. One in
+    /// words has no code.
     pub(crate) qualifier: &'static [(&'static str, &'static str, &'static str)],
     /// The diagnostic certainty.
     pub(crate) certainty: Option<(&'static str, &'static str)>,
@@ -31,6 +32,8 @@ pub(crate) struct Case {
     pub(crate) clinical: Option<&'static str>,
     /// Whether the date is told.
     pub(crate) abated: bool,
+    /// The notes that quote what no status or date tells, in their order.
+    pub(crate) quoted: &'static [&'static str],
     /// The list it stands in, `None` for a refuted one.
     pub(crate) list: Option<List>,
 }
@@ -60,6 +63,12 @@ const RESOLVING: (&str, &str, &str) = ("at0083", "at0085", "Resolving");
 const NOT_IN_REMISSION: (&str, &str, &str) = ("at0089", "at0092", "Not in remission");
 const ONGOING: (&str, &str, &str) = ("at0001", "at0035", "Ongoing");
 const RECURRENCE: (&str, &str, &str) = ("at0071", "at0096", "Recurrence");
+/// Parts in words, which have no code.
+const RELAPSED_IN_WORDS: (&str, &str, &str) = ("at0083", "", "Relapsed");
+const RETURNED_IN_WORDS: (&str, &str, &str) = ("at0089", "", "Came back");
+const ONGOING_IN_WORDS: (&str, &str, &str) = ("at0001", "", "Goes on since May");
+const FIRST_IN_WORDS: (&str, &str, &str) = ("at0001", "", "First episode");
+const SECOND_IN_WORDS: (&str, &str, &str) = ("at0071", "", "Second time");
 const SUSPECTED: (&str, &str) = ("at0074", "Suspected");
 const PROBABLE: (&str, &str) = ("at0075", "Probable");
 const CONFIRMED: (&str, &str) = ("at0076", "Confirmed");
@@ -72,6 +81,7 @@ const PLAIN: Case = Case {
     verification: None,
     clinical: None,
     abated: false,
+    quoted: &[],
     list: Some(List::Current),
 };
 
@@ -303,13 +313,91 @@ const CLINICAL: &[Case] = &[
     },
 ];
 
+/// The cases of a part in words (#3417): it may say that the illness came back, so no
+/// status that ends it stands beside it, and no list of current problems misses it.
+const IN_WORDS: &[Case] = &[
+    Case {
+        qualifier: &[PAST, RELAPSED_IN_WORDS],
+        quoted: &[
+            "resolution phase in the record: Relapsed",
+            "current or past in the record: Past",
+        ],
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[RESOLVED, FIRST_IN_WORDS],
+        dated: true,
+        quoted: &[
+            "episodicity in the record: First episode",
+            "resolution phase in the record: Resolved",
+            "date of resolution in the record: 2021-04-01T00:00:00Z",
+        ],
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[RESOLVED, RETURNED_IN_WORDS],
+        dated: true,
+        quoted: &[
+            "remission status in the record: Came back",
+            "resolution phase in the record: Resolved",
+            "date of resolution in the record: 2021-04-01T00:00:00Z",
+        ],
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[REMISSION, RELAPSED_IN_WORDS],
+        dated: true,
+        quoted: &[
+            "resolution phase in the record: Relapsed",
+            "remission status in the record: In remission",
+            "date of resolution in the record: 2021-04-01T00:00:00Z",
+        ],
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[INACTIVE, ONGOING_IN_WORDS],
+        quoted: &[
+            "episodicity in the record: Goes on since May",
+            "active or inactive in the record: Inactive",
+        ],
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[RELAPSED_IN_WORDS],
+        dated: true,
+        quoted: &[
+            "resolution phase in the record: Relapsed",
+            "date of resolution in the record: 2021-04-01T00:00:00Z",
+        ],
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[ACTIVE, RETURNED_IN_WORDS],
+        clinical: Some("active"),
+        quoted: &["remission status in the record: Came back"],
+        ..PLAIN
+    },
+    // Which time it is says nothing of whether it lasts, in words as in a code.
+    Case {
+        qualifier: &[PAST, SECOND_IN_WORDS],
+        clinical: Some("inactive"),
+        list: Some(List::Past),
+        quoted: &["occurrence in the record: Second time"],
+        ..PLAIN
+    },
+];
+
 /// Every case.
 pub(crate) fn cases() -> impl Iterator<Item = &'static Case> {
-    VERIFIED.iter().chain(CLINICAL)
+    VERIFIED.iter().chain(CLINICAL).chain(IN_WORDS)
 }
 
-/// The `value` of an element, one of the archetype's own codes.
+/// The `value` of an element, one of the archetype's own codes, or `words` alone
+/// without one.
 fn local(code: &str, words: &str) -> Value {
+    if code.is_empty() {
+        return json!({ "_type": "DV_TEXT", "value": words });
+    }
     json!({
         "_type": "DV_CODED_TEXT", "value": words,
         "defining_code": {
@@ -428,6 +516,14 @@ impl Case {
             condition["abatementDateTime"].is_string(),
             "{self:?}: {condition}"
         );
+        let quoted: Vec<&str> = condition["note"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|note| note["text"].as_str())
+            .filter(|text| text.contains(" in the record: "))
+            .collect();
+        assert_eq!(self.quoted, quoted, "{self:?}: {condition}");
     }
 }
 

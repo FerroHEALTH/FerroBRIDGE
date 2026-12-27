@@ -6,8 +6,11 @@
 
 use std::collections::BTreeSet;
 
+use fhirconnect::resolve::program::target::Target;
+
 use crate::cdr::CdrClient;
 use crate::facade::Facade;
+use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::not_given::NotGiven;
 use crate::facade::handlers::search::Plan;
 use crate::facade::handlers::search::drafts;
@@ -32,18 +35,52 @@ pub(super) struct Page {
     pub(super) matches: Vec<Match>,
     /// Where the next page starts, when there is one.
     pub(super) next: Option<Position>,
-    /// How many entries its rows hold that match and are about somebody else
-    /// than the patient, so they are no resource of the patient.
-    pub(super) left_out: usize,
-    /// How many match and are no resource of the type, by the condition of
-    /// their context.
-    pub(super) not_admitted: usize,
+    /// The entries its rows hold that match and are not in it.
+    pub(super) left_out: LeftOut,
     /// The entries that match and are not given, each holding several values where
     /// its resource takes one.
     pub(super) not_given: Vec<NotGiven>,
     /// The drafts of each plan the page read whole, from its first row to its
     /// last.
     seen: Known,
+}
+
+/// How many entries that match a page leaves out, by the reason.
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct LeftOut {
+    /// Those about somebody else than the patient, so no resource of the
+    /// patient.
+    pub(super) somebody_else: usize,
+    /// Those at a step of their activity that is none their context maps.
+    pub(super) another_step: usize,
+    /// Those that are no resource of the type, by any other condition of their
+    /// context.
+    pub(super) not_admitted: usize,
+}
+
+impl LeftOut {
+    /// Counts `entry` when it is no resource of `plan`, and says whether it is
+    /// none.
+    fn takes(&mut self, plan: &Plan<'_>, entry: &Entry) -> bool {
+        let reason = if !entry.is_about_patient() {
+            &mut self.somebody_else
+        } else if entry.is_admitted() {
+            return false;
+        } else if by_step(plan) {
+            &mut self.another_step
+        } else {
+            &mut self.not_admitted
+        };
+        *reason = reason.saturating_add(1);
+        true
+    }
+
+    /// Adds what another page leaves out.
+    fn add(&mut self, other: Self) {
+        self.somebody_else = self.somebody_else.saturating_add(other.somebody_else);
+        self.another_step = self.another_step.saturating_add(other.another_step);
+        self.not_admitted = self.not_admitted.saturating_add(other.not_admitted);
+    }
 }
 
 /// A page with what the search read to answer it.
@@ -90,8 +127,7 @@ async fn page(
         room: usize::try_from(size).unwrap_or(usize::MAX),
         skip: start.skip,
     };
-    let mut left_out: usize = 0;
-    let mut not_admitted: usize = 0;
+    let mut left_out = LeftOut::default();
     let mut seen = Known::new();
     let mut offset = start.offset;
     for (index, plan) in plans.iter().enumerate().skip(start.declaration) {
@@ -141,12 +177,7 @@ async fn page(
                     if !held.insert((current.version.clone(), entry.ordinal())) {
                         continue;
                     }
-                    if !entry.is_about_patient() {
-                        left_out = left_out.saturating_add(1);
-                        continue;
-                    }
-                    if !entry.is_admitted() {
-                        not_admitted = not_admitted.saturating_add(1);
+                    if left_out.takes(plan, &entry) {
                         continue;
                     }
                     let mapped = render_entry(facade, client, plan, &read, &entry, &orders).await?;
@@ -159,7 +190,6 @@ async fn page(
                                 skip: current.answered,
                             }),
                             left_out,
-                            not_admitted,
                             not_given: tally.not_given,
                             seen,
                         });
@@ -178,7 +208,6 @@ async fn page(
         matches: tally.matches,
         next: None,
         left_out,
-        not_admitted,
         not_given: tally.not_given,
         seen,
     })
@@ -224,8 +253,7 @@ pub(super) async fn page_below_drafts<'a>(
             declaration: position.declaration.saturating_add(own),
             ..position
         });
-        answered.left_out = answered.left_out.saturating_add(last.left_out);
-        answered.not_admitted = answered.not_admitted.saturating_add(last.not_admitted);
+        answered.left_out.add(last.left_out);
     }
     Ok(Answered {
         page: answered,
@@ -373,4 +401,19 @@ impl Reading {
             };
         }
     }
+}
+
+/// Whether the context of `plan` takes the entries of its archetype by the step
+/// of their activity, so one it leaves out is at another step or at none.
+fn by_step(plan: &Plan<'_>) -> bool {
+    let condition = plan.program.program().openehr_condition();
+    condition.is_some_and(|condition| {
+        condition
+            .attributes()
+            .iter()
+            .any(|attribute| match attribute {
+                Target::Openehr(target) => target.path().to_string().contains("ism_transition"),
+                Target::Fhir(_) => false,
+            })
+    })
 }

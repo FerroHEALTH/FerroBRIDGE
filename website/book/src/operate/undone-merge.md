@@ -83,6 +83,35 @@ would go into the record of the other person. An HL7 v2 message is answered `AR`
 so its sender keeps it and sends it again, and a FHIR write `409`. Both say that a
 person has to decide first.
 
+## A list of vaccinations
+
+A registry sends the whole list of a patient with every new vaccination. A vaccination of
+that patient that still stands in the record of the other person is not stored again. The
+answer is `AA` with a warning at its RXA that names this lane, and the rest of the list is
+stored. Once you moved it, the list passes without the warning. When you chose *Leave it
+here*, the next list stores it in the record of the patient.
+
+A vaccination that differs from the one in the other record, by another lot for one, or
+another vaccine under the same order number, is not stored either, since nobody can say yet
+what it corrects. The sender gets a warning that says so at its ORC-3, or at its RXA-5
+without a number, and the failures queue lists it in the lane **HL7 v2** as
+`vaccination-awaits-move`, with the composition to move. A message that brings nothing but
+such vaccinations is answered `AR`, so its sender keeps it. Move the composition first. When
+the message comes again it is a
+[corrected vaccination](hl7v2-face.md#a-vaccination-that-was-corrected) of this patient. To
+dismiss the entry does not end the warning.
+
+One that only may be the same, such as another lot under another number, is stored with a
+warning.
+
+## An allergy
+
+While a person has to decide about a composition with an allergy, a list (`AL1`) or a change
+(`IAM`) of either patient that means it changes nothing and stores no second one. The rest of the
+message is stored, the sender is told, and the failures queue lists it in the lane **HL7 v2** as
+`allergy-awaits-decision`. Once you moved it, the next list of each patient finds or stores their
+own allergy and closes the entry.
+
 ## What FerroBRIDGE cannot see
 
 - **Undecided.** When nothing ever came in under the first person's own number, no

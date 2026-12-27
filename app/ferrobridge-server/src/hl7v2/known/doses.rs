@@ -56,6 +56,8 @@ pub struct Said {
     pub sequence: usize,
     /// The place of its ORC among those of the message, `None` without one.
     pub order: Option<usize>,
+    /// Whether its order number is its own, which `9999` is not.
+    pub numbered: bool,
     /// What tells it from another.
     pub dose: Dose,
 }
@@ -148,6 +150,7 @@ pub fn doses(message: &Message, sender: (&str, &str), store: &dyn Store) -> Vec<
                 found.push(Said {
                     sequence: found.len().saturating_add(1),
                     order: order.map(|(place, _)| place),
+                    numbered: number.is_some_and(|(_, number)| number != NO_NUMBER),
                     dose: Dose {
                         immunization: String::new(),
                         number: number.map(|(issuer, number)| {
@@ -241,6 +244,11 @@ fn of_one_number(one: &Dose, other: &Dose) -> bool {
     one.number.is_some() && one.number == other.number
 }
 
+/// Whether `one` and `other` have two order numbers.
+fn of_two_numbers(one: &Dose, other: &Dose) -> bool {
+    one.number.is_some() && other.number.is_some() && one.number != other.number
+}
+
 /// Whether `one` and `other` give two lots.
 fn of_two_lots(one: &Dose, other: &Dose) -> bool {
     one.lot.is_some() && other.lot.is_some() && one.lot != other.lot
@@ -272,9 +280,36 @@ pub(super) const fn is_counted(dose: &Dose) -> bool {
     !dose.is_dated() && dose.number.is_none()
 }
 
-/// Whether `one` and `other` of one message are one vaccination that it says twice.
-pub(super) fn is_said_twice(one: &Dose, other: &Dose) -> bool {
-    !is_counted(one) && one.number == other.number && one.content == other.content
+/// Whether `message` says `one` twice: before it under the same number, or anywhere
+/// under a number when it has none itself.
+pub(super) fn is_said_twice(one: &Said, message: &[Said]) -> bool {
+    !is_counted(&one.dose)
+        && message
+            .iter()
+            .filter(|other| other.dose.content == one.dose.content)
+            .any(|other| {
+                let before = other.sequence < one.sequence;
+                (before && other.dose.number == one.dose.number)
+                    || (one.dose.number.is_none() && other.dose.number.is_some())
+            })
+}
+
+/// Gives the first of `held` that says the same as `one` without a number the number
+/// of `one`, and returns it; `None` when one of them has that number, and when `one`
+/// has none of its own.
+pub(super) fn take_number<'h>(held: &'h mut [Dose], one: &Said) -> Option<&'h Dose> {
+    let said = &one.dose;
+    let known = held
+        .iter()
+        .any(|dose| of_one_number(dose, said) && dose.content == said.content);
+    if known || !one.numbered || !said.is_dated() {
+        return None;
+    }
+    let dose = held
+        .iter_mut()
+        .find(|dose| dose.number.is_none() && dose.content == said.content)?;
+    dose.number.clone_from(&said.number);
+    Some(dose)
 }
 
 /// Returns what tells that `said`, of the vaccine and day of `held`, is that one.
@@ -327,8 +362,10 @@ fn doubt(held: &Dose, said: &Dose) -> Option<Doubt> {
 ///
 /// The number is the order number (ORC-3). Some senders give one to several
 /// vaccinations, and all that were not given `9999`, as the guide of the CDC has
-/// it. So another lot is another vaccination when the message says the first one
-/// again, and a number the message gives to several names no single one.
+/// it. So one that stands is not the one corrected when the message says it again,
+/// and a number the message gives to several names no single one. One that stands
+/// without a number is one of the message's numbered ones, and never two: it takes the
+/// first number that comes for it (`take_number`).
 ///
 /// Two that name no day can be two all the same, so they are one only under one
 /// number, which `9999` is not. One that names no day and stands beside another of
@@ -339,12 +376,26 @@ fn doubt(held: &Dose, said: &Dose) -> Option<Doubt> {
 /// Returns [`Changed`] for one the record holds with other content.
 pub fn judge(held: &[Dose], one: &Said, message: &[Said]) -> Result<Known, Changed> {
     let said = &one.dose;
+    let exact = |one: &Dose| {
+        one.number.is_some()
+            && held
+                .iter()
+                .any(|dose| dose.number == one.number && dose.content == one.content)
+    };
     let before = message
         .iter()
-        .filter(|other| is_counted(said) && other.sequence < one.sequence)
-        .filter(|other| same(&other.dose, said))
+        .filter(|other| other.sequence < one.sequence)
+        .filter(|other| {
+            if is_counted(said) {
+                same(&other.dose, said)
+            } else {
+                of_two_numbers(&other.dose, said)
+                    && other.dose.content == said.content
+                    && !exact(&other.dose)
+            }
+        })
         .count();
-    if held.iter().filter(|dose| same(dose, said)).count() > before {
+    if exact(said) || held.iter().filter(|dose| same(dose, said)).count() > before {
         return Ok(Known::Held);
     }
     let given = |dose: &Dose| dose.given && said.given && of_one_number(dose, said);
@@ -355,7 +406,7 @@ pub fn judge(held: &[Dose], one: &Said, message: &[Said]) -> Result<Known, Chang
         .filter_map(|dose| {
             let stands = || message.iter().any(|other| same(dose, &other.dose));
             let sign = sign(dose, said)
-                .filter(|_sign| !of_two_lots(dose, said) || !stands())
+                .filter(|_sign| !stands())
                 .or_else(|| (single && given(dose)).then_some(Sign::Number))?;
             Some((sign, of_two_lots(dose, said), dose))
         })
@@ -395,7 +446,9 @@ mod tests {
     use ferrobridge_hl7v2::parse::lex::lex;
     use fhir_types::codec::Value;
 
-    use super::{Doubt, Known, Said, Sign, doses, is_said_twice, judge, shares_its_number};
+    use super::{
+        Doubt, Known, Said, Sign, doses, is_said_twice, judge, shares_its_number, take_number,
+    };
     use crate::identity::placed::Digest;
     use crate::identity::store::MemoryStore;
     use crate::identity::vaccination::Dose;
@@ -472,6 +525,56 @@ mod tests {
             from_history(one("V-1", "133", "20261205", "")),
         ] {
             assert_eq!(Err(Sign::Number), judged(&held, &other, &[&other]));
+        }
+    }
+
+    #[test]
+    fn a_second_dose_of_one_lot_beside_the_one_that_stands_is_another() {
+        let first = one("V-1", "141", AT, "LOT-1");
+        let mut second = first.clone();
+        second.dose.content = Digest::of(b"another arm");
+        second.sequence = 2;
+        for number in [true, false] {
+            let mut pair = [first.clone(), second.clone()];
+            for one in &mut pair {
+                one.dose.number = one.dose.number.take().filter(|_| number);
+            }
+            let [first, second] = &pair;
+            for message in [[first, second], [second, first]] {
+                let held = held(&[first]);
+                assert_eq!(Ok(Known::Held), judged(&held, first, &message));
+                assert_eq!(Ok(Known::New), judged(&held, second, &message));
+            }
+        }
+    }
+
+    #[test]
+    fn two_doses_numbered_later_are_two_beside_the_one_without_a_number() {
+        let numbered = [
+            one("V-1", "141", AT, "LOT-1"),
+            Said {
+                sequence: 2,
+                ..one("V-2", "141", AT, "LOT-1")
+            },
+        ];
+        for last in [0, 1] {
+            let mut list = numbered.clone();
+            list.rotate_left(last);
+            for (place, one) in (1_usize..).zip(&mut list) {
+                one.sequence = place;
+            }
+            let bare = one("", "141", AT, "LOT-1");
+            assert_eq!(
+                vec![Ok(Known::Held), Ok(Known::New)],
+                each(std::slice::from_ref(&bare), &list)
+            );
+            for stored in &list {
+                assert_eq!(
+                    vec![Ok(Known::Held); 2],
+                    each(&[bare.clone(), stored.clone()], &list),
+                    "the list again adds nothing"
+                );
+            }
         }
     }
 
@@ -637,13 +740,47 @@ mod tests {
     }
 
     #[test]
+    fn the_first_number_that_comes_is_taken_by_the_one_that_has_none() {
+        let bare = one("", "141", AT, "LOT-1");
+        let mut held = held(&[&bare]);
+        let [first, second] = ["V-1", "V-2"].map(|number| one(number, "141", AT, "LOT-1"));
+        let other = one("V-3", "141", AT, "LOT-2");
+        for taken in [&bare, &other, &one("9999", "141", AT, "LOT-1")] {
+            assert_eq!(None, take_number(&mut held, taken), "{taken:?}");
+        }
+        assert!(take_number(&mut held, &first).is_some());
+        assert_eq!(None, take_number(&mut held, &first), "it has it");
+        assert_eq!(None, take_number(&mut held, &second), "none is left");
+        assert_eq!(Ok(Known::Held), judged(&held, &first, &[&first]));
+        assert_eq!(
+            Ok(Known::Unsure(Doubt::Day)),
+            judged(&held, &second, &[&second]),
+            "the second one is stored"
+        );
+        assert_eq!(Ok(Known::New), judged(&held, &second, &[&first, &second]));
+        assert_eq!(Ok(Known::Held), judged(&held, &bare, &[&bare]));
+    }
+
+    #[test]
+    fn one_without_a_number_beside_the_same_with_one_is_said_twice() {
+        for numbers in [["", "V-1"], ["V-1", ""]] {
+            let both = list(&numbers.map(|number| (number, "20261204")));
+            let twice = both.iter().map(|one| is_said_twice(one, &both));
+            let bare = numbers.map(str::is_empty);
+            assert_eq!(Vec::from(bare), twice.collect::<Vec<_>>());
+        }
+        let two = list(&[("V-1", "20261204"), ("V-2", "20261204")]);
+        assert!(!two.iter().any(|one| is_said_twice(one, &two)));
+    }
+
+    #[test]
     fn vaccinations_without_a_day_are_told_by_how_many_there_are() {
         let unsure = Ok(Known::Unsure(Doubt::Undated));
         for time in ["", "2019", "201905"] {
             for number in ["", "9999"] {
                 let two = list(&[(number, time); 2]);
                 assert_eq!(vec![Ok(Known::New); 2], each(&[], &two), "{time}");
-                assert!(!is_said_twice(&two[0].dose, &two[1].dose));
+                assert!(!is_said_twice(&two[1], &two));
                 assert_eq!(vec![Ok(Known::Held); 2], each(&two, &two), "{time}");
                 let three = list(&[(number, time); 3]);
                 assert_eq!(
@@ -658,7 +795,7 @@ mod tests {
     #[test]
     fn vaccinations_without_a_day_are_one_under_one_number() {
         let two = list(&[("V-1", ""), ("V-1", "")]);
-        assert!(is_said_twice(&two[0].dose, &two[1].dose));
+        assert!(is_said_twice(&two[1], &two));
         assert_eq!(vec![Ok(Known::Held); 2], each(&two[..1], &two));
         let unsure = Ok(Known::Unsure(Doubt::Undated));
         for number in ["V-2", ""] {

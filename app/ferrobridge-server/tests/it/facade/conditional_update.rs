@@ -120,7 +120,7 @@ async fn one_match_and_another_body_id_is_four_hundred() -> Result<(), Box<dyn E
     assert_eq!(StatusCode::BAD_REQUEST, status, "{body}");
     assert_eq!(
         Some("Condition.id"),
-        first_issue(&body)["location"][0].as_str(),
+        first_issue(&body)["expression"][0].as_str(),
         "{body}"
     );
     assert_eq!((1, 0), writes(&harness).await, "nothing more is written");

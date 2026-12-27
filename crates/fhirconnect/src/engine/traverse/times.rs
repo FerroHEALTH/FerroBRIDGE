@@ -5,14 +5,7 @@
 //!
 //! One that nobody stated is filled, named as filled and read back as none. The
 //! composer is too, so what a reader requires of an author is told here as well.
-//! A report that states none takes the one of its results.
-//!
-//! The results of a `DiagnosticReport` stand in one event of an openEHR
-//! `OBSERVATION`, and that event has one time. A report without `effective[x]`
-//! takes it from its results, and each of them then reads back with it. R4
-//! has `Observation.effective[x]` 0..1, so a result may state none; the event
-//! would give it the time of the result beside it, so the run refuses. No
-//! specification governs the refusal: our own design.
+//! A report that states none takes the one of its results ([`super::results`]).
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
@@ -24,7 +17,6 @@ use openehr_mapping_core::index::paths::FlatId;
 
 use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::absent::TIME_NOT_STATED;
-use crate::engine::arrival::Arrival;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::Outcome;
@@ -40,80 +32,7 @@ use crate::tree::element::Move;
 use crate::tree::element::Table;
 
 /// The resource whose results share one event.
-const REPORT: &str = "DiagnosticReport";
-
-/// The element of a result that states its time.
-const TIME: &str = "Observation.effective";
-
-/// The elements of a result, a member of a panel included.
-const MEMBER: &str = "Observation.";
-
-/// Checks that no result of the report `document` is given the time of
-/// another: `arrived` was stored, and so was `displaced` until another value
-/// took its place.
-///
-/// # Errors
-///
-/// Returns [`EngineError::TimeOfAnother`] for the first result that states no
-/// time the record can hold while another one gave the event its time.
-pub(super) fn own(
-    document: &Value,
-    arrived: &[Arrival],
-    displaced: &[Arrival],
-) -> Result<(), EngineError> {
-    let Value::Object(report) = document else {
-        return Ok(());
-    };
-    if report.get("resourceType").and_then(Value::as_str) != Some(REPORT)
-        || report.keys().any(|name| name.starts_with("effective"))
-    {
-        return Ok(());
-    }
-    let results: Vec<(usize, &str)> = report
-        .get("result")
-        .and_then(Value::as_array)
-        .unwrap_or_default()
-        .iter()
-        .enumerate()
-        .filter_map(|(index, result)| Some((index, result.get("reference")?.as_str()?)))
-        .collect();
-    let arrivals = || arrived.iter().chain(displaced);
-    let states_time = |arrival: &Arrival| {
-        arrival
-            .location()
-            .fhir()
-            .is_some_and(|path| path.starts_with(TIME))
-    };
-    if !arrivals().any(states_time) {
-        return Ok(());
-    }
-    let stored = |literal: &str| arrivals().any(|arrival| arrival.reference() == Some(literal));
-    let timed = |literal: &str| {
-        arrivals().any(|arrival| arrival.reference() == Some(literal) && states_time(arrival))
-    };
-    // A result that left nothing in the record is given no time either.
-    let refuse = |result: String| Err(EngineError::TimeOfAnother { result });
-    if let Some((index, _)) = results
-        .iter()
-        .find(|(_, literal)| stored(literal) && !timed(literal))
-    {
-        return refuse(format!("{REPORT}.result[{index}]"));
-    }
-    // A member of a panel stands in the same event, and the report does not name it itself.
-    let member = arrivals().any(|arrival| {
-        arrival
-            .location()
-            .fhir()
-            .is_some_and(|path| path.starts_with(MEMBER))
-            && arrival.reference().is_some_and(|literal| {
-                !timed(literal) && !results.iter().any(|(_, result)| *result == literal)
-            })
-    });
-    if member {
-        return refuse(format!("{REPORT}.result.resolve().hasMember"));
-    }
-    Ok(())
-}
+pub(super) const REPORT: &str = "DiagnosticReport";
 
 /// What a resource lacks when nobody stated it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -314,11 +233,15 @@ const REQUIRED: [(&str, &str); 7] = [
 /// The definition of a vaccination.
 const IMMUNIZATION: &str = "http://hl7.org/fhir/StructureDefinition/Immunization";
 
-/// The profile of a stay that is sent as a resource of its own.
+/// The profiles of a stay that is sent as a resource of its own: that of a
+/// stay, and that of the visit HL7 v2 messages tell of.
 ///
 /// A stay a discharge report holds is mapped as part of that report, which is
 /// stored without the start, since a refusal would lose the letter.
-const STAY: &str = "http://hl7.eu/fhir/hdr/StructureDefinition/encounter-eu-hdr";
+const STAYS: [&str; 2] = [
+    "http://hl7.eu/fhir/hdr/StructureDefinition/encounter-eu-hdr",
+    "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit",
+];
 
 /// Checks that `document` states the time the `profile` it is mapped as
 /// requires, and that a stay with an end has a start.
@@ -330,13 +253,13 @@ const STAY: &str = "http://hl7.eu/fhir/hdr/StructureDefinition/encounter-eu-hdr"
 /// # Errors
 ///
 /// Returns [`EngineError::NoTime`] naming the element that is missing, and
-/// [`EngineError::EndWithoutStart`] for a stay ([`STAY`]) whose start would be
+/// [`EngineError::EndWithoutStart`] for a stay ([`STAYS`]) whose start would be
 /// filled with a time after its end.
 pub(super) fn required(profile: &str, document: &Value) -> Result<(), EngineError> {
     let Value::Object(members) = document else {
         return Ok(());
     };
-    if profile == STAY
+    if STAYS.contains(&profile)
         && members
             .get("period")
             .is_some_and(|period| period.get("end").is_some() && period.get("start").is_none())
@@ -422,6 +345,9 @@ pub(super) fn latest<'a>(
         })
 }
 
+/// The element that ends a period.
+const PERIOD_END: &str = "Period.end";
+
 /// The path of the start of a composition, whose context has no audit of its own.
 const CONTEXT_START: &str = "/context/start_time";
 
@@ -435,6 +361,25 @@ pub(super) struct Worded {
     pub(super) words: String,
     /// The element that holds them.
     location: Location,
+}
+
+/// The time of an action that is over, whose end the document leaves out.
+pub(super) struct Begun {
+    /// The node of the time.
+    pub(super) flat_id: FlatId,
+    /// Its instance.
+    pub(super) positions: Vec<RmPosition>,
+    /// The start the document states, which the time is filled with.
+    pub(super) start: String,
+}
+
+/// Returns whether `node` is `ACTION.time`.
+fn is_of_action(node: &ResolvedNode) -> bool {
+    node.aql_path()
+        .as_str()
+        .strip_suffix("/time")
+        .and_then(|entry| entry.rsplit('/').next())
+        .is_some_and(|entry| entry.contains("-ACTION."))
 }
 
 /// Returns the member that holds the choice `element` is a part of in words,
@@ -476,6 +421,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// One stated in words, such as `Immunization.occurrenceString`, is kept in the
     /// audit of its node beside what it is filled with
     /// ([`openehr_mapping_core::composition::audit`]).
+    ///
+    /// The time of an action the mapping reads from the end of a period is
+    /// filled with the start of one that states no end. Nobody stated when the
+    /// step was reached, and the time of the run would show a procedure of years
+    /// ago as one of today to a reader that does not ask the audit.
     pub(super) fn note_unread_time(&mut self, mapping: &Mapping, parent: &Binding) {
         let (Some(fhir), Some(openehr)) = (mapping.fhir(), mapping.openehr()) else {
             return;
@@ -487,6 +437,20 @@ impl<T: Table + ?Sized> Run<'_, T> {
             return;
         };
         let document = self.document_for(fhir);
+        if fhir.resolved().leaf() == PERIOD_END
+            && is_of_action(openehr.node())
+            && let Some(start) = document
+                .get(element.key())
+                .and_then(|period| period.get("start")?.as_str())
+                .map(String::from)
+        {
+            self.begun_times.push(Begun {
+                flat_id: openehr.node().flat_id().clone(),
+                positions: self.bound_positions(openehr, parent),
+                start,
+            });
+            return;
+        }
         if !element
             .rivals()
             .iter()
@@ -575,6 +539,7 @@ mod tests {
 
     use super::FOUND_BY_TIME;
     use super::REQUIRED;
+    use super::STAYS;
     use super::TIME_NOT_STATED;
     use super::latest;
     use super::required;
@@ -679,5 +644,22 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn a_stay_with_an_end_and_no_start_is_refused_under_each_of_its_profiles() {
+        let end = r#","period":{"end":"2026-03-05T10:00:00+01:00"}"#;
+        let why = r#","period":{"end":"2026-03-05T10:00:00+01:00","_start":{"extension":[{
+            "url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode":"unknown"}]}}"#;
+        for profile in STAYS {
+            for period in [end, why] {
+                let refused = check(profile, period).expect_err("the start is missing");
+                assert!(
+                    refused.to_string().contains("Encounter.period.start"),
+                    "{profile}"
+                );
+            }
+        }
     }
 }

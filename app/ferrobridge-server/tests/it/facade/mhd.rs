@@ -268,7 +268,7 @@ async fn an_unsupported_parameter_is_ignored_and_named_unless_strict_handling_as
         .ok_or_else(|| format!("no outcome entry in {bundle}"))?;
     assert_eq!(
         Some("_sort"),
-        outcome["resource"]["issue"][0]["expression"][0].as_str(),
+        outcome["resource"]["issue"][0]["location"][0].as_str(),
         "{bundle}"
     );
     let (status, refused) = call(
@@ -634,6 +634,32 @@ async fn the_responder_is_an_endpoint_with_a_coded_payload_in_both_formats()
         serde_json::json!(["application/fhir+json", "application/fhir+xml"]),
         endpoint["payloadMimeType"],
         "{endpoint}"
+    );
+    Ok(())
+}
+
+/// An entry of a batch is answered as the single interaction is
+/// (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11).
+#[tokio::test]
+async fn a_batch_finds_and_reads_a_document_reference() -> Result<(), Box<dyn Error>> {
+    let harness = responder().await?;
+    let search = format!("DocumentReference?patient={SUBJECT}&status=current");
+    let (_, alone) = get(&harness, &format!("/fhir/{search}")).await?;
+    let id = matched(&alone)[0]["id"].as_str().ok_or("an id")?.to_owned();
+    let batch = super::batch::batch_of(&[
+        super::batch::entry("GET", &search, None),
+        super::batch::entry("GET", &format!("DocumentReference/{id}"), None),
+    ]);
+    let (status, body) = super::post_transaction(&harness, &batch).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(vec!["200 OK", "200 OK"], super::batch::statuses(&body));
+    let found = matched(&body["entry"][0]["resource"]);
+    assert_eq!(1, found.len(), "{body}");
+    assert_eq!(Some(id.as_str()), found[0]["id"].as_str(), "{body}");
+    assert_eq!(
+        Some(id.as_str()),
+        body["entry"][1]["resource"]["id"].as_str(),
+        "{body}"
     );
     Ok(())
 }

@@ -21,15 +21,18 @@ use fhir_types::codec::Value;
 
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
+use crate::hl7v2::correction::stored::ORDER_WAIT;
 use crate::hl7v2::death::{self, About, Dated, Outcome, Said, Word};
 use crate::hl7v2::exchange::{Registration, Run, local};
 use crate::hl7v2::intake::{self, Given, PatientEvent};
 use crate::hl7v2::kept::sender_of;
 use crate::hl7v2::visit::{read, stored};
 use crate::hl7v2::{Face, Routed, times};
+use crate::identity::claims::Claim;
 use crate::identity::death::{DeathRecord, Detail};
 use crate::identity::message::MessageKey;
 use crate::identity::placed::{self, Digest, Issuer, Key};
+use crate::identity::recorded::Recorded;
 use crate::identity::store::StoreError;
 use crate::identity::visit::VisitRecord;
 use crate::inbound::store::Accepted;
@@ -218,14 +221,15 @@ impl Face {
         let zones = Zones::of(message, local(zone.as_ref()));
         let recorded = times::recorded(message, &zones);
         let speaks = cancels || death::said(message) != Said::Nothing;
-        let mut known = match events.first() {
+        let row = match events.first() {
             Some(patient)
                 if trigger != Some(intake::Trigger::Merge) && (speaks || self.inbox.is_some()) =>
             {
-                Some(self.known(patient).await?)
+                Some(self.key_of(patient))
             }
             _ => None,
         };
+        let (_claim, mut known) = self.known(row, run).await?;
         let mut outcome = Outcome::AsSaid;
         let mut left_out = Vec::new();
         let mut moved = false;
@@ -262,7 +266,7 @@ impl Face {
             return Ok(admitted);
         }
         if matches!(registration, Registration::Stored | Registration::Death) {
-            let recorded = recorded.map(|at| at.to_string());
+            let recorded = recorded.map(|at| at.event().to_string());
             let accepted = self.hand_on(&mut events, routed, recorded).await?;
             if let (Some(known), Some(patient), Some(accepted)) =
                 (known.as_mut(), events.first(), accepted)
@@ -354,25 +358,46 @@ impl Face {
         Ok(last)
     }
 
-    /// Returns what the bridge knows of `patient`.
-    async fn known(&self, patient: &PatientEvent) -> Result<Known, Settled> {
-        let store = self.facade.store();
+    /// Returns the row of `patient`.
+    fn key_of(&self, patient: &PatientEvent) -> Key {
         let issuer = Issuer::Universal {
             id: &patient.tenant,
             kind: "system",
         };
-        let key = Key::of::<DeathRecord>(store, issuer, &patient.event.entity);
-        let held = placed::read::<DeathRecord>(store, &key).await;
+        Key::of::<DeathRecord>(self.facade.store(), issuer, &patient.event.entity)
+    }
+
+    /// Returns what the bridge knows of the patient of the row `key`, with the claim that
+    /// keeps every other message about the patient waiting while it is held.
+    ///
+    /// Two messages about one patient at one moment are so read one after the other, and
+    /// each hands on the death the other left. A trial changes nothing and claims nothing.
+    async fn known(
+        &self,
+        key: Option<Key>,
+        run: Run,
+    ) -> Result<(Claim<'_>, Option<Known>), Settled> {
+        let claimed = key.iter().filter(|_| run == Run::Delivery).map(Key::claim);
+        let claims = self.facade.claims();
+        let claim = claims
+            .claim_within(claimed.collect(), ORDER_WAIT)
+            .await
+            .map_err(|_held| Settled::Unstored)?;
+        let Some(key) = key else {
+            return Ok((claim, None));
+        };
+        let held = placed::read::<DeathRecord>(self.facade.store(), &key).await;
         let held = held.map_err(|error| unread(&error))?;
         let (after, stood) = held.map_or((None, DeathRecord::default()), |held| {
             (Some(held.revision), held.record)
         });
-        Ok(Known {
+        let known = Known {
             key,
             after,
             next: stood.clone(),
             stood,
-        })
+        };
+        Ok((claim, Some(known)))
     }
 
     /// Returns what `message`, which does `trigger` to its visit, is about.
@@ -381,24 +406,19 @@ impl Face {
         let number = read::number(message, sender_of(routed)).ok();
         About {
             trigger,
-            numbered: number.is_some(),
             kept: stored::keeps(&self.facade),
-            // A visit without a number is the one visit the bridge can name no better.
-            visit: number.map_or_else(
-                || Digest::of(&[]),
-                |(issuer, number)| {
-                    Digest::of(Key::of::<VisitRecord>(store, issuer, number).digest())
-                },
-            ),
+            visit: number.map(|(issuer, number)| {
+                Digest::of(Key::of::<VisitRecord>(store, issuer, number).digest())
+            }),
         }
     }
 }
 
 /// Returns what `message`, whose event is `patient`, says of the death.
-fn word(message: &Message, patient: &PatientEvent, recorded: Option<jiff::Timestamp>) -> Word {
+fn word(message: &Message, patient: &PatientEvent, recorded: Option<Recorded>) -> Word {
     Word {
         // A message without a time of its own is as new as its arrival.
-        at: recorded.unwrap_or_else(jiff::Timestamp::now),
+        at: recorded.unwrap_or_else(|| jiff::Timestamp::now().into()),
         said: death::said(message),
         dated: match patient.died_at() {
             Some(at) => Dated::At(at.to_owned()),

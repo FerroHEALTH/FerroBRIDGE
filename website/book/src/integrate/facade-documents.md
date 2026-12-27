@@ -280,6 +280,13 @@ summary and the hospital discharge report.
 | Recurrence alone | `recurrence` | current |
 | None of these | none | current |
 
+The resolution phase, the remission status and the episodicity may be in words, or in a
+code of another terminology. FerroBRIDGE does not read them, and they can say that the
+illness came back. So beside one of them none of the rows that end it holds (`resolved`,
+`inactive`, `remission`): the `Condition` has no `clinicalStatus` and no `abatement[x]`,
+a `note` quotes the words, and the summary lists the problem among the current ones.
+A status that says the illness is still there stays.
+
 A statement wins over a date, since the archetype's date is one "of resolution or
 remission": an illness that came back after a remission is a current one. The date
 leaves as `abatementDateTime` beside `inactive`, `resolved` or `remission` alone
@@ -294,7 +301,9 @@ site, since it does not say which of its words is the side. A `Condition` and a
 `Procedure` have a list, and the sites with parts stand first in it. A
 `DeviceUseStatement` has one `bodySite`, so its text names every site the record
 holds, "Left hip; Hip" or "Hip, Left; Hip, Right", and more than one has no
-`coding`. The variant, the cause and the clinical
+`coding`. The record holds one name of a device and not whose name it is. Of several
+`deviceName` a client sends one is stored, the first by the order of R4's
+`device-nametype`, and the answer names the others. It reads back as `other`. The variant, the cause and the clinical
 description of a diagnosis have no place in the `Condition`; the summary and the
 discharge report name them as left out.
 
@@ -308,15 +317,22 @@ site and the aspect each a `qualifier`, and the anatomical line a
 one would stand beside the name of another.
 
 A create of these resources through the set is checked value by value against
-the reference CDR. These are not kept yet:
+the reference CDR. Two of them differ:
 
-- **A `BodyStructure`** is refused with `422`, since the template asks for a
-  diagnosis beside it
-  ([#3163](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3163)).
-- **The system of a `DiagnosticReport`'s identifier**, and the identifier of who
-  collected the specimen of a `ServiceRequest`, are left out and named
-  in the answer
-  ([#3164](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3164)).
+- **A `BodyStructure`** is read, searched and updated, and not created on its
+  own: a create is refused with `422` before the CDR is asked, and the
+  CapabilityStatement offers none. openEHR records a body site inside an entry,
+  and the entry that holds it here is a diagnosis, whose name a `BodyStructure`
+  does not state. Send the `Condition`. The same holds for a `Specimen`, which
+  stands in a laboratory report.
+- **The system of a `DiagnosticReport`'s identifier** is left out, and the answer
+  names it: `KDS_Laborbericht` holds the number of a report as text, with no
+  place for who issued it. If two laboratories number their reports alike, tell
+  their reports apart by the laboratory and not by the number.
+
+A result of a report with the status `entered-in-error` is answered and sent as
+`entered-in-error`, and one of a `cancelled` report as `cancelled` unless it is in
+error itself, whatever its own status in the record is.
 
 | Annex X group | Resource | Profile | Search (IHE QEDm 3.0.0 PCC-44) |
 |---|---|---|---|
@@ -557,7 +573,12 @@ only a reason why it is not known.
 
 The CKM publishes no alert archetype, so the precaution
 (`EVALUATION.precaution.v1`), a warning to heed in the care of the patient,
-carries EHDSAlert: FerroBRIDGE's own choice. The facade serves the access
+carries EHDSAlert: FerroBRIDGE's own choice. An alert the record states no
+status for is given by a read and a search as `active`, or as `inactive` when its
+valid period has ended, and its narrative says that the record states none.
+`$tofhir` reads no clock: it gives such an alert as `active`, also when its
+`period.end` has passed, and says nothing of the missing status, so look at
+`period.end` yourself. The facade serves the access
 directives of the CDR as `Consent` too. A search returns every matching
 `Consent` (FHIR R4 search, §3.1.1), so a `Consent` search without `scope`
 answers the patient's access directives first and then the advance
@@ -577,7 +598,9 @@ encounter composition gives one read-only Location from its
 as the managing organization, FerroBRIDGE's own design; a write of a
 Location answers `405`, and a type whose contexts only read declares no
 write. Draft Annex X gives `EHDSPatient.identifier.type` the cardinality
-1..1, so a `Patient` write whose identifier has no type answers `422`. NI
+1..1, so a `Patient` write whose identifier has no type answers `422`. An
+update may send an identifier back without a type when the server gave it so,
+since FerroEHR registers patients without one. NI
 and SS take HL7 v2-0203, and HI, HIN, REGPID and REGION the FerroTERM code
 system `https://ferroterm.eu/fhir/CodeSystem/ehds-identifier-type`, since no
 code system for them is published. The

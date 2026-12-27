@@ -241,9 +241,13 @@ async fn no_shipped_set_gives_several_nodes_to_one_resource() -> Result<(), Box<
 /// Loads every shipped set but `apart`, each program with its template.
 ///
 /// `annex-x` and `laboratory` both map the laboratory profiles of HL7 Europe,
-/// so a server runs one of the two.
+/// so a server runs one of the two. `annex-x` holds the mapping of `hl7v2-allergy`
+/// itself, so a server runs one of these two as well.
 pub(crate) async fn shipped_but(apart: &str) -> Result<ProgramSet, Box<dyn Error>> {
-    let sets: Vec<Shipped> = Shipped::all().filter(|set| set.name() != apart).collect();
+    let beside = |set: &Shipped| apart == "annex-x" || set.name() != "hl7v2-allergy";
+    let sets: Vec<Shipped> = Shipped::all()
+        .filter(|set| set.name() != apart && beside(set))
+        .collect();
     let templates = tempfile::tempdir()?;
     std::fs::write(
         templates.path().join("diagnose.opt"),
@@ -397,8 +401,6 @@ const KNOWN: &[&str] = &[
     "ferrobridge_hl7v2_visit.context: place takes Encounter.location into /context/location",
     // Several of what the record holds one of, such as a composer, a time or a condition of the
     // specimen: refused.
-    "ferrobridge_ehds_device_use.context: details.device.deviceName.name takes Device.deviceName into /content[openEHR-EHR-SECTION.adhoc.v1,'Medical devices']/items[openEHR-EHR-EVALUATION.device_summary.v0]/data[at0001]/items[at0022]/items[at0007]/value",
-    "ferrobridge_ehds_device_use.context: details.device.deviceNote takes Device.note into /content[openEHR-EHR-SECTION.adhoc.v1,'Medical devices']/items[openEHR-EHR-EVALUATION.device_summary.v0]/data[at0001]/items[at0022]/items[at0014]/value",
     "ferrobridge_ehds_immunisation.context: doseNumber takes Immunization.protocolApplied into /content[openEHR-EHR-ACTION.medication.v1]/description[at0017]/items[at0025]/value",
     "ferrobridge_hl7v2_vaccination.context: indication takes Immunization.reasonCode into /content[openEHR-EHR-ACTION.medication.v1]/description[at0017]/items[at0156]/value",
     "ferrobridge_hl7v2_vaccination.context: note takes Immunization.note into /content[openEHR-EHR-ACTION.medication.v1]/description[at0017]/items[at0024]/value (one is chosen by a condition)",
@@ -410,9 +412,9 @@ const KNOWN: &[&str] = &[
     "ferrobridge_eu_imaging.context: eventParent.imagingStudy.started takes DiagnosticReport.imagingStudy into /content[openEHR-EHR-OBSERVATION.imaging_exam_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[at0070]/value",
     "ferrobridge_eu_imaging.context: eventParent.imagingStudy.studyStatus takes DiagnosticReport.imagingStudy into /content[openEHR-EHR-OBSERVATION.imaging_exam_result.v1]/protocol[at0025]/items[at0099]/value",
     "ferrobridge_eu_imaging.context: orgName takes DiagnosticReport.performer into /content[openEHR-EHR-OBSERVATION.imaging_exam_result.v1]/protocol[at0025]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[at0001]/value",
-    "ferrobridge_eu_lab_composition.context: author takes Composition.author into /composer",
     "ferrobridge_eu_lab_composition.context: basedOn.orderIdentifier takes DiagnosticReport.basedOn into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/protocol[at0004]/items[at0094]/items[at0063,'Auftrags-ID des empfangenden Systems']",
     "ferrobridge_eu_lab_composition.context: descriptionOfSpecimen takes Specimen.condition into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1,'Probenmaterial']/items[at0097]/value",
+    "ferrobridge_eu_lab_composition.context: eventParent.eventTime.resultTimes.resultTime.resultEffective takes DiagnosticReport.result into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/time",
     "ferrobridge_eu_laboratory.context: basedOn.orderIdentifier takes DiagnosticReport.basedOn into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/protocol[at0004]/items[at0094]/items[at0063,'Auftrags-ID des empfangenden Systems']",
     "ferrobridge_eu_laboratory.context: descriptionOfSpecimen takes Specimen.condition into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1,'Probenmaterial']/items[at0097]/value",
     "ferrobridge_eu_laboratory.context: eventParent.eventTime.resultTimes.resultTime.resultEffective takes DiagnosticReport.result into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/time",

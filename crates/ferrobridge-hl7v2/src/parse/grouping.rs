@@ -9,6 +9,7 @@ use crate::parse::arity::check_arity;
 use crate::parse::lex::Lexed;
 use crate::parse::place::close;
 use crate::parse::place::{Missing, place};
+use crate::parse::precision;
 use crate::parse::profile::Profile;
 use crate::parse::required::check_fields;
 use crate::parse::{ErrorCode, Frame, Item, Parsed, Refusal, Unplaced, base_name};
@@ -135,6 +136,7 @@ pub fn group(lexed: Lexed, structure: &'static Structure, profile: &'static Prof
         });
     }
     let placed = placed_segments(&parsed.items);
+    precision::cut_each(&mut parsed, &placed);
     for (index, node) in placed {
         check_fields(&mut parsed, index, node);
         check_arity(&mut parsed, index, node, profile);

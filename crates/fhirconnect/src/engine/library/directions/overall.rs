@@ -278,6 +278,35 @@ mod tests {
     }
 
     #[test]
+    fn a_frequency_nobody_knows_is_said_with_what_is_known() {
+        const UNKNOWN: &str = r#"{"extension":[{
+            "url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode":"unknown"}]}"#;
+        for (repeat, how_often) in [
+            (
+                r#""period":1,"periodUnit":"wk","_frequency":UNKNOWN"#,
+                "per 1 wk, how many times is not stated",
+            ),
+            (
+                r#""period":1,"periodUnit":"d","_frequency":UNKNOWN,"frequencyMax":3"#,
+                "at most 3 times per 1 d, how many times is not stated",
+            ),
+            (
+                r#""period":1,"periodUnit":"wk","frequency":1,"_frequencyMax":UNKNOWN"#,
+                "once a week, how often at most is not stated",
+            ),
+            (r#""_frequency":UNKNOWN"#, "how often is not stated"),
+        ] {
+            let repeat = repeat.replace("UNKNOWN", UNKNOWN);
+            let said = words(&format!(
+                r#"{{"doseAndRate":[{{"doseQuantity":{{"value":500,"unit":"mg"}}}}],
+                    "timing":{{"repeat":{{{repeat}}}}}}}"#
+            ));
+            assert_eq!(said, Some(format!("500 mg; {how_often}")));
+        }
+    }
+
+    #[test]
     fn a_route_alone_says_nothing_more() {
         assert_eq!(words(r#"{"route":{"text":"oral"}}"#), None);
     }

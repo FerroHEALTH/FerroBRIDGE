@@ -438,24 +438,27 @@ fn written(
     } else {
         (None, Some(Empty::StatedNone))
     };
-    let paragraphs: Vec<String> = opening
-        .map(String::from)
-        .into_iter()
-        .chain(beside)
-        .chain(named)
-        .chain(stated)
-        .collect();
+    let paragraphs: Vec<String> = opening.map(String::from).into_iter().collect();
+    // What no entry says: a reader that drops a generated narrative keeps these.
+    let more: Vec<String> = beside.into_iter().chain(named).chain(stated).collect();
     let Some(empty) = empty else {
         return Some(
             filled
                 .entries
                 .into_iter()
-                .fold(Section::new(slot, paragraphs), Section::with_entry),
+                .fold(Section::new(slot, paragraphs), Section::with_entry)
+                .with_additional(more),
         );
     };
     Some(match filled.mapped {
-        Some(mapped) if mapped.empty_reason.is_some() => mapped.into_section(paragraphs),
-        _ => emptied(form, Section::new(slot, paragraphs), empty),
+        Some(mapped) if mapped.empty_reason.is_some() => {
+            mapped.into_section(paragraphs).with_additional(more)
+        }
+        _ => emptied(
+            form,
+            Section::new(slot, paragraphs).with_additional(more),
+            empty,
+        ),
     })
 }
 

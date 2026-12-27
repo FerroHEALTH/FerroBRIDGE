@@ -252,7 +252,7 @@ async fn handshake(
         .hl7v2
         .and_then(|face| face.tls)
         .ok_or("the TLS listener is configured")?
-        .acceptor;
+        .acceptor();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     let served = tokio::spawn(async move {
@@ -387,6 +387,7 @@ fn the_face_runs_its_shipped_sets_until_the_site_names_a_mapping()
         (
             "",
             &[
+                "hl7v2-allergy",
                 "hl7v2-document",
                 "hl7v2-laboratory",
                 "hl7v2-vaccination",

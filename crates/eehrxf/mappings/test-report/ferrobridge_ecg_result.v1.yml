@@ -202,6 +202,38 @@ mappings:
                             - path: "code.text"
                               value: "Device interpretation"
 
+                    # NOTE: HL7 observation-category: `procedure` holds what "non-interventional procedures
+                    # excluding laboratory and imaging" observe, with electrodiagnostics as an example.
+                    - name: "category"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "category.coding"
+                      manual:
+                        - name: "procedure"
+                          fhir:
+                            - path: "system"
+                              value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                            - path: "code"
+                              value: "procedure"
+                            - path: "display"
+                              value: "Procedure"
+
+                    # NOTE: HL7 v3-NullFlavor: `OTH` where no concept of the value set is the one meant, as in
+                    # MyHealth@EU's eHDSIObservationCode; the words of the archetype stay in the text (#3376).
+                    - name: "notInTheValueSet"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "code.coding"
+                      manual:
+                        - name: "other"
+                          fhir:
+                            - path: "system"
+                              value: "http://terminology.hl7.org/CodeSystem/v3-NullFlavor"
+                            - path: "code"
+                              value: "OTH"
+                            - path: "display"
+                              value: "other"
+
                     - name: "recorded"
                       unidirectional: "openEHR->fhir"
                       with:

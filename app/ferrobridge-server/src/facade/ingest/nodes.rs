@@ -29,7 +29,7 @@ use super::plan::Mapped;
 use super::standing::additions;
 use super::{Cause, Provenance, Refused};
 use crate::facade::outcome::{Issue, IssueType};
-use crate::identity::message::MessageKey;
+use crate::identity::message::{MessageKey, own_uid};
 use crate::identity::store::Store;
 
 /// The resource type a result travels as.
@@ -37,6 +37,11 @@ const RESULT: &str = "Observation";
 
 /// What the digest a node's `uid` is made of is taken for.
 const PURPOSE: &str = "result.node";
+
+/// The comment of a result.
+// NOTE: openEHR CLUSTER.laboratory_test_analyte.v1, at0003 "Comment" occurs 0..*, and the method
+// and the other plain texts beside the value occur 0..1.
+const COMMENT: &str = "at0003";
 
 /// What a message does to one composition an earlier one was stored as.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -69,6 +74,9 @@ pub struct Change {
     pub standing: Vec<String>,
     /// The `fullUrl` of each `Observation` of the message.
     pub sent: Vec<String>,
+    /// Whether it keeps the texts that stand beside the value of that result, such
+    /// as a comment.
+    pub keeps_beside: bool,
 }
 
 /// Gives the node of each result in each of `mapped` a `uid` ([`mark`]).
@@ -170,16 +178,7 @@ fn result_at(entries: &[fhir_types::codec::Value], full_url: &str) -> Option<usi
 /// Returns the `uid` of the node of the result at `position` of the message
 /// `key` names.
 fn uid_of(store: &dyn Store, key: &MessageKey, position: usize) -> String {
-    let digest = store.digest(PURPOSE, &key.entry(position).storage_key());
-    let mut bytes = [0_u8; 16];
-    for (byte, from) in bytes.iter_mut().zip(digest) {
-        *byte = from;
-    }
-    // NOTE: RFC 9562 §5.8: version 8 is for a value whose making is the implementation's own.
-    uuid::Builder::from_custom_bytes(bytes)
-        .into_uuid()
-        .hyphenated()
-        .to_string()
+    own_uid(store, PURPOSE, &key.entry(position).storage_key())
 }
 
 /// Returns `standing` with what `mapped` says in it: each change of `part` in
@@ -205,6 +204,12 @@ pub(super) fn corrected(
         nodes: part.nodes.iter().cloned().collect(),
         ..Edits::default()
     };
+    let keeping = part.changes.iter().filter(|change| change.keeps_beside);
+    let wanted: BTreeSet<&str> = keeping
+        .flat_map(|change| change.standing.iter().map(String::as_str))
+        .collect();
+    let mut stood = BTreeMap::new();
+    take(&mut standing.value().clone(), &wanted, &mut stood);
     for change in &part.changes {
         let taken: Option<Vec<Value>> = change
             .sent
@@ -214,7 +219,12 @@ pub(super) fn corrected(
                 nodes.remove(uid)
             })
             .collect();
-        let taken = taken.ok_or_else(|| unclear(&mapped.full_url))?;
+        let mut taken = taken.ok_or_else(|| unclear(&mapped.full_url))?;
+        if let Some(node) = taken.first_mut() {
+            for old in change.standing.iter().filter_map(|uid| stood.get(uid)) {
+                keep_texts(node, old);
+            }
+        }
         match change.standing.split_first() {
             None => edits.added.extend(taken),
             Some((first, others)) => {
@@ -250,6 +260,37 @@ pub(super) fn corrected(
                 .at(mapped.full_url.clone()),
         )
     })
+}
+
+/// Adds to `node`, a result, each plain text of `stood`, the one it takes the place
+/// of, that it does not say itself.
+///
+/// A comment stands beside another one. Any other text of the result is one, so the
+/// one of `node` holds.
+fn keep_texts(node: &mut Value, stood: &Value) {
+    let (Some(Value::Array(items)), Some(Value::Array(old))) =
+        (node.get_mut("items"), stood.get("items"))
+    else {
+        return;
+    };
+    let named = |item: &Value| item.pointer("/name/value").cloned();
+    let text = |item: &Value| item.pointer("/value/value").cloned();
+    for item in old {
+        if item.pointer("/value/_type").and_then(Value::as_str) != Some("DV_TEXT") {
+            continue;
+        }
+        let mut alike = items
+            .iter()
+            .filter(|one| node_id(one) == node_id(item) && named(one) == named(item));
+        let is_said = if node_id(item) == Some(COMMENT) {
+            alike.any(|one| text(one) == text(item))
+        } else {
+            alike.next().is_some()
+        };
+        if !is_said {
+            items.push(item.clone());
+        }
+    }
 }
 
 /// The refusal of a correction whose place in the record is not certain.
@@ -412,7 +453,7 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{Edits, overlaid, take};
+    use super::{Edits, keep_texts, overlaid, take};
 
     /// The node of a result with the `uid`, holding `value`.
     fn result(uid: &str, value: &str) -> Value {
@@ -494,6 +535,37 @@ mod tests {
             ]),
             value
         );
+    }
+
+    #[test]
+    fn a_result_that_gives_none_keeps_the_texts_beside_the_old_one() {
+        let text = |id: &str, name: &str, value: &str| {
+            json!({"_type": "ELEMENT", "archetype_node_id": id, "name": {"value": name},
+                "value": {"_type": "DV_TEXT", "value": value}})
+        };
+        let status = |code: &str| {
+            json!({"_type": "ELEMENT", "archetype_node_id": "at0005", "name": {"value": "Status"},
+                "value": {"_type": "DV_CODED_TEXT", "value": code}})
+        };
+        let comment = |value: &str| text("at0003", "Comment", value);
+        let (method, other) = (text("at0028", "M", "one"), text("at0028", "M", "two"));
+        let old = report(&[status("Final"), comment("first"), method.clone()]);
+        for (said, kept) in [
+            (vec![], vec![comment("first"), method.clone()]),
+            (vec![comment("first")], vec![comment("first"), method]),
+            (
+                vec![comment("second"), other.clone()],
+                vec![comment("second"), other, comment("first")],
+            ),
+        ] {
+            let of = |texts: Vec<Value>| {
+                let items: Vec<Value> = [status("Cancelled")].into_iter().chain(texts).collect();
+                report(&items)
+            };
+            let mut node = of(said);
+            keep_texts(&mut node, &old);
+            assert_eq!(of(kept), node);
+        }
     }
 
     #[test]

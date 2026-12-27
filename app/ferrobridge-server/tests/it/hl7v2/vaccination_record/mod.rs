@@ -17,7 +17,9 @@ mod dated;
 
 use std::error::Error;
 use std::path::Path;
+use std::sync::Arc;
 
+use ferrobridge_server::failures::queue::Queue;
 use openehr_mapping_core::composition::filled::Stated;
 use serde_json::{Value, json};
 use wiremock::ResponseTemplate;
@@ -85,7 +87,16 @@ async fn taken(orders: &[&str]) -> Result<(Vec<Value>, String), Box<dyn Error>> 
 /// Starts the face over the shipped vaccination set, and returns it with the
 /// message of `orders`.
 async fn started(orders: &[&str]) -> Result<(Running, Vec<u8>), Box<dyn Error>> {
+    listing(orders, None).await
+}
+
+/// Starts the face of [`started`] with the failures `queue`.
+async fn listing(
+    orders: &[&str],
+    queue: Option<Arc<Queue>>,
+) -> Result<(Running, Vec<u8>), Box<dyn Error>> {
     let mut lane = face_settings(false);
+    lane.failures = queue;
     let source = lane.source();
     source["routes"] = json!([route("VAX", "NORTHLAB", Some(super::NORTHLAB_SUBJECT), &[])]);
     source["profiles"] = json!({ "Immunization": PROFILE });

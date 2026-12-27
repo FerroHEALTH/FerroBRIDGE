@@ -220,7 +220,7 @@ impl Found {
                         "severity": "warning",
                         "code": "not-supported",
                         "diagnostics": format!("{name} is not supported here and was ignored"),
-                        "expression": [name],
+                        "location": [name],
                     })
                 })
                 .collect();

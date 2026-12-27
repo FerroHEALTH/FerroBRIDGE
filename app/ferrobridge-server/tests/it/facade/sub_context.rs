@@ -155,6 +155,70 @@ async fn a_resource_a_sub_context_consumed_is_not_processed_again_as_a_root()
     Ok(())
 }
 
+/// Sends the Condition with an evidence Observation after `change`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn with_evidence(
+    member: &str,
+    value: serde_json::Value,
+) -> Result<(StatusCode, serde_json::Value, usize), Box<dyn Error>> {
+    let harness = harness().await;
+    mount_ehr(&harness.cdr).await;
+    mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
+    let mut bundle = bundle(true);
+    bundle["entry"][1]["resource"][member] = value;
+    let (status, body) = post_transaction(&harness, &bundle).await?;
+    let written = harness
+        .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await;
+    Ok((status, body, written))
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_consumed_resource_that_would_say_something_else_refuses_the_bundle()
+-> Result<(), Box<dyn Error>> {
+    let restricted = serde_json::json!({ "security": [{
+        "system": "http://terminology.hl7.org/CodeSystem/v3-Confidentiality",
+        "code": "R"
+    }] });
+    for (member, value, named) in [
+        (
+            "status",
+            serde_json::json!("entered-in-error"),
+            "Observation.status",
+        ),
+        ("meta", restricted, "security"),
+    ] {
+        let (status, body, written) = with_evidence(member, value).await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+        let said = body.to_string();
+        assert!(said.contains(named) && said.contains(EVIDENCE), "{body}");
+        assert_eq!(0, written, "nothing is committed");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn what_is_left_out_of_a_consumed_resource_is_told_with_its_consumer()
+-> Result<(), Box<dyn Error>> {
+    let note = serde_json::json!([{ "text": "A synthetic remark." }]);
+    let (status, body, _) = with_evidence("note", note).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let told = &body["entry"][0]["response"]["outcome"];
+    assert!(told.to_string().contains("Observation.note"), "{body}");
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_resource_nothing_consumes_is_still_processed_as_a_root() -> Result<(), Box<dyn Error>> {
     // bundles.adoc: "Resources nothing consumes are still processed as roots", so the

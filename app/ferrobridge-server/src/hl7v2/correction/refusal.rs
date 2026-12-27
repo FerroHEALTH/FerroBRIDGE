@@ -13,11 +13,23 @@ pub enum Why {
     /// A final result is sent again with another value, and does not say that
     /// it corrects the first.
     AlreadyFinal,
+    /// A final result says that its value is deleted, and does not say that it corrects
+    /// the first.
+    TakenAway,
     /// A final result is sent again with another comment, reference range, flag
     /// or method, and does not say that it corrects the first.
     ReadsOtherwise,
     /// Another device gives another value for a final result.
     OtherDevice,
+    /// A final result or a correction leaves out the value that stands.
+    ValueLeftOut,
+    /// A test is said to give no result while a final value of it stands.
+    ValueStands,
+    /// A test that is said to give no result comes with something in its value.
+    AbsentWithValue,
+    /// A test that gave no result is said to give none again, with another comment,
+    /// reference range, flag or method.
+    AbsentReadsOtherwise,
     /// A correction is dated before the message that set the result, and says
     /// something else.
     OlderCorrection,
@@ -38,6 +50,12 @@ pub enum Why {
     /// The message names another specimen, collection time or conclusion than
     /// the report that holds the result.
     OtherCollection,
+    /// The message holds the whole report, and calls a result not final of which the record
+    /// holds a final one, so the report cannot take the place of the one that stands.
+    StillFinal,
+    /// The result was stored and not found again in its composition, so nothing says
+    /// where the one it corrects stands.
+    Unfound,
     /// A correction names another specimen than the result, and not its time.
     OtherMeasurement,
     /// The mapping gives the results of a report no place of their own, so one

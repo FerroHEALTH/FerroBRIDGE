@@ -4,10 +4,22 @@
 //! One section of a document: its slot, its narrative, its entries and the
 //! reason it has none.
 
+use fhir_types::r4::annotation::Annotation;
 use fhir_types::r4::codeable_concept::CodeableConcept;
-use fhir_types::r4::extension::Extension;
+use fhir_types::r4::composition::CompositionSection;
+use fhir_types::r4::extension::{Extension, ExtensionValue};
+use fhir_types::r4::narrative::Narrative;
 
-use super::form::Slot;
+use super::form::{Code, Slot};
+use super::{DATA_ABSENT_REASON, EMPTY_REASON, coding, loinc, reference};
+
+/// The canonical URL of the note extension, which `CompositionEuImaging` slices
+/// the extensions of each section by.
+const NOTE: &str = "http://hl7.org/fhir/StructureDefinition/note";
+
+/// The invariant of `CompositionEuImaging` that a section with a note meets with
+/// neither an entry nor an empty reason (HL7 Europe Imaging Report 1.0.0-ballot).
+pub(super) const NOTED_RULE: &str = "eu-imaging-composition-1";
 
 /// Why a section has no entry (FHIR R4 `list-empty-reason`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -126,6 +138,8 @@ pub(super) enum Emptied {
 pub struct Section {
     pub(super) slot: &'static Slot,
     pub(super) paragraphs: Vec<String>,
+    /// Whether the paragraphs say what no entry does.
+    pub(super) additional: bool,
     pub(super) entries: Vec<String>,
     pub(super) authors: Vec<String>,
     pub(super) empty: Option<Emptied>,
@@ -140,6 +154,7 @@ impl Section {
         Self {
             slot,
             paragraphs,
+            additional: false,
             entries: Vec::new(),
             authors: Vec::new(),
             empty: None,
@@ -187,13 +202,48 @@ impl Section {
     /// more than the document shows. No specification governs where the
     /// declaration goes: our own design.
     #[must_use]
-    pub fn with_left_out<I: IntoIterator<Item = String>>(mut self, paths: I) -> Self {
-        self.paragraphs.extend(paths.into_iter().map(|path| {
+    pub fn with_left_out<I: IntoIterator<Item = String>>(self, paths: I) -> Self {
+        self.with_additional(paths.into_iter().map(|path| {
             format!(
                 "The source record holds the element {path}, which this document does not carry."
             )
-        }));
+        }))
+    }
+
+    /// Returns this section with `paragraphs` after those of its narrative, each
+    /// saying what none of its entries does.
+    ///
+    /// The narrative then has the status `additional`, so no reader takes it as
+    /// "entirely generated from the core elements in the content" and drops it
+    /// (<https://hl7.org/fhir/R4/valueset-narrative-status.html>).
+    #[must_use]
+    pub fn with_additional<I: IntoIterator<Item = String>>(mut self, paragraphs: I) -> Self {
+        let held = self.paragraphs.len();
+        self.paragraphs.extend(paragraphs);
+        self.additional |= self.paragraphs.len() > held;
         self
+    }
+
+    /// Returns this section with the words `text` as a note of its own, in the
+    /// extension its profile has for them, and in the narrative every reader shows.
+    #[must_use]
+    pub fn with_note(mut self, text: String) -> Self {
+        self.extensions.push(Extension {
+            url: NOTE.into(),
+            value: Some(ExtensionValue::Annotation(Box::new(Annotation {
+                text: text.as_str().into(),
+                ..Annotation::default()
+            }))),
+            ..Extension::default()
+        });
+        self.with_additional([text])
+    }
+
+    /// Whether the section holds a note.
+    pub(super) fn is_noted(&self) -> bool {
+        self.extensions
+            .iter()
+            .any(|extension| extension.url == NOTE)
     }
 
     /// Returns this section with `reason` as the reason it has no entry,
@@ -216,6 +266,63 @@ impl Section {
     pub fn absent_because(mut self, reason: DataAbsentReason) -> Self {
         self.empty = Some(Emptied::Absent(reason));
         self
+    }
+
+    /// Returns the section of the `Composition` this section is written as.
+    pub(super) fn written(&self) -> CompositionSection {
+        CompositionSection {
+            title: Some(self.slot.title.into()),
+            code: Some(CodeableConcept {
+                coding: std::iter::once(self.slot.code)
+                    .chain(self.slot.ehdsi)
+                    .map(loinc)
+                    .collect(),
+                ..CodeableConcept::default()
+            }),
+            extension: self.extensions.clone(),
+            author: self.authors.iter().map(|url| reference(url)).collect(),
+            text: Some(self.narrative()),
+            entry: self.entries.iter().map(|url| reference(url)).collect(),
+            // NOTE: FHIR R4 Composition cmp-2: an empty reason stands only beside no entry.
+            empty_reason: self
+                .empty
+                .as_ref()
+                .filter(|_| self.entries.is_empty())
+                .map(|empty| match empty {
+                    Emptied::Coded(reason) => CodeableConcept {
+                        coding: vec![coding(Code {
+                            system: EMPTY_REASON,
+                            code: reason.code(),
+                        })],
+                        ..CodeableConcept::default()
+                    },
+                    Emptied::Absent(reason) => CodeableConcept {
+                        coding: vec![coding(Code {
+                            system: DATA_ABSENT_REASON,
+                            code: reason.code(),
+                        })],
+                        ..CodeableConcept::default()
+                    },
+                    Emptied::Mapped(reason) => reason.clone(),
+                }),
+            ..CompositionSection::default()
+        }
+    }
+
+    /// Returns the narrative, `additional` when it says what no entry does: a reader
+    /// is told so ([`Self::with_additional`]), or the information stands in it alone
+    /// ([`DataAbsentReason::AsText`]).
+    fn narrative(&self) -> Narrative {
+        let narrative = super::narrative(self.slot.title, &self.paragraphs);
+        let as_text = self.entries.is_empty()
+            && self.empty == Some(Emptied::Absent(DataAbsentReason::AsText));
+        if !self.additional && !as_text {
+            return narrative;
+        }
+        Narrative {
+            status: "additional".into(),
+            ..narrative
+        }
     }
 }
 

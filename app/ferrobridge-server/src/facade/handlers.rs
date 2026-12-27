@@ -19,6 +19,7 @@
 //! reaches a handler without one never passed the layer, and the extractor
 //! refuses it with `500`.
 
+mod alert;
 mod batch;
 pub(crate) mod complete;
 mod conditional;
@@ -28,7 +29,7 @@ pub(crate) mod not_given;
 pub(crate) mod read;
 pub(crate) mod render;
 pub(crate) mod search;
-mod subset;
+pub(crate) mod subset;
 mod transaction;
 mod unshown;
 mod validate;
@@ -85,46 +86,14 @@ pub async fn create_route(
     Path(resource_type): Path<String>,
     body: Bytes,
 ) -> Response {
-    let cx = entry.context();
-    if resource_type == consent::CONSENT && consent::directs_access(cx.facade, &body) {
-        return consent::fhir::create(cx, &body)
-            .await
-            .unwrap_or_else(Refusal::into_response);
-    }
-    if let Some(loaded) = cx.facade.programs().party(&resource_type) {
-        if let Err(refused) = cx.facade.programs().ready(loaded) {
-            return Refusal::from(refused).into_response();
-        }
-        return crate::facade::party::write::create(
-            crate::facade::party::Call::new(cx, loaded),
-            &resource_type,
-            &body,
-        )
-        .await
-        .unwrap_or_else(Refusal::into_response);
-    }
-    write::create(cx, &resource_type, &body)
+    create(entry.context(), &resource_type, &body)
         .await
         .unwrap_or_else(Refusal::into_response)
 }
 
 /// `GET [base]/{type}?…`: search the type over its declared AQL projections.
 pub async fn search_route(entry: Entry, Path(resource_type): Path<String>) -> Response {
-    let cx = entry.context();
-    if resource_type == consent::CONSENT
-        && let Some(answer) = consent_search(cx, None).await
-    {
-        return answer;
-    }
-    if resource_type == endpoint::ENDPOINT && cx.facade.endpoints().is_some() {
-        return endpoint::search(cx, &[]).unwrap_or_else(Refusal::into_response);
-    }
-    if mhd::serves(cx.facade, &resource_type) {
-        return mhd::search(cx, &resource_type, &[])
-            .await
-            .unwrap_or_else(Refusal::into_response);
-    }
-    search::search_get(cx, &resource_type)
+    searched(entry.context(), &resource_type)
         .await
         .unwrap_or_else(Refusal::into_response)
 }
@@ -182,21 +151,7 @@ pub async fn read_route(
     entry: Entry,
     Path((resource_type, id)): Path<(String, String)>,
 ) -> Response {
-    let cx = entry.context();
-    if resource_type == consent::CONSENT && consent::reads_access(cx.facade, &id) {
-        return consent::fhir::read(cx, &id)
-            .await
-            .unwrap_or_else(Refusal::into_response);
-    }
-    if resource_type == endpoint::ENDPOINT && cx.facade.endpoints().is_some() {
-        return endpoint::read(cx, &id).unwrap_or_else(Refusal::into_response);
-    }
-    if mhd::serves(cx.facade, &resource_type) {
-        return mhd::read(cx, (&resource_type, &id))
-            .await
-            .unwrap_or_else(Refusal::into_response);
-    }
-    read(cx, (&resource_type, &id))
+    read(entry.context(), (&resource_type, &id))
         .await
         .unwrap_or_else(Refusal::into_response)
 }
@@ -437,12 +392,59 @@ pub async fn transaction_route(entry: Entry, body: Bytes) -> Response {
         .unwrap_or_else(Refusal::into_response)
 }
 
+/// The create interaction behind its route and a batch entry: an access directive,
+/// a party, or a resource of a health record.
+pub(crate) async fn create(
+    cx: Context<'_>,
+    resource_type: &str,
+    body: &[u8],
+) -> Result<Response, Refusal> {
+    if resource_type == consent::CONSENT && consent::directs_access(cx.facade, body) {
+        return consent::fhir::create(cx, body).await;
+    }
+    if let Some(loaded) = cx.facade.programs().party(resource_type) {
+        cx.facade.programs().ready(loaded)?;
+        return crate::facade::party::write::create(
+            crate::facade::party::Call::new(cx, loaded),
+            resource_type,
+            body,
+        )
+        .await;
+    }
+    write::create(cx, resource_type, body).await
+}
+
+/// The search interaction behind its `GET` route and a batch entry.
+pub(crate) async fn searched(cx: Context<'_>, resource_type: &str) -> Result<Response, Refusal> {
+    if resource_type == consent::CONSENT
+        && let Some(answer) = consent_search(cx, None).await
+    {
+        return Ok(answer);
+    }
+    if resource_type == endpoint::ENDPOINT && cx.facade.endpoints().is_some() {
+        return endpoint::search(cx, &[]);
+    }
+    if mhd::serves(cx.facade, resource_type) {
+        return mhd::search(cx, resource_type, &[]).await;
+    }
+    search::search_get(cx, resource_type).await
+}
+
 /// The read interaction behind its route and a batch entry: the compartment
 /// check, then the read.
 pub(crate) async fn read(
     cx: Context<'_>,
     (resource_type, id): (&str, &str),
 ) -> Result<Response, Refusal> {
+    if resource_type == consent::CONSENT && consent::reads_access(cx.facade, id) {
+        return consent::fhir::read(cx, id).await;
+    }
+    if resource_type == endpoint::ENDPOINT && cx.facade.endpoints().is_some() {
+        return endpoint::read(cx, id);
+    }
+    if mhd::serves(cx.facade, resource_type) {
+        return mhd::read(cx, (resource_type, id)).await;
+    }
     if let Some(loaded) = cx.facade.programs().party(resource_type) {
         cx.facade.programs().ready(loaded)?;
         return crate::facade::party::read::get(

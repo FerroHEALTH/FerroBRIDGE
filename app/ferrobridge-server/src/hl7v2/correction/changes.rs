@@ -14,7 +14,7 @@ use super::matching::why;
 use super::plan::{Plan, decide};
 use super::refusal::{Unsettled, Why};
 use super::sent::Sent;
-use super::standing::is_outranked;
+use super::standing::{gives_none, is_outranked};
 use crate::facade::ingest::nodes::{Change, Part};
 use crate::identity::placed::Digest;
 use crate::identity::result::{Finality, Frame, Report, Stored};
@@ -32,14 +32,18 @@ pub(super) enum Taken {
     Part(Part, Vec<Digest>),
 }
 
-/// Returns what a message whose results are `planned` does to `report`. `said`
-/// is what it says of all its results, which the report `takes` or not.
+/// Returns what a message whose results are `planned` does to `report`, which stands
+/// without the results `leaving` that the same message takes back. `said` is what it
+/// says of all its results, which the report `takes` or not.
+///
+/// A report that a result leaves is changed in a part, which takes that one out.
 ///
 /// # Errors
 ///
 /// Returns why nothing is changed.
 pub(super) fn taken(
-    (report, said): (&Report, &Frame),
+    (report, leaving): (&Report, &[Stored]),
+    said: &Frame,
     takes: bool,
     planned: &[Planned<'_, '_>],
 ) -> Result<Taken, Why> {
@@ -61,13 +65,15 @@ pub(super) fn taken(
     {
         return Err(Why::OtherMeasurement);
     }
-    let covered = report.results.iter().all(|stored| {
-        planned
-            .iter()
-            .any(|(one, _, _)| one.unit.said.what == stored.what)
-    });
+    let covered = leaving.is_empty()
+        && report.results.iter().all(|stored| {
+            planned
+                .iter()
+                .any(|(one, _, _)| one.unit.said.what == stored.what)
+        });
     // A result that has no node of its own has a composition to itself.
-    let scattered = report.results.iter().any(|stored| stored.nodes.is_empty());
+    let mut standing = report.results.iter().chain(leaving);
+    let scattered = standing.any(|stored| stored.nodes.is_empty());
     // The whole report takes the place of the old one when nothing that stands goes with it.
     let whole =
         altered && !planned.iter().any(says_less) && (scattered || planned.iter().any(restates));
@@ -80,11 +86,20 @@ pub(super) fn taken(
     {
         return Ok(Taken::Whole);
     }
+    // The message holds the whole report, and only a result that is not final keeps it out.
+    let held_back =
+        covered && !older && planned.iter().any(is_outranked) && report.frame.is_told_by(said);
     if !takes {
-        return Err(Why::OtherCollection);
+        return Err(if held_back {
+            Why::StillFinal
+        } else {
+            Why::OtherCollection
+        });
     }
     if scattered && altered {
-        return if planned.iter().all(|(_, _, plan)| plan.is_none()) {
+        return if held_back {
+            Err(Why::StillFinal)
+        } else if planned.iter().all(|(_, _, plan)| plan.is_none()) {
             Ok(Taken::Apart)
         } else {
             Err(Why::InPart)
@@ -142,11 +157,9 @@ pub(super) fn restates(&(_, stood, plan): &Planned<'_, '_>) -> bool {
 /// Whether `report` has a result that is not final once each of `planned` is
 /// done to it.
 pub(super) fn leaves_open(report: &Report, planned: &[Planned<'_, '_>]) -> bool {
-    let is_open = |stored: &Stored| stored.finality == Finality::Open;
+    let is_open = |stored: &Stored| stored.finality.is_open();
     let changed = planned.iter().any(|one| match one {
-        (sent, _, None | Some(Plan::Replace { .. })) => {
-            sent.unit.said.status.finality() == Finality::Open
-        }
+        (sent, _, None | Some(Plan::Replace { .. })) => sent.unit.said.status.finality().is_open(),
         (_, stood, _) => stood.is_some_and(is_open),
     });
     let mut untouched = report.results.iter().filter(|stored| {
@@ -157,9 +170,11 @@ pub(super) fn leaves_open(report: &Report, planned: &[Planned<'_, '_>]) -> bool 
     changed || untouched.any(is_open)
 }
 
-/// Whether a result leaves the one that stands as it is and says less than it.
-fn says_less((one, stood, plan): &Planned<'_, '_>) -> bool {
-    matches!(plan, Some(Plan::Same | Plan::Kept))
+/// Whether a result says less than the one that stands, which stays as it is or
+/// leaves it what stands beside its value.
+fn says_less(planned: &Planned<'_, '_>) -> bool {
+    let (one, stood, plan) = planned;
+    (matches!(plan, Some(Plan::Same | Plan::Kept)) || gives_none(planned))
         && stood.is_some_and(|stored| !stored.content.is_subset(&one.unit.said.content))
 }
 
@@ -187,9 +202,10 @@ fn part_of(report: &Report, planned: &[Planned<'_, '_>]) -> (Part, Vec<Digest>) 
             .flat_map(|stored| stored.nodes.iter().cloned())
             .collect(),
         changes: altered()
-            .map(|(one, stood, _)| Change {
+            .map(|planned @ (one, stood, _)| Change {
                 standing: stood.map_or_default(|stored| stored.nodes.clone()),
                 sent: one.urls(),
+                keeps_beside: gives_none(planned),
             })
             .collect(),
         restates: planned.iter().any(restates),
@@ -198,4 +214,81 @@ fn part_of(report: &Report, planned: &[Planned<'_, '_>]) -> (Part, Vec<Digest>) 
         .map(|(one, _, _)| one.unit.said.what.clone())
         .collect();
     (part, recorded)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::{Taken, planned, taken};
+    use crate::hl7v2::correction::plan::{Said, Status};
+    use crate::hl7v2::correction::read::{Unit, Written};
+    use crate::hl7v2::correction::refusal::Why;
+    use crate::hl7v2::correction::sent::Sent;
+    use crate::identity::placed::Digest;
+    use crate::identity::result::{Frame, Mark, Report, Stored};
+
+    /// The result of `test` with one value and the OBX-11 `status`.
+    fn sent(test: &str, status: &str) -> Sent<'static> {
+        let value = Digest::of(b"6.8");
+        Sent {
+            unit: Unit {
+                segments: vec![1],
+                measured: None,
+                ended: None,
+                code: test.to_owned(),
+                pending: None,
+                withdraws: false,
+                timed: false,
+                written: Written::Whole,
+                said: Said {
+                    status: Status::of(Some(status)),
+                    what: Digest::of(test.as_bytes()),
+                    value: Some(value.clone()),
+                    values: BTreeSet::from([value.clone()]),
+                    verified: BTreeMap::new(),
+                    number: None,
+                    clears: false,
+                    content: BTreeSet::from([value]),
+                    mark: Mark::default(),
+                    at: None,
+                },
+            },
+            entries: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_report_without_places_says_which_result_is_final_already() {
+        let stored = |one: Sent<'_>| Stored {
+            what: one.unit.said.what,
+            value: one.unit.said.value,
+            verified: one.unit.said.verified,
+            pending: BTreeMap::new(),
+            number: None,
+            content: one.unit.said.content,
+            mark: Mark::default(),
+            finality: one.unit.said.status.finality(),
+            corrected: None,
+            at: None,
+            told: None,
+            nodes: Vec::new(),
+        };
+        let report = Report {
+            test: Digest::of(b"panel"),
+            kind: String::from("DiagnosticReport"),
+            id: String::from("one"),
+            frame: Frame::default(),
+            version: None,
+            results: vec![stored(sent("K", "F")), stored(sent("Na", "R"))],
+            withdrawn_by: BTreeSet::new(),
+        };
+        let judged = |potassium: &str| {
+            let message = [sent("K", potassium), sent("Na", "F")];
+            let planned = planned(&report, &message).expect("no result is refused alone");
+            taken((&report, &[]), &Frame::default(), true, &planned)
+        };
+        assert!(matches!(judged("R"), Err(Why::StillFinal)));
+        assert!(matches!(judged("F"), Ok(Taken::Whole)));
+    }
 }

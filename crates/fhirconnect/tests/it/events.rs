@@ -241,6 +241,40 @@ fn a_stated_origin_is_not_filled() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// A Period with a start and no end states the origin and no time of the event,
+/// so the event is named as filled and reads back without an end (#3360).
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_period_without_an_end_reads_back_without_one() -> Result<(), Box<dyn Error>> {
+    let index = events_template()?;
+    let program = events_program(&index)?;
+    let mut sent = reading("2026-09-12T08:30:00+02:00", 70);
+    sent["effectivePeriod"] = serde_json::json!({ "start": ORIGIN });
+    let stored = to_openehr(
+        &program,
+        &SCHEMAS,
+        &index,
+        &Value::from_serde_json(sent.clone()),
+        &Seams::default(),
+        &laws::defaults().with_origin(Origin::new("ferrobridge.test")),
+        &CallContext::new(),
+    )?;
+    let back = to_fhir(
+        &program,
+        &SCHEMAS,
+        &index,
+        stored.value(),
+        &Seams::default(),
+        &CallContext::new(),
+    )?;
+    let read = back.value().to_serde_json(&mut Path::root("Observation"))?;
+    assert_eq!(sent["effectivePeriod"], read["effectivePeriod"], "{read}");
+    Ok(())
+}
+
 /// A time stated in a type the mapping does not read was stated, so the
 /// resource is refused and the time of the event is not filled (#3346).
 #[test]

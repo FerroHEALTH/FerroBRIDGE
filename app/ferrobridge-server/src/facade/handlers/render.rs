@@ -34,6 +34,7 @@ use url::Url;
 
 use crate::facade::Facade;
 use crate::facade::engine;
+use crate::facade::handlers::alert;
 use crate::facade::handlers::complete;
 use crate::facade::handlers::narrative;
 use crate::facade::handlers::not_given;
@@ -520,18 +521,7 @@ async fn produce(
     if origin.standing.is_none()
         && let Some(traffic) = origin.traffic
     {
-        let outcome = if produced.is_ok() {
-            crate::traffic::Outcome::Mapped
-        } else {
-            crate::traffic::Outcome::Refused
-        };
-        traffic.record(
-            ferrobridge_operator_api::overview::TrafficLane::Fhir,
-            outcome,
-            1,
-            &jiff::Timestamp::now(),
-        );
-        traffic.record_context(program.context().as_str(), outcome, &jiff::Timestamp::now());
+        traffic.record_run(program.context().as_str(), produced.is_ok());
     }
     let produced = produced?;
     if origin.standing.is_none() {
@@ -548,6 +538,7 @@ async fn produce(
     for resource in std::iter::once(&mut value).chain(&mut created) {
         if let Value::Object(body) = resource {
             unshown::fill(body, (index, composition), &warnings);
+            alert::settle(body, composition, &jiff::Timestamp::now());
         }
     }
     // NOTE: no specification governs this: our own design; a counting run answers no body.
@@ -713,6 +704,7 @@ pub(crate) const fn loss_kind(loss: &Loss) -> &'static str {
         Loss::AnotherSubject { .. } => "another-subject",
         Loss::Unread { .. } => "unread",
         Loss::NotStored => "not-stored",
+        Loss::PartyParts { .. } => "party-parts",
         Loss::DisplayWarned { .. } => "display-warned",
     }
 }

@@ -8,11 +8,11 @@
 //! v2 original mode's.
 
 use std::error::Error;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ferrobridge_operator_api::sources::{Kind, Write};
-use ferrobridge_server::config::hl7v2::Tls;
 use ferrobridge_server::sources::Sources;
 use ferrobridge_server::store::Store;
 use ferrobridge_testkit::containers;
@@ -23,7 +23,7 @@ use wiremock::ResponseTemplate;
 
 use super::{
     CONTROL_ID, NORTHLAB_SUBJECT, PKI, PROFILE, Running, face_settings, frame, listeners, oru_r01,
-    read_ack, route, segments,
+    read_ack, route, segments, tls_of, write_tls,
 };
 use crate::facade::ehr_body;
 
@@ -148,22 +148,75 @@ async fn a_route_that_disagrees_with_the_client_certificate_is_answered_ar()
     running.stop().await
 }
 
+/// Has `file` say that it changed `seconds` later than it did, for a file system
+/// whose times are coarse.
+fn changed_later(file: &Path, seconds: u64) -> std::io::Result<()> {
+    let file = std::fs::File::options().write(true).open(file)?;
+    let written = file.metadata()?.modified()?;
+    file.set_modified(written + Duration::from_secs(seconds))
+}
+
+/// A renewed certificate is shown to the next connection. While its key is not there
+/// yet, the pair read last stays in force.
+#[tokio::test]
+async fn a_renewed_certificate_is_shown_without_a_restart() -> Result<(), Box<dyn Error>> {
+    let renewed = Pki::generate(Keys::EcdsaP256)?;
+    let directory = tempfile::tempdir()?;
+    write_tls(directory.path(), &PKI, &PKI)?;
+    let tls = tls_of(directory.path())?;
+    assert!(
+        tls.acceptor().config().alpn_protocols.is_empty(),
+        "MLLP is none of the HTTP protocols"
+    );
+    let mut lane = face_settings(true);
+    lane.listeners.tls = Some(tls);
+    let running =
+        Running::start_with(lane, ResponseTemplate::new(200).set_body_string(ehr_body())).await?;
+    let sender = PKI.client(NORTHLAB_SUBJECT)?;
+    // A sender trusts the authority of the certificate it is to see.
+    let send = async |trusted: &Pki, control: &str| -> Result<Option<String>, Box<dyn Error>> {
+        let connector = trusted.connector(Some(&sender), Peer::Hybrid)?;
+        let address = running.serving.address;
+        let Ok(mut stream) = ferrobridge_testkit::mllp_tls::connect(address, &connector).await
+        else {
+            return Ok(None);
+        };
+        stream.write_all(&frame(&oru_r01(control))).await?;
+        Ok(Some(read_ack(&mut stream).await?))
+    };
+    assert!(send(&PKI, "MSG-CERT-1").await?.is_some());
+
+    let (chain, key) = (
+        directory.path().join("chain.pem"),
+        directory.path().join("key.pem"),
+    );
+    std::fs::write(&chain, renewed.server_certificate())?;
+    changed_later(&chain, 10)?;
+    assert!(
+        send(&PKI, "MSG-CERT-2").await?.is_some(),
+        "a certificate without its key leaves the old pair"
+    );
+    std::fs::write(&key, renewed.server_key())?;
+    changed_later(&key, 10)?;
+    let ack = send(&renewed, "MSG-CERT-3").await?;
+    let ack = ack.ok_or("the renewed certificate is shown")?;
+    assert_eq!(vec!["MSA|AA|MSG-CERT-3"], segments(&ack, "MSA"), "{ack}");
+    assert!(
+        send(&PKI, "MSG-CERT-4").await?.is_none(),
+        "the old certificate is gone"
+    );
+    running.stop().await
+}
+
 #[tokio::test]
 async fn a_rotated_client_authorities_file_is_in_force_without_a_restart()
 -> Result<(), Box<dyn Error>> {
     let rotated = Pki::generate(Keys::EcdsaP256)?;
     let directory = tempfile::tempdir()?;
     let authorities = directory.path().join("authorities.pem");
-    std::fs::write(&authorities, PKI.ca())?;
+    write_tls(directory.path(), &PKI, &PKI)?;
     let mut lane = face_settings(true);
-    lane.listeners.tls = Some(Tls {
-        acceptor: ferrobridge_server::hl7v2::authorities::acceptor(
-            PKI.server_certificate().as_bytes(),
-            PKI.server_key().as_bytes(),
-            &authorities,
-            ferrohealth_config::tls::TlsVersion::Tls13,
-        )?,
-    });
+    lane.listeners.tls = Some(tls_of(directory.path())?);
     let running =
         Running::start_with(lane, ResponseTemplate::new(200).set_body_string(ehr_body())).await?;
     let address = running.serving.address;
@@ -195,9 +248,7 @@ async fn a_rotated_client_authorities_file_is_in_force_without_a_restart()
     );
 
     std::fs::write(&authorities, rotated.ca())?;
-    let file = std::fs::File::options().write(true).open(&authorities)?;
-    let written = file.metadata()?.modified()?;
-    file.set_modified(written + Duration::from_secs(10))?;
+    changed_later(&authorities, 10)?;
     let accepted = send(&new, "MSG-CA-3")
         .await?
         .ok_or("the rotated authority admits")?;

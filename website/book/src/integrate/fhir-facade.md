@@ -79,10 +79,12 @@ map, with `create`, `read`, `vread` and `update` per type, `transaction` and
 `batch` at system level, the `$validate` operation, `$document` on
 `Composition`, `$summary` on `Patient` with `[facade.summary]` on,
 `updateCreate: false`,
-`conditionalCreate` true, `conditionalUpdate` true (`PUT [type]?[search]`;
+`conditionalCreate` and `conditionalUpdate` true (`PUT [type]?[search]`;
 `If-Match` on an update is the version-aware update),
 `versioning: versioned-update` and `readHistory: true` per type, and
-`fhirVersion: 4.0.1`. A type a search
+`fhirVersion: 4.0.1`. A type whose resource only stands inside an entry of the
+record, such as a `BodyStructure`, is listed without `create` and
+`conditionalCreate`, and one a mapping only reads without any write. A type a search
 declaration answers also names `search-type` and, in `searchParam`, exactly
 `_id` and the parameters the declaration states; every other type names no
 search parameter. A type no program maps and a `reference` mapping of a
@@ -126,7 +128,7 @@ against it, whatever the reason one did not come back:
 | Element | When it does not come back |
 |---|---|
 | one FHIR R4 marks as a modifier (`status`, `verificationStatus`, `doNotPerform`), and any `modifierExtension` | the write is refused with `422` and nothing is stored |
-| a code that says there is none, or that nothing is known: "no known allergy" (SNOMED CT 716186003), a narrower one such as "no known drug allergy" (409137002), or a code of the IPS system `absent-unknown-uv-ips`, on an `AllergyIntolerance`; the same on a `Condition`, a `Procedure`, a `MedicationStatement` and an `Immunization` | the write is refused with `422` and nothing is stored: the record would hold an allergy, a problem or a medicine that the patient does not have. The openEHR archetypes for these statements (`exclusion_global`, `absence`) have no place in the shipped templates yet. The answer says so: send the rest without this resource, or in a `batch`, which stores each resource on its own. A `transaction` is stored whole or not at all |
+| a code that says there is none, or that nothing is known: "no known allergy" (SNOMED CT 716186003), a narrower one such as "no known drug allergy" (409137002), or a code of the IPS system `absent-unknown-uv-ips`, on an `AllergyIntolerance` or a `Condition`; the same for a problem on a `Condition`, and on a `Procedure`, a `MedicationStatement`, an `Immunization` and the `Device` of a `DeviceUseStatement`, also when that one is another entry of the `Bundle` or is fetched | the write is refused with `422` and nothing is stored: the record would hold an allergy, a problem or a medicine that the patient does not have. The openEHR archetypes for these statements (`exclusion_global`, `absence`) have no place in the shipped templates yet. The answer says so: send the rest without this resource, or in a `batch`, which stores each resource on its own. A `transaction` is stored whole or not at all |
 | a `substitution.allowed[x]` of a `MedicationRequest` that forbids or limits another medicine | the same |
 | what the resource is about, when it was measured, done or given, and the value of an `Observation` | the same |
 | a security label (`meta.security`) of the resource, of one it contains or of the `Bundle` it comes in, except a level up to "normal" (`U`, `L`, `M` and `N` of `v3-Confidentiality`) | the same: openEHR has no place in a composition for who may read it, so the record would show a restricted resource as an ordinary one |
@@ -139,9 +141,28 @@ setting turns this off. A value the mapping gives every resource back counts as
 kept: a body weight is `final` for every reader, so `final` is accepted and
 `entered-in-error` is refused.
 
+A statement of none in words is another matter. A `code` with a `text` and no coding,
+such as "NKDA", is stored as the sender wrote it, without a warning. An allergy can be
+written that way too ("Strawberries"), and FerroBRIDGE holds no list of words. R4 lets
+`AllergyIntolerance.code` be "either a positive or a negated/excluded statement", so a
+reader sees an entry called "NKDA", which reads as what it is, while a true allergy that
+was left out would harm. Send the code of the statement, so that the answer can say what
+became of it.
+
+An HL7 v2 message is treated otherwise, on purpose. An allergen in words (`AL1`, `IAM`) with
+neither a severity nor a reaction is not stored, and a person looks at it. A FHIR client
+chose to send an allergy, while an `AL1` is often a field of a form that somebody filled
+with "none", and its message has a queue where a person can decide. No specification
+governs either: both are FerroBRIDGE's own design.
+
 A lost value that says what a missing one says is only named: `active` of a
 `Patient` that is `true`, and a `use` that marks the current name, number or
 address, as `official` does. A lost `old`, `temp` or `maiden` refuses the write.
+
+An allergen in words, or in a code nobody knows, is stored as sent, since an
+`AllergyIntolerance` states an allergy by itself. The HL7 v2 lane is stricter: there an
+allergy with neither a severity nor a reaction is stored only when the terminology server
+knows its code, and otherwise [goes to a person](../operate/hl7v2-face.md#allergies).
 
 When an illness began or ended may be told in words (`onsetString`,
 `abatementString`, an age or a range). The record holds a date there, so the
@@ -332,7 +353,7 @@ same EHR, so you can send a read body back as an update unchanged. A subject
 the mapping wrote is kept. The log line of the request counts the elements the
 facade filled and names their paths, never a value. When a required element
 stays absent, the facade answers `500 exception` with the element path in
-`issue.location` rather than an invalid resource. No specification governs the
+`issue.expression` rather than an invalid resource. No specification governs the
 fill: it is FerroBRIDGE's own design.
 
 ## Entries about somebody else
@@ -377,6 +398,31 @@ To find an entry that is no longer in the latest version of its composition, wri
 FHIRconnect 1.0.0 does not mention the subject of an entry, so what each way out
 answers is FerroBRIDGE's own design.
 
+## Medicine entries at another step
+
+One `ACTION.medication.v1` records one step of a medicine's course, and only a
+step at which a dose was given, withheld or broken off is a
+`MedicationAdministration` or an `Immunization`. No specification maps the steps:
+our own design, on the CKM archetype and the R4 definitions of the two resources.
+
+| Step of the record | In FHIR |
+|---|---|
+| Dose administered (`at0006`) | `status` `completed` |
+| Dose administration omitted (`at0018`) | `status` `not-done` |
+| Dose administration aborted (`at0158`) | `MedicationAdministration.status` `stopped`; an `Immunization` is `completed` and says that the dose was a partial one |
+| Course commenced, reassessed, postponed, cancelled, stopped or completed; start date set; minor or major change to the order (`at0004`, `at0005`, `at0013`, `at0012`, `at0015`, `at0007`, `at0016`, `at0041`, `at0039`) | neither: the step is about the course and names no dose that was given |
+| Dose administration deferred (`at0044`) | neither: the dose is put off and not given yet |
+| Administrations suspended (`at0009`) | neither: no further doses should be given until the date or the conditions of a restart are met |
+| Medicine recommended, authorised, prepared or double checked (`at0109`, `at0153`, `at0148`, `at0157`) | neither: it comes before a dose |
+| Every step of the prescription itself, from awaiting authorisation to fulfilled (`at0145`, `at0150`, `at0002`, `at0003`, `at0106`, `at0010`, `at0008`, `at0011`, `at0151`, `at0152`) | neither: it is about the prescription or its supply |
+| No step | neither: the record does not say that a dose was given |
+
+A search leaves such an entry out and says so in a warning with the code
+`suppressed`: the record holds entries at another step, and how many this page
+left out. So "none found" beside that warning does not mean that the record holds
+nothing about the medicine. The server writes a log line with the type and the
+number. A read of such an entry answers `404`.
+
 ## When the record holds more
 
 A record can hold what a resource has no place for. The resource then has the tag
@@ -395,6 +441,9 @@ equal is left out, for example, and `$tofhir` names that in its `outcome`. Two m
   allergy and diagnosis holds it, and it says nothing about the patient, so the tag
   would stand on nearly every resource and warn of nothing. The `protocol` of an
   order says how to carry it out, so that one counts.
+  That of an observation counts as well: a laboratory report that leaves out the test method, or that the
+  test was done at the bedside, has the tag. A single result of it (`Observation`) does not have it for
+  that, since it is read from its own part of the report.
 - **What the bridge sends.** A resource the [outbound lane](fhir-outbound.md) sends
   has no tag. FHIR has the tag keep an incomplete resource from being written over a
   complete one, so a strict endpoint would refuse the update and keep the old value.
@@ -414,11 +463,21 @@ A status in words is no code, and FHIR R4 takes nothing but its own codes for
 `clinicalStatus` and `verificationStatus`. So the element is left out and a `note`
 quotes the record: "verificationStatus in the record: Refuted". For a diagnosis the
 note names both parts that speak of its certainty, and it is not `confirmed` as long
-as one of the two is in words. Where FHIR takes a code or a date alone, as for
+as one of the two is in words. A problem whose stage is in words has no
+`clinicalStatus` that ends it
+([what a reader is told of a problem](facade-documents.md)). Where FHIR takes a code or a date alone, as for
 `criticality` and `lastOccurrence`, the element has a data-absent-reason, the words
 stand in the extension
 `https://ferrobridge.eu/fhir/StructureDefinition/recorded-value`, and a `note` quotes
 them. No specification governs these forms: our own design.
+
+An update that sends such a quote back stores no comment. The line is taken out when it equals what the
+version you update holds, and the value it quotes stays in the record, unless the resource states
+another one in its own element. The certainty and the status of a diagnosis are both
+`Condition.verificationStatus`, so one that the version you read did not give replaces both. One that you
+send back as you read it keeps both. `Condition.clinicalStatus` stands in the same way for the
+resolution phase, the remission status, the episodicity and whether the problem is current
+or active. Any other line is stored as it is, and a create keeps every line.
 
 ### When a resource would need one of several values
 
@@ -688,12 +747,14 @@ with, so it is answered. A new version that states the date names nothing as fil
 A resource whose profile requires the date is refused without it, with the element's name:
 `MedicationRequest.authoredOn`, `Procedure.performed[x]`, and `effective[x]` of a laboratory
 result, a body weight, a pregnancy status and an administration. An extension on the element that
-says why the date is missing is accepted. The answer says `unknown` for every such reason, `masked`
+says why the date is missing is accepted, and the refusal names it:
+`http://hl7.org/fhir/StructureDefinition/data-absent-reason`. The answer says `unknown` for every such reason, `masked`
 included (#3357).
 
 Three more are refused:
 
-- a stay (`Encounter`) sent on its own with `period.end` and no `period.start`. The record would hold
+- a stay (`Encounter`) sent on its own with `period.end` and no `period.start`, under the profile of
+  a stay or that of an HL7 v2 visit. A start with only the reason why it is missing is refused as well. The record would hold
   a stay that starts when FerroBRIDGE received it, after it ended;
 - a time stated in a type the mapping does not read, such as an `effectivePeriod` where it reads a
   `dateTime`. Somebody stated that time, so none is filled in for it;
@@ -873,8 +934,8 @@ of a larger entry of the record. An update of it replaces that part alone, and
 the rest of the entry stays, such as the name and the conclusion of a laboratory
 result. The time of an analyte is the time of its result, so an update of the
 analyte that changes `effectiveDateTime` is refused with `422`. A specimen or an
-analyte cannot be created on its own, since it does not name the test, and
-updating one in a transaction is refused for the same reason.
+analyte cannot be created on its own, since it does not name the test. An
+update of one in a transaction is applied as the same update alone.
 
 A conditional update, `PUT /fhir/{type}?[search parameters]`, finds the
 resource by the `_id` or `identifier` search the conditional create takes and
@@ -921,7 +982,12 @@ one entry per request entry in the same order. A created entry's `response`
 carries `201 Created`, an updated one `200 OK`, each with the `location`
 `[base]/[type]/[id]/_history/[vid]` and the `etag` `W/"[vid]"` a single write
 answers, and an `outcome` naming each loss the entry's mapping declared, as a
-single write answers it under `return=OperationOutcome`. Sending the same
+single write answers it under `return=OperationOutcome`. An entry that gives
+several resources, such as an order with several medicines, answers the
+location of the first. An entry another one's mapping stores with itself is
+held to the same rule: what would change its meaning, or a security label,
+refuses the Bundle, and what is only left out is named with the other entry.
+Sending the same
 Bundle again creates again; give its `POST` entries `ifNoneExist` to make the
 re-send commit nothing.
 
@@ -1062,6 +1128,56 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   and creates it when the CDR holds none. Under `existing` the write sends no
   EHR call, and a `Practitioner` never gets one. When the EHR call fails after the party committed, the answer is the
   EHR refusal with a warning that names the stored `Patient`.
+- **The death of a patient.** The set `annex-x` holds `deceasedBoolean` as a flag, and
+  `deceasedDateTime` as the flag and a date with the precision it was sent with. A read
+  gives the date, or `deceasedBoolean` where the record has no date or only an approximate
+  one. A date with a time that lacks its seconds or its offset is given as the day. To know
+  whether a patient has died, look at both forms of `deceased[x]`, not at `active`: a patient
+  who died may stay `active` for some time.
+- **A death that contradicts itself.** A record that holds a date of death and says that the
+  person lives is not given: a read and an update answer `422`. Correct the
+  record in the CDR; an update over FHIR cannot. The results, the allergies and the rest of that
+  patient are found and written as before.
+- **A person who cannot be given.** One such record hides no other: a search and a history give
+  the others and name this one in an `OperationOutcome`, in a history in the `response` of its
+  version. That holds for a death that contradicts itself, a record that holds something with no
+  FHIR form, a party of a template no mapping reads, and one the CDR names and no longer holds.
+  A version that deletes the person is a `DELETE`. When the CDR or the terminology server does
+  not answer, the search or the history fails as a whole.
+  A version in a history that is not given has no `resource`. That deviates from FHIR R4, which
+  asks for one beside a `PUT` or a `POST` (`http.html#history`); the version is named, so nobody
+  takes the history for whole.
+- **What a `Patient` refuses.** `active` `false` and every `link` have no place in the
+  record, so a write with one is a `422` that names it and says what to do:
+  - `replaced-by`: the patient was merged into another one. Do not send them again without the
+    `link`, since they would be registered as a patient in use. Tell the patient index of the
+    merge; a read then says it.
+  - `replaces`: tell the patient index of the merge, and send this patient without the `link`.
+  - `refer`, `seealso`: the record holds no link between patients. Without it nobody reading
+    this patient is sent to the other one.
+  - `active` `false`: without it the patient reads as one in use.
+- **An address or a number for a time.** An address held as temporary accommodation has the
+  `use` `temp`, in both directions. An address and a number have the `period` the record gives
+  their contact, so one that ended has a `period.end`. A `use` of `old`, and of `temp` on a
+  number, is refused.
+- **An address or a number that has ended.** Do not send one: a write of a `Patient` with a
+  `period` that is over is a `422`, since the record would show the address or the number as
+  the current one. When a patient moves, send the new address and leave the old one out; an
+  update then takes it out of the record. You may send back a `period` the server gave you,
+  unchanged. A `period` that ends later, or that only has a start, is not stored, and the answer
+  names it with `Prefer: return=OperationOutcome`. A day with no time ends in UTC.
+  **The price:** a sender whose system always sends old addresses gets nothing of that patient
+  stored, a death or a new address included, until it leaves the old ones out. One that has an
+  end in the record cannot be changed over FHIR: leave it out, or correct it in the CDR.
+- **What a `Patient` does not show.** FerroEHR's `openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0`
+  holds more than the mapping gives, and no answer says so. An update keeps it. It is: the
+  reference to the health record; who told of a death; what kind of postal address one is
+  (business, mailing, residential, no fixed address); whether a number or an
+  e-mail address is for personal or business use; and the relationships to contact persons,
+  payers and care providers with the numbers those gave the patient.
+  Nor does it say that a death is unknown: a record that says so reads as a `Patient` without
+  `deceased[x]`, which most systems take for a living person
+  ([#3501](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3501)). Read these in the CDR.
 - **Template.** A party built against another template than the context's
   answers `404`. The template may be an ADL 1.4 OPT or an ADL 2 operational
   template, the one a CDR serves only on its `adl2` route included. ADL 2.4

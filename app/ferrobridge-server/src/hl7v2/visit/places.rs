@@ -16,8 +16,10 @@
 use fhirconnect::engine::origin::ItemId;
 use jiff::Timestamp;
 
+use super::moments;
 use super::plan::Refusal;
 use super::read::{Edit, Said, Trigger};
+use crate::identity::recorded::Recorded;
 use crate::identity::visit::{
     Arrival, CancelledMove, Move, Places, TimeSource, VisitField, VisitRecord,
 };
@@ -49,12 +51,34 @@ impl Places {
     /// Returns the move that stands: the one that happened last.
     ///
     /// When a later message only names the same place again, it is the admission or
-    /// the transfer that brought the patient there.
+    /// the transfer that brought the patient there. An admission at the place the
+    /// patient arrived at leaves them there since the arrival, unless a transfer or
+    /// another place lies between the two.
     #[must_use]
     pub fn standing(&self) -> Option<&Move> {
         let last = self.last()?;
         let base = self.base(last).filter(|base| base.same_ward(last));
-        Some(base.unwrap_or(last))
+        let stands = base.unwrap_or(last);
+        let before = self
+            .moves
+            .iter()
+            .filter(|one| one.by != Arrival::Named && self.rank(one) < self.rank(stands))
+            .max_by_key(|one| self.rank(one));
+        // One who was somewhere else in between came back, and did not stay since then.
+        let left_since = |one: &Move| {
+            let between = |other: &&Move| {
+                self.rank(one) < self.rank(other) && self.rank(other) < self.rank(stands)
+            };
+            let mut between = self.moves.iter().filter(between);
+            between.any(|other| !other.same_ward(stands))
+        };
+        let arrived = before.filter(|one| {
+            one.by == Arrival::Admitted
+                && stands.by == Arrival::Admitted
+                && one.same_ward(stands)
+                && !left_since(one)
+        });
+        Some(arrived.unwrap_or(stands))
     }
 
     /// Returns the move that happened last.
@@ -75,19 +99,20 @@ impl Places {
     }
 
     /// Returns what orders `one` among the moves.
-    fn rank(&self, one: &Move) -> (Timestamp, Timestamp) {
+    fn rank(&self, one: &Move) -> (Timestamp, Recorded) {
         let base = self.base(one).unwrap_or(one);
         (base.happened, one.at)
     }
 
-    /// Applies what `said` says of the place.
+    /// Applies what `said` says of the place. `is_first` holds for the first admission
+    /// of a patient who only arrived.
     ///
     /// # Errors
     ///
     /// Returns [`Refusal::Unplaced`] for an A12 that takes back the transfer to
     /// the place the patient is at, or one the bridge does not know, and does not
     /// name the place before it.
-    pub(super) fn take(&mut self, said: &Said) -> Result<Moved, Refusal> {
+    pub(super) fn take(&mut self, said: &Said, is_first: bool) -> Result<Moved, Refusal> {
         let edit = said.edits.get(&VisitField::Place);
         if said.trigger == Trigger::CancelTransfer {
             if let Some(cancelled) = self.cancelled(said) {
@@ -131,6 +156,11 @@ impl Places {
             return Ok(Moved::Taken);
         };
         let again = told.same_ward(&standing);
+        if again && is_first && standing.by == Arrival::Admitted {
+            // It is an event of its own: a transfer from before it moves nobody.
+            self.name(told);
+            return Ok(Moved::Stays);
+        }
         if again && by != Arrival::Named && standing.by != Arrival::Named {
             self.confirm(&standing, told);
             return Ok(Moved::Stays);
@@ -209,13 +239,24 @@ impl Places {
                 .as_ref()
                 .is_some_and(|since| since.source == TimeSource::Occurred)
         };
+        // An admission entered twice took place once, when it was entered first.
+        let entered = |one: &Move| {
+            let since = one.since.as_ref();
+            one.by == Arrival::Admitted
+                && since.is_some_and(|since| since.source == TimeSource::Recorded)
+        };
+        let happened = if entered(held) && entered(&told) {
+            held.happened.min(told.happened)
+        } else {
+            held.happened.max(told.happened)
+        };
         let transferred = |one: &Move| one.by == Arrival::Transferred;
         if transferred(&told) && (!transferred(held) || occurred(&told) && told.at >= held.at) {
             held.since = told.since;
             held.by = told.by;
             held.at = told.at;
         }
-        held.happened = held.happened.max(told.happened);
+        held.happened = happened;
     }
 
     /// Takes back `cancelled`, as `said` asks, with every place a message recorded
@@ -255,11 +296,121 @@ impl Places {
     }
 }
 
+/// Why a person should look at an admission sent again whose PV1-3 is not where the
+/// patient is.
+const ADMITTED_BEFORE: &str = "a later message changed the place of the patient after this admission or arrival, and that one stands: if the patient is at the place this message names (PV1-3), send it in an A02";
+
+/// Whether the A01 or A04 `said` only sends the admission of the visit `record`
+/// again after a transfer, or a message that only names a place, such as an A08, took
+/// the patient elsewhere.
+///
+/// A visit the bridge learnt of from such a message has no other admission to hold it
+/// against, so that message counts as the move.
+///
+/// It moves nobody then. The first A01 of a patient who only arrived (A04) is the
+/// admission itself, and so is one that says it took place after that, in
+/// EVN-6 or in a PV1-44 the visit does not have.
+#[must_use]
+pub fn admits_again(record: &VisitRecord, said: &Said) -> bool {
+    let places = &record.places;
+    let last = places.last();
+    let moved = last.and_then(|last| match places.base(last) {
+        Some(base) if base.by == Arrival::Transferred => Some(base),
+        Some(base) => (last.ward != base.ward).then_some(last),
+        // The bridge learnt of the visit from a message that is no admission.
+        None => Some(last),
+    });
+    let Some(moved) = moved else {
+        return false;
+    };
+    // A day alone can mean an hour before the move, so it says nothing here.
+    let is_after =
+        |text: &str| moments::span(text).is_some_and(|(began, _)| began >= moved.happened);
+    let occurred = said.event.as_ref();
+    let occurred = occurred.filter(|told| told.source == TimeSource::Occurred);
+    let is_admitted_since = match said.edits.get(&VisitField::Start) {
+        Some(Edit::Time { text, source }) if *source == TimeSource::Stated => {
+            let known = record.times.start();
+            known.is_none_or(|start| start.text != *text) && is_after(text)
+        }
+        _ => false,
+    };
+    said.trigger == Trigger::Open
+        && !is_first(record, said)
+        && !is_admitted_since
+        && !occurred.is_some_and(|told| is_after(&told.text))
+        && (moved.at <= said.at || moved.happened <= said.happened())
+}
+
+/// Whether `said` is the first admission of the patient of `record`, who only arrived
+/// before it.
+pub(super) const fn is_first(record: &VisitRecord, said: &Said) -> bool {
+    said.is_admission && record.is_unadmitted
+}
+
+/// Whether `said`, which only sends an admission again, names another place than the
+/// one the patient of `record` is at.
+#[must_use]
+pub fn admitted_elsewhere(record: &VisitRecord, said: &Said) -> bool {
+    let place = record.places.standing();
+    said.ward.is_some()
+        && place.is_some_and(|place| place.ward != said.ward)
+        && admits_again(record, said)
+}
+
+/// The reason code of a message whose PV1-3 is not where the patient stays.
+pub const DIFFERS: &str = "visit-place-differs";
+
 /// Why a person should look at an A12 whose PV1-3 is not where the patient stays.
-pub const ELSEWHERE: (&str, &str) = (
-    "visit-place-differs",
-    "the message cancels a transfer, and the place it names (PV1-3) is another than the one the patient stays at: check at the sender where the patient is, and send it in an A02",
-);
+const ELSEWHERE: &str = "the message cancels a transfer, and the place it names (PV1-3) is another than the one the patient stays at: check at the sender where the patient is, and send it in an A02";
+
+/// Why the place a message names (PV1-3) is not where the patient stays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Differs {
+    /// An admission is sent again after the patient was moved.
+    AdmittedAgain,
+    /// A transfer is cancelled, and another place stands than the one named.
+    Cancelled,
+}
+
+impl Differs {
+    /// Returns what a person has to do about it.
+    #[must_use]
+    pub const fn why(self) -> &'static str {
+        match self {
+            Self::AdmittedAgain => ADMITTED_BEFORE,
+            Self::Cancelled => ELSEWHERE,
+        }
+    }
+
+    /// Returns what the failures queue tells it by among those of its visit, so that
+    /// closing the one hides nothing of the other.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::AdmittedAgain => "place-admitted-again",
+            Self::Cancelled => "place-transfer-cancelled",
+        }
+    }
+}
+
+/// Returns why a person should look at the place `said` names, `None` when the patient
+/// is there or the message moves them there.
+///
+/// `held` is the visit before the message, and `next` the visit once it is applied.
+#[must_use]
+pub fn differs(
+    held: Option<&VisitRecord>,
+    said: &Said,
+    next: Option<&VisitRecord>,
+) -> Option<Differs> {
+    if held.is_some_and(|held| admitted_elsewhere(held, said)) {
+        Some(Differs::AdmittedAgain)
+    } else {
+        next.filter(|next| elsewhere(next, said))
+            .map(|_stays| Differs::Cancelled)
+    }
+}
 
 /// Whether the cancelled transfer `said` names another place than the one the
 /// patient of `record` is at once it is applied.

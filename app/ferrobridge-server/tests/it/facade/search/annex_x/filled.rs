@@ -115,6 +115,23 @@ async fn a_stay_with_an_end_and_no_start_is_refused_by_name() -> Result<(), Box<
 }
 
 #[tokio::test]
+async fn a_refusal_for_a_missing_date_says_how_to_say_why_it_is_missing()
+-> Result<(), Box<dyn Error>> {
+    // A report without its time takes that of its results (#3402); a procedure has none to take
+    // (`Procedure-uv-ips` 2.0.1, `performed[x]` 1..1).
+    let told = told(&without(group_procedure(), "performedDateTime")?).await?;
+    ensure(
+        told.iter().any(|issue| {
+            issue["severity"] == "error"
+                && issue
+                    .to_string()
+                    .contains("http://hl7.org/fhir/StructureDefinition/data-absent-reason")
+        }),
+        || format!("the refusal names the extension: {told:?}"),
+    )
+}
+
+#[tokio::test]
 async fn a_stay_without_a_period_reads_back_without_a_start() -> Result<(), Box<dyn Error>> {
     let read = serve(&without(group_encounter(), "period")?).await?;
     assert!(read["period"].get("start").is_none(), "{read}");

@@ -73,6 +73,8 @@ const EMPTY_ACCESS: &str = r#"{
 struct Exchange {
     /// The stub CDR.
     cdr: MockServer,
+    /// The patient index, held so it keeps answering: a search asks it for merges.
+    _index: MockServer,
     /// The application under test.
     app: Router,
     /// The catalogue the stub's `ACCESS_POLICY` holds.
@@ -126,13 +128,13 @@ fn policy(catalogue: &[AccessDirective]) -> Result<Value, Box<dyn Error>> {
 impl Exchange {
     /// Returns a case whose `ACCESS_POLICY` holds `catalogue`.
     async fn new(catalogue: Vec<AccessDirective>) -> Result<Self, Box<dyn Error>> {
-        let cdr = MockServer::start().await;
+        let (cdr, index) = (MockServer::start().await, MockServer::start().await);
         let store = Arc::new(MemoryStore::default());
         let facade = Facade::new(
             Programs::default(),
             handle(&store),
             client(&cdr),
-            settings(),
+            crate::support::served_identity(&index, settings()).await,
         )
         .with_consent(Some(ExchangeSettings {
             extensions_root: url::Url::parse(&format!("{}{EXTENSIONS}", cdr.uri()))?,
@@ -141,6 +143,7 @@ impl Exchange {
         let exchange = Self {
             app: app_over(&Arc::new(facade)),
             cdr,
+            _index: index,
             catalogue,
         };
         exchange
@@ -221,6 +224,30 @@ impl Exchange {
             .transpose()?
             .ok_or("the EHR_ACCESS carries settings")?;
         Ok(settings.directives.map_or_default(Vec::from))
+    }
+
+    /// Has the facade ask the identity source of `subject` and keep its map in
+    /// `store`.
+    fn ask(
+        &mut self,
+        subject: ferrobridge_server::identity::subject::SubjectLink,
+        store: &Arc<MemoryStore>,
+    ) -> Result<(), Box<dyn Error>> {
+        let facade = Facade::new(
+            Programs::default(),
+            handle(store),
+            client(&self.cdr),
+            ferrobridge_server::facade::Settings {
+                subject,
+                ..settings()
+            },
+        )
+        .with_consent(Some(ExchangeSettings {
+            extensions_root: url::Url::parse(&format!("{}{EXTENSIONS}", self.cdr.uri()))?,
+            default_access: AccessDefault::Restricted,
+        }));
+        self.app = app_over(&Arc::new(facade));
+        Ok(())
     }
 
     /// Sends `request` and reads the answer.
@@ -500,6 +527,107 @@ async fn a_search_takes_one_patient_and_nothing_else() -> Result<(), Box<dyn Err
         .await?;
     assert_eq!(status, StatusCode::OK, "{bundle}");
     assert_eq!(bundle["total"], Value::from(0));
+    Ok(())
+}
+
+/// Two persons were merged, and the refusal stands in the record of the one who
+/// was merged away. A search by either pseudonym finds it (#3401).
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_search_finds_the_consents_of_every_record_of_a_merged_person()
+-> Result<(), Box<dyn Error>> {
+    const OLD_EHR: &str = "2b7e4f0e-0000-4000-8000-0000000000aa";
+    let (name, body) = examples(Release::R4)?
+        .into_iter()
+        .map(|name| {
+            let body = crate::consent::fhir::vendored(Release::R4, &name);
+            (name, body)
+        })
+        .find(|(_, body)| verdict(Release::R4, body).is_ok_and(|count| count == 1))
+        .ok_or("an example is one directive")?;
+    let mut exchange = Exchange::new(Vec::new()).await?;
+    let created = Request::post("/fhir/Consent")
+        .header(header::CONTENT_TYPE, media(Release::R4))
+        .body(Body::from(body))?;
+    let (status, answer) = exchange.send(created).await?;
+    assert_eq!(status, StatusCode::CREATED, "{name}: {answer}");
+    let sent = exchange.cdr.received_requests().await.ok_or("recorded")?;
+    let sent = sent
+        .iter()
+        .find(|request| request.method == http::Method::POST)
+        .ok_or("a commit reached the CDR")?;
+    let sent: Value = serde_json::from_slice(&sent.body)?;
+    let refusing = sent
+        .pointer("/versions/0/data")
+        .ok_or("the version carries the EHR_ACCESS")?;
+
+    exchange
+        .serve(&serde_json::from_str(EMPTY_ACCESS)?, VERSION_1)
+        .await?;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(format!(
+            "{EXTENSIONS}/ehr/{OLD_EHR}/ehr_access"
+        )))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("ETag", format!("\"{VERSION_2}\"").as_str())
+                .set_body_raw(refusing.to_string(), "application/json"),
+        )
+        .mount(&exchange.cdr)
+        .await;
+    let (pix, subject) = crate::support::per_identifier(&[]).await;
+    let _merge = crate::support::merged(&pix, ("SYN-NOW", "SYN-OLD")).await;
+    let pseudonyms = ["SYN-NOW", "SYN-OLD"]
+        .map(|number| crate::support::pseudonym_of(crate::support::SOURCE_DOMAIN, number));
+    let store = Arc::new(MemoryStore::default());
+    for (pseudonym, ehr) in pseudonyms.iter().zip([EHR_ID, OLD_EHR]) {
+        let person = ferrobridge_server::identity::PersonId::new(
+            crate::support::PSEUDONYM_DOMAIN,
+            pseudonym,
+        )?;
+        handle(&store)
+            .record_ehr(&person, &ferrobridge_server::cdr::ids::EhrId::new(ehr)?)
+            .await?;
+    }
+    exchange.ask(subject, &store)?;
+    for pseudonym in pseudonyms {
+        let at = format!("/fhir/Consent?patient=Patient/{pseudonym}");
+        let (status, bundle) = exchange.send(Request::get(at).body(Body::empty())?).await?;
+        assert_eq!(status, StatusCode::OK, "{bundle}");
+        assert_eq!(bundle["total"], Value::from(1), "{bundle}");
+    }
+    Ok(())
+}
+
+/// While the patient index does not answer, whether the patient has another record
+/// is not known, so the one that is found is not given as the whole (#3401).
+#[tokio::test]
+async fn a_search_is_refused_while_the_patient_index_does_not_answer() -> Result<(), Box<dyn Error>>
+{
+    let mut exchange = Exchange::new(Vec::new()).await?;
+    let (index, subject) = crate::support::per_identifier(&[]).await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(crate::support::PIX_PATH))
+        .respond_with(ResponseTemplate::new(503))
+        .with_priority(1)
+        .mount(&index)
+        .await;
+    exchange.ask(subject, &Arc::new(MemoryStore::default()))?;
+    let pseudonym = crate::support::pseudonym_of(crate::support::SOURCE_DOMAIN, "SYN-NOW");
+    let at = format!("/fhir/Consent?patient=Patient/{pseudonym}");
+    let (status, answer) = exchange.send(Request::get(at).body(Body::empty())?).await?;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer}");
+    assert_eq!(answer["resourceType"], Value::from("OperationOutcome"));
+    let read = exchange.cdr.received_requests().await.unwrap_or_default();
+    assert!(
+        !read
+            .iter()
+            .any(|request| request.url.path().ends_with("/ehr_access")),
+        "no consent is read: {read:?}"
+    );
     Ok(())
 }
 

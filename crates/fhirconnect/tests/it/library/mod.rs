@@ -19,10 +19,13 @@ use proptest::prelude::*;
 
 mod daily;
 mod daily_ports;
+mod death;
 mod ehr_status;
 mod flags;
+mod guard;
 mod joined;
 mod location;
+mod onset;
 mod quoted;
 mod range;
 mod ratio;
@@ -128,9 +131,13 @@ fn the_library_registers_each_function_with_its_ports() {
     assert_eq!(
         Library::codes().collect::<Vec<_>>(),
         [
+            "ageToText",
             "anatomicalLocationToBodySite",
             "carePlanStatus",
             "currentIdentifier",
+            "deceasedDate",
+            "deceasedFlag",
+            "deviceName",
             DURATION,
             "dosageQuantityToRange",
             "dosageTexts",
@@ -139,16 +146,30 @@ fn the_library_registers_each_function_with_its_ports() {
             "givenNames",
             "joinedConcepts",
             "joinedTexts",
+            "leftOut",
+            "noNestedResults",
             "oneIncludedStructure",
             "orderDirections",
+            "periodWithItsBounds",
+            "personAuthor",
+            "quotedActiveOrInactive",
             "quotedClinicalStatus",
+            "quotedCurrentOrPast",
             "quotedDiagnosticCertainty",
             "quotedDiagnosticStatus",
+            "quotedEpisodicity",
+            "quotedOccurrence",
+            "quotedOnsetDuration",
+            "quotedRemissionStatus",
+            "quotedResolutionDate",
+            "quotedResolutionPhase",
             "quotedVerificationStatus",
             "rangeToText",
             "ratio_to_dosage",
             "ratio_to_dosage_action",
             "singleValue",
+            "stageInCodes",
+            "stageInWords",
             "studyInstanceUid",
             NON_DAILY,
             "timingToDaily",

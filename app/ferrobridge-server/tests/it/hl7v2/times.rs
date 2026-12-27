@@ -286,6 +286,41 @@ async fn a_result_without_a_time_of_its_own_is_taken() -> Result<(), Box<dyn Err
     Ok(())
 }
 
+// NOTE: HL7 v2.5.1 §2.A.77.2: the degree of precision "is either the same as or overrides the precision
+// indicated by the first component. It may not indicate greater precision".
+#[tokio::test]
+async fn a_time_is_stored_as_precise_as_its_sender_says() -> Result<(), Box<dyn Error>> {
+    let running = start(None).await?;
+    for (observed, read) in [
+        ("20260925130000+0200^D", "2026-09-25"),
+        ("20260925130000+0200^L", "2026-09"),
+        ("20260925130000+0200^Y", "2026"),
+        ("20260925130000+0200^X", "2026-09-25T13:00:00+02:00"),
+    ] {
+        let message = edited(OBSERVED, observed)?;
+        let run = running.serving.face.dry_run(message.as_bytes()).await?;
+        let bundle = run.bundle.ok_or("the dry run has its Bundle")?;
+        let time = format!("\"effectiveDateTime\":\"{read}\"");
+        assert!(bundle.get().contains(&time), "{observed}: {bundle}");
+    }
+    let ack = running
+        .send(edited(OBSERVED, "20260925130000+0200^X")?.as_bytes())
+        .await?;
+    assert_eq!(
+        vec![format!("MSA|AA|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    let errors = segments(&ack, "ERR");
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.starts_with("ERR||OBX^1^14^1^2|") && error.contains("|W|")),
+        "a degree that is none is told: {ack}"
+    );
+    running.stop().await
+}
+
 // A missing zone is the setting of the source, and a time that is none stays none with one.
 #[tokio::test]
 async fn a_time_that_is_none_is_the_fault_before_a_missing_zone() -> Result<(), Box<dyn Error>> {

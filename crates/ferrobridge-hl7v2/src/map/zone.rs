@@ -13,7 +13,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use crate::parse::{Message, Parsed};
+use crate::parse::{Location, Message, Parsed};
 
 /// Whether a local time occurs once in its zone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +24,15 @@ pub enum Occurrence {
     Twice,
     /// The clock was set forward over it, so it does not occur.
     Never,
+}
+
+/// A local time the clock of its zone was changed over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClockChange {
+    /// Where the time stands.
+    pub at: Location,
+    /// Whether it occurs twice or never.
+    pub occurrence: Occurrence,
 }
 
 /// The offset a zone gives a local time.

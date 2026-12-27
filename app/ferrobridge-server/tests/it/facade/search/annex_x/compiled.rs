@@ -10,7 +10,8 @@ use std::path::Path;
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::programs;
-use ferrobridge_server::facade::programs::Loaded;
+use ferrobridge_server::facade::programs::Programs;
+use ferrobridge_server::mappings::shipped::Library;
 use ferrobridge_testkit::fixtures::CKM_EHDS_ARCHETYPES;
 use ferrobridge_testkit::fixtures::CKM_MEDICATION_ARCHETYPES;
 use ferrobridge_testkit::fixtures::CKM_PATIENT_SUMMARY_ARCHETYPES;
@@ -22,16 +23,23 @@ use ferrobridge_testkit::fixtures::FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE;
 use ferrobridge_testkit::fixtures::FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID;
 use ferrobridge_testkit::fixtures::FERROBRIDGE_RELATED_PERSON_ADL2;
 use ferrobridge_testkit::fixtures::FERROBRIDGE_RELATED_PERSON_ID;
+use ferrobridge_testkit::fixtures::FERROEHR_FIRST_PATIENT_PERSON_ADL2;
+use ferrobridge_testkit::fixtures::FERROEHR_FIRST_PATIENT_PERSON_ID;
 use ferrobridge_testkit::fixtures::FERROEHR_PATIENT_PERSON_ADL2;
 use ferrobridge_testkit::fixtures::FERROEHR_PATIENT_PERSON_ID;
 use ferrobridge_testkit::fixtures::FERROEHR_PROFESSIONAL_PERSON_ADL2;
 use ferrobridge_testkit::fixtures::FERROEHR_PROFESSIONAL_PERSON_ID;
 use ferrobridge_testkit::fixtures::ORGANISATION_OPT;
 use ferrobridge_testkit::fixtures::ORGANISATION_TEMPLATE_ID;
+use fhirconnect::model::load::MappingSet;
+use openehr_adl::adl14::convert::ConvertConfig;
+use openehr_adl::adl14::convert::parse_and_convert;
+use openehr_adl::adl14::log::ConversionLog;
 use openehr_adl::artefact::ArchetypeRepository;
 use openehr_adl::assemble::parse_artefact;
 use openehr_adl::opt::create_opt;
 use openehr_adl::parse::Dialect;
+use openehr_am::v2_4::aom2::archetype::archetype::Archetype;
 use tokio::sync::OnceCell;
 use wiremock::Mock;
 use wiremock::MockServer;
@@ -40,16 +48,33 @@ use wiremock::matchers;
 
 use super::ANNEX_X;
 
+/// Reads the source of an ADL 1.4 archetype into the form a template is built over.
+pub(super) type Read = fn(&str) -> Result<Archetype, Box<dyn Error>>;
+
+/// Reads an archetype as it is published, where an object that states no
+/// occurrences is taken as optional.
+pub(super) fn published(source: &str) -> Result<Archetype, Box<dyn Error>> {
+    let read = parse_artefact(source, Dialect::Adl14);
+    read.map_err(|errors| format!("{errors:?}").into())
+}
+
+/// Reads an archetype in the ADL 2 form the reference CDR stores, where an object
+/// that states no occurrences is mandatory (ADL 1.4, cADL, Occurrences).
+fn stored(source: &str) -> Result<Archetype, Box<dyn Error>> {
+    let (config, mut log) = (ConvertConfig::default(), ConversionLog::default());
+    Ok(parse_and_convert(source, &config, &mut log)?)
+}
+
 /// Returns the canonical JSON of the ADL 2 operational template `template`
-/// built over `archetypes`, as the reference CDR serves it.
+/// built over `archetypes`, each read by `read`.
 pub(super) fn operational<'a>(
     template: &str,
     archetypes: impl Iterator<Item = &'a (&'a str, &'a str)>,
+    read: Read,
 ) -> Result<String, Box<dyn Error>> {
     let mut repository = ArchetypeRepository::default();
     for (file, source) in archetypes {
-        let archetype = parse_artefact(source, Dialect::Adl14)
-            .map_err(|errors| format!("{file}: {errors:?}"))?;
+        let archetype = read(source).map_err(|error| format!("{file}: {error}"))?;
         repository.insert(archetype);
     }
     let parsed = parse_artefact(template, Dialect::Adl2)
@@ -118,21 +143,40 @@ pub(super) async fn mount_list(cdr: &MockServer, held: &[&str]) {
 pub(super) struct Compiled {
     /// The ADL 2 operational templates the stub CDR serves, each by its id.
     pub(super) templates: Vec<(&'static str, String)>,
-    /// The compiled contexts, the party ones included.
-    pub(super) loaded: Vec<Loaded>,
+    /// The compiled contexts, with those that read a party of an earlier definition.
+    pub(super) programs: Programs,
 }
 
 /// Returns the Annex X project compiled against the templates a stub CDR
 /// serves, compiling it on the first call of the process.
 pub(super) async fn compiled() -> Result<&'static Compiled, Box<dyn Error>> {
     static COMPILED: OnceCell<Compiled> = OnceCell::const_new();
-    COMPILED.get_or_try_init(compile).await
+    COMPILED
+        .get_or_try_init(|| async {
+            let set = programs::read_set(Path::new(ANNEX_X))?;
+            over(operational_templates(published)?, &set, None).await
+        })
+        .await
 }
 
-/// Builds the operational templates and compiles the Annex X project against
-/// them, fetched from a stub CDR.
-async fn compile() -> Result<Compiled, Box<dyn Error>> {
-    let templates = vec![
+/// Returns the project compiled as the server compiles it, against the templates it
+/// ships, for a case about what a template requires. The stub CDR serves the same
+/// templates over the archetypes as the reference CDR stores them.
+pub(super) async fn as_stored() -> Result<&'static Compiled, Box<dyn Error>> {
+    static COMPILED: OnceCell<Compiled> = OnceCell::const_new();
+    COMPILED
+        .get_or_try_init(|| async {
+            let set = programs::read_set(Path::new(ANNEX_X))?;
+            let library = Library::of(std::slice::from_ref(&set))?;
+            over(operational_templates(stored)?, &set, Some(&library)).await
+        })
+        .await
+}
+
+/// Builds the operational templates of the Annex X project over the archetypes as
+/// `read` gives them, each with its id.
+fn operational_templates(read: Read) -> Result<Vec<(&'static str, String)>, Box<dyn Error>> {
+    Ok(vec![
         (
             FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID,
             operational(
@@ -140,6 +184,7 @@ async fn compile() -> Result<Compiled, Box<dyn Error>> {
                 CKM_MEDICATION_ARCHETYPES
                     .iter()
                     .chain(CKM_PATIENT_SUMMARY_ARCHETYPES.iter()),
+                read,
             )?,
         ),
         (
@@ -149,6 +194,7 @@ async fn compile() -> Result<Compiled, Box<dyn Error>> {
                 CKM_MEDICATION_ARCHETYPES
                     .iter()
                     .chain(CKM_EHDS_ARCHETYPES.iter()),
+                read,
             )?,
         ),
         (
@@ -158,11 +204,16 @@ async fn compile() -> Result<Compiled, Box<dyn Error>> {
                 CKM_MEDICATION_ARCHETYPES
                     .iter()
                     .chain(CKM_EHDS_ARCHETYPES.iter()),
+                read,
             )?,
         ),
         (
             FERROEHR_PATIENT_PERSON_ID,
             party_template(FERROEHR_PATIENT_PERSON_ADL2)?,
+        ),
+        (
+            FERROEHR_FIRST_PATIENT_PERSON_ID,
+            party_template(FERROEHR_FIRST_PATIENT_PERSON_ADL2)?,
         ),
         (
             FERROEHR_PROFESSIONAL_PERSON_ID,
@@ -172,15 +223,25 @@ async fn compile() -> Result<Compiled, Box<dyn Error>> {
             FERROBRIDGE_RELATED_PERSON_ID,
             party_template(FERROBRIDGE_RELATED_PERSON_ADL2)?,
         ),
-    ];
+    ])
+}
+
+/// Compiles `set` against `templates`, fetched from a stub CDR, but for those `library`
+/// ships.
+async fn over(
+    templates: Vec<(&'static str, String)>,
+    set: &MappingSet,
+    library: Option<&Library>,
+) -> Result<Compiled, Box<dyn Error>> {
     let cdr = MockServer::start().await;
     mount_templates(&cdr, &templates).await;
-    let set = programs::read_set(Path::new(ANNEX_X))?;
-    let indexes =
-        programs::fetch_templates(std::slice::from_ref(&set), &client_of(&cdr)?, None).await?;
-    let programs = programs::compile_sets(std::slice::from_ref(&set), &indexes)?;
-    let loaded = [programs.loaded(), programs.parties()].concat();
-    Ok(Compiled { templates, loaded })
+    let sets = std::slice::from_ref(set);
+    let indexes = programs::fetch_templates(sets, &client_of(&cdr)?, library).await?;
+    let programs = programs::compile_sets(sets, &indexes)?;
+    Ok(Compiled {
+        templates,
+        programs,
+    })
 }
 
 /// Returns a client of the stub `cdr`, its Demographic API included.

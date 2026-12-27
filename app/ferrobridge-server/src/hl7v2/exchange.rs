@@ -5,15 +5,15 @@
 //! through the ingest service, recorded and acknowledged.
 
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ferrobridge_hl7v2::ack::{self, Code, Header, Severity};
+use ferrobridge_hl7v2::ack::{self, Code, Header, Reply, Severity};
 use ferrobridge_hl7v2::decode::Charset;
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Mapped;
 use ferrobridge_hl7v2::map::maps::Maps;
-use ferrobridge_hl7v2::map::zone::{LocalZone, Reading};
+use ferrobridge_hl7v2::map::terminology::Terminology;
+use ferrobridge_hl7v2::map::zone::{LocalZone, Reading, Zones};
 use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
 use ferrobridge_hl7v2::parse::structure::structure_for;
@@ -23,27 +23,28 @@ use fhirconnect::engine::origin::{ItemId, MessageControlId, MessageType, SourceI
 use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
-use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::beside::Beside;
 use crate::hl7v2::checked::{Checked, checked};
-use crate::hl7v2::kept::{Attempt, attributed, sender_of, waits};
+use crate::hl7v2::kept::{attributed, sender_of};
 use crate::hl7v2::known::open::Open;
+use crate::hl7v2::known::underway::{Ended, Held};
 use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
-use crate::hl7v2::visit::stored;
+use crate::hl7v2::visit::{encounter, stored};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, administered, answer, beside, control, correction, document, edit, failed,
-    groups, intake, known, origin, parties, repeat, route_of, status, untold, vaccination, wait,
+    Face, Routed, administered, answer, beside, control, correction, disposition, document, edit,
+    failed, groups, intake, known, origin, parties, pending, repeat, status, undated, untold,
+    vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
-use crate::sources::document::{Document, Mllp};
+use crate::sources::document::Mllp;
 
 /// The processing id (HL7 table 0103) of a production message.
 const PRODUCTION: &str = "P";
@@ -100,8 +101,12 @@ pub(super) struct Ready {
     responsible: parties::Responsible,
     /// The observations and notes kept as text with its vaccinations.
     pub(super) beside: Beside,
+    /// The allergies it brings that a mapping takes.
+    pub(super) allergies: Vec<known::allergies::Place>,
     /// The identifier of the message in the bridge.
     control: ItemId,
+    /// What the message holds in every replica while it is stored.
+    pub(super) underway: Held,
 }
 
 impl Ready {
@@ -120,12 +125,14 @@ impl Ready {
         (message, visit): (&Message, Option<&stored::Due>),
     ) -> Ingest<'a> {
         let mut contents = self.beside.contents();
+        contents.extend(known::allergies::contents(&self.allergies));
         if let Some(position) = visit.and_then(stored::Due::position) {
             contents.extend(untold::as_sent(message).map(|sent| (position, sent)));
         }
         let ingest = facade
             .ingest_under(client, &self.settings)
             .with_references(references)
+            .with_hold(&self.underway)
             .with_original_contents(contents);
         let responsible = self.responsible.clone();
         attributed(ingest, message, responsible, (self.control.clone(), visit))
@@ -140,18 +147,20 @@ pub(super) fn references_of(bundle: &Value) -> BundleReferences<'static> {
 }
 
 /// What the face answers one message.
-struct Answered {
+pub(super) struct Answered {
     /// The acknowledgment code.
-    code: Code,
+    pub(super) code: Code,
     /// The acknowledgment's bytes.
-    reply: Vec<u8>,
+    pub(super) reply: Vec<u8>,
     /// The reason code and the reason a refusal enters the failures queue
     /// with, when it has its own.
-    reason: Option<(&'static str, &'static str)>,
+    pub(super) reason: Option<(&'static str, &'static str)>,
     /// What of the message the queue lists for a person, whatever its code.
-    open: Vec<Open>,
+    pub(super) open: Vec<Open>,
+    /// What the queue lists of earlier messages that this one settles.
+    pub(super) settled: Vec<String>,
     /// What it lists of the patient, beside the message itself when that is refused.
-    patient: Vec<Open>,
+    pub(super) patient: Vec<Open>,
 }
 
 impl Answered {
@@ -166,6 +175,7 @@ impl Answered {
             reply,
             reason,
             open: Vec::new(),
+            settled: Vec::new(),
             patient: Vec::new(),
         }
     }
@@ -191,7 +201,8 @@ impl Face {
     }
 
     /// Answers one message's bytes: the acknowledgment's bytes, or `None`
-    /// when no header can be read to address one.
+    /// when no header can be read to address one, or when the sender asks for
+    /// none (MSH-15 and MSH-16).
     pub(super) async fn answer_message(
         &self,
         message: &[u8],
@@ -218,52 +229,14 @@ impl Face {
                     let reason = failed::before_mapping(&errors);
                     Some(Answered::alone(code, reply, reason))
                 }
-                Received::Parsed(inbound) => {
-                    if let Some(switches) = self.switches.as_ref()
-                        && !switches.is_on(crate::settings::general::Lane::Hl7v2).await
-                    {
-                        return Self::acknowledge(
-                            &inbound,
-                            &Settled::SwitchedOff,
-                            &Tally::default(),
-                            &stamped,
-                            false,
-                        );
+                Received::Parsed(inbound) => match self.let_in(routed, connection).await {
+                    Ok(routed) => {
+                        Box::pin(self.settle(&inbound, &stamped, connection.peer(), &routed)).await
                     }
-                    let routed = match routed {
-                        Ok(Some(routed)) => routed,
-                        Ok(None) => {
-                            connection.refuse();
-                            return Self::acknowledge(
-                                &inbound,
-                                &Settled::Sender,
-                                &Tally::default(),
-                                &stamped,
-                                false,
-                            );
-                        }
-                        Err(()) => {
-                            return Self::acknowledge(
-                                &inbound,
-                                &Settled::Routes,
-                                &Tally::default(),
-                                &stamped,
-                                false,
-                            );
-                        }
-                    };
-                    if let Some(settled) = self.unbound(&routed.route, connection) {
-                        connection.refuse();
-                        return Self::acknowledge(
-                            &inbound,
-                            &settled,
-                            &Tally::default(),
-                            &stamped,
-                            false,
-                        );
+                    Err(settled) => {
+                        Self::acknowledge(&inbound, &settled, &Tally::default(), &stamped, false)
                     }
-                    Box::pin(self.settle(&inbound, &stamped, connection.peer(), &routed)).await
-                }
+                },
             }
         }
         .instrument(span)
@@ -279,28 +252,15 @@ impl Face {
             );
         }
         if let (Some(answered), Some(queue)) = (answered.as_ref(), self.failures.as_deref()) {
-            noted(queue, message, header.as_ref(), answered).await;
+            let queue = (queue, self.facade.store());
+            failed::noted(queue, message, header.as_ref(), answered).await;
         }
-        answered.map(|answered| answered.reply)
-    }
-
-    /// Returns the enabled MLLP source the sender of the message `bytes` is
-    /// routed to, with its route; `None` when no enabled route takes it, and
-    /// `Err` when the routes cannot be read.
-    pub(super) async fn route(&self, bytes: &[u8]) -> Result<Option<Routed>, ()> {
-        let Some((application, facility)) = route_of(bytes) else {
-            return Ok(None);
-        };
-        let source = match self.routes.routed(&application, &facility).await {
-            Ok(source) => source,
-            Err(error) => {
-                tracing::error!(error = %error, "the MLLP routes could not be read");
-                return Err(());
-            }
-        };
-        Ok(source
-            .filter(|source| source.enabled)
-            .and_then(|source| routed_by(&source, &application, &facility)))
+        let answered = answered?;
+        if header.is_some_and(|header| header.reply_to(answered.code) == Reply::Nothing) {
+            connection.leave_unanswered();
+            return None;
+        }
+        Some(answered.reply)
     }
 
     /// Maps and ingests one parsed message and returns its acknowledgment.
@@ -315,10 +275,20 @@ impl Face {
             (Settled::Undomained, Tally::default())
         } else if self.translates().await {
             let (settled, mut tally) = Box::pin(self.ingest(inbound, stamped, peer, routed)).await;
-            let control = inbound.parsed().message().control_id().unwrap_or_default();
-            let about = (control, tally.composition.as_deref());
+            let message = inbound.parsed().message();
+            let control = message.control_id().unwrap_or_default();
+            let about = (message, tally.composition.as_deref());
             let listed = untold::queue::listed(&tally.untold, sender_of(routed), about);
             tally.open.extend(listed);
+            let texts =
+                pending::listed(&tally.pending, &tally.listing, (sender_of(routed), control));
+            tally.open.extend(texts);
+            let about = (control, tally.composition.as_deref());
+            let gone = tally.parts_gone.iter();
+            let gone = gone.map(|one| one.open(sender_of(routed), about));
+            tally.open.extend(gone);
+            let undated = undated::listed(&tally.undated, sender_of(routed), control);
+            tally.open.extend(undated);
             (settled, tally)
         } else {
             (Settled::TableMaps, Tally::default())
@@ -379,11 +349,17 @@ impl Face {
             _ if code == Code::Accept => tally.open.clone(),
             _ => Vec::new(),
         };
+        let brought = &tally.listing.settled;
         match inbound.answer(code, &errors, stamped.stamp()) {
             Ok(reply) => Some(Answered {
                 code,
                 reply,
                 open,
+                settled: brought
+                    .iter()
+                    .filter(|_| code == Code::Accept)
+                    .cloned()
+                    .collect(),
                 patient: tally.patient.clone(),
                 reason,
             }),
@@ -405,7 +381,8 @@ impl Face {
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
     /// [`Settled::Results`] for a status that comes without its result,
-    /// [`Settled::Status`] for a result that is still to come and holds a value,
+    /// [`Settled::Status`] for a result that is still to come and holds a value and
+    /// for a report without a status,
     /// [`Settled::DocumentEvent`] for a document message that brings no new
     /// document,
     /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
@@ -436,7 +413,14 @@ impl Face {
         if let Some(refusal) = correction::stored::status_alone(message) {
             return Err(Settled::Results(refusal));
         }
-        if let Some(fault) = status::pending_with_value(message) {
+        let zone = mllp.zone();
+        let zones = Zones::of(message, local(zone.as_ref()));
+        if let Some(fault) = status::pending_with_value(message, &zones) {
+            return Err(Settled::Status(fault));
+        }
+        if let Some(fault) = status::reports_unstated(message)
+            && self.takes_reports(mllp)
+        {
             return Err(Settled::Status(fault));
         }
         if let Some(at) = groups::ambiguous(message) {
@@ -448,7 +432,6 @@ impl Face {
             .ok_or(Settled::Unkeyed)?;
         // A source is checked when it is saved, so one that fails here is a table that cannot be read.
         let types = mllp.files().map_err(|_refused| Settled::Routes)?;
-        let zone = mllp.zone();
         let mapped = ferrobridge_hl7v2::map::map(
             Reading::from(inbound.parsed()).in_zone(local(zone.as_ref())),
             Maps::corrected(),
@@ -458,6 +441,17 @@ impl Face {
         .await
         .map_err(Settled::Unmapped)?;
         Ok((control, mapped))
+    }
+
+    /// Whether a mapping stores the reports of a sender whose source says `mllp`. One
+    /// that stores results alone needs no status of their report.
+    fn takes_reports(&self, mllp: &Mllp) -> bool {
+        let report = "DiagnosticReport";
+        if mllp.profiles.is_empty() {
+            messages::profiles(&self.facade.programs()).contains_key(report)
+        } else {
+            mllp.profiles.contains_key(report)
+        }
     }
 
     /// Claims the profiles in the Bundle of the `checked` message `parsed`, links
@@ -474,6 +468,7 @@ impl Face {
     /// # Errors
     ///
     /// Returns [`Settled::Status`] for a result with a value and no status,
+    /// [`Settled::Empty`] for a document without content,
     /// [`Settled::Lost`] for one whose value the run lost, and the refusal of
     /// [`parties::responsible`].
     pub(super) fn edited(
@@ -486,8 +481,14 @@ impl Face {
         if let Some(fault) = status::unstated(parsed.message(), &checked.lost) {
             return Err(Settled::Status(fault));
         }
+        if let Some(at) = document::without_content(parsed.message(), &checked.lost) {
+            return Err(Settled::Empty(at));
+        }
         if !checked.lost.is_empty() {
             return Err(Settled::Lost(std::mem::take(&mut checked.lost)));
+        }
+        if !checked.valueless.is_empty() {
+            status::leave_out_units(&mut checked.bundle);
         }
         let bundle = &mut checked.bundle;
         if mllp.profiles.is_empty() {
@@ -514,6 +515,7 @@ impl Face {
     ) -> (Settled, Tally) {
         let mllp = routed.mllp();
         let mut tally = Tally::default();
+        let inbound = &*undated::read(inbound, mllp, &mut tally);
         let message = inbound.parsed().message();
         let guided = match self.guided(inbound, mllp).await {
             Ok(guided) => guided,
@@ -526,86 +528,12 @@ impl Face {
             Ok(ready) => ready,
             Err(settled) => return (settled, tally),
         };
-        let place = match self.place().await {
-            Ok(place) => place,
-            Err(settled) => return (settled, tally),
-        };
-        let references = references_of(&ready.bundle);
-        let of_message = (message, visit.as_ref());
-        let made = || ready.ingest((&self.facade, client.clone()), &references, of_message);
-        let of_ready = (message, &ready);
-        let mut tried = self.attempt(&made, of_ready, routed).await;
-        let unknown = waits(&tried);
-        if unknown && let Ok(attempt) = &mut tried {
-            attempt.results.release();
-            attempt.known.release();
-        }
-        match self
-            .since_registered(&ready.bundle, unknown, self.registration_wait)
-            .await
-        {
-            // Another message about the order may have come meanwhile, so it is settled again.
-            Ok(true) => tried = self.attempt(&made, of_ready, routed).await,
-            Ok(false) => {}
-            Err(settled) => return (settled, tally),
-        }
-        let Attempt {
-            results,
-            known,
-            ingest,
-            outcome,
-            arrived,
-        } = match tried {
-            Ok(attempt) => attempt,
-            Err(settled) => return (settled, tally),
-        };
-        tally.settled(&results, &known, &ready.bundle);
-        let sent = (place, message, peer);
-        match outcome {
-            Ok(ingested) => {
-                tally.stored(&ingested);
-                tally.compare(message, &arrived);
-                let settled = (visit, results, known);
-                let settled = self.kept((&ingest, ingested), settled, sent).await;
-                (settled, tally)
-            }
-            Err(refused)
-                if results.whole()
-                    && results.takes_back()
-                    && refused.cause() == Some(Cause::NothingMapped) =>
-            {
-                let settled = self.taken_back(results, &ingest, sent).await;
-                if matches!(settled, Settled::Registered { .. }) {
-                    tally.compare(message, &arrived);
-                }
-                (settled, tally)
-            }
-            Err(refused)
-                if (results.whole() || known.whole())
-                    && refused.cause() == Some(Cause::NothingMapped) =>
-            {
-                tally.compare(message, &arrived);
-                (Settled::Repeated, tally)
-            }
-            Err(refused) if results.is_gone_since(&refused) => (Settled::Repeated, tally),
-            Err(refused) if let Some(refusal) = known.without_its_time(&refused) => {
-                (Settled::Known(Box::new(refusal)), tally)
-            }
-            Err(refused) => {
-                let settled = match visit.filter(|_| alone(&refused, message)) {
-                    Some(visit) => {
-                        let stored = (&ingest, &ready.bundle);
-                        self.visited(visit, stored, sent, &refused).await
-                    }
-                    None => registered(refused, message, ready.event),
-                };
-                if let Settled::Registered { untaken } = settled {
-                    tally.skipped = untaken;
-                    tally.compare(message, &Arrived::default());
-                }
-                (settled, tally)
-            }
-        }
+        let delivery = (message, peer, routed);
+        let taken = Box::pin(self.taken(delivery, (&ready, visit), &client, &mut tally));
+        let settled = taken.await;
+        let ended = Ended::of(&settled);
+        ready.underway.release(&self.facade, ended).await;
+        (settled, tally)
     }
 
     /// Returns the CDR client whose requests name the acknowledgment `stamped`.
@@ -723,6 +651,14 @@ impl Face {
             || tally.notices.iter().any(|(at, _)| {
                 at.segment == "PID" && matches!(at.field, Some(intake::PID_29 | intake::PID_30))
             });
+        tally.about.disposition =
+            disposition::of(message, self.terminology.as_ref().map(Terminology::client)).await;
+        tally.is_unattended =
+            tally.about.visit == untold::Visit::Written && !encounter::names_a_clinician(message);
+        let translator = self.facade.translator();
+        let carried = &tally.about.carried;
+        let allergies = known::allergies::brought(message, carried, &mut bundle, translator);
+        let allergies = Box::pin(allergies).await?;
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
@@ -733,6 +669,10 @@ impl Face {
         settings.subject = settings.subject.accepting(mllp.domains());
         let ready = Ready {
             bundle,
+            underway: Held::new(
+                key.contribution(self.facade.store()),
+                self.facade.store_handle(),
+            ),
             provenance: Provenance::Message {
                 item: SourceItem::message(control, message_type),
                 key,
@@ -741,6 +681,7 @@ impl Face {
             settings,
             responsible,
             beside,
+            allergies,
             control: control_item,
         };
         Ok((ready, visit))
@@ -804,24 +745,6 @@ impl Handler for Face {
     }
 }
 
-/// Lists in `queue` what a person has to look at of the `message` that is `answered`:
-/// the message itself when it is refused, and what stands of its patient.
-async fn noted(
-    queue: &crate::failures::queue::Queue,
-    message: &[u8],
-    header: Option<&Header>,
-    answered: &Answered,
-) {
-    if !answered.open.is_empty() {
-        failed::listed(queue, header, &answered.open).await;
-    } else if answered.code != Code::Accept {
-        failed::queued(queue, message, header, answered.code, answered.reason).await;
-    }
-    if !answered.patient.is_empty() {
-        failed::listed(queue, header, &answered.patient).await;
-    }
-}
-
 /// Returns the character set a message routed as `routed` is read in when
 /// its MSH-18 is empty: its source's, or ASCII for a message no route takes.
 pub(super) fn charset_of(routed: &Result<Option<Routed>, ()>) -> Charset {
@@ -835,25 +758,6 @@ pub(super) fn charset_of(routed: &Result<Option<Routed>, ()>) -> Charset {
 pub(super) fn local(zone: Option<&SenderZone>) -> Option<&dyn LocalZone> {
     let zone: &dyn LocalZone = zone?;
     Some(zone)
-}
-
-/// Returns the route of `source` that takes the sender `application` at
-/// `facility`, `None` when it routes no such sender.
-pub(super) fn routed_by(
-    source: &Arc<crate::sources::Source>,
-    application: &str,
-    facility: &str,
-) -> Option<Routed> {
-    let Document::Mllp(mllp) = &source.parsed else {
-        return None;
-    };
-    let route = mllp.routes.iter().find(|route| {
-        route.sending_application == application && route.sending_facility == facility
-    })?;
-    Some(Routed {
-        source: Arc::clone(source),
-        route: route.clone(),
-    })
 }
 
 /// Returns `text` with every character outside printable ASCII replaced by
@@ -877,6 +781,7 @@ pub(super) fn printable(text: &str) -> String {
 /// kept as text is named beside an `AA` too.
 pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
     let (code, mut errors) = answer::acknowledgment(settled);
+    errors.splice(0..0, answer::visits::unattended(settled, tally));
     if code == Code::Accept {
         errors.extend(answer::vaccinations::kept_as_text(&tally.beside));
         errors.extend(tally.unknown_amounts.iter().map(|at| {
@@ -887,6 +792,8 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         errors
             .extend(places.map(|at| answer::left_aside(vec![at.clone()], administered::NOT_KEPT)));
         errors.extend(known::answer::told(&tally.notes));
+        let undated = tally.undated.iter().cloned();
+        errors.extend(undated.map(|at| answer::left_aside(vec![at], undated::NO_DATE)));
         let untold = tally.untold.iter().cloned();
         errors.extend(untold.map(|(at, why)| answer::left_aside(at, why.text())));
     }
@@ -923,6 +830,8 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         errors.extend(
             (!unread.is_empty()).then(|| answer::left_aside(unread, answer::UNREAD_ANALYSIS)),
         );
+        let asides = tally.asides.iter().cloned();
+        errors.extend(asides.map(|(at, why)| answer::left_aside(at, why)));
     }
     let left_out = tally.left_out.as_deref();
     if let Some(why) = left_out.filter(|_| code == Code::Accept) {

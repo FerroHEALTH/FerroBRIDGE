@@ -1,0 +1,1 @@
+- A received laboratory document by a person and an organisation is stored. It was refused, because a record has one composer. The person is the composer, whichever of the two is sent first, and the answer names the organisation as not stored. A document by two persons is still refused by name.

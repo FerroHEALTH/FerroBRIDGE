@@ -49,6 +49,19 @@ pub fn reads(mapped: &str, stored: &str) -> bool {
     mapped == stored || line(mapped).is_some_and(|major| line(stored) == Some(major))
 }
 
+/// Whether the template `one` is a later major version of the definition `other`
+/// is a version of.
+#[must_use]
+pub fn succeeds(one: &str, other: &str) -> bool {
+    let parts = |id: &str| {
+        let (name, major) = line(id)?.strip_suffix('.')?.rsplit_once(".v")?;
+        Some((name.to_owned(), major.parse::<u32>().ok()?))
+    };
+    parts(one)
+        .zip(parts(other))
+        .is_some_and(|(one, other)| one.0 == other.0 && one.1 > other.1)
+}
+
 impl CdrClient {
     /// Returns the versions of the template `mapped` a mapping over it reads,
     /// `mapped` first and then the others the CDR holds, in order.
@@ -96,7 +109,7 @@ impl CdrClient {
 
 #[cfg(test)]
 mod tests {
-    use super::{line, reads};
+    use super::{line, reads, succeeds};
 
     const SUMMARY: &str = "openEHR-EHR-COMPOSITION.summary.v1.1.0";
 
@@ -116,6 +129,27 @@ mod tests {
             "openEHR-EHR-COMPOSITION.summary_long.v1.0.0",
         ] {
             assert!(!reads(SUMMARY, other), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_later_major_version_succeeds_an_earlier_one_of_the_same_definition() {
+        let patient = |version: &str| format!("openEHR-DEMOGRAPHIC-PERSON.patient.{version}");
+        assert!(succeeds(&patient("v3.0.0"), &patient("v1.0.0")));
+        assert!(succeeds(&patient("v10.0.0"), &patient("v9.1.0")));
+        for (one, other) in [
+            (patient("v1.0.0"), patient("v3.0.0")),
+            (patient("v3.1.0"), patient("v3.0.0")),
+            (
+                patient("v3.0.0"),
+                "openEHR-DEMOGRAPHIC-PERSON.contact.v1.0.0".to_owned(),
+            ),
+            (
+                "ferrobridge.person.v2".to_owned(),
+                "ferrobridge.person.v1".to_owned(),
+            ),
+        ] {
+            assert!(!succeeds(&one, &other), "{one} and {other}");
         }
     }
 

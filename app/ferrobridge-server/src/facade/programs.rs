@@ -33,9 +33,10 @@ use openehr_mapping_core::diagnostic::Diagnostic;
 use openehr_mapping_core::diagnostic::Severity;
 use openehr_mapping_core::index::WebTemplateIndex;
 
-use crate::facade::ingest::Refused;
+use crate::facade::ingest::{Cause, Refused};
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::part;
 use crate::mappings::compile::Refusal;
 use crate::mappings::compile::TemplateCause;
 use crate::mappings::shipped::Library;
@@ -195,7 +196,7 @@ impl Loaded {
 /// programs: it is served over the Demographic API by [`crate::facade::party`],
 /// and every composition lookup here leaves it out (no specification governs
 /// a party context: our own design).
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Programs {
     /// The composition programs, in context-name order.
     loaded: Vec<Loaded>,
@@ -204,6 +205,9 @@ pub struct Programs {
     selectable: Vec<Arc<Program>>,
     /// The party programs, in context-name order.
     parties: Vec<Loaded>,
+    /// The party programs over an earlier major version of a definition one of
+    /// `parties` maps: they read what stands under it and write nothing.
+    earlier: Vec<Loaded>,
     /// The shipped templates the CDR does not serve as shipped.
     holds: Arc<Holds>,
 }
@@ -221,6 +225,15 @@ impl Programs {
         let (parties, composition): (Vec<Loaded>, Vec<Loaded>) = loaded
             .into_iter()
             .partition(|entry| entry.program.party().is_some());
+        let (earlier, parties) = parties.iter().cloned().partition(|entry| {
+            parties.iter().any(|other| {
+                other.program.resource() == entry.program.resource()
+                    && crate::cdr::versions::succeeds(
+                        other.program.template().id().as_str(),
+                        entry.program.template().id().as_str(),
+                    )
+            })
+        });
         let selectable = composition
             .iter()
             .map(|entry| Arc::clone(&entry.program))
@@ -229,6 +242,7 @@ impl Programs {
             loaded: composition,
             selectable,
             parties,
+            earlier,
             holds: Arc::default(),
         }
     }
@@ -275,14 +289,18 @@ impl Programs {
                 Issue::error(IssueType::Transient).diagnosing(format!(
                     "the record system does not serve the template {template} yet, which this request needs; repeat the request later"
                 )),
-            )),
+            )
+            .with_cause(Cause::TemplateHeld)),
         }
     }
 
     /// Returns how many programs were loaded.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.loaded.len().saturating_add(self.parties.len())
+        self.loaded
+            .len()
+            .saturating_add(self.parties.len())
+            .saturating_add(self.earlier.len())
     }
 
     /// Whether no program was loaded.
@@ -306,6 +324,25 @@ impl Programs {
         self.parties
             .iter()
             .find(|entry| entry.program.resource().as_str() == resource_type)
+    }
+
+    /// Returns the program that reads a party of the template `stored` as the
+    /// resource `serving` serves: `serving` itself, or the one over the earlier
+    /// major version of its definition the party stands under.
+    ///
+    /// A CDR never moves a stored party to another definition, so a record made
+    /// under the earlier one stays under it until its next update.
+    #[must_use]
+    pub fn reader<'a>(&'a self, serving: &'a Loaded, stored: &str) -> Option<&'a Loaded> {
+        std::iter::once(serving)
+            .chain(
+                self.earlier
+                    .iter()
+                    .filter(|entry| entry.program.resource() == serving.program.resource()),
+            )
+            .find(|entry| {
+                crate::cdr::versions::reads(entry.program.template().id().as_str(), stored)
+            })
     }
 
     /// Returns every loaded program, in context-name order.
@@ -337,6 +374,17 @@ impl Programs {
             .filter(|entry| entry.program.resource().as_str() == resource_type)
             .peekable();
         mapping.peek().is_some() && mapping.all(|loaded| loaded.program().read_only())
+    }
+
+    /// Whether a program creates a record from a resource of `resource_type`: one that
+    /// does more than read, and whose resource is no part of an entry the template
+    /// requires more of (`part::required_beside`).
+    #[must_use]
+    pub fn creates(&self, resource_type: &str) -> bool {
+        self.loaded
+            .iter()
+            .filter(|entry| entry.program.resource().as_str() == resource_type)
+            .any(|entry| !entry.program.read_only() && part::required_beside(entry).is_none())
     }
 
     /// Whether any program maps `resource_type`.
@@ -501,7 +549,7 @@ fn links(mappings: &[Mapping]) -> bool {
 /// A party program is served over the ITS-REST 1.1.0 Demographic API, which
 /// the release marks `x-status: DEVELOPMENT`, so it loads only when
 /// `[cdr] demographic` is set; and one resource type is served by one party
-/// program (no specification governs this: our own design).
+/// program, but for those that only read an earlier version of its definition (no specification governs this: our own design).
 ///
 /// # Errors
 ///

@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 use super::moments;
-use super::places::Moved;
+use super::places::{self, Moved};
 use super::read::{Edit, Said, Trigger};
 use crate::identity::visit::{
     Holds, Mark, Places, Standing, TimeSource, Times, Told, VisitField, VisitRecord, Written,
@@ -204,7 +204,7 @@ fn opened(said: &Said, unstarted: Refusal) -> Result<Plan, Refusal> {
         return Err(Refusal::EndsBeforeStart);
     }
     let mut places = Places::default();
-    places.take(said)?;
+    places.take(said, false)?;
     let marks = said
         .edits
         .iter()
@@ -220,6 +220,7 @@ fn opened(said: &Said, unstarted: Refusal) -> Result<Plan, Refusal> {
         next: VisitRecord {
             encounter: None,
             standing: Standing::Open,
+            is_unadmitted: said.trigger == Trigger::Open && !said.is_admission,
             since: said.at,
             marks,
             times,
@@ -234,6 +235,7 @@ fn cancelled(encounter: Option<String>, said: &Said) -> VisitRecord {
     VisitRecord {
         encounter,
         standing: Standing::Cancelled,
+        is_unadmitted: false,
         since: said.at,
         marks: BTreeMap::new(),
         times: Times::default(),
@@ -268,12 +270,17 @@ fn changed(record: &VisitRecord, said: &Said) -> Result<Plan, Refusal> {
     let mut next = record.clone();
     if said.trigger == Trigger::Open {
         next.since = record.since.max(said.at);
+        next.is_unadmitted &= !said.is_admission;
     }
     let mut edits = moved(record, &mut next, said);
     if next.times.backwards() {
         return Err(Refusal::EndsBeforeStart);
     }
-    let moved = next.places.take(said)?;
+    let moved = if places::admits_again(record, said) {
+        Moved::Stays
+    } else {
+        next.places.take(said, places::is_first(record, said))?
+    };
     if let (Moved::Taken, Some(edit)) = (moved, said.edits.get(&VisitField::Place)) {
         let stood = record.marks.get(&VisitField::Place);
         if *edit != Edit::Clear || stood.is_some_and(|mark| mark.holds != Holds::Nothing) {

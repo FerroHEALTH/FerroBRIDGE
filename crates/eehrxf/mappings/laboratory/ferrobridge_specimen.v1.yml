@@ -13,7 +13,8 @@
 # `request` methods, whose at0041 names two template nodes or whose paths
 # reach no carried value; and `identifier` on the at0088 choice element. The
 # laboratory specimen identifier (at0001) is `accessionIdentifier`, as the
-# published file maps it.
+# published file maps it. Added: `specimenCollector`, the identifier of who
+# collected the specimen.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -49,6 +50,13 @@ mappings:
           with:
             fhir: "bodySite"
             openehr: "items[at0087]"
+
+        # NOTE: CKM CLUSTER.specimen.v1 maps "Specimen Collector Identifier" to
+        # Specimen.collection.collector, a reference, whose number is its `identifier`.
+        - name: "specimenCollector"
+          with:
+            fhir: "collector.identifier"
+            openehr: "items[at0070]"
 
   - name: "type"
     with:

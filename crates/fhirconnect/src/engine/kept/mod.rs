@@ -18,6 +18,7 @@
 //! which [`settled::settled`] tells. No specification governs it: our own
 //! design.
 
+pub mod entered;
 mod excluded;
 pub mod labels;
 pub mod settled;
@@ -33,10 +34,10 @@ use fhir_types::schema::Member;
 
 use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::arrival::Arrival;
+use crate::engine::kept::entered::entered;
 use crate::engine::kept::excluded::Excluded;
+use crate::engine::seam::ReferenceSource;
 use crate::resolve::program::Program;
-use crate::resolve::program::mapping::Mapping;
-use crate::resolve::program::mapping::Method;
 
 /// The elements each resource type maps to the `FiveWs` `what` or `done`, by
 /// the definitions of R4 4.0.1 (`mapping` of identity `w5`).
@@ -79,14 +80,19 @@ const ABOUT: [(&str, &[&str]); 16] = [
 /// The values of a modifier whose loss leaves the meaning a missing one has, by
 /// the type that holds it.
 ///
-/// Four definitions state that meaning: a patient is active, a request is a
-/// positive one and a dose is potent. `MedicationRequest.doNotPerform` states
-/// it in its `comment`, the others in `meaningWhenMissing`. `use` is a
-/// modifier "because applications should not mistake a temporary or old name
-/// etc. for a current/permanent one", so a current one is told from no `use`
-/// by its label alone.
-const AS_MISSING: [(&str, &str, &[&str]); 8] = [
+/// Definitions state that meaning: a patient, an organisation and a related
+/// person are active, a request is a positive one and a dose is potent.
+/// `MedicationRequest.doNotPerform` states it in its `comment`, the others in
+/// `meaningWhenMissing`. Of `Patient.deceased[x]` R4 says that most systems read
+/// its absence "as a sign of the person being alive", which `false` says too.
+/// `use` is a modifier "because applications should not mistake a temporary or
+/// old name etc. for a current/permanent one", so a current one is told from no
+/// `use` by its label alone.
+const AS_MISSING: [(&str, &str, &[&str]); 11] = [
     ("Patient", "active", &["true"]),
+    ("Patient", "deceased", &["false"]),
+    ("Organization", "active", &["true"]),
+    ("RelatedPerson", "active", &["true"]),
     ("MedicationRequest", "doNotPerform", &["false"]),
     ("ServiceRequest", "doNotPerform", &["false"]),
     ("Immunization", "isSubpotent", &["false"]),
@@ -169,17 +175,21 @@ impl Missing {
 /// `program` built of it came from, `arrived` naming those one did, and
 /// `displaced` those whose value another one took the place of.
 ///
+/// `references` is what the run read a resource through that `document` does not
+/// hold: one that says there is none of what it is, or that nothing is known, is no
+/// entry either, and is missing at the reference that names it.
+///
 /// A mapping may still give such an element back, as `final` where the
 /// archetype has no status, which [`settled::settled`] tells from a run back out.
 #[must_use]
 pub fn missing(
     program: &Program,
-    document: &Value,
+    (document, references): (&Value, &dyn ReferenceSource),
     (arrived, displaced): (&[Arrival], &[Arrival]),
 ) -> Vec<Missing> {
-    let mut entered = Vec::new();
-    enters(program.mappings(), &mut entered);
-    let excluded = Excluded::of(program, contained(document));
+    let entered = entered(program);
+    let excluded =
+        Excluded::of(program, contained(document)).beyond(document, (references, &entered));
     let mut found = Vec::new();
     if let Value::Object(resource) = document {
         let reached: Vec<&str> = arrived.iter().filter_map(Arrival::reference).collect();
@@ -200,7 +210,7 @@ pub fn missing(
             let known = members
                 .get("resourceType")
                 .and_then(Value::as_str)
-                .is_some_and(|name| entered.contains(&name));
+                .is_some_and(|name| entered.iter().any(|kind| kind.as_str() == name));
             // A resource no mapping enters is left out whole, so nothing of it is stored under
             // another meaning.
             if held.is_empty() && !known {
@@ -221,6 +231,35 @@ pub fn missing(
             .resource(members, Some(&shown), &mut found);
         }
     }
+    labelled(document, found)
+}
+
+/// Returns each element of `resource` that no value of the composition `program`
+/// built came from, as [`missing`] does, where the run took it through the
+/// `literal` reference to it.
+#[must_use]
+pub fn missing_through(
+    program: &Program,
+    (literal, resource, references): (&str, &Value, &dyn ReferenceSource),
+    (arrived, displaced): (&[Arrival], &[Arrival]),
+) -> Vec<Missing> {
+    let mut found = Vec::new();
+    if let Value::Object(members) = resource {
+        let reached: Vec<&str> = arrived.iter().filter_map(Arrival::reference).collect();
+        Walk {
+            held: paths_of(arrived, Some(literal)),
+            displaced: paths_of(displaced, Some(literal)),
+            reached: &reached,
+            excluded: &Excluded::of(program, contained(resource))
+                .beyond(resource, (references, &entered(program))),
+        }
+        .resource(members, None, &mut found);
+    }
+    labelled(resource, found)
+}
+
+/// Returns `found` with the security labels of `document`, in order.
+fn labelled(document: &Value, mut found: Vec<Missing>) -> Vec<Missing> {
     found.extend(labels::of(document).into_iter().map(|label| Missing {
         excluded: false,
         weight: if label.restricts() {
@@ -257,27 +296,6 @@ fn contained(document: &Value) -> &[Value] {
 /// Returns the literal reference to the contained resource `resource`.
 fn local(resource: &Value) -> Option<String> {
     Some(format!("#{}", resource.get("id")?.as_str()?))
-}
-
-/// Collects the types of the resources a `reference` mapping of `mappings`
-/// enters.
-fn enters<'a>(mappings: &'a [Mapping], found: &mut Vec<&'a str>) {
-    for mapping in mappings {
-        enters(mapping.followed_by(), found);
-        match mapping.method() {
-            Method::Slot { mappings, .. } | Method::SlotContext { mappings, .. } => {
-                enters(mappings, found);
-            }
-            Method::Reference { resource, mappings } => {
-                found.push(resource.as_str());
-                enters(mappings, found);
-            }
-            Method::Value
-            | Method::Link { .. }
-            | Method::Programmed { .. }
-            | Method::Participation { .. } => {}
-        }
-    }
 }
 
 /// Whether `outer` is `path` or an element above it.
@@ -389,6 +407,15 @@ impl Walk<'_> {
         path: &str,
         found: &mut Vec<Missing>,
     ) {
+        if self.excluded.is_elsewhere(value) {
+            found.push(Missing {
+                weight: Weight::Meaning,
+                path: path.to_owned(),
+                code: None,
+                excluded: true,
+            });
+            return;
+        }
         let arrived = |path: &str| self.held.iter().any(|held| covers(held, path));
         let followed = value
             .get("reference")
@@ -403,7 +430,8 @@ impl Walk<'_> {
             return;
         }
         let reached = self.held.iter().any(|held| covers(path, held));
-        if (weighs(member, path) || limits_substitution(value, path))
+        let excluded = self.excluded.holds(value);
+        if (weighs(member, path) || limits_substitution(value, path) || excluded)
             && !as_missing(owner, member, value)
             && (!reached || half_a_quantity(value, member.kind, path, &arrived))
         {
@@ -411,7 +439,7 @@ impl Walk<'_> {
                 weight: Weight::Meaning,
                 path: path.to_owned(),
                 code: member.field.is_modifier.then(|| code_of(value)).flatten(),
-                excluded: self.excluded.holds(value),
+                excluded,
             });
             return;
         }
@@ -863,8 +891,10 @@ pub(super) mod tests {
             let found = elements(&definition)
                 .into_iter()
                 .find(|found| {
-                    found.get("path").and_then(Value::as_str)
-                        == Some(format!("{kind}.{element}").as_str())
+                    // A choice of types is defined under its name with `[x]`.
+                    let path = found.get("path").and_then(Value::as_str);
+                    let name = path.map(|path| path.strip_suffix("[x]").unwrap_or(path));
+                    name == Some(format!("{kind}.{element}").as_str())
                 })
                 .expect("the element is defined");
             assert_eq!(Some(&Value::Bool(true)), found.get("isModifier"), "{kind}");
@@ -879,13 +909,15 @@ pub(super) mod tests {
                     "{kind}"
                 );
             } else {
-                // R4 4.0.1 says it of MedicationRequest.doNotPerform in the `comment` alone.
+                // R4 4.0.1 says it of MedicationRequest.doNotPerform and of Patient.deceased[x]
+                // in the `comment` alone.
                 let commented =
                     found
                         .get("comment")
                         .and_then(Value::as_str)
                         .is_some_and(|comment| {
                             comment.contains("is not specified, the request is a positive request")
+                                || comment.contains("as a sign of the person being alive")
                         });
                 assert!(
                     found.get("meaningWhenMissing").is_some() || commented,

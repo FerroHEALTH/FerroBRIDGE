@@ -193,7 +193,7 @@ fn holds_code(concept: &Value, code: &str) -> bool {
 }
 
 /// Returns the words of `concept`, or its first code when it has none.
-fn concept(concept: &Value) -> Option<&str> {
+pub(super) fn concept(concept: &Value) -> Option<&str> {
     let coded = |name: &'static str| {
         items(concept.get("coding")).find_map(move |coding| text(coding.get(name)))
     };

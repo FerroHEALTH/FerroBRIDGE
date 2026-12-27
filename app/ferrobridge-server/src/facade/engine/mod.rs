@@ -297,6 +297,7 @@ pub fn party_inbound(
         return Err(EngineError::MappingCode {
             mapping: code.clone(),
             code: code.clone(),
+            element: None,
             source: Box::new(MappingCodeError::Refused {
                 code,
                 reason: format!(

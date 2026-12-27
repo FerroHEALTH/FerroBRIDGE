@@ -17,10 +17,10 @@
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
-use http::StatusCode;
 
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
+use crate::facade::status::is_no_answer;
 use crate::hl7v2::correction;
 use crate::hl7v2::document;
 use crate::hl7v2::intake::PID_30;
@@ -32,9 +32,10 @@ use crate::hl7v2::times;
 use crate::hl7v2::vaccination;
 use crate::hl7v2::visit::stored;
 
+mod receiver;
 pub mod tally;
 pub(super) mod vaccinations;
-mod visits;
+pub(super) mod visits;
 
 /// How one parsed message settled.
 #[derive(Debug)]
@@ -76,6 +77,8 @@ pub enum Settled {
     Unkeyed,
     /// The face is switched off in the `general` register.
     SwitchedOff,
+    /// The source of the sender is paused, and the connection proves its route.
+    Paused,
     /// The terminology server has not said which HL7 table maps it holds, or
     /// holds none.
     TableMaps,
@@ -115,6 +118,8 @@ pub enum Settled {
     /// The value of each result named reached no value of the Bundle, so an
     /// accepted message would lose it.
     Lost(Vec<Location>),
+    /// The document of the message has no text and no file, at the field named.
+    Empty(Location),
     /// The patient number of the message is missing, or is one its source does
     /// not take.
     PatientNumber(number::Refusal),
@@ -128,8 +133,8 @@ pub enum Settled {
     RegistrationParked(String),
     /// The visit of the message is not stored.
     Visit(stored::Fault),
-    /// The patient event could not be stored in the inbound intake, so the
-    /// message may be sent again.
+    /// The patient event could not be stored in the inbound intake, or the state
+    /// of what was stored before could not be read, so the message may be sent again.
     Unstored,
     /// A patient trigger names no identifier its event can be keyed by.
     Unidentified(crate::hl7v2::intake::Unidentified),
@@ -277,9 +282,10 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         ),
         Settled::Routes
         | Settled::SwitchedOff
+        | Settled::Paused
         | Settled::TableMaps
         | Settled::Unrecorded
-        | Settled::Unstored => of_receiver(settled),
+        | Settled::Unstored => receiver::of_receiver(settled),
         Settled::Unregistered(unsettled) => (
             Code::Error,
             unsettled.iter().map(Unsettled::error).collect(),
@@ -288,6 +294,15 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Grouped(at) => (Code::Error, vec![grouped(at)]),
         Settled::Status(fault) => fault.answer(),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
+        Settled::Empty(at) => (
+            Code::Error,
+            vec![Error {
+                severity: Severity::Error,
+                locations: vec![at.clone()],
+                code: ErrorCode::RequiredFieldMissing,
+                text: String::from(NO_CONTENT),
+            }],
+        ),
         Settled::PatientNumber(refusal) => refused_number(refusal),
         Settled::Time(fault) => fault.answer(),
         Settled::Registering => of_registration(None),
@@ -314,43 +329,12 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
     }
 }
 
-/// Returns the answer to a message that `settled` for a reason of the receiver's
-/// own, which says nothing about its content.
-fn of_receiver(settled: &Settled) -> (Code, Vec<Error>) {
-    let (code, text) = match settled {
-        Settled::Routes => (
-            Code::Error,
-            "the receiver's routes could not be read; send the message again",
-        ),
-        // NOTE: HL7 v2.5.1 §2.9.2.2: a face switched off fails the message for a reason
-        // unrelated to its content, so AR, and the sender resends it once it is on.
-        Settled::SwitchedOff => (
-            Code::Reject,
-            "the receiver is switched off; send the message again later",
-        ),
-        // NOTE: HL7 v2.5.1 §2.9.2.2: no message can be read without the maps, a reason
-        // unrelated to its content, so AR, and the sender resends it once they are there.
-        Settled::TableMaps => (
-            Code::Reject,
-            "the receiver cannot translate codes yet; send the message again later",
-        ),
-        Settled::Unrecorded => (
-            Code::Reject,
-            "the message could not be recorded in the audit trail",
-        ),
-        _ => (
-            Code::Error,
-            "the patient event could not be stored in the inbound intake; send the message again",
-        ),
-    };
-    one(code, None, ErrorCode::Application, String::from(text))
-}
-
 /// Returns the answer to a message whose patient is unknown: their
 /// registration is on its way, or was `parked` for a reason.
 fn of_registration(parked: Option<&str>) -> (Code, Vec<Error>) {
     // NOTE: HL7 v2.5.1 §2.9.2.2: a registration that is not applied yet is a reason unrelated
-    // to the content, so AR, and the sender sends the message again.
+    // to the content, so AR, and the sender sends the message again. One that failed for good
+    // is an AE: until a person settles it, a sender that repeats would hold up its other messages.
     let (code, text) = match parked {
         None => (Code::Reject, String::from(REGISTERING)),
         Some(reason) => (Code::Error, format!("{PARKED} ({reason})")),
@@ -407,6 +391,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             of_number(refusal.why).1,
         )),
         Settled::Time(fault) => Some(fault.reason()),
+        Settled::Paused => Some(("source-paused", receiver::PAUSED)),
         Settled::NoIntake => Some(("patient-not-registered", NO_INTAKE)),
         Settled::Registering => Some(("patient-being-registered", REGISTERING)),
         Settled::RegistrationParked(_) => Some(("registration-parked", PARKED)),
@@ -418,6 +403,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         Settled::Grouped(_) => Some(("result-group-unstored", GROUPED)),
         Settled::Visit(fault) => visits::reason_of_visit(fault),
         Settled::Status(fault) => Some(fault.reason()),
+        Settled::Empty(_) => Some(("document-empty", NO_CONTENT)),
         Settled::Lost(_) => Some((
             "value-lost",
             "the message holds a value or a code this receiver cannot store, so none of it is in the record. The patient index may hold what it says of the patient",
@@ -453,9 +439,17 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         }
         Cause::TwoRecords => Some(("patient-with-two-records", TWO_RECORDS)),
         Cause::ResultUnclear => Some(("correction-unclear", correction::answer::RESULT_UNCLEAR)),
-        Cause::WrittenSince => Some(correction::fault::Fault::Shared.reason()),
+        Cause::WrittenSince => Some(("withdrawal-changed-since", CHANGED_MEANWHILE)),
+        Cause::WrittenSinceInPart => Some(("withdrawal-changed-since", CHANGED_AFTER_A_PART)),
         Cause::BeingWritten => Some(("draft-open", DRAFT_OPEN)),
-        Cause::NothingMapped | Cause::SeveralValues => None,
+        Cause::NothingMapped
+        | Cause::ConsumedInPart
+        | Cause::TemplateHeld
+        | Cause::InFlight
+        | Cause::NoAcceptedIdentifier
+        | Cause::SeveralValues
+        | Cause::DeathUnclear
+        | Cause::PartyUnreadable => None,
     }
 }
 
@@ -530,7 +524,16 @@ const MERGED_WITHOUT_RECORD: &str = "the patient was merged and has no record un
 const TWO_RECORDS: &str = "the patient was merged and has two records, and the message changes something in each, so nothing of it is stored: send each order in a message of its own";
 /// What a person has to do about a change of a composition somebody is still
 /// writing.
+///
+/// The answer is an `AE`, although nothing is wrong with the message: a draft can stay
+/// open for days, and a sender that repeats would hold up its other messages.
 const DRAFT_OPEN: &str = "somebody has a draft of this composition open in the record, and the message would store it as finished: finish the draft, or store the last finished version again as complete, then send the message again. Deleting the draft takes the whole composition away";
+
+/// What a person has to know of a message whose withdrawal another writer was ahead of.
+const CHANGED_MEANWHILE: &str = "nothing of the message is stored and nothing is withdrawn: somebody else changed the composition it withdraws while it was read: look at what stands there, and let the sender send the message again or correct the record by hand";
+
+/// What a person has to know of the same after the message withdrew something else.
+const CHANGED_AFTER_A_PART: &str = "a part of what the message takes back may be withdrawn already, and the rest is not: somebody else changed another composition it withdraws while it was read: look at what stands there, and let the sender send the message again or correct the record by hand";
 
 /// What a person has to know of a report whose groups would be lost.
 const GROUPED: &str = "the report has one test in two groups, such as an antibiotic for two organisms, and the record cannot say yet which result belongs to which, so nothing of the message is stored: read this report at the sender";
@@ -560,6 +563,9 @@ fn other_event(event: &str) -> (Code, Vec<Error>) {
         ),
     )
 }
+
+/// What is said of a document without content.
+const NO_CONTENT: &str = "the document of this message has no text and no file, so it cannot be stored, and one stored before is unchanged";
 
 /// Returns the `ERR` of what the run lost at `at`: the value of a result
 /// (OBX-5), or a code its content means something else without.
@@ -689,17 +695,17 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
             text.to_owned(),
         );
     }
+    // Nothing is wrong with a message another delivery of which is being stored.
+    if refused.cause() == Some(Cause::InFlight) {
+        let errors = refused.issues().iter().map(error_of).collect();
+        return (Code::Reject, errors);
+    }
     let status = refused.upstream().unwrap_or(refused.status());
-    let unrelated = status.is_server_error()
-        || [
-            StatusCode::UNAUTHORIZED,
-            StatusCode::FORBIDDEN,
-            StatusCode::PROXY_AUTHENTICATION_REQUIRED,
-            StatusCode::REQUEST_TIMEOUT,
-            StatusCode::TOO_MANY_REQUESTS,
-        ]
-        .contains(&status);
-    let code = if unrelated { Code::Reject } else { Code::Error };
+    let code = if is_no_answer(status) {
+        Code::Reject
+    } else {
+        Code::Error
+    };
     let errors = refused.issues().iter().map(error_of).collect();
     (code, errors)
 }
@@ -765,8 +771,8 @@ pub(super) fn left_aside(at: Vec<Location>, why: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::{Settled, acknowledgment, reason};
-    use crate::facade::ingest::Refused;
     use crate::facade::ingest::refusal::ehr_refusal;
+    use crate::facade::ingest::{Cause, Refused};
     use crate::facade::outcome::{Issue, IssueType};
     use crate::identity::ehr::EhrError;
     use ferrobridge_hl7v2::ack::Code;
@@ -820,6 +826,13 @@ mod tests {
         );
         let code = reason(&settled).map(|(code, _)| code);
         assert_eq!(Some("patient-merged-without-record"), code);
+    }
+
+    #[test]
+    fn a_delivery_another_one_is_ahead_of_is_ar() {
+        let refused = Refused::of(StatusCode::CONFLICT, Vec::new()).with_cause(Cause::InFlight);
+        let (code, _) = acknowledgment(&Settled::Refused(refused));
+        assert_eq!(Code::Reject, code);
     }
 
     #[test]

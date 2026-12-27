@@ -225,12 +225,21 @@ pub const FERROEHR_PROFESSIONAL_ROLE_ID: &str =
 /// `docs/VERSIONS.md` pins, and `PROVENANCE.md` beside it records its source
 /// and licence.
 pub const FERROEHR_PATIENT_PERSON_ADL2: &str = include_str!(
-    "../../../crates/eehrxf/templates/ferroehr-patient/openEHR-DEMOGRAPHIC-PERSON.patient.v1.0.0.adls"
+    "../../../crates/eehrxf/templates/ferroehr-patient/openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0.adls"
 );
 
 /// The archetype id, and the template id the reference CDR serves it under,
 /// of [`FERROEHR_PATIENT_PERSON_ADL2`].
-pub const FERROEHR_PATIENT_PERSON_ID: &str = "openEHR-DEMOGRAPHIC-PERSON.patient.v1.0.0";
+pub const FERROEHR_PATIENT_PERSON_ID: &str = "openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0";
+
+/// The first version of [`FERROEHR_PATIENT_PERSON_ADL2`], which the reference CDR
+/// keeps for the patients under it.
+pub const FERROEHR_FIRST_PATIENT_PERSON_ADL2: &str = include_str!(
+    "../../../crates/eehrxf/templates/ferroehr-patient/openEHR-DEMOGRAPHIC-PERSON.patient.v1.0.0.adls"
+);
+
+/// The archetype id and the template id of [`FERROEHR_FIRST_PATIENT_PERSON_ADL2`].
+pub const FERROEHR_FIRST_PATIENT_PERSON_ID: &str = "openEHR-DEMOGRAPHIC-PERSON.patient.v1.0.0";
 
 /// FerroBRIDGE's ADL 2 `PERSON` of a person related to a patient.
 ///

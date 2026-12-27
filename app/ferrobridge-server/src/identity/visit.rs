@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::identity::FhirResourceId;
 use crate::identity::placed::{Digest, Record};
+use crate::identity::recorded::Recorded;
 
 /// One part of a visit that a message can set on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -83,7 +84,7 @@ pub enum Holds {
 #[serde(deny_unknown_fields)]
 pub struct Mark {
     /// When the message's event was recorded.
-    pub at: Timestamp,
+    pub at: Recorded,
     /// What the part holds since.
     pub holds: Holds,
 }
@@ -93,7 +94,7 @@ pub struct Mark {
 #[serde(deny_unknown_fields)]
 pub struct Told {
     /// When the message's event was recorded.
-    pub at: Timestamp,
+    pub at: Recorded,
     /// The time, a FHIR `dateTime`.
     pub text: String,
     /// Where it was read from.
@@ -110,7 +111,7 @@ pub struct Times {
     /// The ends no message took back.
     pub ends: Vec<Told>,
     /// When the newest message that took an end back was recorded.
-    pub reopened: Option<Timestamp>,
+    pub reopened: Option<Recorded>,
 }
 
 /// How a message names a place.
@@ -130,7 +131,7 @@ pub enum Arrival {
 #[serde(deny_unknown_fields)]
 pub struct Move {
     /// When the message's event was recorded.
-    pub at: Timestamp,
+    pub at: Recorded,
     /// When the newest admission or transfer to the place happened, which orders
     /// the places. For a message that only names it, when its event happened.
     pub happened: Timestamp,
@@ -157,7 +158,7 @@ pub struct Places {
 #[serde(deny_unknown_fields)]
 pub struct CancelledMove {
     /// When the cancel was recorded.
-    pub at: Timestamp,
+    pub at: Recorded,
     /// When the transfer happened, `None` when the cancel does not say it.
     pub of: Option<Timestamp>,
 }
@@ -192,8 +193,12 @@ pub struct VisitRecord {
     pub encounter: Option<String>,
     /// Whether the visit stands.
     pub standing: Standing,
+    /// Whether the patient only arrived (A04), and no admission (A01) followed yet. A row
+    /// written before this was kept says nothing, and counts as admitted.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_unadmitted: bool,
     /// When the message that last opened or cancelled the visit was recorded.
-    pub since: Timestamp,
+    pub since: Recorded,
     /// The message that last set each part.
     pub marks: BTreeMap<VisitField, Mark>,
     /// The times of the visit.
@@ -252,16 +257,18 @@ impl Record for VisitRecord {
 #[cfg(test)]
 mod tests {
     use super::{
-        Holds, Mark, Places, Standing, TimeSource, Times, VisitField, VisitRecord, Written,
+        Holds, Mark, Places, Recorded, Standing, TimeSource, Times, VisitField, VisitRecord,
+        Written,
     };
     use std::collections::BTreeMap;
 
     /// A record of an open visit whose start was read from `source`.
     fn record(source: TimeSource) -> VisitRecord {
-        let at = "2026-03-01T09:00:00Z".parse().expect("an instant");
+        let at: Recorded = "2026-03-01T09:00:00Z".parse().expect("an instant");
         VisitRecord {
             encounter: Some(String::from("encounter-1")),
             standing: Standing::Open,
+            is_unadmitted: false,
             since: at,
             marks: BTreeMap::from([(
                 VisitField::Start,

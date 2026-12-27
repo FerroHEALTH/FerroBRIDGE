@@ -319,6 +319,76 @@
                               </children>
                             </attributes>
                           </children>
+                          <children xsi:type="C_COMPLEX_OBJECT">
+                            <rm_type_name>ELEMENT</rm_type_name>
+                            <occurrences>
+                              <lower_included>true</lower_included>
+                              <upper_included>true</upper_included>
+                              <lower_unbounded>false</lower_unbounded>
+                              <upper_unbounded>false</upper_unbounded>
+                              <lower>0</lower>
+                              <upper>1</upper>
+                            </occurrences>
+                            <node_id>at0005</node_id>
+                            <attributes xsi:type="C_SINGLE_ATTRIBUTE">
+                              <rm_attribute_name>value</rm_attribute_name>
+                              <existence>
+                                <lower_included>true</lower_included>
+                                <upper_included>true</upper_included>
+                                <lower_unbounded>false</lower_unbounded>
+                                <upper_unbounded>false</upper_unbounded>
+                                <lower>0</lower>
+                                <upper>1</upper>
+                              </existence>
+                              <children xsi:type="C_COMPLEX_OBJECT">
+                                <rm_type_name>DV_CODED_TEXT</rm_type_name>
+                                <occurrences>
+                                  <lower_included>true</lower_included>
+                                  <upper_included>true</upper_included>
+                                  <lower_unbounded>false</lower_unbounded>
+                                  <upper_unbounded>false</upper_unbounded>
+                                  <lower>1</lower>
+                                  <upper>1</upper>
+                                </occurrences>
+                                <node_id></node_id>
+                                <attributes xsi:type="C_SINGLE_ATTRIBUTE">
+                                  <rm_attribute_name>defining_code</rm_attribute_name>
+                                  <existence>
+                                    <lower_included>true</lower_included>
+                                    <upper_included>true</upper_included>
+                                    <lower_unbounded>false</lower_unbounded>
+                                    <upper_unbounded>false</upper_unbounded>
+                                    <lower>1</lower>
+                                    <upper>1</upper>
+                                  </existence>
+                                  <children xsi:type="C_CODE_PHRASE">
+                                    <rm_type_name>CODE_PHRASE</rm_type_name>
+                                    <occurrences>
+                                      <lower_included>true</lower_included>
+                                      <upper_included>true</upper_included>
+                                      <lower_unbounded>false</lower_unbounded>
+                                      <upper_unbounded>false</upper_unbounded>
+                                      <lower>1</lower>
+                                      <upper>1</upper>
+                                    </occurrences>
+                                    <node_id></node_id>
+                                    <terminology_id>
+                                      <value>local</value>
+                                    </terminology_id>
+                                    <code_list>at0015</code_list>
+                                    <code_list>at0016</code_list>
+                                    <code_list>at0017</code_list>
+                                    <code_list>at0018</code_list>
+                                    <code_list>at0019</code_list>
+                                    <code_list>at0020</code_list>
+                                    <code_list>at0021</code_list>
+                                    <code_list>at0022</code_list>
+                                    <code_list>at0023</code_list>
+                                  </children>
+                                </attributes>
+                              </children>
+                            </attributes>
+                          </children>
                           <cardinality>
                             <is_ordered>false</is_ordered>
                             <is_unique>false</is_unique>
@@ -340,6 +410,46 @@
                         <term_definitions code="at0001">
                           <items id="text">Result value</items>
                           <items id="description">The synthetic analyte value</items>
+                        </term_definitions>
+                        <term_definitions code="at0005">
+                          <items id="text">Result status</items>
+                          <items id="description">The status of the synthetic analyte</items>
+                        </term_definitions>
+                        <term_definitions code="at0015">
+                          <items id="text">Registered</items>
+                          <items id="description">The status Registered of the synthetic analyte</items>
+                        </term_definitions>
+                        <term_definitions code="at0016">
+                          <items id="text">Partial</items>
+                          <items id="description">The status Partial of the synthetic analyte</items>
+                        </term_definitions>
+                        <term_definitions code="at0017">
+                          <items id="text">Preliminary</items>
+                          <items id="description">The status Preliminary of the synthetic analyte</items>
+                        </term_definitions>
+                        <term_definitions code="at0018">
+                          <items id="text">Final</items>
+                          <items id="description">The status Final of the synthetic analyte</items>
+                        </term_definitions>
+                        <term_definitions code="at0019">
+                          <items id="text">Corrected</items>
+                          <items id="description">The status Corrected of the synthetic analyte</items>
+                        </term_definitions>
+                        <term_definitions code="at0020">
+                          <items id="text">Amended</items>
+                          <items id="description">The status Amended of the synthetic analyte</items>
+                        </term_definitions>
+                        <term_definitions code="at0021">
+                          <items id="text">Appended</items>
+                          <items id="description">The status Appended of the synthetic analyte</items>
+                        </term_definitions>
+                        <term_definitions code="at0022">
+                          <items id="text">Entered in error</items>
+                          <items id="description">The status Entered in error of the synthetic analyte</items>
+                        </term_definitions>
+                        <term_definitions code="at0023">
+                          <items id="text">Cancelled</items>
+                          <items id="description">The status Cancelled of the synthetic analyte</items>
                         </term_definitions>
                         <term_definitions code="at0024">
                           <items id="text">Analyte name</items>

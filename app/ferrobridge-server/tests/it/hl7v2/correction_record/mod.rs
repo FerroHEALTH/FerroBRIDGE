@@ -16,11 +16,14 @@
 mod again;
 mod another;
 mod apart;
+mod beside;
 mod doctors;
 mod ids;
 mod kept;
 mod merged;
 mod moved;
+mod pending;
+mod resent;
 mod specimens;
 mod statuses;
 mod times;
@@ -34,6 +37,7 @@ use std::sync::Arc;
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::{Facade, Settings, programs};
+use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::store::{MemoryStore, Store};
 use ferrobridge_server::sources::Source;
@@ -221,13 +225,30 @@ impl Laboratory {
 
     /// Starts what [`Laboratory::open`] starts, making EHRs as `ehr_policy` says.
     async fn open_under(ehr_policy: Policy) -> Result<Option<Self>, Box<dyn Error>> {
-        Self::open_over(ehr_policy, Arc::new(MemoryStore::default())).await
+        Self::open_listing(ehr_policy, None).await
+    }
+
+    /// Starts what [`Laboratory::open_under`] starts, with `failures` as the queue.
+    async fn open_listing(
+        ehr_policy: Policy,
+        failures: Option<Arc<Queue>>,
+    ) -> Result<Option<Self>, Box<dyn Error>> {
+        Self::open_with(ehr_policy, Arc::new(MemoryStore::default()), failures).await
     }
 
     /// Starts what [`Laboratory::open_under`] starts, over the identity map `map`.
     async fn open_over(
         ehr_policy: Policy,
         map: Arc<dyn Store>,
+    ) -> Result<Option<Self>, Box<dyn Error>> {
+        Self::open_with(ehr_policy, map, None).await
+    }
+
+    /// Starts the CDR and the face over `map`, with `failures` as the queue.
+    async fn open_with(
+        ehr_policy: Policy,
+        map: Arc<dyn Store>,
+        failures: Option<Arc<Queue>>,
     ) -> Result<Option<Self>, Box<dyn Error>> {
         if !containers::e2e_enabled() {
             return Ok(None);
@@ -261,7 +282,7 @@ impl Laboratory {
         lane.source()["profiles"] = json!({ "DiagnosticReport": PROFILE });
         let source = super::trial::source(&lane, true)?;
         let routes = lane.routes()?;
-        let wiring = (lane.listeners, routes, lane.inbox, lane.failures);
+        let wiring = (lane.listeners, routes, lane.inbox, failures);
         let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
         Ok(Some(Self {
             cdr,
@@ -295,7 +316,7 @@ impl Laboratory {
     /// Sends `oru`, which is refused with a text that holds `why`, once a trial
     /// said the same.
     async fn refused(&self, oru: Oru<'_>, why: &str) -> Result<(), Box<dyn Error>> {
-        let tried = self.tried(oru).await?;
+        let tried = Box::pin(self.tried(oru)).await?;
         let refused = tried.refused.ok_or("the trial refuses it")?;
         assert!(
             refused.errors.iter().any(|error| error.text.contains(why)),

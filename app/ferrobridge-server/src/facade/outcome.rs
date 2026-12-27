@@ -141,7 +141,7 @@ pub struct Issue {
     diagnostics: Option<String>,
     /// A further description of the issue, as a coded detail.
     details: Option<String>,
-    /// The element paths the issue is about.
+    /// The elements, parameters and entries the issue is about.
     locations: Vec<String>,
 }
 
@@ -190,7 +190,8 @@ impl Issue {
         self
     }
 
-    /// Returns this issue located at the element path `path`.
+    /// Returns this issue located at `path`: the FHIRPath of an element, or the name of a
+    /// parameter or the `fullUrl` of an entry.
     #[must_use]
     pub fn at(mut self, path: impl Into<String>) -> Self {
         self.locations.push(path.into());
@@ -215,15 +216,23 @@ impl Issue {
         self.diagnostics.as_deref()
     }
 
-    /// Returns the element paths this issue is located at, in order.
+    /// Returns the places this issue is located at, in order.
     #[must_use]
     pub fn locations(&self) -> &[String] {
         &self.locations
     }
 
     /// Returns the generated R4 issue this describes.
+    ///
+    /// The FHIRPath of an element is an `expression`. R4 deprecates `location` for one, and
+    /// leaves it the name of a parameter
+    /// (<https://hl7.org/fhir/R4/operationoutcome-definitions.html#OperationOutcome.issue.location>).
     #[must_use]
     pub fn build(&self) -> OperationOutcomeIssue {
+        let (elements, others): (Vec<&String>, Vec<&String>) = self
+            .locations
+            .iter()
+            .partition(|path| names_an_element(path));
         OperationOutcomeIssue {
             severity: self.severity.as_str().into(),
             code: self.code.as_str().into(),
@@ -237,14 +246,20 @@ impl Issue {
                 ..CodeableConcept::default()
             }),
             diagnostics: self.diagnostics.as_ref().map(|text| text.as_str().into()),
-            location: self
-                .locations
-                .iter()
-                .map(|path| path.as_str().into())
-                .collect(),
+            location: others.iter().map(|path| path.as_str().into()).collect(),
+            expression: elements.iter().map(|path| path.as_str().into()).collect(),
             ..OperationOutcomeIssue::default()
         }
     }
+}
+
+/// Whether `path` is the FHIRPath of an element: it opens with the name of a resource
+/// type, as no parameter and no `fullUrl` does.
+fn names_an_element(path: &str) -> bool {
+    path.split_once('.').is_some_and(|(kind, _)| {
+        kind.starts_with(|first: char| first.is_ascii_uppercase())
+            && kind.chars().all(|letter| letter.is_ascii_alphabetic())
+    })
 }
 
 /// Returns the `OperationOutcome` holding `issues`, in the order given.
@@ -322,5 +337,25 @@ mod tests {
             Some("no mapping knows this id"),
             first.get("diagnostics").and_then(Value::as_str)
         );
+        let named = first.get("expression").and_then(Value::as_array);
+        let named = named.and_then(|paths| paths.first()?.as_str());
+        assert_eq!(Some("Condition.id"), named);
+        assert!(first.get("location").is_none(), "an element has one place");
+    }
+
+    #[test]
+    fn a_parameter_and_an_entry_are_no_expression() {
+        for place in [
+            "_count",
+            "patient.identifier",
+            "subject:Patient.identifier",
+            "urn:uuid:0000-patient",
+            "http://example.org/fhir/Patient/1.2",
+            "Condition/1.2",
+        ] {
+            let built = Issue::error(IssueType::Invalid).at(place).build();
+            assert!(built.expression.is_empty(), "{place}");
+            assert_eq!(1, built.location.len(), "{place}");
+        }
     }
 }

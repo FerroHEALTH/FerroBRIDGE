@@ -50,8 +50,8 @@ use crate::map::run::datum::Datum;
 use crate::map::run::report::{Finding, Report};
 use crate::map::run::walk::collect;
 use crate::map::terminology::Registry;
-use crate::map::zone::Zones;
-use crate::map::{ClockChange, MapError, Outcome, RowRef};
+use crate::map::zone::{ClockChange, Zones};
+use crate::map::{MapError, Outcome, RowRef};
 use crate::parse::{Item, Location, Parsed, Segment};
 
 /// The v2 date and time types the mapping guidelines convert to FHIR date and

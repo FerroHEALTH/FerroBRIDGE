@@ -252,7 +252,7 @@ impl<'a> Run<'a> {
     /// change of the clock makes ambiguous.
     fn in_zone<'t>(&mut self, text: &'t str, at: &Location) -> Cow<'t, str> {
         let (completed, occurrence) = self.zones.complete(text);
-        let change = crate::map::ClockChange {
+        let change = crate::map::zone::ClockChange {
             at: at.clone(),
             occurrence,
         };
@@ -346,6 +346,9 @@ impl<'a> Run<'a> {
         };
         match convert::primitive(&target_type, &text) {
             Ok(value) => {
+                if temporal {
+                    self.hour_alone(&target_type, &text, at, reference);
+                }
                 self.write(leaf, Pending::Ready(value), at, reference, false);
                 if text::is_copied((&source_type, &target_type)) {
                     self.says(leaf, text::words_of(&source_type, datum, delimiters.escape));
@@ -369,7 +372,10 @@ impl<'a> Run<'a> {
     pub(super) fn date_time(&mut self, text: &str, at: &Location, row: &RowRef) -> Option<Value> {
         let text = self.in_zone(text, at);
         match convert::primitive("dateTime", &text) {
-            Ok(time) => Some(time),
+            Ok(time) => {
+                self.hour_alone("dateTime", &text, at, row);
+                Some(time)
+            }
             Err(error) => {
                 self.outcomes.push(Outcome::Unconvertible {
                     at: at.clone(),
@@ -378,6 +384,17 @@ impl<'a> Run<'a> {
                 });
                 None
             }
+        }
+    }
+
+    /// Counts the time `text` at `at`, which `row` writes as a `target`, when it names
+    /// its hour and no minute.
+    fn hour_alone(&mut self, target: &str, text: &str, at: &Location, row: &RowRef) {
+        if convert::is_hour_alone(target, text) {
+            self.outcomes.push(Outcome::HourAlone {
+                at: at.clone(),
+                row: row.clone(),
+            });
         }
     }
 

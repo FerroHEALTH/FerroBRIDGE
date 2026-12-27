@@ -135,3 +135,23 @@ fn a_caller_rate_refuses_to_boot_because_the_bridge_limits_no_caller()
     assert!(matches!(error, Error::CallerRate), "{error:?}");
     Ok(())
 }
+
+/// A commit has to be over before what its message holds is given up.
+#[test]
+fn a_cdr_timeout_above_two_minutes_refuses_to_boot() -> Result<(), Box<dyn std::error::Error>> {
+    let with = |timeout: &str| {
+        let cdr = format!(
+            "{}[cdr]\nendpoint.url = \"http://cdr.invalid/v1\"\nendpoint.timeout = \"{timeout}\"\n",
+            crate::support::IDENTITY_SOURCE
+        );
+        Config::from_sources(Some(&cdr), &BTreeMap::new())?.resolve(Process::Job)
+    };
+    with("120s")?;
+    let error = with("121s").err().ok_or("a longer one is refused")?;
+    assert!(matches!(error, Error::CdrTimeout { .. }), "{error:?}");
+    assert!(
+        error.to_string().contains("cdr.endpoint.timeout"),
+        "{error}"
+    );
+    Ok(())
+}

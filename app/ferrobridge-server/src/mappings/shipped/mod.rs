@@ -47,11 +47,12 @@ pub mod provision;
 mod sources;
 
 /// Every set the server ships, in name order.
-static SETS: [Project; 12] = [
+static SETS: [Project; 13] = [
     eehrxf::mappings::ANNEX_X,
     eehrxf::mappings::EPS,
     eehrxf::mappings::EUVAC,
     eehrxf::mappings::HDR,
+    eehrxf::mappings::hl7v2::ALLERGY,
     eehrxf::mappings::hl7v2::DOCUMENT,
     eehrxf::mappings::hl7v2::LABORATORY,
     eehrxf::mappings::hl7v2::VACCINATION,
@@ -64,10 +65,11 @@ static SETS: [Project; 12] = [
 
 /// The party contexts of the shipped sets, whose resources are read and
 /// written over the CDR's Demographic API.
-const PARTY_CONTEXTS: [&str; 4] = [
+const PARTY_CONTEXTS: [&str; 5] = [
     "ferrobridge_ehds_health_professional.context.yml",
     "ferrobridge_ehds_organisation.context.yml",
     "ferrobridge_ehds_patient.context.yml",
+    "ferrobridge_ehds_patient_v1.context.yml",
     "ferrobridge_ehds_related_person.context.yml",
 ];
 
@@ -434,6 +436,10 @@ impl Library {
 /// Returns the template `published`, with its ADL 2 form `converted` as the
 /// text the CDR stores.
 ///
+/// The published archetypes leave out the occurrences ADL 1.4 reads as `1..1` (ADL 1.4
+/// `master05` §Occurrences), and their ADL 2 form states them, so the index takes from
+/// there what the CDR requires.
+///
 /// The text keeps the languages the source of the template defines its own
 /// terms in: a term set with codes missing in one of its languages is invalid
 /// (AOM2 `master07` VTLC), and OPT2 `master04` §Language Filtering lets an
@@ -447,12 +453,10 @@ fn adl2(published: Built, converted: Built) -> Result<Template, LibraryError> {
     let raw = published.template.map_err(failed)?;
     let id = raw.template.archetype_id.physical_id();
     let indexed = |source: &TemplateSource| {
-        WebTemplateIndex::build(source)
-            .map(Arc::new)
-            .map_err(|source| LibraryError::Index {
-                template: id.clone(),
-                source: Box::new(source),
-            })
+        WebTemplateIndex::build(source).map_err(|source| LibraryError::Index {
+            template: id.clone(),
+            source: Box::new(source),
+        })
     };
     let source = TemplateSource::Opt2 {
         resolved_id: id.clone(),
@@ -487,8 +491,8 @@ fn adl2(published: Built, converted: Built) -> Result<Template, LibraryError> {
     Ok(Template {
         text: Text::Adl2(text),
         source,
-        index,
-        served,
+        index: Arc::new(index.requiring(&served)),
+        served: Arc::new(served),
         id,
     })
 }

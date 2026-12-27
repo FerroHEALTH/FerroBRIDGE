@@ -90,6 +90,15 @@ impl MappingFunctions for Following<'_> {
         Library.to_openehr(code, element)
     }
 
+    fn among(
+        &self,
+        code: &str,
+        element: &Value,
+        others: &[&Value],
+    ) -> Result<Option<Value>, MappingCodeError> {
+        Library.among(code, element, others)
+    }
+
     fn writes_subject(&self, code: &str) -> bool {
         Library.writes_subject(code)
     }
@@ -113,6 +122,10 @@ impl MappingFunctions for Following<'_> {
 
     fn chosen(&self, code: &str, entries: &[Value]) -> Option<Vec<usize>> {
         Library.chosen(code, entries)
+    }
+
+    fn admits(&self, code: &str, ports: &Ports) -> Result<Option<bool>, MappingCodeError> {
+        Library.admits(code, ports)
     }
 
     fn leaves_one_to_the_cell(&self, code: &str) -> bool {
