@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! What an HL7 v2 message says of who may see its content, which the record has
-//! no place for ([`fhirconnect::engine::kept::labels`]).
+//! What an HL7 v2 message says of who may see its content, which the record does
+//! not act on ([`fhirconnect::engine::kept::labels`]). A document keeps its
+//! confidentiality, and that closes no access either.
 //!
 //! The content is care that was given, so it is stored. The sender is told that
 //! the record does not restrict it, and the failures queue lists it for the
@@ -12,16 +13,17 @@
 use ferrobridge_hl7v2::parse::{Component, Repetition, Segment};
 
 /// What the sender and the queue are told of a restriction.
-pub(super) const UNRESTRICTED: &str = "this says who may see the content of the message (confidentiality or protection): the record has no place for it, so the content is stored without that restriction. Restrict the access to it in the record itself";
+pub(super) const UNRESTRICTED: &str = "this says who may see the content of the message (confidentiality or protection): the record does not act on it, so the content is stored without that restriction. Restrict the access to it in the record itself";
 
 /// The fields of HL7 v2.9 that say who may see the content, each with the values
 /// that ask for no more than the usual care.
 // NOTE: HL7 v3 Confidentiality orders U, L, M and N at or below normal, which MSH-26 uses
-// (table 0952). Table 0177 of ORC-28 has U, "Usual control"; a sender that
+// (table 0952). Tables 0177 of ORC-28 and 0272 of TXA-18 have U, "Usual control"; a sender that
 // uses the four there says no more. Table 0136 of the others has N.
-const FIELDS: [(&str, usize, &[&str]); 4] = [
+const FIELDS: [(&str, usize, &[&str]); 5] = [
     ("MSH", 26, &["U", "L", "M", "N"]),
     ("ORC", 28, &["U", "L", "M", "N"]),
+    ("TXA", 18, &["U", "L", "M", "N"]),
     ("PD1", 12, &["N"]),
     ("PV2", 22, &["N"]),
 ];
@@ -127,6 +129,21 @@ mod tests {
                 ]
             )
         );
+    }
+
+    #[test]
+    fn a_document_above_the_usual_control_restricts_its_message() {
+        let document = |level: &str| format!("TXA{}{level}", "|".repeat(18));
+        for level in ["R", "V", "R^Restricted^HL70272", "^Very restricted"] {
+            assert_eq!(vec!["TXA-18"], found("", &[&document(level)]), "{level}");
+        }
+        for level in ["", "U", "U^Usual control^HL70272", "N"] {
+            assert_eq!(
+                Vec::<String>::new(),
+                found("", &[&document(level)]),
+                "{level}"
+            );
+        }
     }
 
     #[test]

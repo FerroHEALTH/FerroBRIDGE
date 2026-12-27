@@ -38,7 +38,7 @@ pub(super) const CARE: [(&str, &[usize]); 5] = [
         ],
     ),
     ("PD1", &[1, 2, 6, 7, 8, 11, 13, 15, 18, 22]),
-    ("NK1", &[17]),
+    ("NK1", &[7, 17]),
     ("IN1", &[27]),
 ];
 
@@ -78,13 +78,15 @@ pub(super) const OF_A_SOURCE: [(usize, Option<&str>); 3] = [
 
 /// The codes that say nothing out of the ordinary, by field, with the HL7 table they
 /// are of: no additive, a specimen that is there, of excellent or good quality, that
-/// is preferred or appropriate, and an observation that was made.
-const ORDINARY: [(&str, usize, &str, &[&str]); 5] = [
+/// is preferred or appropriate, an observation that was made, and a contact whose role
+/// is unknown.
+const ORDINARY: [(&str, usize, &str, &[&str]); 6] = [
     ("SPM", 6, "HL70371", &["NONE"]),
     ("SPM", 20, "HL70136", &["Y"]),
     ("SPM", 22, "HL70491", &["E", "G"]),
     ("SPM", 23, "HL70492", &["A", "P"]),
     ("OBX", 22, "HL70725", &["EVN"]),
+    ("NK1", 7, "HL70131", &["U"]),
 ];
 
 /// The fields of a visit the composition of the visit is made from

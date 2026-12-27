@@ -174,6 +174,37 @@ mod tests {
     }
 
     #[test]
+    fn a_restricted_document_is_one_item_with_the_other_fields_that_say_so() {
+        // TXA-18 is the confidentiality of the document, R restricted.
+        let segments = format!(
+            "{PATIENT}\rPD1{}Y\rPV1|1|I\rTXA|1|OP|TX{}DOC-1|||||AU|R\rOBX|1|TX|1^Text^L||Synthetic||||||F",
+            "|".repeat(12),
+            "|".repeat(9)
+        );
+        let open = queued("MDM^T02^MDM_T02", "M-1", &segments);
+        let restricted: Vec<&Open> = (open.iter())
+            .filter(|one| one.code == "restriction-not-kept")
+            .collect();
+        let [one] = restricted.as_slice() else {
+            panic!("one item for both fields: {open:?}");
+        };
+        assert!(one.reason.starts_with("PD1-12, TXA-18: "), "{}", one.reason);
+        assert_eq!(Some("composition-1"), one.composition.as_deref());
+    }
+
+    #[test]
+    fn the_role_of_a_contact_is_one_item_for_each_sender() {
+        let segments = format!("{PATIENT}\rNK1|1|Synthetic^Kim|SPO||||C\rPV1|1|I");
+        let keys: BTreeSet<String> = ["M-1", "M-2"]
+            .into_iter()
+            .flat_map(|control| queued("ADT^A01^ADT_A01", control, &segments))
+            .map(|open| open.key)
+            .collect();
+        let one = "not-in-record/APP^NORTHLAB/NK1/field-not-in-record/NK1-7";
+        assert_eq!(BTreeSet::from([one.to_owned()]), keys);
+    }
+
+    #[test]
     fn closing_one_field_leaves_another_open() {
         let segments =
             format!("{PATIENT}\rPD1|SYNTHETIC-DEPENDENCY|SYNTHETIC-ARRANGEMENT\rPV1|1|I");
