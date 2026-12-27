@@ -29,6 +29,10 @@ pub enum Status {
     Final,
     /// It corrects one sent before: `C`, and `A` that amends one.
     Corrects,
+    /// A part of it is final, and another is not.
+    FinalOpen,
+    /// It corrects one sent before, and another part of it is not final.
+    CorrectsOpen,
 }
 
 impl Status {
@@ -48,8 +52,37 @@ impl Status {
     pub const fn finality(self) -> Finality {
         match self {
             Self::Open => Finality::Open,
+            Self::FinalOpen | Self::CorrectsOpen => Finality::Partly,
             Self::Absent => Finality::Absent,
             Self::Final | Self::Corrects => Finality::Final,
+        }
+    }
+
+    /// Whether it corrects one sent before.
+    #[must_use]
+    pub const fn corrects(self) -> bool {
+        matches!(self, Self::Corrects | Self::CorrectsOpen)
+    }
+
+    /// Returns the status of one result of which a part has this one and another has `other`.
+    ///
+    /// A part that is not final keeps the whole open, and one that corrects makes the whole a
+    /// correction. A final part beside an open one is remembered, since only another final one
+    /// may take its place. No specification governs it: our own design.
+    #[must_use]
+    pub fn with(self, other: Self) -> Self {
+        let both = [self, other];
+        let is_open = both.iter().any(|one| one.finality().is_open());
+        let is_final = both
+            .iter()
+            .any(|one| matches!(one, Self::Final | Self::FinalOpen));
+        match (both.iter().any(|one| one.corrects()), is_open) {
+            (true, true) => Self::CorrectsOpen,
+            (true, false) => Self::Corrects,
+            (false, true) if is_final => Self::FinalOpen,
+            (false, true) => Self::Open,
+            (false, false) if both == [Self::Absent, Self::Absent] => Self::Absent,
+            (false, false) => Self::Final,
         }
     }
 }
@@ -111,7 +144,7 @@ pub enum Refusal {
 ///
 /// Returns [`Refusal`] for one a person has to look at.
 pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
-    let corrects = said.status == Status::Corrects;
+    let corrects = said.status.corrects();
     let adds = !said.content.is_subset(&stored.content);
     let older = matches!((stored.at, said.at), (Some(set), Some(at)) if at < set);
     // NOTE: no specification governs this: our own design; the clock of a sender can be wrong, so
@@ -127,14 +160,26 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
     if older && (stored.corrected.is_some() || said.status != Status::Final) {
         return Ok(Plan::Older);
     }
+    // A result that is not final in full and has no value says nothing of the one that stands.
+    let is_open = said.status.finality().is_open();
+    if is_open && said.value.is_none() && stored.value.is_some() {
+        return Ok(if adds { Plan::Kept } else { Plan::Same });
+    }
     match (stored.finality, said.status) {
         _ if corrects && stored.content != said.content => Ok(Plan::Replace { corrects }),
-        // An open result without a value says nothing of the value that stands.
-        (_, Status::Open) if said.value.is_none() && stored.value.is_some() => {
-            Ok(if adds { Plan::Kept } else { Plan::Same })
+        (Finality::Open | Finality::Partly, _)
+            if stored.finality == said.status.finality() && stored.content == said.content =>
+        {
+            Ok(Plan::Same)
         }
-        (Finality::Open, Status::Open) if stored.content == said.content => Ok(Plan::Same),
-        (Finality::Open, _) => Ok(Plan::Replace { corrects: false }),
+        // A part of what stands is verified, so no result without a verified part replaces it.
+        (Finality::Partly, Status::Open | Status::Absent) if stored.value != said.value => {
+            Err(Refusal::AlreadyFinal)
+        }
+        (Finality::Partly, Status::Open | Status::Absent) => {
+            beside_the_value(stored, said, adds, older)
+        }
+        (Finality::Open | Finality::Partly, _) => Ok(Plan::Replace { corrects: false }),
         (Finality::Absent, _) if said.value.is_some() => Ok(Plan::Replace { corrects: false }),
         // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
         (Finality::Final | Finality::Absent, _) if stored.value != said.value => {
@@ -161,7 +206,7 @@ fn beside_the_value(
     if !adds {
         return Ok(Plan::Same);
     }
-    if said.status == Status::Open {
+    if said.status.finality().is_open() {
         return Ok(Plan::Kept);
     }
     let new = !said.mark.read.is_subset(&stored.mark.read);
@@ -211,7 +256,7 @@ pub fn is_apart(stored: &Stored, said: &Said) -> Result<bool, Refusal> {
 mod tests {
     use super::{Plan, Refusal, Said, Status, decide, is_apart};
     use crate::identity::placed::Digest;
-    use crate::identity::result::{Mark, Stored};
+    use crate::identity::result::{Finality, Mark, Stored};
 
     /// What a message of `minute` says with the OBX-11 `status` and `value`,
     /// which is empty for none, and no comment.
@@ -458,6 +503,74 @@ mod tests {
             is_apart(&first, &by("")),
             "silence is no other device"
         );
+    }
+
+    #[test]
+    fn a_result_with_an_open_part_is_not_final_and_still_corrects() {
+        for statuses in [["C", "R"], ["R", "C"], ["A", "P"], ["I", "C"]] {
+            let [first, second] = statuses.map(|status| Status::of(Some(status)));
+            let whole = Said {
+                status: first.with(second),
+                ..said("F", "4.5", 20)
+            };
+            let stands = stored(&said("F", "5.4", 10));
+            assert_eq!(CORRECTS, decide(&stands, &whole), "{statuses:?}");
+            assert_eq!(
+                REPLACES,
+                decide(&stored(&whole), &said("F", "4.6", 30)),
+                "{statuses:?}: the final value needs no C"
+            );
+            let empty = Said {
+                status: first.with(second),
+                ..said("F", "", 20)
+            };
+            assert_eq!(Ok(Plan::Same), decide(&stands, &empty), "{statuses:?}");
+        }
+        let of = |status| Status::of(Some(status));
+        for (first, second, whole) in [("C", "F", "C"), ("X", "X", "X"), ("X", "F", "F")] {
+            assert_eq!(of(whole), of(first).with(of(second)), "{first} {second}");
+            assert_eq!(of(whole), of(second).with(of(first)), "{second} {first}");
+        }
+    }
+
+    #[test]
+    fn a_verified_part_never_gives_way_to_a_result_that_is_not_verified() {
+        let of = |status| Status::of(Some(status));
+        for (verified, open) in [("C", "R"), ("F", "R"), ("F", "I"), ("A", "P")] {
+            for whole in [of(verified).with(of(open)), of(open).with(of(verified))] {
+                assert_eq!(Finality::Partly, whole.finality(), "{verified} {open}");
+                let parts = |value, minute| Said {
+                    status: whole,
+                    ..said("F", value, minute)
+                };
+                let stands = stored(&parts("4.5 and 4.6", 10));
+                for alone in ["P", "R", "S", "I"] {
+                    assert_eq!(
+                        Err(Refusal::AlreadyFinal),
+                        decide(&stands, &said(alone, "9.9", 20)),
+                        "{alone} after {verified} {open}"
+                    );
+                    assert_eq!(Ok(Plan::Same), decide(&stands, &said(alone, "", 20)));
+                }
+                assert_eq!(
+                    Err(Refusal::AlreadyFinal),
+                    decide(&stands, &said("X", "", 20))
+                );
+                assert_eq!(Ok(Plan::Same), decide(&stands, &parts("4.5 and 4.6", 20)));
+                assert_eq!(REPLACES, decide(&stands, &said("F", "4.6", 20)));
+                assert_eq!(CORRECTS, decide(&stands, &said("C", "4.6", 20)));
+            }
+        }
+        let both = of("F").with(of("R"));
+        let next = Said {
+            status: both,
+            ..said("F", "4.5 and 4.7", 20)
+        };
+        let first = Said {
+            status: both,
+            ..said("F", "4.5 and 4.6", 10)
+        };
+        assert_eq!(REPLACES, decide(&stored(&first), &next));
     }
 
     #[test]

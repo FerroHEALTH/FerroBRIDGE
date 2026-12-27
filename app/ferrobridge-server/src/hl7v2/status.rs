@@ -11,9 +11,12 @@
 //! one: our own design.
 
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
+use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{ErrorCode, Field, Location, Message, Segment};
 
 use crate::hl7v2::origin;
+use crate::hl7v2::pending;
+use crate::hl7v2::times;
 
 /// The field of the value.
 const VALUE: usize = 5;
@@ -40,12 +43,14 @@ pub enum Fault {
     PendingWithValue(Vec<usize>),
     /// They hold a value and no status.
     Unstated(Vec<usize>),
+    /// These reports, by the place of each OBR from one, have no status.
+    ReportUnstated(Vec<usize>),
 }
 
 /// Returns the results of `message` that say they are still to come and hold a
-/// value, as a [`Fault`] when there is one.
+/// value, as a [`Fault`] when there is one, with its times read in `zones`.
 #[must_use]
-pub(super) fn pending_with_value(message: &Message) -> Option<Fault> {
+pub(super) fn pending_with_value(message: &Message, zones: &Zones<'_>) -> Option<Fault> {
     if !origin::carries_results(message) {
         return None;
     }
@@ -53,6 +58,10 @@ pub(super) fn pending_with_value(message: &Message) -> Option<Fault> {
         let value = result.field(VALUE).filter(|value| value.is_valued());
         result.text(STATUS) == Some(PENDING) && value.is_some_and(|value| value.written() != "\"\"")
     });
+    let texts = pending::texts(message, zones);
+    let pending: Vec<usize> = (pending.into_iter())
+        .filter(|place| !texts.contains(place))
+        .collect();
     (!pending.is_empty()).then_some(Fault::PendingWithValue(pending))
 }
 
@@ -83,11 +92,20 @@ fn places(message: &Message, is: impl Fn(&Segment) -> bool) -> Vec<usize> {
 impl Fault {
     /// Returns the answer to a message refused for this.
     pub(super) fn answer(&self) -> (Code, Vec<Error>) {
-        let (sequences, code) = match self {
-            Self::PendingWithValue(sequences) => (sequences, ErrorCode::Application),
-            Self::Unstated(sequences) => (sequences, ErrorCode::RequiredFieldMissing),
+        let (sequences, code, (segment, field)) = match self {
+            Self::PendingWithValue(sequences) => {
+                (sequences, ErrorCode::Application, ("OBX", STATUS))
+            }
+            Self::Unstated(sequences) => {
+                (sequences, ErrorCode::RequiredFieldMissing, ("OBX", STATUS))
+            }
+            Self::ReportUnstated(sequences) => (
+                sequences,
+                ErrorCode::RequiredFieldMissing,
+                ("OBR", REPORT_STATUS),
+            ),
         };
-        let at = |sequence: &usize| Location::segment("OBX", *sequence).with_field(STATUS);
+        let at = |sequence: &usize| Location::segment(segment, *sequence).with_field(field);
         let error = Error {
             severity: Severity::Error,
             locations: sequences.iter().map(at).collect(),
@@ -108,13 +126,38 @@ impl Fault {
                 "result-status-missing",
                 "nothing of this message is stored: a result holds a value and no status (OBX-11), so nothing says whether it is final: let the laboratory send the status with it",
             ),
+            Self::ReportUnstated(_) => (
+                "report-status-missing",
+                "nothing of this message is stored: a report has no status (OBR-25), so nothing says whether it is final: let the laboratory send the status with it",
+            ),
         }
     }
+}
+
+/// The field of the status of a report.
+const REPORT_STATUS: usize = 25;
+
+/// Returns the reports of `message` that have no status, as a [`Fault`] when there
+/// is one.
+// NOTE: HL7 v2.5.1 §7.4.1.25: OBR-25 "is required whenever the OBR is contained in a report
+// message".
+#[must_use]
+pub(super) fn reports_unstated(message: &Message) -> Option<Fault> {
+    if !matches!(message.message_type(1), Some("ORU" | "OUL")) {
+        return None;
+    }
+    let unstated: Vec<usize> = times::counted(message)
+        .filter(|(_, segment)| segment.id() == "OBR")
+        .filter(|(_, report)| !report.field(REPORT_STATUS).is_some_and(Field::is_valued))
+        .map(|(sequence, _)| sequence)
+        .collect();
+    (!unstated.is_empty()).then_some(Fault::ReportUnstated(unstated))
 }
 
 #[cfg(test)]
 mod tests {
     use ferrobridge_hl7v2::decode::Charset;
+    use ferrobridge_hl7v2::map::zone::Zones;
     use ferrobridge_hl7v2::parse::lex::lex;
     use ferrobridge_hl7v2::parse::{Location, Message};
 
@@ -137,10 +180,13 @@ mod tests {
         let message = report(&[("5.4", "F"), ("5.4", "I"), ("", "I"), ("\"\"", "I")]);
         assert_eq!(
             Some(Fault::PendingWithValue(vec![2])),
-            pending_with_value(&message)
+            pending_with_value(&message, &Zones::of(&message, None))
         );
         let message = report(&[("5.4", "R"), ("", "I")]);
-        assert_eq!(None, pending_with_value(&message));
+        assert_eq!(
+            None,
+            pending_with_value(&message, &Zones::of(&message, None))
+        );
     }
 
     #[test]

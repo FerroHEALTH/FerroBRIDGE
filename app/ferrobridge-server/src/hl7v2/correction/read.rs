@@ -19,6 +19,7 @@ use jiff::Timestamp;
 use super::plan::{Said, Status};
 use crate::hl7v2::layout::Layout;
 use crate::hl7v2::measured::{Stated, stated};
+use crate::hl7v2::pending;
 use crate::hl7v2::said::{component, digest, named, number};
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
@@ -150,6 +151,13 @@ pub fn orders<'a>(
             _ => {}
         }
     }
+    // The text of a pending result is no value of it.
+    let texts = pending::texts(message, zones);
+    for unit in orders.iter_mut().flat_map(|order| &mut order.units) {
+        if unit.segments.iter().any(|place| texts.contains(place)) {
+            unit.said.value = None;
+        }
+    }
     orders.retain(|order| !order.units.is_empty());
     orders
 }
@@ -163,11 +171,7 @@ fn add<'a>(
     (sequence, time, at): (usize, Option<&Stated>, Option<Timestamp>),
 ) {
     let measured = time.map(|time| measured_at(store, time));
-    let what = digest(
-        store,
-        WHAT,
-        [identifier(segment, 3).as_str(), written(segment, 4)],
-    );
+    let what = digest(store, WHAT, test_of(segment));
     let valued = segment.field(5).is_some_and(Field::is_valued);
     let value = valued.then(|| {
         digest(
@@ -224,12 +228,13 @@ fn add<'a>(
     mark.device = mark.device.take().or_else(device);
     unit.said.value = both(store, unit.said.value.take(), value);
     // One part that corrects makes the unit a correction, and one that is open keeps it open.
-    unit.said.status = match (unit.said.status, status) {
-        (Status::Corrects, _) | (_, Status::Corrects) => Status::Corrects,
-        (Status::Open, _) | (_, Status::Open) => Status::Open,
-        (Status::Absent, Status::Absent) => Status::Absent,
-        (Status::Final | Status::Absent, Status::Final | Status::Absent) => Status::Final,
-    };
+    unit.said.status = unit.said.status.with(status);
+}
+
+/// Returns what names the test of `result` in its order: the test (OBX-3) and the
+/// sub-ID (OBX-4).
+pub(in crate::hl7v2) fn test_of(result: &Segment) -> [String; 2] {
+    [identifier(result, 3), written(result, 4).to_owned()]
 }
 
 /// Returns the digests of `time`.

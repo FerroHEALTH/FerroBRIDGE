@@ -98,15 +98,7 @@ pub(super) fn stated(message: &Message, zones: &Zones<'_>) -> Vec<Option<Stated>
     let mut specimen: Option<&Segment> = None;
     let mut sequence = 0_usize;
     for segment in message.segments() {
-        // NOTE: HL7 v2.5.1 §9.5.2 has the parts of a document after its header (TXA), and they are no
-        // results of the order the document is about.
-        let opens = match segment.id() {
-            "OBR" | "TXA" => true,
-            "ORC" => !layout.control_follows,
-            "SPM" => layout.specimen_leads,
-            _ => false,
-        };
-        if opens {
+        if layout.opens(segment) {
             orders.push(Order::default());
         }
         let Some(order) = orders.last_mut() else {

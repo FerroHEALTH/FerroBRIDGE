@@ -25,6 +25,7 @@ mod arity;
 pub mod grouping;
 pub mod lex;
 mod place;
+mod precision;
 pub mod profile;
 mod required;
 pub mod structure;
@@ -531,6 +532,12 @@ pub enum Unplaced {
         /// The component's data type code, for example `HD`.
         data_type: &'static str,
     },
+    /// A degree of precision (TS.2) that is no code of HL7 table 0529, or a finer one than
+    /// its time has, so the time is read as its digits state it.
+    UnreadPrecision {
+        /// Where: the component or the subcomponent of the degree.
+        location: Location,
+    },
     /// The message declares an earlier version than the definitions, and is
     /// parsed against them: the legacy tables carry no tree of the structure
     /// at that version.
@@ -601,6 +608,7 @@ impl Unplaced {
             | Self::ExtraRepetition { location, .. }
             | Self::ExtraComponent { location, .. }
             | Self::ExtraSubcomponent { location, .. }
+            | Self::UnreadPrecision { location }
             | Self::MissingRequiredField { location, .. } => Some(location),
             Self::EarlierVersion { .. }
             | Self::VersionSelected { .. }
@@ -619,6 +627,7 @@ impl Unplaced {
             Self::ExtraRepetition { .. } => "extra-repetition",
             Self::ExtraComponent { .. } => "extra-component",
             Self::ExtraSubcomponent { .. } => "extra-subcomponent",
+            Self::UnreadPrecision { .. } => "unread-precision",
             Self::EarlierVersion { .. } => "earlier-version",
             Self::VersionSelected { .. } => "version-selected",
             Self::MissingRequiredField { .. } => "missing-required-field",

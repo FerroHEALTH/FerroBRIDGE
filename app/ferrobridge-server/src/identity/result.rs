@@ -25,10 +25,21 @@ use crate::identity::placed::{Digest, Record};
 pub enum Finality {
     /// It is not final yet, so the final one is still to come.
     Open,
+    /// A part of it is final and another is not, so nothing but a result with a final
+    /// part takes its place.
+    Partly,
     /// It could not be obtained, so one that is done after all takes its place.
     Absent,
     /// It "can only be changed with a corrected result" (HL7 table 0085, `F`).
     Final,
+}
+
+impl Finality {
+    /// Whether a final result is still to come.
+    #[must_use]
+    pub const fn is_open(self) -> bool {
+        matches!(self, Self::Open | Self::Partly)
+    }
 }
 
 /// Which device a message says measured one result, and what a reader judges its

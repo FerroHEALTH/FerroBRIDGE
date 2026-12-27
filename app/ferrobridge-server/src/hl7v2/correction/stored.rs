@@ -27,7 +27,7 @@ use super::bundle::{
 use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, restates, taken};
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::patient::{Patient, of_nobody_else};
-use super::plan::{Plan, Status};
+use super::plan::Plan;
 use super::read::{Order, STATUS_ALONE, Unit, codes, orders};
 use super::recorded::{place, stored};
 use super::standing::{Outranked, outranked};
@@ -42,7 +42,7 @@ use crate::hl7v2::status::{CORRECTED_UNFINISHED, UNFINISHED};
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
 use crate::identity::placed::{self, Digest, Key};
-use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord, Stored};
+use crate::identity::result::{Frame, Measured, Report, ResultRecord, Stored};
 use crate::identity::store::StoreError;
 
 /// The R4 type a result is mapped as.
@@ -259,7 +259,7 @@ impl Sent<'_> {
 
     /// Whether it corrects one sent before.
     pub(super) fn corrects(&self) -> bool {
-        self.unit.said.status == Status::Corrects
+        self.unit.said.status.corrects()
     }
 }
 
@@ -341,10 +341,7 @@ fn readable<'b>(
     key: Option<Key>,
     pairs: Option<&[Option<Entry<'b>>]>,
 ) -> Result<Option<(Vec<Sent<'b>>, Key)>, Unsettled> {
-    let correction = order
-        .units
-        .iter()
-        .find(|unit| unit.said.status == Status::Corrects);
+    let correction = order.units.iter().find(|unit| unit.said.status.corrects());
     let Some(key) = key else {
         return correction.map_or(Ok(None), |_| {
             Err(Unsettled::Refused(Refusal {
@@ -372,7 +369,7 @@ fn readable<'b>(
         if entries.len() == unit.segments.len() {
             let unit = unit.clone();
             sent.push(Sent { unit, entries });
-        } else if unit.said.status == Status::Corrects {
+        } else if unit.said.status.corrects() {
             return Err(unclear(unit));
         }
     }
@@ -608,8 +605,7 @@ impl<'f> Settling<'f> {
         let takes = report.frame.takes(said);
         let adds = report.frame.is_added_to_by(said);
         let settled = report.results.iter().all(|stored| {
-            stored.finality != Finality::Open
-                || sent.iter().all(|one| one.unit.said.what != stored.what)
+            !stored.finality.is_open() || sent.iter().all(|one| one.unit.said.what != stored.what)
         });
         let apart = correction.is_none() && of_another_device(report, (said, sent))?;
         // A report without a time takes one, and further times of the message are of others.
