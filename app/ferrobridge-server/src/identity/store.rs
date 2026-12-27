@@ -394,6 +394,20 @@ pub trait Store: fmt::Debug + Send + Sync + Rows {
     /// Returns [`StoreError`] when the store cannot be read.
     async fn awaits_decision(&self, versioned_object_uid: &str) -> Result<bool, StoreError>;
 
+    /// Returns each composition that came in under one of `numbers` and that no
+    /// person left where it stands, with its EHR and its version container.
+    ///
+    /// After an undone merge one of them can stand in the record of another
+    /// person.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    async fn came_under(
+        &self,
+        numbers: &[SourceIdentifier],
+    ) -> Result<Vec<(String, String)>, StoreError>;
+
     /// Returns the digest of `value` for what `purpose` names, under the
     /// key the store digests identifiers with, so a stored digest cannot be
     /// matched by guessing the value.
@@ -592,6 +606,21 @@ impl Store for MemoryStore {
                 }
                 tables.numbers.retain(|_, (_, numbers)| !numbers.is_empty());
             }
+        })
+    }
+
+    async fn came_under(
+        &self,
+        numbers: &[SourceIdentifier],
+    ) -> Result<Vec<(String, String)>, StoreError> {
+        self.with(|tables| {
+            let under = |held: &SourceIdentifier| numbers.iter().any(|one| same_number(held, one));
+            tables
+                .numbers
+                .iter()
+                .filter(|(_, (_, held))| held.iter().any(under))
+                .map(|(container, (ehr, _))| (ehr.clone(), container.clone()))
+                .collect()
         })
     }
 

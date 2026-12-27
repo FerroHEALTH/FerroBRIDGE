@@ -16,6 +16,7 @@ pub(super) mod answer;
 mod documents;
 pub mod doses;
 pub mod open;
+pub(in crate::hl7v2) mod underway;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -65,6 +66,9 @@ pub enum Why {
     DocumentTime,
     /// Another message about the same thing is being stored now.
     Busy,
+    /// Another message about the same thing is in the CDR, and what the bridge
+    /// keeps of it is not written.
+    Unfinished,
 }
 
 /// A refusal of a message, at the field that shows it.
@@ -131,6 +135,11 @@ pub enum Note {
     Told,
     /// The vaccination stands with other content and stays as it is.
     Changed(Why),
+    /// The message says the vaccination twice, without an order number.
+    Twice,
+    /// The vaccination stands in the record of another person, where a merge that
+    /// was undone left it, until somebody moves it.
+    Awaited,
     /// The vaccinations of the message and of its Bundle do not pair, so none
     /// was held against the record.
     Unpaired,
@@ -181,6 +190,8 @@ pub(in crate::hl7v2) struct About<'a> {
     pub(in crate::hl7v2) zones: &'a Zones<'a>,
     /// The sending application and facility of its route.
     pub(in crate::hl7v2) sender: (&'a str, &'a str),
+    /// What it holds in every replica.
+    pub(in crate::hl7v2) underway: &'a underway::Held,
 }
 
 /// Settles what of the message `about` the record holds already, asking
@@ -209,6 +220,14 @@ fn first<'m>(message: &'m Message, id: &str) -> Option<&'m Segment> {
     message.segments().iter().find(|segment| segment.id() == id)
 }
 
+/// Whether `refused` says that the identity source does not know the patient.
+fn is_unknown(refused: &Refused) -> bool {
+    matches!(
+        refused.cause(),
+        Some(Cause::PatientUnknown | Cause::DomainUnknown)
+    )
+}
+
 /// Returns the EHRs of the patient `bundle` names, none for a patient without
 /// one and more than one after a merge.
 ///
@@ -225,15 +244,7 @@ async fn ehrs_of(ingest: &Ingest<'_>, bundle: &Value, run: Run) -> Result<Vec<Eh
     };
     match asked {
         Ok(ehrs) => Ok(ehrs),
-        Err(refused)
-            if run == Run::Trial
-                || matches!(
-                    refused.cause(),
-                    Some(Cause::PatientUnknown | Cause::DomainUnknown)
-                ) =>
-        {
-            Ok(Vec::new())
-        }
+        Err(refused) if run == Run::Trial || is_unknown(&refused) => Ok(Vec::new()),
         Err(refused) => Err(Unsettled::Upstream(refused)),
     }
 }
@@ -285,12 +296,14 @@ async fn row<R: Record + Default>(
 }
 
 impl<'f> Settling<'f> {
-    /// Claims `names` for the message, unless it is only tried. It waits for
-    /// another message that holds one of them, [`ORDER_WAIT`] at most.
+    /// Claims `names` for the message in every replica, unless it is only tried.
+    /// It waits for another message that holds one of them, [`ORDER_WAIT`] at
+    /// most. `ingest` finds the records of the patient `bundle` names.
     async fn claim(
         &mut self,
-        facade: &'f Facade,
-        (names, run): (impl IntoIterator<Item = String>, Run),
+        (facade, underway): (&'f Facade, &underway::Held),
+        names: BTreeSet<String>,
+        (ingest, bundle, run): (&Ingest<'_>, &Value, Run),
         at: &Location,
     ) -> Result<(), Unsettled> {
         if run == Run::Trial {
@@ -298,10 +311,15 @@ impl<'f> Settling<'f> {
         }
         let claim = facade
             .claims()
-            .claim_within(names.into_iter().collect(), ORDER_WAIT)
+            .claim_within(names.clone(), ORDER_WAIT)
             .await
             .map_err(|_held| Unsettled::Refused(Box::new(Refusal::new(Why::Busy, at.clone()))))?;
         self.claims.push(claim);
+        for name in &names {
+            if let Some(why) = underway.take(facade, name, (ingest, bundle)).await? {
+                return Err(Unsettled::Refused(Box::new(Refusal::new(why, at.clone()))));
+            }
+        }
         Ok(())
     }
 
@@ -315,6 +333,7 @@ impl<'f> Settling<'f> {
             message,
             bundle,
             sender,
+            underway,
             ..
         }: About<'_>,
         run: Run,
@@ -342,25 +361,34 @@ impl<'f> Settling<'f> {
             PATIENT,
             patient.map(ferrobridge_hl7v2::parse::Field::written),
         );
+        let of_patient = (ingest, bundle, run);
+        let claimed = BTreeSet::from([format!("{PATIENT}/{patient}")]);
+        self.claim((facade, underway), claimed, of_patient, &first_one)
+            .await?;
+        // The message it waited for may have made the record of the patient.
         let ehrs = ehrs_of(ingest, bundle, run).await?;
         let keys: Vec<Key> = ehrs
             .iter()
             .map(|ehr| Key::of_ehr::<Vaccinations>(facade.store(), ehr))
             .collect();
-        let claimed = [format!("{PATIENT}/{patient}")]
-            .into_iter()
-            .chain(keys.iter().map(Key::claim));
-        self.claim(facade, (claimed, run), &first_one).await?;
+        let claimed = keys.iter().map(Key::claim).collect();
+        self.claim((facade, underway), claimed, of_patient, &first_one)
+            .await?;
         let mut held = BTreeMap::new();
         for key in &keys {
             held.extend(standing(facade, key, &ehrs, &said).await?);
         }
         let doses: Vec<Dose> = held.values().map(|(dose, _)| dose.clone()).collect();
+        let away = left_away(facade, ingest, (bundle, run), (&ehrs, &said)).await?;
         for (one, (position, url, resource)) in said.iter().zip(&entries) {
-            let twice = self
-                .doses
+            let twice = said
                 .iter()
-                .any(|new| doses::is_said_twice(&new.record, &one.dose));
+                .filter(|other| other.sequence < one.sequence)
+                .any(|other| doses::is_said_twice(&other.dose, &one.dose));
+            if twice && one.dose.number.is_none() {
+                let at = Location::segment("RXA", one.sequence);
+                self.notes.push((at, Note::Twice));
+            }
             let known = match judge(&doses, one, &said) {
                 Ok(known) => known,
                 Err(changed) => {
@@ -387,6 +415,12 @@ impl<'f> Settling<'f> {
                     let at = Location::segment("RXA", one.sequence).with_field(3);
                     self.notes.push((at, Note::Counted));
                 }
+                continue;
+            }
+            if matches!(judge(&away, one, &said), Ok(Known::Held) | Err(_)) {
+                self.passed.insert(*position);
+                let at = Location::segment("RXA", one.sequence);
+                self.notes.push((at, Note::Awaited));
                 continue;
             }
             if let Known::Unsure(doubt) = known {
@@ -571,4 +605,44 @@ async fn standing(
         }
     }
     Ok(standing)
+}
+
+/// Returns the vaccinations that came in under the number of the patient of
+/// `bundle` and stand in none of their records `ehrs`: a merge that was undone
+/// left them in the record of another person.
+async fn left_away(
+    facade: &Facade,
+    ingest: &Ingest<'_>,
+    (bundle, run): (&Value, Run),
+    (ehrs, said): (&[EhrId], &[Said]),
+) -> Result<Vec<Dose>, Unsettled> {
+    let patients = of_kind(bundle, "Patient");
+    let Some((_, _, patient)) = patients.first().filter(|_| run == Run::Delivery) else {
+        return Ok(Vec::new());
+    };
+    let mut away: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let came = match ingest.came_under(patient).await {
+        Ok(came) => came,
+        Err(refused) if is_unknown(&refused) => Vec::new(),
+        Err(refused) => return Err(Unsettled::Upstream(refused)),
+    };
+    for (ehr, container) in came {
+        if ehrs.iter().all(|own| own.as_str() != ehr) {
+            away.entry(ehr).or_default().insert(container);
+        }
+    }
+    let mut doses = Vec::new();
+    for (ehr, containers) in away {
+        // NOTE: no specification governs this: our own design; a stored id that is none names no
+        // record, as one the map does not know.
+        let Ok(ehr) = EhrId::new(&ehr) else { continue };
+        let key = Key::of_ehr::<Vaccinations>(facade.store(), &ehr);
+        let held = standing(facade, &key, std::slice::from_ref(&ehr), said).await?;
+        doses.extend(
+            held.into_values()
+                .filter(|(_, update)| containers.contains(&update.binding.versioned_object_uid))
+                .map(|(dose, _)| dose),
+        );
+    }
+    Ok(doses)
 }

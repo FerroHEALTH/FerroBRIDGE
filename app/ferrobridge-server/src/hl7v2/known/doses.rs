@@ -241,6 +241,11 @@ fn of_one_number(one: &Dose, other: &Dose) -> bool {
     one.number.is_some() && one.number == other.number
 }
 
+/// Whether `one` and `other` have two order numbers.
+fn of_two_numbers(one: &Dose, other: &Dose) -> bool {
+    one.number.is_some() && other.number.is_some() && one.number != other.number
+}
+
 /// Whether `one` and `other` give two lots.
 fn of_two_lots(one: &Dose, other: &Dose) -> bool {
     one.lot.is_some() && other.lot.is_some() && one.lot != other.lot
@@ -327,8 +332,9 @@ fn doubt(held: &Dose, said: &Dose) -> Option<Doubt> {
 ///
 /// The number is the order number (ORC-3). Some senders give one to several
 /// vaccinations, and all that were not given `9999`, as the guide of the CDC has
-/// it. So another lot is another vaccination when the message says the first one
-/// again, and a number the message gives to several names no single one.
+/// it. So one that stands is not the one corrected when the message says it again,
+/// and a number the message gives to several names no single one. One that stands
+/// without a number is one of the message's numbered ones, and never two.
 ///
 /// Two that name no day can be two all the same, so they are one only under one
 /// number, which `9999` is not. One that names no day and stands beside another of
@@ -339,12 +345,26 @@ fn doubt(held: &Dose, said: &Dose) -> Option<Doubt> {
 /// Returns [`Changed`] for one the record holds with other content.
 pub fn judge(held: &[Dose], one: &Said, message: &[Said]) -> Result<Known, Changed> {
     let said = &one.dose;
+    let exact = |one: &Dose| {
+        one.number.is_some()
+            && held
+                .iter()
+                .any(|dose| dose.number == one.number && dose.content == one.content)
+    };
     let before = message
         .iter()
-        .filter(|other| is_counted(said) && other.sequence < one.sequence)
-        .filter(|other| same(&other.dose, said))
+        .filter(|other| other.sequence < one.sequence)
+        .filter(|other| {
+            if is_counted(said) {
+                same(&other.dose, said)
+            } else {
+                of_two_numbers(&other.dose, said)
+                    && other.dose.content == said.content
+                    && !exact(&other.dose)
+            }
+        })
         .count();
-    if held.iter().filter(|dose| same(dose, said)).count() > before {
+    if exact(said) || held.iter().filter(|dose| same(dose, said)).count() > before {
         return Ok(Known::Held);
     }
     let given = |dose: &Dose| dose.given && said.given && of_one_number(dose, said);
@@ -355,7 +375,7 @@ pub fn judge(held: &[Dose], one: &Said, message: &[Said]) -> Result<Known, Chang
         .filter_map(|dose| {
             let stands = || message.iter().any(|other| same(dose, &other.dose));
             let sign = sign(dose, said)
-                .filter(|_sign| !of_two_lots(dose, said) || !stands())
+                .filter(|_sign| !stands())
                 .or_else(|| (single && given(dose)).then_some(Sign::Number))?;
             Some((sign, of_two_lots(dose, said), dose))
         })
@@ -472,6 +492,56 @@ mod tests {
             from_history(one("V-1", "133", "20261205", "")),
         ] {
             assert_eq!(Err(Sign::Number), judged(&held, &other, &[&other]));
+        }
+    }
+
+    #[test]
+    fn a_second_dose_of_one_lot_beside_the_one_that_stands_is_another() {
+        let first = one("V-1", "141", AT, "LOT-1");
+        let mut second = first.clone();
+        second.dose.content = Digest::of(b"another arm");
+        second.sequence = 2;
+        for number in [true, false] {
+            let mut pair = [first.clone(), second.clone()];
+            for one in &mut pair {
+                one.dose.number = one.dose.number.take().filter(|_| number);
+            }
+            let [first, second] = &pair;
+            for message in [[first, second], [second, first]] {
+                let held = held(&[first]);
+                assert_eq!(Ok(Known::Held), judged(&held, first, &message));
+                assert_eq!(Ok(Known::New), judged(&held, second, &message));
+            }
+        }
+    }
+
+    #[test]
+    fn two_doses_numbered_later_are_two_beside_the_one_without_a_number() {
+        let numbered = [
+            one("V-1", "141", AT, "LOT-1"),
+            Said {
+                sequence: 2,
+                ..one("V-2", "141", AT, "LOT-1")
+            },
+        ];
+        for last in [0, 1] {
+            let mut list = numbered.clone();
+            list.rotate_left(last);
+            for (place, one) in (1_usize..).zip(&mut list) {
+                one.sequence = place;
+            }
+            let bare = one("", "141", AT, "LOT-1");
+            assert_eq!(
+                vec![Ok(Known::Held), Ok(Known::New)],
+                each(std::slice::from_ref(&bare), &list)
+            );
+            for stored in &list {
+                assert_eq!(
+                    vec![Ok(Known::Held); 2],
+                    each(&[bare.clone(), stored.clone()], &list),
+                    "the list again adds nothing"
+                );
+            }
         }
     }
 

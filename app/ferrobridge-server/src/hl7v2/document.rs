@@ -8,7 +8,7 @@
 //! (T02). Stored as one, it would stand beside the document it replaces, so an
 //! event the face cannot carry out refuses the message.
 
-use ferrobridge_hl7v2::parse::Message;
+use ferrobridge_hl7v2::parse::{Location, Message};
 
 /// The event of a new document with its content (HL7 v2.5.1 §9.5.2).
 const NEW: &str = "T02";
@@ -42,4 +42,22 @@ pub fn meaning(event: &str) -> &'static str {
         "T11" => "it cancels a document",
         _ => "its event is none this receiver knows",
     }
+}
+
+/// Returns the first field of the document of `message` that is `lost` because
+/// nothing stands in it, `None` when the message holds no document or when what
+/// is lost has content.
+pub(super) fn without_content(message: &Message, lost: &[Location]) -> Option<Location> {
+    let segments = message.segments();
+    segments.iter().find(|segment| segment.id() == "TXA")?;
+    let empty = |at: &&Location| {
+        let mut of_kind = segments.iter().filter(|segment| segment.id() == at.segment);
+        let segment = of_kind.nth(at.sequence.saturating_sub(1));
+        let content = segment.and_then(|segment| segment.field(at.field?));
+        content.is_none_or(|content| matches!(content.written().trim(), "" | "\"\""))
+    };
+    lost.iter()
+        .find(|at| at.segment == "OBX" && at.field == Some(5))
+        .filter(empty)
+        .cloned()
 }

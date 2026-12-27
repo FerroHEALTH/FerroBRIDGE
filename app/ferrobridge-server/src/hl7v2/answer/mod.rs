@@ -118,6 +118,8 @@ pub enum Settled {
     /// The value of each result named reached no value of the Bundle, so an
     /// accepted message would lose it.
     Lost(Vec<Location>),
+    /// The document of the message has no text and no file, at the field named.
+    Empty(Location),
     /// The patient number of the message is missing, or is one its source does
     /// not take.
     PatientNumber(number::Refusal),
@@ -292,6 +294,15 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Grouped(at) => (Code::Error, vec![grouped(at)]),
         Settled::Status(fault) => fault.answer(),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
+        Settled::Empty(at) => (
+            Code::Error,
+            vec![Error {
+                severity: Severity::Error,
+                locations: vec![at.clone()],
+                code: ErrorCode::RequiredFieldMissing,
+                text: String::from(NO_CONTENT),
+            }],
+        ),
         Settled::PatientNumber(refusal) => refused_number(refusal),
         Settled::Time(fault) => fault.answer(),
         Settled::Registering => of_registration(None),
@@ -423,6 +434,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         Settled::Grouped(_) => Some(("result-group-unstored", GROUPED)),
         Settled::Visit(fault) => visits::reason_of_visit(fault),
         Settled::Status(fault) => Some(fault.reason()),
+        Settled::Empty(_) => Some(("document-empty", NO_CONTENT)),
         Settled::Lost(_) => Some((
             "value-lost",
             "the message holds a value or a code this receiver cannot store, so none of it is in the record. The patient index may hold what it says of the patient",
@@ -578,6 +590,9 @@ fn other_event(event: &str) -> (Code, Vec<Error>) {
         ),
     )
 }
+
+/// What is said of a document without content.
+const NO_CONTENT: &str = "the document of this message has no text and no file, so it cannot be stored, and one stored before is unchanged";
 
 /// Returns the `ERR` of what the run lost at `at`: the value of a result
 /// (OBX-5), or a code its content means something else without.

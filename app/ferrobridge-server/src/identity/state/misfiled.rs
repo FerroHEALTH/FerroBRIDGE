@@ -13,13 +13,20 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use sqlx::Row as _;
 
+use super::rows::checked;
 use super::{StateStore, numbers};
+use crate::cdr::ids::EhrId;
 use crate::failures::lane_name;
 use crate::identity::derive::{self, EntryKey};
+use crate::identity::placed::Key;
 use crate::identity::record::CompositionBinding;
 use crate::identity::store::StoreError;
+use crate::identity::vaccination::{Dose, Vaccinations};
 use crate::store::listen::IDENTITY;
 use ferrobridge_operator_api::failures::Lane;
+
+/// The R4 type a vaccination is served as.
+const VACCINATION: &str = "Immunization";
 
 /// One composition, the record it stands in and one number it came in under.
 #[derive(Debug, Clone)]
@@ -97,6 +104,34 @@ impl StateStore {
             "SELECT DISTINCT c.ehr_id FROM composition_number c \
              JOIN UNNEST($1::text[], $2::bytea[]) AS u(system, number_hmac) \
              USING (system, number_hmac) ORDER BY c.ehr_id",
+        )
+        .bind(&systems)
+        .bind(&digests)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Returns the EHR and the container of each composition that came in under
+    /// one of `asked`, but of those a person left where they stand.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    pub(super) async fn not_left_under(
+        &self,
+        asked: &[SourceIdentifier],
+    ) -> Result<Vec<(String, String)>, StoreError> {
+        let (systems, digests): (Vec<&str>, Vec<Vec<u8>>) = asked
+            .iter()
+            .map(|number| (number.system(), numbers::digest(&self.numbers, number)))
+            .unzip();
+        Ok(sqlx::query_as(
+            "SELECT DISTINCT c.ehr_id, c.versioned_object_uid FROM composition_number c \
+             JOIN UNNEST($1::text[], $2::bytea[]) AS u(system, number_hmac) \
+             USING (system, number_hmac) \
+             WHERE NOT EXISTS (SELECT 1 FROM failure f WHERE f.lane = 'patient-record' \
+               AND f.composition = c.versioned_object_uid AND f.state = 'dismissed') \
+             ORDER BY c.ehr_id, c.versioned_object_uid",
         )
         .bind(&systems)
         .bind(&digests)
@@ -264,7 +299,8 @@ impl StateStore {
     /// Records that the CDR holds the copy of `underway` as `version` in the
     /// container `to`, and makes every row that named the composition name the
     /// copy: the resources it is served as, the messages and sources it came
-    /// from and the numbers it came in under.
+    /// from and the numbers it came in under. What a sent vaccination is compared
+    /// with goes along.
     ///
     /// A resource keeps its id, also for a later version of the copy.
     ///
@@ -309,6 +345,10 @@ impl StateStore {
             .bind(sqlx::types::Json(&binding))
             .execute(&mut *transaction)
             .await?;
+            if resource_type == VACCINATION {
+                self.carry_dose(&mut transaction, underway, &internal_id)
+                    .await?;
+            }
         }
         for table in [
             "UPDATE consumed_source SET versioned_object_uid = $2, ehr_id = $3 \
@@ -335,6 +375,67 @@ impl StateStore {
             .await
             .map_err(StoreError::from)?;
         transaction.commit().await?;
+        Ok(())
+    }
+
+    /// Takes what the bridge knows of the vaccination `immunization` from the EHR
+    /// `underway` leaves to the one it goes to, so a list sent again finds it.
+    async fn carry_dose(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        underway: &Underway,
+        immunization: &str,
+    ) -> Result<(), StoreError> {
+        let of = |ehr: &str| {
+            let ehr = checked(immunization, "ehr_id", ehr.to_owned(), EhrId::new)?;
+            Ok::<_, StoreError>(Key::of_ehr::<Vaccinations>(self, &ehr))
+        };
+        let (from, to) = (of(&underway.from)?, of(&underway.to)?);
+        let unreadable = |source| StoreError::Record {
+            key: format!("placed {}", from.kind()),
+            source: Box::new(source),
+        };
+        let left: Option<sqlx::types::Json<Vaccinations>> = sqlx::query_scalar(
+            "SELECT state FROM placed WHERE kind = $1 AND number_hmac = $2 FOR UPDATE",
+        )
+        .bind(from.kind())
+        .bind(from.digest())
+        .fetch_optional(&mut *connection)
+        .await?;
+        // NOTE: a vaccination that came as FHIR has no row, so there is legitimately nothing to take.
+        let Some(sqlx::types::Json(mut left)) = left else {
+            return Ok(());
+        };
+        let (gone, stay): (Vec<Dose>, Vec<Dose>) = left
+            .doses
+            .into_iter()
+            .partition(|dose| dose.immunization == immunization);
+        if gone.is_empty() {
+            return Ok(());
+        }
+        left.doses = stay;
+        let gone = serde_json::to_string(&gone).map_err(unreadable)?;
+        sqlx::query(
+            "UPDATE placed SET state = $3, revision = revision + 1, updated_at = now() \
+             WHERE kind = $1 AND number_hmac = $2",
+        )
+        .bind(from.kind())
+        .bind(from.digest())
+        .bind(sqlx::types::Json(&left))
+        .execute(&mut *connection)
+        .await?;
+        sqlx::query(
+            "INSERT INTO placed AS p (kind, number_hmac, state, revision) \
+             VALUES ($1, $2, jsonb_build_object('doses', $3::jsonb), 1) \
+             ON CONFLICT (kind, number_hmac) DO UPDATE SET revision = p.revision + 1, \
+             updated_at = now(), \
+             state = jsonb_build_object('doses', p.state -> 'doses' || $3::jsonb)",
+        )
+        .bind(to.kind())
+        .bind(to.digest())
+        .bind(&gone)
+        .execute(&mut *connection)
+        .await?;
         Ok(())
     }
 

@@ -1064,6 +1064,11 @@ time (RXA-3):
 - The same three with other content are a vaccination that was corrected, listed as
   `vaccination-differs`.
 - Another vaccine or another day is another vaccination.
+- Two of one message that say the same, day included, are stored once, and the sender gets
+  a warning at the second. Send their order numbers when they are two.
+
+A vaccination that stands is never the one corrected when the message says it again, so a
+second dose of the same lot beside it is stored.
 
 A vaccination without a whole day in RXA-3, so with none, a year or a month, is never taken
 for another one unless both have the same order number. `9999` is no order number here:
@@ -1139,8 +1144,21 @@ A document without a number cannot be compared. It is stored each time it is sen
 the sender gets a warning at TXA-12.
 
 Two messages about one document, or about the vaccinations of one patient, that arrive
-at the same moment are not taken together: the second is answered `AR` and listed as
+at the same moment are taken one after the other, also when two replicas take them. The
+second waits ten seconds at most. After that it is answered `AR` and listed as
 `sent-at-the-same-time`, and its sender sends it again.
+
+**When the answer of the CDR is lost,** or a replica stops between the commit and its own
+rows, the message is not acknowledged. Its sender sends it again:
+
+- The same message is recognised. Each message names the CONTRIBUTION it is stored in, so
+  the CDR refuses it a second time, and the bridge finishes what it began. This needs a
+  CDR that keeps the uid it is given, as ITS-REST describes it.
+- Another message about the same document or patient is answered `AR`. For five minutes it
+  is `sent-at-the-same-time`, since the commit may still arrive. After that the bridge asks
+  the CDR. When the first message is there, the answer is
+  `an-earlier-message-is-not-finished`: send the first one again, and then this one. When
+  it is not there, the new message is stored.
 
 **After an upgrade** from a version before 0.0.44 the bridge does not know the documents
 and vaccinations a mapping of your own stored before. One that is sent again after the

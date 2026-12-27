@@ -116,6 +116,12 @@ impl Key {
         Self::framed::<R>(store, &["ehr", ehr_id.as_str()])
     }
 
+    /// Returns the key of what `R` holds under `name`, digested by `store`.
+    #[must_use]
+    pub fn of_name<R: Record>(store: &dyn Store, name: &str) -> Self {
+        Self::framed::<R>(store, &["name", name])
+    }
+
     /// Returns the key `parts` name among the rows of `R`.
     fn framed<R: Record>(store: &dyn Store, parts: &[&str]) -> Self {
         let mut framed = String::new();

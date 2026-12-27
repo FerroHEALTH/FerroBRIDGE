@@ -12,7 +12,11 @@
 //! recognises a repeat: our own design.
 
 use crate::identity::record::{MESSAGE_TYPE_PREFIX, SourceVersion};
+use crate::identity::store::Store;
 use crate::identity::{ExternalResourceId, IdError};
+
+/// What the digest a contribution is named by is taken for.
+const CONTRIBUTION: &str = "message.contribution";
 
 /// The sender of one message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +87,17 @@ impl MessageKey {
         &self.digest
     }
 
+    /// Returns the uid of the CONTRIBUTION the message is stored in, the same
+    /// one each time it is sent.
+    ///
+    /// The CDR takes a uid once (ITS-REST 1.1.0, `contribution_create`: a `409`
+    /// for one it holds), so a message whose answer was lost is found again and
+    /// never stored twice.
+    #[must_use]
+    pub fn contribution(&self, store: &dyn Store) -> String {
+        own_uid(store, CONTRIBUTION, &self.entry(0).storage_key())
+    }
+
     /// Returns the source key of the entry at `position` of the Bundle the
     /// message stands for.
     ///
@@ -99,6 +114,20 @@ impl MessageKey {
             Some(format!("{}:entry-{position}", self.digest)),
         )
     }
+}
+
+/// Returns the UUID `store` makes of `name` for `purpose`, the same one each
+/// time.
+pub(crate) fn own_uid(store: &dyn Store, purpose: &str, name: &str) -> String {
+    let mut bytes = [0_u8; 16];
+    for (byte, from) in bytes.iter_mut().zip(store.digest(purpose, name)) {
+        *byte = from;
+    }
+    // NOTE: RFC 9562 §5.8: version 8 is for a value whose making is the implementation's own.
+    uuid::Builder::from_custom_bytes(bytes)
+        .into_uuid()
+        .hyphenated()
+        .to_string()
 }
 
 #[cfg(test)]

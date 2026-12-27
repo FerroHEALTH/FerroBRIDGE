@@ -41,6 +41,10 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
             "sent-at-the-same-time",
             "another message about the same document or the vaccinations of the same patient is being stored; send the message again",
         ),
+        Why::Unfinished => (
+            "an-earlier-message-is-not-finished",
+            "an earlier message about the same document or the vaccinations of the same patient is in the record and was not acknowledged: send that message again first, then this one",
+        ),
     }
 }
 
@@ -48,7 +52,7 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
 /// be sent again as it is, `AE` for any other.
 pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
     let (code, error) = match refusal.why {
-        Why::Busy => (Code::Reject, ErrorCode::Application),
+        Why::Busy | Why::Unfinished => (Code::Reject, ErrorCode::Application),
         Why::DocumentNumber | Why::VaccinationNumber => {
             (Code::Error, ErrorCode::DuplicateKeyIdentifier)
         }
@@ -84,6 +88,12 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
         }
         Note::Counted => {
             "this says neither when the vaccination was given (RXA-3) nor its order number (ORC-3), and the record holds as many that say the same: each of these is taken as one of those and not stored again, so send the date or the number of one that is another"
+        }
+        Note::Twice => {
+            "this message says the same vaccination twice, without an order number (ORC-3): it is stored once, so send the numbers if they are two"
+        }
+        Note::Awaited => {
+            "this vaccination was not stored again: it stands in the record of another person since a merge that was undone, until somebody moves it to this patient (failures queue, lane Patient record)"
         }
         Note::AnotherWriter => {
             "this document names more than one person who wrote it (TXA-9): the first is stored as its author, and this name is not stored"

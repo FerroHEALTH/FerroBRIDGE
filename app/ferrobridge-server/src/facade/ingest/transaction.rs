@@ -9,11 +9,13 @@ use std::collections::BTreeSet;
 use fhir_types::codec::Value;
 use fhirconnect::engine::subject::SubjectIdentifier;
 use http::StatusCode;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_its::rest::generated::common::UpdateVersion;
 use openehr_its::rest::generated::ehr::NewContribution;
 use openehr_its::rest::generated::ehr::Versionable;
 use openehr_its::rest::generated::ehr::client::ContributionCreateOutcome;
+use openehr_its::rest::generated::ehr::client::ContributionGetOutcome;
 use openehr_rm::v1_2::common::change_control::contribution::Contribution;
 use openehr_rm::v1_2::composition::composition::Composition;
 use openehr_term::codes::VersionLifecycleState;
@@ -378,7 +380,11 @@ impl Ingest<'_> {
             .collect();
         Box::pin(self.write_subject(&ehr_id, &offered)).await?;
         let (contribution, returned) = self
-            .commit_all(&ehr_id, &partition.mapped, &preceding, &withdrawn)
+            .commit_all(
+                &ehr_id,
+                (&partition.mapped, &preceding, &withdrawn),
+                provenance,
+            )
             .await?;
         self.record_commitment(&sources, &ehr_id, &contribution)
             .await?;
@@ -631,12 +637,15 @@ impl Ingest<'_> {
     /// A `201` whose body is neither schema the operation admits still named
     /// the committed contribution, so it answers as one that returned nothing
     /// and the versions are read back.
+    ///
+    /// A message names its contribution itself ([`MessageKey::contribution`]).
+    /// When the answer is lost, or the CDR says it holds that uid, the
+    /// contribution is looked for, and one that is there was committed.
     pub(super) async fn commit_all(
         &self,
         ehr_id: &EhrId,
-        mapped: &[Mapped],
-        preceding: &[Option<ObjectVersionId>],
-        withdrawn: &[ObjectVersionId],
+        (mapped, preceding, withdrawn): (&[Mapped], &[Option<ObjectVersionId>], &[ObjectVersionId]),
+        provenance: &Provenance,
     ) -> Result<(ContributionUid, Returned<Contribution>), Refused> {
         let system_id = &self.settings.system_id;
         let versions: Vec<UpdateVersion<Versionable>> = mapped
@@ -664,8 +673,13 @@ impl Ingest<'_> {
             .chain(withdrawn.iter().map(|_| commit::Change::Deleted))
             .collect();
         let change = aggregate(&changes);
+        let named = match provenance {
+            Provenance::Message { key, .. } => Some(key.contribution(self.store)),
+            Provenance::EachResource => None,
+        };
+        let uid = named.as_deref().map(HierObjectId::new).transpose();
         let contribution = NewContribution {
-            uid: None,
+            uid: uid.map_err(|error| stored_identifier(&error))?,
             versions,
             audit: commit::audit(change, system_id, &self.committer),
             additional_properties: BTreeMap::new(),
@@ -679,7 +693,15 @@ impl Ingest<'_> {
             Err(CdrError::CommittedBody {
                 contribution_uid, ..
             }) => return Ok((contribution_uid, Returned::Minimal)),
-            Err(error) => return Err(cdr_refusal(&error)),
+            Err(error) => {
+                let refused = error
+                    .upstream_status()
+                    .is_some_and(|status| status.is_client_error());
+                if !refused && let Some(held) = self.held_already(ehr_id, named.as_deref()).await {
+                    return Ok((held, Returned::Minimal));
+                }
+                return Err(cdr_refusal(&error));
+            }
         };
         match answered.outcome {
             ContributionCreateOutcome::Created { body, headers } => {
@@ -713,12 +735,29 @@ impl Ingest<'_> {
                 StatusCode::NOT_FOUND,
                 &body,
             )),
-            ContributionCreateOutcome::Conflict { body } => Err(refuse_all(
-                mapped,
-                &status::PRECONDITION_FAILED,
-                StatusCode::CONFLICT,
-                &body,
-            )),
+            ContributionCreateOutcome::Conflict { body } => {
+                if let Some(held) = self.held_already(ehr_id, named.as_deref()).await {
+                    return Ok((held, Returned::Minimal));
+                }
+                Err(refuse_all(
+                    mapped,
+                    &status::PRECONDITION_FAILED,
+                    StatusCode::CONFLICT,
+                    &body,
+                ))
+            }
+        }
+    }
+
+    /// Returns the uid `named` when the CDR holds a contribution under it in the
+    /// EHR `ehr_id`: an earlier commit of the same message.
+    async fn held_already(&self, ehr_id: &EhrId, named: Option<&str>) -> Option<ContributionUid> {
+        // NOTE: no specification governs this: our own design; where the CDR does not say, the
+        // refusal of the commit stands and the sender sends the message again.
+        let uid = ContributionUid::new(named?).ok()?;
+        match self.client.contribution(ehr_id, &uid).await.ok()?.outcome {
+            ContributionGetOutcome::Ok { .. } => Some(uid),
+            ContributionGetOutcome::NotFound { .. } => None,
         }
     }
 }

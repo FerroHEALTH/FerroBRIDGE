@@ -83,6 +83,14 @@ would go into the record of the other person. An HL7 v2 message is answered `AR`
 so its sender keeps it and sends it again, and a FHIR write `409`. Both say that a
 person has to decide first.
 
+## A list of vaccinations
+
+A registry sends the whole list of a patient with every new vaccination. A vaccination of
+that patient that still stands in the record of the other person is not stored again. The
+answer is `AA` with a warning at its RXA that names this lane, and the rest of the list is
+stored. Once you moved it, the list passes without the warning. When you chose *Leave it
+here*, the next list stores it in the record of the patient.
+
 ## What FerroBRIDGE cannot see
 
 - **Undecided.** When nothing ever came in under the first person's own number, no

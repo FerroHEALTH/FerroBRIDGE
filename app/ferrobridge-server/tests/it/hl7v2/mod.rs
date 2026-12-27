@@ -700,7 +700,17 @@ impl Running {
         wiring: Wiring,
         lookup: ResponseTemplate,
         log: Option<Arc<AccessLog>>,
-        (directory, template, opt): (&std::path::Path, &str, &str),
+        set: (&std::path::Path, &str, &str),
+    ) -> Result<Self, Box<dyn Error>> {
+        Self::start_echoing(wiring, lookup, log, (set, Echo::Sent)).await
+    }
+
+    /// Starts the same over a CDR that answers a contribution as `echo` says.
+    async fn start_echoing(
+        wiring: Wiring,
+        lookup: ResponseTemplate,
+        log: Option<Arc<AccessLog>>,
+        ((directory, template, opt), echo): ((&std::path::Path, &str, &str), Echo),
     ) -> Result<Self, Box<dyn Error>> {
         let cdr = MockServer::start().await;
         Mock::given(matchers::method("GET"))
@@ -719,7 +729,7 @@ impl Running {
             .respond_with(lookup)
             .mount(&cdr)
             .await;
-        mount_echo(&cdr, CONTAINERS, Echo::Sent).await;
+        mount_echo(&cdr, CONTAINERS, echo).await;
         let set = programs::read_set(directory)?;
         let templates =
             programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
@@ -739,6 +749,25 @@ impl Running {
             facade,
             serving,
         })
+    }
+
+    /// Starts another replica: a face over the same CDR and state store, with
+    /// the mappings of `directory` and claims of its own.
+    async fn replica(
+        &self,
+        wiring: Wiring,
+        directory: &std::path::Path,
+    ) -> Result<Serving, Box<dyn Error>> {
+        let set = programs::read_set(directory)?;
+        let sets = std::slice::from_ref(&set);
+        let templates = programs::fetch_templates(sets, &client(&self.cdr), None).await?;
+        let facade = Facade::new(
+            programs::compile_sets(sets, &templates)?,
+            self.facade.store_handle(),
+            self.facade.client().clone(),
+            self.facade.settings().clone(),
+        );
+        Serving::start_routed(Arc::new(facade), wiring, None).await
     }
 
     /// Has the CDR hold every template of the fixtures in another form than

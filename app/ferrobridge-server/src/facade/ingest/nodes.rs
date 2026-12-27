@@ -29,7 +29,7 @@ use super::plan::Mapped;
 use super::standing::additions;
 use super::{Cause, Provenance, Refused};
 use crate::facade::outcome::{Issue, IssueType};
-use crate::identity::message::MessageKey;
+use crate::identity::message::{MessageKey, own_uid};
 use crate::identity::store::Store;
 
 /// The resource type a result travels as.
@@ -168,16 +168,7 @@ fn result_at(entries: &[fhir_types::codec::Value], full_url: &str) -> Option<usi
 /// Returns the `uid` of the node of the result at `position` of the message
 /// `key` names.
 fn uid_of(store: &dyn Store, key: &MessageKey, position: usize) -> String {
-    let digest = store.digest(PURPOSE, &key.entry(position).storage_key());
-    let mut bytes = [0_u8; 16];
-    for (byte, from) in bytes.iter_mut().zip(digest) {
-        *byte = from;
-    }
-    // NOTE: RFC 9562 §5.8: version 8 is for a value whose making is the implementation's own.
-    uuid::Builder::from_custom_bytes(bytes)
-        .into_uuid()
-        .hyphenated()
-        .to_string()
+    own_uid(store, PURPOSE, &key.entry(position).storage_key())
 }
 
 /// Returns `standing` with what `mapped` says in it: each change of `part` in
