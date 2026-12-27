@@ -173,7 +173,7 @@ impl Ingest<'_> {
             .run_linking(program, inbound, provenance, (Some(&probe), part, order))
             .await
             .map_err(|error| refuse(&error))?;
-        super::meaning::kept(&missing)?;
+        super::meaning::kept(&missing, part.is_some())?;
         let asked = probe.asked();
         if asked.is_empty() {
             return Ok(Built {

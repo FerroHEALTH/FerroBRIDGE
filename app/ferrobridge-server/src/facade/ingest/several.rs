@@ -25,6 +25,18 @@ use crate::facade::programs::Loaded;
 
 use super::Refused;
 
+/// A committed entry that gives several resources, such as the medicines of one
+/// order, each with an id of its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Several {
+    /// The context of the program that gives them.
+    pub context: String,
+    /// The composition as the CDR stored it.
+    pub composition: CanonicalComposition,
+    /// The entry of it.
+    pub entry: Entry,
+}
+
 /// Refuses the change of `entry` in `standing` for one resource when it answers
 /// as more than one resource of `program`.
 ///

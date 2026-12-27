@@ -175,6 +175,11 @@ fn how_often(repeat: &TimingRepeat) -> Result<Option<Ports>, MappingCodeError> {
         ) else {
             return Ok(None);
         };
+        // A number that is only said to be unknown is no number, so the words hold it.
+        let unknown = |held: Option<&PositiveInt>| held.is_some_and(|held| held.value.is_none());
+        if unknown(repeat.frequency.as_ref()) || unknown(repeat.frequency_max.as_ref()) {
+            return Ok(None);
+        }
         let times = repeat.frequency.as_ref().and_then(|held| held.value);
         let once = times.is_none_or(|times| times == 1) && repeat.frequency_max.is_none();
         match unit {
@@ -685,4 +690,29 @@ fn once_a_day(repeat: &TimingRepeat) -> bool {
 /// Returns the unit of time a code names.
 fn unit_of(held: Option<&Code>) -> Option<TimeUnit> {
     TimeUnit::from_ucum(code_of(held)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::how_often;
+    use fhir_types::r4::primitives::{Code, Decimal, PositiveInt};
+    use fhir_types::r4::timing::TimingRepeat;
+
+    #[test]
+    fn a_weekly_frequency_that_is_only_said_to_be_unknown_is_no_number() {
+        let weekly = |frequency: PositiveInt| TimingRepeat {
+            frequency: Some(frequency),
+            period: Some(Decimal::from("1")),
+            period_unit: Some(Code::from("wk")),
+            ..TimingRepeat::default()
+        };
+        let unknown = PositiveInt {
+            value: None,
+            ..PositiveInt::from(1)
+        };
+        let held = how_often(&weekly(unknown)).expect("the repeat reads");
+        assert!(held.is_none(), "the words hold it");
+        let once = how_often(&weekly(PositiveInt::from(1))).expect("the repeat reads");
+        assert!(once.is_some(), "once a week is an interval");
+    }
 }

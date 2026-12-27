@@ -29,12 +29,15 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::Ingest;
+use super::Provenance;
 use super::Refused;
 use super::Revision;
 use super::binding::canonical_as;
 use super::refusal::query_refusal;
 use super::refusal::stored_identifier;
+use super::replace::Part;
 use super::replace::alone;
+use super::single::writing_under;
 use crate::facade::engine::entry::{entry_named, entry_of};
 use crate::facade::orders::Orders;
 use crate::facade::programs::Loaded;
@@ -137,25 +140,31 @@ impl Ingest<'_> {
         })
     }
 
-    /// Returns what became of the order the entry at `position` of a Bundle
-    /// changes, as `Ingest::order_under` does; of one it creates, what
-    /// [`just_written`] says.
+    /// Returns how `program` writes the entry at `position` of a Bundle: as the
+    /// same update does alone, under the root its entry sits at and as the part
+    /// of an entry it is ([`writing_under`]), with what became of the order it
+    /// changes (`Ingest::order_under`). A create is written as it is.
+    ///
+    /// A message changes the results of a composition in its own way
+    /// ([`super::nodes`]), so for one only the order is read.
     ///
     /// # Errors
     ///
     /// Returns the refusal of the read of the standing composition, and those
-    /// of `Ingest::order_under`.
-    pub(super) async fn order_at(
+    /// of [`writing_under`] and `Ingest::order_under`.
+    pub(super) async fn writes_at(
         &self,
         program: &Loaded,
         position: usize,
-    ) -> Result<Standing, Refused> {
+        provenance: &Provenance,
+    ) -> Result<(Loaded, Option<Part>, Standing), Refused> {
+        let resource = *provenance == Provenance::EachResource;
         let update = self
             .updates
             .get(&position)
-            .filter(|_| request::reads_standing(program.program()));
+            .filter(|_| resource || request::reads_standing(program.program()));
         let Some(update) = update else {
-            return Ok(just_written());
+            return Ok((program.clone(), None, just_written()));
         };
         let binding = &update.binding;
         let ehr_id = binding
@@ -165,16 +174,19 @@ impl Ingest<'_> {
             .container(&update.id)
             .map_err(|error| stored_identifier(&error))?;
         let (latest, standing) = self.latest(&ehr_id, &container).await?;
-        self.order_under(
-            program,
-            &Revision {
-                ehr_id: &ehr_id,
-                container: &container,
-                preceding: &latest,
-                standing: &standing,
-                entry_path: &binding.entry_path,
-            },
-        )
-        .await
+        let revision = Revision {
+            ehr_id: &ehr_id,
+            container: &container,
+            preceding: &latest,
+            standing: &standing,
+            entry_path: &binding.entry_path,
+        };
+        let (rooted, part) = if resource {
+            writing_under(program, &revision)?
+        } else {
+            (program.clone(), None)
+        };
+        let order = self.order_under(&rooted, &revision).await?;
+        Ok((rooted, part, order))
     }
 }

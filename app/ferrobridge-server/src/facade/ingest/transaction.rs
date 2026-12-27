@@ -242,6 +242,7 @@ pub(super) fn outcomes(partition: Partition, placed: Vec<Placed>) -> Vec<EntryOu
                 change: place.change,
                 losses,
                 nodes: entry.nodes.clone(),
+                several: place.several,
             })
         })
         .collect();

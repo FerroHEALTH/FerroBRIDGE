@@ -225,6 +225,8 @@ impl Ingest<'_> {
             corrects: false,
             compared: None,
             missing: Vec::new(),
+            through: Vec::new(),
+            part: false,
         }];
         let found = self
             .committed_versions(
@@ -460,6 +462,7 @@ impl Ingest<'_> {
                 id: standing.id,
                 version: standing.version,
                 change: None,
+                several: None,
             },
         ))
     }

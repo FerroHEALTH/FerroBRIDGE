@@ -278,6 +278,17 @@ mod tests {
     }
 
     #[test]
+    fn a_frequency_nobody_knows_is_never_said_as_once_a_week() {
+        let said = words(
+            r#"{"doseAndRate":[{"doseQuantity":{"value":500,"unit":"mg"}}],
+                "timing":{"repeat":{"period":1,"periodUnit":"wk","_frequency":{"extension":[{
+                    "url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+                    "valueCode":"unknown"}]}}}}"#,
+        );
+        assert_eq!(said.as_deref(), Some("500 mg; how often is not stated"));
+    }
+
+    #[test]
     fn a_route_alone_says_nothing_more() {
         assert_eq!(words(r#"{"route":{"text":"oral"}}"#), None);
     }

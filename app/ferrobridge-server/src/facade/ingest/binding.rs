@@ -18,6 +18,7 @@ use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::subject::SubjectIdentifier;
 use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::occurrence::split_into;
 use http::StatusCode;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -58,6 +59,7 @@ use super::order::just_written;
 use super::refusal::engine_refusal;
 use super::refusal::store_refusal;
 use super::replace::Part;
+use super::several::Several;
 
 /// Returns the consumed-source key of one resource: its `resourceType`, `id`
 /// and `meta.versionId`, or nothing when it has no `id`.
@@ -198,6 +200,9 @@ pub(super) struct Engined {
     /// The elements of the source that do not come back from the composition
     /// ([`super::meaning`]); none for a message.
     pub(super) missing: Vec<Missing>,
+    /// What the composition leaves out of each resource a `slotContext`
+    /// consumed, by the literal reference to it; none for a message.
+    pub(super) through: Vec<(String, Vec<Missing>)>,
 }
 
 impl Ingest<'_> {
@@ -214,7 +219,7 @@ impl Ingest<'_> {
             .run_linking(program, inbound, provenance, (None, None, &just_written()))
             .await
             .map_err(|error| engine_refusal(&error))?;
-        super::meaning::kept(&engined.missing)?;
+        super::meaning::kept(&engined.missing, false)?;
         Ok(engined)
     }
 
@@ -340,28 +345,29 @@ impl Ingest<'_> {
         })?;
         // The results of a message have a check of their own, so what is missing of it only judges
         // its one-way rows.
-        let (missing, unstored) = if matches!(*provenance, Provenance::Message { .. }) {
+        let (missing, through, unstored) = if matches!(*provenance, Provenance::Message { .. }) {
             let unstored = fhirconnect::engine::kept::missing(
                 program.program(),
                 inbound.document(),
                 (built.arrived(), built.displaced()),
             );
-            (Vec::new(), Some(unstored))
+            (Vec::new(), Vec::new(), Some(unstored))
         } else {
             let placed = match part {
                 Some(part) => part.holding(program, built.value())?,
                 None => None,
             };
-            let missing = super::meaning::not_kept(
+            let consumed = self.consumed_by(program, &built);
+            let (missing, through) = super::meaning::not_kept(
                 (self.translator, self.demographics),
                 program,
-                inbound.document(),
+                (inbound.document(), &consumed),
                 &built,
                 placed.as_ref().unwrap_or_else(|| built.value()),
                 order,
             )
             .await?;
-            (missing, None)
+            (missing, through, None)
         };
         let consumed = built.consumed().to_vec();
         let subject = built.subject().to_vec();
@@ -378,7 +384,29 @@ impl Ingest<'_> {
             arrived,
             reached,
             missing,
+            through,
         })
+    }
+
+    /// Returns each resource a `slotContext` of `program` consumed on the way to
+    /// `built`, with the literal reference to it.
+    fn consumed_by(
+        &self,
+        program: &Loaded,
+        built: &fhirconnect::engine::outcome::Outcome<CanonicalComposition>,
+    ) -> Vec<(String, fhir_types::codec::Value)> {
+        let types = fhirconnect::engine::kept::entered(program.program());
+        let fetch = |literal: &String| {
+            // NOTE: no specification governs this: our own design; the run read each of these from
+            // the same source, so one it does not answer now is of another of the `types`.
+            types
+                .iter()
+                .find_map(|kind| self.references.fetch(literal, kind).ok().flatten())
+        };
+        let consumed = built.consumed().iter();
+        consumed
+            .filter_map(|literal| Some((literal.clone(), fetch(literal)?)))
+            .collect()
     }
 
     /// Returns the commit headers one composition write carries.
@@ -492,6 +520,7 @@ impl Ingest<'_> {
                 id,
                 version,
                 change: None,
+                several: several(&entry.program, composition, first),
             });
         }
         Ok(placed)
@@ -647,6 +676,29 @@ fn updated_entry(
                 update.id.as_str()
             )),
         )
+    })
+}
+
+/// Returns what gives the resources of `entry` of `composition` through
+/// `program`, when it gives several.
+fn several(
+    program: &Loaded,
+    composition: CanonicalComposition,
+    entry: engine::entry::Entry,
+) -> Option<Box<Several>> {
+    // NOTE: no specification governs this: our own design; the entry is committed, so one that
+    // cannot be counted is answered by its own id.
+    let count = split_into(
+        program.program(),
+        program.index(),
+        &entry.view(&composition),
+    );
+    count.is_ok_and(|count| count > 1).then(|| {
+        Box::new(Several {
+            context: program.program().context().to_string(),
+            composition,
+            entry,
+        })
     })
 }
 

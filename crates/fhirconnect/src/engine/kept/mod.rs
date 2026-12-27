@@ -35,6 +35,7 @@ use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::arrival::Arrival;
 use crate::engine::kept::excluded::Excluded;
 use crate::resolve::program::Program;
+use crate::resolve::program::binding::ResourceType;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::mapping::Method;
 
@@ -177,8 +178,7 @@ pub fn missing(
     document: &Value,
     (arrived, displaced): (&[Arrival], &[Arrival]),
 ) -> Vec<Missing> {
-    let mut entered = Vec::new();
-    enters(program.mappings(), &mut entered);
+    let entered = entered(program);
     let excluded = Excluded::of(program, contained(document));
     let mut found = Vec::new();
     if let Value::Object(resource) = document {
@@ -200,7 +200,7 @@ pub fn missing(
             let known = members
                 .get("resourceType")
                 .and_then(Value::as_str)
-                .is_some_and(|name| entered.contains(&name));
+                .is_some_and(|name| entered.iter().any(|kind| kind.as_str() == name));
             // A resource no mapping enters is left out whole, so nothing of it is stored under
             // another meaning.
             if held.is_empty() && !known {
@@ -221,6 +221,34 @@ pub fn missing(
             .resource(members, Some(&shown), &mut found);
         }
     }
+    labelled(document, found)
+}
+
+/// Returns each element of `resource` that no value of the composition `program`
+/// built came from, as [`missing`] does, where the run took it through the
+/// `literal` reference to it.
+#[must_use]
+pub fn missing_through(
+    program: &Program,
+    (literal, resource): (&str, &Value),
+    (arrived, displaced): (&[Arrival], &[Arrival]),
+) -> Vec<Missing> {
+    let mut found = Vec::new();
+    if let Value::Object(members) = resource {
+        let reached: Vec<&str> = arrived.iter().filter_map(Arrival::reference).collect();
+        Walk {
+            held: paths_of(arrived, Some(literal)),
+            displaced: paths_of(displaced, Some(literal)),
+            reached: &reached,
+            excluded: &Excluded::of(program, contained(resource)),
+        }
+        .resource(members, None, &mut found);
+    }
+    labelled(resource, found)
+}
+
+/// Returns `found` with the security labels of `document`, in order.
+fn labelled(document: &Value, mut found: Vec<Missing>) -> Vec<Missing> {
     found.extend(labels::of(document).into_iter().map(|label| Missing {
         excluded: false,
         weight: if label.restricts() {
@@ -234,6 +262,14 @@ pub fn missing(
     found.sort_unstable();
     found.dedup();
     found
+}
+
+/// Returns the type of each resource `program` reads through a reference.
+#[must_use]
+pub fn entered(program: &Program) -> Vec<&ResourceType> {
+    let mut entered = Vec::new();
+    enters(program.mappings(), &mut entered);
+    entered
 }
 
 /// Returns the path of each of `arrivals` in the resource the run reached
@@ -261,7 +297,7 @@ fn local(resource: &Value) -> Option<String> {
 
 /// Collects the types of the resources a `reference` mapping of `mappings`
 /// enters.
-fn enters<'a>(mappings: &'a [Mapping], found: &mut Vec<&'a str>) {
+fn enters<'a>(mappings: &'a [Mapping], found: &mut Vec<&'a ResourceType>) {
     for mapping in mappings {
         enters(mapping.followed_by(), found);
         match mapping.method() {
@@ -269,7 +305,7 @@ fn enters<'a>(mappings: &'a [Mapping], found: &mut Vec<&'a str>) {
                 enters(mappings, found);
             }
             Method::Reference { resource, mappings } => {
-                found.push(resource.as_str());
+                found.push(resource);
                 enters(mappings, found);
             }
             Method::Value

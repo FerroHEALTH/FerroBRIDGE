@@ -15,8 +15,10 @@ use fhirconnect::engine::demographics::Demographics;
 use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::kept::Weight;
 use fhirconnect::engine::kept::missing;
+use fhirconnect::engine::kept::missing_through;
 use fhirconnect::engine::kept::settled::may_come_back;
 use fhirconnect::engine::kept::settled::settled;
+use fhirconnect::engine::kept::settled::settled_through;
 use fhirconnect::engine::kept::told;
 use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::outcome::Location;
@@ -38,7 +40,9 @@ use crate::terminology::Direction;
 use crate::terminology::Translator;
 
 /// Returns each element of `document` that does not come back from `held`, the
-/// composition `program` built of it, or the one it takes a place in.
+/// composition `program` built of it, or the one it takes a place in, and those
+/// of each resource of `consumed`, which the run stored with it, by the literal
+/// reference to it.
 ///
 /// An element no value came from may come back all the same, so the
 /// composition is mapped back out when the program writes one of them. A
@@ -53,18 +57,26 @@ use crate::terminology::Translator;
 pub(crate) async fn not_kept(
     (translator, demographics): (&Translator, &dyn Demographics),
     program: &Loaded,
-    document: &Value,
+    (document, consumed): (&Value, &[(String, Value)]),
     built: &Outcome<CanonicalComposition>,
     held: &CanonicalComposition,
     order: &Standing,
-) -> Result<Vec<Missing>, EngineError> {
-    let missing = missing(
-        program.program(),
-        document,
-        (built.arrived(), built.displaced()),
-    );
-    if !may_come_back(program.program(), document, &missing) {
-        return Ok(missing);
+) -> Result<(Vec<Missing>, Vec<(String, Vec<Missing>)>), EngineError> {
+    let took = (built.arrived(), built.displaced());
+    let missing = missing(program.program(), document, took);
+    let through: Vec<(String, Vec<Missing>)> = consumed
+        .iter()
+        .map(|(literal, resource)| {
+            let missing = missing_through(program.program(), (literal, resource), took);
+            (literal.clone(), missing)
+        })
+        .collect();
+    let comes =
+        |document: &Value, missing: &[Missing]| may_come_back(program.program(), document, missing);
+    if !comes(document, &missing)
+        && !(consumed.iter().zip(&through)).any(|((_, one), (_, missing))| comes(one, missing))
+    {
+        return Ok((missing, through));
     }
     let back = translator
         .run(Direction::ToFhir, |terminology| {
@@ -79,11 +91,22 @@ pub(crate) async fn not_kept(
         })
         .await;
     match back {
-        Ok(back) => Ok(settled(missing, document, back.value(), back.created())),
+        Ok(back) => {
+            let read = (back.value(), back.created());
+            let through = consumed
+                .iter()
+                .zip(through)
+                .map(|((literal, resource), (_, missing))| {
+                    let sent = (document, literal.as_str(), resource);
+                    (literal.clone(), settled_through(missing, sent, read))
+                })
+                .collect();
+            Ok((settled(missing, document, read.0, read.1), through))
+        }
         Err(error) if crate::terminology::failed_upstream(&error) => Err(error),
         // NOTE: no specification governs this: our own design; a composition no reader can read
         // back shows none of its values, so each element that reached nothing stays missing.
-        Err(_) => Ok(missing),
+        Err(_) => Ok((missing, through)),
     }
 }
 
@@ -113,26 +136,41 @@ pub(crate) fn losses(
         missing
             .iter()
             .filter(|missing| missing.weight() == Weight::Detail && !named(missing.path()))
-            .map(|missing| {
-                Warning::new(
-                    Loss::NotStored,
-                    Location::default().with_fhir(missing.path()),
-                )
-            }),
+            .map(not_stored),
     );
     told
 }
 
-/// Checks that nothing `missing` names changes what the resource says.
+/// Returns the loss of the element `missing` names.
+fn not_stored(missing: &Missing) -> Warning {
+    Warning::new(
+        Loss::NotStored,
+        Location::default().with_fhir(missing.path()),
+    )
+}
+
+/// Returns what the composition only leaves out of the resources `through`
+/// names, each of which it holds with the one that was sent.
+pub(super) fn left_out(through: &[(String, Vec<Missing>)]) -> impl Iterator<Item = Warning> + '_ {
+    through
+        .iter()
+        .flat_map(|(_, missing)| missing)
+        .filter(|missing| missing.weight() == Weight::Detail)
+        .map(not_stored)
+}
+
+/// Checks that nothing `missing` names changes what the resource says, which is
+/// a `part` of an entry or one of its own.
 ///
 /// # Errors
 ///
 /// Returns a `422` with an issue for each element that does.
-pub(super) fn kept(missing: &[Missing]) -> Result<(), Refused> {
-    refused(changed(missing).collect())
+pub(super) fn kept(missing: &[Missing], part: bool) -> Result<(), Refused> {
+    refused(changed(missing, part).collect())
 }
 
-/// Checks [`kept`] for every entry of a Bundle, so nothing of it is committed
+/// Checks [`kept`] for every entry of a Bundle and every one another entry
+/// consumed, so nothing of it is committed
 /// when one of them would be stored under another meaning.
 ///
 /// # Errors
@@ -142,18 +180,28 @@ pub(super) fn all_kept(mapped: &[Mapped]) -> Result<(), Refused> {
     refused(
         mapped
             .iter()
-            .flat_map(|entry| changed(&entry.missing).map(|issue| issue.at(entry.full_url.clone())))
+            .flat_map(|entry| {
+                let own = (&entry.full_url, &entry.missing, entry.part);
+                let consumed = entry
+                    .through
+                    .iter()
+                    .map(|(url, missing)| (url, missing, false));
+                std::iter::once(own).chain(consumed)
+            })
+            .flat_map(|(url, missing, part)| {
+                changed(missing, part).map(|issue| issue.at(url.clone()))
+            })
             .collect(),
     )
 }
 
 /// Returns an issue for each of `missing` whose loss changes what the resource
-/// says.
-pub(crate) fn changed(missing: &[Missing]) -> impl Iterator<Item = Issue> + '_ {
+/// says, a `part` of an entry or one of its own.
+pub(crate) fn changed(missing: &[Missing], part: bool) -> impl Iterator<Item = Issue> + '_ {
     missing
         .iter()
         .filter(|missing| missing.weight() == Weight::Meaning)
-        .map(issue)
+        .map(move |missing| issue(missing, part))
 }
 
 /// Returns the refusal that carries `issues`, when there are any.
@@ -164,12 +212,20 @@ fn refused(issues: Vec<Issue>) -> Result<(), Refused> {
     Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, issues))
 }
 
-/// Returns the issue that names `missing`.
+/// Returns the issue that names `missing` of a resource that is a `part` of an
+/// entry, or one of its own.
 ///
 /// A code that says "No known allergies" is told apart, since no other value of
 /// the element would do for its sender (#3405).
-fn issue(missing: &Missing) -> Issue {
+fn issue(missing: &Missing, part: bool) -> Issue {
     let path = missing.path();
+    if part && path == "Observation.effective" {
+        return Issue::error(IssueType::NotSupported)
+            .diagnosing(format!(
+                "`{path}` is the time of the result this resource is a part of, and it differs from that one, so nothing is changed. Send the time as the server gives it, or change it in the result"
+            ))
+            .at(path);
+    }
     if missing.is_excluded() {
         return Issue::error(IssueType::NotSupported)
             .diagnosing(format!(

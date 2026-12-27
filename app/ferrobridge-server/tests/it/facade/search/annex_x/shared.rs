@@ -40,6 +40,9 @@ use super::mount_rows;
 use crate::facade::CONTAINER;
 use crate::facade::EHR_ID;
 use crate::facade::Harness;
+use crate::facade::post_transaction;
+use crate::facade::stub::Echo;
+use crate::facade::stub::mount_echo;
 use crate::facade::stub::mount_ehr;
 
 /// The archetype of the entry a third application stored beside the resource.
@@ -656,6 +659,64 @@ async fn a_specimen_alone_is_refused_since_no_result_names_its_test() -> Result<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_specimen_or_an_analyte_in_a_transaction_is_replaced_as_it_is_alone()
+-> Result<(), Box<dyn Error>> {
+    for (part, group) in [
+        ("cholesterol", group_laboratory_observation()),
+        ("serum", group_specimen()),
+    ] {
+        let harness = annex_x().await?;
+        mount_ehr(&harness.cdr).await;
+        mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
+        let stood = stored(&harness, &diagnostic_report(), Holds::Alone)?;
+        mount_rows(&harness.cdr, &[entry_row(&stood, group.archetype)?]).await;
+        mount_read(&harness.cdr, VERSION_ONE, &stood).await;
+        let kind = group.resource_type;
+        let search = group.searches.first().ok_or("a search")?;
+        let (_, found) = get(&harness, &format!("{kind}?{search}")).await?;
+        let first = matches(&found)
+            .first()
+            .map(|entry| entry["resource"]["id"].clone());
+        let id = first.ok_or("the search gives the resource")?;
+        let mut resource = contained(part)?;
+        resource["note"] = serde_json::json!([{ "text": "Another note." }]);
+        resource["id"] = id.clone();
+        let url = format!("{kind}/{}", id.as_str().ok_or("an id")?);
+        let bundle = serde_json::json!({
+            "resourceType": "Bundle",
+            "type": "transaction",
+            "entry": [{
+                "fullUrl": format!("https://example.org/fhir/{url}"),
+                "resource": resource,
+                "request": { "method": "PUT", "url": url }
+            }]
+        });
+        let (status, body) = post_transaction(&harness, &bundle).await?;
+        assert_eq!(StatusCode::OK, status, "{part}: {body}");
+        let sent = harness
+            .sent("POST", &format!("/ehr/{EHR_ID}/contribution"))
+            .await
+            .ok_or("the contribution was sent")?;
+        let version = &sent["versions"][0]["data"];
+        assert!(
+            version.to_string().contains("Another note."),
+            "{part}: {sent}"
+        );
+        assert!(
+            without(version, group.archetype)
+                .to_string()
+                .contains("Lipid panel - Serum or Plasma"),
+            "{part}: the result keeps its name: {sent}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_analyte_with_another_time_than_its_result_is_refused_and_named()
 -> Result<(), Box<dyn Error>> {
     let harness = annex_x().await?;
@@ -674,6 +735,10 @@ async fn an_analyte_with_another_time_than_its_result_is_refused_and_named()
         Some("Observation.effective"),
         body["issue"][0]["location"][0].as_str(),
         "the time belongs to the result: {body}"
+    );
+    assert!(
+        body.to_string().contains("change it in the result"),
+        "the refusal says where the time can be changed: {body}"
     );
     assert_eq!(
         0,

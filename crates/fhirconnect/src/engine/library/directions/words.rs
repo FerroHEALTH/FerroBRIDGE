@@ -193,6 +193,10 @@ pub(super) fn repeat(repeat: &TimingRepeat) -> Vec<String> {
 /// Says how often `repeat` occurs: `once a week`, `3 times per 1 d`,
 /// `every 6 h`.
 pub(super) fn often(repeat: &TimingRepeat) -> String {
+    let unknown = |held: Option<&PositiveInt>| held.is_some_and(|held| held.value.is_none());
+    if unknown(repeat.frequency.as_ref()) || unknown(repeat.frequency_max.as_ref()) {
+        return String::from("how often is not stated");
+    }
     let times = count(repeat.frequency.as_ref());
     let most = count(repeat.frequency_max.as_ref());
     let unit = code_of(repeat.period_unit.as_ref()).unwrap_or_default();

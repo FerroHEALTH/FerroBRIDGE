@@ -42,15 +42,18 @@ use crate::facade::handlers::Body;
 use crate::facade::handlers::entry_plan;
 use crate::facade::handlers::read;
 use crate::facade::ingest::Committed;
+use crate::facade::ingest::Delivery;
 use crate::facade::ingest::EntryOutcome;
 use crate::facade::ingest::Ingested;
 use crate::facade::ingest::Provenance;
 use crate::facade::ingest::UnmappedEntries;
+use crate::facade::ingest::Written;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
 use crate::facade::request::Inbound;
+use crate::identity::FhirResourceId;
 
 /// The `Bundle.type` this route commits.
 const TRANSACTION: &str = "transaction";
@@ -133,7 +136,7 @@ pub(crate) async fn transaction(
             &Provenance::EachResource,
         )
         .await?;
-        response_bundle(base_url, &ingested)
+        response_bundle(cx.facade, &ingested).await?
     };
     let mut answered: Vec<(usize, BundleEntry)> = plan
         .matched
@@ -267,37 +270,73 @@ fn commits(bundle: &Value) -> bool {
 /// entry's composition (`engine/bundles.adoc`, §Resources consumed by a
 /// sub-context), so it answers `200 OK` with no location of its own: no
 /// specification governs this: our own design.
-fn response_bundle(base_url: &str, ingested: &Ingested) -> Bundle {
-    let base = base_url.trim_end_matches('/');
-    Bundle {
-        r#type: RESPONSE.into(),
-        entry: ingested
-            .entries()
-            .iter()
-            .filter_map(|outcome| match outcome {
-                EntryOutcome::Committed(entry) => Some(committed_entry(base, entry)),
-                EntryOutcome::Consumed(_) => Some(BundleEntry {
-                    response: Some(BundleEntryResponse {
-                        status: "200 OK".into(),
-                        ..BundleEntryResponse::default()
-                    }),
-                    ..BundleEntry::default()
+async fn response_bundle(facade: &Facade, ingested: &Ingested) -> Result<Bundle, Refusal> {
+    let base = facade.settings().base_url.trim_end_matches('/');
+    let mut answered = Vec::with_capacity(ingested.entries().len());
+    for outcome in ingested.entries() {
+        match outcome {
+            EntryOutcome::Committed(entry) => {
+                let id = read_by(facade, ingested, entry).await?;
+                answered.push(committed_entry(base, entry, id.as_ref()));
+            }
+            EntryOutcome::Consumed(_) => answered.push(BundleEntry {
+                response: Some(BundleEntryResponse {
+                    status: "200 OK".into(),
+                    ..BundleEntryResponse::default()
                 }),
-                EntryOutcome::Skipped(_) => None,
-            })
-            .collect(),
-        ..Bundle::default()
+                ..BundleEntry::default()
+            }),
+            EntryOutcome::Skipped(_) => {}
+        }
     }
+    Ok(Bundle {
+        r#type: RESPONSE.into(),
+        entry: answered,
+        ..Bundle::default()
+    })
 }
 
-/// Returns the response entry of one committed entry.
+/// Returns the id `entry` is read by: that of the first resource of an entry
+/// that gives several, as a create alone answers, and `None` when that one
+/// cannot be told.
+async fn read_by(
+    facade: &Facade,
+    ingested: &Ingested,
+    entry: &Committed,
+) -> Result<Option<FhirResourceId>, Refusal> {
+    let Some(several) = entry.several.as_deref() else {
+        return Ok(Some(entry.id.clone()));
+    };
+    let programs = facade.programs();
+    let program = programs
+        .loaded()
+        .iter()
+        .find(|loaded| loaded.program().context().as_str() == several.context);
+    let Some(program) = program else {
+        return Ok(None);
+    };
+    let written = Written {
+        id: entry.id.clone(),
+        ehr_id: ingested.ehr_id().clone(),
+        version: entry.version.clone(),
+        composition: several.composition.clone(),
+        entry: Some(several.entry.clone()),
+        delivery: Delivery::Committed,
+        losses: Vec::new(),
+    };
+    let shown = super::write::shown(facade, program, &written).await?;
+    Ok(shown.map(|(id, _)| id))
+}
+
+/// Returns the response entry of one committed entry, read by `id`. One with no
+/// such id carries no location, which would otherwise answer `404`.
 ///
 /// The losses the entry's mapping declared travel in `response.outcome`, "an
 /// `OperationOutcome` containing hints and warnings produced as part of
 /// processing this entry in a batch or transaction"
 /// (<https://hl7.org/fhir/R4/bundle-definitions.html#Bundle.entry.response.outcome>),
 /// one issue per loss as the FHIRconnect operations render them.
-fn committed_entry(base: &str, entry: &Committed) -> BundleEntry {
+fn committed_entry(base: &str, entry: &Committed, id: Option<&FhirResourceId>) -> BundleEntry {
     BundleEntry {
         response: Some(BundleEntryResponse {
             status: match entry.change {
@@ -306,15 +345,14 @@ fn committed_entry(base: &str, entry: &Committed) -> BundleEntry {
                 Some(Change::Deleted) => "204 No Content",
             }
             .into(),
-            location: Some(
+            location: id.map(|id| {
                 format!(
-                    "{base}/{}/{}/_history/{}",
+                    "{base}/{}/{id}/_history/{}",
                     entry.resource_type,
-                    entry.id,
                     entry.version.version_tree_id().value()
                 )
-                .into(),
-            ),
+                .into()
+            }),
             etag: Some(format!("W/\"{}\"", entry.version.version_tree_id().value()).into()),
             outcome: issues::of_warnings(&entry.losses)
                 .map(|reported| Resource::OperationOutcome(Box::new(reported))),
