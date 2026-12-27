@@ -6,8 +6,8 @@
 //!
 //! The number was nobody's when the message came, so it can be given to
 //! another person since. The birth date is equal, always. The name is equal
-//! without its case, its spacing, its accent marks and its hyphens, and one of
-//! the two may state a further given name. A sex that one of them leaves out
+//! without its case, its spacing, its accent marks, its hyphens and its
+//! apostrophes, and one of the two may state a further given name. A sex that one of them leaves out
 //! passes then, and so does a place among twins. Anything else is for a person:
 //! the bridge weighs no likeness. No specification governs it: our own design.
 
@@ -36,6 +36,13 @@ const PID_24: usize = 24;
 
 /// Their place among those (PID-25).
 const PID_25: usize = 25;
+
+/// What an apostrophe is written as: O'Brien is one name in every form of it, and
+/// without it.
+const APOSTROPHES: [char; 10] = [
+    '\'', '`', '\u{b4}', '\u{2bb}', '\u{2bc}', '\u{2018}', '\u{2019}', '\u{201b}', '\u{2032}',
+    '\u{ff07}',
+];
 
 /// The sex that states none (HL7 table 0001 `U`, FHIR `unknown`).
 const NOT_KNOWN: &str = "unknown";
@@ -142,7 +149,7 @@ fn unlike(sent: &Value, known: &Patient) -> Vec<usize> {
 }
 
 /// Returns the words of the names in `text` as two are compared: without their
-/// case, their accent marks and their hyphens.
+/// case, their accent marks, their hyphens and their apostrophes.
 fn words<'a>(text: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let names = text.into_iter().flat_map(|name| {
         name.split(|at: char| at.is_whitespace() || matches!(at, '-' | '\u{2010}' | '\u{2011}'))
@@ -151,7 +158,9 @@ fn words<'a>(text: impl IntoIterator<Item = &'a str>) -> Vec<String> {
         .map(|word| {
             // The accent marks are the combining ones, which stand alone once decomposed.
             word.nfd()
-                .filter(|letter| !('\u{300}'..='\u{36f}').contains(letter))
+                .filter(|letter| {
+                    !('\u{300}'..='\u{36f}').contains(letter) && !APOSTROPHES.contains(letter)
+                })
                 .collect::<String>()
                 .to_lowercase()
         })
@@ -216,6 +225,28 @@ mod tests {
         ] {
             assert_eq!(vec![5], differ(&patient(name, DAY, ""), &known), "{name:?}");
         }
+    }
+
+    #[test]
+    fn an_apostrophe_is_no_part_of_a_name() {
+        let known = patient(["O\u{2019}Brien", "Sam"], DAY, "");
+        for family in [
+            "O'Brien",
+            "OBRIEN",
+            "O`Brien",
+            "O\u{2bc}Brien",
+            "O\u{b4}Brien",
+        ] {
+            assert_eq!(
+                NONE,
+                differ(&patient([family, "Sam"], DAY, ""), &known),
+                "{family}"
+            );
+        }
+        assert_eq!(
+            vec![5],
+            differ(&patient(["O Brien", "Sam"], DAY, ""), &known)
+        );
     }
 
     #[test]

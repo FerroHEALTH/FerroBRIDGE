@@ -20,7 +20,7 @@ use sqlx::postgres::PgPool;
 use uuid::Uuid;
 
 use super::Held;
-use super::names::Names;
+use super::names::{Change, Names};
 use crate::failures::{Failed, Link, PARKED};
 use crate::hl7v2::answer::waits::{UNLIKE, Waits};
 use crate::identity::state::numbers;
@@ -59,7 +59,7 @@ const EXPIRED: &str = "the time of the kept message is over, so it is deleted an
 pub(crate) const CHANGED: &str = "changed-while-kept";
 
 /// What the entry of such a message says.
-const CHANGED_WHY: &str = "a later message is about the same order, document or vaccination and withdraws, corrects or repeats this one, or may do so: neither is in the record. Compare the two. Retry stores this one, dismiss deletes it, and after either the sender sends the later one again";
+const CHANGED_WHY: &str = "a later message withdraws, corrects or changes this one, or may do so, so the value of this one may be wrong: compare the two before anything else. Dismiss deletes this one. Retry stores it, and only once no later message about it is kept, so a correction comes first. A withdrawal is not kept: have the sender send it again when this one was stored";
 
 /// What the entry says of a message that was stored though it was not to be.
 const MEANWHILE: &str = "the message is in the record: it was being stored at the moment a person dismissed it or a later message was about it. Compare them, and correct the record by hand if this one is wrong";
@@ -95,6 +95,9 @@ pub(super) enum Look {
     Free,
     /// It was kept before and its time ended, so it is kept and compared again.
     Again,
+    /// It brings a newer result than a kept one that a person decides about, so it is
+    /// kept beside that one and compared.
+    Follows,
     /// Something that settles it.
     Settled(Waits),
 }
@@ -273,13 +276,14 @@ impl Waiting {
     }
 
     /// Returns what a message that is delivered finds of itself, by the `key` of its
-    /// entry, and of the kept ones it is about, by its `names`. `changes` says that
-    /// it withdraws, corrects or changes another.
+    /// entry, and of the kept ones it is about, by its `names`, given what it does to
+    /// another, its `change`.
     ///
     /// One that waits already is looked at next, by the replica that takes it up and
     /// compares its patient; the delivery itself stores nothing. Each kept one that it
-    /// is about is handed to a person. A message that changes none is about one only
-    /// while a person decides about that one.
+    /// changes is handed to a person, once. A message that changes none is about one
+    /// only while a person decides about that one, and it is stopped only when that
+    /// one was withdrawn or corrected, so no withdrawn result comes back.
     ///
     /// # Errors
     /// Returns [`WaitingError`] when a statement fails; nothing changes then.
@@ -287,7 +291,7 @@ impl Waiting {
         &self,
         key: &str,
         names: &Names,
-        changes: bool,
+        change: Change,
     ) -> Result<Look, WaitingError> {
         let mut tx = self.pool.begin().await?;
         let own: Option<(i64, String, String, bool, bool)> = sqlx::query_as(
@@ -323,8 +327,10 @@ impl Waiting {
             },
             None => false,
         };
-        let about: Vec<(i64, bool)> = sqlx::query_as(
-            "SELECT failure_id, coalesce(leased_until >= now(), false) FROM hl7v2_waiting \
+        let changes = change != Change::None;
+        let about: Vec<(i64, bool, bool)> = sqlx::query_as(
+            "SELECT failure_id, coalesce(leased_until >= now(), false), \
+               coalesce(held_for = 'changed', false) FROM hl7v2_waiting \
              WHERE (numbers && $1 AND ($2 OR (held_for IN ('person', 'changed') AND persons && $3))) \
                OR ($2 AND NOT (is_numbered AND $4) AND sender = $5 AND persons && $3) \
              ORDER BY failure_id FOR UPDATE",
@@ -336,16 +342,27 @@ impl Waiting {
         .bind(&names.sender)
         .fetch_all(&mut *tx)
         .await?;
-        if about.iter().any(|(_, is_leased)| *is_leased) {
+        if about.iter().any(|(_, is_leased, _)| *is_leased) {
             return Ok(Look::Settled(Waits::Busy));
         }
         if about.is_empty() {
             return Ok(if is_again { Look::Again } else { Look::Free });
         }
-        let ids: Vec<i64> = about.into_iter().map(|(id, _)| id).collect();
-        handed(&mut tx, &ids, (For::Changed, CHANGED_WHY)).await?;
-        tx.commit().await?;
-        Ok(Look::Settled(Waits::About))
+        let is_changed = about.iter().any(|(_, _, is_changed)| *is_changed);
+        if changes {
+            let ids: Vec<i64> = about
+                .into_iter()
+                .filter(|(_, _, is_changed)| !is_changed)
+                .map(|(id, ..)| id)
+                .collect();
+            handed(&mut tx, &ids, (For::Changed, CHANGED_WHY)).await?;
+            tx.commit().await?;
+        }
+        Ok(match change {
+            Change::Corrects => Look::Follows,
+            Change::None if !is_changed => Look::Follows,
+            Change::None | Change::Withdraws => Look::Settled(Waits::About),
+        })
     }
 
     /// Takes a message that is due, `None` when there is none. No other replica
@@ -657,6 +674,8 @@ pub(crate) fn spawn_sweep(
 ///
 /// Whom a message is about and whether it still holds is answered for one message at
 /// a time, so nothing changes for such a one unless the person asked for it `alone`.
+/// Nor does it for one that was changed while a later message about it is kept: that
+/// one is decided first, so a value never stands that a kept correction replaces.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when the statement fails.
@@ -665,24 +684,29 @@ pub(crate) async fn ask_again(
     record_key: &str,
     alone: bool,
 ) -> Result<OutcomeKind, sqlx::Error> {
-    let doubtful: Option<bool> = sqlx::query_scalar(
+    let is_open: Option<bool> = sqlx::query_scalar(
         "WITH kept AS (SELECT w.failure_id, \
-             coalesce(w.held_for IN ('person', 'changed'), false) AS is_doubtful \
+             (NOT $2 AND coalesce(w.held_for IN ('person', 'changed'), false)) \
+               OR (coalesce(w.held_for = 'changed', false) AND EXISTS ( \
+                 SELECT FROM hl7v2_waiting later WHERE later.received_at > w.received_at \
+                   AND later.persons && w.persons AND (later.numbers && w.numbers \
+                     OR (later.sender = w.sender \
+                       AND NOT (later.is_numbered AND w.is_numbered))))) AS is_open \
            FROM hl7v2_waiting w JOIN failure f ON f.id = w.failure_id \
            WHERE f.lane = 'hl7v2' AND f.record_key = $1 FOR UPDATE OF w), \
          asked AS (UPDATE hl7v2_waiting w SET held_for = NULL, next_at = now(), \
              is_confirmed = w.is_confirmed OR coalesce(w.held_for = 'person', false) \
-           FROM kept WHERE w.failure_id = kept.failure_id AND ($2 OR NOT kept.is_doubtful)) \
-         SELECT is_doubtful FROM kept",
+           FROM kept WHERE w.failure_id = kept.failure_id AND NOT kept.is_open) \
+         SELECT is_open FROM kept",
     )
     .bind(record_key)
     .bind(alone)
     .fetch_optional(connection)
     .await?;
-    Ok(match doubtful {
+    Ok(match is_open {
         None => OutcomeKind::SenderResends,
-        Some(true) if !alone => OutcomeKind::NeedsDecision,
-        Some(_) => OutcomeKind::Done,
+        Some(true) => OutcomeKind::NeedsDecision,
+        Some(false) => OutcomeKind::Done,
     })
 }
 

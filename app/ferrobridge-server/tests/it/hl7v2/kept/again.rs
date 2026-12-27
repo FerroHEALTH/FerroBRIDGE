@@ -39,11 +39,15 @@ async fn a_resend_never_passes_the_comparison_or_the_person() -> Result<(), Box<
     assert_eq!(State::Parked, keeping.entry(CONTROL_ID).await?.state);
     keeping.sent(&message, "AE", "a person decides").await?;
     let renumbered = again(&message, "MSG-2", "F");
-    keeping.sent(&renumbered, "AE", "neither is this").await?;
+    keeping.sent(&renumbered, "AE", "not in the record").await?;
+    assert!(keeping.look().await?, "it meets the same comparison");
+    let entry = keeping.entry("MSG-2").await?;
+    assert_eq!("patient-differs", entry.reason_code);
     assert_eq!(0, keeping.running.contributions().await);
-    assert_eq!(1, keeping.kept().await?);
+    assert_eq!(2, keeping.kept().await?);
     assert_eq!(State::Parked, keeping.entry(CONTROL_ID).await?.state);
     keeping.settle("dismiss", CONTROL_ID).await?;
+    keeping.settle("dismiss", "MSG-2").await?;
     keeping.sent(&message, "AE", "as a new message").await?;
     assert_eq!(0, keeping.running.contributions().await);
     assert_eq!(0, keeping.kept().await?);

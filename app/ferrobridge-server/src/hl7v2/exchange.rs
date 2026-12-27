@@ -37,7 +37,7 @@ use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
-use crate::hl7v2::waiting::{COMES_AGAIN, Turn, reason_of, waits_on};
+use crate::hl7v2::waiting::{Turn, reason_of, waits_on};
 use crate::hl7v2::{
     Face, Routed, administered, answer, beside, control, correction, document, dry_run, edit,
     failed, groups, intake, known, origin, parties, repeat, route_of, status, untold, vaccination,
@@ -572,8 +572,8 @@ impl Face {
             return settled;
         }
         let held = self.held((message, &ready), (routed, peer), turn);
-        if let (Turn::Again(_), Some(held)) = (turn, &held) {
-            return self.kept_for(held, COMES_AGAIN).await;
+        if let (Turn::Kept(_, reason), Some(held)) = (turn, &held) {
+            return self.kept_for(held, reason).await;
         }
         let of_message = (message, visit, peer);
         let settled = Box::pin(self.commit(ready, of_message, (routed, client), tally)).await;

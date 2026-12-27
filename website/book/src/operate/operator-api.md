@@ -360,7 +360,8 @@ letter for a retry, and an inbound failure its work item. Each retried
 failure waits to retry until its lane runs it. An HL7 v2 message that is
 [kept until its patient is registered](hl7v2-face.md#a-message-that-waits-for-its-patient)
 is taken up at once. One with the reason code `patient-differs` or `changed-while-kept` is
-retried alone: in a selection of several it answers `needs-decision` and nothing changes. The facade and the HL7 v2 face keep no copy of any other
+retried alone: in a selection of several it answers `needs-decision` and nothing changes, and so does
+`changed-while-kept` while a later message about it is kept. The facade and the HL7 v2 face keep no copy of any other
 record, so only its sender can send it again: such a failure answers
 `sender-resends` and nothing changes. A `record-unnamed` failure
 names nothing to read again, and a `resource-refused` one was in a file a load was

@@ -135,9 +135,9 @@ async fn a_changed_vaccination_is_for_a_person() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
-async fn a_result_that_is_withdrawn_or_corrected_is_never_stored_as_valid()
+async fn a_result_that_is_withdrawn_or_cancelled_is_never_stored_as_valid()
 -> Result<(), Box<dyn Error>> {
-    for status in ["W", "D", "C"] {
+    for status in ["W", "D", "X"] {
         let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
             return Ok(());
         };
@@ -150,6 +150,9 @@ async fn a_result_that_is_withdrawn_or_corrected_is_never_stored_as_valid()
         );
         let later = keeping.entry("MSG-LATER").await?;
         assert_eq!("about-a-kept-message", later.reason_code);
+        let told = keeping.history(CONTROL_ID).await?;
+        let handed = told.iter().filter(|step| step.contains("a later message"));
+        assert_eq!(1, handed.count(), "a repeat hands nothing over again");
         keeping.sent(&first, "AE", "a person decides").await?;
         let renumbered = again(&first, "MSG-AGAIN", "F");
         keeping.sent(&renumbered, "AE", "neither is this").await?;
@@ -162,22 +165,102 @@ async fn a_result_that_is_withdrawn_or_corrected_is_never_stored_as_valid()
     Ok(())
 }
 
+/// `first` with another value, as `control` and with `status` in OBX-11.
+fn valued(first: &[u8], control: &str, status: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+    let later = String::from_utf8(again(first, control, status))?;
+    Ok(later.replace("||5.4|", "||6.1|").into_bytes())
+}
+
 #[tokio::test]
-async fn a_person_who_retries_the_first_lets_the_correction_follow() -> Result<(), Box<dyn Error>> {
+async fn a_correction_is_stored_by_itself_and_wins_over_the_first_when_that_is_retried()
+-> Result<(), Box<dyn Error>> {
+    for is_known in [true, false] {
+        let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
+            return Ok(());
+        };
+        let registered = keeping.running.unknown_patient().await;
+        let first = oru_r01(CONTROL_ID);
+        keeping.sent(&first, "AE", "not in the record").await?;
+        registered.store(is_known, Ordering::SeqCst);
+        let correction = valued(&first, "MSG-CORRECTED", "C")?;
+        keeping.sent(&correction, "AE", "not in the record").await?;
+        assert_eq!(2, keeping.kept().await?, "both are kept");
+        let entry = keeping.entry(CONTROL_ID).await?;
+        assert_eq!("changed-while-kept", entry.reason_code);
+        let answered = keeping.settle_all("retry", &[CONTROL_ID]).await?;
+        assert!(answered.contains("needs-decision"), "{answered}");
+        registered.store(true, Ordering::SeqCst);
+        assert!(keeping.look().await?, "the correction needs no person");
+        assert!(!keeping.look().await?, "the first stays with one");
+        assert_eq!(1, keeping.running.contributions().await, "one is stored");
+        keeping.settle("retry", CONTROL_ID).await?;
+        assert!(keeping.look().await?, "the first is taken up");
+        let committed = keeping.committed().await;
+        assert!(committed.iter().any(|body| body.contains("6.1")));
+        assert!(
+            !committed.iter().any(|body| body.contains("5.4")),
+            "the first value never stands beside or over its correction"
+        );
+        keeping.running.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_correction_of_a_patient_in_doubt_is_decided_before_the_first()
+-> Result<(), Box<dyn Error>> {
     let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
         return Ok(());
     };
-    let first = oru_r01(CONTROL_ID);
-    let correction = String::from_utf8(again(&first, "MSG-CORRECTED", "C"))?
-        .replace("||5.4|", "||6.1|")
-        .into_bytes();
-    is_for_a_person(&keeping, &first, &correction).await?;
-    keeping.settle("retry", CONTROL_ID).await?;
+    let registered = keeping.running.unknown_patient().await;
+    let first = String::from_utf8(oru_r01(CONTROL_ID))?.replace("19800101", "19810202");
+    let first = first.into_bytes();
+    keeping.sent(&first, "AE", "not in the record").await?;
+    registered.store(true, Ordering::SeqCst);
+    assert!(keeping.look().await?);
+    let correction = valued(&first, "MSG-CORRECTED", "C")?;
+    keeping.sent(&correction, "AE", "not in the record").await?;
+    assert!(keeping.look().await?);
+    let entry = keeping.entry("MSG-CORRECTED").await?;
+    assert_eq!("patient-differs", entry.reason_code);
+    let answered = keeping.settle_all("retry", &[CONTROL_ID]).await?;
+    assert!(answered.contains("needs-decision"), "{answered}");
+    assert_eq!(0, keeping.running.contributions().await);
+    keeping.settle("retry", "MSG-CORRECTED").await?;
     assert!(keeping.look().await?);
     let committed = keeping.committed().await;
     assert_eq!(1, committed.len());
-    assert!(committed.iter().all(|body| body.contains("5.4")));
-    assert_eq!(0, keeping.kept().await?, "nothing holds the correction up");
+    assert!(committed.iter().all(|body| body.contains("6.1")));
+    keeping.running.stop().await
+}
+
+#[tokio::test]
+async fn a_final_result_is_compared_though_its_preliminary_one_is_in_doubt()
+-> Result<(), Box<dyn Error>> {
+    let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
+        return Ok(());
+    };
+    let registered = keeping.running.unknown_patient().await;
+    let last = oru_r01(CONTROL_ID);
+    let first = String::from_utf8(last.clone())?
+        .replace("Synthetic^Sam", "Syntetic^Sam")
+        .replace("|N|||F|", "|N|||P|");
+    keeping
+        .sent(first.as_bytes(), "AE", "not in the record")
+        .await?;
+    registered.store(true, Ordering::SeqCst);
+    assert!(keeping.look().await?);
+    let last = valued(&last, "MSG-FINAL", "F")?;
+    keeping.sent(&last, "AE", "not in the record").await?;
+    assert!(keeping.look().await?);
+    let committed = keeping.committed().await;
+    assert_eq!(1, committed.len());
+    assert!(committed.iter().all(|body| body.contains("6.1")));
+    let entry = keeping.entry(CONTROL_ID).await?;
+    assert_eq!(
+        (State::Parked, "patient-differs"),
+        (entry.state, entry.reason_code.as_str())
+    );
     keeping.running.stop().await
 }
 

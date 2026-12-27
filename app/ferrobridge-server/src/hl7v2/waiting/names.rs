@@ -23,17 +23,39 @@ use crate::identity::store::Store;
 /// What the digest of a patient number as a message writes it is taken for.
 const PERSON: &str = "hl7v2-waiting.person";
 
-/// Whether `message` withdraws, cancels, corrects or changes one sent before it.
-// NOTE: HL7 tables 0085 (OBX-11: C, A, D, W, X), 0323 (RXA-21: U, D) and 0003 (T03 to T11).
-pub(super) fn changes(message: &Message) -> bool {
-    let mut results = message.segments().iter().filter(|one| one.id() == "OBX");
-    document::other_event(message).is_some()
-        || vaccination::changed(message).is_some()
-        || results.any(|result| {
-            let status = result.text(11);
-            status.is_some_and(|code| origin::WITHDRAWN.contains(&code))
-                || matches!(Status::of(status), Status::Corrects | Status::Absent)
-        })
+/// What a message does to one sent before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Change {
+    /// Nothing that it says.
+    None,
+    /// It corrects one and brings the value that takes its place.
+    Corrects,
+    /// It withdraws, cancels or changes one, and the bridge stores nothing of it alone.
+    Withdraws,
+}
+
+impl Change {
+    /// Returns what `message` does to an earlier one.
+    // NOTE: HL7 tables 0085 (OBX-11: C, A, D, W, X), 0323 (RXA-21: U, D) and 0003 (T03 to T11).
+    pub(super) fn of(message: &Message) -> Self {
+        let results = || {
+            let results = message.segments().iter().filter(|one| one.id() == "OBX");
+            results.map(|result| result.text(11))
+        };
+        let withdraws = |status: &str| origin::WITHDRAWN.contains(&status);
+        if document::other_event(message).is_some()
+            || vaccination::changed(message).is_some()
+            || results().flatten().any(withdraws)
+        {
+            Self::Withdraws
+        } else if results().any(|status| Status::of(status) == Status::Corrects) {
+            Self::Corrects
+        } else if results().any(|status| Status::of(status) == Status::Absent) {
+            Self::Withdraws
+        } else {
+            Self::None
+        }
+    }
 }
 
 /// What a message is about.
@@ -105,7 +127,7 @@ mod tests {
     use ferrobridge_hl7v2::parse::Message;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::{Names, changes};
+    use super::{Change, Names};
     use crate::identity::store::MemoryStore;
 
     /// The message of `kind` with `segments`.
@@ -134,18 +156,28 @@ mod tests {
     fn what_changes_an_earlier_message_is_read_from_its_codes() {
         let result = |status: &str| {
             let obx = format!("OBX|1|NM|1-1^K^LN||1|mmol/L|||||{status}");
-            changes(&message("ORU^R01^ORU_R01", &["OBR|1||F-1|A^P^L", &obx]))
+            Change::of(&message("ORU^R01^ORU_R01", &["OBR|1||F-1|A^P^L", &obx]))
         };
-        assert!(["W", "D", "C", "A", "X"].into_iter().all(result));
-        assert!(!["F", "P", ""].into_iter().any(result));
-        let document = |event| changes(&message(event, &["TXA|1|CN|||||||||D-1"]));
-        assert!(document("MDM^T11^MDM_T01") && document("MDM^T10^MDM_T02"));
-        assert!(!document("MDM^T02^MDM_T02"));
+        for (statuses, change) in [
+            (&["W", "D", "X"][..], Change::Withdraws),
+            (&["C", "A"], Change::Corrects),
+            (&["F", "P", ""], Change::None),
+        ] {
+            assert!(
+                statuses.iter().all(|status| result(status) == change),
+                "{change:?}"
+            );
+        }
+        let document = |event| Change::of(&message(event, &["TXA|1|CN|||||||||D-1"]));
+        assert_eq!(Change::Withdraws, document("MDM^T11^MDM_T01"));
+        assert_eq!(Change::Withdraws, document("MDM^T10^MDM_T02"));
+        assert_eq!(Change::None, document("MDM^T02^MDM_T02"));
         let given = |action: &str| {
             let given = format!("RXA|0|1|20260925||08^HepB^CVX|1{}{action}", "|".repeat(15));
-            changes(&message("VXU^V04^VXU_V04", &["ORC|RE||V-1", &given]))
+            Change::of(&message("VXU^V04^VXU_V04", &["ORC|RE||V-1", &given]))
         };
-        assert!(given("D") && given("U") && !given("A"));
+        assert_eq!([Change::Withdraws; 2], [given("D"), given("U")]);
+        assert_eq!(Change::None, given("A"));
     }
 
     #[test]

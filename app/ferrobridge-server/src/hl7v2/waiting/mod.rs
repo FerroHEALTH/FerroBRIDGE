@@ -13,7 +13,8 @@
 //! Nothing else is kept, and nothing waits behind a kept message. Before anything
 //! of a delivery is committed it looks at itself and at the kept ones it is about
 //! ([`Face::met`]): one that is kept already stores nothing, and one that
-//! withdraws or corrects a kept one leaves both to a person. Only [`take`] stores
+//! withdraws a kept one leaves both to a person. One that corrects a kept one is
+//! kept beside it, and only the kept one is left to a person. Only [`take`] stores
 //! a kept message, once its patient is held against the one the index has by the
 //! number ([`person`]). An index that states no patient to compare with
 //! (`[identity_source] pdqm`) has nothing kept for it.
@@ -48,7 +49,7 @@ use crate::hl7v2::{Face, Routed, message_type_of, repeat, times, wait};
 use crate::identity::message::MessageKey;
 use crate::identity::subject::Subject;
 
-use names::Names;
+use names::{Change, Names};
 use store::{Look, Waiting};
 
 /// What the entry of a kept message says.
@@ -58,9 +59,15 @@ const WAITS: &str = "the patient index knows no patient by this number yet: the 
 const WAITS_FOR_A_PERSON: &str = "the registration of this patient failed and is parked in the inbound intake: settle it there, and the bridge stores the message it keeps";
 
 /// What the entry of a message says that was kept before and comes again.
-pub(super) const COMES_AGAIN: (&str, &str) = (
+const COMES_AGAIN: (&str, &str) = (
     "patient-not-compared",
     "the time of this message was over and it came again: the bridge keeps it, and stores it once the patient the index knows by the number is compared with the one of the message",
+);
+
+/// What the entry of a message says that brings a newer result than a kept one.
+const FOLLOWS: (&str, &str) = (
+    "patient-not-compared",
+    "an earlier message about the same order is kept and a person decides about that one: the bridge keeps this one too, and stores it by itself once the patient the index knows by the number is compared with the one of the message",
 );
 
 /// What the entry of a kept message says whose patient has no EHR yet.
@@ -101,8 +108,9 @@ fn entry_of(key: &MessageKey) -> String {
 pub(super) enum Turn<'a> {
     /// A sender delivers it, in these bytes.
     Delivered(&'a [u8]),
-    /// As [`Self::Delivered`], and it was kept before, until its time was over.
-    Again(&'a [u8]),
+    /// As [`Self::Delivered`], and it is kept for this reason before anything else,
+    /// a code and its words.
+    Kept(&'a [u8], (&'static str, &'static str)),
     /// It waited and is taken up for the patient of this number. A person may
     /// have said that they are the one the index knows; otherwise it is `None`.
     TakenUp(Option<&'a SourceIdentifier>),
@@ -186,7 +194,7 @@ impl Face {
         turn: Turn<'a>,
     ) -> Option<Held<'a>> {
         self.keeping()?;
-        let (Turn::Delivered(bytes) | Turn::Again(bytes)) = turn else {
+        let (Turn::Delivered(bytes) | Turn::Kept(bytes, _)) = turn else {
             return None;
         };
         let Provenance::Message { key, .. } = &ready.provenance else {
@@ -229,7 +237,12 @@ impl Face {
         if let Turn::Delivered(bytes) = turn {
             match self.met(inbound, routed).await {
                 Look::Free => {}
-                Look::Again => turn = Turn::Again(bytes),
+                Look::Again => turn = Turn::Kept(bytes, COMES_AGAIN),
+                // Where nothing is kept any more nobody is compared, so it waits for the person.
+                Look::Follows if self.keeping().is_none() => {
+                    return (Settled::Waits(Waits::About), tally);
+                }
+                Look::Follows => turn = Turn::Kept(bytes, FOLLOWS),
                 Look::Settled(waits) => return (Settled::Waits(waits), tally),
             }
         }
@@ -261,8 +274,7 @@ impl Face {
             return Look::Free;
         };
         let (names, _) = self.names_of(message, routed);
-        let changes = names::changes(message);
-        match waiting.look(&key, &names, changes).await {
+        match waiting.look(&key, &names, Change::of(message)).await {
             Ok(found) => found,
             Err(error) => {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the kept messages could not be read for one that is delivered");

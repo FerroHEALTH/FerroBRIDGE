@@ -3435,8 +3435,8 @@ callers. No specification governs the split: our own design.
   Demographics Supplier has nothing kept for it. Each delivery looks at its own
   entry and at the kept messages it is about before anything is committed, by
   keyed digests of its sender and numbers: one that is kept stores nothing, and
-  one that withdraws or corrects a kept one is refused and leaves both to a
-  person. One replica that has the key claims a due message, asks the identity
+  one that withdraws a kept one is refused and leaves both to a person, and one
+  that corrects it is kept beside it and comes first. One replica that has the key claims a due message, asks the identity
   source for the number, and compares the patient it holds (ITI-78) with the one
   of the message; unless they are surely the same, a person confirms it, one
   entry at a time. The message then goes through the face again, the one way a

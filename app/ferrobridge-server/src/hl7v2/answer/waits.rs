@@ -104,7 +104,7 @@ impl Waits {
         };
         let text = match self {
             Self::Kept(retention) => format!(
-                "the receiver knows no patient by this number yet: the message is not in the record. The receiver keeps it for {} hours from its first delivery, and stores it once a patient with the same name and birth date is registered by the number",
+                "the receiver does not know yet that the patient of this number is the one of the message: the message is not in the record. The receiver keeps it for {} hours from its first delivery, and stores it once a patient with the same name and birth date is found by the number",
                 retention.as_secs().div_ceil(3_600)
             ),
             _ => self.reason().map_or("", |(_, why)| why).to_owned(),

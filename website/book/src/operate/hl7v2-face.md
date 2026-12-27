@@ -426,6 +426,13 @@ that is only in safe storage, `CA`, but in the enhanced mode alone (§2.9.3.2), 
 face does not speak. A critical value still has to be told to a person by the laboratory:
 nobody sees it in the record yet.
 
+Set the sender to go on with its next message after an `AE`: a refused message "SHALL not be
+sent again without correcting the error" (IHE ITI TF-2 C.2.3). One that holds its queue on `AE`
+stops for every patient behind the message, and for one whose patient differs until somebody
+takes the message out at the sender. For a sender that cannot be set so, `[hl7v2.waiting]
+retention = "0s"` gives the answers of a bridge that keeps nothing. Turn the notification
+`parked` on, which is off unless set: it tells a person that a message waits.
+
 **When the sender sends it again.** The bridge looks first at what it keeps:
 
 | The message | The answer |
@@ -449,7 +456,7 @@ and compares them with the message:
 | Field | Is the same person |
 |---|---|
 | Birth date (PID-7) | Both state it, and it is equal |
-| Name (PID-5) | Family and given names are equal without upper and lower case, spacing, accent marks and hyphens. One of the two may state a further given name |
+| Name (PID-5) | Family and given names are equal without upper and lower case, spacing, accent marks, hyphens and apostrophes. One of the two may state a further given name |
 | Sex (PID-8) | It is equal, or one of the two leaves it out or says that it is unknown |
 | Twins (PID-24, PID-25) | They are equal when both state them |
 
@@ -463,20 +470,24 @@ and compares them with the message:
   for it and changes nothing.
 - The patient has no EHR yet, and the bridge makes none (`ehr_policy`): the message waits on.
 
-**When a later message is about it.** One that withdraws, corrects or changes a kept one
-(OBX-11 `W`, `D`, `C`, `A` or `X`, RXA-21 `U` or `D`, an MDM event other than T02) is not
-stored, and the kept one is no longer stored by itself. The sender is answered `AE`
-(`about-a-kept-message`), and the entry of the kept one goes to a person as
-`changed-while-kept`. **Retry** stores it, alone and after the same comparison, and
-**dismiss** deletes it. After either the sender sends the later message again. The same holds
-for any other message about the same order of the same number while a person decides about the
-kept one.
+**When a later message is about it.** The bridge knows it by the filler order number (OBR-3 or
+ORC-3) or the number of the document or the vaccination. When one of the two has none, every
+kept message of that sender for that patient number is meant.
 
-The bridge knows it by the filler order number (OBR-3 or ORC-3) or the number of the document
-or the vaccination. When one of the two has none, every kept message of that sender for that
-patient number is meant. While the kept one is being stored, the later message is answered
-`AR`. If it was stored all the same while it was dismissed or changed, its entry opens again as
-`needs-decision` and says so.
+| The later message | The kept one | The later one |
+|---|---|---|
+| Corrects it: OBX-11 `C` or `A` | Goes to a person as `changed-while-kept` | `AE`. It is kept, compared and stored by the bridge itself |
+| Withdraws, cancels or changes it: OBX-11 `W`, `D` or `X`, RXA-21 `U` or `D`, an MDM event other than T02 | Goes to a person as `changed-while-kept` | `AE` (`about-a-kept-message`). It is not kept |
+| Is another result of the order, while the kept one is `patient-differs` | Stays with the person | `AE`. It is kept, compared and stored by the bridge itself |
+| The same, while the kept one is `changed-while-kept` | Stays with the person | `AE` (`about-a-kept-message`). It is not kept |
+| Any of these, while the kept one is being stored | Stays | `AR`, and the sender sends it again |
+
+The value of a message that is `changed-while-kept` may be wrong, so compare the two first.
+**Dismiss** deletes it. **Retry** stores it, alone and after the same comparison, and answers
+`needs-decision` as long as a later message about it is kept: that one comes first, so a
+corrected value never gives way to the one it corrects. When you stored a message that was
+withdrawn, have the sender send the withdrawal again. If the kept one was stored all the same
+while it was dismissed or changed, its entry opens again as `needs-decision` and says so.
 
 **When it is refused then.** For its content, for what the record holds, or since no
 route takes its sender any more: the entry becomes `parked` with the reason, and the
