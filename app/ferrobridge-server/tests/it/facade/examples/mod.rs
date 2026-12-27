@@ -407,8 +407,8 @@ async fn trip(
         .mount(&cdr)
         .await;
     mount_history(&cdr, &[VERSION_ONE], COMMITTED).await;
-    // A server that is dropped before it was polled hangs its thread, as when an example is
-    // refused before the CDR is asked (LukeMathWalker/wiremock-rs#180).
+    // NOTE: #3398, https://github.com/LukeMathWalker/wiremock-rs/issues/180: a stub
+    // server dropped on a spent cooperative budget blocks its test for good.
     tokio::task::yield_now().await;
     let app = app_of(compiled, &cdr);
     let resource_type = resource["resourceType"].as_str().unwrap_or_default();
