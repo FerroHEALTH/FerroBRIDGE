@@ -13,12 +13,16 @@
 
 use std::error::Error;
 
+use axum::body::Body;
 use fhirconnect::engine::traverse::error::EngineError;
+use http::Request;
 use http::StatusCode;
+use http::header;
 use serde_json::{Value, json};
 
 use super::super::super::BASE_URL;
 use super::super::super::VERSION_ONE;
+use super::super::super::call;
 use super::super::super::settings;
 use super::super::super::stub::mount_read;
 use super::super::SUBJECT;
@@ -243,6 +247,63 @@ async fn each_other_part_of_the_site_has_a_place() -> Result<(), Box<dyn Error>>
     assert_eq!(
         "Mid-clavicular line",
         landmark["extension"][0]["valueCodeableConcept"]["text"]
+    );
+    Ok(())
+}
+
+/// The interactions the statement offers for the type `named`.
+fn offered(statement: &Value, named: &str) -> Vec<String> {
+    statement["rest"][0]["resource"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|resource| resource["type"] == named)
+        .flat_map(|resource| resource["interaction"].as_array().into_iter().flatten())
+        .filter_map(|interaction| interaction["code"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// A diagnosis holds the site, and a `BodyStructure` does not state its name
+/// (#3163).
+#[tokio::test]
+async fn a_body_structure_on_its_own_is_refused_before_the_cdr_is_asked()
+-> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let group = group_body_structure();
+    let mut resource = group.resource.clone();
+    resource["meta"] = json!({ "profile": [group.profile] });
+    let entry = json!({
+        "fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-000000003163",
+        "resource": resource,
+        "request": { "method": "POST", "url": "BodyStructure" }
+    });
+    let transaction = json!({ "resourceType": "Bundle", "type": "transaction", "entry": [entry] });
+    for (path, sent) in [("/fhir/BodyStructure", &resource), ("/fhir", &transaction)] {
+        let (status, body) = call(
+            harness.app(),
+            Request::post(path)
+                .header(header::CONTENT_TYPE, "application/fhir+json")
+                .body(Body::from(sent.to_string()))?,
+        )
+        .await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{path}: {body}");
+        let told = body.to_string();
+        for named in ["not created on its own", "items[at0002]"] {
+            assert!(told.contains(named), "{path}, {named}: {body}");
+        }
+    }
+    for (method, path) in [("GET", "/ehr"), ("POST", "/ehr"), ("POST", "/query")] {
+        assert_eq!(0, harness.received(method, path).await, "{method} {path}");
+    }
+    let (_, statement) = get(&harness, "metadata").await?;
+    assert_eq!(
+        vec!["read", "vread", "update", "search-type"],
+        offered(&statement, "BodyStructure"),
+        "{statement}"
+    );
+    assert!(
+        offered(&statement, "Condition").contains(&String::from("create")),
+        "a diagnosis is created: {statement}"
     );
     Ok(())
 }

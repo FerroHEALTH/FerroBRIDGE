@@ -17,10 +17,10 @@
 //! §3.1.0.8).
 //!
 //! The statement declares `updateCreate: false`, because a `PUT` to an
-//! unknown id is a `404` rather than a create, `conditionalCreate` true,
-//! because `If-None-Exist` is honoured as R4 defines it
+//! unknown id is a `404` rather than a create, `conditionalCreate` true for a
+//! type it creates, because `If-None-Exist` is honoured as R4 defines it
 //! (<https://hl7.org/fhir/R4/http.html#ccreate>), and `conditionalUpdate`
-//! true, because `PUT [type]?[search parameters]` is served as R4 defines it
+//! true for one it updates, because `PUT [type]?[search parameters]` is served as R4 defines it
 //! (<https://hl7.org/fhir/R4/http.html#cond-update>). `If-Match` on an update
 //! is the version-aware update of R4, which `conditionalUpdate` does not name
 //! (<https://hl7.org/fhir/R4/http.html#concurrency>).
@@ -71,11 +71,15 @@ const DOCUMENT_DEFINITION: &str = "http://hl7.org/fhir/OperationDefinition/Compo
 ///
 /// The codes are of `http://hl7.org/fhir/ValueSet/type-restful-interaction`
 /// (<https://hl7.org/fhir/R4/capabilitystatement.html>).
-const RESOURCE_INTERACTIONS: [&str; 4] = ["create", "read", "vread", "update"];
+const RESOURCE_INTERACTIONS: [&str; 4] = [CREATE, "read", "vread", UPDATE];
 
-/// The interactions of [`RESOURCE_INTERACTIONS`] a type whose programs only
-/// read keeps.
-const READ_INTERACTIONS: [&str; 2] = ["read", "vread"];
+/// The interaction that makes a record of a resource, which a type takes when one of
+/// its programs does.
+const CREATE: &str = "create";
+
+/// The interaction that changes a resource where it stands, which a type whose
+/// programs only read does not take.
+const UPDATE: &str = "update";
 
 /// The type-level interactions a type only a `reference` mapping creates
 /// answers.
@@ -422,7 +426,11 @@ fn resources(
         .resource_types()
         .into_iter()
         .map(|name| {
-            let entry = resource(&name, search, chains, programs.read_only(&name));
+            let writes = Writes {
+                create: programs.creates(&name),
+                update: !programs.read_only(&name),
+            };
+            let entry = resource(&name, search, chains, writes);
             (name, entry)
         })
         .collect();
@@ -562,20 +570,33 @@ pub fn declared_params(
         .collect()
 }
 
+/// The writes the programs of a type take.
+#[derive(Clone, Copy)]
+struct Writes {
+    /// Whether a resource of the type can be created.
+    create: bool,
+    /// Whether one can be updated where it stands.
+    update: bool,
+}
+
 /// Returns the `rest.resource` entry of one supported type, which declares
-/// no write when every program of the type only reads.
+/// the writes its programs take and no other.
 fn resource(
     name: &str,
     search: &Catalog,
     chains: Chains,
-    read_only: bool,
+    writes: Writes,
 ) -> CapabilityStatementRestResource {
     let surface = search.surface(name);
     let searched = surface.as_ref().map(|_surface| SEARCH_INTERACTION);
     let interacting = RESOURCE_INTERACTIONS
         .iter()
         .copied()
-        .filter(|code| !read_only || READ_INTERACTIONS.contains(code));
+        .filter(|code| match *code {
+            CREATE => writes.create,
+            UPDATE => writes.update,
+            _ => true,
+        });
     CapabilityStatementRestResource {
         r#type: name.into(),
         interaction: interactions(interacting.chain(searched)),
@@ -590,8 +611,8 @@ fn resource(
         versioning: Some(VERSIONING.into()),
         read_history: Some(true.into()),
         update_create: Some(false.into()),
-        conditional_create: Some(true.into()),
-        conditional_update: Some(true.into()),
+        conditional_create: Some(writes.create.into()),
+        conditional_update: Some(writes.update.into()),
         operation: std::iter::once(("validate", VALIDATE_DEFINITION))
             .chain(
                 (name == crate::facade::handlers::read::COMPOSITION)

@@ -36,6 +36,7 @@ use openehr_mapping_core::index::WebTemplateIndex;
 use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::part;
 use crate::mappings::compile::Refusal;
 use crate::mappings::compile::TemplateCause;
 use crate::mappings::shipped::Library;
@@ -337,6 +338,17 @@ impl Programs {
             .filter(|entry| entry.program.resource().as_str() == resource_type)
             .peekable();
         mapping.peek().is_some() && mapping.all(|loaded| loaded.program().read_only())
+    }
+
+    /// Whether a program creates a record from a resource of `resource_type`: one that
+    /// does more than read, and whose resource is no part of an entry the template
+    /// requires more of (`part::required_beside`).
+    #[must_use]
+    pub fn creates(&self, resource_type: &str) -> bool {
+        self.loaded
+            .iter()
+            .filter(|entry| entry.program.resource().as_str() == resource_type)
+            .any(|entry| !entry.program.read_only() && part::required_beside(entry).is_none())
     }
 
     /// Whether any program maps `resource_type`.

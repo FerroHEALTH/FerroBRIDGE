@@ -15,6 +15,7 @@ use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::part;
 use crate::facade::patients::Named;
 use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
@@ -397,6 +398,11 @@ impl Ingest<'_> {
             Ok(program) => program,
             Err(not_mapped) => return Ok(not_mapped),
         };
+        if !self.updates.contains_key(&position)
+            && let Some(issue) = part::refused(program)
+        {
+            return Err(issue.at(String::from(full_url)));
+        }
         let link = &self.settings.subject;
         let subject = match local_subject(&inbound, locals, link) {
             Some(local) => local.map_err(|error| chain(&error)),
