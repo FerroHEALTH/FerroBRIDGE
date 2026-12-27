@@ -138,13 +138,13 @@ pub(in crate::facade::ingest) fn without(
     let Some(item) = target.as_ref().and_then(|entry| entry.item(&standing)) else {
         return Ok(None);
     };
-    let (onsets, noted): (Vec<Quote>, Vec<Quote>) = quotes(program, item)
+    let (onsets, others): (Vec<Quote>, Vec<Quote>) = quotes(program, item)
         .into_iter()
         .partition(|quote| quote.name == ONSET);
     let mut body = document.clone();
     let mut taken = take_out(
         &mut body,
-        &noted.into_iter().map(|quote| quote.line).collect(),
+        &others.into_iter().map(|quote| quote.line).collect(),
     );
     for Quote { line, .. } in onsets {
         if body.get(ONSET).and_then(Value::as_str) == Some(line.as_str()) {

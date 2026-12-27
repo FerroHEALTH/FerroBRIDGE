@@ -10,10 +10,10 @@
 //! The record holds digests, and no number, patient or allergen. No
 //! specification governs how a receiver finds an allergy again: our own design.
 
-use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::identity::placed::{Digest, Record};
+use crate::identity::recorded::Recorded;
 
 /// One allergy a sender stated.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,7 +36,7 @@ pub struct Allergy {
     /// reaction and the date, each `None` where it was not stated.
     pub shared: [Option<Digest>; 4],
     /// When the last message that stated it was recorded.
-    pub at: Option<Timestamp>,
+    pub at: Option<Recorded>,
     /// Whether it stood in a list of every allergy (AL1).
     pub listed: bool,
     /// Whether a message of changes (IAM) wrote the version that stands, so that it
@@ -74,4 +74,31 @@ pub struct Allergies {
 
 impl Record for Allergies {
     const KIND: &'static str = "allergies";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Allergy;
+    use crate::identity::placed::Digest;
+
+    #[test]
+    fn of_two_events_of_one_minute_the_message_made_last_counts() {
+        let stated = |at: &str| Allergy {
+            resource: Some(String::from("a-1")),
+            version: None,
+            sender: Digest::of(b"sender"),
+            number: None,
+            allergen: Some(Digest::of(b"allergen")),
+            content: Digest::of(b"content"),
+            shared: [None, None, None, None],
+            at: Some(at.parse().expect("a time")),
+            listed: true,
+            by_change: false,
+        };
+        let first = stated("2026-12-04T10:00:00Z/2026-12-04T10:00:05Z");
+        let last = stated("2026-12-04T10:00:00Z/2026-12-04T10:00:40Z");
+        assert!(first.at < last.at, "the first is the older one");
+        assert_eq!(last.at, first.stated(&last).at);
+        assert_eq!(last.at, last.stated(&first).at);
+    }
 }

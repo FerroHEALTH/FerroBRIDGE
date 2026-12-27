@@ -614,12 +614,14 @@ pub(crate) fn refused_question(error: &(dyn core::error::Error + 'static)) -> bo
 fn causes<'e>(
     error: &'e (dyn core::error::Error + 'static),
 ) -> impl Iterator<Item = &'e (dyn core::error::Error + 'static)> {
-    core::iter::successors(Some(error), |cause| cause.source()).map(|cause| {
-        match cause.downcast_ref::<Arc<dyn core::error::Error + Send + Sync>>() {
-            Some(shared) => &**shared as &(dyn core::error::Error + 'static),
-            None => cause,
-        }
-    })
+    core::iter::successors(Some(error), |cause| cause.source()).map(
+        |cause| -> &'e (dyn core::error::Error + 'static) {
+            match cause.downcast_ref::<Arc<dyn core::error::Error + Send + Sync>>() {
+                Some(shared) => &**shared,
+                None => cause,
+            }
+        },
+    )
 }
 
 /// An answer that names no translation.

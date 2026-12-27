@@ -21,7 +21,7 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use super::allergies::{ALLERGY, Act, Found, Place, Said, deleted, find, said};
 use super::allergy_words::Word;
 use super::open::{Changed, Open};
-use super::{About, Note, Settling, Stands, Unsettled, Why, digest, ehrs_of, first, row, stands};
+use super::{About, Note, Settling, Stands, Unsettled, digest, ehrs_of, first, row, stands};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::{Cause, EntryOutcome, Ingest, Ingested, Refused, Update};
