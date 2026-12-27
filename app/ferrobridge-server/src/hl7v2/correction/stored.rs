@@ -25,6 +25,7 @@ use super::bundle::{
     restated, status_of_correction, unfinished, with_partial,
 };
 use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, restates, taken};
+use super::listed::{self, Replaced};
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::patient::{Patient, of_nobody_else};
 use super::plan::Plan;
@@ -197,6 +198,8 @@ pub struct Settling<'f> {
     outranked: Vec<Outranked>,
     /// What the message means for the texts of pending results the queue lists.
     listing: Listing,
+    /// The final values that take the place of a verified part.
+    replaced: Vec<Replaced>,
     /// What the compositions of the message hold of it, once each is mapped as at its
     /// first delivery ([`Settling::compare`]).
     arrived: Option<Arrived>,
@@ -403,6 +406,7 @@ impl<'f> Settling<'f> {
         first.outranked.retain(|one| !one.is_older);
         first.listing = settled.listing;
         first.listing.settled.clear();
+        first.replaced = settled.replaced;
         // A report that stays corrected is told as one.
         first.kept = settled.kept;
         first
@@ -564,7 +568,7 @@ impl<'f> Settling<'f> {
         sent: Vec<Sent<'_>>,
     ) {
         for one in sent {
-            if let Some(key) = &one.unit.pending {
+            if let Some((_, key)) = &one.unit.pending {
                 for place in &one.unit.segments {
                     let known = self.listing.known.entry(*place);
                     known.or_insert_with(|| key.clone());
@@ -591,27 +595,14 @@ impl<'f> Settling<'f> {
         }
     }
 
-    /// Notes what `planned` means for the texts of pending results the queue lists.
-    fn lists(&mut self, planned: &[Planned<'_, '_>]) {
-        for (one, stood, plan) in planned {
-            let unit = &one.unit;
-            let listed = stood.and_then(|stood| stood.pending.as_ref());
-            match (plan, listed) {
-                (Some(Plan::Replace { .. }), Some(key)) => self.listing.settled.push(key.clone()),
-                // The same text of the same result is one item, whatever message brings it.
-                (Some(Plan::Same), Some(key)) if unit.pending.is_some() => {
-                    let known = unit.segments.iter().map(|place| (*place, key.clone()));
-                    self.listing.known.extend(known);
-                }
-                (Some(Plan::Older), _) => self.listing.past.extend(&unit.segments),
-                _ => {}
-            }
-        }
-    }
-
     /// Returns what the message means for the texts of pending results the queue lists.
     pub(in crate::hl7v2) const fn listing(&self) -> &Listing {
         &self.listing
+    }
+
+    /// Returns the final values that take the place of a verified part.
+    pub(in crate::hl7v2) fn replaced(&self) -> &[Replaced] {
+        &self.replaced
     }
 
     /// Plans what the results `sent` do to `report`, and returns the tests whose
@@ -692,7 +683,8 @@ impl<'f> Settling<'f> {
             Taken::Whole => (None, all()),
             Taken::Part(part, recorded) => (Some(part), (recorded, false)),
         };
-        self.lists(&planned);
+        listed::note(&mut self.listing, &planned);
+        self.replaced.extend(listed::replaced(&planned));
         self.finish(place, reports, leaves_open(report, &planned));
         if said.time.is_none() {
             self.untimed.insert(place);
@@ -886,12 +878,14 @@ impl<'f> Settling<'f> {
     }
 
     /// Returns what the sender is told of the results that stood without a time and
-    /// come again with one, and of those that are not final and meet one that is,
-    /// each with the places of them.
+    /// come again with one, of those that are not final and meet one that is, and of
+    /// those that take the place of a verified part, each with the places of them.
     #[must_use]
     pub fn again(&self) -> Vec<Aside> {
         let outranked = self.outranked.iter().map(|one| one.told.clone());
-        self.again.iter().cloned().chain(outranked).collect()
+        let replaced = self.replaced.iter().map(Replaced::told);
+        let again = self.again.iter().cloned().chain(outranked);
+        again.chain(replaced).collect()
     }
 
     /// Returns the results of `bundle`, the message's, that are not final and meet no
@@ -951,8 +945,8 @@ impl<'f> Settling<'f> {
             };
             changed.insert(set.row);
             let first = set.unit.segments.first();
-            let known = first.and_then(|place| self.listing.known.get(place));
-            let pending = set.unit.pending.and(known.cloned());
+            let own = set.unit.pending.map(|(text, _)| text);
+            let pending = self.listing.texts_of(first, own);
             place(
                 &mut row.record,
                 (entry, &set.test),

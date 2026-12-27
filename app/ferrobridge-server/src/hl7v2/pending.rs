@@ -28,6 +28,7 @@ use crate::hl7v2::known::open::Open;
 use crate::hl7v2::layout::Layout;
 use crate::hl7v2::measured::stated;
 use crate::hl7v2::origin;
+use crate::identity::placed::Digest;
 
 /// The field of the value.
 const VALUE: usize = 5;
@@ -141,10 +142,29 @@ pub(super) fn key((application, facility): (&str, &str), control: &str, sequence
 pub(super) struct Listing {
     /// What the queue knows the text of an OBX by, when it is not by itself.
     pub(super) known: BTreeMap<usize, String>,
+    /// The texts the queue still lists of the result whose first OBX this is, each with
+    /// what it is known by.
+    pub(super) held: BTreeMap<usize, BTreeMap<Digest, String>>,
     /// The OBX that say less than a newer message did.
     pub(super) past: BTreeSet<usize>,
     /// What the queue knows the texts by whose result this message brings.
     pub(super) settled: Vec<String>,
+}
+
+impl Listing {
+    /// Returns the texts the queue lists of the result at the OBX `first` once its
+    /// message is stored: those it still lists, and the one with the digest `own`.
+    pub(super) fn texts_of(
+        &self,
+        first: Option<&usize>,
+        own: Option<Digest>,
+    ) -> BTreeMap<Digest, String> {
+        let held = first.and_then(|place| self.held.get(place));
+        let mut texts = held.cloned().unwrap_or_default();
+        let key = first.and_then(|place| self.known.get(place)).cloned();
+        texts.extend(own.zip(key));
+        texts
+    }
 }
 
 /// Returns what the failures queue lists of `texts` in the message `control` (MSH-10)
@@ -283,6 +303,7 @@ mod tests {
                 (4, key(sender, "M-1", 2)),
                 (5, key(sender, "M-0", 1)),
             ]),
+            held: BTreeMap::new(),
             past: BTreeSet::from([6]),
             settled: Vec::new(),
         };

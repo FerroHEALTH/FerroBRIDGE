@@ -327,6 +327,9 @@ impl Face {
             let texts =
                 pending::listed(&tally.pending, &tally.listing, (sender_of(routed), control));
             tally.open.extend(texts);
+            let replaced = tally.replaced.iter();
+            let replaced = replaced.map(|one| one.open(sender_of(routed), about));
+            tally.open.extend(replaced);
             (settled, tally)
         } else {
             (Settled::TableMaps, Tally::default())

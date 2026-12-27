@@ -24,6 +24,10 @@ pub(super) const TAKEN_AS_EARLIER: &str = "an earlier message brought this resul
 /// What the sender is told of a result that stands beside the one without a time.
 pub(super) const STORED_BESIDE: &str = "an earlier message brought this result with the same value and no time. This message brings another result with it and leaves out a part of that report, so it is stored as a report of its own and the value stands twice: correct the record by hand when the two are one measurement";
 
+/// What the sender is told of a final value that takes the place of a result in parts,
+/// of which a verified one is not sent again.
+pub(super) const VERIFIED_PART_GONE: &str = "this final value is stored and takes the place of the whole result, so a verified part that is not sent again stands no more, and nothing corrects it (OBX-11 `C`): when that part still holds, send each part again with `C`";
+
 /// What the sender is told of a result that is not final and meets a final one.
 pub(super) const STILL_FINAL: &str = "this result is not final and the record holds a final one of this test, so the final result still stands: when it does not hold, send `C` (OBX-11) with the value that holds";
 

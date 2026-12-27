@@ -59,6 +59,8 @@ pub struct Tally {
     pub pending: BTreeSet<usize>,
     /// What the results the bridge knows say of those texts, and of the ones listed before.
     pub(in crate::hl7v2) listing: Listing,
+    /// The final values that take the place of a verified part.
+    pub(in crate::hl7v2) replaced: Vec<correction::listed::Replaced>,
     /// What the message says of a report that stands and the record does not
     /// take in, as its sender is told it.
     pub left_out: Option<String>,
@@ -95,6 +97,7 @@ impl Tally {
         bundle: &Value,
     ) {
         self.listing = results.listing().clone();
+        self.replaced = results.replaced().to_vec();
         self.specimen_unkept = results.unkept();
         self.left_out = correction::answer::left_out(results.left_out());
         self.again = results.again();

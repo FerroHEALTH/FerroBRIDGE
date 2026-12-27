@@ -10,10 +10,10 @@
 //! time (OBX-14) is another result. In a report by specimen the OBX segments
 //! between a specimen and its first OBR are of the specimen, and of no order.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::map::zone::Zones;
-use ferrobridge_hl7v2::parse::{Field, Message, Segment};
+use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use jiff::Timestamp;
 
 use super::plan::{Said, Status};
@@ -68,8 +68,9 @@ pub struct Unit {
     pub ended: Option<Timestamp>,
     /// The code of the test (OBX-3.1), or its name without one.
     pub code: String,
-    /// What the failures queue knows its text by, when it is pending with one.
-    pub pending: Option<String>,
+    /// The digest of its text and what the failures queue knows that by, when it is
+    /// pending with one.
+    pub pending: Option<(Digest, String)>,
     /// What it says.
     pub said: Said,
 }
@@ -102,6 +103,7 @@ pub fn orders<'a>(
         .header()
         .and_then(|header| header.text(7))
         .and_then(|made| times::instant(made, zones));
+    let control_id = message.control_id().unwrap_or_default();
     let segments = message.segments();
     let mut orders: Vec<Order<'a>> = Vec::new();
     let mut control: Option<&'a Segment> = None;
@@ -148,7 +150,13 @@ pub fn orders<'a>(
                 let time = results
                     .checked_sub(1)
                     .and_then(|place| measured.get(place)?.as_ref());
-                add(order, store, (segment, comments), (results, time, at));
+                let of_message = (at, control_id);
+                add(
+                    order,
+                    store,
+                    (segment, comments),
+                    (results, time, of_message),
+                );
             }
             _ => {}
         }
@@ -157,10 +165,9 @@ pub fn orders<'a>(
     let texts = pending::texts(message, zones);
     for unit in orders.iter_mut().flat_map(|order| &mut order.units) {
         if let Some(first) = unit.segments.iter().find(|place| texts.contains(place)) {
-            unit.said.value = None;
+            let text = unit.said.value.take();
             unit.said.values.clear();
-            let control = message.control_id().unwrap_or_default();
-            unit.pending = Some(pending::key(sender, control, *first));
+            unit.pending = text.map(|text| (text, pending::key(sender, control_id, *first)));
         }
     }
     orders.retain(|order| !order.units.is_empty());
@@ -173,7 +180,7 @@ fn add<'a>(
     order: &mut Order<'_>,
     store: &dyn Store,
     (segment, comments): (&'a Segment, impl Iterator<Item = &'a Segment>),
-    (sequence, time, at): (usize, Option<&Stated>, Option<Timestamp>),
+    (sequence, time, (at, control_id)): (usize, Option<&Stated>, (Option<Timestamp>, &str)),
 ) {
     let measured = time.map(|time| measured_at(store, time));
     let what = digest(store, WHAT, test_of(segment));
@@ -205,10 +212,14 @@ fn add<'a>(
     };
     let status = Status::of(segment.text(11));
     let same = |unit: &&mut Unit| unit.said.what == what && unit.measured == measured;
-    let verified: BTreeSet<Digest> = value
+    let came = || {
+        let at = Location::segment("OBX", sequence).with_field(5);
+        format!("{at} of the message {control_id}")
+    };
+    let verified: BTreeMap<Digest, String> = value
         .iter()
         .filter(|_| status.is_verified())
-        .cloned()
+        .map(|value| (value.clone(), came()))
         .collect();
     let Some(unit) = order.units.iter_mut().find(same) else {
         order.units.push(Unit {

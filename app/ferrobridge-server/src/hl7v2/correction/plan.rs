@@ -11,7 +11,7 @@
 //! corrects it. No specification governs how a receiver decides it: our own
 //! design.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
 
@@ -104,8 +104,8 @@ pub struct Said {
     pub value: Option<Digest>,
     /// The value of each of its parts.
     pub values: BTreeSet<Digest>,
-    /// Those of them that are verified.
-    pub verified: BTreeSet<Digest>,
+    /// Those of them that are verified, each with where it came from.
+    pub verified: BTreeMap<Digest, String>,
     /// Each thing it says but the status.
     pub content: BTreeSet<Digest>,
     /// The device that measured it, and what a reader judges it by.
@@ -206,12 +206,21 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
     }
 }
 
-/// Whether `said`, which comes in parts again, leaves out the value of a verified part
-/// of `stored`. One final value in one part is that of the whole.
+/// Whether `said` leaves out the value of a verified part of `stored`, and is not one
+/// final value in one part. That one is of the whole, and what goes with it is told
+/// ([`verified_gone`]).
 // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
 fn changes_a_verified_part(stored: &Stored, said: &Said) -> bool {
-    let in_parts = said.values.len() > 1 || said.status == Status::FinalOpen;
-    in_parts && !stored.verified.is_subset(&said.values)
+    let is_whole = said.values.len() == 1 && said.status != Status::FinalOpen;
+    !is_whole && verified_gone(stored, said).next().is_some()
+}
+
+/// Returns where each verified part of `stored` came from whose value `said` does not
+/// have.
+pub fn verified_gone<'s>(stored: &'s Stored, said: &Said) -> impl Iterator<Item = &'s str> {
+    let parts = stored.verified.iter();
+    let gone = parts.filter(|(value, _)| !said.values.contains(value));
+    gone.map(|(_, came)| came.as_str())
 }
 
 /// Returns what `said` does to the final result `stored` of the same value.
@@ -279,9 +288,9 @@ pub fn is_apart(stored: &Stored, said: &Said) -> Result<bool, Refusal> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::BTreeMap;
 
-    use super::{Plan, Refusal, Said, Status, decide, is_apart};
+    use super::{Plan, Refusal, Said, Status, decide, is_apart, verified_gone};
     use crate::identity::placed::Digest;
     use crate::identity::result::{Finality, Mark, Stored};
 
@@ -306,7 +315,7 @@ mod tests {
             status: Status::of(Some(status)),
             what: Digest::of(b"potassium"),
             values: value.iter().cloned().collect(),
-            verified: BTreeSet::new(),
+            verified: BTreeMap::new(),
             content: comments
                 .iter()
                 .map(|comment| Digest::of(comment.as_bytes()))
@@ -325,7 +334,7 @@ mod tests {
             content: said.content.clone(),
             mark: said.mark.clone(),
             verified: said.verified.clone(),
-            pending: None,
+            pending: BTreeMap::new(),
             finality: said.status.finality(),
             corrected: (said.status == Status::Corrects).then(|| String::from("corrected")),
             at: said.at,
@@ -621,7 +630,7 @@ mod tests {
             values: valued().map(|(_, text)| value(text)).collect(),
             verified: valued()
                 .filter(|(status, _)| of(status).is_verified())
-                .map(|(_, text)| value(text))
+                .map(|(_, text)| (value(text), (*text).to_owned()))
                 .collect(),
             ..whole
         }
@@ -647,7 +656,15 @@ mod tests {
                 "{second}"
             );
         }
-        assert_eq!(REPLACES, decide(&stands, &in_parts(&[("F", "4.6")], 20)));
+        let whole = in_parts(&[("F", "4.6")], 20);
+        assert_eq!(REPLACES, decide(&stands, &whole));
+        let gone: Vec<&str> = verified_gone(&stands, &whole).collect();
+        assert_eq!(vec!["4.5"], gone, "a person is told of it");
+        assert_eq!(
+            Err(Refusal::AlreadyFinal),
+            decide(&stands, &in_parts(&[("F", "")], 20)),
+            "no value takes a verified one away"
+        );
     }
 
     #[test]

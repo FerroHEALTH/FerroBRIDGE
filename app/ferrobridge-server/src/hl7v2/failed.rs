@@ -126,7 +126,7 @@ pub(super) async fn noted(
         .resolve(
             lane,
             &answered.settled,
-            "a later message brought the result",
+            "a later message brought the result, or says that there is none",
         )
         .await
     {
