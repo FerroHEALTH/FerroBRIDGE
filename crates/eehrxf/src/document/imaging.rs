@@ -158,10 +158,14 @@ const IMPRESSION: &str = "impression";
 
 /// The section and the text of each kind of note the value set has no code for.
 /// Its text stands before the words, so a possible diagnosis is not read as the
-/// conclusion.
-const NAMED: [(&str, &str); 3] = [
+/// conclusion, and what limits the findings stands with them under its own name.
+const NAMED: [(&str, &str); 7] = [
     ("history", "Clinical indication"),
     ("procedure", "Procedure summary"),
+    ("findings", "Comment"),
+    ("findings", "Confounding factors"),
+    ("findings", "Imaging quality"),
+    ("findings", "Imaging quality description"),
     (IMPRESSION, "Imaging differential diagnosis"),
 ];
 

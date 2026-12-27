@@ -114,6 +114,58 @@ fn the_words_of_a_report_stand_in_their_sections_and_none_is_made_up() -> Result
     Ok(())
 }
 
+/// What limits the findings stands with them, each under its own name, and in no other
+/// section (#3504).
+#[test]
+fn what_qualifies_the_findings_stands_in_their_section() -> Result<(), Box<dyn Error>> {
+    let mut canonical = with_only(&[
+        element("at0008", "Imaging findings", "Synthetic nodule of 7 mm."),
+        element("at0023", "Comment", "Synthetic remark."),
+        element("at0063", "Imaging quality", "Synthetic poor."),
+        element(
+            "at0057",
+            "Imaging quality description",
+            "Synthetic motion blur.",
+        ),
+    ])?;
+    let event = canonical
+        .pointer_mut("/content/0/data/events/0")
+        .ok_or("the event of the result")?;
+    event["state"] = serde_json::json!({
+        "_type": "ITEM_TREE",
+        "name": {"_type": "DV_TEXT", "value": "Tree"},
+        "archetype_node_id": "at0047",
+        "items": [element("at0048", "Confounding factors", "Synthetic patient moved.")]
+    });
+    let (mut document, study) = mapped(&canonical)?;
+    with_sections(&mut document, &study)?;
+    let bundle = conforming(document)?;
+    let qualifying = [
+        "Comment: Synthetic remark.",
+        "Confounding factors: Synthetic patient moved.",
+        "Imaging quality: Synthetic poor.",
+        "Imaging quality description: Synthetic motion blur.",
+    ];
+    let findings = section(&bundle, "59776-5")?.ok_or("the findings")?;
+    let held = notes(&findings);
+    assert_eq!(
+        [&["Synthetic nodule of 7 mm."][..], &qualifying[..]].concat(),
+        held,
+        "{findings}"
+    );
+    for other in only(&bundle, "Composition")?["section"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|section| section["code"]["coding"][0]["code"] != "59776-5")
+    {
+        for words in qualifying {
+            assert!(!other.to_string().contains(words), "{words}: {other}");
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn a_required_section_without_words_says_that_the_record_has_none() -> Result<(), Box<dyn Error>> {
     let canonical = with_only(&[element(
