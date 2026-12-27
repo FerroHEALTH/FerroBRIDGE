@@ -145,9 +145,10 @@ async fn mount_search(cdr: &MockServer, version: &str, composition: &serde_json:
             "columns": [
                 { "name": "ehr_id", "path": "/ehr_id/value" },
                 { "name": "version_uid", "path": "/uid/value" },
-                { "name": "composition", "path": "" }
+                { "name": "composition", "path": "" },
+                { "name": "version_state", "path": "/lifecycle_state/defining_code/code_string" }
             ],
-            "rows": [[EHR_ID, version, composition]]
+            "rows": [[EHR_ID, version, composition, super::stub::COMPLETE]]
         })))
         .mount(cdr)
         .await;

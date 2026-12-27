@@ -13,6 +13,7 @@ use wiremock::matchers;
 
 use super::super::VERSION_ONE;
 use super::super::first_issue;
+use super::super::stub::COMPLETE;
 use super::AQL;
 use super::OTHER_CONTAINER;
 use super::counts;
@@ -26,6 +27,7 @@ use super::result_set;
 use super::row;
 use super::searching;
 use super::searching_with;
+use super::stated_row;
 
 /// Returns the path and query of an absolute link under the test base.
 fn relative(url: &str) -> &str {
@@ -161,8 +163,8 @@ async fn the_next_link_round_trips_across_a_page_boundary_in_a_stable_order()
             serde_json::json!({ "offset": 0, "fetch": 2 }),
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(result_set(&[
-            row(VERSION_ONE, &composition),
-            row(&second, &composition),
+            stated_row(VERSION_ONE, &composition, COMPLETE),
+            stated_row(&second, &composition, COMPLETE),
         ])))
         .mount(&harness.cdr)
         .await;
@@ -172,7 +174,11 @@ async fn the_next_link_round_trips_across_a_page_boundary_in_a_stable_order()
             serde_json::json!({ "offset": 1, "fetch": 2 }),
         ))
         .respond_with(
-            ResponseTemplate::new(200).set_body_json(result_set(&[row(&second, &composition)])),
+            ResponseTemplate::new(200).set_body_json(result_set(&[stated_row(
+                &second,
+                &composition,
+                COMPLETE,
+            )])),
         )
         .mount(&harness.cdr)
         .await;

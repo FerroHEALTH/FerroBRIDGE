@@ -161,10 +161,20 @@ mappings:
           - path: "careflow_step/value"
             value: "Dose administration aborted"
 
+  # NOTE: the IPS code system absent-unknown and SNOMED CT 787482006 say that there is no
+  # vaccination, or that nothing is known of one, which is no vaccine given (#3219).
   - name: "vaccineCode"
     with:
       fhir: "$resource.vaccineCode"
       openehr: "$archetype/description[at0017]/items[at0020]"
+    fhirCondition:
+      targetRoot: "$resource.vaccineCode"
+      targetAttribute: "coding.code"
+      operator: "not of"
+      criteria:
+        - "787482006"
+        - "no-immunization-info"
+        - "no-known-immunizations"
 
   - name: "occurrence"
     with:

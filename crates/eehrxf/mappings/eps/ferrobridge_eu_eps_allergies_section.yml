@@ -45,6 +45,16 @@ mappings:
     with:
       fhir: "entry"
       openehr: "$archetype/items[openEHR-EHR-EVALUATION.adverse_reaction_risk.v2]"
+    # NOTE: FHIR R4 ait-1: an allergy has a clinicalStatus, and the binding is required, so one whose
+    # status has no code is no entry. The summary quotes it in the narrative of the section (#3218).
+    openehrCondition:
+      targetRoot: "$archetype/items[openEHR-EHR-EVALUATION.adverse_reaction_risk.v2]"
+      targetAttribute: "data[at0001]/items[at0130]/defining_code/code_string"
+      operator: "one of"
+      criterias:
+        - "at0131"
+        - "at0132"
+        - "resolved"
     followedBy:
       mappings:
         - name: "entry"

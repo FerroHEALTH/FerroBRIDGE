@@ -32,10 +32,20 @@ mappings:
           - path: "profile"
             value: "http://hl7.eu/fhir/base/StructureDefinition/condition-eu-core"
 
+  # NOTE: R4 condition-code and the IPS code system absent-unknown: a code that says there is no
+  # problem is none, which CKM EVALUATION.problem_diagnosis.v1 has no place for (#3219).
   - name: "problemDiagnosis"
     with:
       fhir: "$resource.code"
       openehr: "$archetype/data[at0001]/items[at0002]"
+    fhirCondition:
+      targetRoot: "$resource.code"
+      targetAttribute: "coding.code"
+      operator: "not of"
+      criteria:
+        - "160245001"
+        - "no-problem-info"
+        - "no-known-problems"
 
   - name: "onset"
     with:
@@ -204,38 +214,194 @@ mappings:
                   - "at0074"
                   - "at0075"
 
-        - name: "verificationConfirmed"
+        # Confirmed needs every part that is recorded to say so. A part in words, or in a code of another
+        # terminology, may say "refuted", so beside one there is no confirmed (#3218).
+        - name: "verificationEstablished"
           with:
-            fhir: "verificationStatus"
+            fhir: "$resource"
             openehr: "$archetype"
           openehrCondition:
             targetRoot: "$archetype"
-            targetAttributes:
-              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
-              - "data[at0001]/items[at0073]/defining_code/code_string"
-            operator: "not of"
-            criterias:
-              - "at0088"
-              - "at0016"
-              - "at0017"
-              - "at0074"
-              - "at0075"
-          manual:
-            - name: "confirmed"
-              fhir:
-                - path: "coding.system"
-                  value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
-                - path: "coding.code"
-                  value: "confirmed"
-              openehrCondition:
-                targetRoot: "$archetype"
-                targetAttributes:
-                  - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
-                  - "data[at0001]/items[at0073]/defining_code/code_string"
-                operator: "one of"
-                criterias:
-                  - "at0018"
-                  - "at0076"
+            targetAttribute: "data[at0001]/items[at0073]"
+            operator: "empty"
+          followedBy:
+            mappings:
+              - name: "establishedAlone"
+                with:
+                  fhir: "verificationStatus"
+                  openehr: "$archetype"
+                manual:
+                  - name: "confirmed"
+                    fhir:
+                      - path: "coding.system"
+                        value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
+                      - path: "coding.code"
+                        value: "confirmed"
+                    openehrCondition:
+                      targetRoot: "$archetype"
+                      targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+                      operator: "one of"
+                      criteria: "at0018"
+
+        - name: "verificationConfirmed"
+          with:
+            fhir: "$resource"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]"
+            operator: "empty"
+          followedBy:
+            mappings:
+              - name: "confirmedAlone"
+                with:
+                  fhir: "verificationStatus"
+                  openehr: "$archetype"
+                manual:
+                  - name: "confirmed"
+                    fhir:
+                      - path: "coding.system"
+                        value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
+                      - path: "coding.code"
+                        value: "confirmed"
+                    openehrCondition:
+                      targetRoot: "$archetype"
+                      targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+                      operator: "one of"
+                      criteria: "at0076"
+
+        - name: "verificationEstablishedAndConfirmed"
+          with:
+            fhir: "$resource"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+            operator: "one of"
+            criteria: "at0018"
+          followedBy:
+            mappings:
+              - name: "confirmedByBoth"
+                with:
+                  fhir: "verificationStatus"
+                  openehr: "$archetype"
+                manual:
+                  - name: "confirmed"
+                    fhir:
+                      - path: "coding.system"
+                        value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
+                      - path: "coding.code"
+                        value: "confirmed"
+                    openehrCondition:
+                      targetRoot: "$archetype"
+                      targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+                      operator: "one of"
+                      criteria: "at0076"
+
+        # R4 binds verificationStatus as required, so a part no row above knows is quoted in a note, with
+        # the other part beside it, and never stands in the element as a text (#3218).
+        - name: "certaintyRecorded"
+          with:
+            fhir: "$resource"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/items[at0073]"
+            operator: "not empty"
+          followedBy:
+            mappings:
+              - name: "certaintyNotKnown"
+                with:
+                  fhir: "$resource"
+                  openehr: "$archetype"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+                  operator: "not of"
+                  criterias:
+                    - "at0074"
+                    - "at0075"
+                    - "at0076"
+                followedBy:
+                  mappings:
+                    - name: "certaintyQuoted"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/items[at0073]"
+                      mappingCode: "quotedDiagnosticCertainty"
+
+                    - name: "statusBesideIt"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]"
+                      mappingCode: "quotedDiagnosticStatus"
+
+        - name: "diagnosticStatusRecorded"
+          with:
+            fhir: "$resource"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]"
+            operator: "not empty"
+          followedBy:
+            mappings:
+              - name: "diagnosticStatusNotKnown"
+                with:
+                  fhir: "$resource"
+                  openehr: "$archetype"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+                  operator: "not of"
+                  criterias:
+                    - "at0016"
+                    - "at0017"
+                    - "at0018"
+                    - "at0088"
+                followedBy:
+                  mappings:
+                    - name: "withNoCertainty"
+                      with:
+                        fhir: "$resource"
+                        openehr: "$archetype"
+                      openehrCondition:
+                        targetRoot: "$archetype"
+                        targetAttribute: "data[at0001]/items[at0073]"
+                        operator: "empty"
+                      followedBy:
+                        mappings:
+                          - name: "statusQuoted"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]"
+                            mappingCode: "quotedDiagnosticStatus"
+
+                    - name: "withACertainty"
+                      with:
+                        fhir: "$resource"
+                        openehr: "$archetype"
+                      openehrCondition:
+                        targetRoot: "$archetype"
+                        targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+                        operator: "one of"
+                        criterias:
+                          - "at0074"
+                          - "at0075"
+                          - "at0076"
+                      followedBy:
+                        mappings:
+                          - name: "certaintyBesideIt"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/items[at0073]"
+                            mappingCode: "quotedDiagnosticCertainty"
+
+                          - name: "statusBesideACertainty"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]"
+                            mappingCode: "quotedDiagnosticStatus"
 
         # The clinical status, the first of these rows that holds. A stated status wins over a date, since
         # CKM problem_diagnosis.v1 at0030 is the date "of resolution or remission": a cancer that relapsed

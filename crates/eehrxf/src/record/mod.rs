@@ -23,6 +23,8 @@
     reason = "a composition of any template is read as canonical JSON, which no one model types"
 )]
 
+mod drafts;
+pub mod quoted;
 mod same;
 mod stated;
 
@@ -35,6 +37,7 @@ use openehr_mapping_core::subject::Subject;
 use serde_json::{Map, Value, json};
 
 use crate::crosswalk::patient_summary::PATIENT_SUMMARY_TEMPLATE;
+use quoted::Quoted;
 use same::Listed;
 
 /// The archetype of an ad hoc section.
@@ -193,6 +196,9 @@ pub enum Why {
     /// It is a procedure that is planned, requested, scheduled or postponed,
     /// so it is none the patient underwent.
     Planned,
+    /// It stands in a draft its author has not finished, with no finished
+    /// version below it (RM Release-1.1.0 Common, §Version Lifecycle).
+    Draft,
     /// It is a problem the record marks as refuted, so it is none of the
     /// patient's.
     Refuted,
@@ -355,6 +361,11 @@ pub struct Gathered {
     pub unplaced: Vec<Unplaced>,
     /// The statements that the patient has none.
     pub exclusions: Vec<Exclusion>,
+    /// The entries no document can hold, in the words of the record.
+    pub quoted: Vec<Quoted>,
+    /// How many documents of each section have a later version that is not
+    /// finished.
+    rewritten: BTreeMap<&'static str, usize>,
 }
 
 /// Gathers the entries a patient summary lists from `compositions`, every
@@ -462,6 +473,14 @@ fn elsewhere<'a>(
             }));
     } else if is_refuted(entry) {
         name(&sections, Why::Refuted);
+    } else if let Some(text) = stated::without_clinical_status(entry) {
+        if listed.add(entry) {
+            gathered.quoted.extend(sections.iter().map(|home| Quoted {
+                slice: home.slice,
+                text: text.clone(),
+                origin: Origin::of(composition),
+            }));
+        }
     } else if let [home] = *sections.as_slice() {
         if listed.add(entry) {
             gathered.runs.push(housed(composition, home, entry));
@@ -521,6 +540,13 @@ pub fn lines(unplaced: &[Unplaced]) -> Vec<String> {
             counted(planned, "procedure is", "procedures are")
         ));
     }
+    let drafts = count(&[Why::Draft]);
+    if drafts > 0 {
+        lines.push(format!(
+            "{} in a draft its author has not finished, and not in this summary.",
+            counted(drafts, "entry is", "entries are")
+        ));
+    }
     let refuted = count(&[Why::Refuted]);
     if refuted > 0 {
         lines.push(format!(
@@ -570,6 +596,7 @@ fn mapped_in_place(composition: &Value, home: Option<&'static Home>, entry: &Val
         && !stated::is_planned(entry)
         && stated::never_had(entry).is_none()
         && !is_refuted(entry)
+        && stated::without_clinical_status(entry).is_none()
         && items(composition, "content").any(|section| {
             home_of(section) == Some(home)
                 && items(section, "items").any(|held| std::ptr::eq(held, entry))

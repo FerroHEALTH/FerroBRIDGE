@@ -108,17 +108,25 @@ pub(super) async fn entry_units(
     } = read;
     let source = render::composition_url(client.base_url(), ehr_id, version)?;
     let subject = render::subject_of(facade, ehr_id).await?;
-    let origin = render::Origin::new(facade, id, version, &source, subject.as_ref());
+    let draft = plan.unfinished.contains(version.value());
+    let origin =
+        render::Origin::new(facade, id, version, &source, subject.as_ref()).of_draft(draft);
     let origin = match why {
         Read::Counted(binding) => origin.counting(binding),
         Read::Answered(order) => origin.ordered(order),
     };
-    Ok(render::render_units(
+    let mut units = render::render_units(
         plan.program.program(),
         plan.program.index(),
         &entry.view(composition),
         origin,
         plan.session,
     )
-    .await?)
+    .await?;
+    if draft {
+        units
+            .others
+            .retain(|(resource_type, _, _)| crate::facade::draft::has_code(resource_type));
+    }
+    Ok(units)
 }

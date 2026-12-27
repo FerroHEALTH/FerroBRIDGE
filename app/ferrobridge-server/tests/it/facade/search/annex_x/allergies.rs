@@ -27,6 +27,11 @@ use super::super::super::Harness;
 use super::super::super::call;
 use super::BASE;
 use super::annex_x;
+use super::groups::group_allergy_intolerance;
+use super::groups::group_condition;
+use super::groups::group_immunisation;
+use super::groups::group_medication_use;
+use super::groups::group_procedure;
 use super::groups::subject;
 use super::node_of;
 
@@ -261,79 +266,91 @@ async fn every_note_of_a_reaction_is_kept_in_its_order() -> Result<(), Box<dyn E
 #[tokio::test]
 async fn a_code_that_says_there_is_none_is_refused_and_never_an_entry() -> Result<(), Box<dyn Error>>
 {
-    // IPS ValueSet absent-or-unknown-allergies-uv-ips, and R4 allergyintolerance-code and
-    // condition-code for the SNOMED CT ones.
+    // The IPS code system absent-unknown-uv-ips, and SNOMED CT 716186003 "No known allergy" with
+    // the concepts below it, the retired 160244002, 160245001, 787480003, 787481004 and 787482006.
     const ABSENT: &str = "http://hl7.org/fhir/uv/ips/CodeSystem/absent-unknown-uv-ips";
     const SNOMED: &str = "http://snomed.info/sct";
     let harness = annex_x().await?;
-    for (kind, profile, system, code) in [
+    for (group, snomed, absent) in [
         (
-            "AllergyIntolerance",
-            "allergyIntolerance-eu-core",
-            SNOMED,
-            "716186003",
+            group_allergy_intolerance(),
+            &[
+                "716186003",
+                "409137002",
+                "428197003",
+                "428607008",
+                "429625007",
+                "716220001",
+                "1003774007",
+                "160244002",
+            ][..],
+            &[
+                "no-allergy-info",
+                "no-known-allergies",
+                "no-known-medication-allergies",
+                "no-known-environmental-allergies",
+                "no-known-food-allergies",
+            ][..],
         ),
         (
-            "AllergyIntolerance",
-            "allergyIntolerance-eu-core",
-            ABSENT,
-            "no-allergy-info",
+            group_condition(),
+            &["160245001"],
+            &["no-problem-info", "no-known-problems"],
         ),
         (
-            "AllergyIntolerance",
-            "allergyIntolerance-eu-core",
-            ABSENT,
-            "no-known-allergies",
+            group_procedure(),
+            &["787480003"],
+            &["no-procedure-info", "no-known-procedures"],
         ),
         (
-            "AllergyIntolerance",
-            "allergyIntolerance-eu-core",
-            ABSENT,
-            "no-known-medication-allergies",
+            group_medication_use(),
+            &["787481004"],
+            &["no-medication-info", "no-known-medications"],
         ),
         (
-            "AllergyIntolerance",
-            "allergyIntolerance-eu-core",
-            ABSENT,
-            "no-known-environmental-allergies",
-        ),
-        (
-            "AllergyIntolerance",
-            "allergyIntolerance-eu-core",
-            ABSENT,
-            "no-known-food-allergies",
-        ),
-        ("Condition", "condition-eu-core", SNOMED, "160245001"),
-        ("Condition", "condition-eu-core", ABSENT, "no-problem-info"),
-        (
-            "Condition",
-            "condition-eu-core",
-            ABSENT,
-            "no-known-problems",
+            group_immunisation(),
+            &["787482006"],
+            &["no-immunization-info", "no-known-immunizations"],
         ),
     ] {
-        let about = if kind == "Condition" {
-            "subject"
-        } else {
-            "patient"
-        };
-        let mut resource = json!({
-            "resourceType": kind,
-            "meta": { "profile": [format!("{BASE}/{profile}")] },
-            "code": { "coding": [{ "system": system, "code": code, "display": "None" }]}
-        });
-        resource[about] = subject();
-        let body = told(&harness, &resource).await?;
+        let mut resource = group.resource;
+        resource["meta"] = json!({ "profile": [group.profile] });
+        let codes = snomed
+            .iter()
+            .map(|code| (SNOMED, code))
+            .chain(absent.iter().map(|code| (ABSENT, code)));
         assert!(
-            body["issue"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|issue| issue["severity"] == "error"),
-            "{kind} {code}: {body}"
+            !refused(&told(&harness, &resource).await?),
+            "{} as it is",
+            group.name
         );
+        for (system, code) in codes {
+            let none = json!({ "coding": [{ "system": system, "code": code, "display": "None" }]});
+            let place = match group.resource_type {
+                "MedicationStatement" => "/contained/0/code",
+                "Immunization" => "/vaccineCode",
+                _ => "/code",
+            };
+            *resource.pointer_mut(place).ok_or("a code")? = none;
+            let body = told(&harness, &resource).await?;
+            assert!(refused(&body), "{} {code}: {body}", group.name);
+            assert!(
+                body.to_string().contains("states that there is none"),
+                "{} {code} is told apart: {body}",
+                group.name
+            );
+        }
     }
     Ok(())
+}
+
+/// Whether the outcome `body` holds an error.
+fn refused(body: &serde_json::Value) -> bool {
+    body["issue"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|issue| issue["severity"] == "error")
 }
 
 #[tokio::test]
@@ -421,5 +438,101 @@ async fn a_last_reaction_recorded_as_no_date_is_left_out_and_the_allergy_read()
         assert_eq!(sent["code"], back["code"], "{value}: {back}");
         assert!(back["lastOccurrence"].is_null(), "{value}: {back}");
     }
+    Ok(())
+}
+
+/// Returns a stored allergy whose element `code` holds the text `words`.
+fn worded(harness: &Harness, code: &str, words: &str) -> Result<serde_json::Value, Box<dyn Error>> {
+    let mut stored = harness.composition_under(CONTEXT, &allergy(json!({})));
+    let items = stored
+        .pointer_mut("/content/0/items/0/data/items")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or("the risk's items")?;
+    items.retain(|item| item["archetype_node_id"] != code);
+    items.push(json!({
+        "_type": "ELEMENT",
+        "name": { "_type": "DV_TEXT", "value": "A synthetic name" },
+        "archetype_node_id": code,
+        "value": { "_type": "DV_TEXT", "value": words }
+    }));
+    Ok(stored)
+}
+
+#[tokio::test]
+async fn a_status_in_words_is_quoted_and_never_a_status_without_a_code()
+-> Result<(), Box<dyn Error>> {
+    // CKM adverse_reaction_risk.v2 at0063 and at0130 take a text beside their codes (#3218).
+    let harness = annex_x().await?;
+    for (code, element, words) in [
+        ("at0063", "verificationStatus", "Refuted"),
+        ("at0130", "clinicalStatus", "Resolved"),
+    ] {
+        let back = read_back(&harness, worded(&harness, code, words)?)?;
+        assert!(back[element].is_null(), "the binding is required: {back}");
+        assert_eq!(
+            json!([{ "text": format!("{element} in the record: {words}") }]),
+            back["note"],
+            "{back}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_value_in_words_stands_beside_the_code_or_the_date_it_is_none_of()
+-> Result<(), Box<dyn Error>> {
+    const ABSENT: &str = "http://hl7.org/fhir/StructureDefinition/data-absent-reason";
+    const RECORDED: &str = "https://ferrobridge.eu/fhir/StructureDefinition/recorded-value";
+    let harness = annex_x().await?;
+    for (code, element, words) in [
+        ("at0101", "criticality", "Severe"),
+        ("at0117", "lastOccurrence", "At the age of twelve"),
+    ] {
+        let back = read_back(&harness, worded(&harness, code, words)?)?;
+        assert!(back[element].is_null(), "{back}");
+        let extensions = back[format!("_{element}")]["extension"]
+            .as_array()
+            .ok_or_else(|| format!("the element says why: {back}"))?;
+        let held = |url: &str| extensions.iter().find(|held| held["url"] == url);
+        assert_eq!(
+            Some("unknown"),
+            held(ABSENT).and_then(|held| held["valueCode"].as_str()),
+            "{back}"
+        );
+        assert_eq!(
+            Some(words),
+            held(RECORDED).and_then(|held| held["valueCodeableConcept"]["text"].as_str()),
+            "{back}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_coded_status_has_no_words_beside_it() -> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let sent = allergy(json!({
+        "clinicalStatus": { "coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+            "code": "resolved"
+        }]},
+        "verificationStatus": { "coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification",
+            "code": "refuted"
+        }]},
+        "criticality": "high",
+        "lastOccurrence": "2024-05-04T09:30:00Z"
+    }));
+    let back = read_back(&harness, harness.composition_under(CONTEXT, &sent))?;
+    for (element, code) in [
+        ("clinicalStatus", "resolved"),
+        ("verificationStatus", "refuted"),
+    ] {
+        assert_eq!(code, back[element]["coding"][0]["code"], "{back}");
+        assert!(back[element]["text"].is_null(), "{back}");
+    }
+    assert_eq!("high", back["criticality"], "{back}");
+    assert!(back["_criticality"].is_null(), "{back}");
+    assert!(back["_lastOccurrence"].is_null(), "{back}");
     Ok(())
 }

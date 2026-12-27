@@ -392,6 +392,14 @@ pub enum CdrError {
         /// The `_type` the body declared, when it declared one.
         found: Option<String>,
     },
+    /// A version names a lifecycle state openEHR does not define.
+    #[error(
+        "the CDR answered a version in the lifecycle state {code:?}, which openEHR does not define"
+    )]
+    Lifecycle {
+        /// The code the version names.
+        code: String,
+    },
     /// The engine read an answer and kept no record of it.
     #[error("the CDR answer was read and not recorded")]
     Unrecorded,
@@ -423,6 +431,7 @@ impl CdrError {
             Self::Body { .. } => "body",
             Self::CommittedBody { .. } => "committed-body",
             Self::NotOperationalTemplate { .. } => "not-operational-template",
+            Self::Lifecycle { .. } => "lifecycle-state",
             Self::Unrecorded => "unrecorded",
         }
     }

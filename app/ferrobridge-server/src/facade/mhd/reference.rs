@@ -180,6 +180,9 @@ pub(super) async fn read(
     )
     .await?;
     let assembled = handlers::read::assembled(facade, access, client, id).await?;
+    if assembled.draft {
+        return Err(crate::facade::draft::unfinished(&format!("{DOCUMENT_REFERENCE}/{id}")).into());
+    }
     match describe(facade, id, &assembled.bundle, &assembled.composition) {
         Ok((described, _)) => Ok(described),
         // NOTE: ITI TF-2: 3.67.4.2.2 has the responder report an error by an HTTP error code with an
@@ -212,7 +215,7 @@ pub(super) async fn search(
     let mut found = Vec::new();
     let mut left_out = Vec::new();
     for ehr_id in &ehrs {
-        for listed in listing::listed(facade, client, listing::Scope::Ehr(ehr_id)).await? {
+        for listed in listing::in_ehr(facade, client, ehr_id, &mut left_out).await? {
             let bundle = handlers::read::assemble(
                 facade,
                 access,
@@ -224,6 +227,10 @@ pub(super) async fn search(
                     binding: &listed.binding,
                     version: &listed.version,
                     composition: &listed.composition,
+                    draft: false,
+                    // NOTE: no specification governs this: our own design; the bundle is read for its
+                    // description alone, which has no place for the mark.
+                    later_draft: false,
                 },
             )
             .await?;

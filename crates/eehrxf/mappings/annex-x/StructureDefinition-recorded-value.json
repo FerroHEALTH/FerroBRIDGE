@@ -8,7 +8,7 @@
   "experimental": false,
   "date": "2026-12-25",
   "publisher": "Cadasto B.V.",
-  "description": "What the record holds for a required element that takes a code of FHIR alone, when no code of FHIR says the same. It stands on the element in place of its value.",
+  "description": "What the record holds for an element that takes a code or a date of FHIR alone, when no code of FHIR says the same. It stands on the element in place of its value.",
   "copyright": "Cadasto B.V., under the Business Source License 1.1.",
   "fhirVersion": "4.0.1",
   "kind": "complex-type",
@@ -16,7 +16,7 @@
   "context": [
     {
       "type": "element",
-      "expression": "code"
+      "expression": "Element"
     }
   ],
   "type": "Extension",
@@ -28,7 +28,7 @@
         "id": "Extension",
         "path": "Extension",
         "short": "The value the record holds",
-        "definition": "What the record holds for a required element that takes a code of FHIR alone, when no code of FHIR says the same. It stands on the element in place of its value.",
+        "definition": "What the record holds for an element that takes a code or a date of FHIR alone, when no code of FHIR says the same. It stands on the element in place of its value.",
         "min": 0,
         "max": "1"
       },

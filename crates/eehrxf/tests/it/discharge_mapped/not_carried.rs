@@ -237,3 +237,73 @@ fn a_comment_a_sent_report_leaves_out_is_named_in_the_hospital_course() {
         None
     );
 }
+
+// NOTE: IPS 2.0.1, Empty Sections and Missing Data: a coded entry says "No known problems", which
+// CKM EVALUATION.problem_diagnosis.v1 has no place for (#3219).
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn an_entry_that_says_there_is_none_is_left_out_and_named_and_the_rest_is_kept()
+-> Result<(), Box<dyn Error>> {
+    let mut document: Value = serde_json::from_str(&noted()?)?;
+    let entries = document["entry"].as_array_mut().ok_or("the entries")?;
+    let real = entries
+        .iter()
+        .find(|entry| entry["resource"]["resourceType"] == "Condition")
+        .cloned()
+        .ok_or("the Condition")?;
+    // It stands beside the diagnosis, so its reference to the patient resolves as that one does.
+    let (base, _) = real["fullUrl"]
+        .as_str()
+        .and_then(|url| url.rsplit_once('/'))
+        .ok_or("the address of the Condition")?;
+    let url = format!("{base}/none-known");
+    let mut none = real.clone();
+    none["fullUrl"] = url.clone().into();
+    none["resource"]["id"] = "none-known".into();
+    if let Some(resource) = none["resource"].as_object_mut() {
+        resource.remove("text");
+    }
+    none["resource"]["code"] = serde_json::json!({"coding": [{
+        "system": "http://hl7.org/fhir/uv/ips/CodeSystem/absent-unknown-uv-ips",
+        "code": "no-known-problems"
+    }]});
+    entries.push(none);
+    let sections = entries
+        .iter_mut()
+        .map(|entry| &mut entry["resource"])
+        .find(|resource| resource["resourceType"] == "Composition")
+        .and_then(|composition| composition["section"].as_array_mut())
+        .ok_or("the sections")?;
+    let named = sections
+        .iter_mut()
+        .filter_map(|section| section.get_mut("entry")?.as_array_mut())
+        .find(|named| !named.is_empty())
+        .ok_or("the section with the diagnosis")?;
+    // The statement stands first, so the diagnosis after it keeps its place.
+    named.insert(0, serde_json::json!({ "reference": url }));
+    let text = serde_json::to_string(&document)?;
+    let composition = received(&text)?;
+    assert!(
+        composition
+            .not_carried()
+            .iter()
+            .any(|path| path.starts_with("Composition.section") && path.ends_with(".entry[0]")),
+        "{:?}",
+        composition.not_carried()
+    );
+    let canonical: Value = serde_json::from_str(composition.composition())?;
+    assert_eq!(canonical["feeder_audit"]["original_content"]["value"], text);
+    let content = canonical["content"].to_string();
+    assert_eq!(
+        1,
+        content
+            .matches("\"archetype_node_id\":\"openEHR-EHR-EVALUATION.problem_diagnosis.")
+            .count(),
+        "the diagnosis alone is stored: {content}"
+    );
+    assert!(!content.contains("no-known-problems"), "{content}");
+    Ok(())
+}

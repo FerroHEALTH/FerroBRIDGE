@@ -27,6 +27,7 @@
 )]
 
 pub mod deletions;
+mod drafts;
 pub mod dry_run;
 pub mod fhir_omop;
 pub mod history;
@@ -154,6 +155,10 @@ pub enum RunError {
     /// The visit query could not be narrowed to the EHRs a pass touched.
     #[error("the visit query could not be narrowed to the EHRs a pass touched")]
     Narrowed(#[source] Box<crate::aql::AqlError>),
+    /// The CDR did not say which versions are drafts, or what stands below
+    /// them.
+    #[error("the CDR did not say which finished versions stand below the drafts")]
+    Drafts(#[source] Box<crate::cdr::drafts::DraftError>),
     /// The CDR did not answer a template fetch.
     #[error("the CDR did not serve a template the compositions name")]
     Template(#[source] Box<crate::mappings::Error>),
@@ -210,6 +215,7 @@ impl RunError {
         match self {
             Self::Compositions(_)
             | Self::Visits(_)
+            | Self::Drafts(_)
             | Self::Template(_)
             | Self::Deletion { .. }
             | Self::Presence(_) => Stop::Cdr,
@@ -406,7 +412,7 @@ pub async fn run<M: Mapper>(
         zone: settings.time_zone.clone(),
     };
     let mut templates = Templates::new();
-    let mut seen = BTreeSet::new();
+    let mut met = Met::default();
     let stream = cdr.query_aql_keyset_rows(
         request(query, options.since.as_deref()),
         query.keyset(),
@@ -435,7 +441,7 @@ pub async fn run<M: Mapper>(
             &batch,
             &page,
             &mut templates,
-            &mut seen,
+            &mut met,
             writer,
             &mut report,
         ))
@@ -447,6 +453,15 @@ pub async fn run<M: Mapper>(
             break;
         }
     }
+    Box::pin(below_drafts(
+        &batch,
+        (settings, options.since.as_deref()),
+        &mut templates,
+        &mut met,
+        writer,
+        &mut report,
+    ))
+    .await?;
 
     // NOTE: no specification governs this: our own design; an incremental run or a retry
     // reads only some compositions, so every other watermark would look missing.
@@ -458,7 +473,7 @@ pub async fn run<M: Mapper>(
         let sweep = Sweep {
             policy: settings.deletions,
             batch: settings.page_size.get(),
-            seen: &seen,
+            seen: &met.seen,
         };
         deletions::sweep(&sweep, cdr, writer, &mut report).await?;
     }
@@ -483,6 +498,50 @@ struct Batch<'a, M> {
     windows: Option<&'a Windows>,
     /// The CDR, the mapper and the run.
     step: Step<'a, M>,
+}
+
+/// Commits the finished version below each draft the run met, and leaves out
+/// the drafts with none.
+async fn below_drafts<M: Mapper>(
+    batch: &Batch<'_, M>,
+    (settings, since): (&EtlSettings, Option<&str>),
+    templates: &mut Templates,
+    met: &mut Met,
+    writer: &mut CdmWriter,
+    report: &mut RunReport,
+) -> Result<(), RunError> {
+    let parameters = since
+        .map(|since| {
+            (
+                String::from(SINCE_PARAMETER),
+                serde_json::Value::String(since.to_owned()),
+            )
+        })
+        .into_iter()
+        .collect();
+    let below = drafts::below(
+        batch.step.cdr,
+        batch.query,
+        std::mem::take(&mut met.drafts),
+        &parameters,
+        settings.page_size,
+    )
+    .await
+    .map_err(|error| RunError::Drafts(Box::new(error)))?;
+    let size = usize::try_from(settings.page_size.get()).unwrap_or(usize::MAX);
+    for page in below.rows.chunks(size.max(1)) {
+        compositions(batch, page, templates, met, writer, report).await?;
+    }
+    drafts::leave_out(settings.deletions, &below.alone, writer, report).await
+}
+
+/// What a run met among the rows of its composition query.
+#[derive(Debug, Default)]
+struct Met {
+    /// The versioned compositions the query answered.
+    seen: BTreeSet<String>,
+    /// The versions it answered that are drafts.
+    drafts: Vec<ObjectVersionId>,
 }
 
 /// Reads up to `size` rows of `stream` into `page`, counting each as read,
@@ -516,7 +575,7 @@ async fn compositions<M: Mapper>(
     batch: &Batch<'_, M>,
     page: &[Vec<serde_json::Value>],
     templates: &mut Templates,
-    seen: &mut BTreeSet<String>,
+    met: &mut Met,
     writer: &mut CdmWriter,
     report: &mut RunReport,
 ) -> Result<(), RunError> {
@@ -549,12 +608,18 @@ async fn compositions<M: Mapper>(
             }
         };
         let id = source.versioned_object_uid().value();
-        seen.insert(id.to_owned());
+        met.seen.insert(id.to_owned());
         if batch
             .retry
             .is_some_and(|retry| !retry.compositions.contains(id))
         {
             report.compositions.skipped = report.compositions.skipped.saturating_add(1);
+            continue;
+        }
+        let draft = drafts::draft_of(batch.query, row)
+            .map_err(|error| RunError::Drafts(Box::new(error)))?;
+        if let Some(draft) = draft {
+            met.drafts.push(draft);
             continue;
         }
         if batch.resume && committed.get(id) == Some(source.version_uid()) {
@@ -632,12 +697,24 @@ pub(crate) async fn read_visits(
     };
     // NOTE: no specification governs this: our own design; the visit query is never
     // bound to `--since`, so its answer holds every visit of its scope.
-    let rows = rows(cdr, query, parameters, settings.page_size)
+    let answered = rows(cdr, query, parameters.clone(), settings.page_size)
         .await
         .map_err(RunError::Visits)?;
     if visits.query.trusts_filled_starts() {
         report.warnings.push(String::from(visits::FILLED_STARTS));
     }
+    let mut rows = Vec::with_capacity(answered.len());
+    let mut unfinished = Vec::new();
+    for row in answered {
+        match drafts::draft_of(query, &row).map_err(|error| RunError::Drafts(Box::new(error)))? {
+            Some(draft) => unfinished.push(draft),
+            None => rows.push(row),
+        }
+    }
+    let below = drafts::below(cdr, query, unfinished, &parameters, settings.page_size)
+        .await
+        .map_err(|error| RunError::Drafts(Box::new(error)))?;
+    rows.extend(below.rows);
     let grouped = visits::group(query, &rows, &settings.time_zone);
     for refusal in &grouped.refusals {
         report.refusal(None, refusal);

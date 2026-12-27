@@ -39,9 +39,15 @@ use super::CONTAINER;
 use super::EHR_ID;
 use super::Harness;
 use super::VERSION_ONE;
+use super::VERSION_TWO;
 use super::create_one;
 use super::harness;
+use super::stub::COMPLETE;
+use super::stub::INCOMPLETE;
+use super::stub::mount_deleted;
 use super::stub::mount_read;
+use super::stub::mount_version_read;
+use super::stub::mount_versions;
 
 /// One case: the facade, the lane and the endpoint.
 struct Lane {
@@ -369,13 +375,7 @@ async fn a_deleted_composition_is_retracted() -> Result<(), Box<dyn Error>> {
     lane.commit().await?;
     assert_eq!(vec![format!("Condition/{id}")], lane.recorded().await?);
     lane.harness.cdr.reset().await;
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path(format!(
-            "/ehr/{EHR_ID}/composition/{CONTAINER}"
-        )))
-        .respond_with(ResponseTemplate::new(204))
-        .mount(&lane.harness.cdr)
-        .await;
+    mount_deleted(&lane.harness.cdr, VERSION_TWO).await;
     lane.outbound.process(&event(2, "523", false)?).await?;
     lane.commit().await?;
     let received = bundles(&lane.endpoint).await;
@@ -385,6 +385,72 @@ async fn a_deleted_composition_is_retracted() -> Result<(), Box<dyn Error>> {
         "the deletion retracts what the composition was delivered as"
     );
     assert!(lane.recorded().await?.is_empty(), "the record forgets it");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_event_of_a_draft_waits_for_the_version_its_author_finishes()
+-> Result<(), Box<dyn Error>> {
+    let harness = harness().await;
+    let id = create_one(&harness).await?;
+    let composition = harness.composition();
+    super::drafts::mount_draft(&harness, VERSION_ONE, INCOMPLETE, &composition).await;
+    let Some(lane) = lane(harness, 200).await? else {
+        return Ok(());
+    };
+    lane.outbound.process(&event(1, "249", false)?).await?;
+    lane.commit().await?;
+    assert!(
+        bundles(&lane.endpoint).await.is_empty(),
+        "nothing is sent of a draft"
+    );
+    assert_eq!(Vec::<String>::new(), lane.recorded().await?);
+    lane.harness.cdr.reset().await;
+    mount_read(&lane.harness.cdr, VERSION_TWO, &composition).await;
+    lane.outbound.process(&event(2, "251", false)?).await?;
+    lane.commit().await?;
+    let received = bundles(&lane.endpoint).await;
+    assert_eq!(1, received.len(), "{received:?}");
+    assert_eq!(
+        vec![(String::from("PUT"), format!("Condition/{id}"))],
+        requests(&received[0]),
+        "the finished version is sent"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_draft_over_a_sent_version_retracts_nothing() -> Result<(), Box<dyn Error>> {
+    let harness = harness().await;
+    let id = create_one(&harness).await?;
+    let composition = harness.composition();
+    super::drafts::mount_draft(&harness, VERSION_TWO, INCOMPLETE, &composition).await;
+    mount_version_read(&harness.cdr, VERSION_ONE, &composition).await;
+    mount_versions(
+        &harness.cdr,
+        &[(VERSION_ONE, COMPLETE), (VERSION_TWO, INCOMPLETE)],
+    )
+    .await;
+    let Some(lane) = lane(harness, 200).await? else {
+        return Ok(());
+    };
+    // Both versions were committed before the lane read the first event.
+    for seq in [1, 2] {
+        lane.outbound.process(&event(seq, "249", false)?).await?;
+        lane.commit().await?;
+    }
+    assert_eq!(vec![format!("Condition/{id}")], lane.recorded().await?);
+    for bundle in bundles(&lane.endpoint).await {
+        assert_eq!(
+            vec![(String::from("PUT"), format!("Condition/{id}"))],
+            requests(&bundle)
+        );
+        assert_eq!(
+            Some("1"),
+            bundle["entry"][0]["resource"]["meta"]["versionId"].as_str(),
+            "{bundle}"
+        );
+    }
     Ok(())
 }
 
@@ -681,6 +747,14 @@ async fn a_deleted_report_takes_away_every_result_the_endpoint_lets_go()
         .with_priority(1)
         .mount(&lane.harness.cdr)
         .await;
+    super::stub::version_mock(
+        "version",
+        (VERSION_ONE, "523", super::stub::COMMITTED),
+        None,
+    )
+    .with_priority(1)
+    .mount(&lane.harness.cdr)
+    .await;
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/fhir"))
         .and(matchers::body_string_contains(referred))

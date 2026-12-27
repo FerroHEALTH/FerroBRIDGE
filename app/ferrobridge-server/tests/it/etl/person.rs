@@ -102,7 +102,13 @@ async fn cdm(postgres: &Postgres) -> Result<(CdmPool, CdmWriter), Box<dyn Error>
 )]
 async fn person_cdr(composition: Value) -> Result<MockServer, Box<dyn Error>> {
     let uid = COMPOSITIONS_UIDS.first().ok_or("a composition uid")?;
-    let row = json!([EHR, uid, format!("{uid}::ferrobridge.test::1"), composition]);
+    let row = json!([
+        EHR,
+        uid,
+        format!("{uid}::ferrobridge.test::1"),
+        composition,
+        "532"
+    ]);
     let cdr = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/query/aql"))

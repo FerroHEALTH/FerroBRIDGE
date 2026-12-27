@@ -52,7 +52,9 @@ mappings:
 
   # NOTE: CKM EVALUATION.adverse_reaction_risk.v2 records "the positive presence of the risk of an
   # adverse reaction". The codes are the IPS value set absent-or-unknown-allergies and SNOMED CT
-  # "No known allergy", which R4 allergyintolerance-code names.
+  # 716186003 "No known allergy" with every concept below it, which R4 allergyintolerance-code
+  # takes by "is-a": drug, insect, environmental, food, animal and latex (release 2026-07-01).
+  # 160244002 "No known allergies" is the retired concept older records hold.
   - name: "substance"
     with:
       fhir: "$resource.code"
@@ -63,6 +65,13 @@ mappings:
       operator: "not of"
       criteria:
         - "716186003"
+        - "409137002"
+        - "428197003"
+        - "428607008"
+        - "429625007"
+        - "716220001"
+        - "1003774007"
+        - "160244002"
         - "no-allergy-info"
         - "no-known-allergies"
         - "no-known-medication-allergies"
@@ -321,6 +330,43 @@ mappings:
           operator: "one of"
           criteria: "at0124"
 
+  # NOTE: FHIR R4 extension-data-absent-reason.html: a criticality or a time in words is no code and
+  # no date of R4, so the value is absent and what the record says stands beside it (#3218).
+  - name: "criticalityNotRead"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.criticality.extension"
+      openehr: "$archetype/data[at0001]/items[at0101]/value"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "valueCode"
+            value: "unknown"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "not of"
+          criterias:
+            - "at0102"
+            - "at0103"
+            - "at0124"
+
+  - name: "criticalityRecorded"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.criticality.extension('https://ferrobridge.eu/fhir/StructureDefinition/recorded-value').value.as(CodeableConcept)"
+      openehr: "$archetype/data[at0001]/items[at0101]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0101]/value/defining_code/code_string"
+      operator: "not of"
+      criterias:
+        - "at0102"
+        - "at0103"
+        - "at0124"
+
   # The archetype holds one category and R4 allows several, so an allergy with several has none
   # here: one of them alone would be wrong. `code` says what the allergy is to.
   - name: "category"
@@ -418,7 +464,8 @@ mappings:
           operator: "one of"
           criteria: "biologic"
 
-  # R4 lastOccurrence is a dateTime, so an age, an interval or a text at at0117 has no element.
+  # R4 lastOccurrence is a dateTime. A text at at0117 stands in an extension of it below, and an age
+  # or an interval is named as not carried.
   - name: "lastOccurrence"
     with:
       fhir: "$resource.lastOccurrence"
@@ -428,6 +475,35 @@ mappings:
       targetAttribute: "data[at0001]/items[at0117]"
       operator: "type"
       criteria: "DV_DATE_TIME"
+
+  - name: "lastOccurrenceNotRead"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.lastOccurrence.extension"
+      openehr: "$archetype/data[at0001]/items[at0117]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0117]"
+      operator: "type"
+      criteria: "DV_TEXT"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "valueCode"
+            value: "unknown"
+
+  - name: "lastOccurrenceRecorded"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.lastOccurrence.extension('https://ferrobridge.eu/fhir/StructureDefinition/recorded-value').value.as(CodeableConcept)"
+      openehr: "$archetype/data[at0001]/items[at0117]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0117]"
+      operator: "type"
+      criteria: "DV_TEXT"
 
   - name: "onsetDateTime"
     with:
@@ -484,6 +560,38 @@ mappings:
       fhir: "$resource.note.text"
       openehr: "$archetype/data[at0001]/items[at0006]"
     mappingCode: "joinedTexts"
+
+  # NOTE: FHIR R4 terminologies.html#required: CKM adverse_reaction_risk.v2 at0130 and at0063 take a text beside
+  # their codes and R4 binds both statuses as required, so one no row above takes is quoted in a note (#3218).
+  - name: "clinicalStatusQuoted"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.note.text"
+      openehr: "$archetype/data[at0001]/items[at0130]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0130]/defining_code/code_string"
+      operator: "not of"
+      criterias:
+        - "at0131"
+        - "at0132"
+        - "resolved"
+    mappingCode: "quotedClinicalStatus"
+
+  - name: "verificationStatusQuoted"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.note.text"
+      openehr: "$archetype/data[at0001]/items[at0063]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0063]/defining_code/code_string"
+      operator: "not of"
+      criterias:
+        - "at0064"
+        - "at0065"
+        - "at0066"
+    mappingCode: "quotedVerificationStatus"
 
   # NOTE: CKM CLUSTER.adverse_reaction_event.v1 at0027: that the exposure caused this reaction is
   # "disputed or disproven", which R4 AllergyIntolerance.reaction has no element for.

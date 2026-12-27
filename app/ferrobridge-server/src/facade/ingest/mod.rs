@@ -167,6 +167,8 @@ pub enum Cause {
     /// The Bundle changes something in each of the two records a merged patient
     /// has.
     TwoRecords,
+    /// The author of the composition is still writing its latest version.
+    BeingWritten,
 }
 
 impl Refused {
