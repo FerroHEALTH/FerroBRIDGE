@@ -129,6 +129,7 @@ against it, whatever the reason one did not come back:
 | a code that says there is none, or that nothing is known: "no known allergy" (SNOMED CT 716186003), a narrower one such as "no known drug allergy" (409137002), or a code of the IPS system `absent-unknown-uv-ips`, on an `AllergyIntolerance`; the same on a `Condition`, a `Procedure`, a `MedicationStatement` and an `Immunization` | the write is refused with `422` and nothing is stored: the record would hold an allergy, a problem or a medicine that the patient does not have. The openEHR archetypes for these statements (`exclusion_global`, `absence`) have no place in the shipped templates yet. The answer says so: send the rest without this resource, or in a `batch`, which stores each resource on its own. A `transaction` is stored whole or not at all |
 | a `substitution.allowed[x]` of a `MedicationRequest` that forbids or limits another medicine | the same |
 | what the resource is about, when it was measured, done or given, and the value of an `Observation` | the same |
+| a security label (`meta.security`) of the resource, of one it contains or of the `Bundle` it comes in, except a level up to "normal" (`U`, `L`, `M` and `N` of `v3-Confidentiality`) | the same: openEHR has no place in a composition for who may read it, so the record would show a restricted resource as an ordinary one |
 | anything else | the write succeeds, and `Prefer: return=OperationOutcome` names it |
 
 The refusal names the element, and for a status its value, and says that the

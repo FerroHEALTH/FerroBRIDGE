@@ -48,6 +48,7 @@ pub mod groups;
 pub mod intake;
 mod kept;
 pub mod known;
+mod labels;
 mod layout;
 mod measured;
 pub mod messages;

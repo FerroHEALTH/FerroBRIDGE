@@ -39,7 +39,7 @@ fn refused(message: &[u8]) -> (Code, Vec<ErrorCode>, Vec<String>, String) {
 }
 
 #[test]
-fn a_version_outside_2_x_is_rejected_with_its_err() {
+fn a_version_outside_version_2_is_rejected_with_its_err() {
     let (code, codes, texts, reply) =
         refused(b"MSH|^~\\&|LAB|NORTH|EHR|SOUTH|20260925120000||ORU^R01|MSG-1|P|3.0\r");
     assert_eq!(Code::Reject, code);
@@ -68,4 +68,56 @@ fn bytes_outside_the_declared_set_are_rejected_with_an_application_error() {
     );
     assert_eq!(Code::Reject, code);
     assert_eq!(vec![ErrorCode::Application], codes);
+}
+
+/// A result message that declares `version` in MSH-12.
+fn declaring(version: &str) -> Vec<u8> {
+    format!(
+        "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ORU^R01^ORU_R01|MSG-4|P|{version}\rPID|1||PAT-0007^^^NORTHLAB^MR||Doe^Sam\rORC|RE|PLC-1|FIL-1\rOBR|1|PLC-1|FIL-1|2345-7^Glucose^LN\rOBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L^mmol/L^UCUM|||||F\r"
+    )
+    .into_bytes()
+}
+
+// NOTE: HL7 v2.4 §2.13.1.2.1: a version that is not acceptable to the receiver is rejected.
+#[test]
+fn a_version_without_tables_is_rejected_at_msh_12_with_the_versions_that_are_read() {
+    for version in [
+        "", "2.0", "2.1", "2.2", "2.3.2", "2.5.2", "2", "2.x", "22.5", "3.0",
+    ] {
+        let (code, codes, texts, reply) = refused(&declaring(version));
+        assert_eq!(Code::Reject, code, "{version}");
+        assert_eq!(vec![ErrorCode::UnsupportedVersion], codes, "{version}");
+        assert!(reply.contains("\rERR||MSH^1^12|203^"), "{version}: {reply}");
+        assert!(
+            texts.iter().all(|text| text.contains(
+                "2.3, 2.3.1, 2.4, 2.5, 2.5.1, 2.6, 2.7, 2.7.1, 2.8, 2.8.1, 2.8.2, 2.9.1 and later"
+            )),
+            "{texts:?}"
+        );
+    }
+}
+
+#[test]
+fn a_version_with_tables_or_newer_than_them_is_read() {
+    for version in [
+        "2.3",
+        "2.3.1",
+        "2.4",
+        "2.5",
+        "2.5.1",
+        "2.5.1 ",
+        "2.5.1^NLD",
+        "2.6",
+        "2.7",
+        "2.7.1",
+        "2.8",
+        "2.8.1",
+        "2.8.2",
+        "2.9",
+        "2.9.1",
+        "2.10",
+    ] {
+        let received = inbound::receive(&declaring(version), Charset::Ascii, structure_for, STAMP);
+        assert!(matches!(received, Received::Parsed(_)), "{version}");
+    }
 }

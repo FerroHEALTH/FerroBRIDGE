@@ -47,3 +47,22 @@ mappings:
     with:
       fhir: "$resource.value.as(Quantity)"
       openehr: "$archetype/data[at0001]/items[at0006]"
+
+  # NOTE: FHIR R4 observation.html, `dataAbsentReason`: a summary that counts no live births says that
+  # the number is not known.
+  - name: "valueUnknown"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.dataAbsentReason"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0006]"
+      operator: "empty"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "coding.system"
+            value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+          - path: "coding.code"
+            value: "unknown"

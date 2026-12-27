@@ -8,6 +8,8 @@ use core::error::Error;
 
 use fhir_types::codec::Json;
 use fhir_types::codec::Path;
+use fhir_types::r4::coding::Coding;
+use fhir_types::r4::meta::Meta;
 use fhir_types::r4::resource::Resource;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::seam::Seams;
@@ -214,5 +216,35 @@ fn every_tofhir_bundle_carries_one_provenance_covering_every_entry() -> Result<(
             .map(|entity| entity.role.value.clone()),
         Some(Some(String::from("derivation")))
     );
+    Ok(())
+}
+
+#[test]
+fn a_label_of_the_bundle_is_named_as_one_of_a_resource_is() -> Result<(), Box<dyn Error>> {
+    // security-labels.html: a label of a Bundle is about what is in it.
+    let set = program_set(&["ferrobridge_split"])?;
+    let resource = condition("http://example.org/fhir/StructureDefinition/ferrobridge-split")?;
+    let mut labelled = bundle(vec![resource])?;
+    labelled.meta = Some(Meta {
+        security: vec![Coding {
+            system: Some("http://terminology.hl7.org/CodeSystem/v3-Confidentiality".into()),
+            code: Some("R".into()),
+            ..Coding::default()
+        }],
+        ..Meta::default()
+    });
+    let answer = run::to_openehr_with_warnings(
+        &set,
+        &SCHEMAS,
+        &Seams::default(),
+        &settings(),
+        &ToOpenehrRequest::new(labelled),
+    )?;
+    let named = answer
+        .warnings()
+        .iter()
+        .filter(|warning| warning.location().fhir() == Some("Bundle.meta.security[0]"))
+        .count();
+    assert_eq!(1, named, "{:?}", answer.warnings());
     Ok(())
 }

@@ -70,7 +70,8 @@ pub enum StructureError {
 /// its variant, `ORU_R01` at `2.5.1`), so its tree and its segments' field
 /// optionality are that version's. The v2.9.1 structure stays the answer for
 /// a message declaring 2.9.1, a version the legacy tables do not carry (2.9,
-/// a version after 2.8.2, or none), or one whose tables lack the structure;
+/// a version after 2.8.2, or none; [`reads`] refuses the others), or one whose
+/// tables lack the structure;
 /// [`group`] counts [`Unplaced::VersionSelected`] with the version used.
 ///
 /// # Errors
@@ -236,6 +237,37 @@ fn legacy_tree(
         declared: declared.map(String::from),
         versions: trees.iter().map(|tree| tree.version).collect(),
     })
+}
+
+/// The HL7 versions the legacy tables carry, in order.
+const LEGACY_VERSIONS: [&str; 11] = [
+    "2.3", "2.3.1", "2.4", "2.5", "2.5.1", "2.6", "2.7", "2.7.1", "2.8", "2.8.1", "2.8.2",
+];
+
+/// Returns the HL7 versions the tables carry, in order: those of the legacy
+/// tables, then the one of the definitions.
+pub fn read_versions() -> impl Iterator<Item = &'static str> {
+    LEGACY_VERSIONS
+        .into_iter()
+        .chain([crate::DEFINITIONS_VERSION])
+}
+
+/// Whether a message that declares `version` (MSH-12, HL7 table 0104) is read.
+///
+/// It is when the tables carry the version, or when it is a version 2 newer
+/// than every legacy one, as 2.9 is. The fields of an earlier version, or of
+/// one between two carried ones, mean something else in another version's tables.
+#[must_use]
+pub fn reads(version: &str) -> bool {
+    // NOTE: HL7 v2.4 §2.13.1.2.1 rejects a version that is not acceptable to the receiver; which
+    // ones are is our own design.
+    LEGACY_VERSIONS.contains(&version)
+        || version_key(version).is_some_and(|declared| {
+            declared.first() == Some(&2)
+                && LEGACY_VERSIONS.last().is_none_or(|newest| {
+                    version_key(newest).is_some_and(|newest| newest < declared)
+                })
+        })
 }
 
 /// The numeric components of a dotted version (`2.5.1` is `[2, 5, 1]`);

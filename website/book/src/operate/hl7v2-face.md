@@ -270,6 +270,18 @@ counts each such time as `clock-change`.
 | RXA-3 lies more than one day before the patient was born (PID-7), such as `19000101` for no date | `AE` at that field, and nothing of the message is stored. One of the two dates is wrong | `vaccination-before-birth` |
 | OBX-19 holds something that is no date or time that exists | `AA` with a warning (`W`) at each such field. The result is stored without the time of its analysis | |
 
+A message can say who may see its content: a confidentiality (ORC-28 or MSH-26
+above `N`), a protection indicator (PD1-12 or PV2-22 other than `N`) or an ARV segment. A
+field with a text and no code counts too. The record has no place for it, since openEHR keeps
+access outside the content. The content is stored, the `AA` has a warning (`W`) that names each
+such field, and the failures queue lists the message as `restriction-not-kept`, with the
+fields and the composition. A message of several orders is stored as several compositions and the entry names one: every
+composition of the message is meant, and you find the others by the message number in their
+`feeder_audit`. **Let somebody at your site read that entry at once and restrict
+the access in the record itself**: until then everybody who can open the record sees the
+content. The confidentiality of a document (TXA-18) is
+[kept with it](../evaluate/hl7v2-document-mapping.md).
+
 A time of the day is after its message when it is more than 15 minutes later than MSH-7,
 so the clocks of the devices and the systems that send may differ by that much. A date
 alone names no zone, so it is after its message only when it is more than one day after
@@ -777,6 +789,7 @@ The structure corrections built into the bridge:
 | `datatype-cwe-to-quantity` | override | Names the targets `code`, `unit` and `system`, where the guide writes `Quantity.code` and so on, which the element table cannot find under the Quantity the row fills; OBX-6 units are kept (#332) |
 | `datatype-hd-name-to-messageheader-source` | override | Drops the row that writes HD.2, a universal ID, into `MessageHeader.source.software`, which R4 defines as the software's name (#324) |
 | `datatype-hd-name-to-messageheader-destination` | override | Writes HD.1 into `destination.name`, as the endpoint map does, where the guide writes HD.2 and the two maps disagree (#332) |
+| `datatype-xpn-to-humanname` | override | Writes `use` `old` for a name of the type `NOUSE` (XPN.7, table 0200), "No Longer To Be Used", for which the guide's table has no target, so the name read as a current one. `A`, `B`, `C`, `F`, `I`, `K`, `NB`, `P`, `REL`, `S`, `T` and `U` have no target either: such a name has no `use`, and the code stands beside it in the extension `alternate-codes` (#3297) |
 | `datatype-xtn-to-contactpoint` | override | Writes XTN.3 into `use` through `table-hl70202-to-contact-point-use` when XTN.2 is empty, so a cell phone is a phone in mobile use, and writes a `system` with no XTN.3 and no XTN.4 as the R4 data-absent-reason extension in the two-row form the MSH-24 rows use, so the ContactPoint keeps `cpt-2` (#1762, #1763) |
 | `datatype-pl-to-location` | override | Links the six Locations of a PL (bed, room, point of care, floor, building, facility) into one `partOf` chain in the order the guide's PL.10 rows give the finest level, where the guide's `partOf` rows disagree with it and the building's names itself; writes the point of care's `mode` and `physicalType` (`wa`, the code the guide repository's MDM^T02 sample gives PL.1) at elements Location has; names the point of care and the building in the PL.10 rows as their second set does; and writes PL.9 into the finest valued level (#342, #332) |
 | `segment-msh-to-messageheader` | override | With both MSH-3 and MSH-24 valued, MSH-3 names the source and MSH-24 gives its endpoint; with one of them empty, the other runs as the guide writes it (#311) |
@@ -883,7 +896,8 @@ ERR-8.
 | The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3 |
 | A vaccination sent before is changed or deleted (RXA-21 `U` or `D`) | `AE` | `207` at the RXA-21 that says so |
 | No header can be read at all | none | the connection closes unanswered |
-| Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
+| Delimiters that do not declare themselves, a byte outside the declared character set | `AR` | `207` |
+| MSH-12 is empty or names a version of HL7 the face has no tables of, such as 2.1 or 2.2, where a field can mean something else. The face reads 2.3, 2.3.1, 2.4, 2.5, 2.5.1, 2.6, 2.7, 2.7.1, 2.8, 2.8.1, 2.8.2, 2.9, 2.9.1 and later ones, the later ones with the tables of 2.9.1 | `AR` | `203` at MSH^1^12 |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
 | A required field or segment missing, an RXA without a place of its own ([vaccinations](#vaccinations)), an undecoded escape | `AE` | `101`, `100` or `102`, located |
 | MSH-3 and MSH-4 name a sender no enabled route takes | `AR` | `207` at MSH^1^4 |
@@ -926,6 +940,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
 | The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look |
 | The fields of PV1, PV2, PD1, NK1 and IN1 about care or privacy, such as a living will, an advance directive, precautions or the diet | In any message |
+| What says who may see the content: ORC-28, MSH-26, PD1-12, PV2-22 and `ARV` | In any message, unless the value asks for no more than the usual care (ORC-28 `U`, MSH-26 `U`, `L`, `M` or `N`, PD1-12 and PV2-22 `N`) |
 | A death (PID-29, PID-30) | In a message that is no ADT message |
 | A death indicator (PID-30) other than `Y`, `N` and the explicit null | Beside a PID-29, which is read. Without a PID-29 the message is refused with `AE`, since the terminology server has no translation for the code |
 | A death in an accident (ACC-6 `Y`) | PID-29 and PID-30 do not tell the death |
@@ -941,7 +956,7 @@ These are not named, so that a sender does not get a warning for each message:
 | PD1-12 and PV2-22 with the value `N` | HL7 table 0136 reads it there as normal access |
 | SPM-20 with the value `Y` | The specimen is there |
 | The set id of a segment, its first field, such as OBX-1 | It numbers the segment. A first field that is no set id, such as PD1-1, is compared as any other |
-| `ORC` | Its numbers are in the `FEEDER_AUDIT` |
+| The other fields of `ORC` | Its numbers are in the `FEEDER_AUDIT` |
 | An `OBR` with result lines | Its numbers are in the `FEEDER_AUDIT`, and each line is named by itself |
 | Any other field of a segment that is stored in part | FerroBRIDGE does not compare these yet |
 
@@ -955,12 +970,13 @@ one entry for each sender, segment and reason code, and one for each field under
 `field-not-in-record`, with the number of messages that brought
 it and the control id of the newest. An entry names the fields and never a value. The codes
 are `segment-not-in-record`, `result-not-in-record`, `range-not-in-record`,
-`field-not-in-record`, `disposition-not-in-record` and `death-not-in-record`. The fields
+`field-not-in-record`, `disposition-not-in-record`, `death-not-in-record` and
+`restriction-not-kept`. The fields
 that a visit keeps as they were sent are not listed. **An entry you dismiss stays
 dismissed**, and later messages only count in it, for every later patient of that sender, so
 dismiss one only when your site gets
-the data another way. A death is the exception: under `death-not-in-record` each message has
-an entry of its own. Without a `[state]` database there is no queue, and only the sender
+the data another way. Two codes are the exception: under `death-not-in-record` and
+`restriction-not-kept` each message has an entry of its own. Without a `[state]` database there is no queue, and only the sender
 is told.
 
 ### Production messages alone
