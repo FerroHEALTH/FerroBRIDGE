@@ -140,7 +140,7 @@ fn the_library_registers_each_function_with_its_ports() {
             "joinedConcepts",
             "joinedTexts",
             "leftOut",
-            "notAdmitted",
+            "noNestedResults",
             "oneIncludedStructure",
             "orderDirections",
             "quotedClinicalStatus",

@@ -25,6 +25,7 @@ use crate::engine::traverse::Run;
 use crate::engine::traverse::composition_program;
 use crate::engine::traverse::defaults::Defaults;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::results;
 use crate::engine::traverse::times;
 use crate::resolve::program::Program;
 use crate::tree::element::Table;
@@ -61,7 +62,7 @@ pub fn to_openehr_noting<T: Table + ?Sized>(
         let place = || Place::new(written.flat_id.clone(), written.positions.clone());
         written.from.iter().map(move |&at| (at, place()))
     }));
-    if let Err(error) = times::own(document, &arrived, &displaced) {
+    if let Err(error) = results::check(document, &run.resolved, (&arrived, &displaced)) {
         noted.append(&mut run.warnings);
         return Err(error);
     }

@@ -11,7 +11,6 @@
 
 use fhir_types::codec::Value;
 
-use crate::engine::library::refused;
 use crate::engine::traverse::functions::MappingCodeError;
 use crate::engine::traverse::functions::Ports;
 
@@ -29,9 +28,9 @@ pub const SINGLE_VALUE: &str = "singleValue";
 /// record has no place for.
 pub const LEFT_OUT: &str = "leftOut";
 
-/// The function that refuses each entry: the row of an element without which the
-/// record would say something else.
-pub const NOT_ADMITTED: &str = "notAdmitted";
+/// The function that refuses the results a listed result lists itself, without
+/// which an organism would look like one with no antibiotic result.
+pub const NO_NESTED_RESULTS: &str = "noNestedResults";
 
 /// Returns the places in the list of the entries a function takes.
 pub type Choice = fn(&[Value]) -> Vec<usize>;
@@ -103,12 +102,14 @@ fn study_instance_uid(entries: &[Value]) -> Vec<usize> {
 ///
 /// # Errors
 ///
-/// Returns [`MappingCodeError::Refused`], always.
-pub fn not_admitted(_element: &Value) -> Result<Ports, MappingCodeError> {
-    Err(refused(
-        NOT_ADMITTED,
-        "the record has no place for this element, and without it the rest would say something else",
-    ))
+/// Returns [`MappingCodeError::NotAdmitted`], always.
+pub fn no_nested_results(_element: &Value) -> Result<Ports, MappingCodeError> {
+    Err(MappingCodeError::NotAdmitted {
+        reason: "a result listed under another one may not list results of its own, because the \
+                 record has no place for them, so nothing of the report is stored. What is stored \
+                 is each organism or panel in DiagnosticReport.result, with its results directly \
+                 in its Observation.hasMember",
+    })
 }
 
 /// Returns every place when the entries say one value, and none when they differ:

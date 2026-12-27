@@ -162,11 +162,11 @@ const FUNCTIONS: &[Function] = &[
         standing: None,
     },
     Function {
-        code: choice::NOT_ADMITTED,
+        code: choice::NO_NESTED_RESULTS,
         ports: &[],
         repeating: &[],
         to_fhir: |_ports| Ok(None),
-        to_openehr: choice::not_admitted,
+        to_openehr: choice::no_nested_results,
         subject: None,
         join: None,
         whole_list: false,

@@ -655,17 +655,29 @@ fn refusal(mapping: &Mapping, code: &str, source: MappingCodeError) -> EngineErr
     }
 }
 
-/// Returns `refused` with the element at `location` named in it.
+/// Returns `refused` with the element at `location` named in it. An element that
+/// is not admitted is what is wrong, so its refusal names no mapping and no function.
 fn refused_over(mut refused: EngineError, location: &Location) -> EngineError {
     if let EngineError::MappingCode {
-        ref mut element, ..
+        element: ref mut over,
+        ref source,
+        ..
     } = refused
     {
-        *element = location.fhir().map(|path| {
+        let named = location.fhir().map(|path| {
             location
                 .resource()
                 .map_or_else(|| path.to_owned(), |held| format!("{path} of {held}"))
         });
+        if let (&MappingCodeError::NotAdmitted { reason }, Some(element)) =
+            (&**source, named.as_ref())
+        {
+            return EngineError::NotAdmitted {
+                element: element.clone(),
+                reason,
+            };
+        }
+        *over = named;
     }
     refused
 }

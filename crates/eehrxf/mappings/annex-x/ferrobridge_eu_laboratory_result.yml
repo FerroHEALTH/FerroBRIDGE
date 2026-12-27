@@ -309,8 +309,8 @@ mappings:
 
   # NOTE: HL7 Europe Laboratory Report 2.1.0 gives DiagnosticReport-eu-lab effective[x] 0..1 and
   # Observation-resultslab-eu-lab effective[x] 1..1, so a report stating no time takes its results';
-  # of several, the last one written wins (recurrence/Overwriting.adoc). A result that states no time
-  # beside one that does would read back with it, so the engine refuses such a report.
+  # the event has one, so the engine refuses a report with a result that states none beside one that
+  # does, or another time, and so it does with a member of a panel.
   - name: "eventParent.eventTime"
     extension: "overwrite"
     with:
@@ -487,7 +487,7 @@ mappings:
                           - name: "membersOfAMember"
                             with:
                               fhir: "hasMember"
-                            mappingCode: "notAdmitted"
+                            mappingCode: "noNestedResults"
                           - name: "memberAnalyte"
                             with:
                               fhir: "$fhirRoot"

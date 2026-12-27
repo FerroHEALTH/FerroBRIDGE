@@ -68,7 +68,8 @@ published proxies carry it until the Art 15(1) implementing act is adopted.
   ships as `mappings/laboratory/ferrobridge_laborbericht.opt`. A result that
   is a panel (`hasMember`, no `value[x]`) becomes an event of its own, its
   code the event's test name and its members the event's analytes; a
-  member's own members stay unread, and a composition holding more than one
+  report is refused when a member has members of its own or a withdrawn panel
+  lists a result that is not, and a composition holding more than one
   event refuses `$tofhir`, since no FHIRconnect construct says which event is
   the report's. And
   `HDR` (feature `discharge`), the HL7 Europe Hospital Discharge Report

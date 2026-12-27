@@ -45,6 +45,7 @@ pub mod party;
 pub mod place;
 pub mod programmed;
 pub mod reference;
+mod results;
 pub mod split;
 pub mod tail;
 mod times;
@@ -692,6 +693,8 @@ struct Run<'a, T: Table + ?Sized> {
     arrivals: Arrivals,
     /// Where each reference of the run was entered.
     entered: Vec<Entered>,
+    /// The reports and the results the run reached through a reference.
+    resolved: results::Resolved,
     /// The template node instances whose value the run read going out of
     /// openEHR.
     carried: core::cell::RefCell<std::collections::BTreeSet<unread::Instance>>,
@@ -782,6 +785,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             reads: Vec::new(),
             arrivals: Arrivals::default(),
             entered: Vec::new(),
+            resolved: results::Resolved::new(),
             carried: core::cell::RefCell::default(),
             whole: core::cell::RefCell::default(),
             shared: Vec::new(),

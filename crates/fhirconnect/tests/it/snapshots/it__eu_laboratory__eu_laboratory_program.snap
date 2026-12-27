@@ -1006,7 +1006,7 @@ program ferrobridge_eu_laboratory.context
               mapping panels.panelEvent.panelMembers.memberReference.membersOfAMember from ferrobridge_eu_laboratory_result
                 fhir $resource.hasMember -> Observation.hasMember complex writable
                 unidirectional fhir->openehr
-                mappingCode notAdmitted
+                mappingCode noNestedResults
               mapping panels.panelEvent.panelMembers.memberReference.memberAnalyte from ferrobridge_eu_laboratory_result
                 fhir $resource -> Observation complex writable
                 openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]

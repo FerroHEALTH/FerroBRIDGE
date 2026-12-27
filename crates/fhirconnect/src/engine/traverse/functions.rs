@@ -340,6 +340,13 @@ pub enum MappingCodeError {
         /// What the function refused.
         reason: String,
     },
+    /// The function refuses every element it is asked about, since the record has no
+    /// place for it.
+    #[error("{reason}")]
+    NotAdmitted {
+        /// Why, and what is stored instead, in the words the sender reads.
+        reason: &'static str,
+    },
     /// The FHIR element does not decode as the type the function reads.
     #[error("the function {code} cannot read the FHIR element as {element}")]
     FhirDecode {

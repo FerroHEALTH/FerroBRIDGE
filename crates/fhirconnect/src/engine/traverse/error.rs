@@ -64,6 +64,38 @@ pub enum EngineError {
         /// The reference to the result, as its FHIRPath in the report.
         result: String,
     },
+    /// Two results of a report state different times, and the event they would stand
+    /// in has one.
+    #[error(
+        "{result} names a result at another time (effectiveDateTime) than {other}, and the report states none; the record has one time for both, so one of them would be shown at the time of the other. A report with results of different times states its own effective[x]"
+    )]
+    TimesDiffer {
+        /// The reference to the result, as its FHIRPath in the report.
+        result: String,
+        /// The reference to the result whose time the event has.
+        other: String,
+    },
+    /// A panel was withdrawn, and a result it lists does not say so.
+    #[error(
+        "Observation.status of {panel} is {status}, and the result it lists at {member} is neither cancelled nor entered-in-error; the record would show that result as a valid one. A panel is withdrawn together with each of its results"
+    )]
+    WithdrawnPanel {
+        /// The panel, by its type and id, or by the reference that names it.
+        panel: String,
+        /// Its status.
+        status: String,
+        /// The reference to the result, as its FHIRPath in the panel.
+        member: String,
+    },
+    /// The record has no place for an element, and without it the rest would say
+    /// something else.
+    #[error("{element}: {reason}")]
+    NotAdmitted {
+        /// The element and the resource that holds it.
+        element: String,
+        /// Why it is refused, and what is stored instead.
+        reason: &'static str,
+    },
     /// The resource states no time where the profile it is mapped as requires one.
     #[error("{element} is missing: {profile} requires it, and no time is filled in for it")]
     NoTime {
