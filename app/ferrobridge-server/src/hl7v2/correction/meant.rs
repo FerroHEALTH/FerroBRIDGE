@@ -148,7 +148,7 @@ pub(super) fn about(
     Ok(About::Standing(place))
 }
 
-/// Whether the correction `one` of the ordered `test`, of whose report the message says
+/// Whether `unit`, a correction or a withdrawal of the ordered `test`, of whose report the message says
 /// `said`, can mean one of `lost`, the results of its patient that were stored and not
 /// found again. `held` is the report among `known` that holds the result it names.
 ///
@@ -159,9 +159,8 @@ pub(super) fn is_lost(
     (lost, known): (&[Report], &[Report]),
     held: Option<&Report>,
     (test, said): (&Digest, &Frame),
-    one: &Sent<'_>,
+    unit: &Unit,
 ) -> bool {
-    let unit = &one.unit;
     let is_found = |(_, report, stored): &Found<'_>| {
         of_test(known, (test, unit)).any(|(_, other, found)| {
             let is_older = matches!((found.at, stored.at), (Some(at), Some(lost)) if at < lost);
@@ -316,12 +315,12 @@ mod tests {
             let test = (&Digest::of(b"panel"), &frame(said, ""));
             assert_eq!(
                 is,
-                is_lost((&lost, &known), known.first(), test, &one),
+                is_lost((&lost, &known), known.first(), test, &one.unit),
                 "{found:?} {said}"
             );
         }
         let other = (&Digest::of(b"another panel"), &frame("08", ""));
-        assert!(!is_lost((&lost("08"), &[]), None, other, &one));
+        assert!(!is_lost((&lost("08"), &[]), None, other, &one.unit));
     }
 
     #[test]

@@ -413,3 +413,69 @@ async fn a_lost_result_that_is_found_again_is_corrected() -> Result<(), Box<dyn 
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_withdrawal_that_can_mean_a_lost_result_takes_no_other_out() -> Result<(), Box<dyn Error>>
+{
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory
+        .accepted(Oru {
+            collected: "08",
+            ..POTASSIUM_ALONE
+        })
+        .await?;
+    laboratory.first_lost().await?;
+    laboratory
+        .accepted(Oru {
+            control: "ORU-2",
+            minute: 20,
+            results: &[(POTASSIUM, "6.1", "F")],
+            ..PANEL
+        })
+        .await?;
+    let before = laboratory.sorted().await?;
+    let taken = |control, collected, results| Oru {
+        control,
+        minute: 30,
+        collected,
+        results,
+        ..PANEL
+    };
+    for (control, status) in [
+        ("ORU-3", &[(POTASSIUM, "", "D")]),
+        ("ORU-4", &[(POTASSIUM, "5.4", "D")]),
+    ] {
+        laboratory.refused(taken(control, "", status), LOST).await?;
+        assert_eq!(before, laboratory.sorted().await?, "{control}: both stand");
+    }
+    // The time names the one that was found.
+    laboratory
+        .accepted(taken("ORU-5", "12", &[(POTASSIUM, "6.1", "D")]))
+        .await?;
+    assert_eq!(
+        vec![potassium("1", 5.4, "Final")],
+        laboratory.sorted().await?
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_correction_that_is_not_found_again_says_so_each_time_it_is_sent()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(POTASSIUM_ALONE).await?;
+    laboratory.accepted(CORRECTED).await?;
+    let before = laboratory.report().await?;
+    laboratory.first_lost().await?;
+    for delivery in ["second", "third"] {
+        let (code, ack) = laboratory.send(CORRECTED).await?;
+        assert_eq!("AA", code, "{delivery}: {ack}");
+        assert!(ack.contains(LOST), "{delivery}: {ack}");
+        assert_eq!(before, laboratory.report().await?, "{delivery}");
+    }
+    Ok(())
+}

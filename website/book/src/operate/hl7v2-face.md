@@ -1433,6 +1433,7 @@ A withdrawal that is not made is refused with `AE`, nothing of the message is st
 |---|---|
 | `withdrawal-without-original` | The bridge knows no such result, for example because it was stored before the bridge kept its place. Look whether the record holds it, and correct it by hand. When the result still comes, it is stored, so let the laboratory take it back again |
 | `withdrawal-unclear` | The time, the specimen, the device or the value is another than what stands, or several results fit. Let the laboratory send the withdrawal as it sent the result |
+| `withdrawal-original-unfound` | The withdrawal can mean a result that a mapping of your own puts where the bridge does not find it again, so no other result is taken out for it. The `AA` to that result had a warning. Correct the record by hand, or let the laboratory send the withdrawal with the value and the time of the result it means |
 | `withdrawal-changed-since` | Somebody else, or an earlier release of the bridge, changed the composition in the CDR. Look at what stands there, and correct the record by hand |
 | `awaits-a-decision` | A person has to decide first in whose record the composition belongs. Decide about it in the failures queue, then send the message again |
 | `draft-open` | Somebody is still writing in the composition. Send the message again when they are done |

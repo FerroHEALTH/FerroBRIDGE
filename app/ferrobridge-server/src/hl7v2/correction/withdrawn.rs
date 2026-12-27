@@ -284,6 +284,8 @@ impl Settling<'_> {
         let asked = (ingest, bundle);
         let others = patient.others(facade, asked, &mut known).await?;
         patient.others(facade, asked, &mut gone).await?;
+        let mut lost = record.unfound;
+        patient.others(facade, asked, &mut lost).await?;
         let reports = of_kind(bundle, REPORT);
         let is_repeated = is_carried_out(&gone, self.message.as_ref());
         let mut leaving: BTreeMap<usize, Leaving<'_>> = BTreeMap::new();
@@ -317,6 +319,21 @@ impl Settling<'_> {
             } else {
                 about((&known, &gone), &order.test, (&said, unit))
             };
+            let stands = match &about {
+                Ok(About::Standing(report)) => Some(known.get(*report)),
+                Err(Fault::Unknown) => Some(None),
+                _ => None,
+            };
+            if let Some(stands) = stands {
+                // One that names a value means no lost result of another one.
+                let mut named = lost.clone();
+                for report in &mut named {
+                    report.results.retain(|stored| unit.names(stored));
+                }
+                if is_lost((&named, &known), stands, (&order.test, &said), unit) {
+                    return Err(Fault::Unfound.of(unit));
+                }
+            }
             match about {
                 Ok(About::Standing(report)) => {
                     let one = leaving.entry(report).or_default();

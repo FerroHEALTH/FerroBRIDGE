@@ -331,6 +331,15 @@ impl<'f> Settling<'f> {
                 first.taken_since = true;
                 return first;
             }
+            // The correction is stored, and nothing finds its result again.
+            Err(Unsettled::Refused(Refusal {
+                why: Why::Unfound,
+                at: (segment, sequence, _),
+            })) => {
+                let at = Location::segment(segment, sequence);
+                first.told.push((vec![at], NOT_FOUND_AGAIN));
+                return first;
+            }
             Err(_) => return first,
         };
         first.finish_rows(&mut settled);
@@ -462,7 +471,7 @@ impl<'f> Settling<'f> {
             let said = frame_of(Some(&one));
             let report = holding(&known, (&order.test, &said), &one)?;
             let stands = report.and_then(|place| known.get(place));
-            if one.corrects() && is_lost((&lost, &known), stands, (&order.test, &said), &one) {
+            if one.corrects() && is_lost((&lost, &known), stands, (&order.test, &said), &one.unit) {
                 return Err(one.refused(Why::Unfound));
             }
             if !stands.is_some_and(|report| report.frame.takes(&said)) {
