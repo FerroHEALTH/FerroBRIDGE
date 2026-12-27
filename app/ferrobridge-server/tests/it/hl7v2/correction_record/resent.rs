@@ -548,8 +548,8 @@ async fn a_result_beside_a_lost_one_is_refused_or_said_to_stand_twice() -> Resul
     let of = |control, minute, collected, results| Oru {
         control,
         minute,
-        collected,
         results,
+        collected,
         ..PANEL
     };
     for (control, result) in [
