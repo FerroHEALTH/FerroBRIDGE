@@ -35,6 +35,8 @@ pub struct Tally {
     pub places: Vec<Location>,
     /// Why the visit the message tells of is not kept, when it is not.
     pub visit_unkept: Option<&'static str>,
+    /// Whether the message writes a visit and names no clinician by an identifier.
+    pub is_unattended: bool,
     /// Why a person should look at the visit or the death the message tells of,
     /// each with its place.
     pub notices: Vec<(Location, &'static str)>,

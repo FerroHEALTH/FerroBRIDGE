@@ -20,6 +20,7 @@ use fhirconnect::engine::origin::OriginalContent;
 
 use crate::facade::ingest::arrived::Arrived;
 use crate::hl7v2::beside::{FORMALISM, written};
+use crate::hl7v2::disposition::Disposition;
 use crate::hl7v2::labels;
 use crate::hl7v2::untold::fields::{
     ADMINISTRATIVE, BILLING, CARE, ENVELOPE, OF_A_RESULT, OF_A_SOURCE, ORDER, READ, SOURCE, VISIT,
@@ -41,7 +42,8 @@ pub enum Why {
     Field,
     /// A field of a visit that is stored.
     AsSent,
-    /// A discharge disposition without a death.
+    /// A discharge disposition that says that the patient died, or that nobody knows the
+    /// meaning of, without a death.
     Disposition,
     /// A death outside a message about the patient.
     Death,
@@ -116,6 +118,8 @@ pub struct About {
     pub visit: Visit,
     /// Whether the patient index or the visit is told of a death.
     pub is_death_told: bool,
+    /// What the discharge disposition (PV1-36) says of a death.
+    pub disposition: Disposition,
     /// The segments the answer names already, each with its place among those of
     /// its id.
     pub told: BTreeSet<(String, usize)>,
@@ -297,7 +301,9 @@ impl<'a> Asked<'a> {
             .filter(|field| !is_ordinary(self.segment, *field) && !self.holds(*field))
             .map(|field| {
                 let why = match (id, field) {
-                    ("PV1", 36) if !self.is_dead => Why::Disposition,
+                    ("PV1", 36) if !self.is_dead && self.about.disposition != Disposition::Left => {
+                        Why::Disposition
+                    }
                     _ if is_written => Why::AsSent,
                     _ => Why::Field,
                 };
@@ -401,7 +407,7 @@ mod tests {
     use ferrobridge_hl7v2::inbound::{Received, receive};
     use ferrobridge_hl7v2::parse::structure::structure_for;
 
-    use super::{About, Arrived, Visit, Why, untold};
+    use super::{About, Arrived, Disposition, Visit, Why, untold};
     use crate::hl7v2::stamped::Stamped;
 
     /// Returns the places of `segments` in a message of `event` that are told, with
@@ -499,6 +505,38 @@ mod tests {
         assert!(
             found.contains(&(at(&["PV1^1^36"]), Why::Disposition)),
             "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_disposition_is_asked_about_unless_it_is_no_death_or_the_death_is_told() {
+        let of = |died: &str, disposition| {
+            let segments = format!(
+                "{PATIENT}{}{died}\rPV1|1|I{}SYNTHETIC-DISPOSITION",
+                "|".repeat(25),
+                "|".repeat(34)
+            );
+            let about = About {
+                visit: Visit::Written,
+                is_death_told: true,
+                disposition,
+                ..About::default()
+            };
+            told("ADT^A03^ADT_A03", &segments, &about)
+        };
+        let place = || at(&["PV1^1^36"]);
+        for asked in [Disposition::Unknown, Disposition::Died] {
+            assert_eq!(vec![(place(), Why::Disposition)], of("", asked));
+        }
+        assert_eq!(
+            vec![(place(), Why::AsSent)],
+            of("", Disposition::Left),
+            "the patient left another way"
+        );
+        assert_eq!(
+            vec![(place(), Why::AsSent)],
+            of("Y", Disposition::Died),
+            "PID-30 tells the death"
         );
     }
 

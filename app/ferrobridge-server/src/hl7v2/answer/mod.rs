@@ -34,7 +34,7 @@ use crate::hl7v2::visit::stored;
 
 pub mod tally;
 pub(super) mod vaccinations;
-mod visits;
+pub(super) mod visits;
 
 /// How one parsed message settled.
 #[derive(Debug)]

@@ -13,6 +13,7 @@ use ferrobridge_hl7v2::decode::Charset;
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Mapped;
 use ferrobridge_hl7v2::map::maps::Maps;
+use ferrobridge_hl7v2::map::terminology::Terminology;
 use ferrobridge_hl7v2::map::zone::{LocalZone, Reading};
 use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
@@ -35,11 +36,12 @@ use crate::hl7v2::known::open::Open;
 use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
-use crate::hl7v2::visit::stored;
+use crate::hl7v2::visit::{encounter, stored};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, administered, answer, beside, control, correction, document, edit, failed,
-    groups, intake, known, origin, parties, repeat, route_of, status, untold, vaccination, wait,
+    Face, Routed, administered, answer, beside, control, correction, disposition, document, edit,
+    failed, groups, intake, known, origin, parties, repeat, route_of, status, untold, vaccination,
+    wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -716,6 +718,10 @@ impl Face {
             || tally.notices.iter().any(|(at, _)| {
                 at.segment == "PID" && matches!(at.field, Some(intake::PID_29 | intake::PID_30))
             });
+        tally.about.disposition =
+            disposition::of(message, self.terminology.as_ref().map(Terminology::client)).await;
+        tally.is_unattended =
+            tally.about.visit == untold::Visit::Written && !encounter::names_a_clinician(message);
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
@@ -870,6 +876,7 @@ pub(super) fn printable(text: &str) -> String {
 /// kept as text is named beside an `AA` too.
 pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
     let (code, mut errors) = answer::acknowledgment(settled);
+    errors.splice(0..0, answer::visits::unattended(settled, tally));
     if code == Code::Accept {
         errors.extend(answer::vaccinations::kept_as_text(&tally.beside));
         errors.extend(tally.unknown_amounts.iter().map(|at| {
