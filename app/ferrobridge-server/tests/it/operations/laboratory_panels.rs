@@ -190,6 +190,86 @@ fn what_a_panel_without_a_value_says_of_itself_is_told() -> Result<(), Box<dyn E
     Ok(())
 }
 
+/// Every element of a result, alone, a panel or a member of one, that the record has
+/// no place for (#3505).
+#[test]
+fn what_the_record_does_not_take_of_a_result_is_told() -> Result<(), Box<dyn Error>> {
+    let mut bundle = example("Bundle-BundleHepatitisPanel.json")?;
+    let entries = bundle["entry"].as_array_mut().ok_or("the entries")?;
+    let panel = entries
+        .iter()
+        .find(|entry| entry["resource"]["hasMember"].is_array())
+        .map(|entry| entry["resource"].clone())
+        .ok_or("the example holds a panel")?;
+    let panel_id = panel["id"].as_str().ok_or("the panel's id")?.to_owned();
+    let [_, mut alone] = organism("alone", "organism-a", "resistant");
+    let alone_id = alone["resource"]["id"].as_str().ok_or("an id")?.to_owned();
+    // The one time the report has is that of the panel and of the result beside it.
+    alone["resource"]["effectiveDateTime"] = panel["effectiveDateTime"].clone();
+    let reference = alone["fullUrl"].clone();
+    entries.push(alone);
+    entries
+        .iter_mut()
+        .find(|entry| entry["resource"]["resourceType"] == "DiagnosticReport")
+        .and_then(|report| report["resource"]["result"].as_array_mut())
+        .ok_or("the report names its results")?
+        .push(serde_json::json!({ "reference": reference }));
+    let mut member_id = None;
+    for entry in entries.iter_mut() {
+        let result = &mut entry["resource"];
+        if result["resourceType"] != "Observation" {
+            continue;
+        }
+        result["performer"] = serde_json::json!([{ "display": "Synthetic Laboratory" }]);
+        result["specimen"] = serde_json::json!({ "display": "Synthetic specimen" });
+        result["component"] = serde_json::json!([{
+            "code": { "text": "Synthetic component" },
+            "valueString": "synthetic"
+        }]);
+        let id = result["id"].as_str().ok_or("an id")?.to_owned();
+        if id == panel_id {
+            result["dataAbsentReason"] = serde_json::json!({ "text": "Synthetic reason" });
+            result["method"] = serde_json::json!({ "text": "Synthetic method" });
+            result["issued"] = Value::from("2026-03-02T08:00:00+01:00");
+        } else if id != alone_id {
+            member_id.get_or_insert(id);
+        }
+    }
+    let member_id = member_id.ok_or("a member of the panel")?;
+    let of_every = ["performer[0]", "specimen", "component[0]"];
+    let of_panel = ["dataAbsentReason", "method", "issued"];
+    for (lane, mapped) in each_way(&bundle)? {
+        let mapped = mapped.map_err(|error| ferrohealth_server::run::chain(&error))?;
+        let told: Vec<(Option<&str>, &str)> = mapped
+            .warnings
+            .iter()
+            .filter(|warning| {
+                matches!(
+                    warning.loss(),
+                    fhirconnect::engine::outcome::Loss::NotStored
+                )
+            })
+            .filter_map(|warning| {
+                let location = warning.location();
+                Some((location.resource(), location.fhir()?))
+            })
+            .collect();
+        let expected = [&alone_id, &member_id, &panel_id]
+            .into_iter()
+            .flat_map(|id| of_every.map(|element| (id, element)))
+            .chain(of_panel.map(|element| (&panel_id, element)));
+        for (id, element) in expected {
+            let resource = format!("Observation/{id}");
+            let path = format!("Observation.{element}");
+            assert!(
+                told.contains(&(Some(resource.as_str()), path.as_str())),
+                "{lane}: {path} of {resource}: {told:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn several_panels_of_one_report_each_keep_their_members() -> Result<(), Box<dyn Error>> {
     // The panels are entries of one list, `DiagnosticReport.result`, and each is

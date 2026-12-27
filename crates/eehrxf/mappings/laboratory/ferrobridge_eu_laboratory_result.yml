@@ -372,7 +372,7 @@ mappings:
                 slotArchetype: "CLUSTER.laboratory_test_analyte.v1"
 
               # A panel with no value of its own has no analyte to keep its status, its
-              # interpretation and its notes in, so each is told.
+              # interpretation, its notes, its method and its time of issue in, so each is told.
               - name: "groupingValue"
                 unidirectional: "fhir->openehr"
                 with:
@@ -408,6 +408,14 @@ mappings:
                             with:
                               fhir: "note"
                             mappingCode: "leftOut"
+                          - name: "panelMethod"
+                            with:
+                              fhir: "method"
+                            mappingCode: "leftOut"
+                          - name: "panelIssued"
+                            with:
+                              fhir: "issued"
+                            mappingCode: "leftOut"
 
   # NOTE: ferrobridge_laborbericht holds no analyte inside an analyte, so a panel result (hasMember)
   # is an event of its own (data[at0001]/events[at0002], 0..*): its code the test name items[at0005],
@@ -422,6 +430,24 @@ mappings:
     reference:
       resourceType: "Observation"
       mappings:
+        # The report holds neither the laboratory, the specimen, the components nor the reason of a
+        # missing value of one result, so each is told, of a panel and of a result alone.
+        - name: "resultPerformer"
+          with:
+            fhir: "performer"
+          mappingCode: "leftOut"
+        - name: "resultSpecimen"
+          with:
+            fhir: "specimen"
+          mappingCode: "leftOut"
+        - name: "resultComponent"
+          with:
+            fhir: "component"
+          mappingCode: "leftOut"
+        - name: "resultDataAbsentReason"
+          with:
+            fhir: "dataAbsentReason"
+          mappingCode: "leftOut"
         - name: "panelEvent"
           with:
             fhir: "$fhirRoot"
@@ -473,6 +499,22 @@ mappings:
                             with:
                               fhir: "hasMember"
                             mappingCode: "noNestedResults"
+                          - name: "memberPerformer"
+                            with:
+                              fhir: "performer"
+                            mappingCode: "leftOut"
+                          - name: "memberSpecimen"
+                            with:
+                              fhir: "specimen"
+                            mappingCode: "leftOut"
+                          - name: "memberComponent"
+                            with:
+                              fhir: "component"
+                            mappingCode: "leftOut"
+                          - name: "memberDataAbsentReason"
+                            with:
+                              fhir: "dataAbsentReason"
+                            mappingCode: "leftOut"
                           - name: "memberAnalyte"
                             with:
                               fhir: "$fhirRoot"
