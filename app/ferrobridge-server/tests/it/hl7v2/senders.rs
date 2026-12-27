@@ -134,9 +134,11 @@ async fn a_sender_that_asks_for_a_commit_acknowledgment_gets_one() -> Result<(),
     };
     let mut stream = connect(running.serving.address).await?;
     let good = ("P", "2.5.1");
-    stream
-        .write_all(&frame(&asking("M-NONE", good, "NE|NE")?))
-        .await?;
+    // An order of its own, since the results of one order sent twice are stored once.
+    let unanswered = String::from_utf8(asking("M-NONE", good, "NE|NE")?)?
+        .replace("|PLC-1|FIL-1|", "|PLC-2|FIL-2|")
+        .replace("|PLC-1|FIL-1\r", "|PLC-2|FIL-2\r");
+    stream.write_all(&frame(unanswered.as_bytes())).await?;
     stream
         .write_all(&frame(&asking("M-COMMIT", good, "AL|NE")?))
         .await?;
