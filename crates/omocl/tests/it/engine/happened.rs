@@ -203,7 +203,7 @@ async fn a_final_result_of_a_cancelled_test_writes_no_row_and_is_counted()
     });
     let (graph, refusals) = outcome(&[], &index, &cancelled, &stub).await?;
     assert!(refusals.is_empty(), "left out is no refusal: {refusals:?}");
-    assert!(rows(&graph, "measurement").is_empty());
+    assert_eq!(0, rows(&graph, "measurement").len());
     let left_out = graph.report().left_out();
     let reasons: BTreeSet<&str> = (left_out.keys())
         .map(|(_mapping, reason)| reason.as_str())

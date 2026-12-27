@@ -53,7 +53,7 @@ fn signs(one: &Allergy) -> impl Iterator<Item = String> + '_ {
 }
 
 impl Settling<'_> {
-    /// Holds the allergies `named` of a message against those of its `patient`, each new
+    /// Holds the allergies `stated` of a message against those of its `patient`, each new
     /// one claimed in every replica unless the message is only tried.
     ///
     /// # Errors
@@ -63,20 +63,20 @@ impl Settling<'_> {
         &mut self,
         (facade, underway): (&Facade, &Held),
         patient: Patient<'_>,
-        named: &[&Said],
+        stated: &[&Said],
         run: Run,
     ) -> Result<Against, Unsettled> {
-        let mut asked = BTreeSet::new();
-        let mut waiting = BTreeSet::new();
+        let mut asked: BTreeSet<usize> = BTreeSet::new();
+        let mut waiting: BTreeSet<usize> = BTreeSet::new();
         loop {
             let (held, at_row) = self.standing_allergies(facade, patient.keys).await?;
-            let found = find(&held, named);
+            let found = find(&held, stated);
             let is_new = |index: &usize| {
                 found.get(*index) == Some(&Found::New)
-                    && (named.get(*index))
+                    && (stated.get(*index))
                         .is_some_and(|one| matches!(one.act, Ok(Act::State | Act::Same)))
             };
-            let new: BTreeSet<usize> = (0..named.len())
+            let new: BTreeSet<usize> = (0..stated.len())
                 .filter(|index| is_new(index) && !asked.contains(index))
                 .collect();
             if run == Run::Trial || new.is_empty() {
@@ -88,22 +88,22 @@ impl Settling<'_> {
                 });
             }
             asked.extend(&new);
-            let stopped = self.claim_new((facade, underway), patient, named, new);
+            let stopped = self.claim_new((facade, underway), patient, stated, new);
             waiting.extend(stopped.await?);
         }
     }
 
-    /// Claims the allergies at the places `new` of `named` in every replica, and returns
+    /// Claims the allergies at the places `new` of `stated` in every replica, and returns
     /// the places of those an unfinished message holds.
     async fn claim_new(
         &mut self,
         (facade, underway): (&Facade, &Held),
         patient: Patient<'_>,
-        named: &[&Said],
+        stated: &[&Said],
         new: BTreeSet<usize>,
     ) -> Result<BTreeSet<usize>, Unsettled> {
         let signs_of = |index: usize| {
-            let one = named.get(index).into_iter();
+            let one = stated.get(index).into_iter();
             one.flat_map(|one| signs(&one.allergy))
         };
         // In the order of their names, so that no two messages wait for each other.
@@ -119,7 +119,7 @@ impl Settling<'_> {
             }
         }
         let latest = underway::latest();
-        let mut waiting = BTreeSet::new();
+        let mut waiting: BTreeSet<usize> = BTreeSet::new();
         for (name, of) in names {
             if of.is_subset(&waiting) {
                 continue;
