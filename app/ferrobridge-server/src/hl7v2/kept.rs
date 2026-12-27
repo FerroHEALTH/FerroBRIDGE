@@ -453,7 +453,7 @@ impl Face {
         let Provenance::Message { key, .. } = &ready.provenance else {
             return Ok(());
         };
-        if !refused.is_some_and(Refused::number_reused)
+        if !refused.is_some_and(Refused::number_stands)
             || !self.stored_before(&ready.bundle, key).await?
         {
             return Ok(());

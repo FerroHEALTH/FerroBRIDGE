@@ -152,6 +152,8 @@ pub enum Cause {
     /// The sender used the message number of a committed message for another
     /// one.
     NumberReused,
+    /// An earlier delivery consumed some entries of the Bundle and not the others.
+    ConsumedInPart,
     /// The identity source knows no patient by the identifier.
     PatientUnknown,
     /// The patient has no identifier the identity source may be asked with.
@@ -250,6 +252,13 @@ impl Refused {
     #[must_use]
     pub const fn number_reused(&self) -> bool {
         matches!(self.cause, Some(Cause::NumberReused))
+    }
+
+    /// Returns whether the message number stands for a message that was committed,
+    /// this one in part or another one.
+    #[must_use]
+    pub const fn number_stands(&self) -> bool {
+        self.number_reused() || matches!(self.cause, Some(Cause::ConsumedInPart))
     }
 
     /// Returns the cause a lane names in words of its own, when it has one.
