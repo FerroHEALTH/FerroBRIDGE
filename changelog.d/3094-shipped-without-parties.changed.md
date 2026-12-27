@@ -1,1 +1,0 @@
-- A shipped mapping set runs without its patients, professionals, related persons and organisations when `[cdr] demographic` is off. It refused to start before.

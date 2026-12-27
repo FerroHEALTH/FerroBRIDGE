@@ -18,9 +18,10 @@
 #       `git ls-remote` of origin: a pushed tag counts whether or not its
 #       release published, and ancestry plays no part.
 #   plan.sh notes <tag> <file>
-#       Writes the release notes for <tag>: its changelog section, the
-#       support period, the link to the CRA user information in the book and
-#       the pinned revisions of the EHDS system documents.
+#       Writes the release notes for <tag>: its changelog section, or the
+#       summary of one too long for a release body, the support period, the
+#       link to the CRA user information in the book and the pinned
+#       revisions of the EHDS system documents.
 #   plan.sh support-end <YYYY-MM-DD>
 #       Prints the month the support period of a release of that date ends.
 #   plan.sh --self-test
@@ -45,6 +46,16 @@ readonly CRA_URL='https://ferrobridge.eu/docs/evaluate/cra-user-information.html
 # self-test composes notes in a scratch tree.
 SYSTEM_DOCUMENTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/system-documents.sh"
 readonly SYSTEM_DOCUMENTS
+
+# GitHub refuses a release body over 125,000 characters. A changelog section
+# over NOTES_SECTION_MAX bytes goes into the notes shortened, and the composed
+# notes may not exceed NOTES_MAX bytes, which leaves room for the line the
+# release run appends. Bytes bound characters from above.
+readonly NOTES_SECTION_MAX=90000
+readonly NOTES_MAX=110000
+
+# Where the book shows the whole changelog.
+readonly CHANGELOG_URL='https://ferrobridge.eu/docs/changelog.html'
 
 usage() {
   echo "usage: plan.sh checks <tag> [--notes <file>] | prev-tag <tag> | notes <tag> <file> | support-end <YYYY-MM-DD> | --self-test" >&2
@@ -106,6 +117,24 @@ support_end() {
 
 # ── The release notes ────────────────────────────────────────────────────────
 
+# shorten_section SECTION TAG RELEASED: SECTION rewritten in place, when it
+# exceeds NOTES_SECTION_MAX bytes, to its summary (everything above its first
+# `### ` subsection), its Security subsection and the links to the whole list.
+shorten_section() {
+  local section="$1" tag="$2" released="$3" version="${2#v}" short
+  [[ "$(wc -c <"$section" | tr -d ' ')" -gt "$NOTES_SECTION_MAX" ]] || return 0
+  short="$(mktemp)"
+  {
+    awk '/^### / {exit} {print}' "$section"
+    awk '/^### / {keep = ($0 == "### Security")} keep {print}' "$section"
+    echo "### Every change"
+    echo
+    echo "The list of every change is too long for this page. Read it [in the book]($CHANGELOG_URL#${version//./}---$released), or in [the changelog of this release](https://github.com/FerroHEALTH/FerroBRIDGE/blob/$tag/CHANGELOG.md)."
+  } >"$short"
+  cat "$short" >"$section"
+  rm -f "$short"
+}
+
 notes() {
   local tag="$1" out="$2" version released end
   version="${tag#v}"
@@ -132,6 +161,7 @@ notes() {
     echo "::error::The [$version] heading carries no release date to count the support period from." >&2
     return 1
   fi
+  shorten_section "$out" "$tag" "$released"
   {
     echo
     echo "### Support period"
@@ -246,6 +276,18 @@ check_notes() {
   cat "$NOTES"
 }
 
+# The composed notes fit GitHub's release body, with room for the line the
+# release run appends.
+check_notes_size() {
+  local size
+  size="$(wc -c <"$NOTES" | tr -d ' ')"
+  if [[ "$size" -gt "$NOTES_MAX" ]]; then
+    echo "::error::The release notes for $TAG are $size bytes, over the $NOTES_MAX the release body leaves for them (GitHub refuses a body over 125,000 characters). Shorten the summary of the section." >&2
+    return 1
+  fi
+  echo "release notes: $size bytes, at most $NOTES_MAX"
+}
+
 # The information sheet and the instructions for use at the pinned
 # FerroHEALTH commit, refused when a page's revision differs from the pin,
 # written with this release's facts beside the notes as ehds/, which the
@@ -279,6 +321,7 @@ check_changelog_security The Security section of the cut names its advisories an
 check_changelog_fragments No changelog fragment is left unassembled
 check_prev_tag The previous release resolves from the pushed tags
 check_notes The changelog section for this tag becomes the release notes, with the support period, the CRA user information link and the EHDS system documents
+check_notes_size The notes fit GitHub's release body
 check_ehds_documents The EHDS system documents at the pinned revision, with this release's facts, and the notes naming them
 check_ehds_fresh The EHDS system-documents pin names the newest revision of every page, or says why it keeps an older one
 check_generated_pages The generated configuration reference matches the configuration types at this version
@@ -352,6 +395,33 @@ self_test_notes() {
   rm -rf "$tmp"
 }
 
+# A section too long for the release body keeps its summary, its Security
+# subsection and the links; one that fits is kept whole.
+self_test_long_notes() {
+  local tmp i
+  tmp="$(mktemp -d)"
+  {
+    printf '%s\n' "" "The summary." "" "#### Before you upgrade" "" "A step." "" "### Added" ""
+    for ((i = 0; i < 2000; i++)); do echo "- An added entry $i, long enough to count towards the limit of the notes."; done
+    printf '%s\n' "" "### Security" "" "- An entry (GHSA-aaaa-bbbb-cccc)."
+  } >"$tmp/section.md"
+  shorten_section "$tmp/section.md" v1.2.3 2026-10-23
+  expect "a long section keeps its summary, its Security and the links" \
+    "$(grep -c -e '^The summary\.$' -e '^#### Before you upgrade$' -e 'GHSA-aaaa-bbbb-cccc' \
+      -e "($CHANGELOG_URL#123---2026-10-23).*blob/v1.2.3/CHANGELOG.md" "$tmp/section.md")" "4"
+  expect "a long section leaves its other entries out" "$(grep -c 'An added entry' "$tmp/section.md")" "0"
+  printf '%s\n' "" "### Added" "" "- One." >"$tmp/section.md"
+  cp "$tmp/section.md" "$tmp/whole.md"
+  shorten_section "$tmp/section.md" v1.2.3 2026-10-23
+  expect "a section that fits is kept whole" "$(cat "$tmp/section.md")" "$(cat "$tmp/whole.md")"
+  expect "notes that fit pass" \
+    "$( (TAG=v1.2.3 NOTES="$tmp/section.md" check_notes_size) >/dev/null 2>&1 && echo passed || echo "$refused")" passed
+  head -c "$((NOTES_MAX + 1))" /dev/zero | tr '\0' 'x' >"$tmp/section.md"
+  expect "notes over the limit are refused" \
+    "$( (TAG=v1.2.3 NOTES="$tmp/section.md" check_notes_size) >/dev/null 2>&1 && echo passed || echo "$refused")" "$refused"
+  rm -rf "$tmp"
+}
+
 # The fragment check in a scratch tree: a changelog.d/ holding only its README
 # passes, and a fragment the cut did not assemble is refused.
 self_test_fragments() {
@@ -396,6 +466,7 @@ self_test() {
   expect "a month out of range" "$(support_end 2026-13-01 || echo "$refused")" "$refused"
   expect "a day out of range" "$(support_end 2026-04-31 || echo "$refused")" "$refused"
   self_test_notes
+  self_test_long_notes
   self_test_fragments
   if [[ "$fails" -gt 0 ]]; then
     echo "plan.sh self-test FAILED ($fails case(s))" >&2

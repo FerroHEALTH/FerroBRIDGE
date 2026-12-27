@@ -1,1 +1,0 @@
-- On a phone, a figure or a time under the first cell of a table row in the console stands with its column's name, such as "Last run: 412" on the OMOP tables page. It stood there alone.

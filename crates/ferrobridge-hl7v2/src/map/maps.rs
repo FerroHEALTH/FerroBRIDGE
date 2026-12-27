@@ -26,6 +26,7 @@
 //! Format/Approach).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound;
 use std::sync::LazyLock;
 
 use crate::map::condition::{self, AssignmentError, ConditionError, Expr, Part};
@@ -425,7 +426,15 @@ impl Maps {
     #[must_use]
     pub fn maps_from(&self, kind: &str, source: &str) -> bool {
         let prefix = format!("{kind}-{}-", source.to_ascii_lowercase());
-        self.maps.keys().any(|id| id.starts_with(&prefix))
+        self.under(&prefix).next().is_some()
+    }
+
+    /// Returns the maps whose id starts with `prefix`, in the order of their ids.
+    fn under(&self, prefix: &str) -> impl Iterator<Item = &Map> {
+        self.maps
+            .range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
+            .take_while(move |(id, _)| id.starts_with(prefix))
+            .map(|(_, map)| map)
     }
 
     /// Returns every map of `kind` from `source` to `target`: the one whose
@@ -439,11 +448,9 @@ impl Maps {
         if let Some(map) = self.maps.get(&exact) {
             return vec![map];
         }
-        let prefix = format!("{kind}-{source}-");
         let suffix = format!("-to-{target}");
-        self.maps
-            .values()
-            .filter(|map| map.id.starts_with(&prefix) && map.id.ends_with(&suffix))
+        self.under(&format!("{kind}-{source}-"))
+            .filter(|map| map.id.ends_with(&suffix))
             .collect()
     }
 

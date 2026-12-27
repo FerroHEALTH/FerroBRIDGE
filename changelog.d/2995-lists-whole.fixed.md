@@ -1,1 +1,0 @@
-- The console's Runs page reaches every recorded run: `GET /operator/etl/runs` takes `kind`, `state`, `offset` and `limit` and answers the `total` the filters select, where it stopped at the newest 50 before. The audit trail's CSV holds every action the filters select and no longer stops at 10,000 rows.
