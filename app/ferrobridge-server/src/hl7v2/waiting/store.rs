@@ -96,6 +96,15 @@ pub(super) struct Claimed {
     pub(super) peer: Option<std::net::SocketAddr>,
 }
 
+/// A sealed part of a kept message.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Part {
+    /// The number of the patient with its system.
+    Number,
+    /// The message as it arrived.
+    Body,
+}
+
 /// The waiting messages in the state store.
 #[derive(Debug, Clone)]
 pub struct Waiting {
@@ -173,8 +182,10 @@ impl Waiting {
             held.number.value().expose_secret().to_owned(),
         ))
         .map_err(|_unwritable| WaitingError::Unreadable)?;
-        let (key_id, number) = self.seal.seal(&context("number", &held.key), &number)?;
-        let (_, body) = self.seal.seal(&context("body", &held.key), held.bytes)?;
+        let (key_id, number) = self.seal.seal(&context(Part::Number, &held.key), &number)?;
+        let (_, body) = self
+            .seal
+            .seal(&context(Part::Body, &held.key), held.bytes)?;
         let mut tx = self.pool.begin().await?;
         // One writer at a time, so two replicas never keep more than the bound together.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtext('ferrobridge_hl7v2_waiting'))")
@@ -289,23 +300,22 @@ impl Waiting {
     /// # Errors
     /// Returns [`WaitingError`] when it does not open or read.
     pub(super) fn number(&self, claimed: &Claimed) -> Result<SourceIdentifier, WaitingError> {
-        let opened = self.open(claimed, "number", &claimed.number)?;
+        let opened = self.open(claimed, Part::Number)?;
         let (system, value): (String, String) =
             serde_json::from_slice(&opened).map_err(|_unread| WaitingError::Unreadable)?;
         SourceIdentifier::new(system.as_str(), SecretString::from(value))
             .map_err(|_invalid| WaitingError::Unreadable)
     }
 
-    /// Returns the message of `claimed` as it arrived.
+    /// Returns the `part` of `claimed` as it was before it was sealed.
     ///
     /// # Errors
     /// Returns [`WaitingError`] when it does not open.
-    pub(super) fn body(&self, claimed: &Claimed) -> Result<Vec<u8>, WaitingError> {
-        self.open(claimed, "body", &claimed.body)
-    }
-
-    /// Opens the `part` of `claimed` that is `sealed`.
-    fn open(&self, claimed: &Claimed, part: &str, sealed: &[u8]) -> Result<Vec<u8>, WaitingError> {
+    pub(super) fn open(&self, claimed: &Claimed, part: Part) -> Result<Vec<u8>, WaitingError> {
+        let sealed = match part {
+            Part::Number => &claimed.number,
+            Part::Body => &claimed.body,
+        };
         let key_id = KeyId::new(&claimed.key_id).map_err(|_invalid| WaitingError::Unreadable)?;
         Ok(self
             .seal
@@ -390,17 +400,16 @@ impl Waiting {
             .await
     }
 
-    /// Deletes the message kept under `key`, when there is one, since a delivery
-    /// of the same message is stored now.
+    /// Deletes the message kept under `key`, when there is one, since it is stored
+    /// now, and resolves its entry, whose history gets `remark`.
     ///
     /// # Errors
     /// Returns [`WaitingError`] when a statement fails.
-    pub(super) async fn delivered(&self, key: &str) -> Result<(), WaitingError> {
-        self.deleted(key, None).await
-    }
-
-    /// Deletes what is kept under `key` and resolves its entry.
-    async fn deleted(&self, key: &str, remark: Option<&str>) -> Result<(), WaitingError> {
+    pub(super) async fn deleted(
+        &self,
+        key: &str,
+        remark: Option<&str>,
+    ) -> Result<(), WaitingError> {
         let mut tx = self.pool.begin().await?;
         let patient: Option<Vec<u8>> = sqlx::query_scalar(
             "DELETE FROM hl7v2_waiting w USING failure f \
@@ -528,6 +537,10 @@ async fn refused_again(
 
 /// Returns the associated data the `part` of the message kept under `key` is
 /// sealed with.
-fn context(part: &str, key: &str) -> Vec<u8> {
+fn context(part: Part, key: &str) -> Vec<u8> {
+    let part = match part {
+        Part::Number => "number",
+        Part::Body => "body",
+    };
     format!("hl7v2-waiting-{part}:{key}").into_bytes()
 }

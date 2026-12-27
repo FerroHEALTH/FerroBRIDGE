@@ -19,7 +19,7 @@ use ferrobridge_hl7v2::parse::structure::structure_for;
 use ihe_atna::user::OnBehalfOf;
 use tokio::sync::watch;
 
-use super::store::{Claimed, Waiting, WaitingError};
+use super::store::{Claimed, Part, Waiting, WaitingError};
 use super::{Turn, Why};
 use crate::hl7v2::exchange::charset_of;
 use crate::hl7v2::stamped::Stamped;
@@ -108,7 +108,7 @@ impl Face {
             // Any other answer is judged as for a delivery.
             Ok(_) | Err(_) => {}
         }
-        let message = waiting.body(claimed)?;
+        let message = waiting.open(claimed, Part::Body)?;
         let routed = self.route(&message).await;
         let stamped = Stamped::now();
         let received = inbound::receive(

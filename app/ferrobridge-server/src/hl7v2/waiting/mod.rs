@@ -280,7 +280,7 @@ impl Face {
         }
         let is_stored = matches!(settled, Settled::Ingested(_) | Settled::Repeated);
         if let Some(waiting) = self.keeping().filter(|_| is_stored)
-            && let Err(error) = waiting.delivered(&held.key).await
+            && let Err(error) = waiting.deleted(&held.key, None).await
         {
             // NOTE: no specification governs this: our own design; the message is in the record,
             // and the kept one is found stored when it is taken up.
