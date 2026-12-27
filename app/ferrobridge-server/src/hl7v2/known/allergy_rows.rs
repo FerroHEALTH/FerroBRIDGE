@@ -71,7 +71,7 @@ struct Removal {
 #[derive(Debug, Default)]
 pub(super) struct Rows {
     /// The rows of the patient's EHRs.
-    rows: Vec<Kept>,
+    ehrs: Vec<Kept>,
     /// The allergies that are stored.
     pending: Vec<Pending>,
     /// The entries that make a new version of one that stands.
@@ -112,7 +112,7 @@ impl Rows {
 
     /// Puts `allergy` at `place`.
     fn put(&mut self, (row, index): (usize, usize), allergy: Allergy) {
-        if let Some(row) = self.rows.get_mut(row)
+        if let Some(row) = self.ehrs.get_mut(row)
             && let Some(slot) = row.held.allergies.get_mut(index)
         {
             *slot = allergy;
@@ -151,20 +151,20 @@ impl Rows {
         }
         if let Some(ingested) = ingested.filter(|_| !fresh.is_empty()) {
             let key = Key::of_ehr::<Allergies>(facade.store(), ingested.ehr_id());
-            let known = self.rows.iter().position(|row| row.key == key);
+            let known = self.ehrs.iter().position(|row| row.key == key);
             let place = if let Some(place) = known {
                 place
             } else {
                 let (after, held) = row::<Allergies>(facade, &key).await?;
-                self.rows.push(Kept {
+                self.ehrs.push(Kept {
                     key,
                     after,
                     held,
                     changed: false,
                 });
-                self.rows.len().saturating_sub(1)
+                self.ehrs.len().saturating_sub(1)
             };
-            if let Some(row) = self.rows.get_mut(place) {
+            if let Some(row) = self.ehrs.get_mut(place) {
                 // A message sent again finds what its first delivery stored.
                 (row.held.allergies)
                     .retain(|one| fresh.iter().all(|new| new.resource != one.resource));
@@ -172,7 +172,7 @@ impl Rows {
                 row.changed = true;
             }
         }
-        for row in self.rows.iter().filter(|row| row.changed) {
+        for row in self.ehrs.iter().filter(|row| row.changed) {
             if !placed::write(facade.store(), &row.key, &row.held, row.after).await? {
                 return Ok(false);
             }
@@ -221,6 +221,11 @@ async fn latest(
     }
 }
 
+/// Whether the message that says `one` is older than the last about `known`.
+fn is_late(one: &Allergy, known: &Allergy) -> bool {
+    one.at.zip(known.at).is_some_and(|(one, known)| one < known)
+}
+
 /// The state of one message while its allergies are settled.
 struct Step<'a> {
     /// The place of the allergy in the message.
@@ -262,11 +267,6 @@ impl<'f> Settling<'f> {
     /// Returns the segments the answer names already or that ask for nothing more.
     pub(in crate::hl7v2) fn handled(&self) -> &[(String, usize)] {
         &self.allergies.handled
-    }
-
-    /// Whether the message deletes something of the record.
-    pub(in crate::hl7v2) const fn deletes(&self) -> bool {
-        !self.allergies.removals.is_empty()
     }
 
     /// Deletes through `ingest` what the message deletes, for one that stores
@@ -328,32 +328,16 @@ impl<'f> Settling<'f> {
             .chain(keys.iter().map(Key::claim));
         let shown = Location::segment(first_place.segment, first_place.sequence);
         self.claim(facade, (claimed, run), &shown).await?;
-        let (mut held, mut at_row) = (Vec::new(), Vec::new());
-        for key in keys {
-            let (after, record) = row::<Allergies>(facade, &key).await?;
-            for (index, one) in record.allergies.iter().enumerate() {
-                held.push(one.clone());
-                at_row.push((self.allergies.rows.len(), index));
-            }
-            self.allergies.rows.push(Kept {
-                key,
-                after,
-                held: record,
-                changed: false,
-            });
-        }
+        let (held, at_row) = self.standing_allergies(facade, keys).await?;
         let named: Vec<&Allergy> = told.iter().map(|(_, one)| &one.allergy).collect();
         let found = find(&held, &named);
-        let is_late = |one: &Allergy, known: &Allergy| {
-            one.at.zip(known.at).is_some_and(|(one, known)| one < known)
-        };
         for ((place, one), found) in told.iter().zip(&found) {
             let allergen = one
                 .allergy
                 .allergen
                 .as_ref()
                 .or(one.allergy.number.as_ref());
-            let allergen = allergen.map(ToString::to_string).unwrap_or_default();
+            let allergen = allergen.map_or_default(ToString::to_string);
             let step = Step {
                 place,
                 said: one,
@@ -367,34 +351,9 @@ impl<'f> Settling<'f> {
                 }
             };
             match *found {
-                Found::Twice => {
-                    self.passed.insert(place.position);
-                    let segment = (place.segment.to_owned(), place.sequence);
-                    self.allergies.handled.push(segment);
-                }
+                Found::Twice => self.quietly(place),
                 Found::Several => self.aside(&step, Word::Unclear),
-                Found::New => {
-                    let gone = deleted(&held, &one.allergy);
-                    match act {
-                        Act::State | Act::Same
-                            if gone.is_some_and(|gone| is_late(&one.allergy, gone)) =>
-                        {
-                            self.aside(&step, Word::Late);
-                        }
-                        Act::State | Act::Same => self.allergies.pending.push(Pending {
-                            url: place.url.clone(),
-                            allergy: one.allergy.clone(),
-                            place: None,
-                        }),
-                        Act::Update => self.aside(&step, Word::UnknownUpdate),
-                        Act::Delete if gone.is_some() => {
-                            self.passed.insert(place.position);
-                            let segment = (place.segment.to_owned(), place.sequence);
-                            self.allergies.handled.push(segment);
-                        }
-                        Act::Delete => self.aside(&step, Word::UnknownDelete),
-                    }
-                }
+                Found::New => self.fresh(&step, act, deleted(&held, &one.allergy)),
                 Found::Held(index) | Found::Other(index) => {
                     let Some((known, slot)) = held.get(index).zip(at_row.get(index)) else {
                         continue;
@@ -417,6 +376,58 @@ impl<'f> Settling<'f> {
             &patient.to_string(),
         )
         .await
+    }
+
+    /// Reads the allergies of the rows `keys` name, and returns them with the row and
+    /// the place each has.
+    async fn standing_allergies(
+        &mut self,
+        facade: &Facade,
+        keys: Vec<Key>,
+    ) -> Result<(Vec<Allergy>, Vec<(usize, usize)>), StoreError> {
+        let (mut held, mut places) = (Vec::new(), Vec::new());
+        for key in keys {
+            let (after, record) = row::<Allergies>(facade, &key).await?;
+            for (index, one) in record.allergies.iter().enumerate() {
+                held.push(one.clone());
+                places.push((self.allergies.ehrs.len(), index));
+            }
+            self.allergies.ehrs.push(Kept {
+                key,
+                after,
+                held: record,
+                changed: false,
+            });
+        }
+        Ok((held, places))
+    }
+
+    /// Passes over the allergy at `place`, of which there is nothing to tell.
+    fn quietly(&mut self, place: &Place) {
+        self.passed.insert(place.position);
+        let segment = (place.segment.to_owned(), place.sequence);
+        self.allergies.handled.push(segment);
+    }
+
+    /// Settles an allergy of the message none that stands is, `gone` being the one
+    /// its sender deleted before.
+    fn fresh(&mut self, step: &Step<'_>, act: Act, gone: Option<&Allergy>) {
+        match act {
+            Act::State | Act::Same => {
+                if gone.is_some_and(|gone| is_late(&step.said.allergy, gone)) {
+                    self.aside(step, Word::Late);
+                    return;
+                }
+                self.allergies.pending.push(Pending {
+                    url: step.place.url.clone(),
+                    allergy: step.said.allergy.clone(),
+                    place: None,
+                });
+            }
+            Act::Update => self.aside(step, Word::UnknownUpdate),
+            Act::Delete if gone.is_some() => self.quietly(step.place),
+            Act::Delete => self.aside(step, Word::UnknownDelete),
+        }
     }
 
     /// Settles an allergy of the message that is `known`, which stands as `latest`

@@ -401,6 +401,9 @@ pub(super) enum Found {
     Twice,
 }
 
+/// Whether an allergy of the message is one of the record.
+type Rule<'r> = &'r dyn Fn(&Allergy, &Allergy) -> bool;
+
 /// Returns for each of `said`, the allergies of one message, which of `held` it
 /// is. Only one that stands and that the same sender stated is.
 ///
@@ -432,7 +435,7 @@ pub(super) fn find(held: &[Allergy], said: &[&Allergy]) -> Vec<Found> {
     let by_content = |one: &Allergy, held: &Allergy| {
         is_of_it(one, held) && one.content == held.content && !is_apart(one, held)
     };
-    let rules: [&dyn Fn(&Allergy, &Allergy) -> bool; 2] = [&by_number, &by_content];
+    let rules: [Rule<'_>; 2] = [&by_number, &by_content];
     for rule in rules {
         for (one, slot) in said.iter().zip(&mut found) {
             if slot.is_some() {
