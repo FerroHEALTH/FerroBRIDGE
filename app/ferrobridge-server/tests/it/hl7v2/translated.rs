@@ -6,9 +6,9 @@
 /// The table values the stub terminology server translates: the map, the code
 /// and the system, code and display it becomes. As `FerroTERM` over the published maps, a
 /// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 and
-/// OBR-25, each `F`, `P` or `C`, OBX-11 also `R`, `S`, `I`, `V` and `B`, the visit PV1-2 `I` and
-/// PV1-4 `R`, a vaccination RXA-20 `CP` or, refused, `RE`, and a death PID-30 `Y` or `N`.
-pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 17] = [
+/// OBR-25, each `F`, `P` or `C`, OBX-11 also `R`, `S`, `I`, `V`, `A`, `B` and `X`, the visit PV1-2 `I`
+/// and PV1-4 `R`, a vaccination RXA-20 `CP` or, refused, `RE`, and a death PID-30 `Y` or `N`.
+pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 19] = [
     (
         "/table-hl70136-to-special-values",
         "Y",
@@ -58,6 +58,24 @@ pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 17] = [
         "/table-hl70085-result-to-observation-status",
         "V",
         ["http://hl7.org/fhir/observation-status", "final", "Final"],
+    ),
+    (
+        "/table-hl70085-result-to-observation-status",
+        "X",
+        [
+            "http://hl7.org/fhir/observation-status",
+            "cancelled",
+            "Cancelled",
+        ],
+    ),
+    (
+        "/table-hl70085-result-to-observation-status",
+        "A",
+        [
+            "http://hl7.org/fhir/observation-status",
+            "amended",
+            "Amended",
+        ],
     ),
     (
         "/table-hl70085-result-to-observation-status",

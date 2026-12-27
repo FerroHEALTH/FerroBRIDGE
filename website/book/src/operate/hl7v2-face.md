@@ -984,7 +984,10 @@ dismiss one only when your site gets
 the data another way. Four codes are the exception: under `death-not-in-record`,
 `restriction-not-kept`, `result-without-value` and `result-value-deleted` each message has an
 entry of its own. For the last two, ask the laboratory for the value and let it send a
-correction (OBX-11 `C`). Without a `[state]` database there is no queue, and only the sender
+correction (OBX-11 `C`), or OBX-11 `X` when the test gave none. The results without a value
+that have a comment (`NTE`) are one entry for each sender under `result-without-value`, since
+the record holds the comment and some laboratories send the headings of a report as final
+results. Such an entry names no composition. Without a `[state]` database there is no queue, and only the sender
 is told.
 
 ### Production messages alone
@@ -1293,6 +1296,7 @@ specification says how a receiver finds a result again: this is our own design.
 |---|---|
 | `C` or `A`: a correction | The result takes the place of the one it corrects, in a new version of the report with the change type amendment |
 | `F` after a result that was not final (`P`, `R`, `S`, `I`) or could not be obtained (`X`) | The result takes its place, in a new version |
+| `X` after a final result that has no value | The result becomes Cancelled, in a new version |
 | A result that says what the record holds already, or less | Nothing is stored, and the message is answered `AA`. A comment that stands stays |
 | `F` after `F` with the same value and something new beside it, such as a first comment or another time of analysis | It is taken in, in a new version |
 | `F` after `F` with the same value and now a time (OBX-14, OBR-7, SPM-17), where the first stated none | It is the same result. The time takes its place in a new version, which has no mark of a time that is not stated. The text below the table says when |

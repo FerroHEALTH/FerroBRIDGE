@@ -32,6 +32,9 @@ const STATUS: usize = 11;
 // NOTE: HL7 table 0085, `I`: "Specimen in lab; results pending".
 const PENDING: &str = "I";
 
+/// The field of an NTE that holds the comment.
+const COMMENT: usize = 3;
+
 /// The statuses of a result the laboratory has settled.
 // NOTE: HL7 table 0085: `F` final, `C` a correction of it, `A` amended, `B` appended and `V`
 // verified, each of a result that is there.
@@ -45,6 +48,9 @@ pub(super) const NULL: &str = "\"\"";
 pub(super) enum Absence {
     /// OBX-5 is empty, so nobody says why.
     LeftOut,
+    /// OBX-5 is empty and the result has a comment (NTE), which can say why, or
+    /// which the line is the heading of.
+    Commented,
     /// OBX-5 is the explicit null: the sender takes the value away.
     Deleted,
 }
@@ -107,7 +113,7 @@ pub(super) fn valueless(message: &Message) -> BTreeMap<usize, Absence> {
     let mut valued = BTreeSet::new();
     let mut empty = Vec::new();
     let (mut order, mut sequence) = (0_usize, 0_usize);
-    for segment in message.segments() {
+    for (index, segment) in message.segments().iter().enumerate() {
         match segment.id() {
             "OBR" => order = order.saturating_add(1),
             "OBX" => {
@@ -121,6 +127,8 @@ pub(super) fn valueless(message: &Message) -> BTreeMap<usize, Absence> {
                 {
                     let absence = if written(segment, VALUE) == NULL {
                         Absence::Deleted
+                    } else if is_commented(message, index) {
+                        Absence::Commented
                     } else {
                         Absence::LeftOut
                     };
@@ -135,6 +143,17 @@ pub(super) fn valueless(message: &Message) -> BTreeMap<usize, Absence> {
         .filter(|(_, of, _)| !valued.contains(of))
         .map(|(sequence, _, absence)| (sequence, absence))
         .collect()
+}
+
+/// Whether an NTE with a comment follows the OBX at `index` of `message`.
+fn is_commented(message: &Message, index: usize) -> bool {
+    let after = message.segments().iter().skip(index.saturating_add(1));
+    after
+        .take_while(|segment| segment.id() == "NTE")
+        .any(|note| {
+            note.field(COMMENT)
+                .is_some_and(|text| text.is_valued() && text.written() != NULL)
+        })
 }
 
 /// Leaves out of each `Observation` of `bundle` a quantity that is a unit alone.
@@ -272,6 +291,24 @@ mod tests {
         for status in ["I", "P", "R", "S", "X", "N", "O", ""] {
             assert!(valueless(&report(&[("", status)])).is_empty(), "{status}");
         }
+    }
+
+    #[test]
+    fn an_empty_result_with_a_comment_of_its_own_is_told_apart() {
+        let text = "MSH|^~\\&|LAB|NORTHLAB\rOBR|1\rNTE|1||Of the order\rOBX|1|ST|H^Heading^L||||||||F\r\
+                    NTE|1||Synthetic\rOBX|2|NM|T^Test^L||||||||F\rNTE|1||\rOBX|3|NM|U^Other^L||\"\"||||||F\r\
+                    NTE|1||Synthetic\r";
+        let message = lex(text, Charset::Ascii)
+            .expect("the message lexes")
+            .message;
+        assert_eq!(
+            vec![
+                (1, Absence::Commented),
+                (2, Absence::LeftOut),
+                (3, Absence::Deleted)
+            ],
+            Vec::from_iter(valueless(&message))
+        );
     }
 
     #[test]

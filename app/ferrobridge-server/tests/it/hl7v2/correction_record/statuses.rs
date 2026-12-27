@@ -489,6 +489,37 @@ async fn a_settled_result_without_a_value_stands_without_one_and_is_told()
 }
 
 #[tokio::test]
+async fn a_final_result_without_a_value_can_be_said_to_have_none() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let (code, ack) = laboratory
+        .send(Oru {
+            results: &[(POTASSIUM, "", "F"), (SODIUM, "140", "F")],
+            ..PANEL
+        })
+        .await?;
+    assert_eq!("AA", code, "{ack}");
+    assert!(told(&ack, "OBX-5 is empty")?.contains("OBX-11 `X`"));
+    laboratory
+        .accepted(Oru {
+            control: "ORU-2",
+            minute: 20,
+            results: &[(POTASSIUM, "", "X")],
+            ..PANEL
+        })
+        .await?;
+    assert_eq!(
+        vec![
+            line(POTASSIUM, false, "Cancelled"),
+            line(SODIUM, true, "Final")
+        ],
+        laboratory.lines().await?.1
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_value_that_a_correction_leaves_out_still_stands_and_a_deleted_one_goes()
 -> Result<(), Box<dyn Error>> {
     let Some(laboratory) = Laboratory::open().await? else {

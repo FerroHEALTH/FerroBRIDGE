@@ -40,6 +40,8 @@ pub enum Why {
     Range,
     /// The value of a result that is final and stored, which the sender leaves out.
     NoValue,
+    /// The value of such a result, which has a comment.
+    NoValueCommented,
     /// The value of such a result, which the sender deletes.
     ValueDeleted,
     /// A field without a place.
@@ -68,10 +70,13 @@ impl Why {
             }
             Self::Range => "the reference range of this result is not in the record",
             Self::NoValue => {
-                "this result says that it is final and has no value (OBX-5 is empty). It is stored without one, and a unit alone is not stored: send it again as a correction (OBX-11 `C`) with its value"
+                "this result says that it is final and has no value (OBX-5 is empty). It is stored without one, and a unit alone is not stored: send it again as a correction (OBX-11 `C`) with its value, or with OBX-11 `X` when there is none"
+            }
+            Self::NoValueCommented => {
+                "this result says that it is final, has no value (OBX-5 is empty) and has a comment (NTE). It is stored without a value and with its comment, and a unit alone is not stored: when it has a value, send it again as a correction (OBX-11 `C`) with it, and send a test that gave none with OBX-11 `X`"
             }
             Self::ValueDeleted => {
-                "this result says that it is final and deletes its value (OBX-5 `\"\"`). It is stored without one, and a unit alone is not stored: when there is a value, send the result as a correction (OBX-11 `C`)"
+                "this result says that it is final and deletes its value (OBX-5 `\"\"`). It is stored without one, and a unit alone is not stored: when there is a value, send the result as a correction (OBX-11 `C`), or with OBX-11 `X` when there is none"
             }
             Self::Field => "these fields are not in the record as data",
             Self::AsSent => {
@@ -98,7 +103,7 @@ impl Why {
             Self::Segment => Some("segment-not-in-record"),
             Self::Result => Some("result-not-in-record"),
             Self::Range => Some("range-not-in-record"),
-            Self::NoValue => Some("result-without-value"),
+            Self::NoValue | Self::NoValueCommented => Some("result-without-value"),
             Self::ValueDeleted => Some("result-value-deleted"),
             Self::Field => Some("field-not-in-record"),
             Self::Disposition => Some("disposition-not-in-record"),
@@ -351,6 +356,7 @@ impl<'a> Asked<'a> {
         if let Some(absence) = self.absence {
             let why = match absence {
                 Absence::LeftOut => Why::NoValue,
+                Absence::Commented => Why::NoValueCommented,
                 Absence::Deleted => Why::ValueDeleted,
             };
             told.push((why, self.at(5)));

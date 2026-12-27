@@ -139,6 +139,11 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
             Err(Refusal::ValueLeftOut)
         }
         _ if corrects && stored.content != said.content => Ok(Plan::Replace { corrects }),
+        // NOTE: HL7 table 0085, `X`: "Results cannot be obtained for this observation", which says
+        // why a result stands without a value and takes none away.
+        (Finality::Final, Status::Absent) if stored.value.is_none() && said.value.is_none() => {
+            Ok(Plan::Replace { corrects: false })
+        }
         // An open result without a value says nothing of the value that stands.
         (_, Status::Open) if said.value.is_none() && stored.value.is_some() => {
             Ok(if adds { Plan::Kept } else { Plan::Same })
@@ -403,6 +408,16 @@ mod tests {
                 "{after}"
             );
         }
+    }
+
+    #[test]
+    fn a_test_that_gives_no_result_says_so_of_a_final_one_without_a_value() {
+        for before in ["F", "C"] {
+            let empty = stored(&said(before, "", 10));
+            assert_eq!(REPLACES, decide(&empty, &said("X", "", 20)), "{before}");
+        }
+        let absent = stored(&said("X", "", 10));
+        assert_eq!(Ok(Plan::Same), decide(&absent, &said("X", "", 20)));
     }
 
     #[test]

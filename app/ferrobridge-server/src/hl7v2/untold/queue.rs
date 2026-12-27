@@ -26,7 +26,9 @@ const EVERY_COMPOSITION: &str = "Every composition of this message is meant, not
 /// description leaves its condition open, and each death is one of its own by
 /// `control`, the message's MSH-10, so none is hidden behind the death of another.
 /// Each final result without a value is one of its own too, since a person asks the
-/// laboratory for that value.
+/// laboratory for that value. Those that have a comment are one item for the sender:
+/// the record holds the comment, and a laboratory that sends its headings as final
+/// results would else fill the queue and hide the deaths.
 /// So is what restricts who may see the message, one item with every field that says
 /// it, naming `composition`, the one the message is stored in.
 #[must_use]
@@ -79,6 +81,9 @@ pub fn listed(
                 | Why::NoValue
                 | Why::ValueDeleted => {
                     vec![(format!("{key}/{control}"), named.join(", "))]
+                }
+                Why::NoValueCommented => {
+                    vec![(format!("{key}/with-comment"), named.join(", "))]
                 }
                 _ => vec![(key, named.join(", "))],
             };
@@ -190,6 +195,35 @@ mod tests {
             assert!(one.reason.starts_with("OBX-5: "), "{}", one.reason);
             assert_eq!(Some("synthetic-version"), one.composition.as_deref());
         }
+    }
+
+    #[test]
+    fn the_final_results_with_a_comment_and_no_value_are_one_item_of_their_sender() {
+        let listed_for = |control| {
+            let at = |sequence| Location::segment("OBX", sequence).with_field(5);
+            let asides = [
+                (vec![at(1)], Why::NoValue),
+                (vec![at(2), at(3)], Why::NoValueCommented),
+            ];
+            let composition = Some("synthetic-version");
+            listed(&asides, ("APP", "NORTHLAB"), (control, composition))
+        };
+        let items: BTreeSet<(String, Option<String>)> = ["M-1", "M-2"]
+            .into_iter()
+            .flat_map(listed_for)
+            .map(|open| (open.key, open.composition))
+            .collect();
+        let key =
+            |last: &str| format!("not-in-record/APP^NORTHLAB/OBX/result-without-value/{last}");
+        let own = Some(String::from("synthetic-version"));
+        assert_eq!(
+            BTreeSet::from([
+                (key("M-1"), own.clone()),
+                (key("M-2"), own),
+                (key("with-comment"), None),
+            ]),
+            items
+        );
     }
 
     #[test]
