@@ -120,7 +120,7 @@ pub(super) fn occurrences<T: Table + ?Sized>(
             left_out = left_out.saturating_add(1);
             continue;
         }
-        let sink = anchored(container.as_deref(), one.path());
+        let sink = anchored(container.as_deref(), one.name());
         let run = match sink {
             Some(ref sink) => occurrence::to_fhir_at(
                 program,
@@ -134,7 +134,7 @@ pub(super) fn occurrences<T: Table + ?Sized>(
             None => occurrence::to_fhir_at(program, table, index, composition, seams, context, one),
         };
         match run {
-            Ok(outcome) => mapped.push((one.positions().to_vec(), one.path().to_owned(), outcome)),
+            Ok(outcome) => mapped.push((one.positions().to_vec(), one.name().to_owned(), outcome)),
             Err(EngineError::NotApplicable { .. }) => {
                 inapplicable = inapplicable.saturating_add(1);
             }
