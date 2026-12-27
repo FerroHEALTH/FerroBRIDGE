@@ -635,8 +635,7 @@ impl<'f> Settling<'f> {
         let planned = planned(report, sent)?;
         self.left_out.extend(left_out(&planned));
         self.outranked.extend(outranked(&planned));
-        let older = planned.iter().filter(|one| one.2 == Some(Plan::Older));
-        (self.passed_over).extend(older.flat_map(|(one, ..)| &one.unit.segments));
+        self.pass_over(&planned);
         self.keep((place, report), said, &planned);
         let entries = sent.iter().flat_map(Sent::places).collect();
         self.unkept |= takes && adds;

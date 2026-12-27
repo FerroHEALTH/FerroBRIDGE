@@ -10,6 +10,8 @@ use fhir_types::codec::Value;
 
 use super::answer::{Aside, DEVICE_LEFT_OUT, NOT_FOUND_AGAIN};
 use super::bundle::{corrected, listed, of_kind, open_results};
+use super::changes::Planned;
+use super::plan::Plan;
 use super::recorded::unfound;
 use super::sent::Sent;
 use super::stored::{REPORT, RESULT, Settling};
@@ -48,6 +50,13 @@ impl Settling<'_> {
         if !places.is_empty() {
             self.again.push((places, DEVICE_LEFT_OUT));
         }
+    }
+
+    /// Notes the OBX of each of `planned` that a newer message set.
+    pub(super) fn pass_over(&mut self, planned: &[Planned<'_, '_>]) {
+        let older = planned.iter().filter(|one| one.2 == Some(Plan::Older));
+        let segments = older.flat_map(|(one, ..)| &one.unit.segments);
+        self.passed_over.extend(segments);
     }
 
     /// Returns what the sender is told of the results `ingested` holds and that are not

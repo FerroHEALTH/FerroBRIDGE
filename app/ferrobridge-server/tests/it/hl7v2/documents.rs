@@ -577,19 +577,20 @@ async fn a_letter_of_after_its_own_message_is_refused_at_its_field() -> Result<(
     Ok(())
 }
 
-/// When a letter was written (TXA-6) is a FHIR `instant`: a time to the minute is stored, one to
-/// the hour as the full hour, and a date alone is told.
+/// When a letter was written (TXA-6): a time to the minute is stored, one to the hour as the
+/// full hour, which is told, and a date alone as that day.
 #[tokio::test]
 async fn the_time_a_letter_was_written_is_stored_or_told() -> Result<(), Box<dyn Error>> {
     let letter = format!("OBX|1|ED|1^Letter^L||^application^pdf^Base64^{PDF}||||||F");
     let minute = Some("2026-09-25T09:45:00+02:00");
     let hour = Some("2026-09-25T09:00:00+02:00");
+    let day = Some(r#""2026-09-25""#);
     for (sent, stored, told) in [
         ("20260925094500+0200^M", minute, None),
         ("202609250945+0200", minute, None),
         ("20260925094500+0200^H", hour, Some("the full hour")),
-        ("20260925094500+0200^D", None, Some("names no hour")),
-        ("20260925", None, Some("names no hour")),
+        ("20260925094500+0200^D", day, None),
+        ("20260925", day, None),
     ] {
         let running = start(&[]).await?;
         let people = format!("DR-1^Dokter^Dana^^^^^^NORTHLAB|{sent}|||");

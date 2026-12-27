@@ -728,7 +728,7 @@ mod tests {
             by: Some(Digest::of(b"message")),
         };
         held.take_out(("DiagnosticReport", "one"), &[out]);
-        assert!(held.reports.is_empty());
+        assert!(held.reports.is_empty(), "its last result is gone");
         held.reopen(("DiagnosticReport", "two"));
         assert!(held.reports.is_empty(), "nobody knows that one");
         held.reopen(("DiagnosticReport", "one"));

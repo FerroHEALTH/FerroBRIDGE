@@ -289,7 +289,7 @@ counts each such time as `clock-change`.
 | RXA-3 of a vaccination that is told from history (RXA-9 is a code of `NIP001` other than `00`) is any of the three above: no date that exists, after MSH-7, or before the birth | `AA` with a warning (`W`) at each such RXA-3. The vaccination is stored as one whose date nobody states, and the rest of the list is stored as it is. The failures queue lists the message as `vaccination-date-left-out`, so that a person compares the birth date and these dates. Nobody can correct a date that was copied from paper; a vaccination that was given now keeps the `AE` | |
 | Every such vaccination with a date lies before the birth | `AE`, and nothing of the message is stored. The birth date (PID-7) is most likely the wrong one, and the good dates would be lost | `vaccination-before-birth` |
 | A time names its hour and no minute (`2026092514`, or `^H` beside it), and the record holds it | `AA` with a warning (`W`) at that field. The time is stored as the full hour, since FHIR has no time of the day without its minutes | |
-| OBR-22 of a report or TXA-6 of a document names a day and no hour | `AA` with a warning (`W`) at that field. The record takes a time of the day there, so the field is not stored | |
+| OBR-22 of a report names a day and no hour | `AA` with a warning (`W`) at that field. The record takes a time of the day there, so the field is not stored. The day a document was written (TXA-6) is stored as that day | |
 | OBX-19 holds something that is no date or time that exists | `AA` with a warning (`W`) at each such field. The result is stored without the time of its analysis | |
 
 A message can say who may see its content: a confidentiality (ORC-28 or MSH-26
