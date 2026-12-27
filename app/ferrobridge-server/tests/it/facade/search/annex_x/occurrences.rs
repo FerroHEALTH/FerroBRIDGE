@@ -266,13 +266,9 @@ async fn an_update_of_one_of_several_is_refused_and_writes_nothing() -> Result<(
             }
         })
         .await?;
-        // The second is a resource the split creates, which the identity map binds to the first.
-        let refusals = [
-            StatusCode::UNPROCESSABLE_ENTITY,
-            StatusCode::METHOD_NOT_ALLOWED,
-        ];
-        assert_eq!(refusals.len(), found.len(), "{}: {found:?}", group.name);
-        for (one, refusal) in found.iter().zip(refusals) {
+        // Each is made of one part of the entry and has an id of its own (#3210).
+        assert_eq!(2, found.len(), "{}: {found:?}", group.name);
+        for one in &found {
             let id = one["id"].as_str().ok_or("an id")?;
             let mut resource = group.resource.clone();
             resource["id"] = json!(id);
@@ -284,7 +280,12 @@ async fn an_update_of_one_of_several_is_refused_and_writes_nothing() -> Result<(
                     .body(Body::from(resource.to_string()))?,
             )
             .await?;
-            assert_eq!(refusal, status, "{}: {answer}", group.name);
+            assert_eq!(
+                StatusCode::METHOD_NOT_ALLOWED,
+                status,
+                "{}: {answer}",
+                group.name
+            );
             let why = answer["issue"][0]["diagnostics"].as_str();
             assert!(
                 why.is_some_and(|why| why.contains("nothing is changed")),

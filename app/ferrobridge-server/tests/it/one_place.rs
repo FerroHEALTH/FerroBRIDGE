@@ -262,7 +262,6 @@ const CROWDED: &[&str] = &[
     // A report or a measurement of several events, and nothing says which one the resource is.
     "ferrobridge_ecg_report.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.ecg_result.v1]/data[at0001]/events[at0002] to one resource",
     "ferrobridge_ehds_diagnostic_report.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] to one resource",
-    "ferrobridge_ehds_observation.context: event gives several /content[openEHR-EHR-OBSERVATION.body_weight.v2]/data[at0002]/events[at0003] to one resource",
     "ferrobridge_eu_imaging.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.imaging_exam_result.v1]/data[at0001]/events[at0002] to one resource",
     "ferrobridge_eu_lab_composition.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] to one resource",
     "ferrobridge_eu_laboratory.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] to one resource",
