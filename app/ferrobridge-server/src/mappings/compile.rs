@@ -164,7 +164,8 @@ pub struct Compiled {
 ///
 /// An `.opt` file is an operational template in OPT 1.4, and every ADL 2
 /// artefact (`.adls`, `.adlt`) is built into an OPT2 against the ADL 1.4
-/// and ADL 2 archetypes of the directory.
+/// and ADL 2 archetypes of the directory. A node an ADL 1.4 archetype states no
+/// occurrences of is mandatory, as that language says.
 ///
 /// A file that does not build is a `template-build` diagnostic on that file,
 /// and the other files still serve.
@@ -179,14 +180,18 @@ pub fn directory_templates(directory: &Path) -> Result<Templates, Error> {
     })
     .map_err(|crate::walk::Error { path, source }| Error::Read { path, source })?;
     let mut templates = Templates::default();
-    let mut tree = adl::AdlTree::default();
+    let mut published = adl::AdlTree::default();
+    let mut stated = adl::AdlTree::default();
     for path in files {
         let text = std::fs::read_to_string(&path).map_err(|source| Error::Read {
             path: path.clone(),
             source,
         })?;
         if !crate::walk::has_extension(&path, &[TEMPLATE_EXTENSION]) {
-            if let Err(error) = tree.insert(&path, &text) {
+            let added = published
+                .insert(&path, &text)
+                .and_then(|()| stated.insert_as_adl2(&path, &text));
+            if let Err(error) = added {
                 templates.refuse_file(&path, &error);
             }
             continue;
@@ -196,14 +201,24 @@ pub fn directory_templates(directory: &Path) -> Result<Templates, Error> {
             Err(error) => templates.refuse_file(&path, &error),
         }
     }
-    for (path, built) in tree.build() {
-        match built.map(|source| WebTemplateIndex::build(&source)) {
-            Ok(Ok(index)) => templates.serve(&path, index),
-            Ok(Err(error)) => templates.refuse_file(&path, &error),
-            Err(error) => templates.refuse_file(&path, &error),
+    for ((path, built), (_, stated)) in published.build().into_iter().zip(stated.build()) {
+        match indexed(built, stated) {
+            Ok(index) => templates.serve(&path, index),
+            Err(error) => templates.refuse_file(&path, error.as_ref()),
         }
     }
     Ok(templates)
+}
+
+/// Returns the index of the template `built` over the archetypes as their files write
+/// them, with what `stated`, the same template over their ADL 2 form, requires: ADL 1.4
+/// leaves out an occurrence of `1..1` ([`WebTemplateIndex::requiring`]).
+fn indexed(
+    built: Result<TemplateSource, adl::AdlError>,
+    stated: Result<TemplateSource, adl::AdlError>,
+) -> Result<WebTemplateIndex, Box<dyn core::error::Error>> {
+    let index = WebTemplateIndex::build(&built?)?;
+    Ok(index.requiring(&WebTemplateIndex::build(&stated?)?))
 }
 
 impl Templates {

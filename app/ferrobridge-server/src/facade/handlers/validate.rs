@@ -193,7 +193,7 @@ async fn party_of(
     let built = party::write::build(cx.facade, loaded, document, &now).await?;
     let missing = party::write::missing(cx.facade, loaded, document, &built).await?;
     let mut refused = party::unkept::issues(document, &missing);
-    refused.extend(party::ended::issues(document, None, &now));
+    refused.extend(party::ended::issues(document, None, &missing, &now));
     if let Some(refused) = changing(&refused) {
         return Ok(refused);
     }

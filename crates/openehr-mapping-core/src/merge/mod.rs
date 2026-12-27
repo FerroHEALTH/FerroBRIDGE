@@ -27,6 +27,9 @@
 
 mod alike;
 
+use core::str::FromStr as _;
+
+use openehr_rm::v1_2::paths::RmPath;
 use serde_json::Map;
 use serde_json::Value;
 
@@ -40,6 +43,7 @@ use self::alike::nodes;
 use self::alike::paired;
 use self::alike::placed;
 use self::alike::same;
+use crate::index::WebTemplateIndex;
 
 /// The members a run writes by itself, which no reader changed: the standing
 /// ones stay, and a caller that needs others sets them.
@@ -47,6 +51,10 @@ const OWN: [&str; 4] = ["uid", "archetype_details", "links", "feeder_audit"];
 
 /// The members of one JSON object.
 type Members = Map<String, Value>;
+
+/// Whether the definition allows one node at a path, by attribute and node id, where the
+/// node above it stands.
+type AllowsOne<'a> = &'a dyn Fn(&str) -> bool;
 
 /// A change that cannot be told apart from another one.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -84,21 +92,31 @@ pub enum Unclear {
     },
 }
 
-/// Returns `standing` with the changes that lead from `base` to `built`.
+/// Returns `standing` with the changes that lead from `base` to `built`, parties or
+/// compositions of the template `index`.
 ///
 /// `base` and `built` come from runs of one instant, so a time a run filled in
-/// is no change.
+/// is no change. An element that `index` allows once is that element whatever name its
+/// instance has (openEHR RM 1.1.0, Common IM, `LOCATABLE.name`).
 ///
 /// # Errors
 ///
 /// Returns [`Unclear`] when a change cannot be told to belong to one node: a
 /// guess could move what no reader was shown to another one.
-pub fn merged(standing: &Value, base: &Value, built: &Value) -> Result<Value, Unclear> {
-    value((standing, base, built), "")
+pub fn merged(
+    index: &WebTemplateIndex,
+    (standing, base, built): (&Value, &Value, &Value),
+) -> Result<Value, Unclear> {
+    let one = |path: &str| RmPath::from_str(path).is_ok_and(|path| index.allows_one(&path));
+    value((standing, base, built), "", &one)
 }
 
 /// Merges one value at `path`.
-fn value((standing, base, built): (&Value, &Value, &Value), path: &str) -> Result<Value, Unclear> {
+fn value(
+    (standing, base, built): (&Value, &Value, &Value),
+    path: &str,
+    one: AllowsOne<'_>,
+) -> Result<Value, Unclear> {
     if same(base, built) {
         return Ok(standing.clone());
     }
@@ -107,7 +125,7 @@ fn value((standing, base, built): (&Value, &Value, &Value), path: &str) -> Resul
             if is_structure(standing) && is_structure(base) && is_structure(built) =>
         {
             if class(base) == class(built) && class(standing) == class(built) {
-                return members((stands, shown, sent), path).map(Value::Object);
+                return members((stands, shown, sent), path, one).map(Value::Object);
             }
             if holds(base, standing, true) {
                 return Ok(built.clone());
@@ -119,7 +137,7 @@ fn value((standing, base, built): (&Value, &Value, &Value), path: &str) -> Resul
         (Value::Array(stands), Value::Array(shown), Value::Array(sent))
             if [stands, shown, sent].iter().all(|items| nodes(items)) =>
         {
-            list((stands, shown, sent), path).map(Value::Array)
+            list((stands, shown, sent), path, one).map(Value::Array)
         }
         (Value::Array(stands), Value::Array(shown), Value::Array(sent)) => {
             values((stands, shown, sent), path).map(Value::Array)
@@ -132,12 +150,13 @@ fn value((standing, base, built): (&Value, &Value, &Value), path: &str) -> Resul
 fn members(
     (standing, base, built): (&Members, &Members, &Members),
     path: &str,
+    one: AllowsOne<'_>,
 ) -> Result<Members, Unclear> {
     let mut merged = Members::new();
     for (key, stands) in standing {
         let at = format!("{path}/{key}");
         if key == "contacts"
-            && let Some(kept) = of_contacts((stands, base.get(key), built.get(key)), &at)?
+            && let Some(kept) = of_contacts((stands, base.get(key), built.get(key)), &at, one)?
         {
             if !kept.is_empty() {
                 merged.insert(key.clone(), Value::Array(kept));
@@ -147,8 +166,8 @@ fn members(
         let kept = match (base.get(key), built.get(key)) {
             _ if OWN.contains(&key.as_str()) => Some(stands.clone()),
             (None, None) => Some(stands.clone()),
-            (Some(shown), None) => without(stands, shown, &at)?,
-            (Some(shown), Some(sent)) => Some(value((stands, shown, sent), &at)?),
+            (Some(shown), None) => without(stands, shown, &at, one)?,
+            (Some(shown), Some(sent)) => Some(value((stands, shown, sent), &at, one)?),
             (None, Some(sent)) => Some(added(stands, sent, at)?),
         };
         if let Some(kept) = kept {
@@ -213,8 +232,9 @@ fn values(
 fn list(
     (standing, base, built): (&[Value], &[Value], &[Value]),
     path: &str,
+    one: AllowsOne<'_>,
 ) -> Result<Vec<Value>, Unclear> {
-    let (stay, new) = lined_up((standing, base, built), path)?;
+    let (stay, new) = lined_up((standing, base, built), path, one)?;
     let new = new.into_iter().filter_map(|at| built.get(at)).cloned();
     Ok(stay.into_iter().flatten().chain(new).collect())
 }
@@ -228,11 +248,12 @@ fn list(
 fn lined_up(
     (standing, base, built): (&[Value], &[Value], &[Value]),
     path: &str,
+    one: AllowsOne<'_>,
 ) -> Result<(Vec<Option<Value>>, Vec<usize>), Unclear> {
     let stands_as = placed(standing, base).map_err(|shown| Unclear::Unfound {
         path: at_node(path, shown),
     })?;
-    let pairs = paired((standing, base, built), &stands_as, path)?;
+    let pairs = paired((standing, base, built), &stands_as, path, one)?;
     let mut stay = Vec::with_capacity(standing.len());
     for (stands, shown_at) in standing.iter().zip(&stands_as) {
         let Some((at, shown)) = shown_at.and_then(|at| base.get(at).map(|shown| (at, shown)))
@@ -242,7 +263,7 @@ fn lined_up(
         };
         let sent = pairs.iter().position(|pair| *pair == Some(at));
         stay.push(match sent.and_then(|sent| built.get(sent)) {
-            Some(sent) => Some(value((stands, shown, sent), &at_node(path, shown))?),
+            Some(sent) => Some(value((stands, shown, sent), &at_node(path, shown), one)?),
             None => None,
         });
     }
@@ -277,6 +298,7 @@ fn is_empty_element(standing: &Value, sent: &Value) -> bool {
 fn of_contacts(
     (standing, base, built): (&Value, Option<&Value>, Option<&Value>),
     path: &str,
+    one: AllowsOne<'_>,
 ) -> Result<Option<Vec<Value>>, Unclear> {
     let items = |member: Option<&Value>| match member {
         None => Some(Vec::new()),
@@ -284,7 +306,7 @@ fn of_contacts(
         Some(_) => None,
     };
     match (items(Some(standing)), items(base), items(built)) {
-        (Some(stands), Some(shown), Some(sent)) => contacts((&stands, &shown, &sent), path),
+        (Some(stands), Some(shown), Some(sent)) => contacts((&stands, &shown, &sent), path, one),
         _ => Ok(None),
     }
 }
@@ -306,6 +328,7 @@ fn of_contacts(
 fn contacts(
     (standing, base, built): (&[Value], &[Value], &[Value]),
     path: &str,
+    one: AllowsOne<'_>,
 ) -> Result<Option<Vec<Value>>, Unclear> {
     let mut shells = base.iter().chain(built).map(shell);
     if let Some(first) = shells.next()
@@ -329,6 +352,7 @@ fn contacts(
     let (stay, new) = lined_up(
         (&stands_nodes, &base_nodes, &sent_nodes),
         &format!("{path}/addresses"),
+        one,
     )
     .map_err(|unclear| {
         let shown = placed(&stands_nodes, &base_nodes).unwrap_or_default();
@@ -417,10 +441,15 @@ fn shell(contact: &Value) -> Value {
 /// # Errors
 ///
 /// Returns [`Unclear::Unfound`] when `standing` lacks a node `base` shows.
-fn without(standing: &Value, base: &Value, path: &str) -> Result<Option<Value>, Unclear> {
+fn without(
+    standing: &Value,
+    base: &Value,
+    path: &str,
+    one: AllowsOne<'_>,
+) -> Result<Option<Value>, Unclear> {
     match (standing, base) {
         (Value::Array(stands), Value::Array(shown)) if nodes(stands) && nodes(shown) => {
-            let rest = list((stands, shown, &[]), path)?;
+            let rest = list((stands, shown, &[]), path, one)?;
             Ok((!rest.is_empty()).then_some(Value::Array(rest)))
         }
         (Value::Array(stands), Value::Array(shown)) => {
@@ -435,7 +464,7 @@ fn without(standing: &Value, base: &Value, path: &str) -> Result<Option<Value>, 
                     continue;
                 }
                 let kept = match shown.get(key) {
-                    Some(shown) => without(stands, shown, &format!("{path}/{key}"))?,
+                    Some(shown) => without(stands, shown, &format!("{path}/{key}"), one)?,
                     None => Some(stands.clone()),
                 };
                 if let Some(kept) = kept {
@@ -455,7 +484,12 @@ fn without(standing: &Value, base: &Value, path: &str) -> Result<Option<Value>, 
 mod tests {
     use serde_json::json;
 
-    use super::{Unclear, Value, merged};
+    use super::{Unclear, Value};
+
+    /// Merges three versions of a definition that allows any node several times.
+    fn merged(standing: &Value, base: &Value, built: &Value) -> Result<Value, Unclear> {
+        super::value((standing, base, built), "", &|_path| false)
+    }
 
     /// An element `id` holding `text`, with `more` beside its value.
     fn element(id: &str, text: &str) -> Value {

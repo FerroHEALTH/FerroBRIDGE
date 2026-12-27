@@ -32,6 +32,8 @@ use openehr_its::rest::generated::query::ResultSetRow;
 use crate::cdr::CdrClient;
 use crate::facade::Facade;
 use crate::facade::handlers::write;
+use crate::facade::ingest::Cause;
+use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::party;
@@ -68,6 +70,8 @@ struct Found {
     /// What the outcome says of each party the query named and the answer does
     /// not hold.
     left_out: Vec<Issue>,
+    /// Whether the CDR refuses the caller a party that matches ([`is_withheld`]).
+    withheld: bool,
 }
 
 impl Found {
@@ -201,6 +205,7 @@ async fn by_query(
             more: false,
             total: Some(u64::try_from(total).unwrap_or(u64::MAX)),
             left_out: Vec::new(),
+            withheld: false,
         });
     }
     let fetch = i64::from(request.count).saturating_add(1);
@@ -216,11 +221,15 @@ async fn by_query(
         more,
         total: None,
         left_out: Vec::new(),
+        withheld: false,
     };
     for uid in &found {
         let address = format!("{resource_type}/{uid}");
-        let given = not_given::given((facade, loaded), reached, uid, &address).await?;
-        answered.take((resource_type, uid), given)?;
+        match not_given::given((facade, loaded), reached, uid, &address).await {
+            Ok(given) => answered.take((resource_type, uid), given)?,
+            Err(ref refused) if is_withheld(client, refused) => answered.withheld = true,
+            Err(refused) => return Err(refused.into()),
+        }
     }
     Ok(answered)
 }
@@ -239,12 +248,17 @@ async fn by_id(
 ) -> Result<Found, Refusal> {
     let address = format!("{resource_type}/{id}");
     let mut found = None;
+    let mut withheld = false;
     if request.offset == 0 && keep(id) && HierObjectId::new(id).is_ok() {
         let (demographic, class) = party::reach(client, loaded)?;
         found = match party::find(demographic, class, id).await {
             Ok(held) => held
                 .filter(|held| party::served(&facade.programs(), loaded, held))
                 .map(Ok),
+            Err(ref refused) if is_withheld(client, refused) => {
+                withheld = true;
+                None
+            }
             Err(refused) => Some(Err(NotGiven::of(refused, &address)?)),
         };
     }
@@ -254,6 +268,7 @@ async fn by_id(
             more: false,
             total: Some(u64::from(found.is_some())),
             left_out: Vec::new(),
+            withheld,
         });
     }
     let mut answered = Found {
@@ -261,6 +276,7 @@ async fn by_id(
         more: false,
         total: None,
         left_out: Vec::new(),
+        withheld,
     };
     if let Some(found) = found {
         let given = match found {
@@ -270,6 +286,25 @@ async fn by_id(
         answered.take((resource_type, id), given)?;
     }
     Ok(answered)
+}
+
+/// Whether `refused` is the `403` of the CDR on one party, to the caller `client` calls
+/// it for. A `403` on the bridge's own credential says nothing of the party.
+fn is_withheld(client: &CdrClient, refused: &Refused) -> bool {
+    client.on_behalf().is_some() && refused.cause() == Some(Cause::PartyWithheld)
+}
+
+/// Returns the one issue of a search that the CDR refuses the caller a match of.
+///
+/// It gives no address and no number, since either would tell the caller of a person
+/// who is shielded from them. R4 has `suppressed` for "Some information was not or
+/// might not have been returned due to business rules, consent or privacy rules, or access
+/// permission constraints"
+/// (<https://hl7.org/fhir/R4/valueset-issue-type.html>).
+fn withheld_matches() -> Issue {
+    Issue::warning(IssueType::Suppressed).diagnosing(
+        "the CDR refuses you one or more matches of this search, so this is not all there is. Do not register anybody again because they are not in this answer: ask a colleague who may see them",
+    )
 }
 
 /// Returns the searchset of what one search found.
@@ -313,6 +348,7 @@ fn answer(
         outcome: super::issues::ignored_issues(&request.ignored)
             .into_iter()
             .chain(found.left_out.iter().cloned())
+            .chain(found.withheld.then(withheld_matches))
             .collect(),
     };
     tracing::info!(
@@ -321,6 +357,7 @@ fn answer(
         paged = found.more,
         counted = found.total.is_some(),
         left_out = found.left_out.len(),
+        withheld = found.withheld,
         "the party search answered"
     );
     super::searchset_reply(&envelope, &found.matches)

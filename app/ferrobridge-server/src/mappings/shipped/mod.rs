@@ -33,7 +33,6 @@ use openehr_mapping_core::template::TemplateSource;
 
 use crate::cdr::template::TemplateForm;
 use crate::mappings::Error;
-use crate::mappings::adl::ADL14_EXTENSION;
 use crate::mappings::adl::AdlError;
 use crate::mappings::adl::AdlTree;
 use crate::mappings::adl::Built;
@@ -367,13 +366,7 @@ impl Library {
                 let path: &Path = file.as_ref();
                 published
                     .insert(path, text)
-                    .and_then(|()| {
-                        if crate::walk::has_extension(path, &[ADL14_EXTENSION]) {
-                            converted.insert_converted(text)
-                        } else {
-                            converted.insert(path, text)
-                        }
-                    })
+                    .and_then(|()| converted.insert_as_adl2(path, text))
                     .map_err(|source| LibraryError::Adl {
                         file: file.to_owned(),
                         source,

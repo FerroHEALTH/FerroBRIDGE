@@ -607,9 +607,13 @@ mappings:
                   value: "Temporary accommodation"
               openehrCondition:
                 targetRoot: "$openehrRoot"
-                targetAttribute: "defining_code/code_string"
+                targetAttributes:
+                  - "defining_code/code_string"
+                  - "value"
                 operator: "one of"
-                criteria: "at32"
+                criteria:
+                  - "at32"
+                  - "Temporary accommodation"
         # The time the contact is valid; what a client sends of it is named as not stored.
         - name: "period"
           unidirectional: "openehr->fhir"

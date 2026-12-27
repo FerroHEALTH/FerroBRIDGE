@@ -531,6 +531,17 @@ pub enum Loss {
         /// The elements, each by its resource type and its path.
         parts: Vec<String>,
     },
+    /// An allergen that the resource states in words alone, stored in those words.
+    ///
+    /// R4 lets `AllergyIntolerance.code` be "either a positive or a negated/excluded
+    /// statement", and words do not say which it is to a program that counts allergies.
+    InWords,
+    /// What a note of an update quotes of the record, and a new value of the element the
+    /// loss is located at takes the place of ([`crate::engine::library::quoted`]).
+    Replaced {
+        /// What the note calls the value.
+        about: String,
+    },
     /// A display the terminology server answered with a `warning` going into
     /// openEHR.
     ///
@@ -602,6 +613,13 @@ impl fmt::Display for Loss {
                 f,
                 "the record holds the name and one identifier of this party, and does not hold {}",
                 parts.join(", ")
+            ),
+            Self::InWords => f.write_str(
+                "the allergen is stored in words alone: a program that counts allergies cannot tell an allergy from the statement that there is none, so send its code",
+            ),
+            Self::Replaced { ref about } => write!(
+                f,
+                "a note quotes the {about} of the record in words, and this new value takes its place: the words are no longer in the record"
             ),
             Self::DisplayWarned {
                 ref mapping,

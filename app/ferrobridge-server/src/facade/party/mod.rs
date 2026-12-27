@@ -380,12 +380,17 @@ async fn fetch(
 }
 
 /// Returns the refusal of a read of one party that `error` ended, marked as one that
-/// says something of the party when its body does not decode.
+/// says something of the party when its body does not decode or the CDR answers `403`.
 fn unread(error: &CdrError) -> Refused {
     let refused = client_refusal(error);
     match *error {
         CdrError::Client { ref source, .. } if matches!(**source, ClientError::Body { .. }) => {
             refused.with_cause(Cause::PartyUnreadable)
+        }
+        CdrError::Client { ref source, .. }
+            if matches!(**source, ClientError::Forbidden { .. }) =>
+        {
+            refused.with_cause(Cause::PartyWithheld)
         }
         _ => refused,
     }

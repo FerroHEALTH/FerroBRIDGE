@@ -26,6 +26,7 @@ use std::collections::BTreeSet;
 use fhir_types::codec::Value;
 use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::identity::ROOT_PATH;
+use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -232,7 +233,8 @@ fn next(
 
 impl Ingest<'_> {
     /// Returns the composition an update of one entry commits: the standing one
-    /// of `revision` with that entry replaced by the one of `sent`.
+    /// of `revision` with that entry replaced by the one of `sent`, and what is said of each
+    /// quote of the record that it replaces ([`quoted`]).
     ///
     /// The standing `uid` names the version the update follows, so the new
     /// composition leaves it out, as a built one carries none (no specification
@@ -254,7 +256,7 @@ impl Ingest<'_> {
         program: &Loaded,
         revision: &Revision<'_>,
         sent: Sent<'_>,
-    ) -> Result<CanonicalComposition, Refused> {
+    ) -> Result<(CanonicalComposition, Vec<Warning>), Refused> {
         let standing = canonical_of(revision.standing, sent.built)?;
         let target = engine::entry::entry_named(
             program.program(),
@@ -281,6 +283,7 @@ impl Ingest<'_> {
         let kept = self
             .with_quoted(program, (&standing, &target), sent)
             .await?;
+        let (kept, replaced) = kept.unzip();
         let built = kept.as_ref().unwrap_or(sent.built);
         let named = identified(program, built, target.item(&standing))?;
         let sent = Sent {
@@ -317,7 +320,7 @@ impl Ingest<'_> {
         if target.is_identified() {
             stays_itself(program, &next, revision.entry_path)?;
         }
-        Ok(without_uid(&next))
+        Ok((without_uid(&next), replaced.unwrap_or_default()))
     }
 
     /// Returns what an update of the entry `target` of `standing` by `sent`

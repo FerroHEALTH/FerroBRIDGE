@@ -109,3 +109,38 @@ fn an_adl_file_that_does_not_build_is_a_diagnostic_on_that_file() -> Result<(), 
     );
     Ok(())
 }
+
+/// ADL 1.4 leaves out an occurrence of `1..1` (`master05` §Occurrences), so the name of a
+/// diagnosis is mandatory in a site's own file that states none for it, and a mapping of
+/// the body site alone, which leaves the name out, creates no record.
+#[test]
+fn a_node_without_an_occurrence_in_a_sites_own_file_is_mandatory() -> Result<(), Box<dyn Error>> {
+    let templates = directory_templates(&shipped("templates"))?;
+    let index = templates
+        .indexes
+        .get("openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.1.0")
+        .ok_or("the record is served")?;
+    let mut names = index.nodes().filter(|node| {
+        let path = node.aql_path().as_str();
+        path.contains("EVALUATION.problem_diagnosis.v1")
+            && path
+                .trim_end_matches("/value")
+                .ends_with("/data[at0001]/items[at0002]")
+    });
+    assert!(
+        names.any(|name| index.requires(name)),
+        "the name of a diagnosis"
+    );
+
+    let set = ferrobridge_server::facade::programs::read_set(&shipped("mappings/annex-x"))?;
+    let compiled = ferrobridge_server::facade::programs::compile_sets(
+        std::slice::from_ref(&set),
+        &templates.indexes,
+    )?;
+    assert!(compiled.creates("Condition"));
+    assert!(
+        !compiled.creates("BodyStructure"),
+        "a body site does not state the name of the diagnosis"
+    );
+    Ok(())
+}

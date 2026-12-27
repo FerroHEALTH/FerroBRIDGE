@@ -8,8 +8,8 @@
 //! interaction or operation" (<https://hl7.org/fhir/R4/http.html#transaction>,
 //! §3.1.0.11), so every entry runs through the handler of the interaction its
 //! `request` names, under the same type-level scope check the guard runs on
-//! that interaction's route. The read, vread, search, create and update of a
-//! batch are the single interactions, called with the entry's resource as the
+//! that interaction's route. The read, vread, history, search, create, update and
+//! delete of a batch are the single interactions, called with the entry's resource as the
 //! body and its `request` fields as the conditional headers. An entry that
 //! fails answers its own status and `OperationOutcome` inside the
 //! `batch-response`, and the Bundle answers `200` (§3.1.0.11.1). Only a Bundle
@@ -37,11 +37,14 @@ use http::Uri;
 use http::header;
 
 use crate::facade::Facade;
+use crate::facade::app_state;
 use crate::facade::context::Context;
 use crate::facade::guard;
 use crate::facade::guard::AuditedEntry;
 use crate::facade::guard::Interaction;
+use crate::facade::handlers::dispatch;
 use crate::facade::handlers::write;
+use crate::facade::launch_task;
 use crate::facade::media::FHIR_JSON;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -86,6 +89,8 @@ enum Call<'a> {
     Read(&'a str, &'a str),
     /// `GET [type]/[id]/_history/[vid]`.
     Vread(&'a str, &'a str, &'a str),
+    /// `GET [type]/[id]/_history`.
+    History(&'a str, &'a str),
     /// `GET [type]?…`.
     Search(&'a str),
     /// `POST [type]`.
@@ -94,6 +99,8 @@ enum Call<'a> {
     Update(&'a str, &'a str),
     /// `PUT [type]?…`, the conditional update.
     ConditionalUpdate(&'a str),
+    /// `DELETE [type]/[id]`.
+    Delete(&'a str, &'a str),
 }
 
 impl<'a> Call<'a> {
@@ -102,9 +109,11 @@ impl<'a> Call<'a> {
         match self {
             Self::Read(..) => Interaction::Read,
             Self::Vread(..) => Interaction::Vread,
+            Self::History(..) => Interaction::History,
             Self::Search(_) => Interaction::Search,
             Self::Create(_) => Interaction::Create,
             Self::Update(..) | Self::ConditionalUpdate(_) => Interaction::Update,
+            Self::Delete(..) => Interaction::Delete,
         }
     }
 
@@ -113,6 +122,8 @@ impl<'a> Call<'a> {
         match self {
             Self::Read(resource_type, _)
             | Self::Vread(resource_type, ..)
+            | Self::History(resource_type, _)
+            | Self::Delete(resource_type, _)
             | Self::Search(resource_type)
             | Self::Create(resource_type)
             | Self::Update(resource_type, _)
@@ -123,7 +134,11 @@ impl<'a> Call<'a> {
     /// Returns the logical id the entry names, when it names one.
     const fn id(self) -> Option<&'a str> {
         match self {
-            Self::Read(_, id) | Self::Vread(_, id, _) | Self::Update(_, id) => Some(id),
+            Self::Read(_, id)
+            | Self::Vread(_, id, _)
+            | Self::History(_, id)
+            | Self::Update(_, id)
+            | Self::Delete(_, id) => Some(id),
             Self::Search(_) | Self::Create(_) | Self::ConditionalUpdate(_) => None,
         }
     }
@@ -285,7 +300,7 @@ fn conditions_of(request: Option<&Value>) -> Vec<(HeaderName, &str)> {
     .collect()
 }
 
-/// Checks that the `GET` of `url` names a read, a vread or a search, so a
+/// Checks that the `GET` of `url` names a read, a vread, a history or a search, so a
 /// transaction refuses one that names none before it commits anything.
 ///
 /// # Errors
@@ -298,7 +313,7 @@ pub(super) fn readable(url: &str, base_url: &str) -> Result<(), Refusal> {
 }
 
 /// Answers the `GET` entry at `position` of a transaction, after its writes
-/// committed, as the read, vread or search its `request` names.
+/// committed, as the read, vread, history or search its `request` names.
 ///
 /// A transaction processes "any GET or HEAD interactions" after its `DELETE`,
 /// `POST` and `PUT` interactions (<https://hl7.org/fhir/R4/http.html#transaction>,
@@ -406,7 +421,12 @@ async fn run(
     if let Some(resource) = entry.resource {
         refuse_dependency(entry, resource, full_urls)?;
     }
-    guard::admit(access, call.interaction(), call.resource_type())?;
+    // NOTE: SMART App Launch 2.2.0, Persisting App State, §Security and Access controls;
+    // a `?code=` scope is decided against the state, so the interaction checks the permission.
+    if !app_state::serves(facade, call.resource_type()) {
+        guard::admit(access, call.interaction(), call.resource_type())?;
+    }
+    routed(facade, entry, call)?;
     let entry_headers = headers_of(headers, entry)?;
     let uri = uri_of(path, query)?;
     let body = match entry.resource {
@@ -422,11 +442,13 @@ async fn run(
     };
     let cx = Context::new(facade, access, (&entry_headers, &uri));
     match call {
-        Call::Read(resource_type, id) => super::read(cx, (resource_type, id)).await,
-        Call::Vread(resource_type, id, vid) => super::vread(cx, (resource_type, id, vid)).await,
-        Call::Search(resource_type) => super::searched(cx, resource_type).await,
-        Call::Create(resource_type) => super::create(cx, resource_type, &body).await,
-        Call::Update(resource_type, id) => super::update(cx, (resource_type, id), &body).await,
+        Call::Read(resource_type, id) => dispatch::read(cx, (resource_type, id)).await,
+        Call::Vread(resource_type, id, vid) => dispatch::vread(cx, (resource_type, id, vid)).await,
+        Call::History(resource_type, id) => dispatch::history(cx, (resource_type, id)).await,
+        Call::Delete(resource_type, id) => dispatch::delete(cx, (resource_type, id)).await,
+        Call::Search(resource_type) => dispatch::searched(cx, resource_type).await,
+        Call::Create(resource_type) => dispatch::create(cx, resource_type, &body).await,
+        Call::Update(resource_type, id) => dispatch::update(cx, (resource_type, id), &body).await,
         Call::ConditionalUpdate(resource_type) => {
             write::conditional_update(cx, resource_type, &body).await
         }
@@ -469,19 +491,16 @@ fn call_of<'a>(method: &Method, path: &'a str) -> Result<Call<'a>, Refusal> {
     let segments: Vec<&str> = path.split('/').collect();
     let call = match (method.as_str(), segments.as_slice()) {
         ("GET", [resource_type, id, "_history", vid]) => Some(Call::Vread(resource_type, id, vid)),
+        ("GET", [resource_type, id, "_history"]) => Some(Call::History(resource_type, id)),
         ("GET", [resource_type, id]) => Some(Call::Read(resource_type, id)),
         ("GET", [resource_type]) => Some(Call::Search(resource_type)),
         ("POST", [resource_type]) => Some(Call::Create(resource_type)),
         ("PUT", [resource_type, id]) => Some(Call::Update(resource_type, id)),
         ("PUT", [resource_type]) => Some(Call::ConditionalUpdate(resource_type)),
+        ("DELETE", [resource_type, id]) => Some(Call::Delete(resource_type, id)),
         ("GET" | "POST" | "PUT", _) => None,
         _ => {
-            return Err(reply::refusal(
-                StatusCode::METHOD_NOT_ALLOWED,
-                Issue::error(IssueType::NotSupported).diagnosing(format!(
-                    "this server answers a batch entry's GET, POST and PUT; {method} is not among the interactions its CapabilityStatement declares"
-                )),
-            ));
+            return Err(not_allowed(method, path));
         }
     };
     call.filter(|call| !call.resource_type().is_empty() && call.id() != Some(""))
@@ -493,6 +512,38 @@ fn call_of<'a>(method: &Method, path: &'a str) -> Result<Call<'a>, Refusal> {
                 )),
             )
         })
+}
+
+/// Returns the `405` of an entry whose `method` no route of `path` has
+/// (<https://hl7.org/fhir/R4/http.html#general>).
+fn not_allowed(method: &Method, path: &str) -> Refusal {
+    reply::refusal(
+        StatusCode::METHOD_NOT_ALLOWED,
+        Issue::error(IssueType::NotSupported).diagnosing(format!(
+            "{method} of `{path}` is not among the interactions the CapabilityStatement of this server declares"
+        )),
+    )
+}
+
+/// Refuses `call` when it names a resource the facade keeps itself under a method
+/// that the routes of its own endpoint do not have, which is `405` outside a batch
+/// ([`guard::APP_STATE`], [`guard::LAUNCH_TASK`]).
+fn routed(facade: &Facade, entry: &Entry<'_>, call: Call<'_>) -> Result<(), Refusal> {
+    let resource_type = call.resource_type();
+    let is_unrouted = if app_state::serves(facade, resource_type) {
+        matches!(call, Call::Read(..) | Call::ConditionalUpdate(_))
+    } else if launch_task::serves(facade, resource_type) {
+        matches!(
+            call,
+            Call::Update(..) | Call::ConditionalUpdate(_) | Call::Delete(..)
+        )
+    } else {
+        false
+    };
+    if is_unrouted {
+        return Err(not_allowed(&entry.method, resource_type));
+    }
+    Ok(())
 }
 
 /// Refuses an entry whose resource references another entry of the batch.
@@ -622,6 +673,14 @@ mod tests {
             call_of(&Method::GET, "Condition/c-1/_history/2").expect("a vread")
         );
         assert_eq!(
+            Call::History("Patient", "p-1"),
+            call_of(&Method::GET, "Patient/p-1/_history").expect("a history")
+        );
+        assert_eq!(
+            Call::Delete("Patient", "p-1"),
+            call_of(&Method::DELETE, "Patient/p-1").expect("a delete")
+        );
+        assert_eq!(
             Call::Search("Condition"),
             call_of(&Method::GET, "Condition").expect("a search")
         );
@@ -643,13 +702,19 @@ mod tests {
 
     #[test]
     fn an_unserved_method_is_four_hundred_and_five_and_an_unrouted_path_four_hundred_and_four() {
-        let delete = call_of(&Method::DELETE, "Condition/c-1").expect_err("not served");
-        assert_eq!(
-            StatusCode::METHOD_NOT_ALLOWED,
-            delete.into_response().status()
-        );
         for (method, path) in [
-            (Method::GET, "Condition/c-1/_history"),
+            (Method::PATCH, "Condition/c-1"),
+            (Method::DELETE, "Condition"),
+        ] {
+            let refused = call_of(&method, path).expect_err("not served");
+            assert_eq!(
+                StatusCode::METHOD_NOT_ALLOWED,
+                refused.into_response().status(),
+                "{method} {path}"
+            );
+        }
+        for (method, path) in [
+            (Method::GET, "Condition/c-1/other"),
             (Method::POST, "Condition/c-1"),
             (Method::PUT, "Condition/c-1/_history"),
             (Method::GET, ""),

@@ -12,10 +12,10 @@
 //! entry afterwards. The certainty and the status of a problem are one element of a
 //! `Condition`, and so are the parts that say how it stands ([`STANDS_FOR`]), so a
 //! `verificationStatus` or a `clinicalStatus` that the standing version does not
-//! give replaces all of its own. A line that is no quote of the standing version is what a
-//! person wrote, and stays. The onset of an allergy that is held as a duration is quoted
-//! by its own element ([`ONSET`]), and comes back the same way. No specification governs
-//! it: our own design.
+//! give replaces all of its own, and the answer names each that was sent back. A line
+//! that is no quote of the standing version is what a person wrote, and stays. The onset
+//! of an allergy that is held as a duration is quoted by its own element ([`ONSET`]), and
+//! comes back the same way. No specification governs it: our own design.
 
 #![expect(
     clippy::disallowed_types,
@@ -30,6 +30,9 @@ use fhir_types::codec::Value;
 use fhirconnect::engine::library::onset;
 use fhirconnect::engine::library::quoted;
 use fhirconnect::engine::library::quoted::Quoting;
+use fhirconnect::engine::outcome::Location;
+use fhirconnect::engine::outcome::Loss;
+use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::traverse::functions::Datum;
 use fhirconnect::engine::traverse::functions::Ports;
 use fhirconnect::engine::traverse::functions::SELF_PORT;
@@ -109,6 +112,14 @@ impl Quote {
             .find(|(_, values)| values.iter().any(|value| value.about == self.name))
             .map(|&(element, _)| element)
     }
+
+    /// Returns what is said of it when `element` of the `resource_type` has a new value,
+    /// which it does not stand beside.
+    fn replaced_by(&self, resource_type: &str, element: &str) -> Warning {
+        let about = self.name.clone();
+        let at = Location::default().with_fhir(format!("{resource_type}.{element}"));
+        Warning::new(Loss::Replaced { about }, at)
+    }
 }
 
 /// Returns `inbound`, which updates the entry `revision` names, without the lines
@@ -158,7 +169,8 @@ pub(in crate::facade::ingest) fn without(
 impl Ingest<'_> {
     /// Returns the composition of `sent` with each value of the entry `target` of
     /// `standing` whose quote was taken out of the resource, where the resource states
-    /// no other one; `None` when no quote was.
+    /// no other one, with what is said of each that another one took the place of; `None`
+    /// when no quote was.
     ///
     /// # Errors
     ///
@@ -170,7 +182,7 @@ impl Ingest<'_> {
         program: &Loaded,
         (standing, target): (&CanonicalComposition, &Entry),
         sent: Sent<'_>,
-    ) -> Result<Option<CanonicalComposition>, Refused> {
+    ) -> Result<Option<(CanonicalComposition, Vec<Warning>)>, Refused> {
         let taken = |quote: &Quote| sent.quoted.contains(&quote.line);
         let Some(stood) = target.item(standing).filter(|_| !sent.quoted.is_empty()) else {
             return Ok(None);
@@ -192,8 +204,10 @@ impl Ingest<'_> {
         }) else {
             return Ok(None);
         };
+        let mut replaced = Vec::new();
         for quote in &quotes {
-            let stated = quote.stated_by().and_then(|element| said.get(element));
+            let element = quote.stated_by();
+            let stated = element.and_then(|element| said.get(element));
             let stays = match stated {
                 Some(Said::AsRead) => true,
                 Some(Said::Another) => false,
@@ -201,9 +215,12 @@ impl Ingest<'_> {
             };
             if stays {
                 restore(&mut item, stood, quote)?;
+            } else if let Some(element) = element.filter(|_| taken(quote)) {
+                replaced.push(quote.replaced_by(program.program().resource().as_str(), element));
             }
         }
-        Ok(entry.replaced(sent.built, item))
+        let built = entry.replaced(sent.built, item);
+        Ok(built.map(|built| (built, replaced)))
     }
 
     /// Returns what the `document` of an update says in `element`, against what its

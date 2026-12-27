@@ -139,7 +139,8 @@ pub(crate) async fn update(
     let Prepared {
         party: built,
         document,
-        losses,
+        missing,
+        mut losses,
         person,
     } = prepared(
         call,
@@ -152,13 +153,14 @@ pub(crate) async fn update(
     let (demographic, class) = opened.party()?;
     let uid = &opened.uid;
     let party = sourced(call.loaded, &built, uid.value())?;
-    let party = kept(
+    let (party, stays) = kept(
         call,
         (resource_type, uid.value()),
         &latest,
-        (&party, &document, &now),
+        (&party, &document, &missing, &now),
     )
     .await?;
+    losses.extend(stays);
     let preceding = preceding(call.cx.headers, &latest.version)?;
     let commit = commit(call.cx.facade, call.loaded, Change::Modification)?;
     let version = commit_party(
@@ -185,13 +187,15 @@ pub(crate) async fn update(
 }
 
 /// Returns the version `standing` with what the client changed of it, `built` being
-/// the party of the resource it sent.
+/// the party of the resource it sent and `missing` what that party does not hold of it,
+/// with each `period` the client took out and the record keeps.
 ///
 /// A read shows a part of a party, so a client cannot know what else it holds,
 /// such as the reference to a health record. What the client was shown is the
 /// standing version mapped out and back in ([`openehr_mapping_core::merge`]).
-/// An address or a number that `document`, the resource, ends is refused
-/// ([`party::ended`]), and so is a new identifier without a type ([`party::ehds`]).
+/// An address or a number that `document`, the resource, ends or gives another end than
+/// the record is refused ([`party::ended`]), and so is a new identifier without a type
+/// ([`party::ehds`]).
 /// R4 replaces the resource (<https://hl7.org/fhir/R4/http.html#update>), and says
 /// nothing of what it does not show: our own design.
 ///
@@ -204,8 +208,13 @@ async fn kept(
     call: Call<'_>,
     (resource_type, uid): (&str, &str),
     standing: &party::Held,
-    (built, document, now): (&CanonicalParty, &fhir_types::codec::Value, &jiff::Timestamp),
-) -> Result<CanonicalParty, Refusal> {
+    (built, document, missing, now): (
+        &CanonicalParty,
+        &fhir_types::codec::Value,
+        &[Missing],
+        &jiff::Timestamp,
+    ),
+) -> Result<(CanonicalParty, Vec<Warning>), Refusal> {
     let (facade, loaded) = (call.cx.facade, call.loaded);
     let refused = |why: String| {
         reply::refusal(
@@ -231,7 +240,12 @@ async fn kept(
         .await
         .map_err(|error| Refusal::from(party::unrendered(&error, &accepted)))?;
     party::ehds::typed_identifiers(loaded, document, Some(shown.value()))?;
-    let ended = party::ended::issues(document, Some(shown.value()), now);
+    let mut ended = party::ended::issues(document, Some(shown.value()), missing, now);
+    let party::ended::TakenOut {
+        refused: held,
+        stays,
+    } = party::ended::taken_out(document, shown.value(), now);
+    ended.extend(held);
     if !ended.is_empty() {
         return Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, ended).into());
     }
@@ -255,12 +269,16 @@ async fn kept(
             refused(ferrohealth_server::run::chain(&error))
         })?;
     let base = sourced(loaded, base.value(), uid)?;
-    let merged = merged(&standing.value, base.value(), built.value())
-        .map_err(|unclear| refused(unclear.to_string()))?;
+    let merged = merged(
+        loaded.index(),
+        (&standing.value, base.value(), built.value()),
+    )
+    .map_err(|unclear| refused(unclear.to_string()))?;
     let merged = of_this_write(merged, built.value());
     loaded
         .index()
         .accept_party(&merged)
+        .map(|party| (party, stays))
         .map_err(|error| Refusal::from(unbuilt(error)))
 }
 
@@ -429,6 +447,8 @@ struct Prepared {
     party: CanonicalParty,
     /// The resource as it was sent.
     document: fhir_types::codec::Value,
+    /// Each element of the resource the party does not hold.
+    missing: Vec<Missing>,
     /// What the resource holds and the party does not, which a client is told.
     losses: Vec<Warning>,
     /// The person a `Patient` is.
@@ -458,7 +478,12 @@ async fn prepared(
     let missing = missing(call.cx.facade, call.loaded, inbound.document(), &built).await?;
     let mut unkept = party::unkept::issues(inbound.document(), &missing);
     if id.is_none() {
-        unkept.extend(party::ended::issues(inbound.document(), None, now));
+        unkept.extend(party::ended::issues(
+            inbound.document(),
+            None,
+            &missing,
+            now,
+        ));
     }
     if !unkept.is_empty() {
         return Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, unkept).into());
@@ -475,6 +500,7 @@ async fn prepared(
     Ok(Prepared {
         party: built.into_value(),
         document: inbound.document().clone(),
+        missing,
         losses,
         person,
     })
