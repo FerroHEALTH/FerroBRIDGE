@@ -20,10 +20,6 @@ const FLAG: &str = "deceasedFlag";
 const DATE: &str = "deceasedDate";
 
 #[test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn a_date_goes_in_with_the_flag_and_comes_back_as_it_was_sent() -> Result<(), Box<dyn Error>> {
     for (sent, class) in [
         ("2026", "DV_DATE"),
@@ -43,10 +39,6 @@ fn a_date_goes_in_with_the_flag_and_comes_back_as_it_was_sent() -> Result<(), Bo
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn a_flag_goes_in_and_comes_back_alone() -> Result<(), Box<dyn Error>> {
     for sent in [true, false] {
         let sent = element(serde_json::json!(sent));
@@ -59,10 +51,6 @@ fn a_flag_goes_in_and_comes_back_alone() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn what_is_no_date_is_refused() {
     let error = Library
         .to_openehr(DATE, &element(serde_json::json!("last winter")))

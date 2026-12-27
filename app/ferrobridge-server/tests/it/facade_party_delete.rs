@@ -32,6 +32,7 @@ fn unrecorded(domain: &str) -> Option<serde_json::Value> {
 }
 
 /// The patient index's refusal `status` with an issue `code`.
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 fn refusal(status: u16, code: &str) -> ResponseTemplate {
     let outcome = json!({
         "resourceType": "OperationOutcome",
@@ -42,6 +43,7 @@ fn refusal(status: u16, code: &str) -> ResponseTemplate {
 
 /// The patient index's answer that the patient has two pseudonyms and which is
 /// theirs now is not said.
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 fn two() -> ResponseTemplate {
     let pseudonym = |value: &str| {
         json!({

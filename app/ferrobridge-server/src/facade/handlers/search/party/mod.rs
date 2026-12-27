@@ -237,8 +237,9 @@ async fn by_id(
 
 /// Whether a program of this server reads the definition `held` stands under.
 fn served(facade: &Facade, loaded: &Loaded, held: &Held) -> bool {
+    let programs = facade.programs();
     party::template_of(held)
-        .and_then(|stored| facade.programs().reader(loaded, stored))
+        .and_then(|stored| programs.reader(loaded, stored))
         .is_some()
 }
 
@@ -264,7 +265,8 @@ async fn rendered(
     (resource_type, uid): (&str, &str),
     held: &Held,
 ) -> Result<Match, Refusal> {
-    let accepted = party::accept(facade.programs(), loaded, (resource_type, uid), held)?;
+    let programs = facade.programs();
+    let accepted = party::accept(&programs, loaded, (resource_type, uid), held)?;
     let resource = party::render(facade.renders(), &accepted).await?;
     let id = FhirResourceId::new(uid).map_err(|error| {
         write::refuse(&status::Answer::new(

@@ -343,10 +343,6 @@ async fn a_page_with_a_row_left_links_the_next_page() -> Result<(), Box<dyn Erro
 /// A party of a definition no mapping reads, such as one of a site's own, is left
 /// out and named, and the others are found.
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn a_party_of_an_unmapped_definition_is_named_and_hides_no_other()
 -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness(Some(searching(&["Patient"]))).await?;

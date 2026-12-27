@@ -572,7 +572,6 @@ const FIRST: &str = ferrobridge_testkit::fixtures::FERROEHR_FIRST_PATIENT_PERSON
 /// A patient under the first definition is read as it always was, and an update
 /// writes them under the present one, with all the record holds.
 #[tokio::test]
-#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 async fn an_update_brings_a_patient_under_the_present_definition() -> Result<(), Box<dyn Error>> {
     let (status, answer, sent) = updated(&standing_under(FIRST), |resource| {
         telecom(resource, "555-0111")?["value"] = json!("555-0199");

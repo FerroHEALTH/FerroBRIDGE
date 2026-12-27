@@ -55,7 +55,7 @@ pub(crate) async fn get(
         Get::Latest => {
             let held = opened.latest(resource_type).await?;
             let programs = call.cx.facade.programs();
-            let accepted = party::accept(programs, call.loaded, (resource_type, id), &held)?;
+            let accepted = party::accept(&programs, call.loaded, (resource_type, id), &held)?;
             let renders = call.cx.facade.renders();
             let mut resource = party::render(renders, &accepted).await?;
             if resource_type == PATIENT {
@@ -107,7 +107,7 @@ async fn history(
         let held = party::get(demographic, class, resource_type, item.version_id.value()).await?;
         let facade = call.cx.facade;
         let programs = facade.programs();
-        let accepted = party::accept(programs, call.loaded, (resource_type, id), &held)?;
+        let accepted = party::accept(&programs, call.loaded, (resource_type, id), &held)?;
         let resource = party::render(facade.renders(), &accepted).await?;
         entries.push(entry(
             call.cx.facade,
@@ -180,7 +180,8 @@ async fn answer(
     (resource_type, id): (&str, &str),
     held: &party::Held,
 ) -> Result<axum::response::Response, Refusal> {
-    let accepted = party::accept(facade.programs(), loaded, (resource_type, id), held)?;
+    let programs = facade.programs();
+    let accepted = party::accept(&programs, loaded, (resource_type, id), held)?;
     let resource = party::render(facade.renders(), &accepted).await?;
     Ok(answered(&resource, held))
 }

@@ -205,7 +205,7 @@ async fn kept(
         )
     };
     let programs = facade.programs();
-    let accepted = party::accept(programs, loaded, (resource_type, uid), standing)?;
+    let accepted = party::accept(&programs, loaded, (resource_type, uid), standing)?;
     let shown = facade
         .translator()
         .run(Direction::ToFhir, |terminology| {
@@ -366,7 +366,7 @@ async fn accepted(
 ) -> Result<party::Held, Refusal> {
     let latest = opened.latest(resource_type).await?;
     let programs = call.cx.facade.programs();
-    party::accept(programs, call.loaded, (resource_type, id), &latest)?;
+    party::accept(&programs, call.loaded, (resource_type, id), &latest)?;
     party::unbound(call.cx.facade, resource_type, &latest.value)?;
     Ok(latest)
 }

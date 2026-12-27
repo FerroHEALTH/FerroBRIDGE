@@ -164,12 +164,13 @@ impl Keeper {
     /// Whether the CDR stored under `id` the text a former release of it shipped
     /// ([`FORMER`]).
     async fn is_former(&self, id: &str) -> Result<bool, Error> {
-        let mut former = FORMER
+        let former: Vec<&str> = FORMER
             .lines()
             .filter_map(|line| line.split_once("  "))
             .filter(|(_, file)| file.strip_suffix(".adls") == Some(id))
-            .peekable();
-        if former.peek().is_none() {
+            .map(|(former, _)| former)
+            .collect();
+        if former.is_empty() {
             return Ok(false);
         }
         let fetched = |source| Error::TemplateFetch {
@@ -182,7 +183,7 @@ impl Keeper {
         })?;
         let text = self.client.template_text(&name).await.map_err(fetched)?;
         let digest = text.map(|text| crate::mappings::files::sha256(&text));
-        Ok(former.any(|(former, _)| digest.as_deref() == Some(former)))
+        Ok(digest.is_some_and(|digest| former.contains(&digest.as_str())))
     }
 
     /// Whether `id` is an earlier major version of a definition the library ships a
