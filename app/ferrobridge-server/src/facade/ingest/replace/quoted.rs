@@ -82,9 +82,9 @@ pub(in crate::facade::ingest) fn without(
     let Some(item) = target.as_ref().and_then(|entry| entry.item(&standing)) else {
         return Ok(None);
     };
-    let quoted = quotes(program, item).into_iter().map(|quote| quote.line);
+    let quotes_now = quotes(program, item).into_iter().map(|quote| quote.line);
     let mut body = document.clone();
-    let taken = take_out(&mut body, &quoted.collect());
+    let taken = take_out(&mut body, &quotes_now.collect());
     Ok((!taken.is_empty()).then(|| inbound.clone().unquoted(Value::Object(body), taken)))
 }
 
@@ -162,7 +162,7 @@ fn quotes(program: &Program, item: &serde_json::Value) -> Vec<Quote> {
         for node in nodes(item, path) {
             if let Some(words) = node
                 .pointer("/value/value")
-                .and_then(|words| words.as_str())
+                .and_then(serde_json::Value::as_str)
             {
                 found.push(Quote {
                     name: name.clone(),
@@ -247,13 +247,13 @@ fn take_out(body: &mut Object, quoted: &BTreeSet<String>) -> BTreeSet<String> {
     let mut kept = Vec::new();
     for note in notes {
         let text = text_of(note).unwrap_or_default();
-        let (quotes, own): (Vec<&str>, Vec<&str>) =
+        let (gone, own): (Vec<&str>, Vec<&str>) =
             text.lines().partition(|line| quoted.contains(*line));
-        if quotes.is_empty() {
+        if gone.is_empty() {
             kept.push(note.clone());
             continue;
         }
-        taken.extend(quotes.into_iter().map(str::to_owned));
+        taken.extend(gone.into_iter().map(str::to_owned));
         if let Some(members) = note.as_object()
             && own.iter().any(|line| !line.trim().is_empty())
         {
@@ -315,7 +315,7 @@ mod tests {
         );
         let mut alone = notes(&["verificationStatus in the record: Refuted"]);
         take_out(&mut alone, &quoted);
-        assert!(alone.get("note").is_none());
+        assert!(!alone.contains_key("note"));
     }
 
     #[test]
@@ -334,7 +334,7 @@ mod tests {
         let stood = entry(&[substance.clone(), refuted.clone(), note.clone()]);
         let path = "/data[at0001]/items[at0063]";
 
-        let mut item = entry(&[substance.clone()]);
+        let mut item = entry(std::slice::from_ref(&substance));
         put_back(&mut item, &stood, path);
         assert_eq!(entry(&[substance.clone(), refuted]), item, "and no other");
 
