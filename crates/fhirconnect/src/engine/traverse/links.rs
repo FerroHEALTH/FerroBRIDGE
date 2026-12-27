@@ -272,7 +272,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
                                 Ok(Self::logical_party(mapping, value.as_ref())?
                                     .unwrap_or_else(nobody))
                             })?),
-                            None => Self::logical_party(mapping, value.as_ref())?.map(Named::Party),
+                            None => Self::logical_party(mapping, value.as_ref())?
+                                .map(|party| Named::Party(party, Vec::new())),
                         };
                     let Some(named) = named else {
                         let location = self.locate(mapping, input);
@@ -288,14 +289,17 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     };
                     let positions = self.bound_positions(openehr, &binding);
                     let index = self.next_family(openehr, &positions, list.family);
-                    self.families.extend(match named {
-                        Named::Party(party) => family::participation_of(
-                            openehr.node(),
-                            list,
-                            (&positions, index),
-                            function,
-                            party,
-                        ),
+                    let written = match named {
+                        Named::Party(party, left) => {
+                            self.warn_left(mapping, input, left);
+                            family::participation_of(
+                                openehr.node(),
+                                list,
+                                (&positions, index),
+                                function,
+                                party,
+                            )
+                        }
                         Named::Identity(identity) => family::participation(
                             openehr.node(),
                             list,
@@ -309,7 +313,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
                                 id_namespace: identity.issuer(),
                             },
                         ),
-                    });
+                    };
+                    self.families.extend(written);
                     bindings.push(binding);
                 }
                 Ok(bindings)

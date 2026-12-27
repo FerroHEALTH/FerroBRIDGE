@@ -93,6 +93,12 @@ FerroBRIDGE picks the mapping by the profiles the Bundle's resources claim in
 references more than one subject, or that carries more than one resource of the
 mapped type, is refused: one Bundle maps to one composition.
 
+An author the Bundle itself holds, by a `urn:uuid` or a `#id`, is stored by one
+name and one identifier: the official name first, a maiden or an old name only
+where no other is stated. One warning at `Composition.author` names the further
+identifiers, and the `code`, `specialty` and `organization` of a
+`PractitionerRole`, which the composition does not hold as facts of the author.
+
 An entry of a discharge report that says there is none ("No known problems", as the
 IPS guide asks for) has no place in the record yet. The composition holds the rest.
 The `outcome` names the entry left out, and a canonical composition names it in its

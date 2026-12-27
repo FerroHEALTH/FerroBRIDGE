@@ -91,7 +91,8 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         | Loss::OneWayFallback { .. }
         | Loss::UnmappedOccurrences { .. }
         | Loss::Unread { .. }
-        | Loss::NotStored => (WARNING, "incomplete"),
+        | Loss::NotStored
+        | Loss::PartyParts { .. } => (WARNING, "incomplete"),
         // NOTE: R4 IssueType `suppressed`: "Some information was not or might not have been
         // returned due to business rules"; the record says it of somebody else.
         Loss::AnotherSubject { .. } => (WARNING, "suppressed"),

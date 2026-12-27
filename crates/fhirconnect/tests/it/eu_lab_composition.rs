@@ -759,6 +759,50 @@ fn an_author_the_bundle_holds_is_the_composer_by_name_and_identifier() -> Result
     Ok(())
 }
 
+/// The record holds the name and one identifier of an author, and the answer
+/// names what else the document says of who wrote it.
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn what_the_record_leaves_out_of_an_author_is_named_once() -> Result<(), Box<dyn Error>> {
+    let person = serde_json::json!({
+        "resourceType": "Practitioner",
+        "identifier": [
+            { "system": "urn:oid:2.999.4.7", "value": "SYN-7" },
+            { "system": "urn:oid:2.999.4.8", "value": "SYN-7" }
+        ],
+        "name": [{ "prefix": ["Dr"], "given": ["Dana"], "family": "Synthetic" }]
+    });
+    let role = serde_json::json!({
+        "resourceType": "PractitionerRole",
+        "practitioner": { "reference": DOCTOR },
+        "code": [{ "text": "Cardiologist" }],
+        "organization": { "display": "Synthetic Hospital" }
+    });
+    let stored = authored(
+        &[serde_json::json!({ "reference": ROLE })],
+        vec![(DOCTOR, person), (ROLE, role)],
+    )?;
+    let told: Vec<(Option<&str>, &[String])> = stored
+        .warnings()
+        .iter()
+        .filter_map(|warning| match *warning.loss() {
+            Loss::PartyParts { ref parts } => Some((warning.location().fhir(), parts.as_slice())),
+            _ => None,
+        })
+        .collect();
+    let left = [
+        "Practitioner.identifier[1]",
+        "PractitionerRole.code",
+        "PractitionerRole.organization",
+    ]
+    .map(String::from);
+    assert_eq!(told, [(Some("Composition.author[0]"), left.as_slice())]);
+    Ok(())
+}
+
 /// An author of whom the document says nothing is refused by the reference, and
 /// nobody else is named as the author.
 #[test]

@@ -308,7 +308,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 .push(Warning::new(loss, self.locate(mapping, input)));
         }
         self.warn_fallbacks(mapping, input, &produced.fallbacks);
-        let value = self.identified(mapping, &view, produced.value, Shape::at(node))?;
+        let value = self.identified((mapping, input), &view, produced.value, Shape::at(node))?;
         self.put_openehr_at(mapping.name(), openehr, (binding, value))?;
         Ok(())
     }

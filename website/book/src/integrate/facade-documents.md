@@ -560,8 +560,11 @@ only a reason why it is not known.
 The CKM publishes no alert archetype, so the precaution
 (`EVALUATION.precaution.v1`), a warning to heed in the care of the patient,
 carries EHDSAlert: FerroBRIDGE's own choice. An alert the record states no
-status for is given as `active`, or as `inactive` when its valid period has
-ended, and its narrative says that the record states none. The facade serves the access
+status for is given by a read and a search as `active`, or as `inactive` when its
+valid period has ended, and its narrative says that the record states none.
+`$tofhir` reads no clock: it gives such an alert as `active`, also when its
+`period.end` has passed, and says nothing of the missing status, so look at
+`period.end` yourself. The facade serves the access
 directives of the CDR as `Consent` too. A search returns every matching
 `Consent` (FHIR R4 search, §3.1.1), so a `Consent` search without `scope`
 answers the patient's access directives first and then the advance

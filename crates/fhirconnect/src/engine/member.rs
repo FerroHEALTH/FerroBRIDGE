@@ -16,6 +16,22 @@ use fhir_types::codec::Value;
 /// The parts of a `HumanName`, in the order they are read out.
 const NAME_PARTS: [&str; 4] = ["prefix", "given", "family", "suffix"];
 
+/// The uses of a `HumanName`, the one a person is named by first. A name of
+/// another use, or of none stated, stands at [`UNRANKED`]. R4 holds a maiden
+/// name under `old` (<https://hl7.org/fhir/R4/valueset-name-use.html>).
+const NAME_USES: [(&str, u8); 7] = [
+    ("official", 0),
+    ("usual", 1),
+    ("temp", 3),
+    ("nickname", 4),
+    ("anonymous", 5),
+    ("maiden", 6),
+    ("old", 7),
+];
+
+/// Where a name that states no use stands among [`NAME_USES`].
+const UNRANKED: u8 = 2;
+
 /// The uses of an identifier that is not the current one (R4 `Identifier.use`).
 const NOT_CURRENT: [&str; 2] = ["old", "temp"];
 
@@ -28,18 +44,28 @@ pub fn is_of_request(literal: &str) -> bool {
 }
 
 /// Returns the name `resource` gives the party it is: the name of an
-/// organisation, or the first name of a person that is not an old one, in full.
+/// organisation, or the name of a person in full, the official one first and a
+/// maiden or an old one last.
 #[must_use]
 pub fn name_of(resource: &Value) -> Option<String> {
     match resource.get("name")? {
         Value::String(name) => filled(name).map(String::from),
         Value::Array(names) => names
             .iter()
-            .find(|name| name.get("use").and_then(Value::as_str) != Some("old"))
-            .or_else(|| names.first())
-            .and_then(whole),
+            .filter_map(|name| Some((standing(name), whole(name)?)))
+            .min_by_key(|&(standing, _)| standing)
+            .map(|(_, name)| name),
         _ => None,
     }
+}
+
+/// Returns where `name`, a `HumanName`, stands among the names of a person.
+fn standing(name: &Value) -> u8 {
+    let used = name.get("use").and_then(Value::as_str);
+    NAME_USES
+        .iter()
+        .find(|&&(one, _)| Some(one) == used)
+        .map_or(UNRANKED, |&(_, standing)| standing)
 }
 
 /// Returns the first identifier in use that `resource` gives the party it is,
@@ -106,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn a_person_is_named_in_full_and_never_by_an_old_name() {
+    fn a_person_is_named_in_full_and_by_a_maiden_or_old_name_only_where_no_other_stands() {
         for (name, named) in [
             (
                 serde_json::json!([
@@ -122,6 +148,25 @@ mod tests {
             (
                 serde_json::json!("Synthetic Laboratory"),
                 Some("Synthetic Laboratory"),
+            ),
+            (
+                serde_json::json!([
+                    { "use": "maiden", "family": "Former" },
+                    { "use": "nickname", "text": "Dee" },
+                    { "use": "official", "family": "Synthetic" }
+                ]),
+                Some("Synthetic"),
+            ),
+            (
+                serde_json::json!([
+                    { "use": "nickname", "text": "Dee" },
+                    { "family": "Synthetic" }
+                ]),
+                Some("Synthetic"),
+            ),
+            (
+                serde_json::json!([{ "use": "maiden", "family": "Former" }]),
+                Some("Former"),
             ),
             (serde_json::json!([{ "use": "official" }]), None),
         ] {

@@ -5,7 +5,7 @@
 //!
 //! R4 has `Flag.status` 1..1 and the precaution archetype leaves its Status
 //! out where nobody gave one. The mapping gives such an alert as `active`, on
-//! the side of the patient's safety, since the archetype calls it "vital
+//! the s.any(|item| is_node(item, |id| id == STATUS) && item.get("value").is_some())e of the patient's safety, since the archetype calls it "vital
 //! information when making treatment decisions". One whose valid period has
 //! ended is `inactive`: "Date/time after which the 'Condition' is regarded as
 //! inactive" (CKM `precaution.v1`, at0024). The narrative, which every reader
@@ -94,7 +94,8 @@ fn alert_in(value: &serde_json::Value) -> Option<&serde_json::Value> {
     }
 }
 
-/// Whether `alert` holds its Status.
+/// Whether `alert` states its Status, which an element with a null flavour does
+/// not.
 fn states_a_status(alert: &serde_json::Value) -> bool {
     alert
         .pointer("/data/items")

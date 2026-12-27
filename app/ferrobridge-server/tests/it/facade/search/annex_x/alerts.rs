@@ -25,38 +25,71 @@ use super::matches;
 use super::mount_read;
 use super::mount_rows;
 
-/// Takes the Status (at0014) out of `alert`.
-fn unstated(alert: &mut Value) -> Result<(), Box<dyn Error>> {
+/// What the record holds of the Status (at0014) of an alert.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Status {
+    /// The status, which is active.
+    Active,
+    /// No element.
+    Absent,
+    /// The element with a null flavour and no value.
+    Unknown,
+}
+
+/// Leaves of the Status of `alert`, which is active, what `status` says.
+fn with_status(alert: &mut Value, status: Status) -> Result<(), Box<dyn Error>> {
     let items = alert
         .pointer_mut("/data/items")
         .and_then(Value::as_array_mut)
         .ok_or("the items of the alert")?;
-    let before = items.len();
-    items.retain(|item| item["archetype_node_id"] != "at0014");
-    if items.len() == before {
-        return Err("the alert has no status to take out".into());
+    let at = items
+        .iter()
+        .position(|item| item["archetype_node_id"] == "at0014")
+        .ok_or("the alert has no status to take out")?;
+    match status {
+        Status::Active => {}
+        Status::Absent => {
+            items.remove(at);
+        }
+        Status::Unknown => {
+            let element = items
+                .get_mut(at)
+                .and_then(Value::as_object_mut)
+                .ok_or("the status")?;
+            element.remove("value").ok_or("the value of the status")?;
+            element.insert(
+                String::from("null_flavour"),
+                json!({
+                    "_type": "DV_CODED_TEXT",
+                    "value": "unknown",
+                    "defining_code": {
+                        "_type": "CODE_PHRASE",
+                        "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" },
+                        "code_string": "253"
+                    }
+                }),
+            );
+        }
     }
     Ok(())
 }
 
 /// Returns the alerts a search and a read give of a composition with one alert
-/// for each of `alerts`: its words, the end of its valid period and whether the
-/// record states its status, which is active.
+/// for each of `alerts`: its words, the end of its valid period and what the
+/// record holds of its status.
 async fn given(
-    alerts: &[(&str, Option<&str>, bool)],
+    alerts: &[(&str, Option<&str>, Status)],
 ) -> Result<BTreeMap<String, Value>, Box<dyn Error>> {
     let harness = annex_x().await?;
     let mut composition = Value::Null;
-    for (words, end, stated) in alerts {
+    for (words, end, status) in alerts {
         let mut group = group_alert();
         group.resource["code"] = json!({ "text": words });
         if let Some(end) = end {
             group.resource["period"]["end"] = json!(end);
         }
         let mut one = composition_of(&harness, &group);
-        if !stated {
-            unstated(&mut one["content"][0])?;
-        }
+        with_status(&mut one["content"][0], *status)?;
         if composition.is_null() {
             composition = one;
         } else {
@@ -90,9 +123,9 @@ async fn given(
 async fn one_of_three_alerts_without_a_status_is_given_as_active_and_says_so()
 -> Result<(), Box<dyn Error>> {
     let found = given(&[
-        ("Latex precautions", None, true),
-        ("Difficult airway", None, false),
-        ("Fall risk", None, true),
+        ("Latex precautions", None, Status::Active),
+        ("Difficult airway", None, Status::Absent),
+        ("Fall risk", None, Status::Active),
     ])
     .await?;
     assert_eq!(3, found.len(), "{found:?}");
@@ -110,10 +143,18 @@ async fn one_of_three_alerts_without_a_status_is_given_as_active_and_says_so()
 async fn an_alert_without_a_status_is_inactive_once_its_valid_period_has_ended()
 -> Result<(), Box<dyn Error>> {
     let found = given(&[
-        ("Trial medicine", Some("2026-06-30T00:00:00Z"), false),
-        ("Isolation", Some("9999-12-30T00:00:00Z"), false),
+        (
+            "Trial medicine",
+            Some("2026-06-30T00:00:00Z"),
+            Status::Absent,
+        ),
+        ("Isolation", Some("9999-12-30T00:00:00Z"), Status::Absent),
         // The record says that this one is active, so its period does not decide.
-        ("Latex precautions", Some("2026-06-30T00:00:00Z"), true),
+        (
+            "Latex precautions",
+            Some("2026-06-30T00:00:00Z"),
+            Status::Active,
+        ),
     ])
     .await?;
     for (words, status) in [
@@ -123,6 +164,33 @@ async fn an_alert_without_a_status_is_inactive_once_its_valid_period_has_ended()
     ] {
         let flag = found.get(words).ok_or(format!("{words}: {found:?}"))?;
         assert_eq!(status, flag["status"], "{flag}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_status_that_is_unknown_is_one_the_record_does_not_state() -> Result<(), Box<dyn Error>> {
+    let found = given(&[
+        ("Difficult airway", None, Status::Unknown),
+        (
+            "Trial medicine",
+            Some("2026-06-30T00:00:00Z"),
+            Status::Unknown,
+        ),
+    ])
+    .await?;
+    for (words, status) in [
+        ("Difficult airway", "active"),
+        ("Trial medicine", "inactive"),
+    ] {
+        let flag = found.get(words).ok_or(format!("{words}: {found:?}"))?;
+        assert_eq!(status, flag["status"], "{flag}");
+        assert!(
+            flag["text"]["div"]
+                .as_str()
+                .is_some_and(|text| text.contains("The record states no status for this alert")),
+            "{flag}"
+        );
     }
     Ok(())
 }
