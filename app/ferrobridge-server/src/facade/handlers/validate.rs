@@ -188,6 +188,7 @@ async fn party_of(
     }
     let document = inbound.document();
     let now = jiff::Timestamp::now();
+    party::ehds::typed_identifiers(loaded, document, None)?;
     let built = party::write::build(cx.facade, loaded, document, &now).await?;
     let missing = party::write::missing(cx.facade, loaded, document, &built).await?;
     let mut refused = party::unkept::issues(document, &missing);

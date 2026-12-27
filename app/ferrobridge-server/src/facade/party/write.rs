@@ -191,13 +191,14 @@ pub(crate) async fn update(
 /// such as the reference to a health record. What the client was shown is the
 /// standing version mapped out and back in ([`openehr_mapping_core::merge`]).
 /// An address or a number that `document`, the resource, ends is refused
-/// ([`party::ended`]).
+/// ([`party::ended`]), and so is a new identifier without a type ([`party::ehds`]).
 /// R4 replaces the resource (<https://hl7.org/fhir/R4/http.html#update>), and says
 /// nothing of what it does not show: our own design.
 ///
 /// # Errors
 ///
-/// Returns a `422` when an address or a number has ended, when the standing version
+/// Returns a `422` when an address or a number has ended, when a new identifier of a
+/// `Patient` has no type, when the standing version
 /// does not map back in, or when a change cannot be told to belong to one of its nodes.
 async fn kept(
     call: Call<'_>,
@@ -229,6 +230,7 @@ async fn kept(
         })
         .await
         .map_err(|error| Refusal::from(party::unrendered(&error, &accepted)))?;
+    party::ehds::typed_identifiers(loaded, document, Some(shown.value()))?;
     let ended = party::ended::issues(document, Some(shown.value()), now);
     if !ended.is_empty() {
         return Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, ended).into());
@@ -436,7 +438,8 @@ struct Prepared {
 /// Reads `body` as a `resource_type`, the id `id` names for an update, and
 /// builds the party it describes, refused while it names a bound party and when
 /// an element that changes what it says has no place in it ([`meaning`]) or, for a
-/// create, when an address or a number has ended ([`party::ended`]),
+/// create, when an address or a number has ended ([`party::ended`]) or an identifier
+/// has no type ([`party::ehds`]),
 /// with the pseudonym of a `Patient` asked through `client`.
 async fn prepared(
     call: Call<'_>,
@@ -447,6 +450,9 @@ async fn prepared(
     let inbound = parse(body, resource_type)?;
     if let Some(id) = id {
         same_id(&inbound, id)?;
+    }
+    if id.is_none() {
+        party::ehds::typed_identifiers(call.loaded, inbound.document(), None)?;
     }
     let built = build(call.cx.facade, call.loaded, inbound.document(), now).await?;
     let missing = missing(call.cx.facade, call.loaded, inbound.document(), &built).await?;
@@ -481,7 +487,6 @@ pub(crate) async fn build(
     document: &fhir_types::codec::Value,
     now: &jiff::Timestamp,
 ) -> Result<Outcome<CanonicalParty>, Refusal> {
-    party::ehds::typed_identifiers(loaded, document)?;
     facade
         .translator()
         .run(Direction::ToOpenehr, |terminology| {
