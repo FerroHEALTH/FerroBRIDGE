@@ -171,6 +171,8 @@ pub enum Cause {
     TwoRecords,
     /// The author of the composition is still writing its latest version.
     BeingWritten,
+    /// An entry of the record holds several values where its resource takes one.
+    SeveralValues,
 }
 
 impl Refused {
@@ -240,14 +242,14 @@ impl Refused {
         self
     }
 
-    /// Returns this refusal with each issue at `full_url`, the entry of the
-    /// Bundle it is about.
+    /// Returns this refusal with each issue at `place`: the entry of a Bundle, by
+    /// its `fullUrl`, or the path in the record it is about.
     #[must_use]
-    pub(super) fn located(mut self, full_url: &str) -> Self {
+    pub(crate) fn at(mut self, place: &str) -> Self {
         self.issues = self
             .issues
             .into_iter()
-            .map(|issue| issue.at(full_url.to_owned()))
+            .map(|issue| issue.at(place.to_owned()))
             .collect();
         self
     }

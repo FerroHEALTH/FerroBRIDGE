@@ -230,7 +230,10 @@ counts matching entries, never the page and never the nodes: a first page
 that holds every match carries it at no cost, and `_total=accurate` on a
 paged search costs one AQL count of the entries, which reads no composition.
 An entry about somebody else than the patient is in no page and no total: see
-[Entries about somebody else](fhir-facade.md#entries-about-somebody-else).
+[Entries about somebody else](fhir-facade.md#entries-about-somebody-else). An entry that holds several values where
+its resource takes one is named in the `OperationOutcome` entry of one page, takes no room of
+`_count` and is in the total: see
+[When a resource would need one of several values](fhir-facade.md#when-a-resource-would-need-one-of-several-values).
 The count binds the entry as `CONTAINS <class> x[<archetype>]`, and AQL
 `CONTAINS` also finds an entry nested in a `SECTION`, so a search that binds
 a node or an `_id`, or a template that nests the entry, reads the rows and
