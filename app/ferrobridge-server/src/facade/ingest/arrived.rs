@@ -21,6 +21,9 @@ pub struct Arrived {
     elements: BTreeMap<String, BTreeSet<String>>,
     /// The `fullUrl` of each entry the record held before.
     settled: BTreeSet<String>,
+    /// The `fullUrl` of the first mapped entry whose composition holds something of a
+    /// resource, by that of the resource.
+    holders: BTreeMap<String, String>,
 }
 
 impl Arrived {
@@ -28,9 +31,11 @@ impl Arrived {
     /// the record held those at the places `settled` before.
     pub(super) fn of(mapped: &[Mapped], entries: &[Value], settled: &BTreeSet<usize>) -> Self {
         let mut elements: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut holders: BTreeMap<String, String> = BTreeMap::new();
         for entry in mapped {
             for arrival in &entry.arrived {
                 let url = arrival.reference().unwrap_or(&entry.full_url);
+                (holders.entry(url.to_owned())).or_insert_with(|| entry.full_url.clone());
                 let paths = elements.entry(url.to_owned()).or_default();
                 paths.extend(arrival.location().fhir().map(without_indexes));
             }
@@ -40,7 +45,18 @@ impl Arrived {
             .filter_map(|place| entries.get(*place)?.get("fullUrl")?.as_str())
             .map(str::to_owned)
             .collect();
-        Self { elements, settled }
+        Self {
+            elements,
+            settled,
+            holders,
+        }
+    }
+
+    /// Returns the `fullUrl` of the mapped entry whose composition holds something of the
+    /// resource `full_url`, `None` for one that was passed over or reached none.
+    #[must_use]
+    pub fn holder(&self, full_url: &str) -> Option<&str> {
+        self.holders.get(full_url).map(String::as_str)
     }
 
     /// Whether the record holds something of the resource `full_url`.
@@ -61,6 +77,16 @@ impl Arrived {
             || self.elements.get(full_url).is_some_and(|paths| {
                 (paths.iter()).any(|held| within(held, path) || within(path, held))
             })
+    }
+
+    /// Returns this without the resources at `dropped`, by their `fullUrl`, of which
+    /// the record holds nothing.
+    #[must_use]
+    pub fn without(mut self, dropped: &BTreeSet<String>) -> Self {
+        self.elements.retain(|url, _| !dropped.contains(url));
+        self.settled.retain(|url| !dropped.contains(url));
+        self.holders.retain(|url, _| !dropped.contains(url));
+        self
     }
 
     /// Whether the record held an entry of the Bundle before.

@@ -23,7 +23,7 @@ write a record or query every record.
 | Patients over HL7 v2: find a record, open one | `system/template-*.r system/composition-*.cr` | `commit_composition` |
 | Vaccinations over HL7 v2 | the same | `commit_composition` |
 | Documents over HL7 v2, where a signed letter takes the place of the dictated one | `system/template-*.r system/composition-*.cru` | `commit_composition` |
-| Results over HL7 v2, which later messages correct or complete | `system/template-*.r system/composition-*.cru` | `commit_composition` |
+| Results over HL7 v2, which later messages correct, complete or take back | `system/template-*.r system/composition-*.crud` | `commit_composition` |
 | FHIR in, with `[mappings] store_templates` on | `system/template-*.cr system/composition-*.cr`, and the `u` of `composition-*` when a client updates (`PUT`) | `commit_composition` |
 | A visit, which later messages change or cancel | `system/template-*.r system/composition-*.crud` | `commit_composition` |
 | FHIR out: read and search | `system/template-*.r system/composition-*.r system/aql-*.s` | `query_system_wide` |
@@ -67,7 +67,7 @@ resources, its public key, and the scopes of your lanes. In FerroSMART:
   "client_name": "FerroBRIDGE",
   "token_endpoint_auth_method": "private_key_jwt",
   "jwks": { "keys": [{ "kty": "EC", "crv": "P-384", "kid": "ferrobridge", "use": "sig", "x": "…", "y": "…" }] },
-  "scope": "system/template-*.r system/composition-*.cru",
+  "scope": "system/template-*.r system/composition-*.crud",
   "resources": ["https://ehr.example.org/ferroehr/rest/openehr/v1"],
   "grant_types": ["client_credentials"]
 }
@@ -102,7 +102,7 @@ client_auth = "private_key_jwt"
 private_key_file = "/run/secrets/ferrobridge-client.pem"
 kid = "ferrobridge"
 resource = "https://ehr.example.org/ferroehr/rest/openehr/v1"
-scope = "system/template-*.r system/composition-*.cru"
+scope = "system/template-*.r system/composition-*.crud"
 ```
 
 For a call a person makes, such as a patient's own summary, the bridge can use

@@ -30,7 +30,6 @@
 mod administered;
 pub mod answer;
 pub mod author;
-pub mod authorities;
 pub mod beside;
 mod checked;
 mod collection;
@@ -61,12 +60,14 @@ mod pending;
 pub mod plain;
 mod repeat;
 mod results;
+mod routing;
 pub mod said;
 mod stamped;
 pub mod status;
 pub mod tables;
 pub mod times;
 pub mod trial;
+mod undated;
 pub mod untold;
 pub mod vaccination;
 pub mod visit;
@@ -422,19 +423,13 @@ pub async fn serve_until<F>(
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    let acceptor = match face.lane() {
-        Lane::Tls => Some(
-            listener
-                .tls
-                .as_ref()
-                .map(|tls| tls.acceptor.clone())
-                .ok_or_else(|| {
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "the TLS listener has no TLS configured",
-                    )
-                })?,
-        ),
+    let tls = match face.lane() {
+        Lane::Tls => Some(listener.tls.clone().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "the TLS listener has no TLS configured",
+            )
+        })?),
         Lane::Plain => None,
     };
     let signalled = Arc::new(tokio::sync::Notify::new());
@@ -446,10 +441,10 @@ where
         flag.set(false);
         inner.notify_one();
     };
-    let server: std::pin::Pin<Box<dyn Future<Output = ()> + Send>> = match acceptor {
-        Some(acceptor) => Box::pin(listener::serve_tls(
+    let server: std::pin::Pin<Box<dyn Future<Output = ()> + Send>> = match tls {
+        Some(tls) => Box::pin(listener::serve_tls(
             socket,
-            move || acceptor.clone(),
+            move || tls.acceptor(),
             face,
             listener.codec,
             listener.timeouts,

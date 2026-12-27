@@ -32,6 +32,9 @@ pub struct Tally {
     pub beside: Vec<(usize, Location)>,
     /// The places of the amounts that are not known, and of the units beside them.
     pub unknown_amounts: Vec<Location>,
+    /// The date (RXA-3) of each vaccination told from history that cannot be, which
+    /// the message is read without.
+    pub undated: Vec<Location>,
     /// The places of what the record does not hold of where a vaccination was given.
     pub places: Vec<Location>,
     /// Why the visit the message tells of is not kept, when it is not.
@@ -59,8 +62,8 @@ pub struct Tally {
     pub pending: BTreeSet<usize>,
     /// What the results the bridge knows say of those texts, and of the ones listed before.
     pub(in crate::hl7v2) listing: Listing,
-    /// The final values that take the place of a verified part.
-    pub(in crate::hl7v2) replaced: Vec<correction::listed::Replaced>,
+    /// The final values that take a verified part of the result they replace away.
+    pub(in crate::hl7v2) parts_gone: Vec<correction::listed::Replaced>,
     /// What the message says of a report that stands and the record does not
     /// take in, as its sender is told it.
     pub left_out: Option<String>,
@@ -97,7 +100,7 @@ impl Tally {
         bundle: &Value,
     ) {
         self.listing = results.listing().clone();
-        self.replaced = results.replaced().to_vec();
+        self.parts_gone = results.parts_gone().to_vec();
         self.specimen_unkept = results.unkept();
         self.left_out = correction::answer::left_out(results.left_out());
         self.again = results.again();
@@ -108,6 +111,14 @@ impl Tally {
         self.about.told.extend(told);
         self.beside.retain(|(rxa, _)| !known.unkept().contains(rxa));
         self.notes = known.notes().to_vec();
+        // The value of a result that is taken back is not one that is lost.
+        let taken = results.dropped_results().iter();
+        let taken = taken.map(|sequence| (String::from("OBX"), *sequence));
+        self.about.told.extend(taken);
+        self.open.extend(results.open().iter().cloned());
+        // The date of these is told as one that cannot be, and not as one nobody states.
+        let undated = &self.undated;
+        (self.notes).retain(|(at, note)| *note != known::Note::Undated || !undated.contains(at));
         self.open.extend(known.open().iter().cloned());
     }
 

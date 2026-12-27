@@ -19,12 +19,15 @@ mod apart;
 mod doctors;
 mod kept;
 mod merged;
+mod moved;
 mod pending;
+mod resent;
 mod specimens;
 mod statuses;
 mod times;
 mod tried;
 mod untold;
+mod withdrawn;
 
 use std::error::Error;
 use std::sync::Arc;
@@ -34,7 +37,7 @@ use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::{Facade, Settings, programs};
 use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::identity::ehr::Policy;
-use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_server::identity::store::{MemoryStore, Store};
 use ferrobridge_server::sources::Source;
 use ferrobridge_server::terminology::Translator;
 use ferrobridge_testkit::containers;
@@ -228,6 +231,23 @@ impl Laboratory {
         ehr_policy: Policy,
         failures: Option<Arc<Queue>>,
     ) -> Result<Option<Self>, Box<dyn Error>> {
+        Self::open_with(ehr_policy, Arc::new(MemoryStore::default()), failures).await
+    }
+
+    /// Starts what [`Laboratory::open_under`] starts, over the identity map `map`.
+    async fn open_over(
+        ehr_policy: Policy,
+        map: Arc<dyn Store>,
+    ) -> Result<Option<Self>, Box<dyn Error>> {
+        Self::open_with(ehr_policy, map, None).await
+    }
+
+    /// Starts the CDR and the face over `map`, with `failures` as the queue.
+    async fn open_with(
+        ehr_policy: Policy,
+        map: Arc<dyn Store>,
+        failures: Option<Arc<Queue>>,
+    ) -> Result<Option<Self>, Box<dyn Error>> {
         if !containers::e2e_enabled() {
             return Ok(None);
         }
@@ -242,7 +262,7 @@ impl Laboratory {
         let (names, term) = super::terminology_stub().await;
         let facade = Facade::new(
             compiled,
-            Arc::new(MemoryStore::default()),
+            map,
             client,
             Settings {
                 base_url: String::from("http://ferrobridge.invalid/fhir"),
@@ -294,7 +314,7 @@ impl Laboratory {
     /// Sends `oru`, which is refused with a text that holds `why`, once a trial
     /// said the same.
     async fn refused(&self, oru: Oru<'_>, why: &str) -> Result<(), Box<dyn Error>> {
-        let tried = self.tried(oru).await?;
+        let tried = Box::pin(self.tried(oru)).await?;
         let refused = tried.refused.ok_or("the trial refuses it")?;
         assert!(
             refused.errors.iter().any(|error| error.text.contains(why)),

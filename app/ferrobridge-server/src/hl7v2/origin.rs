@@ -543,6 +543,21 @@ pub fn other_specimen(message: &Message) -> Option<OtherSpecimen> {
 /// replaces the earlier one and is none of them.
 pub(super) const WITHDRAWN: [&str; 2] = ["D", "W"];
 
+/// Whether `at` is in an OBX of `message` that takes a result back.
+#[must_use]
+pub(super) fn is_withdrawn(message: &Message, at: &Location) -> bool {
+    let mut results = message
+        .segments()
+        .iter()
+        .filter(|segment| segment.id() == "OBX");
+    let place = at.sequence.checked_sub(1);
+    at.segment == "OBX"
+        && place
+            .and_then(|place| results.nth(place))
+            .and_then(|result| result.text(11))
+            .is_some_and(|status| WITHDRAWN.contains(&status))
+}
+
 /// Returns the place of the first OBX of `message`, from one, whose status
 /// (OBX-11) is one of `codes`.
 #[must_use]

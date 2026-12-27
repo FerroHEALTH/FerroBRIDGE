@@ -106,6 +106,10 @@ pub struct Said {
     pub values: BTreeSet<Digest>,
     /// Those of them that are verified, each with where it came from.
     pub verified: BTreeMap<Digest, String>,
+    /// The number without its unit, `None` for another value.
+    pub number: Option<Digest>,
+    /// Whether it takes the value away (OBX-5 `""`) and does not only leave it out.
+    pub clears: bool,
     /// Each thing it says but the status.
     pub content: BTreeSet<Digest>,
     /// The device that measured it, and what a reader judges it by.
@@ -143,6 +147,15 @@ pub enum Refusal {
     ReadsOtherwise,
     /// Another device gives another value for a final result.
     OtherDevice,
+    /// A final result or a correction leaves out the value that stands.
+    ValueLeftOut,
+    /// A test is said to give no result while a final value of it stands.
+    ValueStands,
+    /// A test that is said to give no result comes with something in its value.
+    AbsentWithValue,
+    /// A test that gave no result is said to give none again, with another comment,
+    /// reference range, flag or method.
+    AbsentReadsOtherwise,
     /// A correction is dated before the message that set the result, and says
     /// something else.
     OlderCorrection,
@@ -172,10 +185,16 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
     }
     // A result that is not final in full and has no value says nothing of the one that stands.
     let is_open = said.status.finality().is_open();
-    if is_open && said.value.is_none() && stored.value.is_some() {
+    if is_open && said.value.is_none() && stored.value.is_some() && !(corrects && said.clears) {
         return Ok(if adds { Plan::Kept } else { Plan::Same });
     }
     match (stored.finality, said.status) {
+        // NOTE: HL7 v2.5.1 §2.5.3: an empty field says nothing of what stands, and `""` deletes it.
+        (_, Status::Final | Status::Corrects)
+            if said.value.is_none() && !said.clears && stored.value.is_some() =>
+        {
+            Err(Refusal::ValueLeftOut)
+        }
         _ if corrects && stored.content != said.content => Ok(Plan::Replace { corrects }),
         (Finality::Open | Finality::Partly, _)
             if stored.finality == said.status.finality() && stored.content == said.content =>
@@ -186,13 +205,28 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         (Finality::Partly, Status::Open) if stored.value.is_none() && said.value.is_some() => {
             Ok(Plan::Replace { corrects: false })
         }
+        // NOTE: HL7 table 0085, `X`: "Results cannot be obtained for this observation", which says
+        // why a result stands without a value and takes none away.
+        (Finality::Final | Finality::Partly, Status::Absent) if stored.value.is_none() => {
+            if said.value.is_none() {
+                Ok(Plan::Replace { corrects: false })
+            } else {
+                Err(Refusal::AbsentWithValue)
+            }
+        }
         // A part of what stands is verified, so no result without a verified part replaces it.
         (Finality::Partly, Status::Open | Status::Absent) if stored.value != said.value => {
             Err(Refusal::AlreadyFinal)
         }
-        (Finality::Partly, Status::Open | Status::Absent) => {
-            beside_the_value(stored, said, adds, older)
+        (Finality::Final | Finality::Partly, Status::Absent) => Err(Refusal::ValueStands),
+        // What such a test once brought in its value goes with a correction, as any value does.
+        (Finality::Absent, Status::Absent) if stored.value.is_some() && said.value.is_none() => {
+            Err(Refusal::ValueStands)
         }
+        (Finality::Open, Status::Absent) if stored.value.is_some() && said.value.is_some() => {
+            Err(Refusal::AbsentWithValue)
+        }
+        (Finality::Partly, Status::Open) => beside_the_value(stored, said, adds, older),
         (Finality::Partly, _) if changes_a_verified_part(stored, said) => {
             Err(Refusal::AlreadyFinal)
         }
@@ -246,6 +280,7 @@ fn beside_the_value(
     let new = !said.mark.read.is_subset(&stored.mark.read);
     let gone = !stored.mark.read.is_subset(&said.mark.read);
     match (new, gone) {
+        (true, true) if said.status == Status::Absent => Err(Refusal::AbsentReadsOtherwise),
         (true, true) => Err(Refusal::ReadsOtherwise),
         (false, true) => Ok(Plan::Kept),
         (false, false) if older => Ok(Plan::Kept),
@@ -321,7 +356,9 @@ mod tests {
                 .map(|comment| Digest::of(comment.as_bytes()))
                 .chain(value.clone())
                 .collect(),
+            number: value.clone(),
             value,
+            clears: false,
             at: format!("2026-12-04T09:{minute:02}:00Z").parse().ok(),
         }
     }
@@ -331,6 +368,7 @@ mod tests {
         Stored {
             what: said.what.clone(),
             value: said.value.clone(),
+            number: said.number.clone(),
             content: said.content.clone(),
             mark: said.mark.clone(),
             verified: said.verified.clone(),
@@ -338,6 +376,7 @@ mod tests {
             finality: said.status.finality(),
             corrected: (said.status == Status::Corrects).then(|| String::from("corrected")),
             at: said.at,
+            told: None,
             nodes: Vec::new(),
         }
     }
@@ -390,12 +429,18 @@ mod tests {
 
     #[test]
     fn a_final_result_with_another_value_has_to_say_that_it_corrects() {
-        for (before, after) in [("F", "F"), ("C", "F"), ("F", "P"), ("F", "X")] {
-            let value = if after == "X" { "" } else { "4.5" };
+        for (before, after) in [("F", "F"), ("C", "F"), ("F", "P")] {
             assert_eq!(
                 Err(Refusal::AlreadyFinal),
-                decide(&stored(&said(before, "5.4", 10)), &said(after, value, 20)),
+                decide(&stored(&said(before, "5.4", 10)), &said(after, "4.5", 20)),
                 "{after} after {before}"
+            );
+        }
+        for before in ["F", "C"] {
+            assert_eq!(
+                Err(Refusal::ValueStands),
+                decide(&stored(&said(before, "5.4", 10)), &said("X", "", 20)),
+                "X after {before}"
             );
         }
     }
@@ -447,6 +492,28 @@ mod tests {
     }
 
     #[test]
+    fn a_value_that_is_left_out_takes_none_away_and_one_that_is_deleted_does() {
+        for before in ["P", "F", "C"] {
+            for after in ["F", "V", "B", "C", "A"] {
+                assert_eq!(
+                    Err(Refusal::ValueLeftOut),
+                    decide(&stored(&said(before, "5.4", 10)), &said(after, "", 20)),
+                    "{after} after {before}"
+                );
+            }
+            let deleted = Said {
+                clears: true,
+                ..said("C", "", 20)
+            };
+            assert_eq!(
+                CORRECTS,
+                decide(&stored(&said(before, "5.4", 10)), &deleted),
+                "C after {before}"
+            );
+        }
+    }
+
+    #[test]
     fn a_test_done_after_all_takes_the_place_of_one_that_was_not() {
         for after in ["F", "P"] {
             assert_eq!(
@@ -455,6 +522,84 @@ mod tests {
                 "{after}"
             );
         }
+    }
+
+    #[test]
+    fn a_test_that_gives_no_result_says_so_of_a_final_one_without_a_value() {
+        for before in ["F", "C"] {
+            let empty = stored(&said(before, "", 10));
+            assert_eq!(REPLACES, decide(&empty, &said("X", "", 20)), "{before}");
+        }
+        let absent = stored(&said("X", "", 10));
+        assert_eq!(Ok(Plan::Same), decide(&absent, &said("X", "", 20)));
+    }
+
+    #[test]
+    fn a_test_that_gives_no_result_takes_no_final_value_away_whatever_it_brings() {
+        for before in ["F", "C"] {
+            let stands = stored(&said(before, "5.4", 10));
+            for value in ["", "5.4", "4.5", "HAEMOLYSED"] {
+                for comments in [&[][..], &["haemolytic"]] {
+                    assert_eq!(
+                        Err(Refusal::ValueStands),
+                        decide(&stands, &commented("X", (value, comments), 20)),
+                        "X {value} {comments:?} after {before}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_test_that_gives_no_result_ends_a_preliminary_value_when_it_brings_none() {
+        for before in ["P", "R", "S"] {
+            let stands = stored(&said(before, "5.4", 10));
+            for comments in [&[][..], &["haemolytic"]] {
+                assert_eq!(
+                    REPLACES,
+                    decide(&stands, &commented("X", ("", comments), 20)),
+                    "X {comments:?} after {before}"
+                );
+                for value in ["5.4", "4.5", "HAEMOLYSED"] {
+                    assert_eq!(
+                        Err(Refusal::AbsentWithValue),
+                        decide(&stands, &commented("X", (value, comments), 20)),
+                        "X {value} {comments:?} after {before}"
+                    );
+                }
+            }
+            assert_eq!(
+                Ok(Plan::Older),
+                decide(&stands, &said("X", "", 5)),
+                "an older X after {before}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_test_that_gives_no_result_is_answered_by_what_it_brings() {
+        let words = said("X", "HAEMOLYSED", 20);
+        assert_eq!(
+            Err(Refusal::AbsentWithValue),
+            decide(&stored(&said("F", "", 10)), &words),
+            "words in the value of an empty final result"
+        );
+        let absent = stored(&commented("X", ("", &["haemolytic"]), 10));
+        assert_eq!(
+            Err(Refusal::AbsentReadsOtherwise),
+            decide(&absent, &commented("X", ("", &["checked"]), 20))
+        );
+        let same = stored(&said("X", "HAEMOLYSED", 10));
+        assert_ne!(
+            Err(Refusal::ValueStands),
+            decide(&same, &words),
+            "the same line once more is no value that stands"
+        );
+        assert_eq!(
+            Err(Refusal::ValueStands),
+            decide(&same, &said("X", "", 20)),
+            "the words stand in the value until a correction takes them away"
+        );
     }
 
     #[test]
@@ -660,10 +805,16 @@ mod tests {
         assert_eq!(REPLACES, decide(&stands, &whole));
         let gone: Vec<&str> = verified_gone(&stands, &whole).collect();
         assert_eq!(vec!["4.5"], gone, "a person is told of it");
+        let empty = in_parts(&[("F", "")], 20);
+        assert_eq!(Err(Refusal::ValueLeftOut), decide(&stands, &empty));
+        let clears = Said {
+            clears: true,
+            ..empty
+        };
         assert_eq!(
             Err(Refusal::AlreadyFinal),
-            decide(&stands, &in_parts(&[("F", "")], 20)),
-            "no value takes a verified one away"
+            decide(&stands, &clears),
+            "it takes a verified value away without a correction"
         );
     }
 
