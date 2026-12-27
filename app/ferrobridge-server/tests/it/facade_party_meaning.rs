@@ -72,7 +72,7 @@ pub(crate) async fn facade_over(
     Ok(Arc::new(Facade::new(compiled, store, client, settings)))
 }
 
-/// The identifiers of a new person, with the type draft EEHRxF Annex X asks of
+/// The identifiers of a new person, with the type draft `EEHRxF` Annex X asks of
 /// `EHDSPatient.identifier` (1..1).
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 pub(crate) fn identifiers() -> serde_json::Value {
