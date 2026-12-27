@@ -201,9 +201,10 @@ impl Due {
         }
         if let Some(held) = &self.withdrawn {
             let withdrawn = vec![held.container.clone()];
-            ingest = ingest
-                .with_withdrawals(held.ehr_id.clone(), withdrawn)
-                .withdrawn_at(held.version.clone());
+            ingest = ingest.with_withdrawals(held.ehr_id.clone(), withdrawn);
+            if let Some(version) = held.version.clone() {
+                ingest = ingest.withdrawn_at(&held.container, version);
+            }
         }
         ingest
     }

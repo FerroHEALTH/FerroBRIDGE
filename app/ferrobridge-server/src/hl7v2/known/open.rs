@@ -76,7 +76,10 @@ impl Settling<'_> {
             });
             let at = changed.at.clone();
             self.notes.push((at, Note::Changed(changed.why)));
-            first.get_or_insert((changed.why, changed.at));
+            // An allergy refuses nothing: its message brings the patient and the visit too.
+            if changed.why != Why::Allergy {
+                first.get_or_insert((changed.why, changed.at));
+            }
         }
         match first {
             Some((why, at)) if left.is_empty() => Err(Box::new(Refusal {
@@ -136,7 +139,9 @@ impl Face {
                 Ok((found, _arrived))
                     if found.get(&changed.position).is_some_and(|one| {
                         let kept = one.original.as_ref();
-                        one.same && ready.beside.stands_in(changed.position, kept)
+                        one.same
+                            && (changed.why == Why::Allergy
+                                || ready.beside.stands_in(changed.position, kept))
                     }) =>
                 {
                     corrected.push(changed.key.clone());
@@ -158,6 +163,7 @@ impl Face {
         {
             tracing::warn!(reason = %crate::indicators::reason(&error), "what a person corrected could not be closed in the failures queue");
         }
+        known.allergies.adopt(&corrected);
         known.unkept = known
             .changed
             .iter()

@@ -609,9 +609,9 @@ pub struct Ingest<'a> {
     corrections: BTreeMap<usize, nodes::Correction>,
     /// The compositions the Bundle's CONTRIBUTION withdraws.
     withdrawals: Vec<HierObjectId>,
-    /// The version a withdrawn composition has to stand at, when its caller
-    /// names one.
-    withdrawn_at: Option<String>,
+    /// The version each withdrawn composition has to stand at, by its container,
+    /// when its caller names one.
+    withdrawn_at: BTreeMap<String, String>,
     /// The EHR the withdrawn compositions are in.
     withdrawn_from: Option<EhrId>,
 }
@@ -660,7 +660,7 @@ impl<'a> Ingest<'a> {
             updates: BTreeMap::new(),
             corrections: BTreeMap::new(),
             withdrawals: Vec::new(),
-            withdrawn_at: None,
+            withdrawn_at: BTreeMap::new(),
             withdrawn_from: None,
         }
     }

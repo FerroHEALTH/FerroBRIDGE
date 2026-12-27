@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The documents and vaccinations of a message that the bridge stored before.
+//! The documents, vaccinations and allergies of a message that the bridge stored
+//! before.
 //!
 //! A sender sends a document or a vaccination again in a message of its own,
 //! with a new MSH-10. What the record holds already is passed over. A letter
@@ -12,6 +13,8 @@
 //! the message is mapped to the record and written after it is committed. No
 //! specification governs how a receiver finds something again: our own design.
 
+pub(in crate::hl7v2) mod allergies;
+mod allergy_rows;
 pub(super) mod answer;
 mod documents;
 pub mod doses;
@@ -24,12 +27,16 @@ use ferrobridge_hl7v2::parse::{Location, Message, Segment};
 use fhir_types::codec::Value;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
+use self::allergies::{Place, Word};
+use self::allergy_rows::Rows;
 use self::doses::{Doubt, Known, Said, Sign, judge};
 use self::open::{Changed, Open};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
-use crate::facade::ingest::{Cause, Ingest, Ingested, Refused, Update};
+use crate::facade::ingest::{
+    Cause, Ingest, Ingested, Provenance, Refused, UnmappedEntries, Update,
+};
 use crate::facade::outcome::Issue;
 use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::correction::stored::ORDER_WAIT;
@@ -63,6 +70,8 @@ pub enum Why {
     Vaccination,
     /// A new version of a document leaves out the time the one that stands states.
     DocumentTime,
+    /// An allergy stands with a change somebody else made. It refuses no message.
+    Allergy,
     /// Another message about the same thing is being stored now.
     Busy,
 }
@@ -134,6 +143,8 @@ pub enum Note {
     /// The vaccinations of the message and of its Bundle do not pair, so none
     /// was held against the record.
     Unpaired,
+    /// What is said of an allergy that is not stored, or of one that stands.
+    Allergy(Word),
 }
 
 /// Something to remember once it is stored.
@@ -164,6 +175,8 @@ pub struct Settling<'f> {
     document: Option<(Key, New<Document>)>,
     /// The vaccinations that are new.
     doses: Vec<New<Dose>>,
+    /// What the message does to the allergies of its patient.
+    allergies: Rows,
     /// What the sender is told.
     notes: Vec<(Location, Note)>,
     /// The claims on the rows, so no other message changes them meanwhile.
@@ -181,6 +194,12 @@ pub(in crate::hl7v2) struct About<'a> {
     pub(in crate::hl7v2) zones: &'a Zones<'a>,
     /// The sending application and facility of its route.
     pub(in crate::hl7v2) sender: (&'a str, &'a str),
+    /// The allergies it brings that a mapping takes.
+    pub(in crate::hl7v2) allergies: &'a [Place],
+    /// The rule for an entry no mapping takes.
+    pub(in crate::hl7v2) unmapped: UnmappedEntries,
+    /// What its compositions name as their origin.
+    pub(in crate::hl7v2) provenance: &'a Provenance,
 }
 
 /// Settles what of the message `about` the record holds already, asking
@@ -201,6 +220,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
     let mut settling = Settling::default();
     settling.document(facade, ingest, about, run).await?;
     settling.vaccinations(facade, ingest, about, run).await?;
+    settling.allergies(facade, ingest, about, run).await?;
     Ok(settling)
 }
 
@@ -420,17 +440,18 @@ impl<'f> Settling<'f> {
     /// Whether the record holds something of the message already.
     #[must_use]
     pub fn meets(&self) -> bool {
-        !self.passed.is_empty() || self.next.is_some()
+        !self.passed.is_empty() || self.next.is_some() || !self.allergies.updates().is_empty()
     }
 
     /// Returns `ingest` passing over what the record holds already, and making the
     /// next version of a document that stands.
     #[must_use]
     pub fn apply_to<'i>(&self, ingest: Ingest<'i>) -> Ingest<'i> {
-        let next = self.next.clone();
+        let next = self.next.clone().into_iter();
+        let ingest = self.allergies.apply_to(ingest);
         ingest.with_results(
             self.passed.clone(),
-            next.into_iter()
+            next.chain(self.allergies.updates().clone())
                 .map(|(position, update)| (position, (update, Correction::default())))
                 .collect(),
         )
@@ -474,8 +495,22 @@ impl<'f> Settling<'f> {
         self.claims.clear();
     }
 
-    /// Remembers where `ingested` stored the documents and the vaccinations of
-    /// the message.
+    /// Remembers what a message that stores nothing changes: an allergy it deletes,
+    /// and one of which the record says the same again.
+    ///
+    /// Answers `false` when another replica changed one of the rows meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when a row cannot be written.
+    pub async fn record_alone(&mut self, facade: &Facade) -> Result<bool, StoreError> {
+        std::mem::take(&mut self.allergies)
+            .record(facade, None)
+            .await
+    }
+
+    /// Remembers where `ingested` stored the documents, the vaccinations and the
+    /// allergies of the message.
     ///
     /// Answers `false` when another replica changed one of the rows meanwhile.
     ///
@@ -485,6 +520,9 @@ impl<'f> Settling<'f> {
     pub async fn record(self, facade: &Facade, ingested: &Ingested) -> Result<bool, StoreError> {
         // The claims are held until the rows are written.
         let _claims = self.claims;
+        if !self.allergies.record(facade, Some(ingested)).await? {
+            return Ok(false);
+        }
         let id_of = |url: &str| {
             let entry = ingested.committed().find(|entry| entry.full_url == url)?;
             Some(entry.id.as_str().to_owned())

@@ -5,6 +5,41 @@
 
 use super::{File, Project};
 
+/// The project of an allergy that came in over HL7 v2.
+///
+/// It is the part of [`ANNEX_X`](super::ANNEX_X) that maps an `AllergyIntolerance` onto
+/// the patient summary template, so an allergy of a message stands in the record as one
+/// written over FHIR does. A server that runs the whole of Annex X needs no second copy.
+/// No specification governs the project: our own design.
+pub const ALLERGY: Project = Project {
+    directory: "hl7v2-allergy",
+    contexts: &["ferrobridge_ehds_allergy_intolerance.context"],
+    searches: &[shipped!(
+        "annex-x",
+        "ferrobridge_ehds_allergy_intolerance.search.yml"
+    )],
+    files: &[
+        shipped!(
+            "annex-x",
+            "ferrobridge_ehds_allergy_intolerance.context.yml"
+        ),
+        shipped!(
+            "annex-x",
+            "ferrobridge_adverse_reaction_risk.v2.AllergyIntolerance.yml"
+        ),
+        shipped!(
+            "annex-x",
+            "ferrobridge_adverse_reaction_event.v1.AllergyIntolerance.yml"
+        ),
+    ],
+    accounted: &[],
+    followed: &[],
+    left_out: &[],
+    slices: &[],
+    parents: &[],
+    note: None,
+};
+
 /// The project of a laboratory report that came in over HL7 v2.
 ///
 /// It maps over `ferrobridge_laboratory_report.v1.0.0`, a template of the published

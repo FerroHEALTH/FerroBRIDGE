@@ -100,6 +100,8 @@ pub(super) struct Ready {
     responsible: parties::Responsible,
     /// The observations and notes kept as text with its vaccinations.
     pub(super) beside: Beside,
+    /// The allergies it brings that a mapping takes.
+    pub(super) allergies: Vec<known::allergies::Place>,
     /// The identifier of the message in the bridge.
     control: ItemId,
 }
@@ -120,6 +122,7 @@ impl Ready {
         (message, visit): (&Message, Option<&stored::Due>),
     ) -> Ingest<'a> {
         let mut contents = self.beside.contents();
+        contents.extend(known::allergies::contents(&self.allergies));
         if let Some(position) = visit.and_then(stored::Due::position) {
             contents.extend(untold::as_sent(message).map(|sent| (position, sent)));
         }
@@ -555,7 +558,7 @@ impl Face {
         }
         let Attempt {
             results,
-            known,
+            mut known,
             ingest,
             outcome,
             arrived,
@@ -578,7 +581,19 @@ impl Face {
                     && refused.cause() == Some(Cause::NothingMapped) =>
             {
                 tally.compare(message, &arrived);
-                (Settled::Repeated, tally)
+                if let Err(settled) = self.allergies_alone(&mut known, &ingest).await {
+                    return (settled, tally);
+                }
+                // What the message does to its visit is still to be done.
+                let settled = match visit {
+                    Some(visit) => {
+                        let stored = (&ingest, &ready.bundle);
+                        self.visited(visit, stored, (place, message, peer), &refused)
+                            .await
+                    }
+                    None => Settled::Repeated,
+                };
+                (settled, tally)
             }
             Err(refused) if let Some(refusal) = known.without_its_time(&refused) => {
                 (Settled::Known(Box::new(refusal)), tally)
@@ -716,6 +731,7 @@ impl Face {
             || tally.notices.iter().any(|(at, _)| {
                 at.segment == "PID" && matches!(at.field, Some(intake::PID_29 | intake::PID_30))
             });
+        let allergies = known::allergies::brought(message, &tally.about.carried, &mut bundle);
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
@@ -734,6 +750,7 @@ impl Face {
             settings,
             responsible,
             beside,
+            allergies,
             control: control_item,
         };
         Ok((ready, visit))

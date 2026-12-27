@@ -90,6 +90,7 @@ impl Tally {
         let beside = self.beside.iter().map(|(_, at)| at);
         let told = beside.map(|at| (at.segment.to_string(), at.sequence));
         self.about.told.extend(told);
+        self.about.told.extend(known.handled().iter().cloned());
         self.beside.retain(|(rxa, _)| !known.unkept().contains(rxa));
         self.notes = known.notes().to_vec();
         self.open.extend(known.open().iter().cloned());

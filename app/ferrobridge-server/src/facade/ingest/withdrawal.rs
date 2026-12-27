@@ -65,11 +65,22 @@ impl Ingest<'_> {
         self
     }
 
-    /// Returns this ingest withdrawing a composition only while its latest version
-    /// is `version`, so nothing another writer stored since goes with it.
+    /// Returns this ingest also withdrawing the composition `container` of
+    /// `ehr_id`, beside those it withdraws already.
     #[must_use]
-    pub fn withdrawn_at(mut self, version: Option<String>) -> Self {
-        self.withdrawn_at = version;
+    pub fn also_withdrawing(mut self, ehr_id: EhrId, container: HierObjectId) -> Self {
+        self.withdrawals.push(container);
+        self.withdrawn_from.get_or_insert(ehr_id);
+        self
+    }
+
+    /// Returns this ingest withdrawing the composition `container` only while its
+    /// latest version is `version`, so nothing another writer stored since goes
+    /// with it.
+    #[must_use]
+    pub fn withdrawn_at(mut self, container: &HierObjectId, version: String) -> Self {
+        let container = container.value().to_owned();
+        self.withdrawn_at.insert(container, version);
         self
     }
 
@@ -168,7 +179,7 @@ impl Ingest<'_> {
                 continue;
             };
             let version = standing.uid;
-            if let Some(at) = &self.withdrawn_at
+            if let Some(at) = self.withdrawn_at.get(container.value())
                 && at != version.value()
             {
                 return Err(Refused::new(

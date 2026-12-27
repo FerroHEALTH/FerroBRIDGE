@@ -665,6 +665,7 @@ their files and their templates itself, so a set needs no path:
 | `hl7v2-document` | [documents over HL7 v2](../evaluate/hl7v2-document-mapping.md) |
 | `hl7v2-laboratory` | [laboratory results over HL7 v2](../evaluate/hl7v2-laboratory-mapping.md) |
 | `hl7v2-vaccination` | [vaccinations over HL7 v2](../evaluate/hl7v2-vaccination-mapping.md) |
+| `hl7v2-allergy` | [allergies over HL7 v2](hl7v2-face.md#allergies). `annex-x` holds the same mapping, so name one of the two |
 | `hl7v2-visit` | the visits that the ADT messages of HL7 v2 senders tell of |
 | `imaging` | the HL7 Europe Imaging Report |
 | `laboratory` | the HL7 Europe Laboratory Report |

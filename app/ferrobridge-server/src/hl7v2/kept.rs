@@ -159,6 +159,9 @@ impl Face {
                 bundle: &ready.bundle,
                 zones: &zones,
                 sender: sender_of(routed),
+                allergies: &ready.allergies,
+                unmapped: routed.mllp().unmapped_entries.into(),
+                provenance: &ready.provenance,
             },
             run,
         )
@@ -354,6 +357,29 @@ impl Face {
             return Settled::Visit(fault);
         }
         Settled::Ingested(Box::new(ingested))
+    }
+
+    /// Deletes through `ingest` the allergies the message deletes, for one that
+    /// stores nothing else, and remembers what became of those of its patient.
+    ///
+    /// # Errors
+    ///
+    /// Returns how the message settles when the CDR refuses, and when the rows
+    /// cannot be written: the sender sends it again then.
+    pub(super) async fn allergies_alone(
+        &self,
+        known: &mut known::Settling<'_>,
+        ingest: &Ingest<'_>,
+    ) -> Result<(), Settled> {
+        known.delete(ingest).await.map_err(Settled::Refused)?;
+        match known.record_alone(&self.facade).await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Settled::Unrecorded),
+            Err(error) => {
+                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message is not acknowledged: where the allergies of its patient stand could not be stored");
+                Err(Settled::Unrecorded)
+            }
+        }
     }
 
     /// Settles a message nothing of which is stored but what it does to its

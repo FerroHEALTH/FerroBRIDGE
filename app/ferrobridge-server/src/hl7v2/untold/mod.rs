@@ -22,8 +22,8 @@ use crate::facade::ingest::arrived::Arrived;
 use crate::hl7v2::beside::{FORMALISM, written};
 use crate::hl7v2::labels;
 use crate::hl7v2::untold::fields::{
-    ADMINISTRATIVE, BILLING, CARE, ENVELOPE, OF_A_RESULT, OF_A_SOURCE, ORDER, READ, SOURCE, VISIT,
-    is_ordinary, lists,
+    ADMINISTRATIVE, BILLING, CARE, ENVELOPE, OF_A_RESULT, OF_A_SOURCE, OF_AN_ALLERGY, ORDER, READ,
+    SOURCE, VISIT, is_ordinary, lists,
 };
 
 /// Why a place of the message is not in the record.
@@ -41,6 +41,8 @@ pub enum Why {
     Field,
     /// A field of a visit that is stored.
     AsSent,
+    /// A field of an allergy that is stored.
+    OfAnAllergy,
     /// A discharge disposition without a death.
     Disposition,
     /// A death outside a message about the patient.
@@ -66,6 +68,9 @@ impl Why {
             Self::AsSent => {
                 "these fields are not in the record as data: the visit keeps its PV1 and PV2 as they were sent, where no query finds them"
             }
+            Self::OfAnAllergy => {
+                "these fields are not in the record as data: the allergy keeps its segment as it was sent, and its Comment quotes the severity and the clinical status"
+            }
             Self::Disposition => {
                 "the discharge disposition is not in the record as data. If it says that the patient died, the record does not show the death: state it in PID-29 and PID-30"
             }
@@ -90,7 +95,7 @@ impl Why {
             Self::Field => Some("field-not-in-record"),
             Self::Disposition => Some("disposition-not-in-record"),
             Self::Death | Self::DeathUnread | Self::DeathOfAccident => Some("death-not-in-record"),
-            Self::AsSent => None,
+            Self::AsSent | Self::OfAnAllergy => None,
         }
     }
 }
@@ -248,17 +253,17 @@ impl<'a> Asked<'a> {
     /// Returns what of an order, its result or its specimen changes how the result is
     /// read and is not in the record.
     fn of_a_result(&self) -> Vec<(Why, Location)> {
-        let mut told = self.missing(&OF_A_RESULT);
+        let mut told = self.missing(&OF_A_RESULT, Why::Field);
         told.extend(self.of_the_source());
         told
     }
 
-    /// Returns the fields of `list` that the record does not hold.
-    fn missing(&self, list: &[(&str, &[usize])]) -> Vec<(Why, Location)> {
+    /// Returns the fields of `list` that the record does not hold, each told as `why`.
+    fn missing(&self, list: &[(&str, &[usize])], why: Why) -> Vec<(Why, Location)> {
         valued(self.segment)
             .filter(|field| lists(list, self.segment.id(), *field))
             .filter(|field| !is_ordinary(self.segment, *field) && !self.holds(*field))
-            .map(|field| (Why::Field, self.at(field)))
+            .map(|field| (why, self.at(field)))
             .collect()
     }
 
@@ -333,6 +338,7 @@ impl<'a> Asked<'a> {
             return told;
         }
         told.extend(self.of_a_result());
+        told.extend(self.missing(&OF_AN_ALLERGY, Why::OfAnAllergy));
         if id == "OBX" && self.segment.field(7).is_some_and(Field::is_valued) {
             // The run says a range that every answer shares once, on the result itself.
             let is_stored = self.written().filter(|one| one.field == 7).any(|one| {

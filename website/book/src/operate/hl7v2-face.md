@@ -501,6 +501,52 @@ What the rows of a death and of the patient index say of the patient holds when 
 When two messages about one visit arrive at the same moment, one is answered `AR`
 and the sender sends it again.
 
+## Allergies
+
+An allergy of an HL7 v2 message (`AL1` or `IAM`) becomes a composition of its own, on the
+patient summary template `ferrobridge_patient_summary.v1.1.0`, as
+`EVALUATION.adverse_reaction_risk.v2`. A FHIR read or search gives it as an
+`AllergyIntolerance`, and the patient summary lists it. The set `hl7v2-allergy` does this
+when no mapping is named, and `annex-x` does it too.
+
+| In the message | In the composition |
+|---|---|
+| The allergen (AL1-3, IAM-3) | Substance, with the code and the coding system as sent |
+| The type (AL1-2, IAM-2) | Category, by HL7's own map on the terminology server |
+| The reaction (AL1-5, IAM-5) | Manifestation, in the words of the message |
+| The date (AL1-6, IAM-11, or the words of IAM-12) | Onset, as HL7's own map has it |
+| The severity (AL1-4, IAM-4) and the clinical status (IAM-17) | The Comment, as sent. HL7's map leaves open whether a severity is that of the reaction or of the risk, and has none for the status, so neither is stored as a code |
+| Who reported it and when (IAM-13 to IAM-15), and every other field | `feeder_audit/original_content`, with the whole segment as it was sent. No query finds it, and the `AA` names the fields |
+
+**An allergy is stored once.** It is told from another by its sender, its number (IAM-7) or,
+without one, its allergen. HL7 v2.5.1 makes `AL1` a list that repeats every allergy each
+time, and `IAM` a change of one (§2.10.4, §3.4.7):
+
+| What arrives | What happens |
+|---|---|
+| A new allergy, as `AL1` or with IAM-6 `A` or `X` | It is stored |
+| The same one again | Nothing. There is no new version |
+| The same one with another reaction, severity or date, as `AL1` or with IAM-6 `A` or `U` | A new version of that one |
+| IAM-6 `D` | That one is deleted. Its earlier versions stay in the CDR |
+| IAM-6 `U` or `D` for an allergy this sender never sent | Nothing is stored or deleted, and the sender is told |
+| A list that leaves an allergy out, or that asks to delete all (`""`) | **The allergy stays in the record.** The sender is told, and the failures queue lists it for a person |
+| One older than the last message about the same allergy | Nothing, and the sender is told |
+| One that was changed or removed in the CDR since | The record stays as it is. The sender is told, and the failures queue lists it until the record says the same |
+
+These are not stored, and the sender is told which segment and why:
+
+- A code that says that there is no allergy, or that nothing is known of one, such as SNOMED
+  CT 716186003.
+- An allergen in words, or in a code of the sender's own, that has neither a severity nor a
+  reaction. It can be "NKDA", and the bridge holds no list of such words. Send the code of a
+  published coding system, or the severity or the reaction.
+- An allergy the sender calls erroneous (IAM-17 `E`), and an `IAM` without a known action code.
+
+An allergy never refuses the visit it came with. Two senders that state one allergy give two
+statements, each with its source. HL7 leaves it to the two parties whether a list replaces
+the one before it. That a left-out allergy stays is FerroBRIDGE's own design, since a missing
+allergy is the more dangerous mistake.
+
 ## Devices without TLS
 
 Some lab analysers have no TLS stack, no certificate store and no client
@@ -933,7 +979,8 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 
 | What is named | When |
 |---|---|
-| A whole segment, such as an allergy (`AL1`), a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
+| A whole segment, such as a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
+| The type, the severity, a date, who reported it and the other fields of an allergy (AL1-2, AL1-4 to AL1-6, IAM-2, IAM-4, IAM-5, IAM-9 to IAM-20) | The allergy is stored, and the record has no place for the field or no code for its value. [The segment is kept as it was sent](#allergies) |
 | A result line (`OBX`) | It is not stored, as for a line that states no result: OBX-11 `N` (not asked) or `O` (order detail), with an empty OBX-5 |
 | A reference range (OBX-7) | Its result is stored without it |
 | Fields of an order that change how its result is read: the volume (OBR-9), the danger code (OBR-12), the clinical information (OBR-13), the reason (OBR-31), the comment of the collector (OBR-39), the modifier of the procedure (OBR-45), and what the placer and the filler add to the test, such as its side or the position of the patient (OBR-46, OBR-47) | The record does not hold the field, also when the rest of the segment is stored |
@@ -1484,12 +1531,13 @@ one machine. These messages are stored with no mapping of your own. Their shippe
 | A new document (MDM^T02) | [`hl7v2-document`](../evaluate/hl7v2-document-mapping.md) |
 | A vaccination (VXU^V04) | [`hl7v2-vaccination`](../evaluate/hl7v2-vaccination-mapping.md) |
 | A visit (ADT) | [`hl7v2-visit`](../evaluate/hl7v2-visit-mapping.md) |
+| [An allergy](#allergies) (AL1 or IAM in an ADT message) | `hl7v2-allergy`, which `annex-x` holds too |
 
 1. Connect the CDR, the patient index and the terminology server, and turn the
    facade and the inbound intake on.
 2. Get the templates of the sets into the CDR: set `[mappings] store_templates = true`,
    or let the administrator of the CDR load the files that
-   `ferrobridge mapping templates --directory templates hl7v2-document hl7v2-laboratory
+   `ferrobridge mapping templates --directory templates hl7v2-allergy hl7v2-document hl7v2-laboratory
    hl7v2-vaccination hl7v2-visit`
    writes.
 3. Load the [value maps](#loading-the-value-maps).
@@ -1502,7 +1550,8 @@ stored
 ([the shipped sets](configuration.md#mappings)).
 
 When `[mappings]` names something, only what it names runs, so list
-these sets beside your others.
+these sets beside your others. Leave `hl7v2-allergy` out when you name `annex-x`: they hold
+the same mapping of an allergy, and the bridge does not start with both.
 
 For other content, or in place of the shipped set, write a FHIRconnect context for
 the resources you need over a template of yours, name its directory in `[mappings]

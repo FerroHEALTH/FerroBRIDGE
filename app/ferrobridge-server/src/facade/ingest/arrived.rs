@@ -11,7 +11,8 @@ use fhir_types::codec::Value;
 use super::plan::Mapped;
 use super::results::without_indexes;
 use super::standing::Asked;
-use super::{Ingest, Provenance, UnmappedEntries};
+use super::{Ingest, Provenance, Refused, UnmappedEntries};
+use crate::facade::status;
 
 /// The elements of a Bundle that are in the record.
 #[derive(Debug, Clone, Default)]
@@ -71,6 +72,38 @@ impl Arrived {
 }
 
 impl Ingest<'_> {
+    /// Returns what the compositions of `bundle` would hold, of each entry that
+    /// maps by itself, whatever becomes of the others. It writes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a template the CDR does not hold yet, and of a
+    /// server that did not answer, since nothing is known of the entry then.
+    pub async fn taken(
+        &self,
+        bundle: &Value,
+        unmapped: UnmappedEntries,
+        provenance: &Provenance,
+    ) -> Result<Arrived, Refused> {
+        let entries = bundle
+            .get("entry")
+            .and_then(Value::as_array)
+            .unwrap_or_default();
+        let partition = self
+            .map_entries(entries, unmapped, provenance, &Asked)
+            .await;
+        if let Some(refused) = partition.refused {
+            return Err(refused);
+        }
+        let mut unanswered = partition.failures;
+        unanswered.retain(|issue| issue.code() == status::UPSTREAM.issue());
+        if unanswered.is_empty() {
+            Ok(Arrived::of(&partition.mapped, entries, &BTreeSet::new()))
+        } else {
+            Err(Refused::of(status::UPSTREAM.status(), unanswered))
+        }
+    }
+
     /// Returns what the record holds of `bundle`, of which this ingest passes over
     /// the entries that stood before: each is mapped as at its first delivery, so what
     /// the mapping leaves out of it is not taken for stored. It writes nothing.

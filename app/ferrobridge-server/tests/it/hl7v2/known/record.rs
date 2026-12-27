@@ -19,6 +19,8 @@ use ferrobridge_server::identity::document::Documents;
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::placed::{self, Issuer, Key};
 use ferrobridge_server::identity::store::{MemoryStore, Store};
+use ferrobridge_server::mappings::shipped::provision::Keeper;
+use ferrobridge_server::mappings::shipped::{Library, Shipped};
 use ferrobridge_server::retry::{Decided, Decision};
 use ferrobridge_server::sources::Source;
 use ferrobridge_server::terminology::Translator;
@@ -37,7 +39,7 @@ use crate::hl7v2::Serving;
 const OTHER: &str = "synthetic-subject-0002";
 
 /// The face over a CDR of its own.
-struct Record {
+pub(super) struct Record {
     /// The CDR, held so it keeps running.
     cdr: containers::Cdr,
     /// The identity source and the terminology server, held so they keep
@@ -54,12 +56,15 @@ struct Record {
 impl Record {
     /// Starts the CDR with the template of `set` and the face over it, `None`
     /// without the harness.
-    async fn open(set: Set) -> Result<Option<Self>, Box<dyn Error>> {
+    pub(super) async fn open(set: Set) -> Result<Option<Self>, Box<dyn Error>> {
         Self::listing(set, None).await
     }
 
     /// Starts the same with the failures `queue`.
-    async fn listing(set: Set, queue: Option<Arc<Queue>>) -> Result<Option<Self>, Box<dyn Error>> {
+    pub(super) async fn listing(
+        set: Set,
+        queue: Option<Arc<Queue>>,
+    ) -> Result<Option<Self>, Box<dyn Error>> {
         if !containers::e2e_enabled() {
             return Ok(None);
         }
@@ -70,6 +75,33 @@ impl Record {
         let sets = std::slice::from_ref(&mappings);
         let templates = programs::fetch_templates(sets, &client, None).await?;
         let compiled = programs::compile_sets(sets, &templates)?;
+        Self::over((cdr, client), compiled, queue).await.map(Some)
+    }
+
+    /// Starts the same over the set `name` the server ships, whose templates the
+    /// bridge stores in the CDR itself.
+    pub(super) async fn shipping(name: &str) -> Result<Option<Self>, Box<dyn Error>> {
+        if !containers::e2e_enabled() {
+            return Ok(None);
+        }
+        let set = Shipped::named(name).ok_or("the set is shipped")?;
+        let cdr = containers::cdr().await?;
+        let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
+        let sets = programs::read_sets(&[set], None)?;
+        let keeper = Keeper::new(Library::of(&sets)?, client.clone(), true);
+        keeper.settle().await?;
+        let library = Some(keeper.library());
+        let templates = programs::fetch_templates(&sets, &client, library).await?;
+        let compiled = programs::compile_sets(&sets, &templates)?;
+        Self::over((cdr, client), compiled, None).await.map(Some)
+    }
+
+    /// Starts the face over the mappings `compiled` and the CDR `client` calls.
+    async fn over(
+        (cdr, client): (containers::Cdr, CdrClient),
+        compiled: programs::Programs,
+        queue: Option<Arc<Queue>>,
+    ) -> Result<Self, Box<dyn Error>> {
         let (pix, subject) = crate::support::per_identifier(&[]).await;
         let (names, term) = crate::hl7v2::terminology_stub().await;
         let settings = Settings {
@@ -91,13 +123,13 @@ impl Record {
         let routes = lane.routes()?;
         let wiring = (lane.listeners, routes, lane.inbox, lane.failures);
         let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
-        Ok(Some(Self {
+        Ok(Self {
             cdr,
             answering: (pix, names),
             facade,
             serving,
             source,
-        }))
+        })
     }
 
     /// Sends `message`, once a trial said the same, and asserts that its code is
@@ -111,7 +143,10 @@ impl Record {
 
     /// Sends `message`, once a trial said the same, and returns its code and its
     /// `ERR` segments.
-    async fn answered(&self, message: &str) -> Result<(String, Vec<String>), Box<dyn Error>> {
+    pub(super) async fn answered(
+        &self,
+        message: &str,
+    ) -> Result<(String, Vec<String>), Box<dyn Error>> {
         let tried = self
             .serving
             .face
@@ -127,7 +162,7 @@ impl Record {
     }
 
     /// Returns the rows the CDR answers `query` with.
-    async fn rows(&self, query: &str) -> Result<Vec<Value>, Box<dyn Error>> {
+    pub(super) async fn rows(&self, query: &str) -> Result<Vec<Value>, Box<dyn Error>> {
         let answered = reqwest::Client::new()
             .post(format!("{}/query/aql", self.cdr.base_url()))
             .json(&json!({ "q": query }))
@@ -176,7 +211,7 @@ impl Record {
     }
 
     /// Reads `path` as FHIR.
-    async fn read(&self, path: &str) -> Result<Value, Box<dyn Error>> {
+    pub(super) async fn read(&self, path: &str) -> Result<Value, Box<dyn Error>> {
         let request = Request::get(format!("/fhir/{path}")).body(Body::empty())?;
         let app = crate::facade_e2e::app(&self.facade);
         let (status, body) = crate::facade_e2e::call(app, request).await?;
@@ -185,7 +220,7 @@ impl Record {
     }
 
     /// Corrects the vaccination that holds `from` by hand, so that it says `to`.
-    async fn correct(&self, from: &str, to: &str) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn correct(&self, from: &str, to: &str) -> Result<(), Box<dyn Error>> {
         let query = "SELECT e/ehr_id/value, c/uid/value, c FROM EHR e CONTAINS COMPOSITION c";
         let rows = self.rows(query).await?;
         let row = rows
@@ -214,7 +249,7 @@ impl Record {
     }
 
     /// Returns how many compositions the CDR holds in each EHR, the most first.
-    async fn held(&self) -> Result<Vec<u64>, Box<dyn Error>> {
+    pub(super) async fn held(&self) -> Result<Vec<u64>, Box<dyn Error>> {
         let query = "SELECT e/ehr_id/value, c/uid/value FROM EHR e CONTAINS COMPOSITION c";
         let mut held = std::collections::BTreeMap::<String, u64>::new();
         for row in self.rows(query).await? {
