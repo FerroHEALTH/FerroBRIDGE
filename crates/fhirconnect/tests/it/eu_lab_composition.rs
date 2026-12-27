@@ -16,6 +16,8 @@ use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::origin::Origin;
+use fhirconnect::engine::outcome::Loss;
+use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::seam::BundleReferences;
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
@@ -546,5 +548,123 @@ fn a_report_status_no_document_can_have_is_never_sent_as_another() -> Result<(),
     for report in ["registered", "cancelled", "unknown"] {
         assert_eq!(None, document_status(report)?, "{report}");
     }
+    Ok(())
+}
+
+/// The run into openEHR of the synthetic document by `authors`, of whom the
+/// Bundle holds a doctor and a laboratory under a `urn:uuid`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn authored(
+    authors: &[serde_json::Value],
+) -> Result<Outcome<CanonicalComposition>, Box<dyn Error>> {
+    let (mut composition, mut referenced) = document();
+    composition
+        .as_object_mut()
+        .ok_or("the composition")?
+        .insert(String::from("author"), authors.into());
+    for (url, kind) in [(DOCTOR, "Practitioner"), (LABORATORY, "Organization")] {
+        referenced.push((
+            String::from(url),
+            serde_json::json!({ "resourceType": kind, "id": kind.to_lowercase() }),
+        ));
+    }
+    let bundle = BundleReferences::new(
+        referenced
+            .into_iter()
+            .map(|(reference, resource)| (Some(reference), Value::from_serde_json(resource)))
+            .collect(),
+        &NoReferences,
+    );
+    let (program, index) = program()?;
+    Ok(to_openehr(
+        &program,
+        &SCHEMAS,
+        &index,
+        &Value::from_serde_json(composition),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&bundle),
+        &laws::defaults(),
+        &CallContext::new(),
+    )?)
+}
+
+/// The `fullUrl` of the synthetic doctor.
+const DOCTOR: &str = "urn:uuid:5b0c3f7e-0000-4000-8000-00000000a291";
+
+/// The `fullUrl` of the synthetic laboratory.
+const LABORATORY: &str = "urn:uuid:5b0c3f7e-0000-4000-8000-00000000a292";
+
+/// `COMPOSITION.composer` is one party, so of a person and an organisation the
+/// person is it, whichever is sent first and however it is addressed, and the
+/// organisation is named as not stored (#3291).
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn of_a_person_and_an_organisation_the_person_is_the_composer() -> Result<(), Box<dyn Error>> {
+    let author = |reference: &str, display: &str| serde_json::json!({ "reference": reference, "display": display });
+    for (doctor, laboratory) in [
+        (DOCTOR, LABORATORY),
+        ("Practitioner/doctor", "Organization/laboratory"),
+    ] {
+        let doctor = author(doctor, "Synthetic Doctor");
+        let laboratory = author(laboratory, "Synthetic Laboratory");
+        for (authors, named) in [
+            (
+                [doctor.clone(), laboratory.clone()],
+                "Composition.author[1]",
+            ),
+            ([laboratory, doctor], "Composition.author[0]"),
+        ] {
+            let stored = authored(&authors)?;
+            assert!(stored.displaced().is_empty(), "{:?}", stored.displaced());
+            assert_eq!(
+                stored
+                    .value()
+                    .document()
+                    .pointer("/composer/name")
+                    .and_then(serde_json::Value::as_str),
+                Some("Synthetic Doctor"),
+                "{authors:?}"
+            );
+            let left: Vec<&str> = stored
+                .warnings()
+                .iter()
+                .filter(|warning| *warning.loss() == Loss::NotStored)
+                .filter_map(|warning| warning.location().fhir())
+                .collect();
+            assert_eq!(left, [named], "{authors:?}");
+        }
+    }
+    Ok(())
+}
+
+/// Nothing says which of two persons is the one responsible for the content, so
+/// the one that lost its place is named and the caller refuses the document.
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn of_two_persons_none_is_chosen_as_the_composer() -> Result<(), Box<dyn Error>> {
+    let stored = authored(&[
+        serde_json::json!({ "reference": DOCTOR, "display": "Synthetic Doctor" }),
+        serde_json::json!({ "reference": "Practitioner/second", "display": "Synthetic Second" }),
+    ])?;
+    let lost: Vec<&str> = stored
+        .displaced()
+        .iter()
+        .filter_map(|arrival| arrival.location().fhir())
+        .collect();
+    assert!(
+        lost.iter()
+            .any(|path| path.starts_with("Composition.author")),
+        "{lost:?}"
+    );
     Ok(())
 }

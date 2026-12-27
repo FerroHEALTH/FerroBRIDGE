@@ -294,7 +294,9 @@ site, since it does not say which of its words is the side. A `Condition` and a
 `Procedure` have a list, and the sites with parts stand first in it. A
 `DeviceUseStatement` has one `bodySite`, so its text names every site the record
 holds, "Left hip; Hip" or "Hip, Left; Hip, Right", and more than one has no
-`coding`. The variant, the cause and the clinical
+`coding`. The record holds one name of a device and not whose name it is. Of several
+`deviceName` a client sends one is stored, the first by the order of R4's
+`device-nametype`, and the answer names the others. It reads back as `other`. The variant, the cause and the clinical
 description of a diagnosis have no place in the `Condition`; the summary and the
 discharge report name them as left out.
 

@@ -228,7 +228,8 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     ///
     /// Such a function converts nothing itself: the row converts what it chose
     /// as one with no `mappingCode` does, in both directions, and the other
-    /// entries are left out by name.
+    /// entries are left out by name. Of several references each states its
+    /// `type`, where the reference or the resource it names says one.
     fn chosen(&self, code: &str, entries: &[Value]) -> Option<Vec<usize>>;
 
     /// Returns whether a whole-list function leaves a list of one entry to the

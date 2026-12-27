@@ -226,24 +226,25 @@ impl<T: Table + ?Sized> Run<'_, T> {
         Ok(ran || !refusable)
     }
 
-    /// Returns what a literal reference points at, held to the type the
-    /// mapping names.
+    /// Returns the resource a literal reference points at, `None` for one the
+    /// run cannot reach.
     ///
     /// A `#id` reference names a resource in the current document's
     /// `contained` (<https://hl7.org/fhir/R4/references.html#contained>); any
     /// other goes to the reference source.
-    fn resolve_reference(
+    fn target_of(
         &self,
         mapping: &Mapping,
         literal: &str,
         resource: &ResourceType,
-    ) -> Result<Target, EngineError> {
+    ) -> Result<Option<Value>, EngineError> {
         let refuse = |source: ReferenceError| EngineError::Reference {
             mapping: String::from(mapping.name()),
             source: Box::new(source),
         };
-        let found = if let Some(local) = literal.strip_prefix('#') {
-            self.fhir
+        if let Some(local) = literal.strip_prefix('#') {
+            return Ok(self
+                .fhir
                 .get("contained")
                 .and_then(Value::as_array)
                 .and_then(|contained| {
@@ -251,14 +252,23 @@ impl<T: Table + ?Sized> Run<'_, T> {
                         .iter()
                         .find(|entry| entry.get("id").and_then(Value::as_str) == Some(local))
                 })
-                .cloned()
-        } else {
-            self.seams
-                .references()
-                .fetch(literal, resource)
-                .map_err(refuse)?
-        };
-        let Some(found) = found else {
+                .cloned());
+        }
+        self.seams
+            .references()
+            .fetch(literal, resource)
+            .map_err(refuse)
+    }
+
+    /// Returns what a literal reference points at, held to the type the
+    /// mapping names.
+    fn resolve_reference(
+        &self,
+        mapping: &Mapping,
+        literal: &str,
+        resource: &ResourceType,
+    ) -> Result<Target, EngineError> {
+        let Some(found) = self.target_of(mapping, literal, resource)? else {
             return Ok(Target::Missing);
         };
         let kind = found
@@ -292,6 +302,43 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 .map(String::from),
             Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) => None,
         })
+    }
+
+    /// States the `type` of the resource `entry` references where it is a
+    /// `Reference` that leaves it out: `Practitioner/12` says it (R4
+    /// `references.html` §2.3.0.2), and any other is asked of its target.
+    pub(super) fn state_type(
+        &self,
+        mapping: &Mapping,
+        entry: &mut Value,
+    ) -> Result<(), EngineError> {
+        let Value::Object(ref mut held) = *entry else {
+            return Ok(());
+        };
+        let Some(literal) = held.get("reference").and_then(Value::as_str) else {
+            return Ok(());
+        };
+        if held.get("type").is_some() {
+            return Ok(());
+        }
+        let named = literal
+            .split("/_history/")
+            .next()
+            .and_then(|address| address.rsplit('/').nth(1))
+            .filter(|kind| kind.starts_with(|first: char| first.is_ascii_uppercase()));
+        let kind = if let Some(kind) = named {
+            Some(String::from(kind))
+        } else {
+            self.target_of(mapping, literal, &ResourceType::new("Resource"))?
+                .as_ref()
+                .and_then(|found| found.get("resourceType"))
+                .and_then(Value::as_str)
+                .map(String::from)
+        };
+        if let Some(kind) = kind {
+            held.insert(String::from("type"), Value::String(kind));
+        }
+        Ok(())
     }
 
     /// Returns the raw FHIR value the mapping's FHIR side holds at one

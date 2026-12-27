@@ -210,6 +210,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 held.push(input);
             }
         }
+        if entries.len() > 1 {
+            for entry in &mut entries {
+                self.state_type(mapping, entry)?;
+            }
+        }
         Ok(functions.chosen(code, &entries).map(|places| {
             places
                 .into_iter()

@@ -39,6 +39,7 @@ use super::groups::group_device_use;
 use super::groups::group_procedure;
 use super::node_of;
 use super::serve;
+use super::told::told;
 
 /// The details of a device named `name` with a start and maybe an end.
 fn details(name: &str, start: &str, end: Option<&str>) -> serde_json::Value {
@@ -492,6 +493,54 @@ async fn a_device_keeps_its_ids_when_the_one_before_it_is_removed() -> Result<()
             .all(|(held, named)| *held != id && *named != device),
         "the ids of the removed device name another: {after:?}"
     );
+    Ok(())
+}
+
+/// The archetype holds one name and one description of a device: of two names
+/// one is stored and the other is named in the answer, whichever is sent
+/// first, and both notes stand in the description (#3365).
+#[tokio::test]
+async fn a_device_with_two_names_and_two_notes_is_stored() -> Result<(), Box<dyn Error>> {
+    let label = json!({ "name": "Synthetic hip B", "type": "user-friendly-name" });
+    let model = json!({ "name": "SYN-HIP-2", "type": "model-name" });
+    for names in [json!([label, model]), json!([model, label])] {
+        let mut group = group_device_use();
+        group.resource["contained"][0]["deviceName"] = names;
+        group.resource["contained"][0]["note"] =
+            json!([{ "text": "Synthetic note one" }, { "text": "Synthetic note two" }]);
+        let told = told(&group).await?;
+        assert!(
+            told.iter().all(|issue| issue["severity"] == "warning"),
+            "{told:#?}"
+        );
+        assert!(
+            told.iter()
+                .any(|issue| issue.to_string().contains("Device.deviceName")),
+            "the name that is not stored is named: {told:#?}"
+        );
+        let harness = annex_x().await?;
+        let composition = composition_of(&harness, &group);
+        let body = searched(&harness, &composition).await?;
+        let found = matches(&body);
+        let [held] = found.as_slice() else {
+            return Err(format!("{} statements: {body}", found.len()).into());
+        };
+        let reference = held["resource"]["device"]["reference"]
+            .as_str()
+            .ok_or("the device")?;
+        let (answered, device) = get(&harness, reference).await?;
+        assert_eq!(StatusCode::OK, answered, "{device}");
+        assert_eq!(
+            json!([{ "name": "Synthetic hip B", "type": "other" }]),
+            device["deviceName"],
+            "{device}"
+        );
+        assert_eq!(
+            json!([{ "text": "Synthetic note one\nSynthetic note two" }]),
+            device["note"],
+            "{device}"
+        );
+    }
     Ok(())
 }
 

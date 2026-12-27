@@ -1,0 +1,1 @@
+- A device with two names or two notes is stored. It was refused, because the record has one place for each. Both notes are kept in the order sent. Of the names one is kept, the name on the label before any other, and the answer names each one that is not stored.
