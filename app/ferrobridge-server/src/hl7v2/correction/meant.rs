@@ -86,7 +86,7 @@ pub(super) fn gone_from(
 
 /// Returns the report of `gone` that held the result `unit` takes back once more, of
 /// whose report the message says `said`; `None` when the value it names is that of none.
-pub(super) fn taken_before<'r>(
+fn taken_before<'r>(
     gone: &'r [Report],
     test: &'r Digest,
     (said, unit): (&Frame, &'r Unit),
@@ -188,6 +188,28 @@ pub(super) fn is_lost(
         .any(|(_, report, _)| {
             held.is_none_or(|held| !held.frame.takes(said) || report.frame.takes(said))
         })
+}
+
+/// Whether the withdrawal `unit`, which is `about` one of `known` or of `gone`, can mean
+/// one of `lost` ([`is_lost`]). One that names a value means no lost result of another.
+pub(super) fn means_lost(
+    lost: &[Report],
+    (known, gone): (&[Report], &[Report]),
+    about: &Result<About, Fault>,
+    (test, said): (&Digest, &Frame),
+    unit: &Unit,
+) -> bool {
+    let held = match about {
+        Ok(About::Standing(report)) => known.get(*report),
+        Ok(About::Done) => taken_before(gone, test, (said, unit)),
+        Err(Fault::Unknown) => None,
+        Err(_) => return false,
+    };
+    let mut named = lost.to_vec();
+    for report in &mut named {
+        report.results.retain(|stored| unit.names(stored));
+    }
+    is_lost((&named, known), held, (test, said), unit)
 }
 
 /// Refuses the result `one` of the ordered `test`, of whose report the message

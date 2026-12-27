@@ -19,7 +19,7 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 
 use super::bundle::{Entry, frame, listed, of_kind, report_of};
 use super::fault::Fault;
-use super::meant::{About, about, gone_from, is_carried_out, is_lost, of_test, taken_before};
+use super::meant::{About, about, gone_from, is_carried_out, means_lost, of_test};
 use super::patient::Patient;
 use super::read::{Order, Unit};
 use super::refusal::{Refusal, Unsettled, Why};
@@ -319,24 +319,10 @@ impl Settling<'_> {
             } else {
                 about((&known, &gone), &order.test, (&said, unit))
             };
-            let stands = match &about {
-                Ok(About::Standing(report)) => Some(known.get(*report)),
-                // Another message than the one that took the result back can mean a lost one.
-                Ok(About::Done) if !is_repeated => {
-                    Some(taken_before(&gone, &order.test, (&said, unit)))
-                }
-                Err(Fault::Unknown) => Some(None),
-                _ => None,
-            };
-            if let Some(stands) = stands {
-                // One that names a value means no lost result of another one.
-                let mut named = lost.clone();
-                for report in &mut named {
-                    report.results.retain(|stored| unit.names(stored));
-                }
-                if is_lost((&named, &known), stands, (&order.test, &said), unit) {
-                    return Err(Fault::Unfound.of(unit));
-                }
+            // The same message sent again was held against them the first time.
+            let held = (known.as_slice(), gone.as_slice());
+            if !is_repeated && means_lost(&lost, held, &about, (&order.test, &said), unit) {
+                return Err(Fault::Unfound.of(unit));
             }
             match about {
                 Ok(About::Standing(report)) => {
