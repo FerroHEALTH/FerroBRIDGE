@@ -11,10 +11,14 @@ use fhirconnect::engine::library::request::Standing;
 use crate::cdr::CdrClient;
 use crate::facade::Facade;
 use crate::facade::engine::entry::Entry;
+use crate::facade::handlers::not_given::NotGiven;
+use crate::facade::handlers::read::binding;
 use crate::facade::handlers::render;
 use crate::facade::handlers::search::Plan;
 use crate::facade::handlers::search::Row;
 use crate::facade::handlers::search::include;
+use crate::facade::handlers::search::rows::bound_at;
+use crate::facade::ingest::Refused;
 use crate::facade::ingest::binding::EntrySite;
 use crate::facade::orders::Orders;
 use crate::facade::reply::Refusal;
@@ -26,6 +30,9 @@ use crate::identity::record::CompositionBinding;
 /// the identity map holds: the entry's own resource and every resource of
 /// the searched type its mapping creates ([`render::render_units`]), each
 /// kept when it carries an id every `_id` occurrence names.
+///
+/// An entry that holds several values where its resource takes one is named in
+/// place of its resources, whenever an `_id` leads to it ([`asked_at`]).
 pub(super) async fn render_entry(
     facade: &Facade,
     client: &CdrClient,
@@ -33,7 +40,7 @@ pub(super) async fn render_entry(
     read: &Row,
     entry: &Entry,
     orders: &Orders<'_>,
-) -> Result<Vec<Match>, Refusal> {
+) -> Result<Mapped, Refusal> {
     let (id, _binding) = facade
         .ingest(client.clone())
         .bind_entry(site_of(plan, read, entry))
@@ -47,11 +54,25 @@ pub(super) async fn render_entry(
         &id,
         Read::Answered(&order),
     )
-    .await?;
+    .await;
+    let units = match units {
+        Ok(units) => units,
+        Err(refused) => {
+            let asked = asked_at(facade, plan, (read, entry), &id).await?;
+            let named = (plan.declared.resource_type(), asked.as_slice());
+            let of = (&read.version, &read.composition);
+            let entry = NotGiven::of(refused, named, of, entry)?;
+            return Ok(if asked.is_empty() {
+                Mapped::Given(Vec::new())
+            } else {
+                Mapped::NotGiven(entry)
+            });
+        }
+    };
     let mut matches = Vec::with_capacity(units.own.len());
     for (unit, rendered) in units.own {
         render::log_outcome(&rendered);
-        if plan.named.iter().all(|named| named.contains(unit.as_str())) {
+        if is_asked(plan, &unit) {
             let included = include::follow(
                 plan.includes,
                 &rendered.body,
@@ -65,7 +86,61 @@ pub(super) async fn render_entry(
             });
         }
     }
-    Ok(matches)
+    Ok(Mapped::Given(matches))
+}
+
+/// What one entry of a row comes to.
+#[derive(Debug)]
+pub(super) enum Mapped {
+    /// The resources it answers.
+    Given(Vec<Match>),
+    /// The entry, which matches and is not given.
+    NotGiven(NotGiven),
+}
+
+/// Whether every `_id` occurrence of `plan` names `id`.
+pub(super) fn is_asked(plan: &Plan<'_>, id: &FhirResourceId) -> bool {
+    plan.named.iter().all(|named| named.contains(id.as_str()))
+}
+
+/// Returns the ids to name `entry` of the row `read` by when it is not given:
+/// each one every `_id` occurrence of `plan` names and the identity map binds
+/// to the entry, or its own, `own`, for a search without `_id`.
+///
+/// The resources of an entry that holds several, as the medicines of one order,
+/// have ids of their own, and which it holds is not known once its run is
+/// refused, so the identity map says whether an id leads here. None is
+/// returned when no `_id` does (no specification governs this: our own design).
+pub(super) async fn asked_at(
+    facade: &Facade,
+    plan: &Plan<'_>,
+    (read, entry): (&Row, &Entry),
+    own: &FhirResourceId,
+) -> Result<Vec<FhirResourceId>, Refusal> {
+    let Some((first, others)) = plan.named.split_first() else {
+        return Ok(vec![own.clone()]);
+    };
+    let mut asked = Vec::new();
+    for id in first {
+        if !others.iter().all(|named| named.contains(id)) {
+            continue;
+        }
+        // NOTE: R4 resource.html: an id outside the `id` grammar names no resource of this server.
+        let Ok(id) = FhirResourceId::new(id) else {
+            continue;
+        };
+        let here = id == *own
+            || match binding(facade, plan.declared.resource_type(), &id).await? {
+                Some(bound) if bound.context == plan.declared.context() => {
+                    bound_at(plan, read, &bound)? == Some(entry.ordinal())
+                }
+                _ => false,
+            };
+        if here {
+            asked.push(id);
+        }
+    }
+    Ok(asked)
 }
 
 /// Returns where `entry` of the row `read` stands, served as the searched
@@ -100,7 +175,7 @@ pub(super) async fn entry_units(
     (read, entry): (&Row, &Entry),
     id: &FhirResourceId,
     why: Read<'_>,
-) -> Result<render::Units, Refusal> {
+) -> Result<render::Units, Refused> {
     let Row {
         ehr_id,
         version,

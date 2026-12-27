@@ -27,12 +27,15 @@ use crate::facade::handlers::search::Row;
 use crate::facade::handlers::search::drafts;
 use crate::facade::handlers::search::drafts::Known;
 use crate::facade::handlers::search::entry::Read;
+use crate::facade::handlers::search::entry::asked_at;
 use crate::facade::handlers::search::entry::entry_units;
+use crate::facade::handlers::search::entry::is_asked;
 use crate::facade::handlers::search::entry::site_of;
 use crate::facade::handlers::search::malformed_answer;
 use crate::facade::handlers::search::read_row;
 use crate::facade::handlers::search::rows::matched;
 use crate::facade::handlers::search::rows_of;
+use crate::facade::ingest::Cause;
 use crate::facade::reply::Refusal;
 use crate::facade::search::aql;
 use crate::facade::search::aql::Conditions;
@@ -54,6 +57,10 @@ use fhirconnect::resolve::program::hierarchy::Split;
 /// the client asked for a total (<https://hl7.org/fhir/R4/search.html>,
 /// §3.1.1.5.2), and `_total=none` never gets one, nor does a count past the
 /// budget ([`count_all`]).
+///
+/// An entry the page names because it is not given is in `answered`: R4 search.html
+/// §3.1.1.5.2 has the total count what matches and "not how many resources are
+/// returned", and an AQL count holds it too, so each way to count gives one number.
 pub(super) async fn total_of(
     facade: &Facade,
     client: &CdrClient,
@@ -299,6 +306,8 @@ async fn count_entries(
 
 /// Returns how many resources of the searched type one entry answers that
 /// carry an id every `_id` occurrence names.
+/// An entry that is not given counts as one where the search names it
+/// ([`asked_at`]), since nothing says how many resources it holds.
 ///
 /// The entry is mapped as a page maps it, under the id the identity map holds
 /// for it or would record, and nothing is recorded: a count only reads
@@ -322,10 +331,17 @@ async fn count_units(
         &id,
         Read::Counted(&binding),
     )
-    .await?;
-    Ok(units
-        .own
-        .iter()
-        .filter(|(unit, _)| plan.named.iter().all(|named| named.contains(unit.as_str())))
-        .count())
+    .await;
+    match units {
+        Ok(units) => Ok(units
+            .own
+            .iter()
+            .filter(|(unit, _)| is_asked(plan, unit))
+            .count()),
+        Err(refused) if refused.cause() == Some(Cause::SeveralValues) => {
+            let asked = asked_at(facade, plan, (read, entry), &id).await?;
+            Ok(usize::from(!asked.is_empty()))
+        }
+        Err(refused) => Err(refused.into()),
+    }
 }

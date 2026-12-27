@@ -14,6 +14,7 @@ use crate::facade::ingest::Refused;
 use crate::facade::reply::Refusal;
 use crate::facade::search::aql;
 use crate::facade::search::aql::Conditions;
+use crate::identity::record::CompositionBinding;
 
 /// Returns the entries of the program's archetype one row answers.
 ///
@@ -75,23 +76,33 @@ pub(super) fn matched(
         });
     }
     let mut entries = chosen.unwrap_or(every);
-    let container = read.version.versioned_object_id();
     for bindings in &plan.ids {
         let mut named = Vec::new();
         for binding in bindings {
-            if binding.versioned_object_uid == container.value()
-                && let Some(entry) = engine::entry::entry_named(
-                    program,
-                    index,
-                    &read.composition,
-                    &binding.entry_path,
-                )
-                .map_err(|error| Refusal::from(Refused::from(error)))?
-            {
-                named.push(entry.ordinal());
-            }
+            named.extend(bound_at(plan, read, binding)?);
         }
         entries.retain(|entry| named.contains(&entry.ordinal()));
     }
     Ok(entries)
+}
+
+/// Returns the place among the entries of the composition `read` of the one
+/// `binding` names, or `None` when it names one of another composition or one
+/// this version does not hold.
+pub(super) fn bound_at(
+    plan: &Plan<'_>,
+    read: &Row,
+    binding: &CompositionBinding,
+) -> Result<Option<usize>, Refusal> {
+    if binding.versioned_object_uid != read.version.versioned_object_id().value() {
+        return Ok(None);
+    }
+    let named = engine::entry::entry_named(
+        plan.program.program(),
+        plan.program.index(),
+        &read.composition,
+        &binding.entry_path,
+    )
+    .map_err(|error| Refusal::from(Refused::from(error)))?;
+    Ok(named.map(|entry| entry.ordinal()))
 }

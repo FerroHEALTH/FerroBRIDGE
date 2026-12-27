@@ -23,12 +23,14 @@ use fhirconnect::model::ast::keyword::DataType;
 use fhirconnect::model::ast::keyword::Direction;
 use fhirconnect::model::semantic::MappingCodeRegistry as _;
 use fhirconnect::operations::programs::ProgramSet;
+use fhirconnect::resolve::program::Program;
 use fhirconnect::resolve::program::mapping::Derived;
 use fhirconnect::resolve::program::mapping::Mapping;
 use fhirconnect::resolve::program::mapping::Method;
 use fhirconnect::resolve::program::target::FhirTarget;
 use fhirconnect::resolve::program::target::OpenehrTarget;
 use fhirconnect::tree::element::Move;
+use openehr_mapping_core::index::paths::FlatId;
 
 /// The mapping set of a site, which the load asks for beside the shipped ones.
 const SITE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/fixtures");
@@ -146,36 +148,81 @@ fn narrows(context: &str, mappings: &[Mapping], bound: &Bound, found: &mut BTree
     }
 }
 
-/// Collects each place where `mappings`, `axes` repeating nodes bound above
-/// them, give several openEHR nodes to one resource.
-fn crowds(context: &str, mappings: &[Mapping], axes: usize, found: &mut BTreeSet<String>) {
+/// Whether a node below the repeating nodes `own` can occur several times where
+/// the mapping above holds an instance of each of `bound`, and the run one of each
+/// of `pinned`.
+///
+/// It is the engine's own reading: only the nodes the two paths share keep their
+/// instance, so a node beside the one a split pins is free.
+fn is_free(own: &[FlatId], bound: &[FlatId], pinned: &[FlatId]) -> bool {
+    let shared = own.iter().zip(bound).take_while(|(a, b)| a == b).count();
+    own.iter().skip(shared).any(|axis| !pinned.contains(axis))
+}
+
+/// Collects each place where `mappings`, below an instance of each of the
+/// repeating nodes `bound` and in a run that pins those of `pinned`, give several
+/// openEHR nodes to one resource.
+fn crowds(
+    context: &str,
+    mappings: &[Mapping],
+    (bound, pinned): (&[FlatId], &[FlatId]),
+    found: &mut BTreeSet<String>,
+) {
     for mapping in mappings {
         if mapping.direction() == Some(Direction::FhirToOpenehr) {
             continue;
         }
-        let mut below = axes;
+        let mut below = bound;
         if let Some(target) = mapping.openehr() {
-            let own = target.occurrences().len();
+            below = target.occurrences();
             let whole = mapping
                 .fhir()
                 .is_some_and(|fhir| fhir.resolved().moves().is_empty());
-            if whole && own > axes {
+            if whole && is_free(below, bound, pinned) {
                 found.insert(format!(
                     "{context}: {} gives several {} to one resource",
                     mapping.name(),
                     target.node().aql_path().as_str()
                 ));
             }
-            below = own.max(axes);
         }
-        crowds(context, mapping.followed_by(), below, found);
+        crowds(context, mapping.followed_by(), (below, pinned), found);
+        // A slot that climbs keeps the instance it came from below the node it climbs to.
+        let mut held = pinned.to_vec();
+        if let Some(target) = mapping.openehr() {
+            let within = format!("{}/", target.node().flat_id().as_str());
+            let lower = bound
+                .iter()
+                .filter(|axis| axis.as_str().starts_with(&within));
+            held.extend(lower.cloned());
+        }
         if let Method::Slot { mappings, .. }
         | Method::SlotContext { mappings, .. }
         | Method::Reference { mappings, .. } = mapping.method()
         {
-            crowds(context, mappings, below, found);
+            crowds(context, mappings, (below, &held), found);
         }
     }
+}
+
+/// Returns each place where `program` gives several openEHR nodes to one resource.
+pub(crate) fn crowded(program: &Program) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for root in program.roots() {
+        // A split at the start gives each instance of its node a resource.
+        let pinned = root
+            .hierarchy(program.start())
+            .filter(|hierarchy| hierarchy.split_fhir().is_some())
+            .and_then(|hierarchy| hierarchy.openehr())
+            .map_or(root.axes(), OpenehrTarget::occurrences);
+        crowds(
+            program.context().as_str(),
+            root.mappings(),
+            (&[], pinned),
+            &mut found,
+        );
+    }
+    found
 }
 
 #[tokio::test]
@@ -183,20 +230,7 @@ async fn no_shipped_set_gives_several_nodes_to_one_resource() -> Result<(), Box<
     let mut found = BTreeSet::new();
     for apart in ["annex-x", "laboratory"] {
         for program in shipped_but(apart).await?.programs() {
-            for root in program.roots() {
-                // A split at the start gives each instance of its node a resource.
-                let split = root
-                    .hierarchy(program.start())
-                    .filter(|hierarchy| hierarchy.split_fhir().is_some())
-                    .and_then(|hierarchy| hierarchy.openehr())
-                    .map_or(0, |target| target.occurrences().len());
-                crowds(
-                    program.context().as_str(),
-                    root.mappings(),
-                    root.axes().len().max(split),
-                    &mut found,
-                );
-            }
+            found.extend(crowded(program));
         }
     }
     let known: BTreeSet<String> = CROWDED.iter().map(ToString::to_string).collect();
