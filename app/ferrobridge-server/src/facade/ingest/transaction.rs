@@ -572,7 +572,7 @@ impl Ingest<'_> {
             if let Some(at) = correction.and_then(|correction| correction.at.as_ref())
                 && at != latest.value()
             {
-                return Err(written_since().located(&entry.full_url));
+                return Err(written_since().at(&entry.full_url));
             }
             let revision = Revision {
                 ehr_id,
