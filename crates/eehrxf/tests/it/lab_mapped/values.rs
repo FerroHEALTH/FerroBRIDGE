@@ -4,7 +4,7 @@
 //! An analyte with several values, which the archetype allows
 //! (`openEHR-EHR-CLUSTER.laboratory_test_analyte.v1` at0001, 0..*) and an R4
 //! `Observation` does not: the value that is given out never stands beside the
-//! range of another one (#3426).
+//! range or the flag of another one (#3426).
 
 use std::error::Error;
 
@@ -32,12 +32,37 @@ fn analyte(node: &mut Value) -> Option<&mut Vec<Value>> {
 }
 
 #[test]
-fn the_last_of_two_values_never_goes_out_with_the_range_of_the_first() -> Result<(), Box<dyn Error>>
-{
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn the_last_of_two_values_never_goes_out_with_the_range_or_the_flag_of_the_first()
+-> Result<(), Box<dyn Error>> {
     let mapping = mapping()?;
-    let document = ReceivedDocument::read(&received_text()?)?;
+    let mut sent: Value = serde_json::from_str(&received_text()?)?;
+    for entry in sent["entry"].as_array_mut().ok_or("the entries")? {
+        if entry["resource"]["resourceType"] == "Observation" {
+            entry["resource"]["interpretation"] = serde_json::json!([{ "coding": [{
+                "system": "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+                "code": "H",
+                "display": "High"
+            }] }]);
+        }
+    }
+    let document = ReceivedDocument::read(&sent.to_string())?;
     let stored = mapping.to_openehr(&document, &settings())?;
     let mut composition: Value = serde_json::from_str(stored.composition())?;
+    let one = mapping.to_fhir_with(
+        &committed(&composition.to_string())?,
+        &settings(),
+        CallContext::new(),
+    )?;
+    let one = serde_json::to_value(one.bundle())?;
+    assert_eq!(
+        "H",
+        only(&one, "Observation")?["interpretation"][0]["coding"][0]["code"],
+        "the flag of a result with one value is its own"
+    );
     let items = analyte(&mut composition["content"]).ok_or("the analyte")?;
     let place = items
         .iter()
@@ -63,6 +88,17 @@ fn the_last_of_two_values_never_goes_out_with_the_range_of_the_first() -> Result
         "{result}"
     );
     assert!(result.get("referenceRange").is_none(), "{result}");
+    assert!(result.get("interpretation").is_none(), "{result}");
+    assert!(
+        warnings.iter().any(|warning| {
+            matches!(*warning.loss(), Loss::Unread { .. })
+                && warning
+                    .location()
+                    .openehr()
+                    .is_some_and(|path| path.contains("at0004"))
+        }),
+        "the answer names the flag that is not given: {warnings:?}"
+    );
     assert!(
         warnings.iter().any(|warning| {
             matches!(*warning.loss(), Loss::LastOfMany { dropped: 1, .. })

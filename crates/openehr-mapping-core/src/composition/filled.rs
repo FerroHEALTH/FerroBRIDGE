@@ -55,6 +55,8 @@ pub struct MandatoryTime {
     history: Option<String>,
     /// The words somebody stated it in, where no date can hold them.
     words: Option<String>,
+    /// The time it is filled with, where that is not the one of the build.
+    with: Option<String>,
 }
 
 impl MandatoryTime {
@@ -69,6 +71,14 @@ impl MandatoryTime {
     #[must_use]
     pub fn stated_as(mut self, words: Option<&str>) -> Self {
         self.words = words.map(String::from);
+        self
+    }
+
+    /// Says that the time is filled with `time`, such as the start of a procedure
+    /// whose end nobody stated, and not with the time the build fills the others with.
+    #[must_use]
+    pub fn filled_with(mut self, time: Option<&str>) -> Self {
+        self.with = time.map(String::from);
         self
     }
 
@@ -266,6 +276,7 @@ fn fill(
             .pointer_mut(&time.holder)
             .and_then(Value::as_object_mut)
         {
+            let filled = time.with.as_deref().unwrap_or(filled);
             holder.insert(String::from(time.attribute), date_time(filled));
         }
     }
@@ -273,6 +284,7 @@ fn fill(
     for time in unstated {
         let (node, name) = time.record();
         if let Some(node) = built.value.pointer_mut(node).and_then(Value::as_object_mut) {
+            let filled = time.with.as_deref().unwrap_or(filled);
             record_time(node, (&name, filled), handling, &originating);
             if let Some(words) = time.words.as_deref() {
                 record_words(node, &name, words);
@@ -432,6 +444,7 @@ fn visit(
             attribute,
             history: history.map(String::from),
             words: None,
+            with: None,
         });
     }
     for (name, member) in members {

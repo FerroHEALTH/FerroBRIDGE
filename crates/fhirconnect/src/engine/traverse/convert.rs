@@ -167,7 +167,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// mapping onto the same repeating element then writes its first one.
     /// Every other mapping keeps every input, since its binding anchors its
     /// children or a `manual` writes without a source value.
-    fn held_inputs<'inputs>(
+    pub(super) fn held_inputs<'inputs>(
         &self,
         mapping: &Mapping,
         inputs: &'inputs [Occurrence],

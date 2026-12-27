@@ -33,10 +33,12 @@ pub mod demographic;
 pub mod display;
 pub mod error;
 pub mod event;
+mod flags;
 mod frame;
 pub mod functions;
 pub mod links;
 pub mod manual;
+mod member;
 pub mod occurrence;
 mod others;
 mod parts;
@@ -697,6 +699,10 @@ struct Run<'a, T: Table + ?Sized> {
     unread_times: Vec<FlatId>,
     /// The mandatory times the document states in words.
     worded_times: Vec<times::Worded>,
+    /// The times of the actions the document states a start and no end of.
+    begun_times: Vec<times::Begun>,
+    /// Where the record holds several values of an `Observation` that gives one.
+    several_values: Vec<Binding>,
     /// Whether a mapping wrote `EVENT_CONTEXT.health_care_facility`.
     facility_written: bool,
     /// The defaults the run writes as `ctx/` keys.
@@ -811,6 +817,8 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             entry_times: Vec::new(),
             unread_times: Vec::new(),
             worded_times: Vec::new(),
+            begun_times: Vec::new(),
+            several_values: Vec::new(),
             facility_written: false,
             context_keys: Vec::new(),
             expected: Vec::new(),

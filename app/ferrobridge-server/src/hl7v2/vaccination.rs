@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 use ferrobridge_hl7v2::map::amount::is_not_known;
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
+use fhirconnect::engine::member::identifier_of;
+use fhirconnect::engine::member::name_of;
 
 use crate::hl7v2::edit::{entries_of, resource_of};
 
@@ -181,41 +183,18 @@ fn name(reference: &mut Value, parties: &BTreeMap<String, Value>) {
 /// is a person or an organisation with a name or a number.
 fn party(entry: &Value) -> Option<(String, Value)> {
     let resource = entry.get("resource")?;
-    let name = match resource.get("resourceType")?.as_str()? {
-        "Practitioner" => person_name(resource),
-        "Organization" => resource
-            .get("name")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-        _ => return None,
-    };
-    let identifier = resource
-        .get("identifier")
-        .and_then(Value::as_array)
-        .and_then(<[Value]>::first);
-    let number = identifier.and_then(|identifier| identifier.get("value"));
-    let display = name.or_else(|| number.and_then(Value::as_str).map(str::to_owned))?;
+    if !["Practitioner", "Organization"].contains(&resource.get("resourceType")?.as_str()?) {
+        return None;
+    }
+    let identifier = identifier_of(resource);
+    let number = || Some(identifier?.get("value")?.as_str()?.to_owned());
+    let display = name_of(resource).or_else(number)?;
     let mut reference = BTreeMap::from([(String::from("display"), Value::String(display))]);
-    if let Some(identifier) = identifier.filter(|_| number.is_some()) {
+    if let Some(identifier) = identifier {
         reference.insert(String::from("identifier"), identifier.clone());
     }
     let url = entry.get("fullUrl")?.as_str()?.to_owned();
     Some((url, Value::Object(reference)))
-}
-
-/// Returns the given and family names of the first name of `practitioner`.
-fn person_name(practitioner: &Value) -> Option<String> {
-    let name = practitioner.get("name")?.as_array()?.first()?;
-    let given = name
-        .get("given")
-        .and_then(Value::as_array)
-        .unwrap_or_default();
-    let parts: Vec<&str> = given
-        .iter()
-        .chain(name.get("family"))
-        .filter_map(Value::as_str)
-        .collect();
-    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 #[cfg(test)]

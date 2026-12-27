@@ -1,0 +1,1 @@
+- `$toopenehr` maps a document whose author is a resource of the same document. The call was refused, because the bridge looked for the author on a server. The composition names the author by the name and the identifier the document states for the person, also when the author is a role that refers to the person. An author the document says nothing about is still refused.

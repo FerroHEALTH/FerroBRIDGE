@@ -575,6 +575,14 @@ async fn the_step_of_a_procedure_is_never_at_a_time_nobody_stated() -> Result<()
             entry["time"]["value"].as_str(),
             "{status} {period}: {entry}"
         );
+        // Another application on the record reads the time itself, so a filled one is the start and
+        // never the day the resource came in.
+        let held = node_of(&composition, group.archetype).ok_or("the procedure")?;
+        assert_eq!(
+            Some(time.unwrap_or(START)),
+            held["time"]["value"].as_str(),
+            "{status} {period}: {held}"
+        );
         let read = serve(&group).await?;
         assert_eq!(*period, read["performedPeriod"], "{status}: {read}");
         assert!(read["performedDateTime"].is_null(), "{status}: {read}");

@@ -10,7 +10,9 @@
 //! identifier" to `identifiers`. Coming out, an identity the endpoint minted
 //! becomes `Reference.reference` again, and every other identifier stays an
 //! identifier. A `PARTY_REF` tail (`ROLE.performer`) resolves the same way and
-//! must name a party the endpoint minted.
+//! must name a party the endpoint minted. A reference to a resource that
+//! travels with the request has no identity there, so its party takes the name
+//! and the identifier the resource states (`traverse/member.rs`).
 
 use fhir_types::codec::Value;
 use fhir_types::r4::primitives;
@@ -35,6 +37,7 @@ use crate::engine::rm::RmValue;
 use crate::engine::traverse::Binding;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::member::Named;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::target::FhirTarget;
@@ -216,7 +219,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Returns `value` with the identity of the reference `view` carries, when
     /// `value` is a party and `view` carries one, in the `shape` the route
-    /// writes.
+    /// writes. A reference to a resource of the request gives what that
+    /// resource says of the party instead ([`Run::named_party`]).
     pub(super) fn identified(
         &self,
         mapping: &Mapping,
@@ -230,7 +234,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let Some(literal) = PartyLens::deferred(reference) else {
             return Ok(value);
         };
-        let identity = self.identity_of(mapping, literal)?;
+        let identity = match self.named_party(mapping, literal, || Ok(party.clone()))? {
+            Named::Identity(identity) => identity,
+            Named::Party(party) => return Ok(RmValue::Party(party)),
+        };
         Ok(RmValue::Party(match shape {
             Shape::Identifier => with_identifier(party, &identity),
             Shape::ExternalRef => PartyIdentifiedData {

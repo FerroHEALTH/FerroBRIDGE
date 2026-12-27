@@ -33,6 +33,8 @@ use crate::tree::element::Table;
 use crate::engine::traverse::Binding;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::member::Named;
+use crate::engine::traverse::member::nobody;
 use crate::engine::traverse::place::openehr_occurrence;
 use crate::engine::traverse::tail::tail_segments;
 use crate::engine::traverse::tail::unsupported_tail;
@@ -233,7 +235,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// its name; the allocation is our own design. A reference that names its
     /// participant by an `identifier` or a `display` alone (R4 references.html
     /// §2.3.0.3) has nothing to resolve, so the performer takes the two as
-    /// the party table writes them.
+    /// the party table writes them, and so it does for a resource that travels
+    /// with the request ([`Run::named_party`]).
     pub(super) fn participation(
         &mut self,
         mapping: &Mapping,
@@ -263,20 +266,15 @@ impl<T: Table + ?Sized> Run<'_, T> {
                         .as_ref()
                         .and_then(|value| value.get("display"))
                         .and_then(Value::as_str);
-                    let Some(literal) = literal else {
-                        if let Some(party) = Self::logical_party(mapping, value.as_ref())? {
-                            let positions = self.bound_positions(openehr, &binding);
-                            let index = self.next_family(openehr, &positions, list.family);
-                            self.families.extend(family::participation_of(
-                                openehr.node(),
-                                list,
-                                (&positions, index),
-                                function,
-                                party,
-                            ));
-                            bindings.push(binding);
-                            continue;
-                        }
+                    let named =
+                        match literal {
+                            Some(literal) => Some(self.named_party(mapping, literal, || {
+                                Ok(Self::logical_party(mapping, value.as_ref())?
+                                    .unwrap_or_else(nobody))
+                            })?),
+                            None => Self::logical_party(mapping, value.as_ref())?.map(Named::Party),
+                        };
+                    let Some(named) = named else {
                         let location = self.locate(mapping, input);
                         self.warnings.push(Warning::new(
                             Loss::Skipped {
@@ -288,22 +286,30 @@ impl<T: Table + ?Sized> Run<'_, T> {
                         bindings.push(binding);
                         continue;
                     };
-                    let identity = self.identity_of(mapping, literal)?;
                     let positions = self.bound_positions(openehr, &binding);
                     let index = self.next_family(openehr, &positions, list.family);
-                    self.families.extend(family::participation(
-                        openehr.node(),
-                        list,
-                        &positions,
-                        index,
-                        &family::ParticipationParts {
+                    self.families.extend(match named {
+                        Named::Party(party) => family::participation_of(
+                            openehr.node(),
+                            list,
+                            (&positions, index),
                             function,
-                            name: display,
-                            id: identity.value(),
-                            id_scheme: MARKER,
-                            id_namespace: identity.issuer(),
-                        },
-                    ));
+                            party,
+                        ),
+                        Named::Identity(identity) => family::participation(
+                            openehr.node(),
+                            list,
+                            &positions,
+                            index,
+                            &family::ParticipationParts {
+                                function,
+                                name: display,
+                                id: identity.value(),
+                                id_scheme: MARKER,
+                                id_namespace: identity.issuer(),
+                            },
+                        ),
+                    });
                     bindings.push(binding);
                 }
                 Ok(bindings)

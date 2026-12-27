@@ -422,6 +422,9 @@ pub(super) fn latest<'a>(
         })
 }
 
+/// The element that ends a period.
+const PERIOD_END: &str = "Period.end";
+
 /// The path of the start of a composition, whose context has no audit of its own.
 const CONTEXT_START: &str = "/context/start_time";
 
@@ -435,6 +438,25 @@ pub(super) struct Worded {
     pub(super) words: String,
     /// The element that holds them.
     location: Location,
+}
+
+/// The time of an action that is over, whose end the document leaves out.
+pub(super) struct Begun {
+    /// The node of the time.
+    pub(super) flat_id: FlatId,
+    /// Its instance.
+    pub(super) positions: Vec<RmPosition>,
+    /// The start the document states, which the time is filled with.
+    pub(super) start: String,
+}
+
+/// Returns whether `node` is `ACTION.time`.
+fn is_of_action(node: &ResolvedNode) -> bool {
+    node.aql_path()
+        .as_str()
+        .strip_suffix("/time")
+        .and_then(|entry| entry.rsplit('/').next())
+        .is_some_and(|entry| entry.contains("-ACTION."))
 }
 
 /// Returns the member that holds the choice `element` is a part of in words,
@@ -476,6 +498,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// One stated in words, such as `Immunization.occurrenceString`, is kept in the
     /// audit of its node beside what it is filled with
     /// ([`openehr_mapping_core::composition::audit`]).
+    ///
+    /// The time of an action the mapping reads from the end of a period is
+    /// filled with the start of one that states no end. Nobody stated when the
+    /// step was reached, and the time of the run would show a procedure of years
+    /// ago as one of today to a reader that does not ask the audit.
     pub(super) fn note_unread_time(&mut self, mapping: &Mapping, parent: &Binding) {
         let (Some(fhir), Some(openehr)) = (mapping.fhir(), mapping.openehr()) else {
             return;
@@ -487,6 +514,20 @@ impl<T: Table + ?Sized> Run<'_, T> {
             return;
         };
         let document = self.document_for(fhir);
+        if fhir.resolved().leaf() == PERIOD_END
+            && is_of_action(openehr.node())
+            && let Some(start) = document
+                .get(element.key())
+                .and_then(|period| period.get("start")?.as_str())
+                .map(String::from)
+        {
+            self.begun_times.push(Begun {
+                flat_id: openehr.node().flat_id().clone(),
+                positions: self.bound_positions(openehr, parent),
+                start,
+            });
+            return;
+        }
         if !element
             .rivals()
             .iter()

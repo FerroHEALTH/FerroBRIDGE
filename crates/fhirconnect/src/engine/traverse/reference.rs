@@ -33,6 +33,17 @@ use crate::engine::traverse::empty_resource;
 use crate::engine::traverse::error::EngineError;
 use crate::engine::traverse::walk::Ran;
 
+/// Returns the resource `document` contains that `literal`, a `#id`, names;
+/// `None` for any other reference.
+pub(super) fn contained<'v>(document: &'v Value, literal: &str) -> Option<&'v Value> {
+    let local = literal.strip_prefix('#')?;
+    document
+        .get("contained")?
+        .as_array()?
+        .iter()
+        .find(|entry| entry.get("id").and_then(Value::as_str) == Some(local))
+}
+
 /// What one literal reference points at, for the mapping that follows it.
 enum Target {
     /// A resource of the type the mapping names.
@@ -232,7 +243,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// A `#id` reference names a resource in the current document's
     /// `contained` (<https://hl7.org/fhir/R4/references.html#contained>); any
     /// other goes to the reference source.
-    fn target_of(
+    pub(super) fn target_of(
         &self,
         mapping: &Mapping,
         literal: &str,
@@ -242,17 +253,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
             mapping: String::from(mapping.name()),
             source: Box::new(source),
         };
-        if let Some(local) = literal.strip_prefix('#') {
-            return Ok(self
-                .fhir
-                .get("contained")
-                .and_then(Value::as_array)
-                .and_then(|contained| {
-                    contained
-                        .iter()
-                        .find(|entry| entry.get("id").and_then(Value::as_str) == Some(local))
-                })
-                .cloned());
+        if literal.starts_with('#') {
+            return Ok(contained(&self.fhir, literal).cloned());
         }
         self.seams
             .references()

@@ -242,7 +242,7 @@ mappings:
       openehr: "$archetype/description[at0001]/items[at0060]"
 
   # NOTE: openEHR RM ehr §ACTION: `time` is when the step was reached: the start of a procedure that goes on,
-  # and the end of any other. With no end stated it is filled and named as filled, and never the start.
+  # and the end of any other. With no end stated it is filled with the start and named as filled (#3318).
   - name: "timeOfStart"
     unidirectional: "fhir->openehr"
     with:
