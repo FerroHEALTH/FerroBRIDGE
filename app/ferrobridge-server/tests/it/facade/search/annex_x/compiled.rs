@@ -30,10 +30,14 @@ use ferrobridge_testkit::fixtures::FERROEHR_PROFESSIONAL_PERSON_ADL2;
 use ferrobridge_testkit::fixtures::FERROEHR_PROFESSIONAL_PERSON_ID;
 use ferrobridge_testkit::fixtures::ORGANISATION_OPT;
 use ferrobridge_testkit::fixtures::ORGANISATION_TEMPLATE_ID;
+use openehr_adl::adl14::convert::ConvertConfig;
+use openehr_adl::adl14::convert::parse_and_convert;
+use openehr_adl::adl14::log::ConversionLog;
 use openehr_adl::artefact::ArchetypeRepository;
 use openehr_adl::assemble::parse_artefact;
 use openehr_adl::opt::create_opt;
 use openehr_adl::parse::Dialect;
+use openehr_am::v2_4::aom2::archetype::archetype::Archetype;
 use tokio::sync::OnceCell;
 use wiremock::Mock;
 use wiremock::MockServer;
@@ -42,16 +46,33 @@ use wiremock::matchers;
 
 use super::ANNEX_X;
 
+/// Reads the source of an ADL 1.4 archetype into the form a template is built over.
+pub(super) type Read = fn(&str) -> Result<Archetype, Box<dyn Error>>;
+
+/// Reads an archetype as it is published, where an object that states no
+/// occurrences is taken as optional.
+pub(super) fn published(source: &str) -> Result<Archetype, Box<dyn Error>> {
+    let read = parse_artefact(source, Dialect::Adl14);
+    read.map_err(|errors| format!("{errors:?}").into())
+}
+
+/// Reads an archetype in the ADL 2 form the reference CDR stores, where an object
+/// that states no occurrences is mandatory (ADL 1.4, cADL, Occurrences).
+fn stored(source: &str) -> Result<Archetype, Box<dyn Error>> {
+    let (config, mut log) = (ConvertConfig::default(), ConversionLog::default());
+    Ok(parse_and_convert(source, &config, &mut log)?)
+}
+
 /// Returns the canonical JSON of the ADL 2 operational template `template`
-/// built over `archetypes`, as the reference CDR serves it.
+/// built over `archetypes`, each read by `read`.
 pub(super) fn operational<'a>(
     template: &str,
     archetypes: impl Iterator<Item = &'a (&'a str, &'a str)>,
+    read: Read,
 ) -> Result<String, Box<dyn Error>> {
     let mut repository = ArchetypeRepository::default();
     for (file, source) in archetypes {
-        let archetype = parse_artefact(source, Dialect::Adl14)
-            .map_err(|errors| format!("{file}: {errors:?}"))?;
+        let archetype = read(source).map_err(|error| format!("{file}: {error}"))?;
         repository.insert(archetype);
     }
     let parsed = parse_artefact(template, Dialect::Adl2)
@@ -128,12 +149,19 @@ pub(super) struct Compiled {
 /// serves, compiling it on the first call of the process.
 pub(super) async fn compiled() -> Result<&'static Compiled, Box<dyn Error>> {
     static COMPILED: OnceCell<Compiled> = OnceCell::const_new();
-    COMPILED.get_or_try_init(compile).await
+    COMPILED.get_or_try_init(|| compile(published)).await
 }
 
-/// Builds the operational templates and compiles the Annex X project against
-/// them, fetched from a stub CDR.
-async fn compile() -> Result<Compiled, Box<dyn Error>> {
+/// Returns the project compiled against the templates over the archetypes as the
+/// reference CDR stores them, for a case about what a template requires.
+pub(super) async fn as_stored() -> Result<&'static Compiled, Box<dyn Error>> {
+    static COMPILED: OnceCell<Compiled> = OnceCell::const_new();
+    COMPILED.get_or_try_init(|| compile(stored)).await
+}
+
+/// Builds the operational templates over the archetypes as `read` gives them, and
+/// compiles the Annex X project against them, fetched from a stub CDR.
+async fn compile(read: Read) -> Result<Compiled, Box<dyn Error>> {
     let templates = vec![
         (
             FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID,
@@ -142,6 +170,7 @@ async fn compile() -> Result<Compiled, Box<dyn Error>> {
                 CKM_MEDICATION_ARCHETYPES
                     .iter()
                     .chain(CKM_PATIENT_SUMMARY_ARCHETYPES.iter()),
+                read,
             )?,
         ),
         (
@@ -151,6 +180,7 @@ async fn compile() -> Result<Compiled, Box<dyn Error>> {
                 CKM_MEDICATION_ARCHETYPES
                     .iter()
                     .chain(CKM_EHDS_ARCHETYPES.iter()),
+                read,
             )?,
         ),
         (
@@ -160,6 +190,7 @@ async fn compile() -> Result<Compiled, Box<dyn Error>> {
                 CKM_MEDICATION_ARCHETYPES
                     .iter()
                     .chain(CKM_EHDS_ARCHETYPES.iter()),
+                read,
             )?,
         ),
         (

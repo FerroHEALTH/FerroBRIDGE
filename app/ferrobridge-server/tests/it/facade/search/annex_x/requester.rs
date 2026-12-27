@@ -34,6 +34,7 @@ use super::caller::another_place;
 use super::compiled::mount_list;
 use super::compiled::mount_template;
 use super::compiled::operational;
+use super::compiled::published;
 use super::groups::subject;
 use super::mount_read;
 use super::served;
@@ -59,6 +60,7 @@ async fn prescriptions() -> Result<Harness, Box<dyn Error>> {
     let template = operational(
         FERROBRIDGE_MEDICATION_TEMPLATE,
         CKM_MEDICATION_ARCHETYPES.iter(),
+        published,
     )?;
     mount_template(&cdr, FERROBRIDGE_MEDICATION_TEMPLATE_ID, template).await;
     mount_list(&cdr, &[]).await;

@@ -38,6 +38,7 @@ use super::super::mount_count;
 use super::super::mount_rows;
 use super::EXTENSIONS;
 use super::annex_x_over;
+use super::compiled::compiled;
 use super::composition_of;
 use super::entry_row;
 use super::group_named;
@@ -79,7 +80,12 @@ async fn serve_access(harness: &Harness, access: &str, version: &str, priority: 
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 async fn both_lanes() -> Result<Harness, Box<dyn Error>> {
-    let harness = annex_x_over(Endpoints::default(), Some(AccessDefault::Restricted)).await?;
+    let harness = annex_x_over(
+        compiled().await?,
+        Endpoints::default(),
+        Some(AccessDefault::Restricted),
+    )
+    .await?;
     let group = group_named("EHDSAdvanceDirective")?;
     let composition = composition_of(&harness, &group);
     mount_rows(&harness.cdr, &[entry_row(&composition, group.archetype)?]).await;

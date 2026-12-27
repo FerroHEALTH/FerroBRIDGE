@@ -56,15 +56,22 @@ async fn annex_x() -> Result<Harness, Box<dyn Error>> {
     annex_x_with(Endpoints::default()).await
 }
 
-/// Returns the Annex X harness serving `endpoints` beside its FHIR base.
-async fn annex_x_with(endpoints: Endpoints) -> Result<Harness, Box<dyn Error>> {
-    annex_x_over(endpoints, None).await
+/// Returns the Annex X harness over the templates as the reference CDR builds them,
+/// for a case about what a template requires.
+async fn annex_x_stored() -> Result<Harness, Box<dyn Error>> {
+    annex_x_over(compiled::as_stored().await?, Endpoints::default(), None).await
 }
 
-/// Returns the Annex X harness serving `endpoints`, and the access directives
+/// Returns the Annex X harness serving `endpoints` beside its FHIR base.
+async fn annex_x_with(endpoints: Endpoints) -> Result<Harness, Box<dyn Error>> {
+    annex_x_over(compiled::compiled().await?, endpoints, None).await
+}
+
+/// Returns the Annex X harness of `shared` serving `endpoints`, and the access directives
 /// as `Consent` under the default access `consent` when it is set, over the
 /// stub CDR's extensions root.
 async fn annex_x_over(
+    shared: &compiled::Compiled,
     endpoints: Endpoints,
     consent: Option<AccessDefault>,
 ) -> Result<Harness, Box<dyn Error>> {
@@ -78,7 +85,6 @@ async fn annex_x_over(
         }),
         None => None,
     };
-    let shared = compiled::compiled().await?;
     compiled::mount_templates(&cdr, &shared.templates).await;
     let client = compiled::client_of(&cdr)?;
     let compiled = shared.programs.clone();

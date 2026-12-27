@@ -30,6 +30,7 @@ use super::super::get;
 use super::super::matches;
 use super::super::mount_rows;
 use super::annex_x;
+use super::annex_x_stored;
 use super::composition_of;
 use super::entry_row;
 use super::groups::group_body_structure;
@@ -268,7 +269,7 @@ fn offered(statement: &Value, named: &str) -> Vec<String> {
 #[tokio::test]
 async fn a_body_structure_on_its_own_is_refused_before_the_cdr_is_asked()
 -> Result<(), Box<dyn Error>> {
-    let harness = annex_x().await?;
+    let harness = annex_x_stored().await?;
     let group = group_body_structure();
     let mut resource = group.resource.clone();
     resource["meta"] = json!({ "profile": [group.profile] });
