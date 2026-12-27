@@ -15,14 +15,13 @@ No specification governs the hand-off from a message Bundle to the CDR. It is
 FerroBRIDGE's own design, and this page states it.
 
 A message's clinical content reaches the CDR through a FHIRconnect mapping and
-its template, and v0.0.43 ships none that takes an HL7 v2 message, so you write
-both yourself. A shipped set for laboratory results is planned for the next
-release ([#3079](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3079)).
-Patients reach the patient index without a mapping
-([Patient triggers and the inbound intake](#patient-triggers-and-the-inbound-intake)),
-but a registration that holds nothing else is answered `AE` although it is
-stored ([#3084](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3084)).
-[What works today](../evaluate/what-works-today.md) has every lane.
+its template. FerroBRIDGE ships both for laboratory results, documents,
+vaccinations and visits
+([what a site needs](#what-a-site-needs-before-a-message-is-stored)); for other
+content you write them. Patients reach the patient index without a mapping
+([Patient triggers and the inbound intake](#patient-triggers-and-the-inbound-intake)).
+[What each message family brings into the record](../evaluate/what-works-today.md#hl7-v2-by-message-family)
+says it for every family.
 
 <!-- toc -->
 
@@ -889,9 +888,8 @@ ConceptMaps tab, the guide's and the corrections alike, from
 
 What the corrections leave to the guide, and what stays open:
 
-- DFT_P03 has no message map. Its defining segment, FT1, has no segment map in
-  the guide, so a map for the rest would acknowledge a charge message without
-  its charges.
+- The charges of a DFT_P03 message are not read. Its defining segment, FT1, has no
+  segment map in the guide, so the map FerroBRIDGE adds counts it unmapped.
 - The `PL` to `Location` map's PL.11 rows write `[1-6].identifier[n].assigner`,
   one value spread over six Locations, which the interpreter refuses as it
   refuses every spreading label, so a location's assigning authority is

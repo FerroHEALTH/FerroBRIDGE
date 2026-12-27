@@ -35,21 +35,39 @@
 #   lint_matrix    the clippy and msrv shards as a matrix (JSON, one line)
 #   console        ferrobridge-console is affected (the console's Node lane
 #                  and its screens)
-#   perf           ferrobridge-server is affected (the performance gate,
-#                  which measures its release build)
-#   family         ferrobridge-server is affected, or a file of the family
-#                  demo or of the HL7 v2 quickstart (the family demo, which
-#                  runs both)
+#   built          the affected packages whose library or binary the change can
+#                  alter, space-separated: those a change of tests alone
+#                  reaches are in `packages` and not here
+#   published      those of them that crates.io carries (the public
+#                  dependencies and the publish dry run)
+#   perf           something ferrobridge-server is built or measured from
+#                  changed (the performance gate, #3350)
+#   perf_reason    why, in one line
+#   instructions   something the hot path example is built or measured from
+#                  changed (the callgrind lane)
+#   family         ferrobridge-server is in `built`, or a file of the family
+#                  demo or of the HL7 v2 quickstart changed (the family demo,
+#                  which runs both)
 #
 # A path reaches a package in three ways. A path under a member's directory
 # reaches that member and every member whose Rust source names that
 # directory in a string literal (`"tools/fhir-codegen/vendor"`, or
 # `"../fhirconnect/tests"` one step from the reader's own), because those
-# read its files. A member reached so reaches its normal and build dependants,
-# transitively, and their dev-dependants. A path outside every
+# read its files; a literal that goes on into one folder of the directory
+# (`crates/eehrxf/templates/x.opt`) reads that folder alone. A member reached
+# so reaches its normal and build dependants, transitively, and their
+# dev-dependants. A path under a member's tests/ or benches/ is in no
+# library, so it reaches that member and its readers and no dependant, and a
+# reader that names a path only under its own tests/ or benches/ is reached
+# the same way. A path outside every
 # member reaches everything unless it is listed as inert below or mapped to
 # the members that read it; an unknown path therefore runs every lane, so a
 # new input is never silently unguarded.
+#
+# The performance gate, the callgrind lane and the family demo take minutes
+# by the dozen and read the built server, so ci.yml and docs/VERSIONS.md,
+# which reach the other lanes whole, reach these three through what they read
+# of them: their own jobs and the detect job, and the pins gate.sh reads.
 #
 # Exit 0 on success, 1 on a failed self-test or a graph it cannot read, 2 on a
 # usage error.
@@ -143,6 +161,101 @@ badge_corpus() {
     hl7v2-family-* | hl7v2-version-*) echo hl7v2 ;;
     *) echo "$name" ;;
   esac
+}
+
+# The files the performance gate and the callgrind lane run from, read for
+# the paths they name: the fixtures both seed or measure with.
+readonly GATE_FILES=(scripts/perf/gate.sh scripts/perf/instructions.sh .github/workflows/perf.yml
+  .github/actions/perf-attempt/action.yml app/ferrobridge-server/examples/hot_path_instructions.rs)
+
+# Every path under a member's directory that a gate file names, one per line.
+# A quoted path that opens with /tests/ is the example's, under its own
+# member.
+gate_reads() {
+  {
+    grep -hoE '(crates|app|tools)/[A-Za-z0-9_./-]+' "${GATE_FILES[@]}" | sed 's#/$##'
+    sed -nE 's#.*"/(tests/[A-Za-z0-9_./-]+)".*#app/ferrobridge-server/\1#p' \
+      app/ferrobridge-server/examples/hot_path_instructions.rs
+  } | sort -u
+}
+
+# The first path of the list on stdin that a gate file names, or that lies
+# under a directory one names.
+gate_named() {
+  awk 'NR == FNR { named[$0] = 1; next }
+    { path = $0
+      while (path != "") {
+        if (path in named) { print $0; exit }
+        if (!sub(/\/[^\/]*$/, "", path)) break
+      } }' <(gate_reads) -
+}
+
+# The first item among the changed lines of docs/VERSIONS.md on stdin whose
+# row scripts/perf/gate.sh reads.
+gate_pin() {
+  awk -F'|' 'NR == FNR { read_by_gate[$0] = 1; next }
+    /^[-+]\|/ {
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2)
+      if ($2 in read_by_gate) { print $2; exit }
+    }' <(grep -oE '\(pin "[^"]+"' scripts/perf/gate.sh | cut -d'"' -f2 | sort -u) -
+}
+
+# What the ci.yml on stdin says to the jobs named: all of it but the other
+# jobs, without comments. A named job the file no longer has reads as absent.
+ci_for() {
+  local job pick=""
+  for job in "$@"; do pick+="${pick:+, }\"$job\""; done
+  yq -o=json ".jobs |= pick([$pick])" -
+}
+
+# What the three lanes that read the built server need of a change, as output
+# lines: the performance gate, the callgrind lane and the family demo. $3 is
+# the list of changed paths.
+gates() {
+  local graph="$1" local_mode="$2" changed="$3" rest reached built named item
+  local perf=false why="" instructions=false family=false
+  # What ci.yml and the pin matrix mean to the three lanes is asked below. The
+  # guards' scripts, the pass lists and the README's badges are read by other
+  # lanes and by tests alone; this script decides, so it counts.
+  rest="$(awk '$0 == "scripts/checks/affected.sh" { print; next }
+    /^(\.github\/workflows\/ci\.yml|docs\/VERSIONS\.md|README\.md)$/ || /^(scripts\/checks|conformance)\// { next }
+    { print }' <<<"$changed")"
+  reached="$(affected_of "$graph" "$local_mode" 2>/dev/null <<<"$rest")"
+  built="${reached%%$'\n'*}"
+  named="$(gate_named <<<"$rest")"
+  if [[ "$built" = ALL ]]; then
+    perf=true instructions=true family=true
+    why="the change holds a path that reaches every package"
+  elif has "$built" ferrobridge-server; then
+    perf=true instructions=true family=true
+    why="the change alters what ferrobridge-server is built from: ${built// /, }"
+  elif [[ -n "$named" ]]; then
+    perf=true instructions=true
+    why="the change touches $named, which the gate measures with"
+  fi
+  # The example links the testkit, a dev-dependency of the server.
+  if has "$built" ferrobridge-testkit; then instructions=true; fi
+  if shows_family <<<"$changed"; then family=true; fi
+  if grep -qxF docs/VERSIONS.md <<<"$changed"; then
+    item="$(gate_pin <<<"$(pins_diff)")"
+    if [[ "$perf" = false && -n "$item" ]]; then
+      perf=true
+      why="the change moves the pin \"$item\", which the gate runs"
+    fi
+  fi
+  if grep -qxF .github/workflows/ci.yml <<<"$changed"; then
+    if ci_changed detect perf-base perf; then
+      [[ "$perf" = true ]] || why="the change edits the gate's own jobs or the detect job in ci.yml"
+      perf=true
+    fi
+    if ci_changed detect instructions; then instructions=true; fi
+    if ci_changed detect family; then family=true; fi
+  fi
+  [[ "$perf" = true ]] || why="ferrobridge-server is neither built nor measured from anything the change touches"
+  echo "perf=$perf"
+  echo "perf_reason=$why"
+  echo "instructions=$instructions"
+  echo "family=$family"
 }
 
 # How one changed path is classified: `inert` (no cargo result reads it),
@@ -276,14 +389,19 @@ shows_family() {
 }
 
 # The workspace graph from cargo metadata, as JSON:
-#   {members: [{name, dir}], lib: [[a, b]], dev: [[a, b]], reads: [[a, b]]}
+#   {members: [{name, dir, published}], lib: [[a, b]], dev: [[a, b]],
+#    reads: [{from, to, under, tests}]}
 # where [a, b] in `lib` means b depends on a as a normal or build dependency,
-# in `dev` as a dev-dependency, and in `reads` that b's source names a's
-# directory in a string literal (it reads a's files).
+# in `dev` as a dev-dependency, and an entry of `reads` that a source of `to`
+# names the path `under` of `from` in a string literal (it reads its files),
+# `tests` when that source lies under tests/ or benches/.
 reads_in() {
   local repo_dir="$1"
   # Every string literal in a Rust source of the working tree of the
-  # repository at $1 that names a member directory, as `file<TAB>dir`:
+  # repository at $1 that names a member directory, as `file<TAB>dir<TAB>
+  # folder`, the folder of the directory the literal goes on into, or nothing
+  # when it names the whole directory, steps back up or leaves the folder
+  # open:
   # tracked and untracked files alike, ignored files left out, so a file not
   # yet committed reads as it will once it is. The generated trees name none
   # and are large, so they are left out too. A literal that opens with one
@@ -293,13 +411,18 @@ reads_in() {
   local excluded=(':(exclude)crates/fhir-types/src' ':(exclude)crates/hl7v2-types/src'
     ':(exclude)crates/omop-cdm/src/generated')
   {
-    git -C "$repo_dir" grep --untracked -oE '"[^"]*(crates|tools|app)/[A-Za-z0-9_-]+' -- '*.rs' \
+    git -C "$repo_dir" grep --untracked -oE '"[^"]*(crates|tools|app)/[A-Za-z0-9_-]+[^"]*"?' -- '*.rs' \
       "${excluded[@]}" |
-      sed -E 's#^([^:]*):.*[^A-Za-z0-9_-]((crates|tools|app)/[A-Za-z0-9_-]+)$#\1'$'\t''\2#'
-    git -C "$repo_dir" grep --untracked -oE '"/?\.\./[A-Za-z0-9_-]+' -- \
+      sed -E 's#^([^:]*):.*[^A-Za-z0-9_-]((crates|tools|app)/[A-Za-z0-9_-]+)([^"]*"?)$#\1'$'\t''\2'$'\t''\4#'
+    git -C "$repo_dir" grep --untracked -oE '"/?\.\./[A-Za-z0-9_-]+[^"]*"?' -- \
       'crates/*.rs' 'tools/*.rs' 'app/*.rs' "${excluded[@]}" |
-      sed -nE 's#^((crates|tools|app)/[^:]*):"/?\.\./([A-Za-z0-9_-]+)$#\1'$'\t''\2/\3#p'
-  } | sort -u || true
+      sed -nE 's#^((crates|tools|app)/[^:]*):"/?\.\./([A-Za-z0-9_-]+)([^"]*"?)$#\1'$'\t''\2/\3'$'\t''\4#p'
+  } | awk -F'\t' '{
+      folder = $3
+      if (folder ~ /\.\./ || folder !~ /^\/[A-Za-z0-9_.-]+[\/"]/) folder = ""
+      else { sub(/^\//, "", folder); sub(/[\/"].*$/, "", folder) }
+      print $1 "\t" $2 "\t" folder
+    }' | sort -u || true
 }
 
 graph() {
@@ -309,7 +432,7 @@ graph() {
   reads="$(reads_in .)"
   jq -c --arg reads "$reads" '
     .workspace_root as $root
-    | [.packages[] | {name, dir: (.manifest_path | ltrimstr($root + "/") | rtrimstr("/Cargo.toml"))}] as $members
+    | [.packages[] | {name, dir: (.manifest_path | ltrimstr($root + "/") | rtrimstr("/Cargo.toml")), published: (.publish != [])}] as $members
     | [.packages[] as $p | $p.dependencies[] | select(.path != null)
         | (.path | ltrimstr($root + "/")) as $dir
         | ($members[] | select(.dir == $dir) | .name) as $from
@@ -318,11 +441,15 @@ graph() {
        lib: ([$deps[] | select(.kind != "dev") | .edge] | unique),
        dev: ([$deps[] | select(.kind == "dev") | .edge] | unique),
        reads: ([$reads | split("\n")[] | select(length > 0) | split("\t")
-         | . as [$file, $dir]
+         | . as [$file, $dir, $folder]
          | ($members[] | select(.dir == $dir) | .name) as $from
-         | ($members[] | select(.dir as $d | $file | startswith($d + "/")) | .name) as $to
-         | select($from != $to)
-         | [$from, $to]] | unique)}
+         | ($members[] | select(.dir as $d | $file | startswith($d + "/"))) as $to
+         | select($from != $to.name)
+         # The generator names the crate it writes its maps into and reads
+         # nothing of it but those maps (tools/fhir-codegen/src/v2maps/emit.rs).
+         | (if $from == "ferrobridge-hl7v2" and $to.name == "fhir-codegen" then "src/map/generated" else $folder end) as $folder
+         | {$from, to: $to.name, under: ($dir + (if $folder == "" then "" else "/" + $folder end)),
+            tests: ($file | ltrimstr($to.dir + "/") | test("^(tests|benches)/"))}] | unique)}
   ' <<<"$metadata"
 }
 
@@ -337,24 +464,36 @@ owners() {
   '
 }
 
-# The members the seeds (members whose files changed) reach, in workspace
-# order, space-separated. A reader of a seed's files is a seed too; every
-# normal or build dependant of a seed is reached, transitively, because its
-# own library changes; a dev-dependant of a reached member is reached, and
+# What a change reaches, as two lines of members in workspace order, each
+# space-separated: `built`, those whose library or binary the change can
+# alter, and every member it reaches. $2 names the members changed as a whole,
+# $3 those whose tests alone changed, and stdin holds the changed paths under
+# the members' directories. A reader of a changed file is a seed too; every
+# normal or build dependant of a built member is built, transitively, because
+# its own library changes; a dev-dependant of a built member is reached, and
 # stops there, because a dev-dependency is in no library.
 reach() {
-  local graph="$1" seeds="$2"
-  jq -rn --argjson g "$graph" --arg seeds "$seeds" '
+  local graph="$1" whole="$2" tests="$3"
+  jq -rRn --argjson g "$graph" --arg whole "$whole" --arg tests "$tests" '
+    def names: split(" ") | map(select(length > 0));
     def hop($edges; $set): [$edges[] | select(.[0] as $f | $set | any(. == $f)) | .[1]];
-    ($seeds | split(" ") | map(select(length > 0)) | unique) as $start
-    | ($start + hop($g.reads; $start) | unique) as $read
-    | {set: $read, grew: true}
+    [inputs | select(length > 0) | . as $path
+      | ($g.members[] | select(.dir as $d | $path | startswith($d + "/"))) as $owner
+      | {to: $owner.name, tests: ($path | ltrimstr($owner.dir + "/") | test("^(tests|benches)/"))},
+        ($g.reads[] | select(.under as $u | $path == $u or ($path | startswith($u + "/"))) | {to, tests})] as $hits
+    | ($whole | names) as $changed
+    | [$g.reads[] | select(.from as $f | $changed | any(. == $f)) | {to, tests}] as $readers
+    | ($changed + [($hits + $readers)[] | select(.tests | not) | .to] | unique) as $start
+    | (($tests | names) + [($hits + $readers)[] | select(.tests) | .to]) as $only
+    | {set: $start, grew: true}
     | until(.grew | not;
         .set as $s
         | ($s + hop($g.lib; $s) | unique) as $next
         | {set: $next, grew: (($next | length) > ($s | length))})
-    | (.set + hop($g.dev; .set) | unique) as $s
-    | [$g.members[].name | select(. as $n | $s | any(. == $n))]
+    | .set as $built
+    | ($built + hop($g.dev; $built) + $only | unique) as $all
+    | ($built, $all) as $list
+    | [$g.members[].name | select(. as $n | $list | any(. == $n))]
     | join(" ")
   '
 }
@@ -385,18 +524,23 @@ has() {
   case " $list " in *" $item "*) return 0 ;; *) return 1 ;; esac
 }
 
-# Prints the outputs for a set of affected members.
+# Prints the outputs for the members a change builds anew and those it reaches.
 emit() {
-  local graph="$1" all="$2" packages="$3" family="$4" p e2e="" conformance=false
+  local graph="$1" all="$2" built="$3" packages="$4" p e2e="" conformance=false published=""
   for p in $E2E_PACKAGES; do
     if has "$packages" "$p"; then e2e+="${e2e:+ }$p"; fi
   done
   for p in $(conformance_packages); do
     if has "$packages" "$p"; then conformance=true; fi
   done
+  while IFS= read -r p; do
+    if has "$built" "$p"; then published+="${published:+ }$p"; fi
+  done < <(jq -r '.members[] | select(.published) | .name' <<<"$graph")
   local flag
   echo "all=$all"
   echo "packages=$packages"
+  echo "built=$built"
+  echo "published=$published"
   if [[ -n "$packages" ]]; then flag=true; else flag=false; fi
   echo "rust=$flag"
   if has "$packages" fhir-types; then flag=true; else flag=false; fi
@@ -413,10 +557,6 @@ emit() {
   echo "e2e_packages=$e2e"
   if has "$packages" ferrobridge-console; then flag=true; else flag=false; fi
   echo "console=$flag"
-  if has "$packages" ferrobridge-server; then flag=true; else flag=false; fi
-  echo "perf=$flag"
-  if [[ "$family" = true ]]; then flag=true; fi
-  echo "family=$flag"
   echo "test_matrix=$(matrix "$graph" "$packages" "$TEST_SHARDS" test_weight)"
   echo "lint_matrix=$(matrix "$graph" "$packages" "$LINT_SHARDS" lint_weight)"
 }
@@ -429,6 +569,33 @@ manifest_diff() {
   else
     git diff -U0 "$base" "$head" -- Cargo.toml
   fi
+}
+# The changed lines of the pin matrix.
+pins_diff() {
+  if [[ "$worktree" = true ]]; then
+    git diff -U0 "$base" -- docs/VERSIONS.md
+  else
+    git diff -U0 "$base" "$head" -- docs/VERSIONS.md
+  fi
+}
+# ci.yml at the old or the new end of the change.
+ci_at() {
+  local side="$1"
+  if [[ "$side" = old ]]; then
+    git show "$base:.github/workflows/ci.yml"
+  elif [[ "$worktree" = true ]]; then
+    cat .github/workflows/ci.yml
+  else
+    git show "$head:.github/workflows/ci.yml"
+  fi
+}
+# Whether ci.yml says something else to the jobs named than before the
+# change; a file that cannot be read counts as changed.
+ci_changed() {
+  local old new
+  old="$(ci_at old | ci_for "$@")" || return 0
+  new="$(ci_at new | ci_for "$@")" || return 0
+  [[ "$old" != "$new" ]]
 }
 lock_at() {
   local side="$1"
@@ -498,7 +665,8 @@ everything() {
   echo ALL
 }
 
-# The affected members of a list of changed paths (stdin), or the word ALL.
+# What a list of changed paths (stdin) reaches: the two lines of `reach`, or
+# the word ALL.
 affected_of() {
   local graph="$1" local_mode="$2" path class seeds="" only="" members="" effect paths
   # The whole list is read first: an early answer of ALL would otherwise close
@@ -522,21 +690,11 @@ affected_of() {
       *) ;;
     esac
   done <<<"$paths"
-  if [[ -n "$members" ]]; then
-    local owner
-    while IFS= read -r owner; do
-      if [[ "$owner" = orphan ]]; then everything "an orphan path under crates/, app/ or tools/"; return; fi
-      seeds+=" $owner"
-    done < <(printf '%s' "$members" | owners "$graph")
+  if [[ -n "$members" ]] && grep -qxF orphan <<<"$(printf '%s' "$members" | owners "$graph")"; then
+    everything "an orphan path under crates/, app/ or tools/"
+    return
   fi
-  local reached p
-  reached="$(reach "$graph" "$seeds")"
-  for p in $only; do
-    reached+=" $p"
-  done
-  # Workspace order again, with the test-only members merged in.
-  jq -rn --argjson g "$graph" --arg set "$reached" '
-    ($set | split(" ")) as $s | [$g.members[].name | select(. as $n | $s | any(. == $n))] | join(" ")'
+  printf '%s' "$members" | reach "$graph" "$seeds" "$only"
 }
 
 self_test() {
@@ -549,6 +707,8 @@ self_test() {
   check() {
     local case_label="$1" case_changed="$2" case_base="$3" case_want="$4"
     got="$(printf '%s\n' "$case_changed" | affected_of "$graph" "$case_base" 2>/dev/null)"
+    # The members reached; `built` has checks of its own below.
+    got="${got#*$'\n'}"
     case "$case_want" in
       ALL | "")
         if [[ "$got" != "$case_want" ]]; then
@@ -743,6 +903,120 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
     "+fhirconnect -ferrobridge-server -omocl -ferrobridge-testkit"
   check "an HL7 v2 family badge reaches only the HL7 v2 package" "conformance/badges/hl7v2-family-adt.json" false \
     "+ferrobridge-hl7v2 -ferrobridge-server -fhirconnect -ferrobridge-testkit"
+  # `built` against `packages`: a change of tests alters no library, so no
+  # dependant is reached and nothing published changes.
+  built_check() {
+    local case_label="$1" case_changed="$2" case_want="$3" want
+    got="$(printf '%s\n' "$case_changed" | affected_of "$graph" false 2>/dev/null)"
+    got="${got%%$'\n'*}"
+    for want in $case_want; do
+      case "$want" in
+        none) [[ -z "$got" ]] && continue ;;
+        +*) has "$got" "${want#+}" && continue ;;
+        -*) has "$got" "${want#-}" || continue ;;
+        *) ;;
+      esac
+      echo "self-test: $case_label: expected $want built, got '$got'" >&2
+      failures=$((failures + 1))
+    done
+  }
+  check "a member's test reaches itself and the readers of that file, no dependant" \
+    "crates/fhirconnect/tests/it/engine/functions.rs" false \
+    "+fhirconnect -eehrxf -ferrobridge-hl7v2 -ferrobridge-console"
+  built_check "a member's test builds no library" "crates/fhirconnect/tests/it/engine/functions.rs" none
+  built_check "a server test builds no library" "app/ferrobridge-server/tests/it/etl/person.rs" none
+  built_check "a test beside a source builds what the source builds" \
+    "$(printf 'crates/omocl/tests/it/main.rs\ncrates/fhirconnect/src/lib.rs')" \
+    "+fhirconnect +ferrobridge-server -omocl -ferrobridge-testkit"
+  built_check "a member's manifest builds its dependants" "crates/fhirconnect/Cargo.toml" \
+    "+fhirconnect +ferrobridge-hl7v2 +ferrobridge-server"
+  built_check "an example is no test, since other lanes build one" \
+    "tools/ferrobridge-testkit/examples/provider.rs" "+ferrobridge-testkit"
+  check "a test read by another member's test reaches that member" \
+    "crates/fhirconnect/tests/it/snapshots/it__roundtrip__kds_putget.snap" false \
+    "+fhirconnect +ferrobridge-server -ferrobridge-hl7v2"
+  check "a source of the exchange-format crate reaches no member that reads its templates alone" \
+    "crates/eehrxf/src/lib.rs" false \
+    "+eehrxf +ferrobridge-server -ferrobridge-testkit -ferrobridge-console -omocl"
+  check "a template of the exchange-format crate reaches the testkit and what tests with it" \
+    "crates/eehrxf/templates/organisation.opt" false \
+    "+eehrxf +ferrobridge-testkit +fhirconnect +ferrobridge-server +ferrobridge-console"
+  # The generator writes src/map/generated/ of ferrobridge-hl7v2 and reads
+  # nothing else of it.
+  if ! grep -qF 'options.crate_dir.join("src/map/generated")' tools/fhir-codegen/src/v2maps/emit.rs ||
+    [[ "$(git grep -c 'ferrobridge-hl7v2"' -- 'tools/fhir-codegen/*.rs')" != tools/fhir-codegen/src/lib.rs:1 ]]; then
+    echo "self-test: fhir-codegen no longer names ferrobridge-hl7v2 for its generated maps alone" >&2
+    failures=$((failures + 1))
+  fi
+  check "a hand-written source of the HL7 v2 crate does not reach the generator" \
+    "crates/ferrobridge-hl7v2/src/lib.rs" false "+ferrobridge-hl7v2 +ferrobridge-server -fhir-codegen"
+  check "a generated map of the HL7 v2 crate reaches the generator" \
+    "crates/ferrobridge-hl7v2/src/map/generated/mod.rs" false "+ferrobridge-hl7v2 +fhir-codegen"
+  # No source of a member reads its own tests, so a test is in no library.
+  local own
+  own="$(git grep -nE '"(\.\./)*/?(tests|benches)/' -- 'crates/*/src/*.rs' 'app/*/src/*.rs' 'tools/*/src/*.rs' '*/build.rs' || true)"
+  if [[ -n "$own" ]]; then
+    echo "self-test: a source names a file under tests/ or benches/, which counts as in no library: $own" >&2
+    failures=$((failures + 1))
+  fi
+
+  # The three lanes that read the built server.
+  local pins_text="" ci_new=""
+  pins_diff() { printf '%s\n' "$pins_text"; }
+  ci_at() {
+    local side="$1"
+    if [[ "$side" = new && -n "$ci_new" ]]; then yq "$ci_new" .github/workflows/ci.yml; else cat .github/workflows/ci.yml; fi
+  }
+  # gate_check LABEL CHANGED PERF INSTRUCTIONS FAMILY
+  gate_check() {
+    local case_label="$1" case_changed="$2" case_want="$3 $4 $5"
+    got="$(gates "$graph" false "$case_changed" | sed -nE 's/^(perf|instructions|family)=//p' | paste -sd' ' -)"
+    if [[ "$got" != "$case_want" ]]; then
+      echo "self-test: $case_label: expected perf, instructions and family '$case_want', got '$got'" >&2
+      failures=$((failures + 1))
+    fi
+  }
+  for want in app/ferrobridge-server/src/lib.rs app/ferrobridge-server/build.rs app/ferrobridge-server/Cargo.toml \
+    app/ferrobridge-server/migrations/new.sql crates/fhirconnect/src/lib.rs crates/eehrxf/mappings/new.yml \
+    crates/omocl/schemas/new.json crates/ferrobridge-hl7v2/src/map/generated/mod.rs perf/plan.toml \
+    scripts/perf/gate.sh .github/workflows/perf.yml .github/actions/perf-attempt/action.yml \
+    .github/actions/setup-rust/action.yml scripts/checks/affected.sh rust-toolchain.toml an-unknown-file \
+    crates/not-a-member/src/lib.rs; do
+    gate_check "the three lanes run for $want" "$want" true true true
+  done
+  for want in app/ferrobridge-server/tests/it/etl/person.rs crates/fhirconnect/tests/it/support.rs \
+    app/ferrobridge-console/src/main.rs tools/fhir-codegen/src/lib.rs tools/ferrobridge-testkit/tests/it/main.rs \
+    conformance/omocl/pass-list.txt website/book/src/reference/cli.md changelog.d/1.fixed.md README.md \
+    scripts/checks/featured.sh docs/architecture.md; do
+    gate_check "the three lanes are skipped for $want" "$want" false false false
+  done
+  # What gate.sh seeds with and the example maps through lies among the tests.
+  for want in app/ferrobridge-server/tests/it/repeated/new.yml app/ferrobridge-server/tests/it/hl7v2_fixtures/new.yml; do
+    gate_check "the two measuring lanes run for $want" "$want" true true false
+  done
+  gate_check "a fixture both measuring lanes read" tools/ferrobridge-testkit/fixtures/opt/diagnose.opt true true false
+  gate_check "another file of the testkit, which the example links" tools/ferrobridge-testkit/src/lib.rs false true false
+  gate_check "the family demo's own files" e2e/family/run.sh false false true
+  gate_check "a test beside a source" \
+    "$(printf 'app/ferrobridge-server/tests/it/etl/person.rs\napp/ferrobridge-server/src/lib.rs')" true true true
+  # shellcheck disable=SC2016 # the backticks are the table's
+  pins_text='+| FerroPIX identity source image | `ghcr.io/x` | the gate |'
+  gate_check "a pin the gate runs" docs/VERSIONS.md true false false
+  pins_text="$(printf '%s\n' '+## A heading' '+| jscpd | 1 | the duplication guard |')"
+  gate_check "a pin and prose the gate does not read" docs/VERSIONS.md false false false
+  gate_check "ci.yml with no change to a job of theirs" .github/workflows/ci.yml false false false
+  ci_new='.jobs.versions.steps[0].name = "changed"'
+  gate_check "a guard's step in ci.yml" .github/workflows/ci.yml false false false
+  ci_new='.jobs.perf.uses = "./other.yml"'
+  gate_check "the gate's job in ci.yml" .github/workflows/ci.yml true false false
+  ci_new='.jobs.instructions.timeout-minutes = 1'
+  gate_check "the callgrind job in ci.yml" .github/workflows/ci.yml false true false
+  ci_new='.jobs.family.uses = "./other.yml"'
+  gate_check "the family job in ci.yml" .github/workflows/ci.yml false false true
+  ci_new='.jobs.detect.timeout-minutes = 1'
+  gate_check "the detect job in ci.yml" .github/workflows/ci.yml true true true
+  ci_new='.env.CARGO_BUILD_JOBS = "9"'
+  gate_check "the environment of every job in ci.yml" .github/workflows/ci.yml true true true
   local all_members
   all_members="$(jq -r "$MEMBER_NAMES" <<<"$graph")"
   # Every member lands in exactly one shard of each full matrix.
@@ -770,12 +1044,19 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
   printf 'const E: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../joined");\n' \
     > "$scratch/tools/reader/src/joined.rs"
   printf 'const F: &str = "../../README.md";\n' > "$scratch/tools/reader/src/root.rs"
+  # A literal that goes on into one folder names that folder, and one that
+  # steps back up or leaves the folder open reads the whole directory.
+  printf 'const G: &str = "../../crates/deep/templates/x.opt";\n' > "$scratch/tools/reader/src/deep.rs"
+  printf 'const H: &str = "../../crates/back/templates/../src";\n' > "$scratch/tools/reader/src/back.rs"
+  printf 'const I: &str = "../../crates/open/{name}";\n' > "$scratch/tools/reader/src/open.rs"
   git -C "$scratch" add .gitignore tools/reader/src/tracked.rs
   read_lines="$(reads_in "$scratch")"
   rm -rf "$scratch"
-  for want in tracked:crates/tracked untracked:crates/untracked relative:tools/sibling \
-    joined:tools/joined; do
-    if ! grep -qx "tools/reader/src/${want%%:*}.rs"$'\t'"${want#*:}" <<<"$read_lines"; then
+  for want in tracked:crates/tracked untracked:crates/untracked relative:tools/sibling:tests \
+    joined:tools/joined deep:crates/deep:templates back:crates/back open:crates/open; do
+    local folder=""
+    if [[ "$want" = *:*:* ]]; then folder="${want##*:}"; want="${want%:*}"; fi
+    if ! grep -qxF "tools/reader/src/${want%%:*}.rs"$'\t'"${want#*:}"$'\t'"$folder" <<<"$read_lines"; then
       echo "self-test: the ${want%%:*} file's read is missing: '$read_lines'" >&2
       failures=$((failures + 1))
     fi
@@ -824,20 +1105,27 @@ done
 command -v jq >/dev/null 2>&1 || die "jq is not installed"
 graph="$(graph)"
 if [[ "$all" = true ]]; then
-  emit "$graph" true "$(jq -r "$MEMBER_NAMES" <<<"$graph")" true
+  everyone="$(jq -r "$MEMBER_NAMES" <<<"$graph")"
+  emit "$graph" true "$everyone" "$everyone"
+  echo "perf=true"
+  echo "perf_reason=a push to main and a dispatch measure every time"
+  echo "instructions=true"
+  echo "family=true"
   exit 0
 fi
 [[ -n "$base" ]] || usage
 
+# Without rename detection, so a source moved out of a member counts there.
 if [[ "$worktree" = true ]]; then
-  changed="$(git diff --name-only "$base" -- && git ls-files --others --exclude-standard)"
+  changed="$(git diff --no-renames --name-only "$base" -- && git ls-files --others --exclude-standard)"
 else
-  changed="$(git diff --name-only "$base" "$head" --)"
+  changed="$(git diff --no-renames --name-only "$base" "$head" --)"
 fi
-packages="$(printf '%s\n' "$changed" | affected_of "$graph" "$local_mode")"
-if shows_family <<<"$changed"; then family=true; else family=false; fi
-if [[ "$packages" = ALL ]]; then
-  emit "$graph" true "$(jq -r "$MEMBER_NAMES" <<<"$graph")" "$family"
+reached="$(printf '%s\n' "$changed" | affected_of "$graph" "$local_mode")"
+if [[ "$reached" = ALL ]]; then
+  everyone="$(jq -r "$MEMBER_NAMES" <<<"$graph")"
+  emit "$graph" true "$everyone" "$everyone"
 else
-  emit "$graph" false "$packages" "$family"
+  emit "$graph" false "${reached%%$'\n'*}" "${reached#*$'\n'}"
 fi
+gates "$graph" "$local_mode" "$changed"

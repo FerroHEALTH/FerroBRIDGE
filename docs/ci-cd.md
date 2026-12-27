@@ -91,7 +91,8 @@ A changed path reaches packages in one of these ways:
 
 | Path | Reaches |
 |---|---|
-| a file under a member's directory (`crates/*`, `app/*`, `tools/*`) | that member, every member whose Rust source names that directory in a string literal (`"tools/fhir-codegen/vendor"`, `"../../crates/omop-cdm"`, or a sibling of the reader's top directory one `../` step away, `"../fhirconnect/tests"`), then their normal and build dependants transitively, then the dev-dependants of all of those |
+| a file under a member's directory (`crates/*`, `app/*`, `tools/*`) | that member, every member whose Rust source names that directory in a string literal (`"tools/fhir-codegen/vendor"`, `"../../crates/omop-cdm"`, or a sibling of the reader's top directory one `../` step away, `"../fhirconnect/tests"`), then their normal and build dependants transitively, then the dev-dependants of all of those. A literal that goes on into one folder of the directory (`crates/eehrxf/templates/x.opt`) reads that folder alone, and `fhir-codegen` reads `src/map/generated/` of `ferrobridge-hl7v2` alone, the maps it writes there |
+| a file under a member's `tests/` or `benches/` | that member and the readers of the file, and no dependant: no library holds a test (#3350). A reader that names a path only in its own tests is reached the same way. An example counts as a source, since other lanes build one |
 | the root `Cargo.toml` | a line that is a member's own `[workspace.dependencies]` entry reaches that member; any other line (a third-party requirement, a profile, a lint) reaches everything |
 | `Cargo.lock` | a moved entry without a `source` (a member's version) reaches that member; a moved third-party entry reaches everything |
 | `conformance/<corpus>/**` and that corpus's badge under `conformance/badges/` | the tests of the one package that measures the corpus (read from the corpus table in `conformance.sh`); the HL7 v2 family and version badges count as the `hl7v2` corpus |
@@ -111,18 +112,38 @@ maps it. Each lane then reads one output:
 | Lane | Runs when |
 |---|---|
 | `clippy`, `test`, `msrv` | any package is reached; each runs the reached packages only, in shards |
-| `rustdoc`, `publish-dry-run` | any package is reached |
-| `public dependencies` | any package is reached; it builds the rustdoc JSON of the reached published crates with every feature and holds each crate's `public-dependencies` declaration to the third-party crates its API names (`scripts/checks/public-surface.sh`, #1851) |
+| `rustdoc` | the change builds a package anew (`built`): more than tests changed |
+| `publish-dry-run` | the change builds a published crate anew |
+| `public dependencies` | the change builds a published crate anew; it builds the rustdoc JSON of the reached published crates with every feature and holds each crate's `public-dependencies` declaration to the third-party crates its API names (`scripts/checks/public-surface.sh`, #1851) |
 | `clippy-fhir-types`, `fhir-types-features` | `fhir-types` is reached |
 | `codegen-drift`, `codegen-emit-tests` | `fhir-codegen` is reached (its sources, its vendored packages, `fhir-types` or `hl7v2-types`) |
 | `omop-cdm-codegen-drift` | `omop-cdm-codegen` is reached (its sources or `omop-cdm`) |
 | `sqlx-offline` | `omop-cdm` is reached |
 | `console` | `ferrobridge-console` is reached: the Node lane (Vite Plus lint and format, the type check, the bundle, `npm audit`) and the Playwright screens of every page on a desktop and a phone, each held to WCAG 2.2 AA by axe, against the console over invented data; the `console-screens` artifact holds the captures. Then the quickstart behind Caddy (`scripts/quickstart/caddy.sh`): the console image of the tree with the newest published bridge, an operator's sign-in over HTTPS and every plain port closed |
-| `perf` | `ferrobridge-server` is reached: the performance gate of `perf.yml`, `ferrohealth-perf`'s A/B mode judging the release build of the head against its base on the same runner, each over its own pinned FerroEHR CDR, the head's idle transactions judged as what the bridge adds over its CDR measured alone in the same run (#2755), both arms built once, in two build jobs on two runners at once (#2468), and measured by each attempt on a fresh runner, retried after a run that could not be judged on any CPU model, and after a breach only on a CPU model listed as stall-prone, on which only the last attempt measures (the book's Contribute page "The performance gate") |
+| `perf` | something `ferrobridge-server` is built or measured from changed (next section): the performance gate of `perf.yml`, `ferrohealth-perf`'s A/B mode judging the release build of the head against its base on the same runner, each over its own pinned FerroEHR CDR, the head's idle transactions judged as what the bridge adds over its CDR measured alone in the same run (#2755), both arms built once, in two build jobs on two runners at once (#2468), and measured by each attempt on a fresh runner, retried after a run that could not be judged on any CPU model, and after a breach only on a CPU model listed as stall-prone, on which only the last attempt measures (the book's Contribute page "The performance gate") |
+| `hot path instructions (callgrind)` | the same, or something the testkit its example links is built from (next section) |
+| `family demo` | `ferrobridge-server` is built anew, or a file of the demo, of the HL7 v2 quickstart or of the image recipe changed |
 | `perf base` | a push to `main` that reaches `ferrobridge-server`: names the gate's base, the newest commit of `main` whose own push run passed the gate (`scripts/perf/last-measured.sh`, #2313). GitHub keeps one pending run per concurrency group and cancels the run it replaces, so many commits on `main` get no run of their own; measured from the last commit that passed, every change on `main` falls inside some push run's measurement, and a breach fails every later push until it is fixed. With no such run among the 50 newest the gate takes the previous release, and a failure to read the API fails `conclusion` |
 | `conformance` | a package `conformance.sh` runs is reached |
 | `e2e (containers N/3)` | one of `omop-cdm`, `ferrobridge-server`, `ferrobridge-term`, `ferrobridge-testkit` is reached; three shards run those of them that are |
 | `rustfmt`, `cargo-deny`, `dependency-review` and every tier-1 job | always (`cargo-deny` because the advisory database moves without a change) |
+
+**The lanes that read the built server.** The performance gate, the callgrind
+lane and the family demo cost about 100 job minutes together, and a change of
+tests, of a guard or of the book gives them the same server as before.
+`affected.sh` decides them apart from the rest (#3350): each runs when the
+change builds `ferrobridge-server` anew. The gate also runs for a file its
+scripts or the callgrind example name (the fixtures they seed with lie among
+the tests), for a moved row of `docs/VERSIONS.md` that `gate.sh` reads, and for
+an edit of `ci.yml` to its own jobs, to `detect` or to anything outside the
+jobs. A path without a known reader counts as changed, and a push to `main`
+and a dispatch always measure. `conclusion` accepts a skipped gate only when
+`detect` succeeded and answered `false`, and writes the reason to its summary.
+
+A gate that could not be judged fails with exit 2 as its last attempt, on a
+green attempt job. "Re-run failed jobs" then repeats the verdict over the same
+numbers, so the verdict names the job that measures again: `perf / perf
+(attempt 1)`.
 
 A skipped lane reports `skipped`, which `conclusion` counts as a pass, and a
 lane that runs and fails still fails `conclusion`. The `detect` job runs
@@ -613,8 +634,9 @@ since a crate bump changes the lock on nearly every push, and the cache
 action keeps every dependency artifact whose crate it knows, so the
 artifacts a bump superseded used to ride along into every later entry
 (1.39 GB to 1.97 GB over three pushes, #2531). Before the cache is saved,
-`scripts/ci/prune-target.sh` removes every dependency artifact the run's
-cargo messages do not name; the first run removed 241 (run 46648304972).
+`scripts/ci/prune-target.sh` removes every dependency unit
+(`build/<package>/<unit hash>/`, the layout of rust-lang/cargo#17258, #3389) the
+run's cargo messages do not name; the first run removed 241 (run 46648304972).
 It also removes every unit of a path package. The cache action keeps an
 artifact whose name a dependency carries, so once the workspace
 `fhir-types` 0.8 sat beside the registry 0.7, the workspace crate's units
