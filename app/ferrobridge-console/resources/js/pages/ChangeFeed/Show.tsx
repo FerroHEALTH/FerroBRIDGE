@@ -27,6 +27,7 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { RssIcon } from 'lucide-react';
 import { useState } from 'react';
 
+import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
 import type { Consumer, ConsumerState, Events, Parked, Position } from '@/types/events';
 
@@ -230,7 +231,9 @@ export default function ChangeFeedShow({ events }: Readonly<{ events: Events }>)
                                         <TableRow key={consumer.name}>
                                             <TableCell>
                                                 <span className="flex flex-col">
-                                                    <span>{consumer.name}</span>
+                                                    <span>
+                                                        <Names text={consumer.name} />
+                                                    </span>
                                                     <span className="text-xs text-muted-foreground">
                                                         {t.reader(consumer.reader)}
                                                     </span>
@@ -277,8 +280,12 @@ export default function ChangeFeedShow({ events }: Readonly<{ events: Events }>)
                                         <TableBody>
                                             {events.topology.queues.map((queue) => (
                                                 <TableRow key={queue.name}>
-                                                    <TableCell className="font-mono">{queue.name}</TableCell>
-                                                    <TableCell className="font-mono">{queue.binding}</TableCell>
+                                                    <TableCell className="font-mono">
+                                                        <Names text={queue.name} />
+                                                    </TableCell>
+                                                    <TableCell className="font-mono">
+                                                        <Names text={queue.binding} />
+                                                    </TableCell>
                                                 </TableRow>
                                             ))}
                                         </TableBody>

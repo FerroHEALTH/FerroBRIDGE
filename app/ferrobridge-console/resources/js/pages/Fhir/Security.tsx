@@ -16,6 +16,7 @@ import {
     useFormat,
 } from '@ferrohealth/ui';
 
+import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
 import { ConfigFacts } from '@/lib/connections';
 import { named } from '@/lib/phone';
@@ -86,7 +87,7 @@ export default function FhirSecurity({ security, facts }: Readonly<{ security: S
                                             <TableRow key={scope.scope}>
                                                 <TableCell under={[named(t.clients, format.number(scope.clients))]}>
                                                     <span className="font-mono [overflow-wrap:anywhere]">
-                                                        {scope.scope}
+                                                        <Names text={scope.scope} />
                                                     </span>
                                                 </TableCell>
                                                 <TableCell oneLine phone="under" className="text-right tabular-nums">

@@ -68,7 +68,8 @@ An nginx, a load balancer or a Kubernetes ingress has to do the same:
 - End TLS, and send `http` on to `https`.
 - Pass the `Host` header on unchanged.
 - Set `X-Forwarded-For` and `X-Forwarded-Proto`, and drop what the client
-  sent under those names.
+  sent under those names. The console reads no other
+  forwarded header.
 - Be the only way in. Keep the console's port and the bridge's port off
   every network a client can reach, because the hop behind the proxy is
   plain HTTP and carries session cookies and access tokens.

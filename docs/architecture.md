@@ -4169,8 +4169,9 @@ Issues #22 and #23 carry the contracts; the decisions that shape them:
 - **The Caddy overlay** (`compose.caddy.yaml` with its `Caddyfile`) serves the
   bridge and its console over HTTPS on one host name. The console has no TLS
   listener of its own: a proxy in front of it ends TLS (owner decision
-  2026-12-23), and it believes `X-Forwarded-*` from the proxies
-  `[server] trusted_proxies` names alone.
+  2026-12-23), and it believes `X-Forwarded-For` and
+  `X-Forwarded-Proto` from the proxies `[server] trusted_proxies` names alone,
+  and no other forwarded header.
 
 ## 14. Build order
 
