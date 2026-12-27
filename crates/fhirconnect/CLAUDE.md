@@ -358,8 +358,10 @@ evaluated at that instance, so each occurrence is its own resource
 maps the first instance and declares the rest as
 `Loss::UnmappedOccurrences`, never mixing them. `traverse::occurrence::
 occurrences` names the same instances by positions and entry path without
-running the program, so the FHIR facade addresses each occurrence by the path
-and the deterministic id `$tofhir` gives it (#1276).
+running the program, so the FHIR facade addresses each occurrence by its name
+and the deterministic id `$tofhir` gives it (#1276). The name is the entry path,
+and for an analyte or a specimen of a laboratory report what identifies it
+(`traverse::identified`, #3449), since its place can come to be another one's.
 
 A template may carry the start archetype at several nodes (#2810): the
 program holds one `Root` per outermost node in template order, each compiled

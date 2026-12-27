@@ -9,7 +9,7 @@ expression: declared
   ],
   "changed": [
     "requester.reference: \"#einsender\" became \"Organization/768bf573c28b33629dc25336956dc1ccad0e5a70345239b0d0a29b04e53c8381\"",
-    "specimen[0].reference: \"#probe\" became \"Specimen/115f06d65552df7a7b2941d2789e51d8e84c9c8fd09c5cbe853409be92d7a451\""
+    "specimen[0].reference: \"#probe\" became \"Specimen/ab8640aae90198888d66961c63f61601e47cdcb4ae4b89c6b479ee102dd46488\""
   ],
   "first_leg": [
     "DV_CODED_TEXT against CodeableConcept filled DV_TEXT.value by a rule that runs one way",

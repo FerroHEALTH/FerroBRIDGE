@@ -34,8 +34,10 @@ use openehr_mapping_core::template::PathError;
 /// Where in a composition one entry a program maps sits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
-    /// The path that names the entry, as the engine renders it.
+    /// The path of the entry, as the engine renders it.
     rendered: String,
+    /// What the engine makes the id of the entry of.
+    name: String,
     /// The JSON pointer of the entry in the composition it was named in, empty
     /// for the composition itself.
     pointer: String,
@@ -93,8 +95,7 @@ impl Entry {
         self.admitted
     }
 
-    /// Returns the path the identity map keys the entry by, the entry path
-    /// the deterministic id derives from.
+    /// Returns the path of the entry.
     ///
     /// At a repeating node the first instance keeps the template's predicate
     /// and every later one takes its 1-based place in the container, as
@@ -102,15 +103,25 @@ impl Entry {
     /// Parameters, defines it, so the path parses back and navigates to the
     /// entry; the composition itself is `/`.
     #[must_use]
-    pub fn identity_path(&self) -> &str {
+    pub fn path(&self) -> &str {
         &self.rendered
     }
 
-    /// Returns the path of the entry in the composition, for a person who looks it
-    /// up in the CDR.
+    /// Returns what the identity map keys the entry by, the entry path the
+    /// deterministic id derives from
+    /// ([`fhirconnect::engine::traverse::occurrence::StartOccurrence::name`]).
+    ///
+    /// That is [`Self::path`], and for an analyte or a specimen of a laboratory
+    /// report what identifies it, since its place may come to be another one's.
     #[must_use]
-    pub fn path(&self) -> &str {
-        &self.rendered
+    pub fn identity_path(&self) -> &str {
+        &self.name
+    }
+
+    /// Whether the entry is named by what identifies it and not by its place.
+    #[must_use]
+    pub fn is_identified(&self) -> bool {
+        self.name != self.rendered
     }
 
     /// Returns `composition` with every other entry of the program removed,
@@ -292,6 +303,7 @@ pub fn entries_of(
                 .map(|(other, _)| other.pointer().to_owned())
                 .collect(),
             rendered: occurrence.path().to_owned(),
+            name: occurrence.name().to_owned(),
             pointer: occurrence.pointer().to_owned(),
             ordinal,
             root: occurrence.root(),
@@ -301,7 +313,7 @@ pub fn entries_of(
         .collect())
 }
 
-/// Returns the entry `path` names in `composition`, as
+/// Returns the entry the recorded `path` names in `composition`, as
 /// [`Entry::identity_path`] wrote it.
 ///
 /// # Errors
@@ -315,7 +327,7 @@ pub fn entry_named(
 ) -> Result<Option<Entry>, EntryError> {
     Ok(entries_of(program, index, composition)?
         .into_iter()
-        .find(|entry| entry.rendered == path))
+        .find(|entry| entry.name == path))
 }
 
 /// Returns the value `composition` holds at `place`, where a run wrote one.
@@ -377,6 +389,7 @@ mod tests {
     fn entry(ordinal: usize) -> Entry {
         Entry {
             rendered: nested_paths()[ordinal - 1].clone(),
+            name: nested_paths()[ordinal - 1].clone(),
             pointer: NESTED[ordinal - 1].to_owned(),
             others: NESTED
                 .iter()
@@ -538,6 +551,7 @@ mod tests {
         let held = nested();
         let root = Entry {
             rendered: String::from("/"),
+            name: String::from("/"),
             pointer: String::new(),
             others: Vec::new(),
             ordinal: 1,
