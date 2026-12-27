@@ -420,6 +420,7 @@ fn messages_wait_a_week_for_their_patient_unless_a_site_says_otherwise()
     let unset = waiting("")?;
     assert_eq!(Duration::from_hours(168), unset.retention);
     assert_eq!(1_000, unset.messages);
+    assert_eq!(256 * 1024 * 1024, unset.bytes);
     let set = waiting("\n[hl7v2.waiting]\nretention = \"0s\"\nmessages = 5\n")?;
     assert_eq!((Duration::ZERO, 5), (set.retention, set.messages));
     assert!(

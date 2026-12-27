@@ -6,6 +6,9 @@
 //! `FERROBRIDGE_E2E=1` admits the harness. No specification governs what a
 //! receiver keeps: our own design.
 
+mod changes;
+mod site;
+
 use std::error::Error;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -13,15 +16,16 @@ use std::time::Duration;
 
 use ferrobridge_operator_api::failures::{FailureSummary, State};
 use ferrobridge_server::failures::queue::{Filter, Queue};
-use ferrobridge_server::hl7v2::waiting::store::{Bounds, Waiting};
+use ferrobridge_server::hl7v2::waiting::store::{Bounds, Waiting, sweep};
 use ferrobridge_server::inbound::event::{Change, DedupeKey, Event};
 use ferrobridge_server::inbound::store::{InboxStore, Returned};
 use ferrobridge_server::store::Store;
 use ferrobridge_testkit::containers;
 use wiremock::{Mock, Request, ResponseTemplate, matchers};
 
-use super::{CONTROL_ID, Lane, PATIENTS, Running, face_settings, oru_r01, segments};
+use super::{CONTROL_ID, Lane, PATIENTS, Running, adt_a01, face_settings, oru_r01, segments};
 use crate::facade::ehr_body;
+use crate::operator::registers::Surface;
 use crate::support::PIX_PATH;
 
 /// The number of the patient in [`oru_r01`].
@@ -31,6 +35,7 @@ const NUMBER: &str = "synthetic-subject-0001";
 const WEEK: Bounds = Bounds {
     retention: Duration::from_hours(168),
     messages: 1_000,
+    bytes: 256 * 1024 * 1024,
 };
 
 /// A face that keeps messages, over a state store of its own.
@@ -55,6 +60,20 @@ impl Keeping {
         bounds: Bounds,
         change: impl FnOnce(&mut Lane, &Store),
     ) -> Result<Option<Self>, Box<dyn Error>> {
+        let set = (
+            std::path::Path::new(super::FIXTURES),
+            "ferrobridge.diagnose.v1",
+            ferrobridge_testkit::fixtures::DIAGNOSE_OPT,
+        );
+        Self::start_set(bounds, change, set).await
+    }
+
+    /// As [`Self::start`], over the mappings, the template and its text in `set`.
+    async fn start_set(
+        bounds: Bounds,
+        change: impl FnOnce(&mut Lane, &Store),
+        set: (&std::path::Path, &str, &str),
+    ) -> Result<Option<Self>, Box<dyn Error>> {
         let Some((postgres, store)) = crate::store::sealed_store().await? else {
             return Ok(None);
         };
@@ -64,8 +83,18 @@ impl Keeping {
         lane.waiting = Some(waiting(&store, bounds)?);
         change(&mut lane, &store);
         let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
+        let routes = lane.routes()?;
+        let wiring = (
+            lane.listeners,
+            routes,
+            lane.inbox,
+            lane.failures,
+            lane.waiting,
+        );
+        let running = Box::pin(Running::start_set(wiring, lookup, None, set)).await?;
+        patient_is(&running, SAM).await;
         Ok(Some(Self {
-            running: Running::start_with(lane, lookup).await?,
+            running,
             queue,
             store,
             _postgres: postgres,
@@ -213,11 +242,7 @@ async fn a_result_waits_for_a_registration_that_came_by_an_adt_message()
     let worker = uuid::Uuid::new_v4();
     let items = inbox.claim(worker, Duration::from_mins(1), 1).await?;
     keeping
-        .sent(
-            &oru_r01(CONTROL_ID),
-            "AE",
-            "the patient is being registered",
-        )
+        .sent(&oru_r01(CONTROL_ID), "AE", "not in the record")
         .await?;
     let entry = keeping.entry(CONTROL_ID).await?;
     assert_eq!("patient-being-registered", entry.reason_code);
@@ -226,61 +251,6 @@ async fn a_result_waits_for_a_registration_that_came_by_an_adt_message()
     registered.store(true, Ordering::SeqCst);
     assert!(keeping.look().await?);
     assert_eq!(1, keeping.running.contributions().await);
-    keeping.running.stop().await
-}
-
-#[tokio::test]
-async fn the_results_of_a_patient_are_stored_in_the_order_they_were_made()
--> Result<(), Box<dyn Error>> {
-    let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
-        return Ok(());
-    };
-    let registered = keeping.running.unknown_patient().await;
-    let (first, second) = (result("MSG-1", "01", "4.1"), result("MSG-2", "02", "7.2"));
-    keeping.sent(&second, "AE", "not in the record").await?;
-    keeping.sent(&first, "AE", "earlier messages").await?;
-    registered.store(true, Ordering::SeqCst);
-    // The patient is known, and a newer result still comes after the ones that wait.
-    let third = result("MSG-3", "03", "9.3");
-    keeping.sent(&third, "AE", "earlier messages").await?;
-    for _ in 0..3 {
-        assert!(keeping.look().await?);
-    }
-    let committed = keeping.committed().await;
-    assert_eq!(3, committed.len());
-    for (body, value) in committed.iter().zip(["4.1", "7.2", "9.3"]) {
-        assert!(body.contains(value), "{value} is not in its place");
-    }
-    keeping.running.stop().await
-}
-
-#[tokio::test]
-async fn a_correction_that_comes_while_the_first_result_waits_is_taken_up_after_it()
--> Result<(), Box<dyn Error>> {
-    let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
-        return Ok(());
-    };
-    let registered = keeping.running.unknown_patient().await;
-    keeping
-        .sent(&oru_r01(CONTROL_ID), "AE", "not in the record")
-        .await?;
-    registered.store(true, Ordering::SeqCst);
-    let correction = String::from_utf8(oru_r01("MSG-CORRECTED"))?
-        .replace("20260925143000", "20260925143500")
-        .replace("||5.4|", "||6.1|")
-        .replace("|N|||F|", "|N|||C|");
-    keeping
-        .sent(correction.as_bytes(), "AE", "earlier messages")
-        .await?;
-    assert!(keeping.look().await?);
-    let committed = keeping.committed().await;
-    assert_eq!(1, committed.len());
-    assert!(committed.iter().all(|body| body.contains("5.4")));
-    assert_eq!(1, keeping.kept().await?, "the correction alone waits now");
-    assert_eq!(
-        State::WaitingToRetry,
-        keeping.entry("MSG-CORRECTED").await?.state
-    );
     keeping.running.stop().await
 }
 
@@ -300,32 +270,6 @@ async fn no_message_is_thrown_out_when_the_limit_is_reached() -> Result<(), Box<
     assert_eq!(1, keeping.kept().await?);
     assert_eq!(State::WaitingToRetry, keeping.entry("MSG-1").await?.state);
     assert_eq!("waiting-full", keeping.entry("MSG-2").await?.reason_code);
-    keeping.running.stop().await
-}
-
-#[tokio::test]
-async fn a_message_out_of_time_is_deleted_and_stays_in_the_list() -> Result<(), Box<dyn Error>> {
-    let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
-        return Ok(());
-    };
-    let registered = keeping.running.unknown_patient().await;
-    keeping
-        .sent(&oru_r01(CONTROL_ID), "AE", "keeps it for 7 days")
-        .await?;
-    sqlx::query("UPDATE hl7v2_waiting SET received_at = now() - interval '8 days'")
-        .execute(keeping.store.pool())
-        .await?;
-    registered.store(true, Ordering::SeqCst);
-    assert!(!keeping.look().await?);
-    assert_eq!(0, keeping.kept().await?);
-    assert_eq!(0, keeping.running.contributions().await);
-    let entry = keeping.entry(CONTROL_ID).await?;
-    assert_eq!(State::Parked, entry.state, "a person still sees it");
-    assert!(
-        entry.reason.contains("not registered in time"),
-        "{}",
-        entry.reason
-    );
     keeping.running.stop().await
 }
 
@@ -400,6 +344,158 @@ async fn one_of_two_replicas_takes_a_message_up() -> Result<(), Box<dyn Error>> 
     keeping.running.stop().await
 }
 
+/// The patient of [`oru_r01`] as the index states them: the family name, the
+/// given name, the birth date and the sex.
+const SAM: [&str; 4] = ["SYNTHETIC", "Sam", "1980-01-01", "male"];
+
+/// Has the index hold `patient` by every number (ITI-78).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn patient_is(running: &Running, [family, given, birth, sex]: [&str; 4]) {
+    let patient = serde_json::json!({
+        "resourceType": "Patient", "id": "p1", "active": true,
+        "identifier": [{"system": PATIENTS, "value": NUMBER}],
+        "name": [{"family": family, "given": [given]}],
+        "birthDate": birth, "gender": sex,
+    });
+    let link = "https://pix.example.org/fhir/Patient/_search";
+    let found = serde_json::json!({
+        "resourceType": "Bundle", "type": "searchset", "total": 1,
+        "link": [{"relation": "self", "url": link}],
+        "entry": [{
+            "fullUrl": "https://pix.example.org/fhir/Patient/p1",
+            "resource": patient, "search": {"mode": "match"},
+        }],
+    });
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/pix/Patient/_search"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_raw(found.to_string(), "application/fhir+json"),
+        )
+        .mount(&running.cdr)
+        .await;
+}
+
+impl Keeping {
+    /// Settles the entry of `control` as an operator does, by `retry` or
+    /// `dismiss`.
+    async fn settle(&self, how: &str, control: &str) -> Result<(), Box<dyn Error>> {
+        let id = self.entry(control).await?.id;
+        let body = format!(r#"{{"ids":[{id}],"reason":"compared at the laboratory"}}"#);
+        let request = http::Request::post(format!("/operator/failures/{how}"))
+            .header(http::header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(body))?;
+        let surface = Surface::new(Some(&self.store)).await?;
+        let response = surface.send(request).await?;
+        assert_eq!(http::StatusCode::OK, response.status());
+        let answered = crate::operator::bytes(response).await?;
+        let answered = String::from_utf8_lossy(&answered).into_owned();
+        assert!(answered.contains(r#""outcome":"done""#), "{answered}");
+        Ok(())
+    }
+
+    /// What the history of the entry of `control` says, in order.
+    async fn history(&self, control: &str) -> Result<Vec<String>, Box<dyn Error>> {
+        let id = self.entry(control).await?.id;
+        let entry = self.queue.one(id).await?.ok_or("the entry is there")?;
+        Ok(entry
+            .history
+            .into_iter()
+            .map(|step| format!("{:?} {:?} {:?}", step.kind, step.by, step.detail))
+            .collect())
+    }
+}
+
+/// `message` made ten minutes later as `control`, with `status` in OBX-11.
+fn again(message: &[u8], control: &str, status: &str) -> Vec<u8> {
+    String::from_utf8_lossy(message)
+        .replace("20260925143", "20260925144")
+        .replace(&format!("|{CONTROL_ID}|"), &format!("|{control}|"))
+        .replace("|N|||F|", &format!("|N|||{status}|"))
+        .into_bytes()
+}
+
+#[tokio::test]
+async fn a_result_of_a_known_patient_waits_for_nothing() -> Result<(), Box<dyn Error>> {
+    let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
+        return Ok(());
+    };
+    let registered = keeping.running.unknown_patient().await;
+    let early = result("MSG-1", "01", "4.1");
+    keeping.sent(&early, "AE", "not in the record").await?;
+    registered.store(true, Ordering::SeqCst);
+    let urgent = result("MSG-2", "02", "7.2");
+    keeping.sent(&urgent, "AA", "").await?;
+    assert_eq!(1, keeping.running.contributions().await);
+    assert_eq!(1, keeping.kept().await?, "the early one is still to come");
+    assert!(keeping.look().await?);
+    assert_eq!(2, keeping.running.contributions().await);
+    keeping.running.stop().await
+}
+
+#[tokio::test]
+async fn another_person_by_the_number_is_for_a_person_who_retries_or_dismisses()
+-> Result<(), Box<dyn Error>> {
+    for how in ["retry", "dismiss"] {
+        let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
+            return Ok(());
+        };
+        let registered = keeping.running.unknown_patient().await;
+        let message = String::from_utf8(oru_r01(CONTROL_ID))?.replace("19800101", "19810202");
+        let message = message.as_bytes();
+        keeping.sent(message, "AE", "not in the record").await?;
+        registered.store(true, Ordering::SeqCst);
+        assert!(keeping.look().await?);
+        assert_eq!(0, keeping.running.contributions().await);
+        let entry = keeping.entry(CONTROL_ID).await?;
+        assert_eq!(State::Parked, entry.state);
+        assert!(entry.reason.contains("PID-7"), "{}", entry.reason);
+        assert!(!entry.reason.contains("PID-5") && !entry.reason.contains("PID-8"));
+        assert!(!entry.reason.contains("1981") && !entry.reason.contains("Sam"));
+        assert!(!keeping.look().await?, "it is never stored by itself");
+        keeping.settle(how, CONTROL_ID).await?;
+        let history = keeping.history(CONTROL_ID).await?.join("\n");
+        assert!(history.contains("compared at the laboratory"), "{history}");
+        assert!(history.contains("opened the kept message"), "{history}");
+        let is_stored = how == "retry";
+        assert_eq!(is_stored, keeping.look().await?);
+        assert_eq!(usize::from(is_stored), keeping.committed().await.len());
+        assert_eq!(0, keeping.kept().await?);
+        let state = keeping.entry(CONTROL_ID).await?.state;
+        assert_eq!(is_stored, state == State::Resolved);
+        keeping.running.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_message_that_leaves_out_who_it_is_for_is_for_a_person() -> Result<(), Box<dyn Error>> {
+    for (field, stated, place) in [
+        ("Synthetic^Sam^^^^^L", "", "PID-5"),
+        ("19800101", "", "PID-7"),
+        ("|M\r", "|\r", "PID-8"),
+    ] {
+        let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
+            return Ok(());
+        };
+        let registered = keeping.running.unknown_patient().await;
+        let message = String::from_utf8(oru_r01(CONTROL_ID))?.replace(field, stated);
+        keeping
+            .sent(message.as_bytes(), "AE", "not in the record")
+            .await?;
+        registered.store(true, Ordering::SeqCst);
+        assert!(keeping.look().await?);
+        let entry = keeping.entry(CONTROL_ID).await?;
+        assert_eq!(State::Parked, entry.state);
+        assert!(entry.reason.contains(place), "{}", entry.reason);
+        assert_eq!(0, keeping.running.contributions().await);
+        keeping.running.stop().await?;
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_message_refused_when_it_is_taken_up_stays_with_its_reason() -> Result<(), Box<dyn Error>>
 {
@@ -411,15 +507,83 @@ async fn a_message_refused_when_it_is_taken_up_stays_with_its_reason() -> Result
     // A second result with no name and no time, which the suite's mapping stores nothing of.
     message.extend_from_slice(b"OBX|2|NM|9999-9^^LN||6.1|mmol/L|||||F\r");
     keeping.sent(&message, "AE", "not in the record").await?;
-    keeping
-        .sent(&result("MSG-2", "59", "7.2"), "AE", "earlier messages")
-        .await?;
     registered.store(true, Ordering::SeqCst);
     assert!(keeping.look().await?);
     assert_eq!(State::Parked, keeping.entry(CONTROL_ID).await?.state);
-    assert_eq!(2, keeping.kept().await?, "its content stays for a person");
-    assert!(keeping.look().await?, "the next one does not wait for that");
-    assert_eq!(1, keeping.running.contributions().await);
-    assert_eq!(1, keeping.kept().await?);
+    assert_eq!(1, keeping.kept().await?, "its content stays for a person");
+    keeping.settle("retry", CONTROL_ID).await?;
+    assert!(keeping.look().await?, "a person asked for one more try");
+    assert_eq!(State::Parked, keeping.entry(CONTROL_ID).await?.state);
     keeping.running.stop().await
+}
+
+#[tokio::test]
+async fn a_cdr_that_is_away_leaves_the_message_waiting() -> Result<(), Box<dyn Error>> {
+    let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
+        return Ok(());
+    };
+    let registered = keeping.running.unknown_patient().await;
+    keeping
+        .sent(&oru_r01(CONTROL_ID), "AE", "not in the record")
+        .await?;
+    registered.store(true, Ordering::SeqCst);
+    let away = Mock::given(matchers::method("GET"))
+        .and(matchers::path("/ehr"))
+        .respond_with(ResponseTemplate::new(503))
+        .with_priority(1)
+        .mount_as_scoped(&keeping.running.cdr)
+        .await;
+    assert!(keeping.look().await?);
+    let entry = keeping.entry(CONTROL_ID).await?;
+    assert_eq!(State::WaitingToRetry, entry.state);
+    drop(away);
+    assert!(keeping.look().await?);
+    assert_eq!(State::Resolved, keeping.entry(CONTROL_ID).await?.state);
+    keeping.running.stop().await
+}
+
+#[tokio::test]
+async fn a_message_whose_time_is_over_is_looked_at_once_more() -> Result<(), Box<dyn Error>> {
+    for is_known in [true, false] {
+        let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
+            return Ok(());
+        };
+        let registered = keeping.running.unknown_patient().await;
+        let message = oru_r01(CONTROL_ID);
+        keeping.sent(&message, "AE", "keeps it for 7 days").await?;
+        sqlx::query("UPDATE hl7v2_waiting SET expires_at = now() - interval '1 minute'")
+            .execute(keeping.store.pool())
+            .await?;
+        assert_eq!(0, sweep(&keeping.store).await?, "one look comes first");
+        registered.store(is_known, Ordering::SeqCst);
+        assert!(keeping.running.serving.face.take_waiting().await?);
+        assert_eq!(0, keeping.kept().await?);
+        assert_eq!(usize::from(is_known), keeping.committed().await.len());
+        let entry = keeping.entry(CONTROL_ID).await?;
+        if !is_known {
+            assert_eq!(State::Parked, entry.state, "a person still sees it");
+            assert!(entry.reason.contains("is over"), "{}", entry.reason);
+        }
+        keeping.running.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn nothing_is_kept_of_an_adt_message_or_with_no_retention() -> Result<(), Box<dyn Error>> {
+    let none = Bounds {
+        retention: Duration::ZERO,
+        ..WEEK
+    };
+    for (bounds, message) in [(WEEK, adt_a01(CONTROL_ID)), (none, oru_r01(CONTROL_ID))] {
+        let Some(keeping) = Keeping::start(bounds, |_, _| ()).await? else {
+            return Ok(());
+        };
+        let _registered = keeping.running.unknown_patient().await;
+        let ack = keeping.running.send(&message).await?;
+        assert!(!ack.contains("MSA|AA|"), "{ack}");
+        assert_eq!(0, keeping.kept().await?);
+        keeping.running.stop().await?;
+    }
+    Ok(())
 }

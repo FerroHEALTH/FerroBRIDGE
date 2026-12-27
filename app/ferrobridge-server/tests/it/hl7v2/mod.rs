@@ -748,7 +748,13 @@ impl Running {
         let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
         crate::conform::checked(&cdr, &compiled).await;
         let store = Arc::new(MemoryStore::default());
-        let facade_settings = crate::support::served_identity(&cdr, settings()).await;
+        let mut facade_settings = settings();
+        // What a kept message is held against comes from the index (ITI-78).
+        if wiring.4.is_some() {
+            facade_settings.subject =
+                crate::support::subject_link_naming_merges(facade_settings.subject.namespace());
+        }
+        let facade_settings = crate::support::served_identity(&cdr, facade_settings).await;
         let facade = Arc::new(Facade::new(
             compiled,
             handle(&store),

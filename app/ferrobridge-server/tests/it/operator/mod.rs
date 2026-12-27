@@ -41,7 +41,7 @@ mod omop;
 mod overview;
 mod problem;
 mod programs;
-mod registers;
+pub(crate) mod registers;
 mod samples;
 mod save;
 mod sources;
@@ -399,7 +399,7 @@ impl Case {
 }
 
 /// Reads the body of `response` as bytes.
-async fn bytes(response: http::Response<Body>) -> Result<Vec<u8>, Box<dyn Error>> {
+pub(crate) async fn bytes(response: http::Response<Body>) -> Result<Vec<u8>, Box<dyn Error>> {
     Ok(axum::body::to_bytes(response.into_body(), 1024 * 1024)
         .await?
         .to_vec())

@@ -258,6 +258,14 @@ impl AppState {
         self
     }
 
+    /// Returns this state over `store`, which the queues and records of the
+    /// operator API are read from.
+    #[must_use]
+    pub fn with_store(mut self, store: crate::store::Store) -> Self {
+        self.store = Some(store);
+        self
+    }
+
     /// Returns this state sending its notifications through `notifier`.
     #[must_use]
     pub fn with_notifier(mut self, notifier: Arc<crate::notify::Notifier>) -> Self {

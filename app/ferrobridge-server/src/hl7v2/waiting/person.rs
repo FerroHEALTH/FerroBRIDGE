@@ -40,7 +40,7 @@ impl Face {
     ///
     /// Returns [`Waits::Unlike`] with the fields that differ or that one of the
     /// two leaves out, and [`Waits::Uncompared`] when the index does not answer.
-    pub(super) async fn same_person(
+    pub(in crate::hl7v2) async fn same_person(
         &self,
         ready: &Ready,
         number: &SourceIdentifier,
