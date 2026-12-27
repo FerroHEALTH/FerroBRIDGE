@@ -11,10 +11,12 @@ use fhirconnect::engine::library::request::Standing;
 use crate::cdr::CdrClient;
 use crate::facade::Facade;
 use crate::facade::engine::entry::Entry;
+use crate::facade::handlers::not_given::NotGiven;
 use crate::facade::handlers::render;
 use crate::facade::handlers::search::Plan;
 use crate::facade::handlers::search::Row;
 use crate::facade::handlers::search::include;
+use crate::facade::ingest::Refused;
 use crate::facade::ingest::binding::EntrySite;
 use crate::facade::orders::Orders;
 use crate::facade::reply::Refusal;
@@ -26,6 +28,9 @@ use crate::identity::record::CompositionBinding;
 /// the identity map holds: the entry's own resource and every resource of
 /// the searched type its mapping creates ([`render::render_units`]), each
 /// kept when it carries an id every `_id` occurrence names.
+///
+/// An entry that holds several values where its resource takes one is named in
+/// place of its resources, under the same `_id`s.
 pub(super) async fn render_entry(
     facade: &Facade,
     client: &CdrClient,
@@ -33,7 +38,7 @@ pub(super) async fn render_entry(
     read: &Row,
     entry: &Entry,
     orders: &Orders<'_>,
-) -> Result<Vec<Match>, Refusal> {
+) -> Result<Mapped, Refusal> {
     let (id, _binding) = facade
         .ingest(client.clone())
         .bind_entry(site_of(plan, read, entry))
@@ -47,11 +52,23 @@ pub(super) async fn render_entry(
         &id,
         Read::Answered(&order),
     )
-    .await?;
+    .await;
+    let units = match units {
+        Ok(units) => units,
+        Err(refused) => {
+            let named = (plan.declared.resource_type(), &id);
+            let entry = NotGiven::of(refused, named, &read.version, entry)?;
+            return Ok(if is_asked(plan, &id) {
+                Mapped::NotGiven(entry)
+            } else {
+                Mapped::Given(Vec::new())
+            });
+        }
+    };
     let mut matches = Vec::with_capacity(units.own.len());
     for (unit, rendered) in units.own {
         render::log_outcome(&rendered);
-        if plan.named.iter().all(|named| named.contains(unit.as_str())) {
+        if is_asked(plan, &unit) {
             let included = include::follow(
                 plan.includes,
                 &rendered.body,
@@ -65,7 +82,21 @@ pub(super) async fn render_entry(
             });
         }
     }
-    Ok(matches)
+    Ok(Mapped::Given(matches))
+}
+
+/// What one entry of a row comes to.
+#[derive(Debug)]
+pub(super) enum Mapped {
+    /// The resources it answers.
+    Given(Vec<Match>),
+    /// The entry, which matches and is not given.
+    NotGiven(NotGiven),
+}
+
+/// Whether every `_id` occurrence of `plan` names `id`.
+pub(super) fn is_asked(plan: &Plan<'_>, id: &FhirResourceId) -> bool {
+    plan.named.iter().all(|named| named.contains(id.as_str()))
 }
 
 /// Returns where `entry` of the row `read` stands, served as the searched
@@ -100,7 +131,7 @@ pub(super) async fn entry_units(
     (read, entry): (&Row, &Entry),
     id: &FhirResourceId,
     why: Read<'_>,
-) -> Result<render::Units, Refusal> {
+) -> Result<render::Units, Refused> {
     let Row {
         ehr_id,
         version,

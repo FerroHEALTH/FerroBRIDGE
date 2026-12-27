@@ -368,6 +368,24 @@ stand in the extension
 `https://ferrobridge.eu/fhir/StructureDefinition/recorded-value`, and a `note` quotes
 them. No specification governs these forms: our own design.
 
+### When a resource would need one of several values
+
+Some entries hold several values where the whole resource stands for one, such as a report with
+two events, with the numbers of two orders or with two statuses. No mapping says which one holds,
+and the facade never picks one unseen, so it gives no resource for such an entry.
+
+| Interaction | Answer |
+|---|---|
+| search | the other matches, and an `OperationOutcome` entry (`search.mode` `outcome`) with one `warning` for each such entry of the page. `Bundle.total` counts it, since it matches |
+| read, vread, `$document` | `422` with the issue code `processing`, in the same words |
+
+The words name the resource, the composition version, the path of the entry and the path of the
+values, and never a value: **read that entry in the CDR**. An application that shows a list has to
+show this warning beside it, since the list lacks something the record holds.
+
+An entry the facade cannot give for another reason, such as a unit FHIR cannot carry, still answers
+`500`, a search included. No specification governs these answers: our own design.
+
 ## Drafts
 
 A clinician can save a composition before it is finished. openEHR marks such a
