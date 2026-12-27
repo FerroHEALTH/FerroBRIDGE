@@ -383,6 +383,28 @@ impl ResultRecord {
             .retain(|report| !(is_one(report) && report.results.is_empty()));
     }
 
+    /// Has the report `id` of the type `kind` stand again, without a result, when its last
+    /// ones were taken back: the message that did it brings a new one in their place, and
+    /// its composition goes on.
+    pub fn reopen(&mut self, (kind, id): (&str, &str)) {
+        let is_one = |report: &&Report| report.kind == kind && report.id == id;
+        if self.reports.iter().any(|report| is_one(&report)) {
+            return;
+        }
+        if let Some(gone) = self.withdrawn.iter().rfind(is_one) {
+            let frame = Frame {
+                corrected: Some(String::from("corrected")),
+                ..gone.frame.clone()
+            };
+            self.reports.push(Report {
+                frame,
+                results: Vec::new(),
+                withdrawn_by: BTreeSet::new(),
+                ..gone.clone()
+            });
+        }
+    }
+
     /// Remembers that the message `by` takes back the result `what` of the report `id` of
     /// the type `kind`, which was taken back before, and returns whether that is new.
     pub fn taken_again(&mut self, (kind, id): (&str, &str), what: &Digest, by: &Digest) -> bool {
@@ -689,6 +711,34 @@ mod tests {
             gone.iter()
                 .all(|one| one.at.is_some() && one.nodes.is_empty())
         );
+    }
+
+    #[test]
+    fn a_report_whose_last_result_is_replaced_goes_on_with_its_version() {
+        let mut held = record(&["K"]);
+        if let Some(report) = held.reports.first_mut() {
+            report.version = Some(String::from("a::cdr::2"));
+        }
+        let before = held.reports.clone();
+        held.reopen(("DiagnosticReport", "one"));
+        assert_eq!(before, held.reports, "it stands");
+        let out = TakenOut {
+            what: Digest::of(b"K"),
+            at: None,
+            by: Some(Digest::of(b"message")),
+        };
+        held.take_out(("DiagnosticReport", "one"), &[out]);
+        assert!(held.reports.is_empty());
+        held.reopen(("DiagnosticReport", "two"));
+        assert!(held.reports.is_empty(), "nobody knows that one");
+        held.reopen(("DiagnosticReport", "one"));
+        let [report] = held.reports.as_slice() else {
+            panic!("one report: {:?}", held.reports);
+        };
+        assert_eq!(Some("a::cdr::2"), report.version.as_deref());
+        assert_eq!(Some("corrected"), report.frame.corrected.as_deref());
+        assert!(report.results.is_empty() && report.withdrawn_by.is_empty());
+        assert_eq!(1, held.withdrawn.len(), "what was taken back is remembered");
     }
 
     #[test]

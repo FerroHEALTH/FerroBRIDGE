@@ -32,14 +32,18 @@ pub(super) enum Taken {
     Part(Part, Vec<Digest>),
 }
 
-/// Returns what a message whose results are `planned` does to `report`. `said`
-/// is what it says of all its results, which the report `takes` or not.
+/// Returns what a message whose results are `planned` does to `report`, which stands
+/// without the results `leaving` that the same message takes back. `said` is what it
+/// says of all its results, which the report `takes` or not.
+///
+/// A report that a result leaves is changed in a part, which takes that one out.
 ///
 /// # Errors
 ///
 /// Returns why nothing is changed.
 pub(super) fn taken(
-    (report, said): (&Report, &Frame),
+    (report, leaving): (&Report, &[Stored]),
+    said: &Frame,
     takes: bool,
     planned: &[Planned<'_, '_>],
 ) -> Result<Taken, Why> {
@@ -61,13 +65,15 @@ pub(super) fn taken(
     {
         return Err(Why::OtherMeasurement);
     }
-    let covered = report.results.iter().all(|stored| {
-        planned
-            .iter()
-            .any(|(one, _, _)| one.unit.said.what == stored.what)
-    });
+    let covered = leaving.is_empty()
+        && report.results.iter().all(|stored| {
+            planned
+                .iter()
+                .any(|(one, _, _)| one.unit.said.what == stored.what)
+        });
     // A result that has no node of its own has a composition to itself.
-    let scattered = report.results.iter().any(|stored| stored.nodes.is_empty());
+    let mut standing = report.results.iter().chain(leaving);
+    let scattered = standing.any(|stored| stored.nodes.is_empty());
     // The whole report takes the place of the old one when nothing that stands goes with it.
     let whole =
         altered && !planned.iter().any(says_less) && (scattered || planned.iter().any(restates));
@@ -275,7 +281,7 @@ mod tests {
         let judged = |potassium: &str| {
             let message = [sent("K", potassium), sent("Na", "F")];
             let planned = planned(&report, &message).expect("no result is refused alone");
-            taken((&report, &Frame::default()), true, &planned)
+            taken((&report, &[]), &Frame::default(), true, &planned)
         };
         assert!(matches!(judged("R"), Err(Why::StillFinal)));
         assert!(matches!(judged("F"), Ok(Taken::Whole)));

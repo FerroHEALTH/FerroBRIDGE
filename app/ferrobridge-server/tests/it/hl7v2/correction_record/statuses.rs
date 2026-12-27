@@ -15,10 +15,10 @@ use super::{
 
 /// A result as the record holds it: its test, whether it has a value, and the
 /// name of its status.
-type Line = (String, bool, String);
+pub(super) type Line = (String, bool, String);
 
 /// Returns the line of `code`.
-fn line(code: &str, has_value: bool, status: &str) -> Line {
+pub(super) fn line(code: &str, has_value: bool, status: &str) -> Line {
     (code.to_owned(), has_value, status.to_owned())
 }
 
@@ -243,7 +243,7 @@ async fn a_result_that_is_not_verified_never_takes_the_place_of_a_final_one()
 }
 
 /// Returns the ERR segment of `ack` that tells `why`.
-fn told(ack: &str, why: &str) -> Result<String, Box<dyn Error>> {
+pub(super) fn told(ack: &str, why: &str) -> Result<String, Box<dyn Error>> {
     let errors = segments(ack, "ERR");
     let found = errors.into_iter().find(|error| error.contains(why));
     Ok(found

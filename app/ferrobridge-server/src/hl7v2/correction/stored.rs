@@ -130,6 +130,12 @@ pub struct Settling<'f> {
     pub(super) carriers: BTreeSet<usize>,
     /// The results that are taken back, to be remembered.
     pub(super) taken: Vec<TakenBack>,
+    /// The results the message takes back that stand, by the type and the id of their
+    /// report. What else it says is held against what stands without them.
+    pub(super) leaving: BTreeMap<(String, String), Vec<Stored>>,
+    /// The place of each OBX of a result that a newer message set, so nothing of it is
+    /// taken in.
+    pub(super) passed_over: BTreeSet<usize>,
     /// The results the message takes back that were taken back before.
     pub(super) taken_again: Vec<TakenAgain>,
     /// Whether the message was stored before, and only what the rows lack of it is written.
@@ -222,28 +228,29 @@ pub(in crate::hl7v2) async fn settle<'f>(
     let mut patient = Patient::Unasked(run);
     for (order, key) in found.into_iter().zip(keys) {
         settling.drop_entries(&order, pairs.as_deref())?;
-        if let Some((sent, key)) = readable(&order, key.clone(), pairs.as_deref())? {
+        let told = readable(&order, key.clone(), pairs.as_deref())?;
+        let withdrawal = if order.withdrawn.is_empty() {
+            None
+        } else {
+            let key = key.ok_or(Unsettled::Refused(Refusal {
+                why: Why::Withdrawal(Fault::Unnumbered),
+                at: ("OBR", order.sequence, 3),
+            }))?;
+            let row = settling.row(facade, key).await?;
+            let asked = (ingest, bundle, &mut patient);
+            let entries = pairs.as_deref().unwrap_or_default();
+            Some(Box::pin(settling.meant(facade, asked, (row, &order), entries)).await?)
+        };
+        if let Some((sent, key)) = told {
             settling.restate(&sent);
             let row = settling.row(facade, key).await?;
             Box::pin(settling.apply(facade, (ingest, bundle, &mut patient), (row, &order), sent))
                 .await?;
         }
-        if order.withdrawn.is_empty() {
-            continue;
+        if let Some(withdrawal) = withdrawal {
+            let reports = of_kind(bundle, REPORT);
+            Box::pin(settling.take_back(facade, ingest, withdrawal, &reports)).await?;
         }
-        let key = key.ok_or(Unsettled::Refused(Refusal {
-            why: Why::Withdrawal(Fault::Unnumbered),
-            at: ("OBR", order.sequence, 3),
-        }))?;
-        let row = settling.row(facade, key).await?;
-        let asked = (ingest, bundle, &mut patient);
-        Box::pin(settling.take_back(
-            facade,
-            asked,
-            (row, &order),
-            pairs.as_deref().unwrap_or_default(),
-        ))
-        .await?;
     }
     settling.results = results.iter().map(|(place, _, _)| *place).collect();
     Ok(settling)
@@ -343,6 +350,7 @@ impl<'f> Settling<'f> {
         first.dropped = settled.dropped;
         first.dropped_urls = settled.dropped_urls;
         first.dropped_results = settled.dropped_results;
+        first.passed_over = settled.passed_over;
         // A report that stays corrected is told as one.
         first.kept = settled.kept;
         let carriers = settled.carriers;
@@ -453,6 +461,10 @@ impl<'f> Settling<'f> {
             .get(row)
             .map_or_default(|row| row.record.reports.clone());
         known.retain(|report| !of_another(report));
+        for report in &mut known {
+            let leaving = self.leaving_of(report);
+            (report.results).retain(|stored| leaving.iter().all(|one| one.what != stored.what));
+        }
         let mut others = patient.others(facade, (ingest, bundle), &mut known).await?;
         let (mut gone, mut lost) = self.rows.get(row).map_or_default(|row| {
             let record = &row.record;
@@ -623,10 +635,12 @@ impl<'f> Settling<'f> {
         let planned = planned(report, sent)?;
         self.left_out.extend(left_out(&planned));
         self.outranked.extend(outranked(&planned));
+        let older = planned.iter().filter(|one| one.2 == Some(Plan::Older));
+        (self.passed_over).extend(older.flat_map(|(one, ..)| &one.unit.segments));
         self.keep((place, report), said, &planned);
         let entries = sent.iter().flat_map(Sent::places).collect();
         self.unkept |= takes && adds;
-        let done = taken((report, said), takes, &planned)
+        let done = taken((report, self.leaving_of(report)), said, takes, &planned)
             .map_err(|why| shown_at(&planned, why, correction.unwrap_or(first)).refused(why))?;
         let mut superseded = false;
         let (part, recorded) = match done {

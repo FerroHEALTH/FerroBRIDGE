@@ -147,3 +147,230 @@ impl Settling<'_> {
         self.again.extend(ended(planned));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::{ended, kept_beside, outranked};
+    use crate::hl7v2::correction::answer;
+    use crate::hl7v2::correction::changes::{Planned, left_out};
+    use crate::hl7v2::correction::matching::why;
+    use crate::hl7v2::correction::plan::{Plan, Said, Status, decide};
+    use crate::hl7v2::correction::read::{Unit, Written};
+    use crate::hl7v2::correction::sent::Sent;
+    use crate::identity::placed::Digest;
+    use crate::identity::result::{Mark, Stored};
+
+    /// What a result does, and a part of what its sender is told, empty for nothing.
+    type Answer = (&'static str, &'static str);
+
+    /// An OBX of a result: its OBX-11 and its OBX-5.
+    type Line = (&'static str, &'static str);
+
+    /// What stands says the same.
+    const SAME: Answer = ("same", "");
+    /// The result takes the place of the one that stands.
+    const REPLACES: Answer = ("replaces", "");
+    /// The result corrects the one that stands.
+    const CORRECTS: Answer = ("corrects", "");
+    /// It ends a value that was not final.
+    const ENDS: Answer = ("replaces", "no longer stand");
+    /// A final one stands.
+    const FINAL: Answer = ("same", "the final result still stands");
+    /// One that cannot be obtained stands.
+    const NONE: Answer = ("same", "it cannot be obtained, which still stands");
+    /// It says something that is not taken in.
+    const KEPT: Answer = ("kept", "not stored from this one: OBX 1");
+    /// The same, and a final one stands.
+    const KEPT_FINAL: Answer = ("kept", "the final result still stands");
+    /// The same, and one that cannot be obtained stands.
+    const KEPT_NONE: Answer = ("kept", "it cannot be obtained, which still stands");
+    /// Another value, and no correction.
+    const OTHER: Answer = ("AE", "came again with another value");
+    /// The value is left out.
+    const LEFT: Answer = ("AE", "came again without a value");
+    /// A value stands that has to be taken away first.
+    const STANDS: Answer = ("AE", "first take it away");
+    /// It gives no result and brings something.
+    const BRINGS: Answer = ("AE", "has something in OBX-5");
+
+    /// A result whose OBX segments are `lines`, each its OBX-11 and OBX-5, in a message
+    /// of `minute`.
+    fn sent(lines: &[Line], minute: u8) -> Sent<'static> {
+        let digest = |value: &str| Digest::of(value.as_bytes());
+        let mut statuses = lines.iter().map(|(status, _)| Status::of(Some(status)));
+        let first = statuses.next().expect("a result has a line");
+        let written = || lines.iter().map(|(_, value)| *value);
+        let value = written().find(|value| !["", "\"\""].contains(value));
+        let content = written().filter(|value| !value.is_empty()).map(digest);
+        Sent {
+            unit: Unit {
+                segments: (1..=lines.len()).collect(),
+                measured: None,
+                ended: None,
+                code: String::from("K"),
+                withdraws: false,
+                timed: false,
+                written: Written::Whole,
+                said: Said {
+                    status: statuses.fold(first, Status::with),
+                    what: digest("potassium"),
+                    value: value.map(digest),
+                    number: value.map(digest),
+                    clears: written().any(|value| value == "\"\""),
+                    content: content.collect::<BTreeSet<Digest>>(),
+                    mark: Mark::default(),
+                    at: format!("2026-12-04T09:{minute:02}:00Z").parse().ok(),
+                },
+            },
+            entries: Vec::new(),
+        }
+    }
+
+    /// The result `lines` left.
+    fn stored(lines: &[Line]) -> Stored {
+        let said = sent(lines, 10).unit.said;
+        Stored {
+            finality: said.status.finality(),
+            what: said.what,
+            value: said.value,
+            number: said.number,
+            content: said.content,
+            mark: said.mark,
+            corrected: None,
+            at: said.at,
+            told: None,
+            nodes: Vec::new(),
+        }
+    }
+
+    /// What `one` does to `stands`, and all that its sender is told of it.
+    fn answered(stands: &Stored, one: &Sent<'_>) -> (&'static str, String) {
+        let plan = match decide(stands, &one.unit.said) {
+            Ok(plan) => plan,
+            Err(refusal) => return ("AE", answer::of_result(why(refusal)).1.to_owned()),
+        };
+        let planned: [Planned<'_, '_>; 1] = [(one, Some(stands), Some(plan))];
+        let told = outranked(&planned).into_iter().map(|one| one.told);
+        let told = told.chain(ended(&planned)).chain(kept_beside(&planned));
+        let mut told: Vec<String> = told.map(|(_, why)| why.to_owned()).collect();
+        told.extend(answer::left_out(&left_out(&planned)));
+        let does = match plan {
+            Plan::Replace { corrects: true } => "corrects",
+            Plan::Replace { corrects: false } => "replaces",
+            Plan::Same => "same",
+            Plan::Kept => "kept",
+            Plan::Older => "older",
+        };
+        (does, told.join(" "))
+    }
+
+    /// What can stand, the columns of [`ROWS`]. A result of which nothing stands is new, and
+    /// `decide` is not asked.
+    const STANDING: [(&str, &[Line]); 6] = [
+        ("a preliminary value", &[("P", "5.4")]),
+        ("a pending result", &[("I", "")]),
+        ("a value verified in part", &[("F", "5.4"), ("R", "")]),
+        ("a final value", &[("F", "5.4")]),
+        ("a final result without a value", &[("F", "")]),
+        ("a test that gave no result", &[("X", "")]),
+    ];
+
+    /// What each result does to each of [`STANDING`].
+    // TODO(#3522): `P` with `""` over a preliminary value is told at its line alone.
+    // TODO(#3523): `X` with a value over a pending result is stored with it.
+    // TODO(#3528): `F` with `""` takes the place of a test that gave no result.
+    const ROWS: [(&[Line], [Answer; 6]); 17] = [
+        (
+            &[("F", "5.4")],
+            [REPLACES, REPLACES, REPLACES, SAME, OTHER, REPLACES],
+        ),
+        (
+            &[("F", "4.5")],
+            [REPLACES, REPLACES, REPLACES, OTHER, OTHER, REPLACES],
+        ),
+        (&[("F", "")], [LEFT, REPLACES, LEFT, LEFT, SAME, SAME]),
+        (
+            &[("F", "\"\"")],
+            [REPLACES, REPLACES, REPLACES, OTHER, REPLACES, REPLACES],
+        ),
+        (&[("C", "4.5")], [CORRECTS; 6]),
+        (&[("C", "")], [LEFT, REPLACES, LEFT, LEFT, SAME, SAME]),
+        (&[("C", "\"\"")], [CORRECTS; 6]),
+        (
+            &[("P", "5.4")],
+            [SAME, REPLACES, FINAL, FINAL, OTHER, REPLACES],
+        ),
+        (
+            &[("P", "4.5")],
+            [REPLACES, REPLACES, OTHER, OTHER, OTHER, REPLACES],
+        ),
+        (&[("P", "")], [SAME, SAME, FINAL, FINAL, FINAL, NONE]),
+        (
+            &[("P", "\"\"")],
+            [
+                KEPT, REPLACES, KEPT_FINAL, KEPT_FINAL, KEPT_FINAL, KEPT_NONE,
+            ],
+        ),
+        (
+            &[("X", "")],
+            [ENDS, REPLACES, STANDS, STANDS, REPLACES, SAME],
+        ),
+        (
+            &[("X", "4.5")],
+            [BRINGS, REPLACES, STANDS, STANDS, BRINGS, REPLACES],
+        ),
+        (
+            &[("C", ""), ("R", "")],
+            [LEFT, REPLACES, LEFT, LEFT, FINAL, NONE],
+        ),
+        (
+            &[("F", ""), ("R", "")],
+            [LEFT, REPLACES, LEFT, LEFT, FINAL, NONE],
+        ),
+        (
+            &[("F", "\"\""), ("R", "")],
+            [REPLACES, REPLACES, REPLACES, OTHER, KEPT_FINAL, KEPT_NONE],
+        ),
+        (&[("C", "\"\""), ("R", "")], [CORRECTS; 6]),
+    ];
+
+    // NOTE: HL7 table 0085 and HL7 v2.5.1 §2.5.3 (`""` deletes) say what a status and a value mean;
+    // no specification says what a receiver does with one over another: our own design.
+    #[test]
+    fn every_status_over_every_standing_value_has_one_answer_and_its_text() {
+        // Each does what the first one does.
+        let alike = [
+            ("F", ["F", "V", "B"]),
+            ("C", ["C", "A", "A"]),
+            ("P", ["R", "S", "I"]),
+        ];
+        for (lines, answers) in ROWS {
+            let first = lines.first().map(|(status, _)| *status);
+            let same = alike.iter().find(|(status, _)| Some(*status) == first);
+            for status in same.map_or([""; 3], |(_, same)| *same) {
+                let mut lines = lines.to_vec();
+                if let Some(line) = lines.first_mut().filter(|_| !status.is_empty()) {
+                    line.0 = status;
+                }
+                for turned in [false, true] {
+                    if turned {
+                        lines.reverse();
+                    }
+                    let one = sent(&lines, 20);
+                    for ((name, stands), (does, text)) in STANDING.iter().zip(answers) {
+                        let (done, told) = answered(&stored(stands), &one);
+                        assert_eq!(does, done, "{lines:?} over {name}: {told}");
+                        assert_eq!(
+                            text.is_empty(),
+                            told.is_empty(),
+                            "{lines:?} over {name}: {told}"
+                        );
+                        assert!(told.contains(text), "{lines:?} over {name}: {told}");
+                    }
+                }
+            }
+        }
+    }
+}

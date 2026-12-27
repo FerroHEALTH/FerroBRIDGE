@@ -107,6 +107,7 @@ fn place(
 ) {
     let id = entry.id.as_str();
     record.find_again((&entry.resource_type, id), &result.what);
+    record.reopen((&entry.resource_type, id));
     let held = record
         .reports
         .iter_mut()
@@ -200,6 +201,14 @@ impl Settling<'_> {
         let _claim = self.claim;
         let mut rows = self.rows;
         let mut changed = BTreeSet::new();
+        // What is taken back goes first, since the message can bring the test anew.
+        for taken in self.taken {
+            if let Some(row) = rows.get_mut(taken.row) {
+                let (kind, id) = &taken.report;
+                row.record.take_out((kind, id), &taken.results);
+                changed.insert(taken.row);
+            }
+        }
         for set in self.set {
             let (Some(ingested), Some(row)) = (ingested, rows.get_mut(set.row)) else {
                 continue;
@@ -244,13 +253,6 @@ impl Settling<'_> {
                 if row.record.taken_again((kind, id), &one.what, &one.by) {
                     changed.insert(one.row);
                 }
-            }
-        }
-        for taken in self.taken {
-            if let Some(row) = rows.get_mut(taken.row) {
-                let (kind, id) = &taken.report;
-                row.record.take_out((kind, id), &taken.results);
-                changed.insert(taken.row);
             }
         }
         if let Some(ingested) = ingested {

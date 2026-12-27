@@ -1030,7 +1030,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 |---|---|
 | A whole segment, such as an allergy (`AL1`), a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
 | A result line (`OBX`) | It is not stored, as for a line that states no result: OBX-11 `N` (not asked) or `O` (order detail), with an empty OBX-5 |
-| The value of a result that says it is final (OBX-11 `F`, `C`, `A`, `B` or `V`), at its OBX-5 | OBX-5 is empty, or `""`, which deletes the value. The result is stored without a value, with the status it has, and a unit alone (OBX-6) is not stored. The warning says which of the two it is. An empty line of a text whose other lines hold something is not named |
+| The value of a result that says it is final (OBX-11 `F`, `C`, `A`, `B` or `V`), at its OBX-5 | OBX-5 is empty, or `""`, which deletes the value. The result is stored without a value, with the status it has, and a unit alone (OBX-6) is not stored. The warning says which of the two it is. An empty line of a text whose other lines hold something is not named, and neither is a result that is passed over because a newer message set it |
 | A reference range (OBX-7) | Its result is stored without it |
 | Fields of an order that change how its result is read: the volume (OBR-9), the danger code (OBR-12), the clinical information (OBR-13), the reason (OBR-31), the comment of the collector (OBR-39), the modifier of the procedure (OBR-45), and what the placer and the filler add to the test, such as its side or the position of the patient (OBR-46, OBR-47) | The record does not hold the field, also when the rest of the segment is stored |
 | The additives, the modifier of the body site, such as the side, and the modifier of the collection method in the specimen source of an order (OBR-15.2, OBR-15.5, OBR-15.6) | As above. The warning names the component |
@@ -1389,7 +1389,7 @@ our own design.
 HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11). The
 bridge finds the result it stored by four things of the message: the filler order
 number (OBR-3) with who gave it, the test that was ordered (OBR-4), the result's own
-test and sub-ID (OBX-3, OBX-4), and the device that measured it when it names one
+test and sub-ID (OBX-3, OBX-4; the alternate code when OBX-3 has nothing else), and the device that measured it when it names one
 (OBX-18). Of a test that was measured at several times, it takes the result of the
 time the message names. A number without an assigning authority is the sender's own
 (MSH-3 and MSH-4). It changes nothing in the record of another patient than the
@@ -1403,7 +1403,7 @@ specification says how a receiver finds a result again: this is our own design.
 | `X` after a final result that has no value | The result becomes Cancelled, in a new version, also when it was corrected. The comment that stands stays with it, beside one that the message brings, and the `AA` says so |
 | `X` with an empty OBX-5, after a value that is not final (`P`, `R` or `S`) | The result becomes Cancelled without a value, in a new version, with the comment that the message brings. The version before keeps the value, and the `AA` says at OBX-11 that it no longer stands. An older message (MSH-7) changes nothing |
 | `X` with something in OBX-5, after a value that is not final | `AE`: the value still stands. Leave OBX-5 empty and send the words as a comment (NTE) |
-| `X` after a final or a corrected result that has a value, also when `X` brings a value or a comment itself | `AE`: the value still stands. Send `C` with `""` in OBX-5 first, which takes the value away, and then `X` |
+| `X` after a result that has a value and is final, corrected or verified in part, also when `X` brings a value or a comment itself | `AE`: the value still stands. Send `C` with `""` in OBX-5 first, which takes the value away, and then `X` |
 | `X` with something in OBX-5, after a final result that has no value | `AE`: leave OBX-5 empty and send the words as a comment (NTE) |
 | `X` after `X` with another comment, reference range, flag or method | `AE`: send the comment that holds with `C` first, and then `X` |
 | A result that says what the record holds already, or less | Nothing is stored, and the message is answered `AA`. A comment that stands stays |
@@ -1415,8 +1415,9 @@ specification says how a receiver finds a result again: this is our own design.
 | A new result of an order the record holds a report of | It joins that report, in a new version. On another specimen (SPM-2), at another time (OBX-14, OBR-7) or with another conclusion it becomes a report of its own |
 | A result on another specimen or at another time than a preliminary one (`P`, `R`, `S`, `I`) | A report of its own. The preliminary one stays as it is, at its own time, until its final result comes |
 | `F` after a final result, with another value | `AE`: the message does not say that it corrects the first |
-| `F`, `V`, `B`, `C` or `A` without a value (OBX-5 empty), after a result with one | `AE`: an empty field does not say that the value is wrong, so it still stands |
+| `F`, `V`, `B`, `C` or `A` without a value (OBX-5 empty), after a result with one | `AE`: an empty field does not say that the value is wrong, so it still stands. A line that is not verified (`R`) and has no value either, beside it for the same result, changes nothing of that |
 | `C` or `A` that deletes the value (OBX-5 `""`) | The result stands without a value, in a new version, and the `AA` names it |
+| `D` or `W` beside another line of the same test, such as `I` with "pending", `X` or `P` | The old value is taken out first, and the other line is held against what stands then. With `I` the test stands as Registered without a value. With `F` or `C` and a value it is a correction |
 | `F` after a correction, with something new beside the same value | The new is taken in, and the result, its report and its status stay corrected |
 | A message older (MSH-7) than the one that set the result | Nothing is stored for that result: the newer one holds, and the `AA` names the result. An older correction that says something else is refused with `AE`, and so is an older final result with another value when nobody corrected the one that stands |
 | `C` that names another time than the result, and the same specimen or none | It corrects the time as well, when the message holds the whole report |

@@ -108,6 +108,9 @@ impl Tally {
         let taken = results.dropped_results().iter();
         let taken = taken.map(|sequence| (String::from("OBX"), *sequence));
         self.about.told.extend(taken);
+        // A result that a newer message set is not stored without a value.
+        let passed = results.passed_over();
+        (self.about.valueless).retain(|sequence, _| !passed.contains(sequence));
         self.open.extend(results.open().iter().cloned());
         // The date of these is told as one that cannot be, and not as one nobody states.
         let undated = &self.undated;

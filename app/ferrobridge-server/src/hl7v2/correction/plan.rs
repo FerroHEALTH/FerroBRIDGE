@@ -173,14 +173,13 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
     if older && (stored.corrected.is_some() || said.status != Status::Final) {
         return Ok(Plan::Older);
     }
-    // A result that is not final in full and has no value says nothing of the one that stands.
-    let is_open = said.status.finality().is_open();
-    if is_open && said.value.is_none() && stored.value.is_some() && !(corrects && said.clears) {
+    // A result that is not final and has no value says nothing of the one that stands.
+    if said.status == Status::Open && said.value.is_none() && stored.value.is_some() {
         return Ok(if adds { Plan::Kept } else { Plan::Same });
     }
     match (stored.finality, said.status) {
         // NOTE: HL7 v2.5.1 §2.5.3: an empty field says nothing of what stands, and `""` deletes it.
-        (_, Status::Final | Status::Corrects)
+        (_, Status::Final | Status::Corrects | Status::FinalOpen | Status::CorrectsOpen)
             if said.value.is_none() && !said.clears && stored.value.is_some() =>
         {
             Err(Refusal::ValueLeftOut)
@@ -201,7 +200,7 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
             }
         }
         // A part of what stands is verified, so no result without a verified part replaces it.
-        (Finality::Partly, Status::Open | Status::Absent) if stored.value != said.value => {
+        (Finality::Partly, Status::Open) if stored.value != said.value => {
             Err(Refusal::AlreadyFinal)
         }
         (Finality::Final | Finality::Partly, Status::Absent) => Err(Refusal::ValueStands),
@@ -669,7 +668,11 @@ mod tests {
                 status: first.with(second),
                 ..said("F", "", 20)
             };
-            assert_eq!(Ok(Plan::Same), decide(&stands, &empty), "{statuses:?}");
+            assert_eq!(
+                Err(Refusal::ValueLeftOut),
+                decide(&stands, &empty),
+                "{statuses:?}: another value is announced and not sent"
+            );
         }
         let of = |status| Status::of(Some(status));
         for (first, second, whole) in [("C", "F", "C"), ("X", "X", "X"), ("X", "F", "F")] {
@@ -698,7 +701,7 @@ mod tests {
                     assert_eq!(Ok(Plan::Same), decide(&stands, &said(alone, "", 20)));
                 }
                 assert_eq!(
-                    Err(Refusal::AlreadyFinal),
+                    Err(Refusal::ValueStands),
                     decide(&stands, &said("X", "", 20))
                 );
                 assert_eq!(Ok(Plan::Same), decide(&stands, &parts("4.5 and 4.6", 20)));

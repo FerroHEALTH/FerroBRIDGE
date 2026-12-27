@@ -65,6 +65,13 @@ impl Settling<'_> {
         (!places.is_empty()).then_some((places, NOT_FOUND_AGAIN))
     }
 
+    /// Returns the place of each OBX of a result that a newer message set, so nothing of
+    /// it is stored.
+    #[must_use]
+    pub const fn passed_over(&self) -> &BTreeSet<usize> {
+        &self.passed_over
+    }
+
     /// Returns the name of each thing the message says that the record does not
     /// take in: a segment of the message, or what it is in the record.
     #[must_use]

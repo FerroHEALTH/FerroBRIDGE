@@ -71,7 +71,7 @@ pub struct Unit {
     pub measured: Option<Measured>,
     /// The first moment that measurement can have ended.
     pub ended: Option<Timestamp>,
-    /// The code of the test (OBX-3.1), or its name without one.
+    /// The code of the test (OBX-3), or its name without one.
     pub code: String,
     /// Whether the message takes it back (OBX-11 `D`, `W`).
     pub withdraws: bool,
@@ -414,7 +414,8 @@ fn canonical(text: &str) -> Option<String> {
 
 /// Sets the results `order` takes back apart from those it brings.
 ///
-/// One that comes with its replacement, final and with a value, is corrected by it.
+/// One that comes with its replacement, final in full or in a part and with a value, is
+/// corrected by it.
 // NOTE: HL7 v2.5.1 §7.4.2.11: "a replacement (corrected) result may be transmitted later", and no
 // text says what one in the same message is: our own design.
 fn apart(order: &mut Order<'_>) {
@@ -426,7 +427,10 @@ fn apart(order: &mut Order<'_>) {
             one.said.what == unit.said.what
                 && one.measured == unit.measured
                 && one.said.value.is_some()
-                && (one.said.status == Status::Final || one.said.status.corrects())
+                && matches!(
+                    one.said.status,
+                    Status::Final | Status::FinalOpen | Status::Corrects | Status::CorrectsOpen
+                )
         });
         if let Some(anew) = anew {
             anew.said.status = anew.said.status.with(Status::Corrects);
@@ -468,12 +472,17 @@ fn written(segment: &Segment, position: usize) -> &str {
 }
 
 /// Returns what tells the test in the `field` of `segment` (OBR-4, OBX-3) from
-/// another: its code with the code's system, or its name without a code.
+/// another: its code with the code's system, or its name without a code. A field with
+/// the alternate code or name alone is known by that.
+// NOTE: HL7 v2.5.1 chapter 2A, `CWE`: components 4 to 6 are the alternate identifier, its text
+// and its coding system.
 pub(in crate::hl7v2) fn identifier(segment: &Segment, field: usize) -> String {
     let part = |position| component(segment, field, position).unwrap_or_default();
-    match part(1) {
-        "" => format!("name:{}", part(2)),
-        code => format!("code:{}:{code}{}", code.len(), part(3)),
+    let is_alternate = part(1).is_empty() && part(2).is_empty();
+    let [code, name, system] = if is_alternate { [4, 5, 6] } else { [1, 2, 3] }.map(part);
+    match code {
+        "" => format!("name:{name}"),
+        code => format!("code:{}:{code}{system}", code.len()),
     }
 }
 
@@ -505,10 +514,12 @@ pub(super) fn withdrawn_without_value(message: &Message) -> Vec<bool> {
         .collect()
 }
 
-/// Returns the code of the test of `result`, or its name without one.
+/// Returns the code of the test of `result`, or its name without one, and the alternate
+/// ones when it has neither.
 fn code(result: &Segment) -> &str {
-    component(result, 3, 1)
-        .or_else(|| component(result, 3, 2))
+    [1, 2, 4, 5]
+        .into_iter()
+        .find_map(|position| component(result, 3, position))
         .unwrap_or_default()
 }
 
@@ -518,7 +529,7 @@ mod tests {
     use ferrobridge_hl7v2::map::zone::Zones;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::{canonical, orders};
+    use super::{canonical, codes, lines, orders};
     use crate::identity::store::MemoryStore;
 
     /// The number of each order of a message of `kind`, with its OBX segments.
@@ -538,6 +549,40 @@ mod tests {
                 (number, places.collect())
             })
             .collect()
+    }
+
+    #[test]
+    fn a_result_is_known_by_its_alternate_code_when_that_is_the_only_one() {
+        for (tests, is_one, code) in [
+            (
+                ["^^^2823-3^Potassium^LN", "^^^2951-2^Sodium^LN"],
+                false,
+                "2951-2",
+            ),
+            (
+                ["^^^2823-3^Potassium^LN", "^^^2823-3^Kalium^LN"],
+                true,
+                "2823-3",
+            ),
+            (["^^^^Potassium", "^^^^Sodium"], false, "Sodium"),
+            (["A^Test^L", "A^Test^L^2823-3^Potassium^LN"], true, "A"),
+            (["^Test", "^Test^^2823-3^Potassium^LN"], true, "Test"),
+        ] {
+            let results = tests.map(|test| format!("OBX|1|NM|{test}||5.4|mmol/L|||||F\r"));
+            let text = format!(
+                "MSH|^~\\&|LAB|NORTHLAB\rOBR|1||F-1|A^Panel^L\r{}",
+                results.concat()
+            );
+            let message = lex(&text, Charset::Ascii)
+                .expect("the message lexes")
+                .message;
+            let found = lines(&message, &Zones::of(&message, None));
+            let [first, second] = found.as_slice() else {
+                panic!("two results: {tests:?}");
+            };
+            assert_eq!(is_one, first.of == second.of, "{tests:?}");
+            assert_eq!(Some(&code), codes(&message).last(), "{tests:?}");
+        }
     }
 
     #[test]
