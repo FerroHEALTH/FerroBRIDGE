@@ -24,6 +24,7 @@ use axum::response::Response;
 use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::resource::Compartment;
 use ferrohealth_smart::scope::Permission;
+use fhir_types::codec::Object;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_its::rest::generated::query::AdhocQueryExecute;
@@ -32,6 +33,8 @@ use openehr_its::rest::generated::query::ResultSetRow;
 use crate::cdr::CdrClient;
 use crate::facade::Facade;
 use crate::facade::handlers::write;
+use crate::facade::ingest::Cause;
+use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::party;
@@ -63,9 +66,44 @@ struct Found {
     more: bool,
     /// The number of matches, when the search asked for the count.
     total: Option<u64>,
-    /// What the outcome says of each party the query named and this server does
-    /// not map.
+    /// What the outcome says of each party the query named and the answer does
+    /// not hold.
     left_out: Vec<Issue>,
+}
+
+impl Found {
+    /// Takes the party `held` in: among the matches, or among what is left out
+    /// when its record contradicts itself on the death, so that one such person
+    /// hides no other.
+    async fn take(
+        &mut self,
+        facade: &Facade,
+        loaded: &Loaded,
+        (resource_type, uid): (&str, &str),
+        held: &Held,
+    ) -> Result<(), Refusal> {
+        match rendered(facade, loaded, (resource_type, uid), held).await {
+            Ok(resource) => {
+                let id = FhirResourceId::new(uid).map_err(|error| {
+                    write::refuse(&status::Answer::new(
+                        status::UPSTREAM,
+                        format!("the party uid {uid} is no FHIR id: {error}"),
+                    ))
+                })?;
+                self.matches.push(Match {
+                    id,
+                    resource,
+                    included: Vec::new(),
+                });
+            }
+            Err(refused) if refused.cause() == Some(Cause::DeathUnclear) => {
+                let address = format!("{resource_type}/{uid}");
+                self.left_out.push(party::unclear::left_out(&address));
+            }
+            Err(refused) => return Err(refused.into()),
+        }
+        Ok(())
+    }
 }
 
 /// Runs one search on the party type `loaded` serves.
@@ -178,22 +216,25 @@ async fn by_query(
     found.truncate(page);
     found.retain(|uid| keep(uid));
     let (demographic, class) = party::reach(client, loaded)?;
-    let mut matches = Vec::with_capacity(found.len());
-    let mut left_out = Vec::new();
+    let mut answered = Found {
+        matches: Vec::with_capacity(found.len()),
+        more,
+        total: None,
+        left_out: Vec::new(),
+    };
     for uid in &found {
         let held = party::get(demographic, class, resource_type, uid).await?;
         if served(facade, loaded, &held) {
-            matches.push(rendered(facade, loaded, (resource_type, uid), &held).await?);
+            answered
+                .take(facade, loaded, (resource_type, uid), &held)
+                .await?;
         } else {
-            left_out.push(unmapped((resource_type, uid), &held));
+            answered
+                .left_out
+                .push(unmapped((resource_type, uid), &held));
         }
     }
-    Ok(Found {
-        matches,
-        more,
-        total: None,
-        left_out,
-    })
+    Ok(answered)
 }
 
 /// Finds the one party `_id` names, or none.
@@ -223,16 +264,18 @@ async fn by_id(
             left_out: Vec::new(),
         });
     }
-    let mut matches = Vec::new();
-    if let Some(ref found) = held {
-        matches.push(rendered(facade, loaded, (resource_type, id), found).await?);
-    }
-    Ok(Found {
-        matches,
+    let mut answered = Found {
+        matches: Vec::new(),
         more: false,
         total: None,
         left_out: Vec::new(),
-    })
+    };
+    if let Some(ref found) = held {
+        answered
+            .take(facade, loaded, (resource_type, id), found)
+            .await?;
+    }
+    Ok(answered)
 }
 
 /// Whether a program of this server reads the definition `held` stands under.
@@ -264,21 +307,10 @@ async fn rendered(
     loaded: &Loaded,
     (resource_type, uid): (&str, &str),
     held: &Held,
-) -> Result<Match, Refusal> {
+) -> Result<Object, Refused> {
     let programs = facade.programs();
     let accepted = party::accept(&programs, loaded, (resource_type, uid), held)?;
-    let resource = party::render(facade.renders(), &accepted).await?;
-    let id = FhirResourceId::new(uid).map_err(|error| {
-        write::refuse(&status::Answer::new(
-            status::UPSTREAM,
-            format!("the party uid {uid} is no FHIR id: {error}"),
-        ))
-    })?;
-    Ok(Match {
-        id,
-        resource,
-        included: Vec::new(),
-    })
+    party::render(facade.renders(), &accepted).await
 }
 
 /// Returns the searchset of what one search found.

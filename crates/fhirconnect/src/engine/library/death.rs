@@ -9,8 +9,9 @@
 //! date, "true with no date when it is known that the patient died and not when".
 //! So a date writes the flag as well, and one of the two comes out: the date when
 //! the record is sure of one, or else the flag. A date a record gives as
-//! approximate comes out as the flag, since a `dateTime` would read as exact. No
-//! specification defines the functions: our own design.
+//! approximate comes out as the flag, since a `dateTime` would read as exact, and
+//! so does one in a form FHIR has not. No specification defines the functions: our
+//! own design.
 
 use fhir_types::codec::Value;
 use fhir_types::r4::primitives::DateTime;
@@ -117,9 +118,9 @@ pub fn flag_to_fhir(ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
 ///
 /// # Errors
 ///
-/// Returns [`MappingCodeError`] when a value is of another class, when the date
-/// is none FHIR has a form for, and when the record holds a date of death and says
-/// that the person has not died.
+/// Returns [`MappingCodeError`] when a value is of another class, and
+/// [`MappingCodeError::DeathUnclear`] when the record holds a date of death and
+/// says that the person has not died.
 pub fn date_to_fhir(ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
     Ok(match stated(DECEASED_DATE, ports)? {
         Some(Stated::At(date)) => Some(Value::String(date)),
@@ -143,10 +144,9 @@ fn stated(code: &str, ports: &Ports) -> Result<Option<Stated>, MappingCodeError>
     }
     .ok_or_else(|| refused(code, "the date of death holds no value"))?;
     if died == Some(false) {
-        return Err(refused(
-            code,
-            "the record holds a date of death and says that the person has not died, so neither is given",
-        ));
+        return Err(MappingCodeError::DeathUnclear {
+            code: String::from(code),
+        });
     }
     if !exact {
         return Ok(Some(Stated::Flag(true)));
@@ -154,11 +154,12 @@ fn stated(code: &str, ports: &Ports) -> Result<Option<Stated>, MappingCodeError>
     // NOTE: R4 datatypes.html, `dateTime`: a time of day has its seconds and an offset, and a
     // record's may lack either, so the day is given and nothing is made up.
     let day = date.split('T').next().unwrap_or_default();
-    [date.as_str(), day]
-        .into_iter()
-        .find(|text| DateTime::check(text).is_ok())
-        .map(|text| Some(Stated::At(String::from(text))))
-        .ok_or_else(|| refused(code, "the date of death has no form of a FHIR dateTime"))
+    Ok(Some(
+        [date.as_str(), day]
+            .into_iter()
+            .find(|text| DateTime::check(text).is_ok())
+            .map_or(Stated::Flag(true), |text| Stated::At(String::from(text))),
+    ))
 }
 
 /// Whether a date with this `status` of its magnitude is the date itself, and not

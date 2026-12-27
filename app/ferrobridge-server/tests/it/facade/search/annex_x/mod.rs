@@ -184,6 +184,7 @@ mod stay;
 mod structures;
 mod told;
 mod two_entries;
+mod unclear_death;
 mod unshown;
 mod versions;
 mod written;

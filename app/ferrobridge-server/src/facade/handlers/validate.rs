@@ -22,7 +22,7 @@
 
 use ferrohealth_smart::scope::Permission;
 use fhir_types::r4::operation_outcome::OperationOutcome;
-use fhirconnect::engine::kept::Missing;
+
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::origin::SourceItem;
 use fhirconnect::operations::issues::of_warning;
@@ -141,7 +141,8 @@ pub(crate) async fn validate(
     )
     .await
     .map_err(|error| crate::facade::ingest::refusal::engine_refusal(&error))?;
-    if let Some(refused) = changing(&missing) {
+    let changed: Vec<Issue> = meaning::changed(&missing).collect();
+    if let Some(refused) = changing(&changed) {
         return Ok(refused);
     }
     if let Some(refused) = unreadable(built.value())? {
@@ -187,7 +188,7 @@ async fn party_of(
     let document = inbound.document();
     let built = party::write::build(cx.facade, loaded, document, &jiff::Timestamp::now()).await?;
     let missing = party::write::missing(cx.facade, loaded, document, &built).await?;
-    if let Some(refused) = changing(&missing) {
+    if let Some(refused) = changing(&party::unkept::issues(document, &missing)) {
         return Ok(refused);
     }
     let losses = meaning::losses(document, &built, (&missing, None));
@@ -208,10 +209,9 @@ async fn party_of(
 }
 
 /// Returns the answer for a resource whose record would say something else than it
-/// does, which a write refuses; `None` when `missing` names no such element.
-fn changing(missing: &[Missing]) -> Option<axum::response::Response> {
-    let changed: Vec<Issue> = meaning::changed(missing).collect();
-    (!changed.is_empty()).then(|| reply::issues(StatusCode::OK, &changed, &[]))
+/// does, which a write refuses; `None` when `changed` names no such element.
+fn changing(changed: &[Issue]) -> Option<axum::response::Response> {
+    (!changed.is_empty()).then(|| reply::issues(StatusCode::OK, changed, &[]))
 }
 
 /// Returns why the strict reader refuses `built`, if it does.

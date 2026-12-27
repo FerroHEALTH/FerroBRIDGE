@@ -38,6 +38,8 @@ pub(crate) mod names;
 pub(crate) mod provision;
 pub(crate) mod read;
 mod replaced;
+pub(crate) mod unclear;
+pub(crate) mod unkept;
 pub(crate) mod write;
 
 use ferrohealth_smart::resource::Access;
@@ -69,6 +71,8 @@ use crate::facade::status;
 use crate::terminology::Direction;
 use crate::terminology::Translator;
 use fhirconnect::engine::demographics::Demographics;
+use fhirconnect::engine::outcome::Outcome;
+use fhirconnect::engine::traverse::error::EngineError;
 
 /// The label every surface the Demographic API backs carries.
 pub const LABEL: &str = "ITS-REST 1.1.0 Demographic API, DEVELOPMENT";
@@ -464,7 +468,7 @@ pub(crate) async fn render(
             )
         })
         .await
-        .map_err(|error| Refused::of_answer(&status::of_outbound_refusal(&error)))?;
+        .map_err(|error| unrendered(&error, accepted))?;
     let Value::Object(mut resource) = outcome.into_value() else {
         return Err(Refused::new(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -481,6 +485,44 @@ pub(crate) async fn render(
     stamp(&mut resource, &accepted.version);
     claim(&mut resource, loaded.program().profile().url().as_str());
     Ok(resource)
+}
+
+/// Returns the refusal of `accepted`, which `error` kept from being rendered.
+pub(crate) fn unrendered(error: &EngineError, accepted: &Accepted<'_>) -> Refused {
+    if unclear::is_unclear(error) {
+        return unclear::refusal(&format!(
+            "{}/{}",
+            accepted.reader.program().resource().as_str(),
+            accepted.version.versioned_object_id().value()
+        ));
+    }
+    Refused::of_answer(&status::of_outbound_refusal(error))
+}
+
+/// Returns the resource of `accepted` with its `identifier` alone, which is all
+/// the identity source is asked by.
+///
+/// What else the record says of the person, such as a death that contradicts
+/// itself, must not keep their results and their allergies from a reader.
+pub(crate) async fn identifiers(
+    (translator, demographics): (&Translator, &dyn Demographics),
+    accepted: &Accepted<'_>,
+) -> Result<Value, Refused> {
+    let loaded = accepted.reader;
+    let program = loaded.program().of_element("identifier");
+    translator
+        .run(Direction::ToFhir, |terminology| {
+            crate::facade::engine::party_outbound(
+                &program,
+                loaded.index(),
+                &accepted.party,
+                terminology,
+                demographics,
+            )
+        })
+        .await
+        .map(Outcome::into_value)
+        .map_err(|error| unrendered(&error, accepted))
 }
 
 /// Writes the profile the party context names into `meta.profile`, as a

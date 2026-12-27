@@ -108,37 +108,60 @@ fn named(outcome: &serde_json::Value) -> Vec<String> {
 async fn a_modifier_a_party_has_no_place_for_refuses_the_write_by_name()
 -> Result<(), Box<dyn Error>> {
     let (facade, cdr) = facade().await?;
+    let link = |kind: &str| json!({"link": [{"other": {"reference": "Patient/1"}, "type": kind}]});
     let cases = [
-        ("Patient", json!({"active": false}), "Patient.active"),
         (
             "Patient",
-            json!({"link": [{"other": {"reference": "Patient/1"}, "type": "replaced-by"}]}),
+            json!({"active": false}),
+            "Patient.active",
+            "the patient reads as one in use",
+        ),
+        (
+            "Patient",
+            link("replaced-by"),
             "Patient.link[0]",
+            "Do not send it again without the link: it would be registered as a patient in use",
+        ),
+        (
+            "Patient",
+            link("refer"),
+            "Patient.link[0]",
+            "nobody reading this patient is sent to the other one",
+        ),
+        (
+            "Patient",
+            link("seealso"),
+            "Patient.link[0]",
+            "nobody reading this patient is sent to the other one",
         ),
         // R4 has this one say that the survivor's record took over another, which the CDR holds
         // no word of, so the survivor is refused with it.
         (
             "Patient",
-            json!({"link": [{"other": {"reference": "Patient/1"}, "type": "replaces"}]}),
+            link("replaces"),
             "Patient.link[0]",
+            "send this patient without the link",
         ),
         (
             "Patient",
             json!({"address": [{"use": "old", "city": "Wisselstede"}]}),
             "Patient.address[0].use",
+            "no place for the value `old`",
         ),
         (
             "Patient",
             json!({"telecom": [{"use": "old", "system": "phone", "value": "555-0100"}]}),
             "Patient.telecom[0].use",
+            "no place for the value `old`",
         ),
         (
             "Organization",
             json!({"active": false}),
             "Organization.active",
+            "no place for `Organization.active`",
         ),
     ];
-    for (resource_type, more, path) in cases {
+    for (resource_type, more, path, words) in cases {
         let body = party(resource_type, &more);
         let created = with_body(Method::POST, &format!("/fhir/{resource_type}"), &body, None)?;
         let created = call(app(&facade), created).await?;
@@ -162,6 +185,13 @@ async fn a_modifier_a_party_has_no_place_for_refuses_the_write_by_name()
             named(&judged.1),
             "{more}: the dry run says what the write says"
         );
+        for said in [&created.1, &updated.1, &judged.1] {
+            assert!(said.to_string().contains(words), "{more}: {said}");
+            assert!(
+                !said.to_string().contains("a later entry"),
+                "a party has none: {said}"
+            );
+        }
     }
     let asked = cdr.received_requests().await.unwrap_or_default();
     assert!(

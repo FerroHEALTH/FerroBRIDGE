@@ -80,6 +80,8 @@ pub enum RmValue {
     DateTime(Box<DvDateTime>),
     /// A `DV_INTERVAL<DV_DATE_TIME>`.
     DateTimeInterval(Box<DvInterval<DvDateTime>>),
+    /// A `DV_INTERVAL<DV_DATE>`, the time a `CONTACT` is valid.
+    DateInterval(Box<DvInterval<DvDate>>),
     /// A `DV_INTERVAL<DV_QUANTITY>`.
     QuantityInterval(Box<DvInterval<DvQuantity>>),
     /// A `PARTY_IDENTIFIED`, the composer and every participation.
@@ -166,7 +168,9 @@ impl RmValue {
             Self::CodePhrase(_) => "CODE_PHRASE",
             Self::Date(_) => "DV_DATE",
             Self::DateTime(_) => "DV_DATE_TIME",
-            Self::DateTimeInterval(_) | Self::QuantityInterval(_) => "DV_INTERVAL",
+            Self::DateTimeInterval(_) | Self::DateInterval(_) | Self::QuantityInterval(_) => {
+                "DV_INTERVAL"
+            }
             Self::Party(_) => "PARTY_IDENTIFIED",
             Self::Identifier(_) => "DV_IDENTIFIER",
             Self::Proportion(_) => "DV_PROPORTION",
@@ -228,6 +232,14 @@ impl RmValue {
             {
                 from_canonical_value(value)
                     .map(|interval| Self::QuantityInterval(Box::new(interval)))
+                    .map_err(refuse)
+            }
+            "DV_INTERVAL"
+                if type_argument(rm_type).is_some_and(|bound| bound.name() == DV_DATE)
+                    || bound_class(value) == Some(DV_DATE) =>
+            {
+                from_canonical_value(value)
+                    .map(|interval| Self::DateInterval(Box::new(interval)))
                     .map_err(refuse)
             }
             "DV_INTERVAL" => from_canonical_value(value)
@@ -296,6 +308,7 @@ impl RmValue {
             Self::Boolean(ref boolean) => to_canonical_value(boolean),
             Self::DateTime(ref date) => to_canonical_value(date.as_ref()),
             Self::DateTimeInterval(ref interval) => to_canonical_value(interval.as_ref()),
+            Self::DateInterval(ref interval) => to_canonical_value(interval.as_ref()),
             Self::QuantityInterval(ref interval) => to_canonical_value(interval.as_ref()),
             Self::Party(ref party) => to_canonical_value(party),
             Self::Identifier(ref identifier) => to_canonical_value(identifier),
@@ -333,6 +346,9 @@ impl RmValue {
         Ok(encoded)
     }
 }
+
+/// The bound class of an interval of dates, `DV_INTERVAL<DV_DATE>`.
+const DV_DATE: &str = "DV_DATE";
 
 /// The bound class of a quantity interval node, `DV_INTERVAL<DV_QUANTITY>`.
 const DV_QUANTITY: &str = "DV_QUANTITY";
@@ -438,6 +454,14 @@ pub const IDENTITIES: &[(&str, &str)] = &[
     ("LOCATABLE", "uid"),
     ("ACTION", "instruction_details/instruction_id"),
 ];
+
+/// The times of validity of a structural node a mapping reads out of openEHR
+/// although no template node holds them.
+///
+/// `CONTACT.time_validity` is the "valid time interval for this contact
+/// descriptor" (RM Demographic IM, the `CONTACT` class). No specification
+/// governs reading it: our own design.
+pub const VALIDITIES: &[(&str, &str)] = &[("CONTACT", "time_validity")];
 
 /// Returns the FLAT family a tail of [`carried::Carried::Family`] below an
 /// `owner` node is written under, `None` when no FLAT key names the attribute.

@@ -734,3 +734,55 @@ async fn a_count_above_the_largest_page_is_capped() -> Result<(), Box<dyn Error>
     assert_eq!(queries(&cdr).await[0]["fetch"], largest + 1);
     Ok(())
 }
+
+/// One person whose death contradicts itself hides no other, by name and by
+/// `_id`.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_person_whose_death_is_unclear_is_named_and_hides_no_other() -> Result<(), Box<dyn Error>>
+{
+    const UNCLEAR: &str = "a1b2c3d4-0000-4000-8000-000000000003";
+    let (facade, cdr) = crate::facade_party_meaning::facade().await?;
+    let facade = Arc::into_inner(facade).ok_or("one facade")?;
+    let facade = Arc::new(facade.with_party_search(Some(searching(&["Patient"]))));
+    mount_rows(&cdr, &[UID, UNCLEAR, OTHER]).await;
+    let unclear = crate::facade_party_death::died(&serde_json::json!([
+        crate::facade_party_death::flag(false),
+        crate::facade_party_death::date("DV_DATE", "2026-12-01")
+    ]))
+    .ok_or("the details have items")?;
+    let known = crate::facade_party_update::standing();
+    for (uid, body) in [(UID, &known), (UNCLEAR, &unclear), (OTHER, &known)] {
+        mount_party(&cdr, "person", body, uid).await;
+    }
+    for (query, expected) in [
+        ("identifier=SYN-0001", vec![UID, OTHER]),
+        (
+            "_id=a1b2c3d4-0000-4000-8000-000000000003",
+            Vec::<&str>::new(),
+        ),
+    ] {
+        let (status, body) = get(&facade, &format!("Patient?{query}")).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        let entries = body["entry"].as_array().ok_or("entries")?;
+        let of = |mode: &str| -> Vec<&serde_json::Value> {
+            entries
+                .iter()
+                .filter(|entry| entry["search"]["mode"] == mode)
+                .map(|entry| &entry["resource"])
+                .collect()
+        };
+        let found: Vec<_> = of("match").iter().map(|one| one["id"].clone()).collect();
+        assert_eq!(expected, found, "{body}");
+        let said = serde_json::json!(of("outcome")).to_string();
+        assert!(
+            said.contains(&format!("Patient/{UNCLEAR} matches and is not given")),
+            "{said}"
+        );
+        assert!(!said.contains("2026-12-01"), "no value is told: {said}");
+    }
+    Ok(())
+}

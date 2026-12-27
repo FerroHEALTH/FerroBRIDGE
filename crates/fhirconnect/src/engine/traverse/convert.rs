@@ -310,6 +310,12 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 },
             ),
         };
+        // NOTE: R4 `ele-1`, an element has a value or children, so an interval open on both sides,
+        // which says nothing, is no `Period`.
+        if matches!(view, FhirValue::Period(ref period) if period.start.is_none() && period.end.is_none())
+        {
+            return Ok(());
+        }
         let output = Output::fhir(target, &binding.fhir);
         let Some(view) = self.translated(mapping, view, output)? else {
             return Ok(());

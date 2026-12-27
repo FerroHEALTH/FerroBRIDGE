@@ -218,7 +218,7 @@ async fn kept(
             )
         })
         .await
-        .map_err(|error| Refusal::from(crate::facade::ingest::refusal::engine_refusal(&error)))?;
+        .map_err(|error| Refusal::from(party::unrendered(&error, &accepted)))?;
     let base = facade
         .translator()
         .run(Direction::ToOpenehr, |terminology| {
@@ -340,7 +340,13 @@ async fn unrecorded(
                     refused.cause(),
                     Some(Cause::NoAcceptedIdentifier | Cause::PatientUnknown)
                 ) => {}
-            Err(refused) => return Err(refused.into()),
+            Err(refused) => {
+                return Err(refused
+                    .with_issue(Issue::error(IssueType::Conflict).diagnosing(format!(
+                        "{resource_type}/{id} is not deleted, since a health record cannot be ruled out"
+                    )))
+                    .into());
+            }
         }
     }
     for person in &persons {
@@ -427,7 +433,10 @@ async fn prepared(
     }
     let built = build(call.cx.facade, call.loaded, inbound.document(), now).await?;
     let missing = missing(call.cx.facade, call.loaded, inbound.document(), &built).await?;
-    meaning::kept(&missing)?;
+    let unkept = party::unkept::issues(inbound.document(), &missing);
+    if !unkept.is_empty() {
+        return Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, unkept).into());
+    }
     party::unbound(call.cx.facade, resource_type, built.value().value())?;
     let person = party::provision::pseudonym(
         call.cx.facade,

@@ -33,6 +33,7 @@ mod facade;
 mod facade_bound_e2e;
 mod facade_demographic_e2e;
 mod facade_e2e;
+mod facade_party_address;
 mod facade_party_death;
 mod facade_party_delete;
 mod facade_party_meaning;

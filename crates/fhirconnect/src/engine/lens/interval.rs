@@ -23,6 +23,9 @@
 
 use fhir_types::r4::period::Period;
 use fhir_types::r4::primitives::DateTime;
+use jiff::ToSpan as _;
+use jiff::civil::Date;
+use openehr_rm::v1_2::data_types::quantity::date_time::dv_date::DvDate;
 use openehr_rm::v1_2::data_types::quantity::date_time::dv_date_time::DvDateTime;
 use openehr_rm::v1_2::data_types::quantity::dv_interval::DvInterval;
 
@@ -80,6 +83,86 @@ impl Lens<DvInterval<DvDateTime>, Period> for DateTimeIntervalLens {
     fn fallbacks(&self, _view: &Period) -> Vec<Fallback> {
         Vec::new()
     }
+}
+
+/// The name the cell of an interval of dates carries in a diagnostic.
+pub const DATE_CELL: &str = "DV_INTERVAL<DV_DATE> against Period";
+
+/// Returns the `Period` an interval of dates such as `CONTACT.time_validity`
+/// reads as.
+///
+/// A date is the whole of its day, month or year on both sides: R4 has a
+/// `Period.end` of `2012-02-03` include "any time on that day"
+/// (<https://hl7.org/fhir/R4/datatypes.html#Period>). So a bound the interval
+/// leaves out is the day, the month or the year beside it. The basic form
+/// `20190601` that openEHR admits is written with its hyphens, which FHIR asks
+/// for. The way in is not written: our own design, no page of the data-type
+/// chapter pairs the two.
+///
+/// # Errors
+///
+/// Returns [`LensError::Shape`] when a bound is no date.
+pub(crate) fn period_of_dates(source: &DvInterval<DvDate>) -> Result<Period, LensError> {
+    let day = |bound: Option<&DvDate>, included: bool, beside: i64, attribute: &'static str| {
+        let Some(bound) = bound else {
+            return Ok(None);
+        };
+        let steps = if included { 0 } else { beside };
+        moved(&bound.value, steps)
+            .map(|text| Some(DateTime::from(text)))
+            .ok_or_else(|| LensError::Shape {
+                cell: DATE_CELL,
+                attribute,
+                found: String::from("another text"),
+                reason: "a bound is an ISO 8601 date",
+                direction: Direction::OpenehrToFhir,
+            })
+    };
+    Ok(Period {
+        start: day(
+            source.lower.as_ref(),
+            source.lower_included,
+            1,
+            "DV_INTERVAL.lower",
+        )?,
+        end: day(
+            source.upper.as_ref(),
+            source.upper_included,
+            -1,
+            "DV_INTERVAL.upper",
+        )?,
+        ..Period::default()
+    })
+}
+
+/// Returns the ISO 8601 date `text` moved by `steps` of its own precision, with
+/// its hyphens, `None` for any other text.
+fn moved(text: &str, steps: i64) -> Option<String> {
+    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+    let (year, rest) = digits.split_at_checked(4)?;
+    let (month, day) = if rest.is_empty() {
+        ("01", "01")
+    } else {
+        let (month, day) = rest.split_at_checked(2)?;
+        (month, if day.is_empty() { "01" } else { day })
+    };
+    let (span, length) = match digits.len() {
+        4 => (steps.years(), 4),
+        6 => (steps.months(), 7),
+        8 => (steps.days(), 10),
+        _ => return None,
+    };
+    let extended = format!("{year}-{month}-{day}");
+    let written = extended.get(..length)?;
+    if text != written && text != digits {
+        return None;
+    }
+    let date: Date = extended.parse().ok()?;
+    date.checked_add(span)
+        .ok()?
+        .to_string()
+        .get(..length)
+        .map(String::from)
 }
 
 /// Returns the `Period` bound one interval bound reads as, refusing a present
@@ -147,6 +230,24 @@ fn bound(value: Option<&DateTime>, existing: Option<&DvDateTime>) -> Option<DvDa
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_date_moves_by_its_own_precision_and_gets_its_hyphens() {
+        for (text, steps, written) in [
+            ("2019-06-01", 0, Some("2019-06-01")),
+            ("2019-06-01", -1, Some("2019-05-31")),
+            ("2019-12-31", 1, Some("2020-01-01")),
+            ("20190601", 0, Some("2019-06-01")),
+            ("2019-01", -1, Some("2018-12")),
+            ("201906", 0, Some("2019-06")),
+            ("2019", -1, Some("2018")),
+            ("2019-6-1", 0, None),
+            ("2019-13-01", 0, None),
+            ("last year", 0, None),
+        ] {
+            assert_eq!(written, super::moved(text, steps).as_deref(), "{text}");
+        }
+    }
+
     use super::DateTimeIntervalLens;
     use crate::engine::lens::Lens;
     use crate::engine::lens::date_time::instant;

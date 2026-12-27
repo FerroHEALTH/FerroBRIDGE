@@ -551,30 +551,63 @@ mappings:
   - name: "address"
     with:
       fhir: "$resource.address"
-      openehr: "$archetype/contacts[id11]/addresses[id12]/details[id13]"
+      openehr: "$archetype/contacts[id11]/addresses[id12]"
       type: "NONE"
     followedBy:
       mappings:
         - name: "line"
           with:
             fhir: "line"
-            openehr: "items[id14]"
+            openehr: "details[id13]/items[id14]"
         - name: "postalCode"
           with:
             fhir: "postalCode"
-            openehr: "items[id15]"
+            openehr: "details[id13]/items[id15]"
         - name: "city"
           with:
             fhir: "city"
-            openehr: "items[id16]"
+            openehr: "details[id13]/items[id16]"
         - name: "state"
           with:
             fhir: "state"
-            openehr: "items[id17]"
+            openehr: "details[id13]/items[id17]"
         - name: "country"
           with:
             fhir: "country"
-            openehr: "items[id18]"
+            openehr: "details[id13]/items[id18]"
+        # R4 has Address.use a modifier, so that nobody takes a temporary address for a permanent one.
+        - name: "use"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "name"
+          manual:
+            - name: "temporary"
+              fhir:
+                - path: "use"
+                  value: "temp"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "use"
+                operator: "one of"
+                criteria: "temp"
+              openehr:
+                - path: "defining_code/terminology_id/value"
+                  value: "local"
+                - path: "defining_code/code_string"
+                  value: "at32"
+                - path: "value"
+                  value: "Temporary accommodation"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttribute: "defining_code/code_string"
+                operator: "one of"
+                criteria: "at32"
+        # The time the contact is valid; what a client sends of it is named as not stored.
+        - name: "period"
+          unidirectional: "openehr->fhir"
+          with:
+            fhir: "period"
+            openehr: "$archetype/contacts[id11]/time_validity"
   - name: "telecom"
     with:
       fhir: "$resource.telecom"
@@ -586,6 +619,11 @@ mappings:
           with:
             fhir: "value"
             openehr: "details[id20]/items[id22]"
+        - name: "period"
+          unidirectional: "openehr->fhir"
+          with:
+            fhir: "period"
+            openehr: "$archetype/contacts[id11]/time_validity"
         - name: "system"
           with:
             fhir: "$fhirRoot"

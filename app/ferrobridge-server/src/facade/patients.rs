@@ -14,7 +14,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use fhir_types::codec::Value;
 use fhir_types::r4::patient::Patient;
 use fhirconnect::engine::demographics::Demographics;
 use http::StatusCode;
@@ -281,24 +280,21 @@ impl Patients<'_> {
                 .map_err(|error| crate::facade::ingest::refusal::store_refusal(&error));
         };
         let accepted = crate::facade::party::accept(&self.programs, loaded, (PATIENT, id), &held)?;
-        let resource = crate::facade::party::render(self.renders, &accepted).await?;
-        let subject = self
-            .link
-            .patient(&Value::Object(resource))
-            .map_err(|error| {
-                let refused = Refused::new(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    Issue::error(IssueType::Required)
-                        .diagnosing(ferrohealth_server::run::chain(&error))
-                        .at(format!("{PATIENT}.identifier")),
-                );
-                match error {
-                    SubjectError::Source(SourceError::NotAccepted { .. }) => {
-                        refused.with_cause(Cause::NoAcceptedIdentifier)
-                    }
-                    _ => refused,
+        let resource = crate::facade::party::identifiers(self.renders, &accepted).await?;
+        let subject = self.link.patient(&resource).map_err(|error| {
+            let refused = Refused::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Issue::error(IssueType::Required)
+                    .diagnosing(ferrohealth_server::run::chain(&error))
+                    .at(format!("{PATIENT}.identifier")),
+            );
+            match error {
+                SubjectError::Source(SourceError::NotAccepted { .. }) => {
+                    refused.with_cause(Cause::NoAcceptedIdentifier)
                 }
-            })?;
+                _ => refused,
+            }
+        })?;
         let Subject::Identified(source) = subject else {
             return Ok(Found::Nobody);
         };

@@ -2390,6 +2390,7 @@ dependencies = [
  "ferrobridge-testkit",
  "fhir-types",
  "insta",
+ "jiff 1.1.1",
  "jsonschema",
  "openehr-adl",
  "openehr-am",

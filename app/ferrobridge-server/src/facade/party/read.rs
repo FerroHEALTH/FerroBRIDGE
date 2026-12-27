@@ -21,8 +21,10 @@ use openehr_its::rest::generated::demographic::client::VersionedPartyRevisionHis
 use crate::cdr::Answered;
 use crate::facade::Facade;
 use crate::facade::handlers::Body;
+use crate::facade::ingest::Cause;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::outcome::encoded;
 use crate::facade::party;
 use crate::facade::party::Call;
 use crate::facade::party::Opened;
@@ -108,7 +110,15 @@ async fn history(
         let facade = call.cx.facade;
         let programs = facade.programs();
         let accepted = party::accept(&programs, call.loaded, (resource_type, id), &held)?;
-        let resource = party::render(facade.renders(), &accepted).await?;
+        let resource = match party::render(facade.renders(), &accepted).await {
+            Ok(resource) => Ok(resource),
+            // NOTE: one version whose death contradicts itself hides no other, as in a search; no
+            // specification governs this: our own design.
+            Err(refused) if refused.cause() == Some(Cause::DeathUnclear) => {
+                Err(encoded(refused.issues()).map_err(|error| reply::exception(&error))?)
+            }
+            Err(refused) => return Err(refused.into()),
+        };
         entries.push(entry(
             call.cx.facade,
             resource_type,
@@ -134,11 +144,15 @@ async fn history(
 
 /// Returns one `history` Bundle entry: the version, its request and its
 /// response (<https://hl7.org/fhir/R4/bundle.html#history>).
+///
+/// A version that is not given has the `OperationOutcome` that says why in its
+/// response: an entry has "a resource unless there's a request or response"
+/// (R4 `bdl-5`).
 fn entry(
     facade: &Facade,
     resource_type: &str,
     version: &ObjectVersionId,
-    resource: Object,
+    resource: Result<Object, Object>,
 ) -> Value {
     let location = party::location(facade, resource_type, version);
     let id = version.versioned_object_id();
@@ -167,7 +181,14 @@ fn entry(
     );
     let mut entry = Object::new();
     entry.insert(String::from("fullUrl"), Value::String(location));
-    entry.insert(String::from("resource"), Value::Object(resource));
+    match resource {
+        Ok(resource) => {
+            entry.insert(String::from("resource"), Value::Object(resource));
+        }
+        Err(outcome) => {
+            response.insert(String::from("outcome"), Value::Object(outcome));
+        }
+    }
     entry.insert(String::from("request"), Value::Object(request));
     entry.insert(String::from("response"), Value::Object(response));
     Value::Object(entry)

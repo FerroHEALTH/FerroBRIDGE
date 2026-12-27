@@ -1013,16 +1013,30 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
 - **The death of a patient.** The set `annex-x` holds `deceasedBoolean` as a flag, and
   `deceasedDateTime` as the flag and a date with the precision it was sent with. A read
   gives the date, or `deceasedBoolean` where the record has no date or only an approximate
-  one. A date with a time that lacks its seconds or its offset is given as the day. A record
-  that holds a date of death and says that the person lives is refused, on a read as well.
+  one. A date with a time that lacks its seconds or its offset is given as the day. To know
+  whether a patient has died, look at both forms of `deceased[x]`, not at `active`: a patient
+  who died may stay `active` for some time.
+- **A death that contradicts itself.** A record that holds a date of death and says that the
+  person lives is not given: a read and an update answer `422`, and a search and a history give
+  the others and name this one. Correct the record in the CDR; an update over FHIR cannot. The
+  results, the allergies and the rest of that patient are found as before.
 - **What a `Patient` refuses.** `active` `false` and every `link` have no place in the
-  record, so a write with one is a `422` that names it. That holds for a `link` of the type
-  `replaces` too, so a living patient whose resource names the one merged into them is not
-  registered or updated until you leave the `link` out.
+  record, so a write with one is a `422` that names it and says what to do:
+  - `replaced-by`: the patient was merged into another one. Do not send them again without the
+    `link`, since they would be registered as a patient in use. Tell the patient index of the
+    merge; a read then says it.
+  - `replaces`: tell the patient index of the merge, and send this patient without the `link`.
+  - `refer`, `seealso`: the record holds no link between patients. Without it nobody reading
+    this patient is sent to the other one.
+  - `active` `false`: without it the patient reads as one in use.
+- **An address or a number for a time.** An address held as temporary accommodation has the
+  `use` `temp`, in both directions. An address and a number have the `period` the record gives
+  their contact, so one that ended has a `period.end`. A `period` you send is not stored, and
+  the answer names it. A `use` of `old`, and of `temp` on a number, is refused.
 - **What a `Patient` does not show.** FerroEHR's `openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0`
   holds more than the mapping gives, and no answer says so. An update keeps it. It is: the
   reference to the health record; who told of a death; what kind of postal address one is
-  (business, mailing, temporary, residential, no fixed address); whether a number or an
+  (business, mailing, residential, no fixed address); whether a number or an
   e-mail address is for personal or business use; and the relationships to contact persons,
   payers and care providers with the numbers those gave the patient. Read these in the CDR.
 - **Template.** A party built against another template than the context's

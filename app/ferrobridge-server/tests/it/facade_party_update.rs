@@ -64,7 +64,7 @@ pub(crate) fn node(class: &str, id: &str, more: serde_json::Value) -> serde_json
 
 /// An element `id` of `text`.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
-fn text(id: &str, text: &str) -> serde_json::Value {
+pub(crate) fn text(id: &str, text: &str) -> serde_json::Value {
     node(
         "ELEMENT",
         id,
@@ -252,7 +252,7 @@ fn kept() -> serde_json::Value {
 
 /// `kept` without the uid of its version, which a write does not repeat.
 #[expect(clippy::disallowed_types, reason = "the wire assertions are JSON")]
-fn unversioned(mut kept: serde_json::Value) -> serde_json::Value {
+pub(crate) fn unversioned(mut kept: serde_json::Value) -> serde_json::Value {
     if let Some(members) = kept.as_object_mut() {
         members.remove("uid");
     }

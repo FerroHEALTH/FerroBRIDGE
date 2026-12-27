@@ -173,6 +173,8 @@ pub enum Cause {
     BeingWritten,
     /// An entry of the record holds several values where its resource takes one.
     SeveralValues,
+    /// The record holds a date of death and says that the person has not died.
+    DeathUnclear,
 }
 
 impl Refused {

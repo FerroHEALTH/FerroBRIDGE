@@ -10,10 +10,15 @@ use std::error::Error;
 
 use http::StatusCode;
 use serde_json::json;
+use wiremock::Mock;
+use wiremock::ResponseTemplate;
+use wiremock::matchers;
 
+use crate::facade_demographic_e2e::with_body;
 use crate::facade_e2e::app;
 use crate::facade_e2e::call;
 use crate::facade_party_meaning::PARTY;
+use crate::facade_party_meaning::facade;
 use crate::facade_party_update::coded;
 use crate::facade_party_update::holding;
 use crate::facade_party_update::node;
@@ -22,7 +27,7 @@ use crate::facade_party_update::updated;
 
 /// The person of [`standing`] with a death that holds `items`.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
-fn died(items: &serde_json::Value) -> Option<serde_json::Value> {
+pub(crate) fn died(items: &serde_json::Value) -> Option<serde_json::Value> {
     let mut person = standing();
     person["details"]["items"].as_array_mut()?.push(node(
         "CLUSTER",
@@ -34,14 +39,14 @@ fn died(items: &serde_json::Value) -> Option<serde_json::Value> {
 
 /// The element that says whether the person has died.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
-fn flag(value: bool) -> serde_json::Value {
+pub(crate) fn flag(value: bool) -> serde_json::Value {
     let value = json!({"_type": "DV_BOOLEAN", "value": value});
     node("ELEMENT", "id68", json!({"value": value}))
 }
 
 /// The element that says when the person died.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
-fn date(class: &str, value: &str) -> serde_json::Value {
+pub(crate) fn date(class: &str, value: &str) -> serde_json::Value {
     let value = json!({"_type": class, "value": value});
     node("ELEMENT", "id69", json!({"value": value}))
 }
@@ -105,6 +110,12 @@ async fn a_patient_who_died_never_reads_as_living() -> Result<(), Box<dyn Error>
         ),
         // A date that is about right would read as an exact one.
         (json!([flag(true), near]), Some(true), None),
+        // ISO 8601 basic, which openEHR admits and FHIR has no form of.
+        (
+            json!([flag(true), date("DV_DATE", "20261201")]),
+            Some(true),
+            None,
+        ),
         (json!([flag(true)]), Some(true), None),
         (json!([flag(false)]), Some(false), None),
     ] {
@@ -132,11 +143,95 @@ async fn a_patient_who_died_never_reads_as_living() -> Result<(), Box<dyn Error>
 async fn a_death_that_contradicts_itself_is_refused() -> Result<(), Box<dyn Error>> {
     let items = json!([flag(false), date("DV_DATE", "2026-12-01")]);
     let person = died(&items).ok_or("the details have items")?;
-    let (status, answer) = read(&person).await?;
-    assert!(!status.is_success(), "{answer}");
-    let answer = answer.to_string();
-    assert!(answer.contains("has not died"), "{answer}");
-    assert!(!answer.contains("2026-12-01"), "no value is told: {answer}");
+    let (facade, cdr) = holding(&person).await?;
+    let at = format!("/fhir/Patient/{PARTY}");
+    let read = http::Request::get(at.as_str()).body(axum::body::Body::empty())?;
+    let body = json!({"resourceType": "Patient", "id": PARTY, "deceasedBoolean": false});
+    for request in [read, with_body(http::Method::PUT, &at, &body, None)?] {
+        let (status, answer) = call(app(&facade), request).await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{answer}");
+        let answer = answer.to_string();
+        assert!(
+            answer.contains("has not died. Read and correct the record in the CDR"),
+            "{answer}"
+        );
+        assert!(!answer.contains("2026-12-01"), "no value is told: {answer}");
+    }
+    let asked = cdr.received_requests().await.unwrap_or_default();
+    assert!(
+        asked
+            .iter()
+            .all(|request| request.method != http::Method::PUT),
+        "nothing is written"
+    );
+    Ok(())
+}
+
+/// A version whose death contradicts itself is named in the history, and the
+/// version before it is given.
+#[tokio::test]
+async fn a_history_gives_the_versions_beside_one_that_is_unclear() -> Result<(), Box<dyn Error>> {
+    let unclear =
+        died(&json!([flag(false), date("DV_DATE", "2026-12-01")])).ok_or("the details")?;
+    let (facade, cdr) = facade().await?;
+    let version = |tree: u8| format!("{PARTY}::ferrobridge.test::{tree}");
+    for (tree, person) in [(1, standing()), (2, unclear)] {
+        let mut person = person;
+        person["uid"]["value"] = json!(version(tree));
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path(format!(
+                "/demographic/person/{}",
+                version(tree)
+            )))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("ETag", format!("\"{}\"", version(tree)))
+                    .set_body_json(person),
+            )
+            .mount(&cdr)
+            .await;
+    }
+    let audit = json!({
+        "_type": "AUDIT_DETAILS",
+        "system_id": "ferrobridge.test",
+        "time_committed": {"_type": "DV_DATE_TIME", "value": "2026-10-19T08:00:00Z"},
+        "change_type": {
+            "_type": "DV_CODED_TEXT",
+            "value": "creation",
+            "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
+                "code_string": "249"
+            }
+        },
+        "committer": {"_type": "PARTY_SELF"}
+    });
+    let item = |tree: u8| {
+        json!({
+            "_type": "REVISION_HISTORY_ITEM",
+            "version_id": {"_type": "OBJECT_VERSION_ID", "value": version(tree)},
+            "audits": [audit]
+        })
+    };
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(format!(
+            "/demographic/versioned_party/{PARTY}/revision_history"
+        )))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"_type": "REVISION_HISTORY", "items": [item(1), item(2)]})),
+        )
+        .mount(&cdr)
+        .await;
+    let history = http::Request::get(format!("/fhir/Patient/{PARTY}/_history"))
+        .body(axum::body::Body::empty())?;
+    let (status, history) = call(app(&facade), history).await?;
+    assert_eq!(StatusCode::OK, status, "{history}");
+    let [unclear, first] = [&history["entry"][0], &history["entry"][1]];
+    assert!(unclear.get("resource").is_none(), "{unclear}");
+    let said = unclear["response"]["outcome"].to_string();
+    assert!(said.contains("has not died"), "{unclear}");
+    assert_eq!("1966-04-05", first["resource"]["birthDate"], "{first}");
     Ok(())
 }
 
