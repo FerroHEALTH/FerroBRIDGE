@@ -1,1 +1,0 @@
-- A FHIR write that names no healthcare provider is recorded as the one of the caller's token, or else of `[facade.custodian]`. FerroEHR refused such a write from a system client with `422`.

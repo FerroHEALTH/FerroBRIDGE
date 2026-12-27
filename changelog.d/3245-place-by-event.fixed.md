@@ -1,1 +1,0 @@
-- **A transfer entered late no longer puts the patient back on a ward they left.** The place of a visit is ordered by when each event happened (EVN-6, else EVN-2), an A12 takes back the transfer its EVN-6 names or else the last one, an A08 that repeats the ward hides no transfer, and the composition names since when the patient is there in its `FEEDER_AUDIT` (#3245).
