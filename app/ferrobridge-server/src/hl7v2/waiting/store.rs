@@ -292,7 +292,7 @@ impl Waiting {
         let opened = self.open(claimed, "number", &claimed.number)?;
         let (system, value): (String, String) =
             serde_json::from_slice(&opened).map_err(|_unread| WaitingError::Unreadable)?;
-        SourceIdentifier::new(system, SecretString::from(value))
+        SourceIdentifier::new(system.as_str(), SecretString::from(value))
             .map_err(|_invalid| WaitingError::Unreadable)
     }
 

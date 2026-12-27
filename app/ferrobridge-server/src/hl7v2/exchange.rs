@@ -815,11 +815,10 @@ async fn noted(
     header: Option<&Header>,
     answered: &Answered,
 ) {
-    if answered.is_kept {
-        // Its own entry says that it waits.
-    } else if !answered.open.is_empty() {
+    if !answered.open.is_empty() {
         failed::listed(queue, header, &answered.open).await;
-    } else if answered.code != Code::Accept {
+    } else if answered.code != Code::Accept && !answered.is_kept {
+        // A kept message has an entry of its own.
         failed::queued(queue, message, header, answered.code, answered.reason).await;
     }
     if !answered.patient.is_empty() {

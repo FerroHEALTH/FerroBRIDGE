@@ -278,8 +278,8 @@ impl Face {
         if let Some(why) = Why::of(&settled) {
             return self.keep(held, why).await.unwrap_or(settled);
         }
-        if let (Settled::Ingested(_) | Settled::Repeated, Some(waiting)) =
-            (&settled, self.keeping())
+        let is_stored = matches!(settled, Settled::Ingested(_) | Settled::Repeated);
+        if let Some(waiting) = self.keeping().filter(|_| is_stored)
             && let Err(error) = waiting.delivered(&held.key).await
         {
             // NOTE: no specification governs this: our own design; the message is in the record,

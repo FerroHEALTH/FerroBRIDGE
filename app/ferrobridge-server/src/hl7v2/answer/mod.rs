@@ -31,7 +31,7 @@ use crate::hl7v2::status;
 use crate::hl7v2::times;
 use crate::hl7v2::vaccination;
 use crate::hl7v2::visit::stored;
-use crate::hl7v2::waiting::{Unkept, Why};
+use crate::hl7v2::waiting::{self, Unkept};
 
 pub mod tally;
 pub(super) mod vaccinations;
@@ -132,7 +132,7 @@ pub enum Settled {
     /// reason of the inbound intake.
     RegistrationParked(String),
     /// The patient is not registered yet, so the message is kept, this long.
-    Kept(Why, std::time::Duration),
+    Kept(waiting::Why, std::time::Duration),
     /// The message would be kept, and is not.
     NotKept(Unkept),
     /// The visit of the message is not stored.
