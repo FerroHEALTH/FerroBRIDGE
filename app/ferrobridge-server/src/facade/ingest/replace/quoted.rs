@@ -190,11 +190,11 @@ impl Ingest<'_> {
             return Ok(None);
         };
         let quotes = quotes(program.program(), stood);
-        let states = |quote: &Quote| {
+        let is_stated = |quote: &Quote| {
             let element = quote.stated_by();
             element.is_some_and(|element| sent.document.get(element).is_some())
         };
-        let read = if quotes.iter().any(states) {
+        let read = if quotes.iter().any(is_stated) {
             self.readable(program, &target.isolate(standing)).await?
         } else {
             None
@@ -208,15 +208,15 @@ impl Ingest<'_> {
             .collect();
         let taken = |quote: &Quote| sent.quoted.contains(&quote.line);
         let counts =
-            |quote: &Quote| taken(quote) || states(quote) && shown.contains(quote.line.as_str());
+            |quote: &Quote| taken(quote) || is_stated(quote) && shown.contains(quote.line.as_str());
         if !quotes.iter().any(counts) {
             return Ok(None);
         }
-        let mut stated = BTreeMap::new();
+        let mut spoken = BTreeMap::new();
         for (element, _) in STANDS_FOR {
             let is_quoted = |quote: &Quote| quote.stated_by() == Some(element) && counts(quote);
             if quotes.iter().any(is_quoted) {
-                stated.insert(element, said(read.as_ref(), (sent.document, element)));
+                spoken.insert(element, said(read.as_ref(), (sent.document, element)));
             }
         }
         let entry = engine::entry::entry_of(program.program(), program.index(), sent.built)?;
@@ -229,7 +229,7 @@ impl Ingest<'_> {
         let mut replaced = Vec::new();
         for quote in &quotes {
             let element = quote.stated_by();
-            let stays = match element.and_then(|element| stated.get(element)) {
+            let stays = match element.and_then(|element| spoken.get(element)) {
                 Some(Said::AsRead) => true,
                 Some(Said::Another) => false,
                 Some(Said::Unstated) | None => taken(quote),
