@@ -401,39 +401,25 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         .iter()
         .find(|&(_, resource)| *resource == document)
         .and_then(|(full_url, _)| full_url.clone());
-    // Every resource of the Bundle may end in the composition, whichever of them a mapping reaches,
-    // and a label of the Bundle is about them all.
-    let envelope = Json::to_json(&Bundle {
-        r#type: request.bundle().r#type.clone(),
-        meta: request.bundle().meta.clone(),
-        ..Bundle::default()
-    })
-    .map_err(|source| OperationError::Encode { source })?;
-    let labels: Vec<Warning> = labels::of(&Value::Object(envelope))
-        .into_iter()
-        .chain(
-            addressed
-                .iter()
-                .flat_map(|(_, resource)| labels::of(resource)),
-        )
-        .map(|label| Warning::new(Loss::NotStored, Location::default().with_fhir(label.path())))
-        .collect();
+    let labels = label_losses(request.bundle(), &addressed)?;
     let mut references = BundleReferences::new(addressed, seams.references());
     if let Some(full_url) = referrer {
         references = references.with_referrer(full_url);
     }
     let seams = seams.with_references(&references);
-    let outcome = traverse::to_openehr(
+    let mut noted = Vec::new();
+    let outcome = traverse::inward::to_openehr_noting(
         program,
         table,
         index,
         &document,
         &seams,
-        &defaults,
-        &CallContext::new(),
+        (&defaults, &CallContext::new()),
+        &mut noted,
     )
     .map_err(|source| OperationError::Mapping {
         source: Box::new(source),
+        warnings: noted,
     })?;
     let turned = turned(
         &document,
@@ -441,7 +427,10 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         (outcome.arrived(), outcome.displaced()),
     );
     if !turned.is_empty() {
-        return Err(OperationError::Turned { turned });
+        return Err(OperationError::Turned {
+            turned,
+            warnings: outcome.warnings().to_vec(),
+        });
     }
     let serialized = serialize(index, outcome.value(), request.format())?;
     let answer = ToOpenehrResponse::new(serialized);
@@ -461,6 +450,32 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
             .map(|arrival| arrival.location().clone())
             .collect(),
     })
+}
+
+/// Returns the loss of each security label of `bundle` and of the resources it
+/// carries at `addressed`.
+///
+/// Every resource of the Bundle may end in the composition, whichever of them a
+/// mapping reaches, and a label of the Bundle is about them all.
+fn label_losses(
+    bundle: &Bundle,
+    addressed: &[(Option<String>, Value)],
+) -> Result<Vec<Warning>, OperationError> {
+    let envelope = Json::to_json(&Bundle {
+        r#type: bundle.r#type.clone(),
+        meta: bundle.meta.clone(),
+        ..Bundle::default()
+    })
+    .map_err(|source| OperationError::Encode { source })?;
+    Ok(labels::of(&Value::Object(envelope))
+        .into_iter()
+        .chain(
+            addressed
+                .iter()
+                .flat_map(|(_, resource)| labels::of(resource)),
+        )
+        .map(|label| Warning::new(Loss::NotStored, Location::default().with_fhir(label.path())))
+        .collect())
 }
 
 /// Returns `defaults` with the language the mapped `document` states, when it

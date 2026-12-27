@@ -102,6 +102,7 @@ pub(super) fn occurrences<T: Table + ?Sized>(
 ) -> Result<(Vec<MappedOccurrence>, Vec<Warning>), OperationError> {
     let refused = |source| OperationError::Mapping {
         source: Box::new(source),
+        warnings: Vec::new(),
     };
     let container = composition_uid(composition).map(identity::versioned_object_uid);
     let named = occurrence::occurrences(program, table, index, composition).map_err(refused)?;

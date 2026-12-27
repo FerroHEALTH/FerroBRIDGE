@@ -752,7 +752,7 @@ fn a_composition_without_the_start_archetype_maps_no_resource() -> Result<(), Bo
         &Settings::new("Device/ferrobridge", "2026-11-04T10:00:00Z"),
         &ToFhirRequest::new(CompositionPayload::parse(&composition.to_string())?),
     );
-    let Err(OperationError::Mapping { source }) = answer else {
+    let Err(OperationError::Mapping { source, .. }) = answer else {
         return Err(format!("an order with no dispense mapped a dispense: {answer:?}").into());
     };
     assert!(

@@ -84,7 +84,7 @@ fn a_resource_stating_its_language_needs_no_configured_default() -> Result<(), B
     let bare = Settings::new(DEVICE, NOW).with_defaults(Defaults::at(NOW).with_territory("NL"));
     assert_eq!("it", mapped_language(Some("it-IT"), &bare)??);
     let error = mapped_language(None, &bare)?.expect_err("no language is stated or set");
-    let OperationError::Mapping { ref source } = error else {
+    let OperationError::Mapping { ref source, .. } = error else {
         return Err(format!("a mapping refusal: {error:?}").into());
     };
     assert!(
@@ -117,7 +117,7 @@ fn a_composition_with_no_territory_is_refused_naming_it() -> Result<(), Box<dyn 
     // none, so a run with no default and no mapping writing it is refused.
     let unplaced = Settings::new(DEVICE, NOW).with_defaults(Defaults::at(NOW).with_language("en"));
     let error = mapped_language(None, &unplaced)?.expect_err("no territory is set");
-    let OperationError::Mapping { ref source } = error else {
+    let OperationError::Mapping { ref source, .. } = error else {
         return Err(format!("a mapping refusal: {error:?}").into());
     };
     assert!(

@@ -35,6 +35,7 @@ pub mod error;
 pub mod event;
 mod frame;
 pub mod functions;
+pub mod inward;
 pub mod links;
 pub mod manual;
 pub mod occurrence;
@@ -60,13 +61,11 @@ use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::CanonicalDocument;
 use openehr_mapping_core::composition::NodeValue;
 use openehr_mapping_core::composition::RmPosition;
-use openehr_mapping_core::composition::audit::Handling;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::FlatId;
 
-use crate::engine::arrival::{Arrivals, Entered, Place};
+use crate::engine::arrival::{Arrivals, Entered};
 use crate::engine::context::CallContext;
-use crate::engine::family;
 use crate::engine::invariant;
 use crate::engine::lens::null_flavour::NullFlavour;
 use crate::engine::outcome::Location;
@@ -279,7 +278,8 @@ enum Leaf {
 /// # Errors
 ///
 /// Returns [`EngineError`] for any element the program cannot map, and for a
-/// set of values the template does not admit as a composition.
+/// set of values the template does not admit as a composition. The losses noted
+/// before the refusal are in [`inward::to_openehr_noting`].
 pub fn to_openehr<T: Table + ?Sized>(
     program: &Program,
     table: &T,
@@ -289,65 +289,16 @@ pub fn to_openehr<T: Table + ?Sized>(
     defaults: &Defaults,
     context: &CallContext,
 ) -> Result<Outcome<CanonicalComposition>, EngineError> {
-    composition_program(program)?;
-    times::required(program.profile().url().as_str(), document)?;
-    let latest = times::latest(program.profile().url().as_str(), document)?;
-    let mut run = Run::inbound(program, table, index, seams, context, document);
-    if let Some(ref latest) = latest {
-        run.note_latest(latest);
-    }
-    let filled_with = latest.map_or(defaults.start_time.as_str(), |latest| latest.time);
-    run.whole_program()?;
-    run.settle()?;
-    let mut defaulted = run.apply_defaults(defaults, filled_with)?;
-    let unplaced = run.place_facility(defaults, &mut defaulted)?;
-    if let Some(origin) = defaults.origin() {
-        run.families.extend(family::feeder_audit(
-            index.root(),
-            origin,
-            defaults.start_time.as_str(),
-            &defaulted,
-            defaults.facility.as_ref().filter(|_| unplaced),
-        ));
-    }
-    if defaults.origin().is_none() {
-        run.lose_worded_times();
-    }
-    let (values, routed) = run.node_values()?;
-    let part = program.inbound_root().node().filter(|_| defaults.part);
-    let built = part
-        .map(|root| index.node_by_flat_id(root))
-        .transpose()
-        .and_then(|part| {
-            index.build_filled(
-                &values,
-                part,
-                filled_with,
-                defaults.origin().map(|origin| Handling {
-                    system_id: origin.system_id(),
-                    at: defaults.start_time.as_str(),
-                }),
-                |draft| run.declare_times(draft, &mut defaulted),
-            )
-        })
-        .map_err(|source| EngineError::Build {
-            source: Box::new(source),
-        })?;
-    let built = run.amend_intervals(built)?;
-    run.carried_whole(&built, &routed)?;
-    let reached = run.reached(&built)?;
-    let (arrived, displaced) = run.arrivals.held(run.written.iter().flat_map(|written| {
-        let place = || Place::new(written.flat_id.clone(), written.positions.clone());
-        written.from.iter().map(move |&at| (at, place()))
-    }));
-    times::own(document, &arrived, &displaced)?;
-    Ok(Outcome::new(built, run.warnings)
-        .with_consumed(run.consumed)
-        .with_subject(run.subject)
-        .with_reads(run.reads)
-        .with_arrived(arrived)
-        .with_displaced(displaced)
-        .with_reached(reached))
+    // The caller of this entry asks for the refusal alone.
+    inward::to_openehr_noting(
+        program,
+        table,
+        index,
+        document,
+        seams,
+        (defaults, context),
+        &mut Vec::new(),
+    )
 }
 
 /// Runs `program` over a composition, producing a FHIR resource.

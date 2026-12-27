@@ -765,3 +765,58 @@ fn a_document_stores_the_panels_and_the_time_its_report_alone_does() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn a_document_refused_for_a_report_it_does_not_hold_names_the_reference()
+-> Result<(), Box<dyn Error>> {
+    let mut bundle = listing_its_report(example("Bundle-SimpleChemistryResultReport.json")?)?;
+    // The Bundle still carries the report, under another name than the section gives it.
+    bundle["entry"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .find(|entry| entry["resource"]["resourceType"] == "Composition")
+        .ok_or("the composition")?["resource"]["section"][0]["entry"][0]["reference"] =
+        Value::from("DiagnosticReport/r1");
+    let refused = map_in(PROJECT, PROJECT, (&bundle, "Composition"))?
+        .err()
+        .ok_or("a report without its results is not stored as one")?;
+    let outcome = refused.outcome();
+    let told: Vec<(Option<&str>, Option<&str>, &str)> = outcome
+        .issue
+        .iter()
+        .map(|issue| {
+            (
+                issue.severity.value.as_deref(),
+                issue
+                    .expression
+                    .first()
+                    .and_then(|path| path.value.as_deref()),
+                issue
+                    .details
+                    .as_ref()
+                    .and_then(|details| details.text.as_ref()?.value.as_deref())
+                    .unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert!(
+        told.first()
+            .is_some_and(|(severity, _, _)| *severity == Some("error")),
+        "the refusal comes first: {told:?}"
+    );
+    assert!(
+        told.iter().any(|(severity, path, text)| {
+            *severity == Some("warning")
+                && *path == Some("Composition.section[0].entry[0]")
+                && text.contains("DiagnosticReport/r1 resolves to no resource")
+        }),
+        "the reference that was not found is named: {told:?}"
+    );
+    assert_eq!(
+        refused.warnings().len() + 1,
+        told.len(),
+        "every loss noted before the refusal is told: {told:?}"
+    );
+    Ok(())
+}
