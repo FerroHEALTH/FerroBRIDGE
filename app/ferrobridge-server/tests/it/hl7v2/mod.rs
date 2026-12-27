@@ -705,7 +705,7 @@ impl Running {
         opt: &str,
     ) -> Result<Self, Box<dyn Error>> {
         let set = (
-            std::path::Path::new(FIXTURES),
+            Path::new(FIXTURES),
             "ferrobridge.diagnose.v1",
             opt,
         );
@@ -719,7 +719,7 @@ impl Running {
         wiring: Wiring,
         lookup: ResponseTemplate,
         log: Option<Arc<AccessLog>>,
-        (directory, template, opt): (&std::path::Path, &str, &str),
+        (directory, template, opt): (&Path, &str, &str),
     ) -> Result<Self, Box<dyn Error>> {
         let cdr = MockServer::start().await;
         Mock::given(matchers::method("GET"))
@@ -763,7 +763,7 @@ impl Running {
     /// Has the CDR hold every template of the fixtures in another form than
     /// the server ships it, so each mapping waits for its own.
     pub(crate) async fn hold_templates(&self) -> Result<(), Box<dyn Error>> {
-        let set = programs::read_set(std::path::Path::new(FIXTURES))?;
+        let set = programs::read_set(Path::new(FIXTURES))?;
         let sets = std::slice::from_ref(&set);
         let templates = programs::fetch_templates(sets, &client(&self.cdr), None).await?;
         let holds = Arc::new(Holds::default());
