@@ -91,11 +91,11 @@ impl Run<'_> {
             resource: base.resource,
             slots,
         };
-        let Some(resolved) = self.resolve(&leaf, at, reference) else {
+        let Some(place) = self.resolve(&leaf, at, reference) else {
             return true;
         };
         if matches!(
-            resolved.location(),
+            place.resolved.location(),
             fhirconnect::tree::element::Location::Complex(schema) if schema.name == "Reference"
         ) {
             leaf = leaf.child("reference", "");

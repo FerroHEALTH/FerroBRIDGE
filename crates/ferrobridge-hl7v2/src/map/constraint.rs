@@ -13,6 +13,8 @@
 //! cardinalities from its element table. Nothing here names a resource or an
 //! element.
 
+use std::ops::Bound;
+
 use fhir_types::codec::{DecodeErrorKind, Object, Value};
 use fhir_types::r4::primitives::check_value;
 use fhir_types::r4::schema::SCHEMAS;
@@ -57,13 +59,14 @@ pub(super) fn prune(
     at: &str,
     dropped: &mut Vec<Dropped>,
 ) -> Option<&'static str> {
+    let siblings = object.keys().any(|key| key.starts_with('_'));
     for field in schema.fields {
         match field.kind {
             Kind::Complex(name) => descend(object, field.name, name, at, dropped),
-            Kind::Primitive(_) => {
+            Kind::Primitive(_) if siblings => {
                 descend(object, &format!("_{}", field.name), "Element", at, dropped);
             }
-            Kind::Choice(_) => {
+            Kind::Choice(_) if siblings || holds_choice(object, field) => {
                 for form in field.choices() {
                     let key = format!("{}{}", field.name, form.suffix);
                     match form.kind {
@@ -75,7 +78,11 @@ pub(super) fn prune(
                     }
                 }
             }
-            Kind::Attribute | Kind::Resource | Kind::Xhtml => {}
+            Kind::Primitive(_)
+            | Kind::Choice(_)
+            | Kind::Attribute
+            | Kind::Resource
+            | Kind::Xhtml => {}
         }
     }
     schema
@@ -83,6 +90,15 @@ pub(super) fn prune(
         .iter()
         .find(|field| field.min > 0 && !present(object, field))
         .map(|field| field.path)
+}
+
+/// Whether `object` holds a member whose name starts with that of the choice
+/// `field`, as each of its forms does.
+fn holds_choice(object: &Object, field: &FieldSchema) -> bool {
+    object
+        .range::<str, _>((Bound::Included(field.name), Bound::Unbounded))
+        .next()
+        .is_some_and(|(key, _)| key.starts_with(field.name))
 }
 
 /// Whether `object` carries `field`: its member, for a choice the member of
@@ -128,10 +144,10 @@ fn extended(sibling: Option<&Value>) -> bool {
 /// sibling array stays aligned with the values
 /// (<https://hl7.org/fhir/R4/json.html>, §Primitive Types).
 fn descend(object: &mut Object, key: &str, type_name: &str, at: &str, dropped: &mut Vec<Dropped>) {
-    let Some(schema) = SCHEMAS.type_named(type_name) else {
+    let Some(value) = object.get_mut(key) else {
         return;
     };
-    let Some(value) = object.get_mut(key) else {
+    let Some(schema) = SCHEMAS.type_named(type_name) else {
         return;
     };
     let remove = match value {
