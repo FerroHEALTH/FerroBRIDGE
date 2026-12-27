@@ -13,14 +13,16 @@
 //! A result that says it is final and has no value is stored as that, since the
 //! rest of its report holds, and its sender and a person are told.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{ErrorCode, Field, Location, Message, Segment};
 use fhir_types::codec::Value;
 
-use crate::hl7v2::correction::read::lines;
+use crate::hl7v2::correction::answer::of_result;
+use crate::hl7v2::correction::read::{Line, lines};
+use crate::hl7v2::correction::refusal::Why;
 use crate::hl7v2::edit::{entries_of, resource_of};
 use crate::hl7v2::origin;
 use crate::hl7v2::pending;
@@ -35,6 +37,10 @@ const STATUS: usize = 11;
 /// The status of a result that is still to come.
 // NOTE: HL7 table 0085, `I`: "Specimen in lab; results pending".
 const PENDING: &str = "I";
+
+/// The status of a test that gives no result.
+// NOTE: HL7 table 0085, `X`: "Results cannot be obtained for this observation".
+const ABSENT: &str = "X";
 
 /// The field of an NTE that holds the comment.
 const COMMENT: usize = 3;
@@ -72,6 +78,8 @@ pub const CORRECTED_UNFINISHED: &str = "the report is corrected, now or by an ea
 pub enum Fault {
     /// They say that the result is still to come, and hold a value.
     PendingWithValue(Vec<usize>),
+    /// They say that the test gives no result, and hold a value.
+    AbsentWithValue(Vec<usize>),
     /// They hold a value and no status.
     Unstated(Vec<usize>),
     /// These reports, by the place of each OBR from one, have no status.
@@ -96,6 +104,23 @@ pub(super) fn pending_with_value(message: &Message, zones: &Zones<'_>) -> Option
     (!pending.is_empty()).then_some(Fault::PendingWithValue(pending))
 }
 
+/// Returns the results of `message` that say that their test gives none and hold a
+/// value, as a [`Fault`] when there is one.
+///
+/// The message contradicts itself, so it is answered the same whatever the record holds.
+/// The OBX of a document hold its content and are no results.
+#[must_use]
+pub(super) fn absent_with_value(message: &Message) -> Option<Fault> {
+    let is_document = message.segments().iter().any(|one| one.id() == "TXA");
+    if !origin::carries_results(message) || is_document {
+        return None;
+    }
+    let absent = places(message, |result| {
+        result.text(STATUS) == Some(ABSENT) && result.field(VALUE).is_some_and(Field::is_valued)
+    });
+    (!absent.is_empty()).then_some(Fault::AbsentWithValue(absent))
+}
+
 /// Returns those of the results at `lost`, whose value reached no resource, that
 /// have no status, as a [`Fault`] when there is one.
 #[must_use]
@@ -113,32 +138,30 @@ pub(super) fn unstated(message: &Message, lost: &[Location]) -> Option<Fault> {
 /// Returns the place of each OBX of `message`, from one, that says its result is
 /// settled and holds no value, with why.
 ///
-/// An empty line of a result beside a line that holds something ([`lines`]), such as
-/// one of a text, is no result without a value. The times are read in `zones`.
+/// An empty line of a result beside a line that holds something ([`Line::is_beside`]),
+/// such as one of a text, is no result without a value. The times are read in `zones`.
 #[must_use]
 pub(super) fn valueless(message: &Message, zones: &Zones<'_>) -> BTreeMap<usize, Absence> {
-    let mut valued = BTreeSet::new();
-    let mut empty = Vec::new();
-    for line in lines(message, zones) {
-        let value = line.segment.field(VALUE);
+    let is_valued = |line: &Line<'_>| line.segment.field(VALUE).is_some_and(Field::is_valued);
+    let (valued, empty): (Vec<_>, Vec<_>) = lines(message, zones).into_iter().partition(is_valued);
+    let is_settled = |line: &Line<'_>| {
         let status = line.segment.text(STATUS);
-        if value.is_some_and(Field::is_valued) {
-            valued.insert(line.of);
-        } else if status.is_some_and(|status| SETTLED.contains(&status)) {
-            let absence = if value.is_some_and(|value| value.written() == NULL) {
-                Absence::Deleted
-            } else if is_commented(message, line.index) {
-                Absence::Commented
-            } else {
-                Absence::LeftOut
-            };
-            empty.push((line.sequence, line.of, absence));
+        status.is_some_and(|status| SETTLED.contains(&status))
+    };
+    let absence = |line: &Line<'_>| {
+        let value = line.segment.field(VALUE);
+        if value.is_some_and(|value| value.written() == NULL) {
+            Absence::Deleted
+        } else if is_commented(message, line.index) {
+            Absence::Commented
+        } else {
+            Absence::LeftOut
         }
-    }
+    };
     empty
-        .into_iter()
-        .filter(|(_, of, _)| !valued.contains(of))
-        .map(|(sequence, _, absence)| (sequence, absence))
+        .iter()
+        .filter(|line| is_settled(line) && !valued.iter().any(|one| line.is_beside(one)))
+        .map(|line| (line.sequence, absence(line)))
         .collect()
 }
 
@@ -197,7 +220,7 @@ impl Fault {
     /// Returns the answer to a message refused for this.
     pub(super) fn answer(&self) -> (Code, Vec<Error>) {
         let (sequences, code, (segment, field)) = match self {
-            Self::PendingWithValue(sequences) => {
+            Self::PendingWithValue(sequences) | Self::AbsentWithValue(sequences) => {
                 (sequences, ErrorCode::Application, ("OBX", STATUS))
             }
             Self::Unstated(sequences) => {
@@ -226,6 +249,7 @@ impl Fault {
                 "result-pending-with-value",
                 "nothing of this message is stored: a result says that it is still to come (OBX-11 I) and holds a value: ask the laboratory whether the value holds, and let it send the result with the status it has",
             ),
+            Self::AbsentWithValue(_) => of_result(Why::AbsentWithValue),
             Self::Unstated(_) => (
                 "result-status-missing",
                 "nothing of this message is stored: a result holds a value and no status (OBX-11), so nothing says whether it is final: let the laboratory send the status with it",
@@ -267,7 +291,7 @@ mod tests {
 
     use fhir_types::codec::Value;
 
-    use super::{Absence, Fault, leave_out_units, pending_with_value, unstated};
+    use super::{Absence, Fault, absent_with_value, leave_out_units, pending_with_value, unstated};
 
     /// The results of `message` that are settled and hold no value.
     fn valueless(message: &Message) -> std::collections::BTreeMap<usize, Absence> {
@@ -297,6 +321,70 @@ mod tests {
         assert_eq!(
             None,
             pending_with_value(&message, &Zones::of(&message, None))
+        );
+    }
+
+    #[test]
+    fn a_test_that_gives_none_and_brings_a_value_contradicts_itself() {
+        let message = report(&[("5.4", "F"), ("5.4", "X"), ("", "X"), ("\"\"", "X")]);
+        assert_eq!(
+            Some(Fault::AbsentWithValue(vec![2])),
+            absent_with_value(&message)
+        );
+        assert_eq!(None, absent_with_value(&report(&[("5.4", "F"), ("", "X")])));
+    }
+
+    /// The places of the settled results without a value among `lines`, each the test
+    /// (OBX-3), the value and the device (OBX-18) of a final one.
+    fn empty_of(lines: &[(&str, &str, &str)]) -> Vec<usize> {
+        let results: Vec<String> = lines
+            .iter()
+            .map(|(test, value, device)| {
+                format!("OBX|1|NM|{test}||{value}||||||F|||||||{device}\r")
+            })
+            .collect();
+        let text = format!("MSH|^~\\&|LAB|NORTHLAB\rOBR|1\r{}", results.concat());
+        let message = lex(&text, Charset::Ascii)
+            .expect("the message lexes")
+            .message;
+        valueless(&message).into_keys().collect()
+    }
+
+    #[test]
+    fn an_empty_line_is_of_the_result_whose_name_or_code_it_has() {
+        let coded = "2823-3^Potassium^LN";
+        for (valued, empty) in [
+            (coded, "^Potassium"),
+            ("^Potassium", coded),
+            ("K^Kalium^L^2823-3^Potassium^LN", "^Potassium"),
+            ("^^^2823-3^Potassium^LN", "^^^^Potassium"),
+        ] {
+            let lines = [(valued, "5.4", ""), (empty, "", "")];
+            assert_eq!(Vec::<usize>::new(), empty_of(&lines), "{valued} {empty}");
+        }
+        for (valued, empty) in [(coded, "^Sodium"), (coded, "K^Potassium^L"), (coded, "")] {
+            let lines = [(valued, "5.4", ""), (empty, "", "")];
+            assert_eq!(vec![2], empty_of(&lines), "{valued} {empty}");
+        }
+    }
+
+    #[test]
+    fn a_value_of_another_device_fills_no_empty_line() {
+        let test = "2823-3^Potassium^LN";
+        for (first, second, expected) in [
+            ("A", "B", vec![2]),
+            ("A", "A", vec![]),
+            ("A", "", vec![]),
+            ("", "B", vec![]),
+        ] {
+            let lines = [(test, "5.4", first), (test, "", second)];
+            assert_eq!(expected, empty_of(&lines), "{first} {second}");
+        }
+        let own = [(test, "5.4", "A"), (test, "", "B"), (test, "5.3", "B")];
+        assert_eq!(
+            Vec::<usize>::new(),
+            empty_of(&own),
+            "a line of its own device"
         );
     }
 

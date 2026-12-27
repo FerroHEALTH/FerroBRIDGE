@@ -362,6 +362,31 @@ pub(in crate::hl7v2) struct Line<'m> {
 /// back.
 pub(in crate::hl7v2) type Of = (usize, [String; 2], Option<[Vec<String>; 2]>, bool);
 
+impl Line<'_> {
+    /// Whether `other` tells of the same result, for a line without a value: no other device
+    /// measured it, and when one of the two has only the name of the test, the other has it
+    /// beside its code.
+    // NOTE: no specification governs this: our own design; a name is no identity of a test, so
+    // nothing but what the sender is told of an empty line hangs on it.
+    pub(in crate::hl7v2) fn is_beside(&self, other: &Self) -> bool {
+        let (order, [test, sub], time, withdraws) = &self.of;
+        let (its_order, [its_test, its_sub], its_time, its_withdraws) = &other.of;
+        let is_named = |test: &str, segment: &Segment| {
+            let name = test.strip_prefix(NAMED).filter(|name| !name.is_empty());
+            name.is_some()
+                && [2, 5]
+                    .iter()
+                    .any(|part| component(segment, 3, *part) == name)
+        };
+        let [device, its_device] = [self, other].map(|line| written(line.segment, 18));
+        (order, sub, time, withdraws) == (its_order, its_sub, its_time, its_withdraws)
+            && (test == its_test
+                || is_named(test, other.segment)
+                || is_named(its_test, self.segment))
+            && (device.is_empty() || its_device.is_empty() || device == its_device)
+    }
+}
+
 /// Returns each OBX of `message` with the result it is a line of, its times read in
 /// `zones`.
 ///
@@ -507,10 +532,13 @@ pub(in crate::hl7v2) fn identifier(segment: &Segment, field: usize) -> String {
     let is_alternate = part(1).is_empty() && part(2).is_empty();
     let [code, name, system] = if is_alternate { [4, 5, 6] } else { [1, 2, 3] }.map(part);
     match code {
-        "" => format!("name:{name}"),
+        "" => format!("{NAMED}{name}"),
         code => format!("code:{}:{code}{system}", code.len()),
     }
 }
+
+/// What opens the identifier of a test that has a name and no code.
+const NAMED: &str = "name:";
 
 /// The status that says that an earlier result changes, and that is all.
 // NOTE: HL7 table 0085, `U`: "Results status change to final without retransmitting results
