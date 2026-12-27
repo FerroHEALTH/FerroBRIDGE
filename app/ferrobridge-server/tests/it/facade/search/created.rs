@@ -405,12 +405,20 @@ async fn a_split_entry_that_cannot_be_given_is_named_by_the_id_of_each_of_its_re
     let path = fixtures.path().to_str().ok_or("a UTF-8 temporary path")?;
     let harness = splitting_by(path, Limits::default()).await;
     let sided = two_sites(&harness);
+    let programs = harness.facade.programs();
+    let split = programs
+        .by_context("ferrobridge_created_split.context")
+        .ok_or("the split context compiled")?;
+    let place = "ferrobridge_created_split.context: qualifier gives several ";
+    let found = crate::one_place::crowded(split.program());
+    assert!(
+        found.iter().any(|one| one.starts_with(place)),
+        "the list of the shipped sets would name this mapping: {found:?}"
+    );
 
     // With one qualifier the problem gives a Condition for each of its two sites.
     let one = qualified(&sided, &["Principal"])?;
-    let given = rows_mock(&[row(VERSION_ONE, &one)])
-        .mount_as_scoped(&harness.cdr)
-        .await;
+    mount_rows(&harness.cdr, &[row(VERSION_ONE, &one)]).await;
     let (status, body) = get(&harness, &format!("Condition?patient={SUBJECT}")).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     assert_eq!(vec!["Left knee", "Right knee"], sites(&body), "{body}");
@@ -419,11 +427,14 @@ async fn a_split_entry_that_cannot_be_given_is_named_by_the_id_of_each_of_its_re
     }
     let every = ids(&body);
     assert_eq!(2, every.len(), "{body}");
-    drop(given);
 
     // With two, nothing says which one holds, and neither Condition is given.
     let two = qualified(&sided, &["Principal", "Secondary"])?;
-    mount_rows(&harness.cdr, &[row(VERSION_ONE, &two)]).await;
+    // Ahead of the rows above, whose priority is 5.
+    rows_mock(&[row(VERSION_ONE, &two)])
+        .with_priority(4)
+        .mount(&harness.cdr)
+        .await;
     mount_read(&harness.cdr, VERSION_ONE, &two).await;
     let (status, body) = get(&harness, &format!("Condition?patient={SUBJECT}")).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
