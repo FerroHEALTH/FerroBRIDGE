@@ -19,6 +19,7 @@ import {
 } from '@ferrohealth/ui';
 import { Head, setLayoutProps } from '@inertiajs/react';
 
+import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
 import { CheckNow, ConfigFacts, checkTones } from '@/lib/connections';
 import { named } from '@/lib/phone';
@@ -141,7 +142,9 @@ export default function ConnectionsShow({
                                                 { label: words.connections.usedBy, value: lanes(call.lanes) },
                                             ]}
                                         >
-                                            <span className="font-mono [overflow-wrap:anywhere]">{call.operation}</span>
+                                            <span className="font-mono [overflow-wrap:anywhere]">
+                                                <Names text={call.operation} />
+                                            </span>
                                         </TableCell>
                                         <TableCell oneLine className="text-right tabular-nums">
                                             {format.number(call.calls)}

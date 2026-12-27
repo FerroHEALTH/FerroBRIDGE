@@ -14,6 +14,7 @@ import {
 import { Head, router, setLayoutProps, usePage } from '@inertiajs/react';
 import { DownloadIcon, ShieldCheckIcon, ShieldOffIcon } from 'lucide-react';
 
+import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
 import { assigneeName } from '@/lib/failures';
 import { shownZone } from '@/lib/zone';
@@ -84,7 +85,13 @@ export default function AuditIndex({ trail }: Readonly<{ trail: AuditPage | null
             enableSorting: false,
             meta: { phone: 'under' },
             cell: ({ row }) =>
-                row.original.object ? <code className="text-xs sm:block sm:min-w-48">{row.original.object}</code> : '',
+                row.original.object ? (
+                    <code className="text-xs sm:block sm:min-w-48">
+                        <Names text={row.original.object} />
+                    </code>
+                ) : (
+                    ''
+                ),
         },
         {
             id: 'reason',

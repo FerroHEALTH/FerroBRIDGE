@@ -9,7 +9,7 @@ working on the console reads first, from FerroUI's agent kit.
 ## The console (`app/ferrobridge-console`)
 
 The console is a Laravel for Rust application (`laravel-rust`, pinned
-`=0.4.0` in the workspace `Cargo.toml`) with Inertia v3, React 19, `@ferrohealth/ui`
+`=0.6.0` in the workspace `Cargo.toml`) with Inertia v3, React 19, `@ferrohealth/ui`
 and shadcn on Base UI, Tailwind 4 and Vite Plus. It reaches the product
 only over the product's published API. The playbook is
 `.claude/rules/console-laravel.md`.

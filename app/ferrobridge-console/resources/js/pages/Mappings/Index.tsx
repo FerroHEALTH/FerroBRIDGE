@@ -30,6 +30,7 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { CircleCheckIcon, RotateCwIcon } from 'lucide-react';
 import { useState } from 'react';
 
+import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
 import { fileHref, mappingName, stateTones } from '@/lib/mappings';
 import type { Language, Listed, MappingState, MappingsPage, MappingsTab } from '@/types/mappings';
@@ -189,7 +190,7 @@ function DiagnosticsTab({ mappings }: Readonly<{ mappings: MappingsPage }>) {
                                         href={fileHref('source', diagnostic.file)}
                                         className="font-mono text-xs [overflow-wrap:anywhere] underline-offset-4 hover:underline"
                                     >
-                                        {place}
+                                        <Names text={place} />
                                     </AppLink>
                                 );
                                 return (
@@ -199,7 +200,14 @@ function DiagnosticsTab({ mappings }: Readonly<{ mappings: MappingsPage }>) {
                                         <TableCell
                                             under={[
                                                 { label: t.fileAndLine, value: link },
-                                                { label: t.code, value: <code>{diagnostic.code}</code> },
+                                                {
+                                                    label: t.code,
+                                                    value: (
+                                                        <code>
+                                                            <Names text={diagnostic.code} />
+                                                        </code>
+                                                    ),
+                                                },
                                             ]}
                                         >
                                             <StatusBadge tone={diagnostic.severity === 'error' ? 'bad' : 'warn'}>
@@ -208,7 +216,7 @@ function DiagnosticsTab({ mappings }: Readonly<{ mappings: MappingsPage }>) {
                                         </TableCell>
                                         <TableCell phone="under">{link}</TableCell>
                                         <TableCell phone="under" className="font-mono text-xs">
-                                            {diagnostic.code}
+                                            <Names text={diagnostic.code} />
                                         </TableCell>
                                         <TableCell className="sm:min-w-64">{diagnostic.message}</TableCell>
                                         <TableCell>
@@ -279,10 +287,10 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
                     href={fileHref('source', row.original.path)}
                     className="font-medium underline-offset-4 hover:underline"
                 >
-                    {mappingName(row.original)}
+                    <Names text={mappingName(row.original)} />
                 </AppLink>
                 <span className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                    {row.original.path}
+                    <Names text={row.original.path} />
                 </span>
             </div>
         ),
@@ -306,7 +314,13 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
         meta: { phone: 'under' },
         cell: ({ row }) => {
             const listed = list(row.original).join(', ');
-            return listed ? <span className="font-mono text-xs">{listed}</span> : '';
+            return listed ? (
+                <span className="font-mono text-xs sm:wrap-break-word">
+                    <Names text={listed} />
+                </span>
+            ) : (
+                ''
+            );
         },
     });
     const tabs: MappingsTab[] = ['mappings', 'omocl', 'files', 'diagnostics'];
@@ -417,7 +431,7 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
                                         href={fileHref('source', row.original.path)}
                                         className="font-mono text-xs [overflow-wrap:anywhere] underline-offset-4 hover:underline"
                                     >
-                                        {row.original.path}
+                                        <Names text={row.original.path} />
                                     </AppLink>
                                 ),
                             },

@@ -8,12 +8,13 @@ use std::collections::BTreeSet;
 
 use crate::cdr::CdrClient;
 use crate::facade::Facade;
+use crate::facade::handlers::not_given::NotGiven;
 use crate::facade::handlers::search::Plan;
 use crate::facade::handlers::search::drafts;
 use crate::facade::handlers::search::drafts::Drafts;
 use crate::facade::handlers::search::drafts::Known;
 use crate::facade::handlers::search::drafts::Met;
-use crate::facade::handlers::search::entry::render_entry;
+use crate::facade::handlers::search::entry::{Mapped, render_entry};
 use crate::facade::handlers::search::orders_of;
 use crate::facade::handlers::search::read_row;
 use crate::facade::handlers::search::rows::matched;
@@ -37,6 +38,9 @@ pub(super) struct Page {
     /// How many match and are no resource of the type, by the condition of
     /// their context.
     pub(super) not_admitted: usize,
+    /// The entries that match and are not given, each holding several values where
+    /// its resource takes one.
+    pub(super) not_given: Vec<NotGiven>,
     /// The drafts of each plan the page read whole, from its first row to its
     /// last.
     seen: Known,
@@ -68,6 +72,8 @@ pub(super) struct Answered<'a> {
 /// declaration that runs out hands over to the next one at its first row. An
 /// entry about somebody else than the patient, or one the condition of its
 /// context does not admit, takes no room and is counted.
+/// One that holds several values where its resource takes one takes no room and
+/// is named.
 ///
 /// A draft among the rows takes no room either and is kept apart, but it is a
 /// row, so an offset counts it.
@@ -80,6 +86,7 @@ async fn page(
 ) -> Result<Page, Refusal> {
     let mut tally = Tally {
         matches: Vec::new(),
+        not_given: Vec::new(),
         room: usize::try_from(size).unwrap_or(usize::MAX),
         skip: start.skip,
     };
@@ -142,20 +149,20 @@ async fn page(
                         not_admitted = not_admitted.saturating_add(1);
                         continue;
                     }
-                    for unit in render_entry(facade, client, plan, &read, &entry, &orders).await? {
-                        if !tally.take(unit, &mut current) {
-                            return Ok(Page {
-                                matches: tally.matches,
-                                next: Some(Position {
-                                    declaration: index,
-                                    offset: current.first_row,
-                                    skip: current.answered,
-                                }),
-                                left_out,
-                                not_admitted,
-                                seen,
-                            });
-                        }
+                    let mapped = render_entry(facade, client, plan, &read, &entry, &orders).await?;
+                    if !tally.hold(mapped, &mut current) {
+                        return Ok(Page {
+                            matches: tally.matches,
+                            next: Some(Position {
+                                declaration: index,
+                                offset: current.first_row,
+                                skip: current.answered,
+                            }),
+                            left_out,
+                            not_admitted,
+                            not_given: tally.not_given,
+                            seen,
+                        });
                     }
                 }
             }
@@ -172,6 +179,7 @@ async fn page(
         next: None,
         left_out,
         not_admitted,
+        not_given: tally.not_given,
         seen,
     })
 }
@@ -211,6 +219,7 @@ pub(super) async fn page_below_drafts<'a>(
         let taken = u32::try_from(answered.matches.len()).unwrap_or(u32::MAX);
         let last = page(facade, client, &named, from, size.saturating_sub(taken)).await?;
         answered.matches.extend(last.matches);
+        answered.not_given.extend(last.not_given);
         answered.next = last.next.map(|position| Position {
             declaration: position.declaration.saturating_add(own),
             ..position
@@ -289,6 +298,8 @@ pub(super) async fn page_led<'a>(
 struct Tally {
     /// The resources the page answers.
     matches: Vec<Match>,
+    /// The entries it names in place of their resources.
+    not_given: Vec<NotGiven>,
     /// How many more the page holds.
     room: usize,
     /// How many resources still to pass over, already answered by an
@@ -297,6 +308,30 @@ struct Tally {
 }
 
 impl Tally {
+    /// Holds what one entry of the composition `current` reads comes to, or
+    /// returns `false` at the first resource the page has no room left for.
+    fn hold(&mut self, mapped: Mapped, current: &mut Reading) -> bool {
+        match mapped {
+            Mapped::Given(units) => units.into_iter().all(|unit| self.take(unit, current)),
+            Mapped::NotGiven(entry) => {
+                self.name(entry, current);
+                true
+            }
+        }
+    }
+
+    /// Names an `entry` of the composition `current` reads that is not given,
+    /// unless an earlier page did. It takes no room, and the next page passes over
+    /// it as over an answered resource.
+    fn name(&mut self, entry: NotGiven, current: &mut Reading) {
+        current.answered = current.answered.saturating_add(1);
+        if self.skip > 0 {
+            self.skip = self.skip.saturating_sub(1);
+        } else {
+            self.not_given.push(entry);
+        }
+    }
+
     /// Counts one resource of the composition `current` reads: passes over
     /// it, or answers it, or returns `false` when the page has no room left.
     fn take(&mut self, unit: Match, current: &mut Reading) -> bool {
@@ -322,7 +357,7 @@ struct Reading {
     version: String,
     /// The offset of its first row.
     first_row: i64,
-    /// How many of its entries this page answered or skipped.
+    /// How many of its entries this page answered, named or skipped.
     answered: usize,
 }
 
