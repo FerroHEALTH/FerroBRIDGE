@@ -84,6 +84,18 @@ pub(super) fn gone_from(
         .collect()
 }
 
+/// Returns the report of `gone` that held the result `unit` takes back once more, of
+/// whose report the message says `said`; `None` when the value it names is that of none.
+pub(super) fn taken_before<'r>(
+    gone: &'r [Report],
+    test: &'r Digest,
+    (said, unit): (&Frame, &'r Unit),
+) -> Option<&'r Report> {
+    of_test(gone, (test, unit))
+        .find(|(_, report, stored)| agrees(report, stored, (said, unit)) && unit.names(stored))
+        .map(|(_, report, _)| report)
+}
+
 /// Whether one of `gone` is what `unit` takes back, while `standing` stand.
 ///
 /// Sent again it changes nothing, also when a newer result came since. The
@@ -150,7 +162,8 @@ pub(super) fn about(
 
 /// Whether `unit`, a correction or a withdrawal of the ordered `test`, of whose report the message says
 /// `said`, can mean one of `lost`, the results of its patient that were stored and not
-/// found again. `held` is the report among `known` that holds the result it names.
+/// found again. `held` is the report that holds the result it names, among `known`
+/// or among those a result was taken back out of.
 ///
 /// A result of the same measurement that was found since takes the place of a lost one.
 /// Any other lost one is meant when no report holds the result, when the message fits

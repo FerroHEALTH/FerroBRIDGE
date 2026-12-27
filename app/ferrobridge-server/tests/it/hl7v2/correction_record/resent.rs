@@ -462,6 +462,59 @@ async fn a_withdrawal_that_can_mean_a_lost_result_takes_no_other_out() -> Result
 }
 
 #[tokio::test]
+async fn a_withdrawal_after_another_one_is_not_done_while_a_lost_result_stands()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory
+        .accepted(Oru {
+            collected: "08",
+            ..POTASSIUM_ALONE
+        })
+        .await?;
+    laboratory.first_lost().await?;
+    laboratory
+        .accepted(Oru {
+            control: "ORU-2",
+            minute: 15,
+            results: &[(POTASSIUM, "6.1", "F")],
+            ..PANEL
+        })
+        .await?;
+    let taken = |control, collected, results| Oru {
+        control,
+        minute: 30,
+        collected,
+        results,
+        ..PANEL
+    };
+    let found = taken("ORU-3", "12", &[(POTASSIUM, "6.1", "D")]);
+    laboratory.taken_back(found).await?;
+    let stands = vec![potassium("1", 5.4, "Final")];
+    assert_eq!(stands, laboratory.sorted().await?);
+    for (control, collected, results) in [
+        ("ORU-4", "", &[(POTASSIUM, "5.4", "D")]),
+        ("ORU-5", "", &[(POTASSIUM, "", "D")]),
+        ("ORU-6", "08", &[(POTASSIUM, "5.4", "D")]),
+    ] {
+        let lost = taken(control, collected, results);
+        laboratory.refused(lost, LOST).await?;
+        assert_eq!(stands, laboratory.sorted().await?, "{control}");
+    }
+    // The one that was taken back, by the same message and by another one.
+    laboratory.taken_back(found).await?;
+    for (control, value) in [
+        ("ORU-7", &[(POTASSIUM, "6.1", "D")]),
+        ("ORU-8", &[(POTASSIUM, "", "D")]),
+    ] {
+        laboratory.taken_back(taken(control, "12", value)).await?;
+    }
+    assert_eq!(stands, laboratory.sorted().await?);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_correction_that_is_not_found_again_says_so_each_time_it_is_sent()
 -> Result<(), Box<dyn Error>> {
     let Some(laboratory) = Laboratory::open().await? else {
