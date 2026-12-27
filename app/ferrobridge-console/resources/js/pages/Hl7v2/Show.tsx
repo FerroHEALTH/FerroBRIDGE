@@ -23,6 +23,7 @@ import {
 import { Head, setLayoutProps } from '@inertiajs/react';
 import { RadioTowerIcon } from 'lucide-react';
 
+import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
 import { CheckNow, ConfigFacts, checkTones } from '@/lib/connections';
 import { named } from '@/lib/phone';
@@ -175,14 +176,14 @@ export default function Hl7v2Show({
                                                     <TableCell
                                                         under={[
                                                             { label: t.kind, value: t.kinds[map.kind] },
-                                                            { label: t.ends, value: ends },
+                                                            { label: t.ends, value: <Names text={ends} /> },
                                                             { label: t.origin, value: t.origins[map.origin] },
                                                             named(t.messages, format.number(map.messages)),
                                                         ]}
                                                     >
                                                         <span className="flex min-w-0 flex-col">
                                                             <span className="font-mono [overflow-wrap:anywhere]">
-                                                                {map.id}
+                                                                <Names text={map.id} />
                                                             </span>
                                                             {map.title ? (
                                                                 <span className="text-xs text-muted-foreground">
@@ -192,7 +193,9 @@ export default function Hl7v2Show({
                                                         </span>
                                                     </TableCell>
                                                     <TableCell phone="under">{t.kinds[map.kind]}</TableCell>
-                                                    <TableCell phone="under">{ends}</TableCell>
+                                                    <TableCell phone="under">
+                                                        <Names text={ends} />
+                                                    </TableCell>
                                                     <TableCell phone="under">{t.origins[map.origin]}</TableCell>
                                                     <TableCell oneLine className="text-right tabular-nums">
                                                         {format.number(map.rows)}
