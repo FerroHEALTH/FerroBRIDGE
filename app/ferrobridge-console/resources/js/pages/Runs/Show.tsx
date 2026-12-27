@@ -25,6 +25,7 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { DownloadIcon, RotateCcwIcon } from 'lucide-react';
 import { useState } from 'react';
 
+import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
 import { runState, runTones, shortId, took } from '@/lib/runs';
 import type { Run } from '@/types/runs';
@@ -83,27 +84,37 @@ function Report({ run }: Readonly<{ run: Run }>) {
                                             under={[
                                                 {
                                                     label: record,
-                                                    value: refusal.composition ?? refusal.resource ?? null,
+                                                    value: (
+                                                        <Names text={refusal.composition ?? refusal.resource ?? ''} />
+                                                    ),
                                                 },
-                                                { label: r.mapping, value: refusal.mapping ?? null },
+                                                { label: r.mapping, value: <Names text={refusal.mapping ?? ''} /> },
                                                 {
                                                     label: r.column,
-                                                    value: [refusal.table, refusal.column].filter(Boolean).join('.'),
+                                                    value: (
+                                                        <Names
+                                                            text={[refusal.table, refusal.column]
+                                                                .filter(Boolean)
+                                                                .join('.')}
+                                                        />
+                                                    ),
                                                 },
-                                                { label: r.element, value: refusal.element ?? null },
+                                                { label: r.element, value: <Names text={refusal.element ?? ''} /> },
                                             ]}
                                         >
                                             {refusal.reason}
                                         </TableCell>
                                         <TableCell phone="under" className="font-mono">
-                                            {refusal.composition ?? refusal.resource ?? ''}
+                                            <Names text={refusal.composition ?? refusal.resource ?? ''} />
                                         </TableCell>
-                                        <TableCell phone="under">{refusal.mapping ?? ''}</TableCell>
-                                        <TableCell phone="under" className="font-mono">
-                                            {[refusal.table, refusal.column].filter(Boolean).join('.')}
+                                        <TableCell phone="under">
+                                            <Names text={refusal.mapping ?? ''} />
                                         </TableCell>
                                         <TableCell phone="under" className="font-mono">
-                                            {refusal.element ?? ''}
+                                            <Names text={[refusal.table, refusal.column].filter(Boolean).join('.')} />
+                                        </TableCell>
+                                        <TableCell phone="under" className="font-mono">
+                                            <Names text={refusal.element ?? ''} />
                                         </TableCell>
                                     </TableRow>
                                 ))}
@@ -132,7 +143,9 @@ function Report({ run }: Readonly<{ run: Run }>) {
                                 <TableBody>
                                     {tables.map((table) => (
                                         <TableRow key={table}>
-                                            <TableCell className="font-mono">{table}</TableCell>
+                                            <TableCell className="font-mono">
+                                                <Names text={table} />
+                                            </TableCell>
                                             <TableCell oneLine className="text-right tabular-nums">
                                                 {n(run.rows[table] ?? 0)}
                                             </TableCell>

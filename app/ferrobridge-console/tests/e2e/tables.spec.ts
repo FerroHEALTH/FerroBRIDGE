@@ -60,14 +60,19 @@ async function lengthen(page: Page) {
     );
 }
 
-/** The ordinary words a cell breaks inside: only an id or another long unbroken text may break. */
+/**
+ * The ordinary words a cell breaks inside, the words of a name with underscores, dots and slashes
+ * among them: only an id or another long unbroken text may break.
+ */
 function brokenWords(page: Page): Promise<string[]> {
     return page.locator('[data-slot="table"] :is(th, td)').evaluateAll((cells) =>
         cells.flatMap((cell) => {
             const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
             const broken: string[] = [];
             while (texts.nextNode()) {
-                for (const word of (texts.currentNode.nodeValue ?? '').matchAll(/(?<!\S)\p{L}{2,12}(?!\S)/gu)) {
+                for (const word of (texts.currentNode.nodeValue ?? '').matchAll(
+                    /(?<![^\s._/])\p{L}{2,12}(?![^\s._/])/gu,
+                )) {
                     const range = document.createRange();
                     range.setStart(texts.currentNode, word.index);
                     range.setEnd(texts.currentNode, word.index + word[0].length);

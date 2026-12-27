@@ -36,6 +36,7 @@ use crate::facade::Facade;
 use crate::facade::engine;
 use crate::facade::handlers::complete;
 use crate::facade::handlers::narrative;
+use crate::facade::handlers::not_given;
 use crate::facade::handlers::subset;
 use crate::facade::handlers::unshown;
 use crate::facade::ingest::Refused;
@@ -511,7 +512,10 @@ async fn produce(
     )
     .map_err(|error| {
         crate::usage_report::record_mapping_failure(origin.usage);
-        Refused::of_answer(&status::of_outbound_refusal(&error))
+        not_given::marked(
+            Refused::of_answer(&status::of_outbound_refusal(&error)),
+            &error,
+        )
     });
     if origin.standing.is_none()
         && let Some(traffic) = origin.traffic
