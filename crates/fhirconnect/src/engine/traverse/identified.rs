@@ -10,8 +10,8 @@
 //! corrected value. So the id of one that stands alone, no other in the report
 //! being identified alike, is made of what identifies it:
 //!
-//! - a specimen by the identifiers it carries, and by its type and the time it was
-//!   collected where it has none
+//! - a specimen by the identifiers it carries, and by its type, the site it was
+//!   taken from and the time it was collected where it has none
 //! - an analyte by its code, or its name where it has no code, and the specimen
 //!   it belongs to: the one it names itself, or else those of its event
 //! - one that states none of these by all it holds, as any other part
@@ -262,13 +262,14 @@ fn specimen(cluster: &Value) -> String {
     let mut digest = FramedDigest::default();
     digest.frame(SPECIMEN.as_bytes());
     // NOTE: CLUSTER.specimen.v1: at0001 is "Laboratory specimen identifier", at0088 "External
-    // identifier", at0029 "Specimen type" and at0015 "Collection date/time".
+    // identifier", at0029 "Specimen type", at0087 "Source site" and at0015 "Collection date/time".
     let numbered = frame(&mut digest, cluster, "at0001");
     let external = frame(&mut digest, cluster, "at0088");
     if !numbered && !external {
         let typed = frame(&mut digest, cluster, "at0029");
+        let sited = frame(&mut digest, cluster, "at0087");
         let collected = frame(&mut digest, cluster, "at0015");
-        if !typed && !collected {
+        if !typed && !sited && !collected {
             return whole(cluster);
         }
     }
@@ -520,6 +521,26 @@ mod tests {
         }
         assert_eq!(unnumbered[0], of(None, &first));
         assert_eq!(of(Some("S-1"), &first), of(Some("S-1"), &second));
+    }
+
+    #[test]
+    fn a_specimen_without_a_number_is_named_by_the_site_it_was_taken_from() {
+        let of = |number: Option<&str>, site: &str| {
+            let mut swab = specimen("wound swab", number);
+            swab["items"].as_array_mut().expect("the items").extend([
+                element("at0087", &json!({ "_type": "DV_TEXT", "value": site })),
+                element(
+                    "at0015",
+                    &json!({ "_type": "DV_DATE_TIME", "value": "2026-12-01T08:00:00Z" }),
+                ),
+            ]);
+            names(&[swab, analyte("2345-7", 5.1)])
+        };
+        let (left, right) = (of(None, "left leg"), of(None, "right leg"));
+        assert_ne!(left[0], right[0], "the specimen");
+        assert_ne!(left[1], right[1], "its result");
+        assert_eq!(left, of(None, "left leg"));
+        assert_eq!(of(Some("S-1"), "left leg"), of(Some("S-1"), "right leg"));
     }
 
     #[test]

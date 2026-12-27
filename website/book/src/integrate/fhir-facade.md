@@ -240,7 +240,7 @@ and of what identifies it, however you reach it: with its report or by a search 
 | Resource | What its id is made of |
 |---|---|
 | A result | Its code, or its name where it has no code, and its specimen: the one the result names, or else the specimens of its event |
-| A specimen | The identifiers it carries, or its type and the time it was collected where it carries none |
+| A specimen | The identifiers it carries, or its type, the site it was taken from and the time it was collected where it carries none |
 | One that states none of these | All it holds |
 
 Of several results of one code and one specimen, such as three glucose values of one
@@ -253,7 +253,7 @@ of all it holds, with the time it is of. The same goes for several specimens ide
 - **Another result that is added or removed** changes no id of a result of another code or specimen.
   When a result was the only one of its code and specimen, a second one gives both new ids, and one
   that is left alone gets the id of a result that stands alone.
-- **A corrected code or specimen** gives another id. So does a collection time that is corrected or
+- **A corrected code or specimen** gives another id. So does a collection time or a site that is corrected or
   first stated, of a specimen without an identifier: that specimen, and each result that is told by it, answers `404`
   under the id of before.
 - **An id that is no longer given** answers `404`, and a search gives the resource under its id of
@@ -262,7 +262,7 @@ of all it holds, with the time it is of. The same goes for several specimens ide
   with the change.
 
 An id never comes to name a result of another code, or of a specimen with another identifier, or
-with another type or collection time where it has no identifier. **Two exceptions hold**, where an
+with another type, site or collection time where it has no identifier. **Two exceptions hold**, where an
 id can come to name another result of the same code and specimen, or another specimen identified
 alike:
 
@@ -271,7 +271,7 @@ alike:
   a later version 5.1 and 9.9, and the one after that only 9.9: the id that 5.1 had in the first
   version names 9.9 in the last. In the version between, it answers `404`. The same holds for a
   specimen that stands alone and has neither an identifier nor a collection time: its id names
-  whichever specimen of its type the report holds, and the ids of its results go with it.
+  whichever specimen of its type and site the report holds, and the ids of its results go with it.
 - **A composition with several reports:** the id of a result or a specimen that is reached with its
   report also holds the place of that report in the composition. When a report before it is removed,
   the next report takes over its id, and its results and specimens those of the same code, specimen
@@ -419,6 +419,34 @@ as one of the two is in words. Where FHIR takes a code or a date alone, as for
 stand in the extension
 `https://ferrobridge.eu/fhir/StructureDefinition/recorded-value`, and a `note` quotes
 them. No specification governs these forms: our own design.
+
+### When a resource would need one of several values
+
+Some entries hold several values where the whole resource stands for one, such as a report with
+two events, with the numbers of two orders or with two statuses. No mapping says which one holds,
+and the facade never picks one unseen, so it gives no resource for such an entry.
+
+| Interaction | Answer |
+|---|---|
+| search | the other matches, and an `OperationOutcome` entry (`search.mode` `outcome`) with one `warning` for each such entry of the page. `Bundle.total` counts the entry as one, since it matches |
+| read, vread, `$document` | `422` with the issue code `processing`, in the same words, less the total |
+
+The words name the resource, the composition version with its day, the path of the entry and the
+path of the values, and never a value: **read that entry in the CDR**.
+
+**With a mapping of your own, one such entry can hide several resources.** Say your mapping makes a
+`Condition` of each body site of a problem, and gives the qualifier of the problem to every one of
+them. A problem with two body sites and two qualifiers then gives neither `Condition`. The total
+counts one for the entry, and the warning says so and that no other resource of the entry is given.
+A search with the `_id` of either names the entry too. No mapping that comes with the server does
+this: where one makes several resources of an entry, such as the medicines of an order, the template
+lets each part that stands for the whole resource occur once.
+
+An application that shows a list has to show this warning beside it, since the list lacks something
+the record holds.
+
+An entry the facade cannot give for another reason, such as a unit FHIR cannot carry, still answers
+`500`, a search included. No specification governs these answers: our own design.
 
 ## Drafts
 

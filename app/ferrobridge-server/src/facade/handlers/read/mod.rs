@@ -35,11 +35,13 @@ use crate::facade::draft;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::Body;
+use crate::facade::handlers::not_given::NotGiven;
 use crate::facade::handlers::render;
 use crate::facade::handlers::subset;
 use crate::facade::handlers::write;
 use crate::facade::handlers::{readable, supported};
 use crate::facade::ingest::Refused;
+use crate::facade::ingest::refusal;
 use crate::facade::ingest::refusal::about_another;
 use crate::facade::ingest::refusal::not_admitted;
 use crate::facade::orders;
@@ -208,7 +210,8 @@ pub(crate) async fn assemble(
             .of_draft(draft),
         &facade.translator().session(),
     )
-    .await?;
+    .await
+    .or_else(|refused| not_given(refused, (COMPOSITION, id), (version, &*composition), &entry))?;
     render::log_outcome(&own);
     if later_draft {
         subset::mark_later_draft(&mut own.body);
@@ -459,7 +462,15 @@ impl Placed {
                 .ordered(&order)
                 .of_draft(is_draft(read.state)),
         )
-        .await?;
+        .await
+        .or_else(|refused| {
+            not_given(
+                refused,
+                (resource_type, id),
+                (version, &*composition),
+                &entry,
+            )
+        })?;
         if read.later_draft {
             subset::mark_later_draft(&mut rendered.body);
         }
@@ -482,6 +493,18 @@ fn answer(
     )
 }
 
+/// Returns the answer to a read of `named` that was `refused`, in the words a
+/// search has for it when its `entry` of the version `read` holds several values.
+fn not_given<T>(
+    refused: Refused,
+    (resource_type, id): (&str, &FhirResourceId),
+    read: (&ObjectVersionId, &CanonicalComposition),
+    entry: &Entry,
+) -> Result<T, Refused> {
+    let named = (resource_type, std::slice::from_ref(id));
+    Err(NotGiven::of(refused, named, read, entry)?.refusal())
+}
+
 /// Renders the resource `bound` names in `composition`, narrowed to the entry
 /// its binding names: the entry's own resource, or the one its parent's
 /// outbound run creates.
@@ -495,29 +518,29 @@ pub(crate) async fn render_bound(
     composition: &CanonicalComposition,
     bound: (&str, &FhirResourceId, &CompositionBinding),
     origin: render::Origin<'_>,
-) -> Result<render::Rendered, Refusal> {
+) -> Result<render::Rendered, Refused> {
     let (resource_type, internal, binding) = bound;
     let Some(ref created) = binding.created else {
-        return Ok(render::render(
+        return render::render(
             program.program(),
             program.index(),
             composition,
             origin,
             &facade.translator().session(),
         )
-        .await?);
+        .await;
     };
     let parent = created
         .parent()
-        .map_err(|error| stored_identifier(&error))?;
+        .map_err(|error| refusal::stored_identifier(&error))?;
     if facade
         .store()
         .binding_of(&created.parent_type, &parent)
         .await
-        .map_err(|error| write::store_refusal(&error))?
+        .map_err(|error| refusal::store_refusal(&error))?
         .is_none()
     {
-        return Err(reply::refusal(
+        return Err(Refused::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             Issue::error(IssueType::Exception).diagnosing(format!(
                 "the identity map binds {resource_type}/{internal} to {}/{parent}, which it does not bind",
@@ -525,7 +548,7 @@ pub(crate) async fn render_bound(
             )),
         ));
     }
-    Ok(render::render_created(
+    render::render_created(
         program.program(),
         program.index(),
         composition,
@@ -536,7 +559,7 @@ pub(crate) async fn render_bound(
         (resource_type, internal),
         &facade.translator().session(),
     )
-    .await?)
+    .await
 }
 
 /// Returns the internal id and the binding of `target`, a read's first
