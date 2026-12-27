@@ -268,7 +268,9 @@ impl Face {
             (Settled::Undomained, Tally::default())
         } else if self.translates().await {
             let (settled, mut tally) = Box::pin(self.ingest(inbound, stamped, peer, routed)).await;
-            let about = (inbound.parsed().message(), tally.composition.as_deref());
+            let message = inbound.parsed().message();
+            let control = message.control_id().unwrap_or_default();
+            let about = (message, tally.composition.as_deref());
             let listed = untold::queue::listed(&tally.untold, sender_of(routed), about);
             tally.open.extend(listed);
             let texts = pending::listed(&tally.pending, sender_of(routed), control);
