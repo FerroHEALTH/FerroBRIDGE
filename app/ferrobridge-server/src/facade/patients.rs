@@ -32,9 +32,9 @@ use crate::identity::ehr;
 use crate::identity::person::Person;
 use crate::identity::store::Store;
 use crate::identity::store::StoreError;
-use crate::identity::subject::{PATIENT, Subject, SubjectLink};
-use crate::identity_source::PseudonymError;
+use crate::identity::subject::{PATIENT, Subject, SubjectError, SubjectLink};
 use crate::identity_source::demographics::DemographicsError;
+use crate::identity_source::{PseudonymError, SourceError};
 use crate::terminology::Translator;
 
 /// A subject resolved to its person, with the number it was asked under.
@@ -57,6 +57,17 @@ enum Found {
     Unrecorded,
     /// Nobody: an id that names no person, or no party the CDR holds.
     Nobody,
+}
+
+/// What the CDR says of the EHR of one pseudonym.
+#[derive(Debug)]
+enum Kept {
+    /// It holds this one.
+    Under(EhrId),
+    /// It holds none.
+    Nowhere,
+    /// It refuses the caller the answer.
+    Withheld,
 }
 
 /// What a question to the identity source is for.
@@ -93,6 +104,8 @@ pub struct Patients<'a> {
     pub(crate) asked: Mutex<BTreeMap<String, Named>>,
     /// Whether a record was read of a person the identity source does not know.
     pub(crate) unknown: AtomicBool,
+    /// Whether a record was read beside one the CDR refused to the caller.
+    pub(crate) withheld: AtomicBool,
 }
 
 impl Patients<'_> {
@@ -273,12 +286,18 @@ impl Patients<'_> {
             .link
             .patient(&Value::Object(resource))
             .map_err(|error| {
-                Refused::new(
+                let refused = Refused::new(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     Issue::error(IssueType::Required)
                         .diagnosing(ferrohealth_server::run::chain(&error))
                         .at(format!("{PATIENT}.identifier")),
-                )
+                );
+                match error {
+                    SubjectError::Source(SourceError::NotAccepted { .. }) => {
+                        refused.with_cause(Cause::NoAcceptedIdentifier)
+                    }
+                    _ => refused,
+                }
             })?;
         let Subject::Identified(source) = subject else {
             return Ok(Found::Nobody);
@@ -358,13 +377,19 @@ impl Patients<'_> {
             .map_err(|error| refused(&error))
     }
 
-    /// Returns what a reader has to know of the records read so far: that the
-    /// identity source knows nobody by a pseudonym one of them is kept under.
+    /// Returns what a reader has to know of the records read so far: that the CDR
+    /// refused the caller another one, or that the identity source knows nobody by
+    /// a pseudonym one of them is kept under.
     ///
     /// The record is answered all the same, since it is in the CDR (no
     /// specification governs this: our own design).
     #[must_use]
     pub fn caveat(&self) -> Option<&'static str> {
+        if self.withheld.load(Ordering::Relaxed) {
+            return Some(
+                "the patient was merged and the CDR refuses you one of their records, so this answer is not all there is about the patient",
+            );
+        }
         self.unknown.load(Ordering::Relaxed).then_some(
             "the patient index does not know the pseudonym this patient's record is kept under, so whether the patient has another record cannot be said",
         )
@@ -391,10 +416,11 @@ impl Patients<'_> {
     /// The identity map answers first and the CDR on a miss, by subject
     /// (`ehr-codegen.openapi.yaml`, `ehr_get_by_subject`), so a record the
     /// bridge never met is found. No EHR is ever created. An EHR the CDR
-    /// refuses to the person whose token it was asked with is answered as
-    /// none, so the answer does not say that it exists; a refusal of the
-    /// bridge's own credential is a failure of the deployment and stays one
-    /// (no specification governs this: our own design).
+    /// refuses to the person whose token it was asked with is left out: alone it
+    /// is answered as none, so the answer does not say that it exists, and beside
+    /// another one [`Patients::caveat`] says that something is missing. A refusal
+    /// of the bridge's own credential is a failure of the deployment and stays
+    /// one (no specification governs this: our own design).
     ///
     /// # Errors
     ///
@@ -402,12 +428,16 @@ impl Patients<'_> {
     /// map that cannot be used, so a failure never reads as no record.
     pub async fn ehrs(&self, person: &Person) -> Result<Vec<EhrId>, Refused> {
         let mut ehrs = Vec::new();
+        let mut withheld = false;
         for pseudonym in person.pseudonyms() {
-            if let Some(ehr) = self.ehr_of(pseudonym).await?
-                && !ehrs.contains(&ehr)
-            {
-                ehrs.push(ehr);
+            match self.ehr_of(pseudonym).await? {
+                Kept::Under(ehr) if !ehrs.contains(&ehr) => ehrs.push(ehr),
+                Kept::Under(_) | Kept::Nowhere => {}
+                Kept::Withheld => withheld = true,
             }
+        }
+        if withheld && !ehrs.is_empty() {
+            self.withheld.store(true, Ordering::Relaxed);
         }
         if !person.is_known() && !ehrs.is_empty() {
             self.unknown.store(true, Ordering::Relaxed);
@@ -415,18 +445,18 @@ impl Patients<'_> {
         Ok(ehrs)
     }
 
-    /// Returns the EHR the CDR holds under `pseudonym`, as [`Patients::ehrs`]
-    /// answers it, and records it in the identity map.
-    async fn ehr_of(&self, pseudonym: &PersonId) -> Result<Option<EhrId>, Refused> {
+    /// Returns what the CDR says of an EHR under `pseudonym`, and records the EHR
+    /// in the identity map.
+    async fn ehr_of(&self, pseudonym: &PersonId) -> Result<Kept, Refused> {
         match ehr::known(self.client, self.store, pseudonym).await {
-            Ok(found) => Ok(found),
+            Ok(found) => Ok(found.map_or(Kept::Nowhere, Kept::Under)),
             // NOTE: an id that cannot travel in the lookup legitimately names no EHR subject.
-            Err(ehr::EhrError::Subject { .. }) => Ok(None),
+            Err(ehr::EhrError::Subject { .. }) => Ok(Kept::Nowhere),
             Err(ehr::EhrError::Client { ref source })
                 if self.client.on_behalf().is_some()
                     && source.upstream_status() == Some(StatusCode::FORBIDDEN) =>
             {
-                Ok(None)
+                Ok(Kept::Withheld)
             }
             Err(error) => Err(crate::facade::ingest::refusal::ehr_refusal(&error)),
         }

@@ -44,6 +44,7 @@ use crate::facade::handlers::Body;
 use crate::facade::handlers::read::parse;
 use crate::facade::handlers::write::committed;
 use crate::facade::handlers::write::same_id;
+use crate::facade::ingest::Cause;
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::meaning;
 use crate::facade::media;
@@ -299,7 +300,7 @@ pub(crate) async fn delete(
 /// # Errors
 ///
 /// Returns a `409` when there is a record, and the refusal of a lookup that did
-/// not answer, since a record is then not ruled out.
+/// not say who the patient is, since a record is then not ruled out.
 async fn unrecorded(
     call: Call<'_>,
     (resource_type, id): (&str, &str),
@@ -332,9 +333,13 @@ async fn unrecorded(
             .await
         {
             Ok(found) => persons.extend(found),
-            // NOTE: no specification governs this: our own design; a patient without an
-            // identifier in an accepted domain has no pseudonym, so no record of the bridge.
-            Err(refused) if refused.status() == StatusCode::UNPROCESSABLE_ENTITY => {}
+            // NOTE: no specification governs this: our own design; a patient the identity source
+            // cannot be asked about, or does not know, has no pseudonym, so no record of the bridge.
+            Err(refused)
+                if matches!(
+                    refused.cause(),
+                    Some(Cause::NoAcceptedIdentifier | Cause::PatientUnknown)
+                ) => {}
             Err(refused) => return Err(refused.into()),
         }
     }

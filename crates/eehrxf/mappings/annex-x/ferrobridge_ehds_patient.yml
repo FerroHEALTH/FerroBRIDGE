@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # The model mapping of EHDSPatient over the reference CDR's patient PERSON
 # definition: the identifiers with their type, the name with its parts, the
-# date of birth, the administrative gender from the recorded sex, each
+# date of birth, the death, the administrative gender from the recorded sex, each
 # postal address and each electronic address, its type the coded name of
 # the ADDRESS (value set ac4) as the ContactPoint system R4 cpt-2 requires
 # beside a value, a mobile number read as a phone of the use mobile.
@@ -29,6 +29,17 @@ mappings:
     with:
       fhir: "$resource.birthDate"
       openehr: "$archetype/details[id2]/items[id4]"
+  # The definition holds the death as a flag and a date, and R4 as one of the two.
+  - name: "deceasedFlag"
+    with:
+      fhir: "$resource.deceased.as(Boolean)"
+      openehr: "$archetype/details[id2]/items[id67]"
+    mappingCode: "deceasedFlag"
+  - name: "deceasedDate"
+    with:
+      fhir: "$resource.deceased.as(DateTime)"
+      openehr: "$archetype/details[id2]/items[id67]"
+    mappingCode: "deceasedDate"
   - name: "gender"
     with:
       fhir: "$resource"

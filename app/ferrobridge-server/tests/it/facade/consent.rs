@@ -223,6 +223,30 @@ impl Exchange {
         Ok(settings.directives.map_or_default(Vec::from))
     }
 
+    /// Has the facade ask the identity source of `subject` and keep its map in
+    /// `store`.
+    fn ask(
+        &mut self,
+        subject: ferrobridge_server::identity::subject::SubjectLink,
+        store: &Arc<MemoryStore>,
+    ) -> Result<(), Box<dyn Error>> {
+        let facade = Facade::new(
+            Programs::default(),
+            handle(store),
+            client(&self.cdr),
+            ferrobridge_server::facade::Settings {
+                subject,
+                ..settings()
+            },
+        )
+        .with_consent(Some(ExchangeSettings {
+            extensions_root: url::Url::parse(&format!("{}{EXTENSIONS}", self.cdr.uri()))?,
+            default_access: AccessDefault::Restricted,
+        }));
+        self.app = app_over(&Arc::new(facade));
+        Ok(())
+    }
+
     /// Sends `request` and reads the answer.
     #[expect(
         clippy::disallowed_types,
@@ -565,26 +589,42 @@ async fn a_search_finds_the_consents_of_every_record_of_a_merged_person()
             .record_ehr(&person, &ferrobridge_server::cdr::ids::EhrId::new(ehr)?)
             .await?;
     }
-    let facade = Facade::new(
-        Programs::default(),
-        handle(&store),
-        client(&exchange.cdr),
-        ferrobridge_server::facade::Settings {
-            subject,
-            ..settings()
-        },
-    )
-    .with_consent(Some(ExchangeSettings {
-        extensions_root: url::Url::parse(&format!("{}{EXTENSIONS}", exchange.cdr.uri()))?,
-        default_access: AccessDefault::Restricted,
-    }));
-    exchange.app = app_over(&Arc::new(facade));
+    exchange.ask(subject, &store)?;
     for pseudonym in pseudonyms {
         let at = format!("/fhir/Consent?patient=Patient/{pseudonym}");
         let (status, bundle) = exchange.send(Request::get(at).body(Body::empty())?).await?;
         assert_eq!(status, StatusCode::OK, "{bundle}");
         assert_eq!(bundle["total"], Value::from(1), "{bundle}");
     }
+    Ok(())
+}
+
+/// While the patient index does not answer, whether the patient has another record
+/// is not known, so the one that is found is not given as the whole (#3401).
+#[tokio::test]
+async fn a_search_is_refused_while_the_patient_index_does_not_answer() -> Result<(), Box<dyn Error>>
+{
+    let mut exchange = Exchange::new(Vec::new()).await?;
+    let (index, subject) = crate::support::per_identifier(&[]).await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(crate::support::PIX_PATH))
+        .respond_with(ResponseTemplate::new(503))
+        .with_priority(1)
+        .mount(&index)
+        .await;
+    exchange.ask(subject, &Arc::new(MemoryStore::default()))?;
+    let pseudonym = crate::support::pseudonym_of(crate::support::SOURCE_DOMAIN, "SYN-NOW");
+    let at = format!("/fhir/Consent?patient=Patient/{pseudonym}");
+    let (status, answer) = exchange.send(Request::get(at).body(Body::empty())?).await?;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer}");
+    assert_eq!(answer["resourceType"], Value::from("OperationOutcome"));
+    let read = exchange.cdr.received_requests().await.unwrap_or_default();
+    assert!(
+        !read
+            .iter()
+            .any(|request| request.url.path().ends_with("/ehr_access")),
+        "no consent is read: {read:?}"
+    );
     Ok(())
 }
 

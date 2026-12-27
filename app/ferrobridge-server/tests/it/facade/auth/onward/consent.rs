@@ -46,14 +46,18 @@ const EXTENSIONS: &str = "/ferroehr/rest/extensions/v1";
 const EMPTY_ACCESS: &str = r#"{"_type": "EHR_ACCESS", "name": {"_type": "DV_TEXT", "value": "EHR access"}, "archetype_node_id": "openEHR-EHR-EHR_ACCESS.access_directives.v1.0.0"}"#;
 
 /// Returns the shipped router over a facade serving `Consent` through the
-/// CDR lane of `world`, with `authority` guarding it.
-fn app(world: &World, authority: &Arc<Smart>) -> Result<Router, Box<dyn Error>> {
+/// CDR lane of `world` under `settings`, with `authority` guarding it.
+fn app(
+    world: &World,
+    authority: &Arc<Smart>,
+    settings: ferrobridge_server::facade::Settings,
+) -> Result<Router, Box<dyn Error>> {
     let store = Arc::new(MemoryStore::default());
     let facade = Facade::new(
         Programs::default(),
         handle(&store),
         CdrClient::new(&world.cdr_config)?,
-        settings(),
+        settings,
     )
     .with_consent(Some(ExchangeSettings {
         extensions_root: url::Url::parse(&format!("{}{EXTENSIONS}", world.harness.cdr.uri()))?,
@@ -130,7 +134,7 @@ async fn a_persons_consent_reaches_the_ehr_access_under_the_exchanged_token()
     let token = mint(&world.key, &claims);
     let authority = authority(world.trusted.clone()).await;
     let response = raw(
-        app(&world, &authority)?,
+        app(&world, &authority, settings())?,
         bearing(
             Request::post("/fhir/Consent")
                 .header(header::CONTENT_TYPE, "application/fhir+json")
@@ -164,5 +168,71 @@ async fn a_persons_consent_reaches_the_ehr_access_under_the_exchanged_token()
         credential_of(&world, "GET", &format!("{EXTENSIONS}/admin/access_policy")).await,
         "only the controller's policy is read under the bridge's own token"
     );
+    Ok(())
+}
+
+/// Two persons were merged, and the CDR refuses the caller the record of the one
+/// who was merged away. The answer says that it is not the whole, since a refusal
+/// the patient gave may stand there (#3401).
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_search_says_that_a_record_of_a_merged_person_was_refused() -> Result<(), Box<dyn Error>>
+{
+    let world = World::start(Grant::Standard, "").await?;
+    let issued = mint(&world.key, &world.issued_claims(300));
+    world
+        .mount_token_endpoint(Grant::Standard, &issued, 300)
+        .await;
+    mount_cdr(&world).await;
+    let (index, subject) = crate::support::per_identifier(&[]).await;
+    let _merge = crate::support::merged(&index, ("SYN-NOW", "SYN-OLD")).await;
+    let [now, old] = ["SYN-NOW", "SYN-OLD"]
+        .map(|number| crate::support::pseudonym_of(crate::support::SOURCE_DOMAIN, number));
+    let mut claims = world.person_claims();
+    claims["scope"] = serde_json::json!("user/Consent.crs");
+    let token = mint(&world.key, &claims);
+    let authority = authority(world.trusted.clone()).await;
+    let app = app(
+        &world,
+        &authority,
+        ferrobridge_server::facade::Settings {
+            subject,
+            ..settings()
+        },
+    )?;
+    let search = || Request::get(format!("/fhir/Consent?patient=Patient/{now}"));
+    let mut told = Vec::new();
+    for refuses in [true, false] {
+        // The CDR serves both records until it is told to refuse one.
+        if refuses {
+            Mock::given(matchers::method("GET"))
+                .and(matchers::path("/ehr"))
+                .and(matchers::query_param("subject_id", old.as_str()))
+                .respond_with(ResponseTemplate::new(403))
+                .with_priority(1)
+                .mount(&world.harness.cdr)
+                .await;
+        } else {
+            world.harness.cdr.reset().await;
+            mount_cdr(&world).await;
+        }
+        let request = bearing(search().body(Body::empty())?, &token);
+        let response = raw(app.clone(), request).await?;
+        assert_eq!(StatusCode::OK, response.status());
+        let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await?;
+        let bundle: serde_json::Value = serde_json::from_slice(&bytes)?;
+        told.push(
+            bundle["entry"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|entry| entry["search"]["mode"] == "outcome")
+                .any(|entry| entry.to_string().contains("the CDR refuses you")),
+        );
+    }
+    assert_eq!(vec![true, false], told);
     Ok(())
 }

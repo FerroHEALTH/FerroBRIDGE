@@ -36,7 +36,7 @@ const WRITTEN: &str = "8849182c-82ad-4088-a07f-48ead4180515::ferrobridge.test::2
 
 /// A name of the definition's own `code`.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
-fn coded(code: &str, text: &str) -> serde_json::Value {
+pub(crate) fn coded(code: &str, text: &str) -> serde_json::Value {
     json!({
         "_type": "DV_CODED_TEXT",
         "value": text,
@@ -50,7 +50,7 @@ fn coded(code: &str, text: &str) -> serde_json::Value {
 
 /// A node `id` of `class`, `more` being the rest of it.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
-fn node(class: &str, id: &str, more: serde_json::Value) -> serde_json::Value {
+pub(crate) fn node(class: &str, id: &str, more: serde_json::Value) -> serde_json::Value {
     let mut node = json!({
         "_type": class,
         "archetype_node_id": id,
@@ -118,7 +118,7 @@ fn relationships() -> serde_json::Value {
 /// The person as the CDR holds it: what FHIR shows, and in the same nodes and
 /// beside them what it does not.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
-fn standing() -> serde_json::Value {
+pub(crate) fn standing() -> serde_json::Value {
     standing_under(ferrobridge_testkit::fixtures::FERROEHR_PATIENT_PERSON_ID)
 }
 
@@ -186,7 +186,9 @@ fn standing_under(archetype: &str) -> serde_json::Value {
 
 /// The facade over a CDR that holds `person` and takes an update of it.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
-async fn holding(person: &serde_json::Value) -> Result<(Arc<Facade>, MockServer), Box<dyn Error>> {
+pub(crate) async fn holding(
+    person: &serde_json::Value,
+) -> Result<(Arc<Facade>, MockServer), Box<dyn Error>> {
     let (facade, cdr) = facade().await?;
     let path = format!("/demographic/person/{PARTY}");
     Mock::given(matchers::method("GET"))
@@ -209,7 +211,7 @@ async fn holding(person: &serde_json::Value) -> Result<(Arc<Facade>, MockServer)
 /// Reads the patient over FHIR, lets `change` change it and sends it back;
 /// returns the answer and the version the CDR was sent, if any.
 #[expect(clippy::disallowed_types, reason = "the wire assertions are JSON")]
-async fn updated(
+pub(crate) async fn updated(
     person: &serde_json::Value,
     change: impl FnOnce(&mut serde_json::Value) -> Option<()>,
 ) -> Result<(StatusCode, serde_json::Value, Option<serde_json::Value>), Box<dyn Error>> {

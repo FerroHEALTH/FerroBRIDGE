@@ -109,20 +109,17 @@ async fn a_modifier_a_party_has_no_place_for_refuses_the_write_by_name()
 -> Result<(), Box<dyn Error>> {
     let (facade, cdr) = facade().await?;
     let cases = [
-        (
-            "Patient",
-            json!({"deceasedBoolean": true}),
-            "Patient.deceased",
-        ),
-        (
-            "Patient",
-            json!({"deceasedDateTime": "2026-12-01T10:30:00+01:00"}),
-            "Patient.deceased",
-        ),
         ("Patient", json!({"active": false}), "Patient.active"),
         (
             "Patient",
             json!({"link": [{"other": {"reference": "Patient/1"}, "type": "replaced-by"}]}),
+            "Patient.link[0]",
+        ),
+        // R4 has this one say that the survivor's record took over another, which the CDR holds
+        // no word of, so the survivor is refused with it.
+        (
+            "Patient",
+            json!({"link": [{"other": {"reference": "Patient/1"}, "type": "replaces"}]}),
             "Patient.link[0]",
         ),
         (
@@ -180,6 +177,8 @@ async fn what_every_client_sends_refuses_nothing() -> Result<(), Box<dyn Error>>
     let (facade, _cdr) = facade().await?;
     for (resource_type, more) in [
         ("Patient", json!({"active": true, "deceasedBoolean": false})),
+        ("Patient", json!({"deceasedBoolean": true})),
+        ("Patient", json!({"deceasedDateTime": "2026-12"})),
         (
             "Patient",
             json!({

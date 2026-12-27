@@ -982,6 +982,21 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   and creates it when the CDR holds none. Under `existing` the write sends no
   EHR call, and a `Practitioner` never gets one. When the EHR call fails after the party committed, the answer is the
   EHR refusal with a warning that names the stored `Patient`.
+- **The death of a patient.** The set `annex-x` holds `deceasedBoolean` as a flag, and
+  `deceasedDateTime` as the flag and a date with the precision it was sent with. A read
+  gives the date, or `deceasedBoolean` where the record has no date or only an approximate
+  one. A date with a time that lacks its seconds or its offset is given as the day. A record
+  that holds a date of death and says that the person lives is refused, on a read as well.
+- **What a `Patient` refuses.** `active` `false` and every `link` have no place in the
+  record, so a write with one is a `422` that names it. That holds for a `link` of the type
+  `replaces` too, so a living patient whose resource names the one merged into them is not
+  registered or updated until you leave the `link` out.
+- **What a `Patient` does not show.** FerroEHR's `openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0`
+  holds more than the mapping gives, and no answer says so. An update keeps it. It is: the
+  reference to the health record; who told of a death; what kind of postal address one is
+  (business, mailing, temporary, residential, no fixed address); whether a number or an
+  e-mail address is for personal or business use; and the relationships to contact persons,
+  payers and care providers with the numbers those gave the patient. Read these in the CDR.
 - **Template.** A party built against another template than the context's
   answers `404`. The template may be an ADL 1.4 OPT or an ADL 2 operational
   template, the one a CDR serves only on its `adl2` route included. ADL 2.4

@@ -495,6 +495,7 @@ impl Facade {
             on_behalf: patients::on_behalf(access),
             asked: std::sync::Mutex::default(),
             unknown: std::sync::atomic::AtomicBool::default(),
+            withheld: std::sync::atomic::AtomicBool::default(),
         }
     }
 

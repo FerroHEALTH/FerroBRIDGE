@@ -153,6 +153,8 @@ pub enum Cause {
     NumberReused,
     /// The identity source knows no patient by the identifier.
     PatientUnknown,
+    /// The patient has no identifier the identity source may be asked with.
+    NoAcceptedIdentifier,
     /// The identity source does not know the domain of the identifier.
     DomainUnknown,
     /// No loaded mapping takes any entry of the Bundle.

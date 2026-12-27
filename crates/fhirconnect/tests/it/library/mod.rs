@@ -19,6 +19,7 @@ use proptest::prelude::*;
 
 mod daily;
 mod daily_ports;
+mod death;
 mod ehr_status;
 mod flags;
 mod joined;
@@ -131,6 +132,8 @@ fn the_library_registers_each_function_with_its_ports() {
             "anatomicalLocationToBodySite",
             "carePlanStatus",
             "currentIdentifier",
+            "deceasedDate",
+            "deceasedFlag",
             DURATION,
             "dosageQuantityToRange",
             "dosageTexts",
