@@ -251,18 +251,18 @@ impl Face {
         else {
             return Look::Free;
         };
-        let named = message_type_of(inbound).zip(message.control_id());
-        let key = named.and_then(|(kind, control)| {
-            let named = (kind.as_str(), control);
+        let typed = message_type_of(inbound).zip(message.control_id());
+        let key = typed.and_then(|(kind, control)| {
+            let typed = (kind.as_str(), control);
             // NOTE: a message without a usable number legitimately has no key; it is refused for that.
-            repeat::key_of(message, named, &routed.route, self.facade.store()).ok()
+            repeat::key_of(message, typed, &routed.route, self.facade.store()).ok()
         });
-        let Some(key) = key else {
+        let Some(key) = key.as_ref().map(entry_of) else {
             return Look::Free;
         };
         let (names, _) = self.names_of(message, routed);
-        let found = waiting.look(&entry_of(&key), &names, names::changes(message));
-        match found.await {
+        let changes = names::changes(message);
+        match waiting.look(&key, &names, changes).await {
             Ok(found) => found,
             Err(error) => {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the kept messages could not be read for one that is delivered");
