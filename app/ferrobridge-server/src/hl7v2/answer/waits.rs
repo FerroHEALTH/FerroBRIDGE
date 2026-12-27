@@ -40,7 +40,7 @@ mod tests {
 
     #[test]
     fn a_kept_message_is_never_accepted() {
-        let kept = Settled::Kept(Why::Unknown, Duration::from_secs(7 * 86_400));
+        let kept = Settled::Kept(Why::Unknown, Duration::from_hours(168));
         let (code, errors) = acknowledgment(&kept);
         assert_eq!(Code::Error, code, "AA would say that it is stored");
         assert_eq!(1, errors.len());

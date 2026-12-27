@@ -613,10 +613,8 @@ impl Face {
             Ok(ingested) => {
                 tally.stored(&ingested);
                 tally.compare(message, &arrived);
-                let settled = self
-                    .kept(ingested, (visit, results, known), (place, message, peer))
-                    .await;
-                settled
+                self.kept(ingested, (visit, results, known), (place, message, peer))
+                    .await
             }
             Err(refused)
                 if (results.whole() || known.whole())

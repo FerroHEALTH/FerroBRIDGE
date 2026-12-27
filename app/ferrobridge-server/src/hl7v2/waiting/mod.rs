@@ -379,7 +379,7 @@ mod tests {
             Why::WithoutRecord,
             Why::Behind,
         ] {
-            let told = why.told(Duration::from_secs(86_400));
+            let told = why.told(Duration::from_hours(24));
             assert!(told.contains("the message is not in the record"), "{told}");
             assert!(told.contains("keeps it for 1 day"), "{told}");
             assert!(told.is_ascii(), "an ERR-8 encodes in every character set");

@@ -25,12 +25,12 @@ use crate::store::claim::{Claim, millis};
 use crate::store::seal::{KeyId, SealError, SealKeys};
 
 /// How long a message that is taken up stays with its replica.
-const LEASE: Duration = Duration::from_secs(5 * 60);
+const LEASE: Duration = Duration::from_mins(5);
 
 /// The waits between two looks for one patient.
 const LOOKS: Backoff = Backoff {
     initial: Duration::from_secs(30),
-    max: Duration::from_secs(5 * 60),
+    max: Duration::from_mins(5),
 };
 
 /// What the history says of a message that was stored.

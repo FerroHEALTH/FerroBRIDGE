@@ -29,7 +29,7 @@ const NUMBER: &str = "synthetic-subject-0001";
 
 /// What a site keeps unless a case says otherwise.
 const WEEK: Bounds = Bounds {
-    retention: Duration::from_secs(7 * 86_400),
+    retention: Duration::from_hours(168),
     messages: 1_000,
 };
 
@@ -211,7 +211,7 @@ async fn a_result_waits_for_a_registration_that_came_by_an_adt_message()
     };
     inbox.accept(source.id, PATIENTS, &registration).await?;
     let worker = uuid::Uuid::new_v4();
-    let items = inbox.claim(worker, Duration::from_secs(60), 1).await?;
+    let items = inbox.claim(worker, Duration::from_mins(1), 1).await?;
     keeping
         .sent(
             &oru_r01(CONTROL_ID),
