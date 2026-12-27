@@ -481,15 +481,7 @@ impl<'f> Settling<'f> {
             let said = frame_of(Some(&one));
             let report = holding(&known, (&order.test, &said), &one)?;
             let stands = report.and_then(|place| known.get(place));
-            let of_test = (&order.test, &said);
-            if one.corrects() {
-                if is_lost((&lost, &known), stands, of_test, &one.unit) {
-                    return Err(one.refused(Why::Unfound));
-                }
-            } else if stands_beside_lost((&lost, &known), stands, of_test, &one)? {
-                let at = Location::segment("OBX", one.sequence());
-                self.again.push((vec![at], BESIDE_UNFOUND));
-            }
+            self.beside_lost((&lost, &known), stands, (&order.test, &said), &one)?;
             if !stands.is_some_and(|report| report.frame.takes(&said)) {
                 late(&gone, (&order.test, &said), &one)?;
             }
@@ -541,6 +533,31 @@ impl<'f> Settling<'f> {
                 .filter(|one| recorded.contains(&one.unit.said.what))
                 .collect();
             self.remember((row, &order.test), (said, whole), sent);
+        }
+        Ok(())
+    }
+
+    /// Holds the result `one` of the ordered `test`, of whose report the message says
+    /// `said`, against those of `lost`, which were stored and not found again, and notes for
+    /// the sender when it stands beside one. `held` is the report among `known` that holds it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of one that corrects a lost result or speaks against it.
+    fn beside_lost(
+        &mut self,
+        (lost, known): (&[Report], &[Report]),
+        held: Option<&Report>,
+        (test, said): (&Digest, &Frame),
+        one: &Sent<'_>,
+    ) -> Result<(), Unsettled> {
+        if one.corrects() {
+            if is_lost((lost, known), held, (test, said), &one.unit) {
+                return Err(one.refused(Why::Unfound));
+            }
+        } else if stands_beside_lost((lost, known), held, (test, said), one)? {
+            let at = Location::segment("OBX", one.sequence());
+            self.again.push((vec![at], BESIDE_UNFOUND));
         }
         Ok(())
     }
