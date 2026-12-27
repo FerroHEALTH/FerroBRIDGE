@@ -222,7 +222,7 @@ async fn journey(stack: &Stack) -> Result<(), Box<dyn Error>> {
     }
 
     let token = login::launch(
-        stack.smart.issuer(),
+        (stack.smart.issuer(), &stack.ui),
         &stack.upstream,
         &facade,
         patient,
@@ -231,7 +231,7 @@ async fn journey(stack: &Stack) -> Result<(), Box<dyn Error>> {
     .await?;
     assert_eq!(serde_json::json!(patient), token["patient"], "{token}");
     let theirs = login::launch(
-        stack.smart.issuer(),
+        (stack.smart.issuer(), &stack.ui),
         &stack.upstream,
         &facade,
         &stack.patients.other,
