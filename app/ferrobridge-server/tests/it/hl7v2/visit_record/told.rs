@@ -78,6 +78,46 @@ async fn an_admission_sent_again_is_told_and_listed_and_moves_nobody() -> Result
     Ok(())
 }
 
+/// A stay that was running when the site connected: the first message of it is an A08
+/// (#3482).
+#[tokio::test]
+async fn an_admission_sent_again_after_a_first_update_moves_nobody() -> Result<(), Box<dyn Error>> {
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    accepted(
+        &hospital
+            .send(named("A08", "ADT-1", ("1200", "WARD-5")))
+            .await?,
+    );
+    let again = hospital
+        .send(named("A01", "ADT-2", ("1400", "WARD-1")))
+        .await?;
+    accepted(&again);
+    let is_warned = |ack: &str| {
+        let mut errors = segments(ack, "ERR").into_iter();
+        errors.any(|err| err.contains("PV1^1^3") && err.contains("|W|"))
+    };
+    assert!(is_warned(&again.1), "{}", again.1);
+    let (_, composition) = hospital.visit().await?;
+    assert_eq!(json!("WARD-5"), composition["context"]["location"]);
+    let listed = hospital.listed("visit-place-differs").await?;
+    assert_eq!(1, listed.len(), "{listed:?}");
+    assert_eq!("ADT-2", listed[0].record);
+
+    // One that states a time after the A08 is another admission.
+    let new = Adt {
+        admitted: "202609251300+0200",
+        ..named("A01", "ADT-3", ("1500", "WARD-1"))
+    };
+    let answer = hospital.send(new).await?;
+    accepted(&answer);
+    assert!(!is_warned(&answer.1), "{}", answer.1);
+    let (_, composition) = hospital.visit().await?;
+    assert_eq!(json!("WARD-1"), composition["context"]["location"]);
+    hospital.serving.stop().await
+}
+
 #[tokio::test]
 async fn an_event_time_to_the_hour_that_starts_a_visit_is_told() -> Result<(), Box<dyn Error>> {
     let Some(hospital) = Hospital::open().await? else {

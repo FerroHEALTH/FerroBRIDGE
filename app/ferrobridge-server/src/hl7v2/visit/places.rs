@@ -291,7 +291,8 @@ const ADMITTED_BEFORE: &str = "a later message changed the place of the patient 
 
 /// Whether the A01 or A04 `said` only sends the admission of the visit `record`
 /// again after a transfer, or a message that only names a place, such as an A08, took
-/// the patient elsewhere.
+/// the patient elsewhere. A visit the bridge learnt of from such a message has no other
+/// admission to hold it against, so that message counts as the move.
 ///
 /// It moves nobody then. The first A01 of a patient who only arrived (A04) is the
 /// admission itself, and so is one that says it took place after that, in
@@ -300,13 +301,11 @@ const ADMITTED_BEFORE: &str = "a later message changed the place of the patient 
 pub fn admits_again(record: &VisitRecord, said: &Said) -> bool {
     let places = &record.places;
     let last = places.last();
-    let moved = last.and_then(|last| {
-        let base = places.base(last)?;
-        let is_renamed = last.ward != base.ward;
-        match base.by {
-            Arrival::Transferred => Some(base),
-            _ => is_renamed.then_some(last),
-        }
+    let moved = last.and_then(|last| match places.base(last) {
+        Some(base) if base.by == Arrival::Transferred => Some(base),
+        Some(base) => (last.ward != base.ward).then_some(last),
+        // The bridge learnt of the visit from a message that is no admission.
+        None => Some(last),
     });
     let Some(moved) = moved else {
         return false;

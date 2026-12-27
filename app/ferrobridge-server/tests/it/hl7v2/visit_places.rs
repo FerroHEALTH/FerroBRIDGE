@@ -398,6 +398,36 @@ fn an_admission_sent_again_after_an_update_moves_nobody_back() -> Result<(), Box
 }
 
 #[test]
+fn an_admission_after_a_visit_first_known_by_another_message_moves_nobody()
+-> Result<(), Box<dyn Error>> {
+    for first in ["A08", "A03"] {
+        let before = [dated(first, (NOON, "", NINE), "W5")?];
+        // Its time is that of the visit, an older one or none.
+        for admitted in [NINE, "20260301085000+0000", ""] {
+            for event in ["A01", "A04"] {
+                let again = dated(event, (THREE, "", admitted), "W1")?;
+                let named = format!("{event} {admitted} after {first}");
+                assert!(told(&before, &again)?.is_some(), "{named}: they are told");
+                let after = [before.to_vec(), vec![again]].concat();
+                assert_eq!(Some(Digest::of(b"W5")), stands(&after)?.0, "{named}");
+            }
+        }
+        // The admission itself that arrives late moves nobody either.
+        let late = dated("A01", (NINE, "", NINE), "W1")?;
+        let after = [before.to_vec(), vec![late]].concat();
+        assert_eq!(Some(Digest::of(b"W5")), stands(&after)?.0, "{first}");
+    }
+    let before = [dated("A08", (NOON, "", NINE), "W5")?];
+    for (occurred, admitted) in [(ONE, NINE), ("", ONE)] {
+        let new = dated("A01", (THREE, occurred, admitted), "W1")?;
+        assert_eq!(None, told(&before, &new)?, "{occurred} {admitted}");
+        let after = [before.to_vec(), vec![new]].concat();
+        assert_eq!(Some(Digest::of(b"W1")), stands(&after)?.0);
+    }
+    Ok(())
+}
+
+#[test]
 fn a_late_transfer_from_before_the_first_admission_moves_nobody() -> Result<(), Box<dyn Error>> {
     let arrived = dated("A04", (TEN, "", ""), "ED")?;
     let admitted = dated("A01", (THREE, "", ""), "ED")?;
