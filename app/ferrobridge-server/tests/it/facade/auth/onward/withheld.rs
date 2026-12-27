@@ -76,10 +76,10 @@ async fn a_shielded_person_hides_no_other_and_is_not_named() -> Result<(), Box<d
         assert_eq!(given, found, "{query}: {body}");
         let told = of("outcome");
         let outcome = told.first().ok_or("an outcome")?;
-        let issues = outcome["issue"].as_array().ok_or("issues")?;
-        assert_eq!(1, issues.len(), "{query}: {outcome}");
-        assert_eq!("warning", issues[0]["severity"], "{outcome}");
-        assert_eq!("suppressed", issues[0]["code"], "{outcome}");
+        let warnings = outcome["issue"].as_array().ok_or("issues")?;
+        assert_eq!(1, warnings.len(), "{query}: {outcome}");
+        assert_eq!("warning", warnings[0]["severity"], "{outcome}");
+        assert_eq!("suppressed", warnings[0]["code"], "{outcome}");
         let said = outcome.to_string();
         assert!(said.contains("this is not all there is"), "{said}");
         assert!(!said.contains(OTHER), "nobody is named: {said}");

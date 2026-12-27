@@ -123,6 +123,7 @@ async fn a_patient_is_deleted_only_when_no_record_can_exist() -> Result<(), Box<
 /// The person a health record is about stays: a batch entry is refused in the words the
 /// delete alone is.
 #[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 async fn a_batch_deletes_no_person_a_record_is_about() -> Result<(), Box<dyn Error>> {
     let (facade, cdr) = holding(&standing()).await?;
     let alone =

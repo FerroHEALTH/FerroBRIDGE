@@ -973,7 +973,7 @@ processes it "as if they were an individual interaction" (http.html
 | `POST [type]` | create, ignoring the resource `id` and `meta.versionId`; with `ifNoneExist`, one match creates nothing and answers `200 OK` naming the resource, several refuse the Bundle with `412` |
 | `PUT [type]/[id]` | update of that id: a later version of its composition, the entry's item replaced and every other entry as it stood; the body names the same `id` (`400` otherwise), an unknown id is `404` |
 | `PUT [type]?…` | conditional update (§3.1.0.4.3): one match updates it, no match and no body `id` creates, no match with a body `id` is `404`, several matches `412` |
-| `GET [type]/[id]`, `GET [type]/[id]/_history/[vid]`, `GET [type]?…` | read, vread or search, answered after the writes committed (§3.1.0.11.2) |
+| `GET [type]/[id]`, `GET [type]/[id]/_history/[vid]`, `GET [type]/[id]/_history`, `GET [type]?…` | read, vread, history or search, answered after the writes committed (§3.1.0.11.2) |
 | `DELETE`, `PATCH`, `HEAD` | refused with `405`, and nothing is committed |
 
 An entry with no `request` is refused with `400` (the `Bundle` invariant
