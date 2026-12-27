@@ -65,11 +65,15 @@ async fn is_for_a_person(
     let registered = keeping.running.unknown_patient().await;
     keeping.sent(first, "AE", "not in the record").await?;
     keeping.sent(later, "AE", "neither is this").await?;
-    assert_eq!(1, keeping.kept().await?);
+    assert_eq!(1, keeping.kept().await?, "the first stays kept");
     registered.store(true, Ordering::SeqCst);
     assert!(!keeping.look().await?, "it is not stored by itself");
     keeping.sent(later, "AE", "neither is this").await?;
-    assert_eq!(0, keeping.running.contributions().await);
+    assert_eq!(
+        0,
+        keeping.running.contributions().await,
+        "neither is stored"
+    );
     Ok(())
 }
 

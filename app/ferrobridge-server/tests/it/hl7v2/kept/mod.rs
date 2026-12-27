@@ -560,10 +560,6 @@ async fn a_message_refused_when_it_is_taken_up_stays_with_its_reason() -> Result
 }
 
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn a_cdr_that_is_away_or_has_no_ehr_yet_leaves_the_message_waiting()
 -> Result<(), Box<dyn Error>> {
     for (status, code) in [(503, "patient-unknown"), (404, "patient-without-ehr")] {

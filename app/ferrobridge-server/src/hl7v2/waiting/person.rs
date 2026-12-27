@@ -193,7 +193,7 @@ mod tests {
     const DAY: &str = "1980-01-01";
 
     /// No field differs.
-    const NONE: [usize; 0] = [];
+    const NONE: Vec<usize> = Vec::new();
 
     #[test]
     fn a_name_is_equal_without_its_accents_its_hyphens_and_a_further_given_name() {
