@@ -578,7 +578,7 @@ mod tests {
                 "SPM",
                 &[5, 6, 9, 10, 12, 14, 16, 20, 21, 22, 23, 24, 27, 28],
             ),
-            ("OBX", &[9, 20, 22]),
+            ("OBX", &[9, 10, 20, 22]),
         ];
         for (id, positions) in fields {
             for field in positions {
@@ -625,6 +625,7 @@ mod tests {
             ("SPM", 22, "G^Good^HL70491"),
             ("SPM", 22, "E"),
             ("SPM", 23, "A~P^Preferred^HL70492"),
+            ("OBX", 10, "N"),
             ("OBX", 22, "EVN"),
         ] {
             let found = read_with(&with(id, field, value));

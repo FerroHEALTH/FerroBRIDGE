@@ -49,14 +49,15 @@ pub(super) const CARE: [(&str, &[usize]); 5] = [
 /// - `OBR`: the volume, the danger code, the clinical information, the reason, the
 ///   collector's comment, the modifier of the procedure, and what the placer and the
 ///   filler add to the test, such as its side or the position of the patient.
-/// - `OBX`: the probability, the site that was observed and the mood.
+/// - `OBX`: the probability, whether the normal range is one of an age, a sex or a race
+///   (OBX-10), the site that was observed and the mood.
 /// - `SPM`: the modifier of the type, the additives, the modifier of the source site,
 ///   the collection site, the amount, the description, the risk, whether it is there,
 ///   why it was rejected, its quality, whether it suits the test, its condition, and
 ///   the type and the condition of its container.
 pub(super) const OF_A_RESULT: [(&str, &[usize]); 3] = [
     ("OBR", &[9, 12, 13, 31, 39, 45, 46, 47]),
-    ("OBX", &[9, 20, 22]),
+    ("OBX", &[9, 10, 20, 22]),
     (
         "SPM",
         &[5, 6, 9, 10, 12, 14, 16, 20, 21, 22, 23, 24, 27, 28],
@@ -78,12 +79,13 @@ pub(super) const OF_A_SOURCE: [(usize, Option<&str>); 3] = [
 
 /// The codes that say nothing out of the ordinary, by field, with the HL7 table they
 /// are of: no additive, a specimen that is there, of excellent or good quality, that
-/// is preferred or appropriate, and an observation that was made.
-const ORDINARY: [(&str, usize, &str, &[&str]); 5] = [
+/// is preferred or appropriate, a generic normal range, and an observation that was made.
+const ORDINARY: [(&str, usize, &str, &[&str]); 6] = [
     ("SPM", 6, "HL70371", &["NONE"]),
     ("SPM", 20, "HL70136", &["Y"]),
     ("SPM", 22, "HL70491", &["E", "G"]),
     ("SPM", 23, "HL70492", &["A", "P"]),
+    ("OBX", 10, "HL70080", &["N"]),
     ("OBX", 22, "HL70725", &["EVN"]),
 ];
 
