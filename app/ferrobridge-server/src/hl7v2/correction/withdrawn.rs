@@ -33,7 +33,7 @@ use crate::hl7v2::origin;
 use crate::identity::FhirResourceId;
 use crate::identity::message::MessageKey;
 use crate::identity::placed::Digest;
-use crate::identity::result::{Finality, Frame, Report, Stored, TakenOut};
+use crate::identity::result::{Frame, Report, Stored, TakenOut};
 use crate::identity::store::{Store, StoreError};
 
 /// The status of a report a result was taken out of.
@@ -418,7 +418,7 @@ impl Settling<'_> {
             });
             return Ok(());
         }
-        let is_open = stays.iter().any(|stored| stored.finality == Finality::Open);
+        let is_open = stays.iter().any(|stored| stored.finality.is_open());
         let at = latest.value().to_owned();
         let place = if let Some(place) = changed {
             self.leave_changed(place, &leaves, at)

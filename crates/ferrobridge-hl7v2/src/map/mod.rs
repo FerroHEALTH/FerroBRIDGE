@@ -315,6 +315,14 @@ pub enum Outcome {
         /// Why.
         error: ConvertError,
     },
+    /// A time that names its hour and no minute, written as the full hour, since a
+    /// FHIR time of the day has its minutes.
+    HourAlone {
+        /// Where.
+        at: Location,
+        /// The row.
+        row: RowRef,
+    },
     /// A target with no single FHIR type to render a value as: a choice
     /// element no alternative names, a resource or a deferred reference
     /// (<https://hl7.org/fhir/R4/formats.html#choice>).
@@ -637,6 +645,7 @@ impl Outcome {
             | Self::FinestSibling { at, .. }
             | Self::GroupPath { at, .. }
             | Self::GroupRenamed { at, .. }
+            | Self::HourAlone { at, .. }
             | Self::InvalidValue { at, .. }
             | Self::NarrativeCondition { at, .. }
             | Self::NoDatatypeMap { at, .. }
@@ -694,6 +703,7 @@ impl Outcome {
                     | Unplaced::MissingRequiredField { .. }
                     | Unplaced::OtherStructure { .. }
                     | Unplaced::WithdrawnStructure { .. }
+                    | Unplaced::UnreadPrecision { .. }
             ) | Self::Supplemented { .. }
                 | Self::DatatypeHalf { .. }
                 | Self::ReferenceRoot { .. }
@@ -704,6 +714,7 @@ impl Outcome {
                 | Self::BaseTyped { .. }
                 | Self::GroupPath { .. }
                 | Self::GroupRenamed { .. }
+                | Self::HourAlone { .. }
                 | Self::Untranslated { .. }
                 | Self::CodeSystemUnresolved { .. }
                 | Self::TextRange { .. }
@@ -740,6 +751,7 @@ impl Outcome {
             Self::Untranslated { .. } => "untranslated",
             Self::CodeNeeded { .. } => "code-needed",
             Self::Unconvertible { .. } => "unconvertible",
+            Self::HourAlone { .. } => "hour-alone",
             Self::UntypedTarget { .. } => "untyped-target",
             Self::RepetitionDropped { .. } => "repetition-dropped",
             Self::UnplacedInstance { .. } => "unplaced-instance",

@@ -23,15 +23,15 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 
 use super::answer::{Aside, STORED_BESIDE, TAKEN_AS_EARLIER};
 use super::bundle::{
-    Entry, corrected, frame, is_called_final, listed, of_kind, open_results, paired, report_of,
-    restated, status_of_correction, unfinished, with_partial, without,
+    Entry, corrected, frame, is_called_final, is_open, listed, of_kind, open_results, paired,
+    report_of, restated, status_of_correction, unfinished, with_partial, without,
 };
 use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, restates, taken};
 use super::fault::Fault;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::meant::late;
 use super::patient::{Patient, of_nobody_else};
-use super::plan::{Plan, Status};
+use super::plan::Plan;
 use super::read::{Order, STATUS_ALONE, Unit, orders};
 use super::recorded::{Row, Set};
 use super::refusal::{Refusal, Unsettled, Why};
@@ -51,7 +51,7 @@ use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
 use crate::identity::message::MessageKey;
 use crate::identity::placed::{self, Digest, Key};
-use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord};
+use crate::identity::result::{Frame, Measured, Report, ResultRecord};
 use crate::identity::store::StoreError;
 
 /// The R4 type a result is mapped as.
@@ -258,10 +258,7 @@ fn readable<'b>(
     key: Option<Key>,
     pairs: Option<&[Option<Entry<'b>>]>,
 ) -> Result<Option<(Vec<Sent<'b>>, Key)>, Unsettled> {
-    let correction = order
-        .units
-        .iter()
-        .find(|unit| unit.said.status == Status::Corrects);
+    let correction = order.units.iter().find(|unit| unit.said.status.corrects());
     let Some(key) = key else {
         return correction.map_or(Ok(None), |_| {
             Err(Unsettled::Refused(Refusal {
@@ -289,7 +286,7 @@ fn readable<'b>(
         if entries.len() == unit.segments.len() {
             let unit = unit.clone();
             sent.push(Sent { unit, entries });
-        } else if unit.said.status == Status::Corrects {
+        } else if unit.said.status.corrects() {
             return Err(unclear(unit));
         }
     }
@@ -354,10 +351,11 @@ impl<'f> Settling<'f> {
 
     /// Has each of `sent` that corrects a result say so in the record as well: one that
     /// comes with the withdrawal of the old value (OBX-11 `D`, `W`) can call itself final.
+    /// A part of it that is not final keeps its status.
     fn restate(&mut self, sent: &[Sent<'_>]) {
         let corrections = sent.iter().filter(|one| one.corrects());
         for (place, _, result) in corrections.flat_map(|one| &one.entries) {
-            if corrected(result).is_none() {
+            if corrected(result).is_none() && !is_open(result) {
                 self.kept.insert(*place, status_of_correction(result));
             }
         }
@@ -563,8 +561,7 @@ impl<'f> Settling<'f> {
         let takes = report.frame.takes(said);
         let adds = report.frame.is_added_to_by(said);
         let settled = report.results.iter().all(|stored| {
-            stored.finality != Finality::Open
-                || sent.iter().all(|one| one.unit.said.what != stored.what)
+            !stored.finality.is_open() || sent.iter().all(|one| one.unit.said.what != stored.what)
         });
         let apart = correction.is_none() && of_another_device(report, (said, sent))?;
         // A report without a time takes one, and further times of the message are of others.

@@ -4,7 +4,6 @@
 //! One result of a message with the entries the maps wrote for it.
 
 use super::bundle::Entry;
-use super::plan::Status;
 use super::read::Unit;
 use super::refusal::{Refusal, Unsettled, Why};
 
@@ -51,6 +50,6 @@ impl Sent<'_> {
 
     /// Whether it corrects one sent before.
     pub(super) fn corrects(&self) -> bool {
-        self.unit.said.status == Status::Corrects
+        self.unit.said.status.corrects()
     }
 }

@@ -17,11 +17,12 @@ use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::map::Outcome;
 use ferrobridge_hl7v2::map::convert::{self, ConvertError};
 use ferrobridge_hl7v2::map::zone::{LocalOffset, LocalZone, Occurrence, Zones};
-use ferrobridge_hl7v2::parse::{ErrorCode, Field, Location, Message, Segment};
+use ferrobridge_hl7v2::parse::{ErrorCode, Field, Location, Message, Parsed, Segment, Unplaced};
 use jiff::civil::{Date, DateTime};
 use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
 use jiff::{Timestamp, ToSpan as _};
 
+use crate::hl7v2::correction::answer::Aside;
 use crate::identity::recorded::Recorded;
 
 /// The fields that say when something was that a message tells of, so none can
@@ -212,6 +213,74 @@ pub fn unread_analyses(message: &Message) -> Vec<Location> {
         })
         .map(|(sequence, _)| Location::segment("OBX", sequence).with_field(19))
         .collect()
+}
+
+/// What the sender is told of a degree of precision that is not read.
+const UNREAD_PRECISION: &str = "this degree of precision (the second component of the time) is not read: it is none of Y, L, D, H, M and S, or it is finer than the time itself, which HL7 does not allow. The time is stored as precise as its digits are";
+
+/// Returns what the sender of `parsed` is told of each degree of precision (TS.2) that
+/// is not read, none when each is.
+#[must_use]
+pub fn unread_precisions(parsed: &Parsed) -> Vec<Aside> {
+    let unread = parsed.unplaced().iter().filter_map(|one| match one {
+        Unplaced::UnreadPrecision { location } => Some(location.clone()),
+        _ => None,
+    });
+    let unread: Vec<Location> = unread.collect();
+    if unread.is_empty() {
+        return Vec::new();
+    }
+    vec![(unread, UNREAD_PRECISION)]
+}
+
+/// What the sender is told of a time that names its hour and no minute.
+pub(super) const FULL_HOUR: &str = "this time names its hour and no minute, and it is stored as the full hour: send the minutes when they are known";
+
+/// What the sender is told of a date without an hour where the record takes a time.
+const NO_HOUR: &str = "this time names no hour, and its place in the record takes a time of the day alone, so it is not stored there: send it with its hour and minutes";
+
+/// The fields whose place in the record is a FHIR `instant`, a time of the day: when a
+/// report was issued and when a document was written.
+const INSTANTS: [(&str, usize); 2] = [("OBR", 22), ("TXA", 6)];
+
+/// Returns what the sender is told of each of the [`INSTANTS`] that names no hour, from
+/// the `outcomes` of a run, `None` when each does.
+pub(super) fn without_an_hour(outcomes: &[Outcome]) -> Option<Aside> {
+    let places = distinct(outcomes.iter().filter_map(|outcome| match outcome {
+        Outcome::Unconvertible {
+            at,
+            error: ConvertError::Precision { .. },
+            ..
+        } if INSTANTS.contains(&(&*at.segment, at.field?)) => Some(at),
+        _ => None,
+    }));
+    (!places.is_empty()).then_some((places, NO_HOUR))
+}
+
+/// Returns where each time is that names its hour and no minute, from the `outcomes` of
+/// a run.
+pub(super) fn hours_alone(outcomes: &[Outcome]) -> Vec<Location> {
+    distinct(outcomes.iter().filter_map(|outcome| match outcome {
+        Outcome::HourAlone { at, .. } => Some(at),
+        _ => None,
+    }))
+}
+
+/// Returns each of `places` once, since a field can be written to several elements.
+fn distinct<'a>(places: impl Iterator<Item = &'a Location>) -> Vec<Location> {
+    let mut found: Vec<Location> = Vec::new();
+    for at in places {
+        if !found.contains(at) {
+            found.push(at.clone());
+        }
+    }
+    found
+}
+
+/// Whether the `field` of a segment `id` says when a result was measured, a vaccination
+/// given or a document made.
+pub(super) fn is_timed(id: &str, field: usize) -> bool {
+    (TIMED.iter()).any(|(of, position, _)| (*of, *position) == (id, field))
 }
 
 /// Whether the OBX segments of `message` are results: beside a vaccination and in

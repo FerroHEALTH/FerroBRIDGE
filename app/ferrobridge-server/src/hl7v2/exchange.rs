@@ -14,7 +14,7 @@ use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Mapped;
 use ferrobridge_hl7v2::map::maps::Maps;
 use ferrobridge_hl7v2::map::terminology::Terminology;
-use ferrobridge_hl7v2::map::zone::{LocalZone, Reading};
+use ferrobridge_hl7v2::map::zone::{LocalZone, Reading, Zones};
 use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
 use ferrobridge_hl7v2::parse::structure::structure_for;
@@ -40,8 +40,8 @@ use crate::hl7v2::visit::{encounter, stored};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, administered, answer, beside, control, correction, disposition, document, edit,
-    failed, groups, intake, known, origin, parties, repeat, route_of, status, untold, vaccination,
-    wait,
+    failed, groups, intake, known, origin, parties, pending, repeat, route_of, status, untold,
+    vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -321,6 +321,8 @@ impl Face {
             let about = (control, tally.composition.as_deref());
             let listed = untold::queue::listed(&tally.untold, sender_of(routed), about);
             tally.open.extend(listed);
+            let texts = pending::listed(&tally.pending, sender_of(routed), control);
+            tally.open.extend(texts);
             (settled, tally)
         } else {
             (Settled::TableMaps, Tally::default())
@@ -407,7 +409,8 @@ impl Face {
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
     /// [`Settled::Results`] for a status that comes without its result,
-    /// [`Settled::Status`] for a result that is still to come and holds a value,
+    /// [`Settled::Status`] for a result that is still to come and holds a value and
+    /// for a report without a status,
     /// [`Settled::DocumentEvent`] for a document message that brings no new
     /// document,
     /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
@@ -438,7 +441,14 @@ impl Face {
         if let Some(refusal) = correction::stored::status_alone(message) {
             return Err(Settled::Results(refusal));
         }
-        if let Some(fault) = status::pending_with_value(message) {
+        let zone = mllp.zone();
+        let zones = Zones::of(message, local(zone.as_ref()));
+        if let Some(fault) = status::pending_with_value(message, &zones) {
+            return Err(Settled::Status(fault));
+        }
+        if let Some(fault) = status::reports_unstated(message)
+            && self.takes_reports(mllp)
+        {
             return Err(Settled::Status(fault));
         }
         if let Some(at) = groups::ambiguous(message) {
@@ -450,7 +460,6 @@ impl Face {
             .ok_or(Settled::Unkeyed)?;
         // A source is checked when it is saved, so one that fails here is a table that cannot be read.
         let types = mllp.files().map_err(|_refused| Settled::Routes)?;
-        let zone = mllp.zone();
         let mapped = ferrobridge_hl7v2::map::map(
             Reading::from(inbound.parsed()).in_zone(local(zone.as_ref())),
             Maps::corrected(),
@@ -460,6 +469,17 @@ impl Face {
         .await
         .map_err(Settled::Unmapped)?;
         Ok((control, mapped))
+    }
+
+    /// Whether a mapping stores the reports of a sender whose source says `mllp`. One
+    /// that stores results alone needs no status of their report.
+    fn takes_reports(&self, mllp: &Mllp) -> bool {
+        let report = "DiagnosticReport";
+        if mllp.profiles.is_empty() {
+            messages::profiles(&self.facade.programs()).contains_key(report)
+        } else {
+            mllp.profiles.contains_key(report)
+        }
     }
 
     /// Claims the profiles in the Bundle of the `checked` message `parsed`, links
@@ -930,6 +950,8 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         errors.extend(
             (!unread.is_empty()).then(|| answer::left_aside(unread, answer::UNREAD_ANALYSIS)),
         );
+        let asides = tally.asides.iter().cloned();
+        errors.extend(asides.map(|(at, why)| answer::left_aside(at, why)));
     }
     let left_out = tally.left_out.as_deref();
     if let Some(why) = left_out.filter(|_| code == Code::Accept) {

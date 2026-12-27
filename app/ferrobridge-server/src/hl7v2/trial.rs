@@ -244,6 +244,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     .chain(laboratories.filter_map(|at| several(at, answer::ANOTHER_LABORATORY)))
     .chain(again.filter_map(|(at, why)| several(at, why)))
     .chain(unread)
+    .chain((tally.asides.iter()).filter_map(|(at, why)| several(at, why)))
     .chain((tally.notices.iter()).filter_map(|(at, why)| several(std::slice::from_ref(at), why)))
     .chain(untold.filter_map(|(at, why)| several(at, why.text())))
     .chain((notes.iter()).filter_map(|(at, note)| several(at, known::answer::text(*note))))

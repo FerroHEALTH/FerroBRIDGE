@@ -9,7 +9,7 @@
 //! those and in `OUL_R24` the ORC comes after the OBR (HL7 v2.5.1 §7.3). That
 //! holds for every version the parser has a tree of.
 
-use ferrobridge_hl7v2::parse::Message;
+use ferrobridge_hl7v2::parse::{Message, Segment};
 
 /// How the segments of an order follow each other in a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +29,18 @@ impl Layout {
         Self {
             control_follows: matches!(event, Some("R22" | "R23" | "R24")),
             specimen_leads: matches!(event, Some("R22" | "R23")),
+        }
+    }
+
+    /// Whether the results after `segment` are of another order than those before it.
+    // NOTE: HL7 v2.5.1 §9.5.2 has the parts of a document after its header (TXA), and they are no
+    // results of the order the document is about.
+    pub(super) fn opens(self, segment: &Segment) -> bool {
+        match segment.id() {
+            "OBR" | "TXA" => true,
+            "ORC" => !self.control_follows,
+            "SPM" => self.specimen_leads,
+            _ => false,
         }
     }
 }

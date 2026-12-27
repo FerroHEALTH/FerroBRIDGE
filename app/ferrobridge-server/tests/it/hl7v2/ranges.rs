@@ -16,7 +16,7 @@ use std::error::Error;
 
 use serde_json::{Value, json};
 
-use super::reports::{nodes, order, stored};
+use super::reports::{message, nodes, order, started, stored};
 
 /// The laboratory's comment beside every result.
 const REMARK: &str = "Sample slightly haemolytic";
@@ -110,6 +110,36 @@ async fn a_range_keeps_its_words_and_a_number_its_limits_as_the_sender_meant_the
     Ok(())
 }
 
+/// Returns the analyte of the test `code` among `reports`.
+fn of_test<'a>(reports: &'a [Value], code: &str) -> Option<&'a Value> {
+    let mut analytes = Vec::new();
+    for report in reports {
+        nodes(
+            report,
+            "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+            &mut analytes,
+        );
+    }
+    analytes.into_iter().find(|analyte| {
+        let mut names = Vec::new();
+        nodes(analyte, "at0024", &mut names);
+        names
+            .iter()
+            .any(|name| name["value"]["defining_code"]["code_string"] == code)
+    })
+}
+
+/// Returns each reference range `analyte` has in words.
+fn words_of(analyte: &Value) -> Vec<&Value> {
+    let mut texts = Vec::new();
+    nodes(analyte, "at0003", &mut texts);
+    texts
+        .into_iter()
+        .filter(|text| text["name"]["value"] == "Reference range")
+        .map(|text| &text["value"]["value"])
+        .collect()
+}
+
 /// One OBX-7 stands beside every value of its OBX-5 (HL7 v2.5.1 §7.4.2.5 and §7.4.2.7): each number
 /// has the limits and the words stand once. An interval is no number to hold against them.
 #[tokio::test]
@@ -125,27 +155,9 @@ async fn every_number_of_one_result_has_the_limits_and_an_interval_has_none()
         ),
     ])
     .await?;
-    let mut analytes = Vec::new();
-    for report in &reports {
-        nodes(
-            report,
-            "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
-            &mut analytes,
-        );
-    }
-    let of_test = |code: &str| {
-        analytes.iter().copied().find(|analyte| {
-            let mut names = Vec::new();
-            nodes(analyte, "at0024", &mut names);
-            names
-                .iter()
-                .any(|name| name["value"]["defining_code"]["code_string"] == code)
-        })
-    };
-    let numbers = of_test("1111-1").ok_or("the numbers are stored")?;
-    let (mut values, mut texts) = (Vec::new(), Vec::new());
+    let numbers = of_test(&reports, "1111-1").ok_or("the numbers are stored")?;
+    let mut values = Vec::new();
     nodes(numbers, "at0001", &mut values);
-    nodes(numbers, "at0003", &mut texts);
     let read: Vec<Value> = values
         .iter()
         .map(|value| {
@@ -167,14 +179,9 @@ async fn every_number_of_one_result_has_the_limits_and_an_interval_has_none()
         read,
         "{numbers}"
     );
-    let words: Vec<&Value> = texts
-        .iter()
-        .filter(|text| text["name"]["value"] == "Reference range")
-        .map(|text| &text["value"]["value"])
-        .collect();
-    assert_eq!(vec!["3.5-5.6"], words, "{numbers}");
+    assert_eq!(vec!["3.5-5.6"], words_of(numbers), "{numbers}");
 
-    let mixed = of_test("2222-2").ok_or("the number and the interval are stored")?;
+    let mixed = of_test(&reports, "2222-2").ok_or("the number and the interval are stored")?;
     let mut values = Vec::new();
     nodes(mixed, "at0001", &mut values);
     let intervals: Vec<&Value> = values
@@ -193,5 +200,45 @@ async fn every_number_of_one_result_has_the_limits_and_an_interval_has_none()
         )
     );
     assert!(interval.get("normal_range").is_none(), "{interval}");
+
+    let numbers: Vec<Value> = values
+        .iter()
+        .map(|value| &value["value"])
+        .filter(|value| value.get("magnitude").is_some())
+        .map(|value| {
+            let range = &value["normal_range"];
+            json!([
+                value["magnitude"],
+                range["lower"]["magnitude"],
+                range["upper"]["magnitude"]
+            ])
+        })
+        .collect();
+    assert_eq!(vec![json!([5.0, 3.0, 25.0])], numbers, "{mixed}");
+    assert_eq!(
+        vec!["3-25"],
+        words_of(mixed),
+        "the words stand once: {mixed}"
+    );
     Ok(())
+}
+
+/// HL7 v2.5.1 §7.4.2.5 has one type for every value of an OBX, so a text beside a number is a number the
+/// sender qualifies (`2+`). The guide has no value for one, so nothing of it is stored in part.
+#[tokio::test]
+async fn a_number_beside_a_text_in_one_result_is_refused_and_not_stored_in_part()
+-> Result<(), Box<dyn Error>> {
+    let (running, _) = started().await?;
+    let sent = message(
+        "2.5.1",
+        &[
+            order("FILLED-1"),
+            String::from("OBX|1|SN|2222-2^Synthetic 2^LN||^5~^2^+|mg/L|3-25||||F"),
+        ],
+    );
+    let ack = running.send(&sent).await?;
+    assert!(ack.contains("MSA|AE|"), "{ack}");
+    assert!(ack.contains("OBX^1^5"), "the value is named: {ack}");
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
 }

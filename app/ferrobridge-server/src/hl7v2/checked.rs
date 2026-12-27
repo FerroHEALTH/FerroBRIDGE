@@ -16,7 +16,7 @@ use fhirconnect::engine::origin::MessageType;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{Settled, lost, unsettled};
 use crate::hl7v2::exchange::local;
-use crate::hl7v2::{author, collection, message_type_of, number, origin, times};
+use crate::hl7v2::{author, collection, message_type_of, number, origin, pending, times};
 use crate::sources::document::Mllp;
 
 /// A mapped message whose patient identifiers each name their system.
@@ -74,8 +74,18 @@ pub(super) fn checked(
     // The value of a result that is taken back is never stored.
     lost.retain(|at| !origin::is_withdrawn(inbound.parsed().message(), at));
     let origins = author::by_entry(mapped.bundle(), mapped.origins());
-    let mut bundle = mapped.into_bundle();
     let message = inbound.parsed().message();
+    let texts = pending::texts(message, &zones);
+    let pending = pending::resources(&texts, mapped.carried());
+    tally.asides = times::unread_precisions(inbound.parsed());
+    tally
+        .asides
+        .extend(times::without_an_hour(mapped.outcomes()));
+    tally.asides.extend(pending::told(&texts));
+    tally.pending = texts;
+    tally.hours = times::hours_alone(mapped.outcomes());
+    let mut bundle = mapped.into_bundle();
+    pending::leave_out(&mut bundle, &pending);
     number::identify(&mut bundle, message, mllp.patient_number_system.as_deref())
         .map_err(Settled::PatientNumber)?;
     let made = message.header().and_then(|header| header.text(7));

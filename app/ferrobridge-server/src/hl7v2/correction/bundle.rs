@@ -208,12 +208,15 @@ pub(super) fn is_called_final(report: &Value) -> bool {
 pub(super) fn open_results(bundle: &Value) -> BTreeSet<&str> {
     of_kind(bundle, "Observation")
         .into_iter()
-        .filter(|(_, _, result)| {
-            let status = result.get("status").and_then(Value::as_str);
-            matches!(status, Some("preliminary" | "registered"))
-        })
+        .filter(|(_, _, result)| is_open(result))
         .map(|(_, url, _)| url)
         .collect()
+}
+
+/// Whether `result` is not verified, partial or still to come.
+pub(super) fn is_open(result: &Value) -> bool {
+    let status = result.get("status").and_then(Value::as_str);
+    matches!(status, Some("preliminary" | "registered"))
 }
 
 /// Returns the `fullUrl` of each result `report` lists.
