@@ -361,6 +361,87 @@ async fn a_corrected_report_with_an_open_result_stays_corrected_and_says_so()
 }
 
 #[tokio::test]
+async fn a_text_beside_a_pending_test_holds_back_no_final_result() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let message = Oru {
+        results: &[(POTASSIUM, "5.4", "F"), (CHLORIDE, "pending", "I")],
+        ..PANEL
+    }
+    .message()
+    .replace("OBX|2|NM|", "OBX|2|ST|");
+    for delivery in ["first", "again"] {
+        let ack = laboratory.serving.send(message.as_bytes()).await?;
+        assert!(ack.contains("MSA|AA|ORU-1"), "{delivery}: {ack}");
+        let named = told(&ack, "its text is not stored as a value")?;
+        assert!(named.contains("OBX^2^5"), "{delivery}: {named}");
+        assert!(
+            !ack.contains("pending"),
+            "{delivery}: the text is not repeated: {ack}"
+        );
+    }
+    assert_eq!(
+        (
+            String::from("Partial"),
+            vec![
+                line(CHLORIDE, false, "Registered"),
+                line(POTASSIUM, true, "Final"),
+            ]
+        ),
+        laboratory.lines().await?
+    );
+    laboratory
+        .accepted(Oru {
+            control: "ORU-2",
+            minute: 20,
+            results: &[(CHLORIDE, "101", "F")],
+            ..PANEL
+        })
+        .await?;
+    let (of_report, lines) = laboratory.lines().await?;
+    assert_eq!("Final", of_report);
+    assert!(lines.contains(&line(CHLORIDE, true, "Final")), "{lines:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_correction_with_a_part_that_is_not_verified_takes_a_final_value_without_c()
+-> Result<(), Box<dyn Error>> {
+    let corrected = [(POTASSIUM, "4.5", "C"), (POTASSIUM, "4.6", "R")];
+    let turned = [(POTASSIUM, "4.6", "R"), (POTASSIUM, "4.5", "C")];
+    for results in [&corrected, &turned] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        laboratory.accepted(PANEL).await?;
+        laboratory
+            .accepted(Oru {
+                results,
+                ..CORRECTED
+            })
+            .await?;
+        // No `C`: what stands was never verified in full.
+        laboratory
+            .accepted(Oru {
+                control: "ORU-3",
+                minute: 30,
+                results: &[(POTASSIUM, "4.7", "F")],
+                ..PANEL
+            })
+            .await?;
+        let (_, stands) = laboratory.report().await?;
+        let values: Vec<f64> = stands
+            .iter()
+            .filter(|(code, ..)| code == POTASSIUM)
+            .map(|(_, value, _)| *value)
+            .collect();
+        assert_eq!(vec![4.7], values, "{results:?}: {stands:?}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_pending_test_stands_in_its_panel_until_its_result_comes() -> Result<(), Box<dyn Error>> {
     let Some(laboratory) = Laboratory::open().await? else {
         return Ok(());
@@ -449,87 +530,6 @@ async fn a_status_that_cannot_be_kept_refuses_the_message() -> Result<(), Box<dy
             )
             .await?;
         assert!(laboratory.reports().await?.is_empty(), "{line:?}");
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_text_beside_a_pending_test_holds_back_no_final_result() -> Result<(), Box<dyn Error>> {
-    let Some(laboratory) = Laboratory::open().await? else {
-        return Ok(());
-    };
-    let message = Oru {
-        results: &[(POTASSIUM, "5.4", "F"), (CHLORIDE, "pending", "I")],
-        ..PANEL
-    }
-    .message()
-    .replace("OBX|2|NM|", "OBX|2|ST|");
-    for delivery in ["first", "again"] {
-        let ack = laboratory.serving.send(message.as_bytes()).await?;
-        assert!(ack.contains("MSA|AA|ORU-1"), "{delivery}: {ack}");
-        let named = told(&ack, "its text is not stored as a value")?;
-        assert!(named.contains("OBX^2^5"), "{delivery}: {named}");
-        assert!(
-            !ack.contains("pending"),
-            "{delivery}: the text is not repeated: {ack}"
-        );
-    }
-    assert_eq!(
-        (
-            String::from("Partial"),
-            vec![
-                line(CHLORIDE, false, "Registered"),
-                line(POTASSIUM, true, "Final"),
-            ]
-        ),
-        laboratory.lines().await?
-    );
-    laboratory
-        .accepted(Oru {
-            control: "ORU-2",
-            minute: 20,
-            results: &[(CHLORIDE, "101", "F")],
-            ..PANEL
-        })
-        .await?;
-    let (of_report, lines) = laboratory.lines().await?;
-    assert_eq!("Final", of_report);
-    assert!(lines.contains(&line(CHLORIDE, true, "Final")), "{lines:?}");
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_correction_with_a_part_that_is_not_verified_takes_a_final_value_without_c()
--> Result<(), Box<dyn Error>> {
-    let corrected = [(POTASSIUM, "4.5", "C"), (POTASSIUM, "4.6", "R")];
-    let turned = [(POTASSIUM, "4.6", "R"), (POTASSIUM, "4.5", "C")];
-    for results in [&corrected, &turned] {
-        let Some(laboratory) = Laboratory::open().await? else {
-            return Ok(());
-        };
-        laboratory.accepted(PANEL).await?;
-        laboratory
-            .accepted(Oru {
-                results,
-                ..CORRECTED
-            })
-            .await?;
-        // No `C`: what stands was never verified in full.
-        laboratory
-            .accepted(Oru {
-                control: "ORU-3",
-                minute: 30,
-                results: &[(POTASSIUM, "4.7", "F")],
-                ..PANEL
-            })
-            .await?;
-        let (_, stands) = laboratory.report().await?;
-        let values: Vec<f64> = stands
-            .iter()
-            .filter(|(code, ..)| code == POTASSIUM)
-            .map(|(_, value, _)| *value)
-            .collect();
-        assert_eq!(vec![4.7], values, "{results:?}: {stands:?}");
     }
     Ok(())
 }
