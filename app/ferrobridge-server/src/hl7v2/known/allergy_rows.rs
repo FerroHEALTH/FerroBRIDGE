@@ -514,19 +514,20 @@ impl<'f> Settling<'f> {
                 allergen, number, ..
             } = &one.allergy;
             let fields = (one.fields.iter()).map(|field| format!("{}-{field}", place.segment));
+            let resource = known.and_then(|(known, _)| known.resource.as_deref());
             let step = Step {
                 segment: (place.segment, place.sequence),
                 position: place.position,
                 url: place.url.clone(),
                 fields: fields.collect::<Vec<_>>().join(", "),
-                key: match known.and_then(|(known, _)| known.resource.as_deref()) {
-                    Some(resource) => format!("allergy/{resource}/{}", one.allergy.content),
-                    None => {
+                key: resource.map_or_else(
+                    || {
                         let allergen = allergen.as_ref().or(number.as_ref());
                         let allergen = allergen.map_or_default(ToString::to_string);
                         format!("allergy/{patient}/{allergen}")
-                    }
-                },
+                    },
+                    |resource| format!("allergy/{resource}/{}", one.allergy.content),
+                ),
                 allergy: one.allergy.clone(),
                 known: known.map(|(known, place)| (known.clone(), *place)),
                 composition: latest.as_ref().and_then(Latest::composition),
