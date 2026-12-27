@@ -46,7 +46,7 @@ fn categories() -> serde_json::Value {
 }
 
 /// The operator API with its registers in `store`, when given.
-struct Surface {
+pub(crate) struct Surface {
     /// The stub authorization server.
     issuer: Issuer,
     /// The signing key.
@@ -57,7 +57,9 @@ struct Surface {
 
 impl Surface {
     /// Builds the operator API, keeping its registers in `store`.
-    async fn new(store: Option<&ferrobridge_server::store::Store>) -> Result<Self, Box<dyn Error>> {
+    pub(crate) async fn new(
+        store: Option<&ferrobridge_server::store::Store>,
+    ) -> Result<Self, Box<dyn Error>> {
         let key = ec_key("k1", Algorithm::ES256);
         let issuer = Issuer::start(&[&key]).await;
         let operator = Operator::new(
@@ -69,7 +71,7 @@ impl Surface {
             .with_operator(Arc::new(operator));
         let state = match store {
             Some(store) => {
-                let state = state.with_registers(store);
+                let state = state.with_store(store.clone()).with_registers(store);
                 let registers = Arc::clone(state.registers().ok_or("the registers are kept")?);
                 let notifier = Notifier::new(
                     &ferrobridge_server::notify::Settings::default(),
@@ -86,7 +88,10 @@ impl Surface {
     }
 
     /// Sends `request` under an operator token.
-    async fn send(&self, request: Request<Body>) -> Result<http::Response<Body>, Box<dyn Error>> {
+    pub(crate) async fn send(
+        &self,
+        request: Request<Body>,
+    ) -> Result<http::Response<Body>, Box<dyn Error>> {
         let token = mint(&self.key, &self.issuer.claims(OPERATOR));
         Ok(self.app.clone().oneshot(bearing(request, &token)).await?)
     }

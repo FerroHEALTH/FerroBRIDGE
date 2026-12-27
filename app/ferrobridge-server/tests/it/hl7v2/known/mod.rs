@@ -93,7 +93,13 @@ async fn start(set: Set) -> Result<Running, Box<dyn Error>> {
     let lane = lane();
     let routes = lane.routes()?;
     Box::pin(Running::start_set(
-        (lane.listeners, routes, lane.inbox, lane.failures),
+        (
+            lane.listeners,
+            routes,
+            lane.inbox,
+            lane.failures,
+            lane.waiting,
+        ),
         ResponseTemplate::new(200).set_body_string(ehr_body()),
         None,
         (Path::new(set.mappings), set.name, set.template),

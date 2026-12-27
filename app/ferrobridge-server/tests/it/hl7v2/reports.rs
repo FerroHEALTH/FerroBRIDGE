@@ -167,7 +167,13 @@ pub(super) async fn started_as(mut lane: Lane) -> Result<(Running, Arc<Source>),
     let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
     let routes = lane.routes()?;
     let running = Box::pin(Running::start_set(
-        (lane.listeners, routes, lane.inbox, lane.failures),
+        (
+            lane.listeners,
+            routes,
+            lane.inbox,
+            lane.failures,
+            lane.waiting,
+        ),
         lookup,
         None,
         (std::path::Path::new(PROJECT), TEMPLATE_ID, TEMPLATE),

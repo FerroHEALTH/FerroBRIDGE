@@ -559,8 +559,20 @@ The keys the store seals stored values under, and the key it digests
 identifier values under. Each key is 32 random bytes
 written as base64 (`openssl rand -base64 32`) and named by an id that every
 sealed row records. The first key seals; every listed key opens what was
-sealed under it, so a rotation adds the new key first and keeps the old one
-until no row names it.
+sealed under it. The replicas do not restart at the same moment, so rotate a key
+in two steps:
+
+1. List the new key **behind** the current one, and restart every replica. Each can
+   then open what the new key seals.
+2. Move the new key to the front, and restart every replica. It now seals.
+
+Keep the old key listed until no row names it. For the HL7 v2 messages that
+[wait for their patient](hl7v2-face.md#a-message-that-waits-for-its-patient) that is
+`[hl7v2.waiting] retention` after the second step. A start without a key that one of them
+needs is refused, and the text names the id of the key. When that key is lost, the
+start succeeds again once their time is over, or after
+`DELETE FROM hl7v2_waiting WHERE key_id = '<the id>'` in the state store; their entries
+in the failures queue stay, so the senders can be asked for the messages.
 
 ```toml
 [state.seal]

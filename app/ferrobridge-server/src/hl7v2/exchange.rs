@@ -6,7 +6,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use ferrobridge_hl7v2::ack::{self, Code, Header, Severity};
 use ferrobridge_hl7v2::decode::Charset;
@@ -28,6 +28,7 @@ use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
+use crate::hl7v2::answer::waits::Waits;
 use crate::hl7v2::beside::Beside;
 use crate::hl7v2::checked::{Checked, checked};
 use crate::hl7v2::kept::{Attempt, attributed, sender_of, waits};
@@ -36,17 +37,17 @@ use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
-use crate::hl7v2::wait::Arrival;
+use crate::hl7v2::waiting::{Turn, reason_of, waits_on};
 use crate::hl7v2::{
-    Face, Routed, administered, answer, beside, control, correction, document, edit, failed,
-    groups, intake, known, origin, parties, repeat, route_of, status, untold, vaccination, wait,
+    Face, Routed, administered, answer, beside, control, correction, document, dry_run, edit,
+    failed, groups, intake, known, origin, parties, repeat, route_of, status, untold, vaccination,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
 use crate::sources::document::{Document, Mllp};
 
 /// The processing id (HL7 table 0103) of a production message.
-const PRODUCTION: &str = "P";
+pub(super) const PRODUCTION: &str = "P";
 
 /// Returns the span of the message `header` opens, which names its MSH-10, its
 /// type and how long it waited for its patient, and nothing else of it.
@@ -95,7 +96,7 @@ pub(super) struct Ready {
     /// What became of the message's patient event.
     pub(super) event: Registration,
     /// The facade's settings under those of the source.
-    settings: crate::facade::Settings,
+    pub(super) settings: crate::facade::Settings,
     /// Who is responsible for its compositions.
     responsible: parties::Responsible,
     /// The observations and notes kept as text with its vaccinations.
@@ -140,18 +141,26 @@ pub(super) fn references_of(bundle: &Value) -> BundleReferences<'static> {
 }
 
 /// What the face answers one message.
-struct Answered {
+pub(super) struct Answered {
     /// The acknowledgment code.
-    code: Code,
+    pub(super) code: Code,
     /// The acknowledgment's bytes.
     reply: Vec<u8>,
     /// The reason code and the reason a refusal enters the failures queue
     /// with, when it has its own.
-    reason: Option<(&'static str, &'static str)>,
+    pub(super) reason: Option<(&'static str, &'static str)>,
     /// What of the message the queue lists for a person, whatever its code.
-    open: Vec<Open>,
+    pub(super) open: Vec<Open>,
     /// What it lists of the patient, beside the message itself when that is refused.
-    patient: Vec<Open>,
+    pub(super) patient: Vec<Open>,
+    /// Whether the message is kept until its patient is registered, with an entry of its own.
+    is_kept: bool,
+    /// Why a kept message waits on, a code and its words.
+    pub(super) waits: Option<(&'static str, &'static str)>,
+    /// The places the acknowledgment names.
+    pub(super) places: Vec<String>,
+    /// Each warning it gives that `open` and `patient` do not list, with its place.
+    pub(super) told: Vec<String>,
 }
 
 impl Answered {
@@ -167,6 +176,10 @@ impl Answered {
             reason,
             open: Vec::new(),
             patient: Vec::new(),
+            is_kept: false,
+            waits: None,
+            places: Vec::new(),
+            told: Vec::new(),
         }
     }
 }
@@ -262,7 +275,13 @@ impl Face {
                             false,
                         );
                     }
-                    Box::pin(self.settle(&inbound, &stamped, connection.peer(), &routed)).await
+                    Box::pin(self.settle(
+                        (&inbound, Turn::Delivered(message)),
+                        &stamped,
+                        connection.peer(),
+                        &routed,
+                    ))
+                    .await
                 }
             }
         }
@@ -304,9 +323,9 @@ impl Face {
     }
 
     /// Maps and ingests one parsed message and returns its acknowledgment.
-    async fn settle(
+    pub(super) async fn settle(
         &self,
-        inbound: &Inbound,
+        (inbound, turn): (&Inbound, Turn<'_>),
         stamped: &Stamped,
         peer: Option<SocketAddr>,
         routed: &Routed,
@@ -314,7 +333,8 @@ impl Face {
         let (settled, tally) = if routed.source.undomained() {
             (Settled::Undomained, Tally::default())
         } else if self.translates().await {
-            let (settled, mut tally) = Box::pin(self.ingest(inbound, stamped, peer, routed)).await;
+            let (settled, mut tally) =
+                Box::pin(self.ingest((inbound, turn), (stamped, peer), routed)).await;
             let control = inbound.parsed().message().control_id().unwrap_or_default();
             let about = (control, tally.composition.as_deref());
             let listed = untold::queue::listed(&tally.untold, sender_of(routed), about);
@@ -379,6 +399,19 @@ impl Face {
             _ if code == Code::Accept => tally.open.clone(),
             _ => Vec::new(),
         };
+        // A warning in the words of an entry has that entry.
+        let is_listed = |error: &ack::Error| {
+            let mut entries = open.iter().chain(&tally.patient);
+            entries.any(|one| printable(&one.reason).contains(&error.text))
+        };
+        let told = errors
+            .iter()
+            .filter(|error| error.severity == Severity::Warning && !is_listed(error))
+            .map(|error| {
+                let at = dry_run::places(&error.locations).unwrap_or_default();
+                format!("{at}: {}", error.text)
+            })
+            .collect();
         match inbound.answer(code, &errors, stamped.stamp()) {
             Ok(reply) => Some(Answered {
                 code,
@@ -386,6 +419,13 @@ impl Face {
                 open,
                 patient: tally.patient.clone(),
                 reason,
+                is_kept: matches!(settled, Settled::Waits(Waits::Kept(_) | Waits::Held)),
+                waits: waits_on(settled),
+                places: errors
+                    .iter()
+                    .filter_map(|error| dry_run::places(&error.locations))
+                    .collect(),
+                told,
             }),
             Err(error) => {
                 tracing::warn!(error = %error, "the acknowledgment cannot be encoded");
@@ -504,31 +544,56 @@ impl Face {
         Ok((responsible, beside, places))
     }
 
-    /// Runs one parsed message through the guide and the ingest service.
-    async fn ingest(
+    /// Runs one parsed message through the guide and the ingest service, and keeps
+    /// it when the index does not know its patient.
+    pub(super) async fn taken_in(
         &self,
-        inbound: &Inbound,
-        stamped: &Stamped,
-        peer: Option<SocketAddr>,
+        (inbound, turn): (&Inbound, Turn<'_>),
+        (stamped, peer): (&Stamped, Option<SocketAddr>),
         routed: &Routed,
-    ) -> (Settled, Tally) {
+        tally: &mut Tally,
+    ) -> Settled {
         let mllp = routed.mllp();
-        let mut tally = Tally::default();
         let message = inbound.parsed().message();
         let guided = match self.guided(inbound, mllp).await {
             Ok(guided) => guided,
-            Err(settled) => return (settled, tally),
+            Err(settled) => return settled,
         };
         self.directory.served(guided.1.applied());
         let client = self.client(stamped);
         let run = (routed, Run::Delivery, &client);
-        let (ready, visit) = match Box::pin(self.ready(inbound, guided, run, &mut tally)).await {
+        let (ready, visit) = match Box::pin(self.ready(inbound, guided, run, tally)).await {
             Ok(ready) => ready,
-            Err(settled) => return (settled, tally),
+            Err(settled) => return settled,
         };
+        if let Turn::TakenUp(Some(number)) = turn
+            && let Err(settled) = self.same_person(&ready, number).await
+        {
+            return settled;
+        }
+        let held = self.held((message, &ready), (routed, peer), turn);
+        if let (Turn::Kept(_, reason), Some(held)) = (turn, &held) {
+            return self.kept_for(held, reason).await;
+        }
+        let of_message = (message, visit, peer);
+        let settled = Box::pin(self.commit(ready, of_message, (routed, client), tally)).await;
+        match (&held, reason_of(&settled)) {
+            (Some(held), Some(reason)) => self.kept_for(held, reason).await,
+            _ => settled,
+        }
+    }
+
+    /// Commits a message that is `ready`, once its patient is registered.
+    async fn commit(
+        &self,
+        ready: Ready,
+        (message, visit, peer): (&Message, Option<stored::Due>, Option<SocketAddr>),
+        (routed, client): (&Routed, crate::cdr::CdrClient),
+        tally: &mut Tally,
+    ) -> Settled {
         let place = match self.place().await {
             Ok(place) => place,
-            Err(settled) => return (settled, tally),
+            Err(settled) => return settled,
         };
         let references = references_of(&ready.bundle);
         let of_message = (message, visit.as_ref());
@@ -547,7 +612,7 @@ impl Face {
             // Another message about the order may have come meanwhile, so it is settled again.
             Ok(true) => tried = self.attempt(&made, of_ready, routed).await,
             Ok(false) => {}
-            Err(settled) => return (settled, tally),
+            Err(settled) => return settled,
         }
         let Attempt {
             results,
@@ -557,7 +622,7 @@ impl Face {
             arrived,
         } = match tried {
             Ok(attempt) => attempt,
-            Err(settled) => return (settled, tally),
+            Err(settled) => return settled,
         };
         tally.settled(&results, &known, &ready.bundle);
         let sent = (place, message, peer);
@@ -566,8 +631,7 @@ impl Face {
                 tally.stored(&ingested);
                 tally.compare(message, &arrived);
                 let settled = (visit, results, known);
-                let settled = self.kept((&ingest, ingested), settled, sent).await;
-                (settled, tally)
+                self.kept((&ingest, ingested), settled, sent).await
             }
             Err(refused)
                 if results.whole()
@@ -578,18 +642,18 @@ impl Face {
                 if matches!(settled, Settled::Registered { .. }) {
                     tally.compare(message, &arrived);
                 }
-                (settled, tally)
+                settled
             }
             Err(refused)
                 if (results.whole() || known.whole())
                     && refused.cause() == Some(Cause::NothingMapped) =>
             {
                 tally.compare(message, &arrived);
-                (Settled::Repeated, tally)
+                Settled::Repeated
             }
-            Err(refused) if results.is_gone_since(&refused) => (Settled::Repeated, tally),
+            Err(refused) if results.is_gone_since(&refused) => Settled::Repeated,
             Err(refused) if let Some(refusal) = known.without_its_time(&refused) => {
-                (Settled::Known(Box::new(refusal)), tally)
+                Settled::Known(Box::new(refusal))
             }
             Err(refused) => {
                 let settled = match visit.filter(|_| alone(&refused, message)) {
@@ -603,7 +667,7 @@ impl Face {
                     tally.skipped = untaken;
                     tally.compare(message, &Arrived::default());
                 }
-                (settled, tally)
+                settled
             }
         }
     }
@@ -613,41 +677,6 @@ impl Face {
         match crate::cdr::ids::RequestId::new(&stamped.control_id) {
             Ok(id) => self.facade.client().with_request_id(id),
             Err(_) => self.facade.client().clone(),
-        }
-    }
-
-    /// Returns whether the patient of `bundle`, when `unknown` to the identity
-    /// source, is registered now, so the message is to be taken again. A
-    /// registration on its way is waited for, `bound` at most.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Settled::Registering`] when the registration did not arrive in
-    /// time or the intake could not be read, and
-    /// [`Settled::RegistrationParked`] when it failed for good.
-    pub(super) async fn since_registered(
-        &self,
-        bundle: &Value,
-        unknown: bool,
-        bound: Duration,
-    ) -> Result<bool, Settled> {
-        let Some(inbox) = self.inbox.as_ref().filter(|_| unknown) else {
-            return Ok(false);
-        };
-        let patient = wait::identifiers(bundle);
-        let started = Instant::now();
-        let arrival = wait::arrival(bound, || inbox.standing(&patient)).await;
-        let waited = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        tracing::Span::current().record("waited_ms", waited);
-        match arrival {
-            Ok(Arrival::Nobody) => Ok(false),
-            Ok(Arrival::Arrived) => Ok(true),
-            Ok(Arrival::Late) => Err(Settled::Registering),
-            Ok(Arrival::Parked(reason)) => Err(Settled::RegistrationParked(reason)),
-            Err(error) => {
-                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the inbound intake could not be read for the patient of a message");
-                Err(Settled::Registering)
-            }
         }
     }
 
@@ -814,7 +843,8 @@ async fn noted(
 ) {
     if !answered.open.is_empty() {
         failed::listed(queue, header, &answered.open).await;
-    } else if answered.code != Code::Accept {
+    } else if answered.code != Code::Accept && !answered.is_kept {
+        // A kept message has an entry of its own.
         failed::queued(queue, message, header, answered.code, answered.reason).await;
     }
     if !answered.patient.is_empty() {

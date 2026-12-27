@@ -154,6 +154,15 @@ impl SealKeys {
         (&self.current.0, &self.current.1)
     }
 
+    /// Returns the ids of every key listed, the one that seals first.
+    #[must_use]
+    pub fn ids(&self) -> Vec<&str> {
+        std::iter::once(&self.current)
+            .chain(&self.previous)
+            .map(|(id, _)| id.as_str())
+            .collect()
+    }
+
     /// Returns the key `id` names, to open a row sealed under it.
     #[must_use]
     pub fn opening(&self, id: &KeyId) -> Option<&SealingKey> {
@@ -290,6 +299,7 @@ mod tests {
         assert_eq!("new", keys.current().0.as_str());
         assert!(keys.opening(&id("old")).is_some());
         assert!(keys.opening(&id("gone")).is_none());
+        assert_eq!(vec!["new", "old"], keys.ids());
     }
 
     #[test]

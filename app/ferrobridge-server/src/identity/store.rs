@@ -84,6 +84,15 @@ pub enum StoreError {
         "the identity map was written under another [state.seal] lookup_key; the key never changes once a map is written"
     )]
     LookupKey,
+    /// An HL7 v2 message that waits for its patient is sealed under a key that is
+    /// not listed.
+    #[error(
+        "HL7 v2 messages that wait for their patient are sealed under a key [state.seal] does not list: {keys}. List it again under [[state.seal.keys]], behind the first one, until those messages are stored or their time is over"
+    )]
+    KeptUnder {
+        /// The ids of the keys.
+        keys: String,
+    },
     /// A sealed person could not be sealed or opened.
     #[error("a person in the identity map could not be sealed or opened")]
     Seal {

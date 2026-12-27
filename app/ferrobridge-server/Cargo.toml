@@ -76,6 +76,8 @@ fhirconnect = { workspace = true, features = ["mapping"] }
 # The health and operator documents, shared with the operator console.
 ferrobridge-operator-api.workspace = true
 http.workspace = true
+# The accent marks two names of one patient may differ in (`hl7v2::waiting::person`).
+unicode-normalization.workspace = true
 # The networks an MLLP route's `source_cidrs` names.
 ipnet.workspace = true
 # The one clock: the instant every composition default of one ingest is taken

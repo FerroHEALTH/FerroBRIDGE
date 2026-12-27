@@ -310,7 +310,7 @@ more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `reason_code` (`mapping-refused`, `resource-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
 `terminology-failed`, `message-refused`, `message-rejected`, `version-not-read`, `death-not-registered`, `visit-unknown`, `visit-time-missing`, `visit-cancelled`, `visit-changed-since`, `visit-ends-before-start`, `visit-ended`, `visit-shared`, `visit-place-unnamed`, `visit-place-differs`, `death-still-stated`, `death-taken-back`, `death-in-visit`, `death-denied-since`, `death-not-in-index`, `patient-not-updated`, `patient-detail-lost`, `visit-not-in-record`, `visit-of-another-patient`,
 `not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `value-lost`, `result-taken-back`, `result-withdrawn-before`, `withdrawal-without-original`, `withdrawal-unclear`, `withdrawal-unnumbered`, `withdrawal-older`, `withdrawal-other-patient`, `withdrawal-changed-since`, `withdrawal-in-part`, `result-group-unstored`, `result-already-final`, `correction-older`, `result-status-alone`, `result-pending-with-value`, `result-status-missing`, `correction-unnumbered`, `correction-unclear`, `correction-ambiguous`, `correction-other-patient`, `correction-original-gone`, `correction-other-collection`, `correction-other-measurement`, `correction-in-part`, `order-busy`, `document-event-not-taken`, `patient-not-registered`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`, `time-unreadable`, `vaccination-time-after-message`, `vaccination-before-birth`, `document-time-after-message`,
-`patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `document-number-reused`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `draft-open`,
+`patient-unknown`, `patient-differs`, `patient-not-compared`, `patient-without-ehr`, `changed-while-kept`, `about-a-kept-message`, `stored-with-a-question`, `waiting-for-a-person`, `waiting-ended`, `waiting-full`, `waiting-unstored`, `waiting-busy`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `document-number-reused`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `draft-open`,
 `segment-not-in-record`, `result-not-in-record`, `range-not-in-record`, `field-not-in-record`, `disposition-not-in-record`, `death-not-in-record`, `restriction-not-kept`,
 `another-persons-record`, `mixed`, `number-not-kept`) and the
 lane's `reason`, when
@@ -357,9 +357,13 @@ go into one retry run of their compositions, which starts as
 [`POST /operator/etl/runs`](#post-operatoretlruns) does and answers `409`
 while a run goes on, retrying nothing; a change-feed failure asks its dead
 letter for a retry, and an inbound failure its work item. Each retried
-failure waits to retry until its lane runs it. The facade and the HL7 v2
-face keep no copy of a record, so only its sender can send it again: such
-a failure answers `sender-resends` and nothing changes. A `record-unnamed` failure
+failure waits to retry until its lane runs it. An HL7 v2 message that is
+[kept until its patient is registered](hl7v2-face.md#a-message-that-waits-for-its-patient)
+is taken up at once. One with the reason code `patient-differs` or `changed-while-kept` is
+retried alone: in a selection of several it answers `needs-decision` and nothing changes, and so does
+`changed-while-kept` while a later message about it is kept. The facade and the HL7 v2 face keep no copy of any other
+record, so only its sender can send it again: such a failure answers
+`sender-resends` and nothing changes. A `record-unnamed` failure
 names nothing to read again, and a `resource-refused` one was in a file a load was
 given, so both answer `not-readable`. The answer names what became of
 each failure (`done`, `unknown`, `closed` for one already resolved or dismissed,
@@ -838,7 +842,7 @@ restart. A register with no version holds its default, version `0`. Without
 | `audit-categories` | The category of the data under each template and archetype (Regulation (EU) 2025/327 Annex II 3.2(c)): `national`, the national categories the map may name, each `<system>\|<code>`, and `templates` and `archetypes`, each id to its Art 14(1) categories or `none`. The default maps nothing |
 | `general` | `display_name`, the name notifications and the console show the bridge by (one line, at most 80 characters, `FerroBRIDGE` by default), and `lanes`, the switches `facade`, `hl7v2` and `change_feed`, each `true` by default. A facade switched off answers `503` with a `transient` `OperationOutcome`; an HL7 v2 face switched off answers `AR`, so the sender sends again; a change feed switched off reads nothing and moves no cursor, and its consumer reads `switched_off`. A replica that cannot read the register keeps the lanes off |
 | `logging` | `level`: `null` (the file's `[telemetry] filter` alone), `error`, `warn`, `info` or `debug`, applied to the bridge's own targets within 15 seconds. `debug` holds for one hour after its commit and then reads as `info`. The audit target stays at `info` |
-| `notifications` | `events`: `mapping_refusals` (a mapping refused more than 10 records within an hour), `parked` (an event or an item parked after its last try), `run_refusals` (an OMOP ETL run ended with refusals) and `connection_down` (a connection failed its last 3 checks), each `false` by default; `email`, at most 20 addresses, mailed through [`[notifications.smtp]`](configuration.md#notifications), refused while no server is configured; `webhook`, an `https` URL (or `http` to a loopback address) the message is posted to as JSON. A message names its event, the bridge, counts, lanes and ids, never a clinical value |
+| `notifications` | `events`: `mapping_refusals` (a mapping refused more than 10 records within an hour), `parked` (an event or an item parked after its last try, or the first HL7 v2 message kept for a patient the index does not know), `run_refusals` (an OMOP ETL run ended with refusals) and `connection_down` (a connection failed its last 3 checks), each `false` by default; `email`, at most 20 addresses, mailed through [`[notifications.smtp]`](configuration.md#notifications), refused while no server is configured; `webhook`, an `https` URL (or `http` to a loopback address) the message is posted to as JSON. A message names its event, the bridge, counts, lanes and ids, never a clinical value |
 
 A key the configuration file owns is shown beside the register in `file`
 and refused on a write (`bad-register`): the bridge's URL, the retry limits

@@ -60,7 +60,13 @@ async fn history(message: &str) -> Result<Value, Box<dyn Error>> {
     lane.source()["routes"] = json!([route("LAB", "EXAMPLE", Some(NORTHLAB_SUBJECT), &[])]);
     let routes = lane.routes()?;
     let running = Box::pin(Running::start_set(
-        (lane.listeners, routes, lane.inbox, lane.failures),
+        (
+            lane.listeners,
+            routes,
+            lane.inbox,
+            lane.failures,
+            lane.waiting,
+        ),
         ResponseTemplate::new(200).set_body_string(ehr_body()),
         None,
         (

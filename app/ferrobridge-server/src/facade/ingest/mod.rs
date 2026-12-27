@@ -166,6 +166,8 @@ pub enum Cause {
     /// The patient was merged, has a record under the old number alone, and
     /// none is created.
     MergedWithoutRecord,
+    /// The patient has no EHR, and none is created.
+    WithoutEhr,
     /// The Bundle changes something in each of the two records a merged patient
     /// has.
     TwoRecords,

@@ -430,7 +430,7 @@ async fn each_patient_trigger_is_stored_and_answered_aa_after_the_commit()
         .with_seal(store.seal().cloned());
     let lookup = wiremock::ResponseTemplate::new(200).set_body_string(crate::facade::ehr_body());
     let running = Box::pin(super::Running::start_wired(
-        (super::listeners(), sources, Some(inbox.clone()), None),
+        (super::listeners(), sources, Some(inbox.clone()), None, None),
         lookup,
         None,
         ferrobridge_testkit::fixtures::DIAGNOSE_OPT,
@@ -553,7 +553,7 @@ async fn a_registration_with_nothing_else_is_stored_and_answered_aa()
         .with_seal(store.seal().cloned());
     let lookup = wiremock::ResponseTemplate::new(200).set_body_string(crate::facade::ehr_body());
     let running = Box::pin(super::Running::start_wired(
-        (super::listeners(), sources, Some(inbox.clone()), None),
+        (super::listeners(), sources, Some(inbox.clone()), None, None),
         lookup,
         None,
         ferrobridge_testkit::fixtures::DIAGNOSE_OPT,

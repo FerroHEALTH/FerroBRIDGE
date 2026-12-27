@@ -1104,6 +1104,15 @@ The TLS the MLLP listener serves, with the client certificates it requires; unse
 | `key_file` | string, optional | none | `FERROBRIDGE__HL7V2__TLS__KEY_FILE` | The PEM file of the listener's private key. |
 | `min_version` | `1.2` or `1.3` | `"1.3"` | `FERROBRIDGE__HL7V2__TLS__MIN_VERSION` | The oldest TLS version the listener speaks: `"1.3"` unless lowered to `"1.2"` for senders that cannot speak TLS 1.3, as for `[server.tls]`. |
 
+## `[hl7v2.waiting]`
+
+The HL7 v2 messages kept, sealed under `[state.seal]`, until their patient is registered; then the bridge compares the two and stores them. It keeps none without `[identity_source] pdqm`.
+
+| Key | Type | Default | Environment variable | Description |
+|---|---|---|---|---|
+| `messages` | integer | `1000` | `FERROBRIDGE__HL7V2__WAITING__MESSAGES` | How many messages are kept at most; one past it is answered `AR`, so its sender sends it again. One sender takes at most a quarter of them. |
+| `retention` | string | `"7d"` | `FERROBRIDGE__HL7V2__WAITING__RETENTION` | How long a message is kept; after that it is deleted, and the failures queue says so. `0` keeps no more; the ones that are kept stay for the time they came with. |
+
 ## `[identity_source]`
 
 The identity source every EHR subject is asked of, when one is configured. Optional.

@@ -9,7 +9,8 @@
 //! with its history and the similar open ones. `POST /operator/failures/retry`
 //! and `/dismiss` settle a selection through each failure's lane: an OMOP
 //! ETL failure by a retry run of its composition, when a run can read it
-//! again, a change-feed failure by its dead letter's decision, an inbound failure by its work item's; a
+//! again, a change-feed failure by its dead letter's decision, an inbound failure by its work item's, an
+//! HL7 v2 message that is kept until its patient is registered by taking it up; any other
 //! facade or HL7 v2 failure is sent again by its sender alone.
 //! `POST /operator/failures/assign` and `/{id}/notes` change the queue alone.
 //! Every action writes an audit line. Each route answers `404` when the
@@ -39,6 +40,7 @@ use crate::change_feed::dead_letter::DeadLetters;
 use crate::etl::launch::Launcher;
 use crate::etl::{Retry, RunOptions};
 use crate::failures::queue::{Filter, Queue, Target};
+use crate::hl7v2::waiting::store as waiting;
 use crate::inbound::store::InboxStore;
 use crate::misfiled::carry::CarryError;
 use crate::misfiled::{CheckError, Misfiled, Scope};
@@ -500,7 +502,7 @@ async fn settled(
             Some(target) if decided.decision == Decision::Retry && !target.can_retry() => {
                 OutcomeKind::NotReadable
             }
-            Some(target) => lane_settled(queue, target, decided).await?,
+            Some(target) => lane_settled(queue, target, (decided, ids.len() == 1)).await?,
         };
         outcomes.push(Outcome { id: *id, outcome });
     }
@@ -509,14 +511,15 @@ async fn settled(
 
 /// Settles the open failure `target` as `decided` says through its own
 /// lane's row; a retry of a lane that keeps no copy of the record changes
-/// nothing, since only its sender can send it again.
+/// nothing, since only its sender can send it again. What a person has to look
+/// at one by one is retried only when it is asked for `alone`.
 ///
 /// # Errors
 /// Returns the refusal of a store that could not be written.
 async fn lane_settled(
     queue: &Queue,
     target: &Target,
-    decided: &Decided,
+    (decided, alone): (&Decided, bool),
 ) -> Result<OutcomeKind, Refused> {
     let done = match (target.lane, &target.dead_letter, &target.inbound) {
         (failures::Lane::OmopEtl, _, _) => true,
@@ -538,9 +541,20 @@ async fn lane_settled(
         (failures::Lane::PatientRecord, _, _) if decided.decision == Decision::Retry => {
             return Ok(OutcomeKind::NeedsDecision);
         }
-        (failures::Lane::FhirFacade | failures::Lane::Hl7v2, _, _)
-            if decided.decision == Decision::Retry =>
-        {
+        (failures::Lane::Hl7v2, _, _) if decided.decision == Decision::Retry => {
+            let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
+            let asked = waiting::ask_again(&mut tx, &target.record_key, alone).await;
+            let asked = asked.map_err(|error| unavailable(&error))?;
+            if asked != OutcomeKind::Done {
+                return Ok(asked);
+            }
+            crate::failures::decided(&mut tx, (target.lane, &target.record_key), decided)
+                .await
+                .map_err(|error| unavailable(&error))?;
+            tx.commit().await.map_err(|error| unavailable(&error))?;
+            true
+        }
+        (failures::Lane::FhirFacade, _, _) if decided.decision == Decision::Retry => {
             return Ok(OutcomeKind::SenderResends);
         }
         (
@@ -549,6 +563,11 @@ async fn lane_settled(
             _,
         ) => {
             let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
+            if target.lane == failures::Lane::Hl7v2 {
+                waiting::discard(&mut tx, &target.record_key)
+                    .await
+                    .map_err(|error| unavailable(&error))?;
+            }
             crate::failures::decided(&mut tx, (target.lane, &target.record_key), decided)
                 .await
                 .map_err(|error| unavailable(&error))?;

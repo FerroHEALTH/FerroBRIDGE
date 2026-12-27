@@ -64,6 +64,13 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 
 ## Release-specific notes
 
+- HL7 v2 messages that wait for their patient (0.0.46): the state store gets the table
+  `hl7v2_waiting`, which stays empty on a site without `[hl7v2]`. Going back to an earlier release
+  means the backup of before, so the messages kept since are lost: before you go back, have
+  their senders send again what the failures queue lists as `waiting-to-retry`. While replicas of
+  both releases run, answer entries of the queue on the new one. Set
+  [`[identity_source] pdqm`](configuration.md#identity_source) if the index supports it: without
+  it nothing is kept, and the senders are answered as before.
 - [Upgrading to the state store](upgrade-state-store.md): the release that
   moved the bridge's own state into PostgreSQL removed every key that named
   a local file.

@@ -83,6 +83,7 @@ impl Desk {
                 sources,
                 Some(inbox.clone()),
                 Some(Arc::clone(&queue)),
+                None,
             ),
             lookup,
             None,

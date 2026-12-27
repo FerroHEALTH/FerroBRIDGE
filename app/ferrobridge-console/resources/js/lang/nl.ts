@@ -75,7 +75,7 @@ export const nl: ConsoleMessages = {
         }),
         'failures-retried-some': (count: number) => ({
             title: `Nieuwe poging gevraagd voor ${count} van de geselecteerde fouten`,
-            description: 'De andere zijn gesloten, of alleen hun afzender kan ze opnieuw sturen.',
+            description: 'De andere zijn gesloten, vragen elk een eigen besluit, of alleen hun afzender kan ze opnieuw sturen.',
         }),
         'failures-dismissed': (count: number) => ({
             title: count === 1 ? '1 fout afgewezen' : `${count} fouten afgewezen`,
@@ -339,7 +339,7 @@ export const nl: ConsoleMessages = {
         assignTo: 'Toewijzen aan',
         retrying: {
             title: (count: number) => (count === 1 ? '1 fout opnieuw proberen?' : `${count} fouten opnieuw proberen?`),
-            line: 'Elke lane draait haar fouten opnieuw. Een record van de FHIR-facade of HL7 v2 komt alleen opnieuw van zijn afzender.',
+            line: 'Elke lane draait haar fouten opnieuw. Een record van de FHIR-facade of HL7 v2 komt alleen opnieuw van zijn afzender. Een HL7 v2-bericht dat de bridge bewaart, wordt opgeslagen bij de patiënt in de index. Vergelijk ze dus eerst: een bericht dat afwijkt of later is gewijzigd, gaat alleen afzonderlijk opnieuw.',
             confirm: 'Opnieuw proberen',
         },
         dismissing: {

@@ -55,6 +55,8 @@ pub struct Hl7v2 {
     /// answered `AR`. Keep it under the time your senders wait for an answer;
     /// `0` never waits.
     pub registration_wait: Duration,
+    /// The messages kept until their patient is registered.
+    pub waiting: Hl7v2Waiting,
     /// The TLS the MLLP listener serves, with the client certificates it
     /// requires; unset, no TLS listener runs.
     pub tls: Hl7v2Tls,
@@ -72,6 +74,31 @@ pub struct Hl7v2Plain {
     /// The socket address the plain listener binds, never the TLS
     /// listener's.
     pub bind: String,
+}
+
+/// The HL7 v2 messages kept, sealed under `[state.seal]`, until their patient
+/// is registered; then the bridge compares the two and stores them. It keeps none
+/// without `[identity_source] pdqm`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct Hl7v2Waiting {
+    /// How long a message is kept; after that it is deleted, and the failures
+    /// queue says so. `0` keeps no more; the ones that are kept stay for the time
+    /// they came with.
+    pub retention: Duration,
+    /// How many messages are kept at most; one past it is answered `AR`, so its
+    /// sender sends it again. One sender takes at most a quarter of them.
+    pub messages: u32,
+}
+
+impl Default for Hl7v2Waiting {
+    fn default() -> Self {
+        Self {
+            retention: Duration::from_secs(7 * 24 * 60 * 60),
+            messages: 1_000,
+        }
+    }
 }
 
 /// The `[hl7v2.tls]` table: MLLP over TLS with client certificates.
@@ -102,6 +129,7 @@ impl Default for Hl7v2 {
             max_connections: 256,
             authority_max_age: Duration::from_secs(600),
             registration_wait: Duration::from_secs(5),
+            waiting: Hl7v2Waiting::default(),
             tls: Hl7v2Tls::default(),
             plain: None,
         }

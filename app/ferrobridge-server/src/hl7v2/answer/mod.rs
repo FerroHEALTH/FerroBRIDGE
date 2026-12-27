@@ -35,6 +35,7 @@ use crate::hl7v2::visit::stored;
 pub mod tally;
 pub(super) mod vaccinations;
 mod visits;
+pub mod waits;
 
 /// How one parsed message settled.
 #[derive(Debug)]
@@ -126,6 +127,8 @@ pub enum Settled {
     /// The patient is unknown and their registration failed for good, for this
     /// reason of the inbound intake.
     RegistrationParked(String),
+    /// The message is kept until its patient is registered, or is about a kept one.
+    Waits(waits::Waits),
     /// The visit of the message is not stored.
     Visit(stored::Fault),
     /// The patient event could not be stored in the inbound intake, so the
@@ -292,6 +295,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Time(fault) => fault.answer(),
         Settled::Registering => of_registration(None),
         Settled::RegistrationParked(reason) => of_registration(Some(reason)),
+        Settled::Waits(waits) => waits.answer(),
         Settled::Visit(fault) => visits::of_visit(fault),
         Settled::Unidentified(unidentified) => one(
             Code::Error,
@@ -410,6 +414,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         Settled::NoIntake => Some(("patient-not-registered", NO_INTAKE)),
         Settled::Registering => Some(("patient-being-registered", REGISTERING)),
         Settled::RegistrationParked(_) => Some(("registration-parked", PARKED)),
+        Settled::Waits(waits) => waits.reason(),
         Settled::NoDeath => Some(("death-not-registered", NO_DEATH)),
         Settled::DocumentEvent(_) => Some((
             "document-event-not-taken",
@@ -455,7 +460,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         Cause::ResultUnclear => Some(("correction-unclear", correction::answer::RESULT_UNCLEAR)),
         Cause::WrittenSince => Some(correction::fault::Fault::Shared.reason()),
         Cause::BeingWritten => Some(("draft-open", DRAFT_OPEN)),
-        Cause::NothingMapped | Cause::SeveralValues => None,
+        Cause::NothingMapped | Cause::SeveralValues | Cause::WithoutEhr => None,
     }
 }
 

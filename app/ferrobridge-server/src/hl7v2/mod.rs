@@ -69,6 +69,7 @@ pub mod untold;
 pub mod vaccination;
 pub mod visit;
 pub mod wait;
+pub mod waiting;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -124,6 +125,9 @@ pub struct Face {
     inbox: Option<crate::inbound::store::InboxStore>,
     /// How long a message waits for the registration of its patient.
     registration_wait: Duration,
+    /// The messages that wait until their patient is registered, when the bridge
+    /// has a state store.
+    waiting: Option<waiting::store::Waiting>,
     /// The face's switch in the `general` register, when the bridge keeps
     /// one.
     switches: Option<crate::settings::general::Switches>,
@@ -263,6 +267,7 @@ impl Face {
             access_log: None,
             inbox: None,
             registration_wait: Duration::ZERO,
+            waiting: None,
             switches: None,
             tables: None,
         }

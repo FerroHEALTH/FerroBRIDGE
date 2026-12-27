@@ -74,8 +74,9 @@ impl StartedFeed {
 }
 
 /// Spawns every change-feed follower, the inbound recovery and the link
-/// sweeper of `state`, and the inbound `workers`, each on its own task until
-/// `stop` reads `true`.
+/// sweeper of `state`, the inbound `workers`, and what takes up the HL7 v2 messages
+/// that wait for their patient and what deletes them once their time is over, each
+/// on its own task until `stop` reads `true`.
 pub(crate) fn spawn_followers(
     (feeds, workers): (Vec<StartedFeed>, Option<Arc<crate::inbound::worker::Pool>>),
     state: &AppState,
@@ -85,6 +86,14 @@ pub(crate) fn spawn_followers(
     let mut followers: Vec<_> = feeds.into_iter().map(|feed| feed.spawn(stop)).collect();
     if let Some(workers) = workers {
         followers.extend(workers.spawn(&stop.subscribe()));
+    }
+    if let Some(face) = state.hl7v2_face() {
+        followers.push(face.spawn_waiting(&stop.subscribe()));
+    }
+    // The kept messages go in time whether the face runs or not (GDPR Art 5(1)(e)).
+    if let Some(store) = state.store() {
+        let sweep = crate::hl7v2::waiting::store::spawn_sweep(store.clone(), &stop.subscribe());
+        followers.push(sweep);
     }
     if let (Some(recoverer), Some(inbound)) = (
         state.intake().and_then(|intake| intake.recoverer()),

@@ -210,13 +210,14 @@ message says, and the setting leaves it alone.
 | PID-3 | Answer | In the failures queue |
 |---|---|---|
 | A number the identity source knows | The result is stored in that patient's record | |
-| A number it does not know | `AE` at PID-3 | `patient-unknown` |
-| A number it does not know yet, whose registration is on its way through the [inbound intake](#patient-triggers-and-the-inbound-intake) | The message waits for it, `registration_wait` at most (5 seconds unless set), and goes on; after that `AR` at PID-3 | `patient-being-registered` |
-| A number whose registration failed for good | `AE` at PID-3, with the reason | `registration-parked` |
+| A number it does not know yet | `AE` at PID-3. With `[identity_source] pdqm` the bridge [keeps the message](#a-message-that-waits-for-its-patient) and stores it once the patient is registered | `patient-unknown` |
+| A number it does not know yet, whose registration is on its way through the [inbound intake](#patient-triggers-and-the-inbound-intake) | The message waits for it, `registration_wait` at most (5 seconds unless set), and goes on; after that `AE` at PID-3 when the bridge keeps the message, and `AR` when it does not | `patient-being-registered` |
+| A number whose registration failed for good | `AE` at PID-3. A message the bridge keeps waits until a person settled the registration | `registration-parked` |
 | No number, on a message with a result | `AE` at PID-3 | `patient-number-missing` |
 | A bare number, and the source names no system | `AE` at PID-3 | `patient-number-without-domain` |
 
-A refused result is stored nowhere, and no patient and no EHR is made for it.
+A refused result is stored nowhere, and no patient and no EHR is made for it. One that waits is
+in no record either, until its patient is registered.
 Correct the number at the device or register the patient, and send the message
 again from the device.
 
@@ -401,6 +402,121 @@ face then looks for a registration of the same identifier in the intake,
 whichever source sent it, and waits for it. The wait holds up the later messages
 of that one connection and no other connection, so they stay in order. Set
 `[hl7v2] registration_wait` under the time your senders wait for an answer.
+
+## A message that waits for its patient
+
+A result, a letter or a vaccination can come before its patient is registered, and
+many devices never send a refused message again. The bridge therefore keeps a message
+whose number the patient index does not know, and stores it once the patient is there and
+is the one of the message, however they were registered: by an ADT message, by the feed of
+the patient index or over FHIR. That comparison needs the index, so without
+[`[identity_source] pdqm`](configuration.md#identity_source) nothing is kept: the sender is
+answered `AE` (`patient-unknown`) and has to send the message again once the patient is registered.
+
+Nothing else is kept. A message for a patient the index knows is stored or refused at
+once, whether earlier ones of that patient wait or not. A route, a CDR or an index that
+is away is answered `AR`, so the sender sends the message again. An ADT message is not
+kept either: it says how a patient or a visit stood at one moment, and a later one may
+have said more since.
+
+**What the sender hears.** `AE` with `204` at PID-3. The text says that the message is
+not in the record, that the bridge keeps it, and for how long. `AA` would say that it
+was processed "successfully" (HL7 v2.5.1 §2.9.2.2). HL7 v2 has a code for a message
+that is only in safe storage, `CA`, but in the enhanced mode alone (§2.9.3.2), which the
+face does not speak. A critical value still has to be told to a person by the laboratory:
+nobody sees it in the record yet.
+
+Set the sender to go on with its next message after an `AE`: a refused message "SHALL not be
+sent again without correcting the error" (IHE ITI TF-2 C.2.3). One that holds its queue on `AE`
+stops for every patient behind the message, and for one whose patient differs until somebody
+takes the message out at the sender. For a sender that cannot be set so, `[hl7v2.waiting]
+retention = "0s"` gives the answers of a bridge that keeps nothing. Turn the notification
+`parked` on, which is off unless set: it tells a person that a message waits.
+
+**When the sender sends it again.** The bridge looks first at what it keeps:
+
+| The message | The answer |
+|---|---|
+| Is kept and waits | The same `AE`, also when the patient is known by now: the bridge looks at the kept one next |
+| Is kept and a person decides about it | `AE`, which says so (`waiting-for-a-person`) |
+| Was dismissed or erased, or nobody decided about it in time | `AE`: if it is right, it comes as a new message with an MSH-10 of its own (`waiting-ended`) |
+| Waited until its time was over | It is kept again, with a new time |
+| Is stored | `AA`, and nothing is stored twice |
+
+**What a person sees.** The message stands in the failures queue as `waiting-to-retry`,
+with since when and why. The notification `parked` tells it once for each patient,
+without a name, a number or a value.
+
+**When it is stored.** The bridge asks the patient index for the number after half a
+minute, and then less often, every five minutes at last. With several replicas one of
+them does so. The number belonged to nobody when the message came, so by now it can be the
+number of another person. Once the index knows it, the bridge asks for the patient (ITI-78)
+and compares them with the message:
+
+| Field | Is the same person |
+|---|---|
+| Birth date (PID-7) | Both state it, and it is equal |
+| Name (PID-5) | Family and given names are equal without upper and lower case, spacing, accent marks, hyphens and apostrophes. One of the two may state a further given name |
+| Sex (PID-8) | It is equal, or one of the two leaves it out or says that it is unknown |
+| Twins (PID-24, PID-25) | They are equal when both state them |
+
+- The same person: the message is stored as if it had just arrived. What of it is not in the
+  record has an entry of its own in the queue, as for any message. A warning that has none
+  keeps the entry of the message open as `needs-decision`.
+- Anything else: the message is not stored, and its entry goes to a person as `parked` with
+  the reason code `patient-differs`, the fields that differ and never their values. Compare it
+  at the laboratory. **Retry** stores the message for the patient the index knows, **dismiss**
+  deletes it. Each such entry is confirmed alone: a retry of several answers `needs-decision`
+  for it and changes nothing.
+- The patient has no EHR yet, and the bridge makes none (`ehr_policy`): the message waits on.
+
+**When a later message is about it.** The bridge knows it by the filler order number (OBR-3 or
+ORC-3) or the number of the document or the vaccination. When one of the two has none, every
+kept message of that sender for that patient number is meant.
+
+| The later message | The kept one | The later one |
+|---|---|---|
+| Corrects it: OBX-11 `C` or `A` | Goes to a person as `changed-while-kept` | `AE`. It is kept, compared and stored by the bridge itself |
+| Withdraws, cancels or changes it: OBX-11 `W`, `D` or `X`, RXA-21 `U` or `D`, an MDM event other than T02 | Goes to a person as `changed-while-kept` | `AE` (`about-a-kept-message`). It is not kept |
+| Is another result of the order, while the kept one is `patient-differs` | Stays with the person | `AE`. It is kept, compared and stored by the bridge itself |
+| The same, while the kept one is `changed-while-kept` | Stays with the person | `AE` (`about-a-kept-message`). It is not kept |
+| Any of these, while the kept one is being stored | Stays | `AR`, and the sender sends it again |
+
+The value of a message that is `changed-while-kept` may be wrong, so compare the two first.
+**Dismiss** deletes it. **Retry** stores it, alone and after the same comparison, and answers
+`needs-decision` as long as a later message about it is kept: that one comes first, so a
+corrected value never gives way to the one it corrects. When you stored a message that was
+withdrawn, have the sender send the withdrawal again. If the kept one was stored all the same
+while it was dismissed or changed, its entry opens again as `needs-decision` and says so.
+
+**When it is refused then.** For its content, for what the record holds, or since no
+route takes its sender any more: the entry becomes `parked` with the reason, and the
+message stays until its time is over. Correct the cause and retry it. A CDR or a
+terminology server that does not answer is no refusal: the bridge tries again.
+
+**The limits.** `[hl7v2.waiting] retention` is seven days unless set, and `messages` 1000, of
+which one sender takes at most a quarter. A message takes at most `frame_limit`. One
+message more is answered `AR` and listed as `waiting-full`; none is thrown out for it. When the
+time is over the bridge looks for the patient once more, and then deletes the message, an hour
+later at most and also while `[hl7v2]` is off. The entry stays open and says so. A `retention`
+of `0s` keeps no more; what is kept already stays for the time it came with.
+
+**What is stored of it.** The message and the patient number, sealed under
+`[state.seal]` with AES-256-GCM, and keyed digests of the numbers it is found by, only
+while it waits. No page, answer, notification or log shows them. The history of the
+entry says each time the bridge opened the message, and who retried or dismissed it and
+why. When the patient index says that a patient was deleted, or an erasure of an EHR
+comes through the change feed for an EHR that holds something under the number, the messages kept
+under it are deleted too. The bridge cannot know whose a message is while the index does not know
+its number. Where the bridge makes EHRs, a message kept for a patient whose EHR was erased can
+make one again.
+PostgreSQL keeps a deleted row in its files until they are vacuumed, and a backup of the
+state store holds it as long as the backup lives.
+
+**The key.** A message is sealed under the first key of
+[`[state.seal]`](configuration.md#stateseal). Rotate it in the two steps described there.
+A replica takes up only what it has the key of, and a start without a key that a kept
+message needs is refused with the id of the key.
 
 ## Visits
 
@@ -888,9 +1004,11 @@ ERR-8.
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
-| The identity source knows no patient by the number | `AE` | `204` at PID-3 |
+| The identity source knows no patient by the number yet | `AE` | `204` at PID-3: the message is not in the record and, with `pdqm`, [is kept](#a-message-that-waits-for-its-patient) |
+| The message, or one about the same order, document or vaccination, is kept and a person decides, or it was taken out | `AE` | `207` at MSH-10 |
+| The same, and no more messages are kept, in all or of this sender | `AR` | `204` at PID-3 |
 | The patient was merged, has no record under the current number yet, and `ehr_policy` is `existing` | `AR` | `207`, and nothing is committed |
-| The registration of the patient is on its way and did not arrive within `registration_wait` | `AR` | `204` at PID-3 |
+| The registration of the patient is on its way and did not arrive within `registration_wait` | `AE` when the message is kept, `AR` when it is not | `204` at PID-3 |
 | The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3 |
 | A vaccination sent before is changed or deleted (RXA-21 `U` or `D`) | `AE` | `207` at the RXA-21 that says so |
 | No header can be read at all | none | the connection closes unanswered |

@@ -509,6 +509,9 @@ pub struct Hl7v2Settings {
     /// How long a message waits for a registration of its patient that is on
     /// its way (`[hl7v2] registration_wait`).
     pub registration_wait: std::time::Duration,
+    /// How much is kept of the messages whose patient is not registered yet
+    /// (`[hl7v2.waiting]`).
+    pub waiting: crate::hl7v2::waiting::store::Bounds,
     /// The TLS the listener serves, requiring a client certificate; `None`
     /// when no TLS listener runs.
     pub tls: Option<hl7v2::Tls>,

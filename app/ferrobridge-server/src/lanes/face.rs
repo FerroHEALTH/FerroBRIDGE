@@ -83,6 +83,13 @@ pub(super) async fn start(
             .join(","),
         "a sender that names no profile goes to the shipped mapping sets of these profiles"
     );
+    let identity = facade.settings().subject.identity();
+    if !identity.asks_about_merges() && !lane.waiting.retention.is_zero() {
+        tracing::info!(
+            lane = "hl7v2",
+            "no message is kept for a patient who is not registered yet, since the index states nobody to compare its patient with: turn [identity_source] pdqm on to have them kept"
+        );
+    }
     let maps = ferrobridge_hl7v2::map::maps::Maps::corrected()
         .maps()
         .count();
@@ -130,7 +137,13 @@ pub(super) async fn start(
             crate::inbound::store::InboxStore::new(store.pool().clone())
                 .with_seal(store.seal().cloned())
         }))
-        .with_registration_wait(lane.registration_wait);
+        .with_registration_wait(lane.registration_wait)
+        .with_waiting(
+            state
+                .store()
+                .and_then(|store| Some((store.pool().clone(), store.seal()?.clone())))
+                .map(|(pool, seal)| hl7v2::waiting::store::Waiting::new(pool, seal, lane.waiting)),
+        );
     let plain = match lane.plain {
         Some(bind) => Some(hl7v2::plain::bind(bind, &face).await?),
         None => None,

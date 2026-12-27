@@ -92,7 +92,13 @@ async fn started(orders: &[&str]) -> Result<(Running, Vec<u8>), Box<dyn Error>> 
     let routes = lane.routes()?;
     let opt = std::fs::read_to_string(TEMPLATE)?;
     let running = Box::pin(Running::start_set(
-        (lane.listeners, routes, lane.inbox, lane.failures),
+        (
+            lane.listeners,
+            routes,
+            lane.inbox,
+            lane.failures,
+            lane.waiting,
+        ),
         ResponseTemplate::new(200).set_body_string(ehr_body()),
         None,
         (Path::new(PROJECT), "ferrobridge_vaccination.v1.0.0", &opt),
