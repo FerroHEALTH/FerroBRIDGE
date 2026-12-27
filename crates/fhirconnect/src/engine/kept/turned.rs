@@ -154,10 +154,13 @@ fn of_resource(
         return Vec::new();
     }
     let mut missing = Vec::new();
+    // What is asked is which way an element turns, and a code for "none known" turns none.
+    let excluded = Excluded::default();
     Walk {
         held: paths_of(arrived, reference),
         displaced: paths_of(displaced, reference),
         reached: &[],
+        excluded: &excluded,
     }
     .resource(members, None, &mut missing);
     missing
