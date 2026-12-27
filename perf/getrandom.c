@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 // A `getrandom` that returns the same bytes on every call, preloaded into the
-// example `hot_path_instructions` by scripts/perf/instructions.sh (#2305).
+// binary `hot_path_instructions` by scripts/perf/instructions.sh (#2305).
 //
 // The standard library seeds every `RandomState` through the weak symbol
 // `getrandom`, which it documents as open to interposition for measurements

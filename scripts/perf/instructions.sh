@@ -4,12 +4,12 @@
 # The CPU instructions of each hot path's in-process work (#2249): the
 # facade's FHIR to openEHR and openEHR to FHIR mapping of the synthetic
 # Condition and the HL7 v2 face's parse and acknowledgment of an ORU^R01,
-# each counted by callgrind in a release build of the example
+# each counted by callgrind in a release build of the binary
 # `hot_path_instructions` and held to its ceiling in perf/instructions.ceilings.
 #
 # The lane runs on Linux, where valgrind runs. `--toggle-collect` counts
-# inside the example's `measured` function and nowhere else. Two things make
-# one binary's count the same in every run (#2305): the example runs the
+# inside the binary's `measured` function and nowhere else. Two things make
+# one binary's count the same in every run (#2305): the binary runs the
 # measured call on a thread of its own, so it allocates from a fresh heap and
 # never from the one loading the mappings left behind, and the script
 # preloads perf/getrandom.c, so every standard library hash seed is the same.
@@ -19,14 +19,32 @@
 #
 # Usage:
 #   scripts/perf/instructions.sh            build, measure, fail on a ceiling
-#   scripts/perf/instructions.sh --no-build measure the example already built
+#   scripts/perf/instructions.sh --build    build alone, for a job that measures
+#   scripts/perf/instructions.sh --no-build measure the binary already built
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 
 ceilings="perf/instructions.ceilings"
-example="target/release/examples/hot_path_instructions"
+binary="target/release/hot_path_instructions"
+mode="${1:-}"
+
+case "$mode" in
+  "" | --build | --no-build) ;;
+  *)
+    echo "usage: $0 [--build | --no-build]" >&2
+    exit 2
+    ;;
+esac
+if [[ "$mode" != "--no-build" ]]; then
+  cargo build --locked --release -p ferrobridge-server --bin hot_path_instructions
+fi
+[[ "$mode" != "--build" ]] || exit 0
+[[ -x "$binary" ]] || {
+  echo "instructions: $binary is not built" >&2
+  exit 2
+}
 
 for tool in valgrind cc; do
   command -v "$tool" >/dev/null || {
@@ -34,9 +52,6 @@ for tool in valgrind cc; do
     exit 2
   }
 done
-if [[ "${1:-}" != "--no-build" ]]; then
-  cargo build --locked --release -p ferrobridge-server --example hot_path_instructions
-fi
 
 out="$(mktemp -d)"
 trap 'rm -f "$out"/*.out "$out"/getrandom.so; rmdir "$out"' EXIT
@@ -48,7 +63,7 @@ measure() {
   local trace="$out/$path.$run.out"
   LD_PRELOAD="$out/getrandom.so" valgrind --tool=callgrind \
     --toggle-collect='*measured*' --callgrind-out-file="$trace" \
-    "$example" "$path" 2>/dev/null
+    "$binary" "$path" 2>/dev/null
   awk '/^summary:/ { print $2 }' "$trace"
 }
 
