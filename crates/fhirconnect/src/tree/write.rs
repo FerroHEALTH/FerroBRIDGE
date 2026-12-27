@@ -63,14 +63,14 @@ pub fn write<T: Table + ?Sized>(
 }
 
 /// Writes `value` at `path` in `document`, a FHIR resource in JSON, as
-/// [`write`] does, where `resolved` is what [`resolve`] made of `path` under
+/// [`write()`] does, where `resolved` is what [`resolve`] made of `path` under
 /// the document's resource type.
 ///
 /// A caller that writes many values resolves each path once.
 ///
 /// # Errors
 ///
-/// Returns the [`WriteError`] of [`write`], but for a document without a
+/// Returns the [`WriteError`] of [`write()`], but for a document without a
 /// resource type and a path that does not resolve, which the caller settled.
 pub fn write_resolved(
     document: &mut Value,
