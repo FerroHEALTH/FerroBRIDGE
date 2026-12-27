@@ -156,7 +156,7 @@ export const nl: ConsoleMessages = {
             warnings: 'Waarschuwingen',
             parked: 'Geparkeerd',
             refusals: 'Weigeringen',
-            broken_off: 'Afgebroken',
+            'broken-off': 'Afgebroken',
             waiting: 'Wacht',
             degraded: 'Beperkt',
             down: 'Niet actief',
@@ -169,7 +169,7 @@ export const nl: ConsoleMessages = {
                 count === 1 ? `${subject} parkeerde 1 gebeurtenis` : `${subject} parkeerde ${count} gebeurtenissen`,
             refusals: (subject, count) =>
                 count === 1 ? `Run ${subject} weigerde 1 record` : `Run ${subject} weigerde ${count} records`,
-            broken_off: (subject) => `Run ${subject} is niet afgekomen`,
+            'broken-off': (subject) => `Run ${subject} is niet afgekomen`,
             waiting: (subject) => `Revisie ${subject} wacht om toegepast te worden`,
             degraded: (subject) => `${subject} antwoordt beperkt`,
             down: (subject) => `${subject} is niet actief`,
