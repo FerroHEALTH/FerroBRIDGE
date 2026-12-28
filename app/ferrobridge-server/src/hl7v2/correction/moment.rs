@@ -138,8 +138,12 @@ mod tests {
     use jiff::Timestamp;
 
     use super::{join, of_another_report};
+    use crate::hl7v2::correction::changes::planned;
+    use crate::hl7v2::correction::placing::{Doubt, Places, places};
     use crate::hl7v2::correction::read::{Order, orders};
+    use crate::hl7v2::correction::refusal::Why;
     use crate::hl7v2::correction::sent::Sent;
+    use crate::identity::block::Tie;
     use crate::identity::dispute::Disputes;
     use crate::identity::placed::Digest;
     use crate::identity::result::{Finality, Frame, Mark, Report, ResultRecord, Stored};
@@ -151,6 +155,8 @@ mod tests {
     const TUESDAY: &str = "20260922090000+0000";
     /// When the specimen was taken.
     const SUNDAY: &str = "20260920090000+0000";
+    /// When another specimen was taken.
+    const EVENING: &str = "20260920200000+0000";
 
     /// Has `check` look at the one order of `lines`, whose specimen was taken at `taken`.
     fn with_order(taken: &str, lines: &[String], check: impl FnOnce(Order<'_>)) {
@@ -321,6 +327,74 @@ mod tests {
                 }
             });
         });
+    }
+
+    /// Where the `later` lines, of an order whose specimen was taken at `taken`, go in the report
+    /// of the culture of Monday.
+    fn placed(taken: &str, later: &[String]) -> Places {
+        let culture = [
+            line("600-7", "1", "E. coli", ("F", MONDAY)),
+            line("185-9", "1", "S", ("P", MONDAY)),
+        ];
+        let mut found = Ok(Vec::new());
+        with_order(SUNDAY, &culture, |first| {
+            let record = stored(&first);
+            with_order(taken, later, |mut order| {
+                join(&mut order, &record);
+                let units = order.units.iter().cloned();
+                let sent = units.map(|unit| Sent {
+                    unit,
+                    entries: Vec::new(),
+                });
+                let sent: Vec<Sent<'_>> = sent.collect();
+                let report = record.reports.first().expect("the report");
+                let planned = planned(report, &sent).expect("no result is refused alone");
+                found = places(report, &planned);
+            });
+        });
+        found
+    }
+
+    // Two sets of one Sunday, both read on Monday and both with the sub-ID 1.
+    #[test]
+    fn a_result_of_another_specimen_never_joins_an_organism_read_at_the_same_time() {
+        let new = line("6932-8", "1", "R", ("F", MONDAY));
+        let same = line("185-9", "1", "R", ("F", MONDAY));
+        let unclear = Err((0, Why::Organism(Doubt::Unplaced)));
+        for later in [&new, &same] {
+            let later = std::slice::from_ref(later);
+            assert_eq!(unclear, placed(EVENING, later), "{later:?}");
+        }
+    }
+
+    #[test]
+    fn a_result_of_the_same_specimen_or_of_none_named_joins_its_organism() {
+        let new = line("6932-8", "1", "R", ("F", MONDAY));
+        let same = line("185-9", "1", "R", ("F", MONDAY));
+        for taken in [SUNDAY, "20260920", ""] {
+            for later in [&new, &same] {
+                let found = placed(taken, std::slice::from_ref(later)).expect("it has a place");
+                let blocks = found.iter().filter_map(|(_, block)| block.as_ref());
+                let ties: Vec<Tie> = blocks.map(|block| block.tie).collect();
+                assert_eq!(vec![Tie::Organism], ties, "{taken}, {later}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_organism_that_comes_with_a_corrected_time_of_its_order_brings_its_antibiotics() {
+        let both = [
+            line("600-7", "1", "E. coli", ("F", MONDAY)),
+            line("6932-8", "1", "R", ("F", MONDAY)),
+        ];
+        let found = placed(EVENING, &both).expect("each has a place");
+        with_order(EVENING, &both, |order| {
+            for (_, block) in &found {
+                let time = block.as_ref().map(|block| &block.ordered);
+                assert_eq!(Some(&order.ordered), time, "a later one finds it");
+            }
+        });
+        assert_eq!(2, found.len());
     }
 
     #[test]

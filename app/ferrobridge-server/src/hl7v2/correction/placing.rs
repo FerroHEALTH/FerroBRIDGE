@@ -129,6 +129,39 @@ pub(super) fn places(report: &Report, planned: &[Planned<'_, '_>]) -> Places {
     .collect()
 }
 
+/// Whether the result with `kin` is of another specimen than the organism that stands in `report`
+/// under its sub-ID: its order has another time (OBR-7) than each result of that block came with,
+/// and none of `planned` brings that organism, as a laboratory that corrects the time does.
+// NOTE: HL7 v2.5.1 §7.4.1.7: OBR-7 is "the clinically relevant date/time of the observation",
+// which is when the specimen was taken.
+fn is_of_another_specimen(report: &Report, planned: &[Planned<'_, '_>], kin: &Kin) -> bool {
+    let mut near = of_organism(report, kin.group.as_ref()).peekable();
+    let Some((_, block)) = near.peek() else {
+        return false;
+    };
+    let is_brought = planned.iter().any(|(one, _, _)| {
+        let other = &one.unit.kin;
+        other.group == kin.group && other.plain == block.test
+    });
+    !is_brought && near.all(|(_, block)| is_reordered(block, kin))
+}
+
+/// Whether the order of `kin` and that of `block` state two times (OBR-7).
+fn is_reordered(block: &Block, kin: &Kin) -> bool {
+    let both = kin.ordered.as_ref().zip(block.ordered.as_ref());
+    both.is_some_and(|(told, stands)| !told.is(stands))
+}
+
+/// Returns `block`, that of an organism, for the result with `kin`, with the time of its order when
+/// that is another one.
+fn with_order(block: &Block, kin: &Kin) -> Block {
+    let mut block = block.clone();
+    if is_reordered(&block, kin) {
+        block.ordered.clone_from(&kin.ordered);
+    }
+    block
+}
+
 /// Returns where `one` of `planned` goes in `report`.
 ///
 /// # Errors
@@ -140,9 +173,14 @@ fn place(
     one: &Planned<'_, '_>,
 ) -> Result<Placed, Doubt> {
     let (sent, stood, plan) = one;
-    let told = sent.unit.kin.block.as_ref();
+    let kin = &sent.unit.kin;
+    let told = kin.block.as_ref();
+    if is_of_another_specimen(report, planned, kin) {
+        return Err(Doubt::Unplaced);
+    }
     if let Some(stored) = stood {
-        let stays = (Place::Stays, stored.block.clone());
+        let block = stored.block.as_ref();
+        let stays = (Place::Stays, block.map(|block| with_order(block, kin)));
         let is_of_one = told.is_some_and(|block| block.tie == Tie::Organism);
         let moves = match &stored.block {
             _ if !is_of_one => false,
@@ -219,7 +257,7 @@ fn with_organism(
     let block = Block {
         own: kin.plain.clone(),
         is_head: false,
-        ..(*block).clone()
+        ..with_order(block, kin)
     };
     let nodes = near.iter().flat_map(|(stored, _)| stored.nodes.clone());
     Ok(Some((Place::Beside(nodes.collect()), Some(block))))
