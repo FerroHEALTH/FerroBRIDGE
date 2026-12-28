@@ -13,7 +13,8 @@
 //! whose commit had no answer, stays: the same message takes it up again, and another
 //! one asks the CDR whether that CONTRIBUTION is in that EHR. When it is, the failures
 //! queue lists the earlier message, and a person who closes that entry lets go of what
-//! it claimed. The name remembers that message then, since nobody knows what it stored.
+//! it claimed. What is known of the death of a patient is claimed the same way, from its
+//! row being read until the event and the row are written. The name remembers that message then, since nobody knows what it stored.
 //! The state store says how old a claim is, so no clock of a replica counts. No
 //! specification governs this: our own design.
 
@@ -114,7 +115,7 @@ impl Of {
 
 /// Why a name cannot be taken.
 #[derive(Debug)]
-pub(super) struct Stopped {
+pub(in crate::hl7v2) struct Stopped {
     /// Why.
     pub(super) why: Why,
     /// The earlier message, when it is known.
@@ -321,7 +322,7 @@ impl Held {
     /// # Errors
     ///
     /// Returns [`StoreError`] when the state store does not answer.
-    pub(super) async fn take(
+    pub(in crate::hl7v2) async fn take(
         &self,
         client: &CdrClient,
         name: &str,
