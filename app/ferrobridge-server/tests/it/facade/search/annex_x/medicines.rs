@@ -309,6 +309,9 @@ async fn an_id_never_comes_to_mean_another_medicine() -> Result<(), Box<dyn Erro
     now.is(group.archetype, &two)?;
     let after = ids(&harness).await?;
     assert_eq!(2, after.len(), "{after:?}");
+    // The medicine whose dose changed is the same one, and its id gives the dose of now (#3415).
+    let changed = "250 mg twice a day";
+    assert_eq!(before.get(TRIPLE[2].1), after.get(changed), "{after:?}");
     for (medicine, directions) in TRIPLE {
         let (statement, reference) = before.get(directions).ok_or("an id before")?;
         for path in [
@@ -316,15 +319,16 @@ async fn an_id_never_comes_to_mean_another_medicine() -> Result<(), Box<dyn Erro
             reference.clone(),
         ] {
             let (status, body) = get(&harness, &path).await?;
-            if directions == TRIPLE[1].1 {
-                assert_eq!(
-                    StatusCode::OK,
-                    status,
-                    "{medicine} stands as it was: {body}"
-                );
+            if directions != TRIPLE[0].1 {
+                assert_eq!(StatusCode::OK, status, "{medicine} still stands: {body}");
+                let dose = if directions == TRIPLE[2].1 {
+                    changed
+                } else {
+                    directions
+                };
                 let said = body.to_string();
                 assert!(
-                    said.contains(directions) || said.contains(medicine),
+                    said.contains(dose) || said.contains(medicine),
                     "{path} means {medicine}: {body}"
                 );
             } else {

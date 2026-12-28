@@ -15,7 +15,7 @@ use super::eps_mapped::{
     MEDICATION_SUMMARY, MEDICATIONS, MEDICINE, call, codes, composition, order, run, section,
     section_entries, summary,
 };
-use super::triple_order::{TRIPLE, triple, without_first};
+use super::triple_order::{NUMBER, TRIPLE, numbered, second_stopped, triple, without_first};
 
 #[test]
 fn each_medicine_of_an_order_is_a_statement_with_its_own_dose() -> Result<(), Box<dyn Error>> {
@@ -69,5 +69,40 @@ fn a_medicine_keeps_its_id_when_the_one_before_it_is_removed() -> Result<(), Box
         !after.contains(removed),
         "{removed} names another: {after:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn a_stopped_medicine_is_found_under_its_id_and_names_its_order() -> Result<(), Box<dyn Error>> {
+    // R4 resource.html#id: "Once assigned, this value never changes", so a client that syncs by id
+    // reads that the medicine it holds is stopped (#3415).
+    let statements = |order: String| -> Result<Vec<(String, String)>, Box<dyn Error>> {
+        let resources = run(
+            &summary()?,
+            &composition(&[section(MEDICATION_SUMMARY, &[order])]),
+            call("Patient/synthetic-subject", "Device/gateway"),
+        )?;
+        section_entries(&resources, MEDICATIONS)?
+            .into_iter()
+            .map(|statement| {
+                let object = serde_json::to_value(statement)?;
+                assert_eq!(
+                    Some(NUMBER),
+                    object["basedOn"][0]["identifier"]["value"].as_str(),
+                    "{object}"
+                );
+                let text = |member: &str| object[member].as_str().unwrap_or_default().to_owned();
+                Ok((text("id"), text("status")))
+            })
+            .collect()
+    };
+    let three = numbered(&triple(&order(MEDICINE))?)?;
+    let before = statements(three.clone())?;
+    let after = statements(second_stopped(&three)?)?;
+    let ids = |of: &[(String, String)]| of.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+    assert_eq!(TRIPLE.len(), before.len());
+    assert_eq!(ids(&before), ids(&after));
+    let said: Vec<&str> = after.iter().map(|(_, status)| status.as_str()).collect();
+    assert_eq!(vec!["unknown", "stopped", "unknown"], said);
     Ok(())
 }

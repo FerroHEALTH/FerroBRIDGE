@@ -259,7 +259,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
             let before = self.carried.take();
             let values = self.held_at(mapping, ports, input);
             self.carried.replace(before);
-            if admits(&values?)? == Some(true) {
+            let values = values?.of_several(self.is_one_of_several());
+            if admits(&values)? == Some(true) {
                 taken.push(input.clone());
             }
         }

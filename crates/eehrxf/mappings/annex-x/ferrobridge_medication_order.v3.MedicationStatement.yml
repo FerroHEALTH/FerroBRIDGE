@@ -70,6 +70,25 @@ mappings:
           - path: "valueCode"
             value: "unknown"
 
+  # NOTE: R4 MedicationStatement.basedOn is "A plan, proposal or order that is fulfilled in whole or in
+  # part by this event", and the type has no groupIdentifier. at0004 identifies the whole order, so each
+  # medicine of it names the same one. An order without a number is named by the `uid` of its entry,
+  # where the record gives it one (openEHR RM Common, LOCATABLE.uid).
+  - name: "basedOn"
+    with:
+      fhir: "$resource.basedOn.identifier"
+      openehr: "$archetype/protocol[at0005]/items[at0004]"
+
+  - name: "basedOnEntry"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.basedOn.identifier"
+      openehr: "$archetype/uid"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "protocol[at0005]/items[at0004]"
+      operator: "empty"
+
   # The activity repeats (0..*), so one mapping holds it and every element
   # of the order runs below it, in the one activity the statement describes.
   - name: "order"

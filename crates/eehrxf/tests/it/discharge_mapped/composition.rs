@@ -254,6 +254,43 @@ fn a_request_keeps_its_id_when_the_medicine_before_it_is_removed() -> Result<(),
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn the_medicines_of_an_order_share_its_number_and_one_alone_has_it() -> Result<(), Box<dyn Error>> {
+    // R4 MedicationRequest.groupIdentifier: "a shared identifier common to all requests" (#3415).
+    let numbers = |order: &str| -> Result<Vec<[Option<String>; 2]>, Box<dyn Error>> {
+        let run = mapping()?.to_fhir_with(
+            &composition_of(&[(
+                "Discharge medications",
+                &[crate::triple_order::numbered(order)?],
+            )]),
+            &settings(),
+            CallContext::new()
+                .with_patient(reference("Patient/synthetic-patient"))
+                .with_who(reference("Device/gateway")),
+        )?;
+        let text = |value: &serde_json::Value| value.as_str().map(String::from);
+        Ok(of_type(run.bundle(), "MedicationRequest")?
+            .iter()
+            .map(|request| {
+                [
+                    text(&request["identifier"][0]["value"]),
+                    text(&request["groupIdentifier"]["value"]),
+                ]
+            })
+            .collect())
+    };
+    let number = Some(String::from(crate::triple_order::NUMBER));
+    let one = super::order();
+    assert_eq!(vec![[number.clone(), None]], numbers(&one)?);
+    let three = crate::triple_order::triple(&one)?;
+    assert_eq!(vec![[None, number]; 3], numbers(&three)?);
+    Ok(())
+}
+
+#[test]
 fn each_medicine_of_an_order_is_a_request_with_its_own_dose() -> Result<(), Box<dyn Error>> {
     let order = crate::triple_order::triple(&super::order())?;
     let run = mapping()?.to_fhir_with(

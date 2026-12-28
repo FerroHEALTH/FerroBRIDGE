@@ -384,6 +384,45 @@ fn the_profile_elements_of_the_prescription_survive_the_round_trip() -> Result<(
     Ok(())
 }
 
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn an_identifier_several_requests_share_comes_back_as_the_shared_one() -> Result<(), Box<dyn Error>>
+{
+    // Each request is an order of one medicine in the record, so nothing but the type of the stored
+    // identifier says that others share it (#3415).
+    let (program, index) = program(REQUEST)?;
+    let shared = serde_json::json!({
+        "system": "http://example.org/fhir/sid/ferrobridge-prescriptions",
+        "value": "synthetic-prescription-0002"
+    });
+    let mut both = request();
+    both["groupIdentifier"] = shared.clone();
+    let mut alone = both.clone();
+    alone
+        .as_object_mut()
+        .ok_or("the request")?
+        .remove("identifier");
+    for input in [both, alone] {
+        let Outbound { resource, .. } =
+            round_trip(&program, &index, input.clone(), "MedicationRequest")?;
+        assert_eq!(input["identifier"], resource["identifier"], "{resource}");
+        for member in ["system", "value"] {
+            assert_eq!(
+                shared[member], resource["groupIdentifier"][member],
+                "{resource}"
+            );
+        }
+        assert_eq!(
+            "PGN", resource["groupIdentifier"]["type"]["coding"][0]["code"],
+            "{resource}"
+        );
+    }
+    Ok(())
+}
+
 /// The `Dosage-eu-mpd` elements of the one dosage: its sequence, text, route
 /// and dose quantity.
 #[test]
@@ -691,6 +730,14 @@ fn each_medicine_of_an_order_is_a_request_of_its_own() -> Result<(), Box<dyn Err
                 "nothing of another medicine: {resource}"
             );
         }
+        // R4 MedicationRequest.groupIdentifier: the order's number is shared by its medicines, so it
+        // is the identifier of none of them (#3415).
+        assert!(resource["identifier"].is_null(), "{resource}");
+        assert_eq!(
+            request()["identifier"][0],
+            resource["groupIdentifier"],
+            "{resource}"
+        );
         found.push(
             resource["note"][0]["text"]
                 .as_str()
