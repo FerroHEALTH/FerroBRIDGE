@@ -9,6 +9,8 @@
 //! gets decides, so the composition is mapped back out and held against what
 //! was sent. No specification governs it: our own design.
 
+use std::collections::VecDeque;
+
 use fhir_types::codec::Value;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 
@@ -104,13 +106,14 @@ fn typed(document: &Value, path: &str) -> String {
 /// composition reads as, and `created` the resources that run made beside it.
 ///
 /// An element comes back when each of its values stands at its place again. A
-/// contained resource is held against the one the same reference names there.
+/// contained resource is held against the one the same reference names there, which another
+/// resource can make, one `document` contains or one of `beside`: those sent with it, by the
+/// literal reference to each.
 #[must_use]
 pub fn settled(
     missing: Vec<Missing>,
-    document: &Value,
-    back: &Value,
-    created: &[Value],
+    (document, beside): (&Value, &[(String, Value)]),
+    (back, created): (&Value, &[Value]),
 ) -> Vec<Missing> {
     missing
         .into_iter()
@@ -120,7 +123,10 @@ pub fn settled(
             let returned = match steps.split_first() {
                 Some((&("contained", Some(index)), rest)) => contained(document)
                     .get(index)
-                    .and_then(|sent| Some((sent, partner(&local(sent)?, document, back, created)?)))
+                    .and_then(|sent| {
+                        let other = partner(&local(sent)?, (document, beside), (back, created))?;
+                        Some((sent, other))
+                    })
                     .is_some_and(|(sent, other)| comes_back(sent, other, rest)),
                 _ => comes_back(document, back, &steps),
             };
@@ -130,24 +136,19 @@ pub fn settled(
 }
 
 /// Returns those of `missing` of `resource` that do not come back, as [`settled`]
-/// does, where `document` names the resource by the `literal` reference.
+/// does, where `document`, or one of `beside` that it leads to, names the resource by the
+/// `literal` reference.
 #[must_use]
 pub fn settled_through(
     missing: Vec<Missing>,
-    (document, literal, resource): (&Value, &str, &Value),
+    (literal, resource): (&str, &Value),
+    (document, beside): (&Value, &[(String, Value)]),
     (back, created): (&Value, &[Value]),
 ) -> Vec<Missing> {
-    let Some(other) = partner(literal, document, back, created) else {
-        return missing;
-    };
-    missing
-        .into_iter()
-        .filter(|missing| {
-            let steps: Vec<(&str, Option<usize>)> =
-                missing.path.split('.').skip(1).map(step).collect();
-            !comes_back(resource, other, &steps)
-        })
-        .collect()
+    match partner(literal, (document, beside), (back, created)) {
+        Some(other) => settled(missing, (resource, beside), (other, created)),
+        None => missing,
+    }
 }
 
 /// Whether the element `name` states the same in the resources `one` and
@@ -188,23 +189,43 @@ pub fn member<'a>(resource: &'a Value, name: &str) -> Option<(&'a str, &'a Value
 }
 
 /// Returns the resource of `created` that stands in `back` where `document`
-/// holds the reference `literal`.
+/// holds the reference `literal`, or where a resource does that `document` leads to over any
+/// number of references: one it contains, or one of `beside`.
+///
+/// The resources are walked nearest first, each once, so a circle of references ends.
 fn partner<'a>(
     literal: &str,
-    document: &Value,
-    back: &Value,
-    created: &'a [Value],
+    (document, beside): (&Value, &[(String, Value)]),
+    (back, created): (&'a Value, &'a [Value]),
 ) -> Option<&'a Value> {
-    let of_a_contained = || {
-        contained(document).iter().find_map(|holder| {
-            let returned = named(reference_beside(document, back, &local(holder)?)?, created)?;
-            reference_beside(holder, returned, literal)
+    let sent = |reference: &str| {
+        let mut own = contained(document).iter();
+        let own = own.find(|one| local(one).as_deref() == Some(reference));
+        let mut others = beside.iter();
+        own.or_else(|| {
+            let (_, resource) = others.find(|(held, _)| held == reference)?;
+            Some(resource)
         })
     };
-    named(
-        reference_beside(document, back, literal).or_else(of_a_contained)?,
-        created,
-    )
+    let mut walked: Vec<&str> = Vec::new();
+    let mut holders = VecDeque::from([(document, back)]);
+    while let Some((holder, returned)) = holders.pop_front() {
+        let mut pairs = Vec::new();
+        references(holder, returned, &mut pairs);
+        for (reference, returned) in pairs {
+            let there = named(returned, created);
+            if reference == literal && there.is_some() {
+                return there;
+            }
+            if let (Some(next), Some(there), false) =
+                (sent(reference), there, walked.contains(&reference))
+            {
+                walked.push(reference);
+                holders.push_back((next, there));
+            }
+        }
+    }
+    None
 }
 
 /// Returns the one of `created` that `reference` names.
@@ -219,23 +240,28 @@ fn named<'a>(reference: &str, created: &'a [Value]) -> Option<&'a Value> {
     })
 }
 
-/// Returns the reference that stands in `back` where `sent` holds `literal`.
-fn reference_beside<'a>(sent: &Value, back: &'a Value, literal: &str) -> Option<&'a str> {
+/// Adds to `found` each reference `sent` holds, with the one that stands at its place in `back`.
+fn references<'s, 'b>(sent: &'s Value, back: &'b Value, found: &mut Vec<(&'s str, &'b str)>) {
     match (sent, back) {
         (Value::Object(members), Value::Object(others)) => {
-            if members.get("reference").and_then(Value::as_str) == Some(literal) {
-                return others.get("reference")?.as_str();
+            let own = |of: &'s Value| of.get("reference").and_then(Value::as_str);
+            if let Some(reference) = own(sent) {
+                let there = others.get("reference").and_then(Value::as_str);
+                found.extend(there.map(|there| (reference, there)));
+                return;
             }
-            members
-                .iter()
-                .filter(|(name, _)| *name != "contained")
-                .find_map(|(name, member)| reference_beside(member, others.get(name)?, literal))
+            for (name, member) in members.iter().filter(|(name, _)| *name != "contained") {
+                if let Some(other) = others.get(name) {
+                    references(member, other, found);
+                }
+            }
         }
-        (Value::Array(items), Value::Array(others)) => items
-            .iter()
-            .zip(others)
-            .find_map(|(item, other)| reference_beside(item, other, literal)),
-        _ => None,
+        (Value::Array(items), Value::Array(others)) => {
+            for (item, other) in items.iter().zip(others) {
+                references(item, other, found);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -379,6 +405,7 @@ mod tests {
     use crate::engine::kept::settled::agree;
     use crate::engine::kept::settled::one_instant;
     use crate::engine::kept::settled::settled;
+    use crate::engine::kept::settled::settled_through;
     use crate::engine::kept::tests::found;
     use crate::engine::kept::tests::paths;
     use crate::engine::kept::tests::read;
@@ -414,7 +441,7 @@ mod tests {
                 vec![(Weight::Meaning, "Observation.status")],
                 paths(&missing)
             );
-            let left = settled(missing, &read(&weight(sent)), &back, &[]);
+            let left = settled(missing, (&read(&weight(sent)), &[]), (&back, &[]));
             assert_eq!(kept, left.is_empty(), "{sent}: {left:?}");
         }
     }
@@ -507,7 +534,7 @@ mod tests {
         );
         assert_eq!(
             Vec::<Missing>::new(),
-            settled(missing.clone(), &read(sent), &turned, &[])
+            settled(missing.clone(), (&read(sent), &[]), (&turned, &[]))
         );
         let swapped = read(
             r#"{"resourceType":"Patient","name":[
@@ -515,7 +542,7 @@ mod tests {
         );
         assert_eq!(
             2,
-            settled(missing, &read(sent), &swapped, &[]).len(),
+            settled(missing, (&read(sent), &[]), (&swapped, &[])).len(),
             "a use on the other name is no use kept"
         );
     }
@@ -551,7 +578,7 @@ mod tests {
         ] {
             assert_eq!(
                 left,
-                settled(missing(), &sent, &back, &created(id, time)).len(),
+                settled(missing(), (&sent, &[]), (&back, &created(id, time))).len(),
                 "{id} at {time}"
             );
         }
@@ -583,8 +610,54 @@ mod tests {
             }];
             assert_eq!(
                 left,
-                settled(missing, &sent, &back, &created).len(),
+                settled(missing, (&sent, &[]), (&back, &created)).len(),
                 "{time}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_device_a_statement_of_a_document_names_is_held_against_the_one_named_in_its_place() {
+        const STATEMENT: &str = "urn:uuid:5b0c3f7e-0000-4000-8000-0000000037a1";
+        const DEVICE: &str = "urn:uuid:5b0c3f7e-0000-4000-8000-0000000037a2";
+        let naming = |own: &str, device: &str| {
+            read(&format!(
+                r#"{{"resourceType":"DeviceUseStatement",{own}"device":{{"reference":"{device}"}}}}"#
+            ))
+        };
+        let device = |id: &str, status: &str| {
+            read(&format!(
+                r#"{{"resourceType":"Device",{id}"status":"{status}","definition":{{"reference":"{DEVICE}"}}}}"#
+            ))
+        };
+        let listing = |entry: &str| {
+            read(&format!(
+                r#"{{"resourceType":"Composition","section":[{{"entry":[{{"reference":"{entry}"}}]}}]}}"#
+            ))
+        };
+        let document = listing(STATEMENT);
+        let beside = [
+            (String::from(STATEMENT), naming("", DEVICE)),
+            (String::from(DEVICE), device("", "active")),
+        ];
+        let back = listing("DeviceUseStatement/s");
+        for (status, left) in [("active", 0), ("inactive", 1)] {
+            let created = [
+                naming(r#""id":"s","#, "Device/d"),
+                device(r#""id":"d","#, status),
+            ];
+            let missing = vec![Missing {
+                weight: Weight::Meaning,
+                path: String::from("Device.status"),
+                code: None,
+                excluded: false,
+            }];
+            let through = (DEVICE, &beside[1].1);
+            let sent = (&document, beside.as_slice());
+            assert_eq!(
+                left,
+                settled_through(missing, through, sent, (&back, &created)).len(),
+                "{status}"
             );
         }
     }
