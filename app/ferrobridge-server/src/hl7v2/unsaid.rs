@@ -176,6 +176,9 @@ mod tests {
             .collect()
     }
 
+    /// No order.
+    const NONE: [&str; 0] = [];
+
     /// The order of a culture.
     const ORDER: &str = "OBR|1|P|F|600-7^Culture^LN";
 
@@ -279,7 +282,8 @@ mod tests {
     #[test]
     fn lines_of_text_beside_antibiotics_are_not_found() {
         let line = |text: &str| format!("OBX|1|TX|600-7^Culture^LN||{text}||||||F");
-        assert!(
+        assert_eq!(
+            NONE,
             found(&[
                 ORDER,
                 &line("Synthetic organism"),
@@ -287,7 +291,7 @@ mod tests {
                 &antibiotic("", "185-9", "S"),
                 &antibiotic("", "6932-8", "R"),
             ])
-            .is_empty()
+            .as_slice()
         );
     }
 
@@ -307,10 +311,16 @@ mod tests {
     #[test]
     fn a_curve_and_two_orders_are_not_found() {
         let glucose = |value: &str| format!("OBX|1|NM|GLU^Glucose^L||{value}|mmol/L|||||F");
-        assert!(found(&[ORDER, &glucose("5.4"), &glucose("7.8")]).is_empty());
+        assert_eq!(
+            NONE,
+            found(&[ORDER, &glucose("5.4"), &glucose("7.8")]).as_slice()
+        );
         let (one, other) = (organism("", "A"), organism("", "B"));
         let (its, second) = (antibiotic("", "185-9", "S"), antibiotic("", "185-9", "R"));
-        assert!(found(&[ORDER, &one, &its, ORDER, &other, &second]).is_empty());
+        assert_eq!(
+            NONE,
+            found(&[ORDER, &one, &its, ORDER, &other, &second]).as_slice()
+        );
     }
 
     #[test]
