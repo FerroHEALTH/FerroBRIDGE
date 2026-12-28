@@ -589,8 +589,10 @@ An update never takes such a value out of the record by what it leaves out. When
 one takes its place. Of a result with several values, one that no read shows goes once the update sends
 as many values as the result had. With fewer it stays, since nobody can tell which one was meant. The
 answer names what went and what stays when the client asks for it with `Prefer: return=OperationOutcome`.
-Where the template requires a value for each result, an update that sends none is answered `422` and
-nothing changes.
+Update a report that came in over HL7 v2 with its results contained in it: a transaction that has them as
+entries of their own is answered `422`, and nothing changes. The same answer comes where the template
+requires a value for each result, as KDS_Laborbericht does: FerroBRIDGE checks what you send before it puts the old value back
+([#3718](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3718)).
 
 ### When a resource would need one of several values
 

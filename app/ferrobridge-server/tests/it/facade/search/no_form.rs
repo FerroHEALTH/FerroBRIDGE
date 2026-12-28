@@ -176,34 +176,9 @@ async fn updated_in_a_transaction(
 ) -> Result<Value, Box<dyn Error>> {
     let (harness, id) = standing(composition).await?;
     mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
-    committed_by(&harness, &[updating(&id, &containing(results, &id)?)]).await
-}
-
-/// Updates the report of `composition` in a transaction whose `results` are entries of their own,
-/// as `_include` answers them, and returns what is committed.
-async fn updated_beside_its_results(
-    composition: &Value,
-    results: &[Value],
-) -> Result<Value, Box<dyn Error>> {
-    let (harness, id) = standing(composition).await?;
-    mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
-    let (mut report, results) = sent(results)?;
-    report["id"] = json!(id);
-    let mut entries = vec![updating(&id, &report)];
-    for (place, result) in results.iter().enumerate() {
-        entries.push(json!({
-            "fullUrl": report["result"][place]["reference"],
-            "resource": result,
-            "request": {"method": "POST", "url": "Observation"}
-        }));
-    }
-    committed_by(&harness, &entries).await
-}
-
-/// Sends a transaction of `entries` and returns the composition it commits.
-async fn committed_by(harness: &Harness, entries: &[Value]) -> Result<Value, Box<dyn Error>> {
-    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": entries});
-    let (status, body) = post_transaction(harness, &bundle).await?;
+    let entry = updating(&id, &containing(results, &id)?);
+    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [entry]});
+    let (status, body) = post_transaction(&harness, &bundle).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     let sent = harness
         .sent("POST", &format!("/ehr/{EHR_ID}/contribution"))
@@ -329,7 +304,6 @@ async fn a_value_no_read_shows_stays_whatever_a_client_sends_in_its_place()
             for committed in [
                 updated_with(&composition, &results).await?.0,
                 updated_in_a_transaction(&composition, &results).await?,
-                updated_beside_its_results(&composition, &results).await?,
             ] {
                 let found = values(&committed);
                 let [one] = found.as_slice() else {
@@ -581,5 +555,35 @@ async fn a_day_in_the_place_of_an_instant_goes_alone_and_a_note_says_so()
     assert!(tag.contains("at0006"), "{tag}");
     let text = body.to_string();
     assert!(!text.contains("2026-09-29"), "no value is told: {text}");
+    Ok(())
+}
+
+// NOTE: no specification governs this: our own design. The results of a report are written with
+// it, so an update of one with a value no read shows sends them contained.
+#[tokio::test]
+async fn a_result_sent_back_as_an_entry_of_its_own_is_refused_and_the_value_stays()
+-> Result<(), Box<dyn Error>> {
+    let (harness, id) = standing(&holding(&about())?).await?;
+    mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
+    let (mut report, results) = sent(&[potassium(absent("unsupported", None))])?;
+    report["id"] = json!(id);
+    let named = report["result"][0]["reference"].clone();
+    let entries = json!([updating(&id, &report), {
+        "fullUrl": named,
+        "resource": results.first().ok_or("the result")?,
+        "request": {"method": "POST", "url": "Observation"}
+    }]);
+    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": entries});
+    let (status, body) = post_transaction(&harness, &bundle).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    let entry = named.as_str().ok_or("the entry")?;
+    assert!(
+        body.to_string().contains(entry),
+        "the entry is named: {body}"
+    );
+    let committed = harness
+        .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await;
+    assert_eq!(0, committed, "{body}");
     Ok(())
 }

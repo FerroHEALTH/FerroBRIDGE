@@ -102,8 +102,8 @@ fn values<'a>(node: &'a Value, found: &mut Vec<&'a Value>) {
     }
 }
 
-// NOTE: openEHR AOM 1.4, `C_OBJECT.occurrences`: 1..* makes a node mandatory, as KDS_Laborbericht
-// does for the value of a result, so a result without one is no report of that template.
+// NOTE: no specification governs this: our own design. The resource is held against its template
+// before the value that stands is put back, so this update is refused and nothing changes (#3718).
 #[tokio::test]
 async fn a_result_sent_back_without_the_value_its_template_requires_changes_nothing()
 -> Result<(), Box<dyn Error>> {
