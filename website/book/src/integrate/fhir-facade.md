@@ -1218,7 +1218,7 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
 
   The last row needs `[facade.party_search]` with a search by `identifier` for `Patient`. Without it nobody
   can say whether the patient is stored, so the create is a `409`, and the
-  [failures queue](../operate/failures.md) lists the earlier one. Look for the patient in the CDR,
+  [failures queue](../operate/operator-api.md#get-operatorfailures) lists the earlier one. Look for the patient in the CDR,
   and close the entry only when they are not there: the next create then stores them. A patient who
   was deleted can be stored again. A person that somebody else than the bridge stored is found by the
   header alone.

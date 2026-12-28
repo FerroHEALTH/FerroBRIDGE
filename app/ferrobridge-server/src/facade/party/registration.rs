@@ -355,7 +355,7 @@ pub(super) struct Creation {
     /// The party.
     pub(super) built: CanonicalParty,
     /// The commit of its first version.
-    pub(super) creation: CommitContext,
+    pub(super) initial: CommitContext,
     /// The commit of its relationships.
     pub(super) modification: CommitContext,
     /// The commit that takes it out again.
@@ -386,7 +386,7 @@ impl Creation {
             loaded,
             resource_type,
             built,
-            creation,
+            initial,
             modification,
             deletion,
             mut registration,
@@ -395,7 +395,7 @@ impl Creation {
         if let Some(registration) = &mut registration {
             registration.send().await?;
         }
-        let first = match write::commit_party(demographic, class, &built, &creation, None).await {
+        let first = match write::commit_party(demographic, class, &built, &initial, None).await {
             Ok(first) => first,
             Err(refused) => {
                 let is_open = refused.cause() == Some(Cause::Unanswered);

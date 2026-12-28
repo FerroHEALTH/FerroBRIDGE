@@ -85,6 +85,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   answers `AR` to HL7 v2 messages about them until it is replaced; their senders send them again.
 - [Your own ADL 1.4 files](#your-own-adl-14-files-0046): 0.0.46 does not start the operations with
   a file that does not convert to ADL 2.
+- [A patient who is stored already](#a-patient-who-is-stored-already-0046): 0.0.46 answers the create
+  of one with a `409` and stores nobody.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
 
@@ -97,6 +99,20 @@ mandatory. A file that parses and does not convert ends the start of the operati
 mapping uses it. A site that ran on 0.0.45 can stop for that reason. Run `ferrobridge mapping check`
 of the new release against your configuration before you upgrade: it names each such file. Repair
 the file or take it out of the directory.
+
+### A patient who is stored already (0.0.46)
+
+This concerns a client that sends `POST Patient`.
+
+Earlier releases stored a second person for a patient the bridge had stored before, and then failed
+with a `500`. From 0.0.46 the create is a `409` that names the `Patient`, and nothing is stored
+([the answers](../integrate/fhir-facade.md#party-resources)). Have the client take that one, or send
+`If-None-Exist` and get a `200` with it. Configure `[facade.party_search]` with a search by `identifier`
+for `Patient`: after a create the CDR gave no answer to, the bridge then looks for the patient itself.
+Without it a person has to close an entry of the failures queue.
+
+During a rolling upgrade a replica of an earlier version does not hold the patient, so two creates at
+one moment can still store two persons until it is replaced.
 
 ### `If-None-Exist` on a person (0.0.46)
 
