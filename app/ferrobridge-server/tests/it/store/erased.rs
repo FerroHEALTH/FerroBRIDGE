@@ -350,6 +350,33 @@ async fn a_death_stays_when_an_ehr_goes() -> Result<(), Box<dyn Error>> {
 /// The base the facade of the cases is served at.
 const BASE: &str = "https://bridge.example.org/fhir";
 
+/// Shares a health link of `owner`, with one file.
+async fn share(store: &Store, owner: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "WITH link AS (INSERT INTO shl_link (id_hash, handle_hash, handle_key_id, \
+           handle_sealed, owner, expires, record) VALUES (convert_to($1, 'UTF8'), \
+           convert_to($1, 'UTF8'), 'test', 'x', $1, 1, '{}') RETURNING id_hash) \
+         INSERT INTO shl_file (id_hash, position, jwe) SELECT id_hash, 0, 'jwe' FROM link",
+    )
+    .bind(owner)
+    .execute(store.pool())
+    .await?;
+    Ok(())
+}
+
+/// Returns the ids of the resources kept for apps and the owners of the links.
+async fn kept_for_apps(store: &Store) -> Result<(Vec<String>, Vec<String>), sqlx::Error> {
+    let resources = sqlx::query_scalar("SELECT id FROM owned_resource ORDER BY id")
+        .fetch_all(store.pool())
+        .await?;
+    let links = sqlx::query_scalar(
+        "SELECT owner FROM shl_link JOIN shl_file USING (id_hash) ORDER BY owner",
+    )
+    .fetch_all(store.pool())
+    .await?;
+    Ok((resources, links))
+}
+
 #[tokio::test]
 async fn what_apps_and_links_hold_goes_with_the_patient_and_no_other_one()
 -> Result<(), Box<dyn Error>> {
@@ -411,35 +438,16 @@ async fn what_apps_and_links_hold_goes_with_the_patient_and_no_other_one()
         .await?;
     }
     for owner in ["pseudonym-0", "pseudonym-1", "party-a"] {
-        sqlx::query(
-            "WITH link AS (INSERT INTO shl_link (id_hash, handle_hash, handle_key_id, \
-               handle_sealed, owner, expires, record) VALUES (convert_to($1, 'UTF8'), \
-               convert_to($1, 'UTF8'), 'test', 'x', $1, 1, '{}') RETURNING id_hash) \
-             INSERT INTO shl_file (id_hash, position, jwe) SELECT id_hash, 0, 'jwe' FROM link",
-        )
-        .bind(owner)
-        .execute(store.pool())
-        .await?;
+        share(&store, owner).await?;
     }
-    let left = async || -> Result<(Vec<String>, Vec<String>), sqlx::Error> {
-        let resources = sqlx::query_scalar("SELECT id FROM owned_resource ORDER BY id")
-            .fetch_all(store.pool())
-            .await?;
-        let links = sqlx::query_scalar(
-            "SELECT owner FROM shl_link JOIN shl_file USING (id_hash) ORDER BY owner",
-        )
-        .fetch_all(store.pool())
-        .await?;
-        Ok((resources, links))
-    };
 
     map.forget_erased(Erased::Composition("uid-a")).await?;
     assert_eq!((7, 3), {
-        let (resources, links) = left().await?;
+        let (resources, links) = kept_for_apps(&store).await?;
         (resources.len(), links.len())
     });
     map.forget_erased(Erased::Ehr(EHRS[0])).await?;
-    let (resources, links) = left().await?;
+    let (resources, links) = kept_for_apps(&store).await?;
     assert_eq!(
         vec!["clinician", "elsewhere", "longer", "other", "party"],
         resources
@@ -452,7 +460,7 @@ async fn what_apps_and_links_hold_goes_with_the_patient_and_no_other_one()
     map.forget_erased(Erased::Party("party-a")).await?;
     assert_eq!(None, map.person_of_party("party-a").await?);
     assert_eq!(Some(other), map.person_of_party("party-b").await?);
-    let (resources, links) = left().await?;
+    let (resources, links) = kept_for_apps(&store).await?;
     assert_eq!(vec!["clinician", "elsewhere", "longer", "other"], resources);
     assert_eq!(vec!["pseudonym-1"], links);
     Ok(())

@@ -155,7 +155,7 @@ async fn an_ehr_the_cdr_does_not_hold_is_forgotten_and_recorded() -> Result<(), 
     let (named, _) = Named::of(&ehr(EHRS[0]))?;
     desk.eraser.check(&named).await?;
     assert_eq!(before, held(&desk.store).await?, "asking changes nothing");
-    assert!(desk.steps().await?.is_empty());
+    assert_eq!(Vec::<Step>::new(), desk.steps().await?);
 
     // Twice, and one the bridge never knew: each is answered the same.
     let unknown = "bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f33";
