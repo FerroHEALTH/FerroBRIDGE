@@ -1,42 +1,25 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Orders with the results of several organisms that do not say which is of which.
+//! Orders that can hold the results of several organisms and do not say which is of which.
 //!
 //! HL7 v2.5.1 §7.4.2.4 and §7.5.5.1 have a laboratory give each organism and its
 //! antibiotics one sub-ID (OBX-4). Without it nothing in the message ties them, and
 //! neither does the order of the segments. Such an order is stored as the list it is,
-//! and the sender and the reader of the record are told (#3228).
+//! and the sender is told (#3228).
 //!
 //! No specification says when a receiver takes an order for one of several organisms:
 //! our own design. The sure sign is a test that stands twice, and no code is looked up.
 
-use std::collections::BTreeSet;
-
-use ferrobridge_hl7v2::map::carried::Carried;
 use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
-use fhir_types::codec::Value;
 
 use super::correction::answer::Aside;
 use super::correction::read::{identifier, written};
-use super::edit::{entries_of, resource_of};
-use super::groups::{has_code, is_answer};
-use super::{absent, origin, remarks};
+use super::groups::{has_code, has_words, is_answer};
+use super::{absent, origin};
 
 /// What the sender is told of such an order.
-const UNSAID: &str = "the results of this order do not say which organism they belong to, and the record does not show it: send every result with the sub-ID of its organism (OBX-4). The report is stored as one list, and a correction of a test that stands twice in it is not made";
-
-/// What the report in the record says of it.
-const NOT_SHOWN: &str = "FerroBRIDGE: the laboratory did not say which organism each of these results belongs to. Do not take an antibiotic result for that of one organism. Ask the laboratory.";
-
-/// An order whose results do not say which organism they are of.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Unsaid {
-    /// Its place among the OBR of the message, from one.
-    pub(super) order: usize,
-    /// The place of each OBX of it whose test stands in it more than once, from one.
-    pub(super) repeated: BTreeSet<usize>,
-}
+const UNSAID: &str = "this order may hold results of more than one organism: they are stored, and nothing in the message ties a result to its organism, so the record does not show which result is of which";
 
 /// One OBX of an order.
 struct Line<'m> {
@@ -75,11 +58,11 @@ impl Line<'_> {
         matches!(self.segment.text(11), Some("D" | "W" | "X"))
     }
 
-    /// Whether `other` is another result of its test of the same type, time and device.
+    /// Whether `other` is another result of its test with the same unit, time and device.
     fn is_beside(&self, other: &Self) -> bool {
         self.sequence != other.sequence
             && self.test == other.test
-            && [2, 14, 18]
+            && [6, 14, 18]
                 .into_iter()
                 .all(|field| written(self.segment, field) == written(other.segment, field))
     }
@@ -87,38 +70,59 @@ impl Line<'_> {
 
 /// Whether two of `lines` that are `like` each other are of one test.
 fn is_twice<'m>(lines: &[Line<'m>], like: impl Fn(&Line<'m>) -> bool) -> bool {
-    let lines: Vec<&Line<'m>> = lines
-        .iter()
-        .filter(|line| !line.is_gone() && like(line))
-        .collect();
+    let lines: Vec<&Line<'m>> = lines.iter().filter(|line| like(line)).collect();
     lines
         .iter()
         .any(|one| lines.iter().any(|other| one.is_beside(other)))
 }
 
-/// Whether `lines`, the OBX of one order, are of several organisms and do not say so.
+/// Whether `lines`, the OBX of one order that hold a result, have two codes of one test
+/// that the others can be about, such as two organisms.
+///
+/// The two are of something else, such as a stain, when a code or words of a test that
+/// stands once come after them and before the first answer to an antibiotic.
+fn are_two(lines: &[Line<'_>]) -> bool {
+    let first = lines.iter().find(|line| line.is_answer());
+    let first = first.map_or(usize::MAX, |line| line.sequence);
+    let is_named_after = |test: &str| {
+        let of_it = lines.iter().filter(|line| line.test == test);
+        let last = of_it.map(|line| line.sequence).max().unwrap_or(0);
+        lines.iter().any(|line| {
+            let mut same = lines.iter().filter(|other| other.test == line.test);
+            (last..first).contains(&line.sequence)
+                && line.test != test
+                && (line.is_coded() || has_words(line.segment))
+                && same.nth(1).is_none()
+        })
+    };
+    let coded = || lines.iter().filter(|line| line.is_coded());
+    coded().any(|one| {
+        let is_other = |other: &Line<'_>| {
+            one.is_beside(other) && written(one.segment, 5) != written(other.segment, 5)
+        };
+        coded().any(is_other) && !is_named_after(&one.test)
+    })
+}
+
+/// Whether `lines`, the OBX of one order that hold a result, can be of several organisms
+/// and do not say which.
 ///
 /// One antibiotic that is answered twice is, and so are two codes of one test beside an
 /// answer or beside a number that stands twice. Lines of text alone are not.
 fn is_unsaid(lines: &[Line<'_>]) -> bool {
-    let stand = || lines.iter().filter(|line| !line.is_gone());
-    let are_two = stand().any(|one| {
-        one.is_coded()
-            && stand().any(|other| {
-                other.is_coded()
-                    && one.is_beside(other)
-                    && written(one.segment, 5) != written(other.segment, 5)
-            })
-    });
-    is_twice(lines, Line::is_answer)
-        || (are_two && (stand().any(Line::is_answer) || is_twice(lines, Line::is_number)))
+    let has_more = || {
+        let mut answers = lines.iter().filter(|line| line.is_answer());
+        answers.next().is_some() || is_twice(lines, Line::is_number)
+    };
+    is_twice(lines, Line::is_answer) || (are_two(lines) && has_more())
 }
 
-/// Returns each order of `message` whose results do not say which organism they are of.
+/// Returns what the sender is told of each order of `message` whose results do not say
+/// which organism they are of.
 ///
 /// One whose groups say it is refused before ([`super::groups::ambiguous`]), so what is
 /// found here is stored.
-pub(super) fn of(message: &Message) -> Vec<Unsaid> {
+pub(super) fn told(message: &Message) -> Vec<Aside> {
     let segments = message.segments();
     if !origin::carries_results(message) || segments.iter().any(|one| one.id() == "TXA") {
         return Vec::new();
@@ -130,60 +134,23 @@ pub(super) fn of(message: &Message) -> Vec<Unsaid> {
             "OBR" => orders.push(Vec::new()),
             "OBX" => {
                 sequence = sequence.saturating_add(1);
-                if let Some(order) = orders.last_mut() {
-                    order.push(Line {
-                        sequence,
-                        segment,
-                        test: identifier(segment, 3),
-                    });
+                let line = Line {
+                    sequence,
+                    segment,
+                    test: identifier(segment, 3),
+                };
+                if let Some(order) = orders.last_mut().filter(|_| !line.is_gone()) {
+                    order.push(line);
                 }
             }
             _ => {}
         }
     }
-    let unsaid = (1_usize..)
+    (1_usize..)
         .zip(&orders)
-        .filter(|(_, lines)| is_unsaid(lines));
-    unsaid
-        .map(|(order, lines)| {
-            let repeated = lines.iter().filter(|one| {
-                let mut same = lines.iter().filter(|other| other.test == one.test);
-                same.nth(1).is_some()
-            });
-            Unsaid {
-                order,
-                repeated: repeated.map(|line| line.sequence).collect(),
-            }
-        })
+        .filter(|(_, lines)| is_unsaid(lines))
+        .map(|(order, _)| (vec![Location::segment("OBR", order)], UNSAID))
         .collect()
-}
-
-/// Writes on each report of `bundle` that is one of the orders `unsaid` that it does not
-/// show which organism a result is of, and returns what the sender is told. The run
-/// `carried` says which report is of which order.
-pub(super) fn state(bundle: &mut Value, unsaid: &[Unsaid], carried: &[Carried]) -> Vec<Aside> {
-    let urls: BTreeSet<&str> = carried
-        .iter()
-        .filter(|one| {
-            one.segment == "OBR"
-                && one.path.split('.').next() == Some("DiagnosticReport")
-                && unsaid.iter().any(|order| order.order == one.sequence)
-        })
-        .map(|one| &*one.full_url)
-        .collect();
-    for entry in entries_of(bundle).into_iter().flatten() {
-        let url = entry.get("fullUrl").and_then(Value::as_str);
-        if url.is_some_and(|url| urls.contains(url))
-            && let Some(report) = resource_of(entry)
-        {
-            remarks::add_to_report(report, NOT_SHOWN);
-        }
-    }
-    let told = unsaid.iter().map(|order| {
-        let at = Location::segment("OBR", order.order);
-        (vec![at], UNSAID)
-    });
-    told.collect()
 }
 
 #[cfg(test)]
@@ -191,18 +158,21 @@ mod tests {
     use ferrobridge_hl7v2::decode::Charset;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::of;
+    use super::{UNSAID, told};
 
-    /// The OBX of each order of `segments` that stand more than once in an order which does
-    /// not say which organism its results are of, with the place of that order.
-    fn found(segments: &[&str]) -> Vec<(usize, Vec<usize>)> {
+    /// The place of each order of `segments` of which the sender is told that its results do
+    /// not say which organism they are of.
+    fn found(segments: &[&str]) -> Vec<String> {
         let text = format!("MSH|^~\\&|LAB|NORTHLAB\r{}\r", segments.join("\r"));
         let message = lex(&text, Charset::Ascii)
             .expect("the message lexes")
             .message;
-        let orders = of(&message).into_iter();
+        let orders = told(&message).into_iter();
         orders
-            .map(|one| (one.order, one.repeated.into_iter().collect()))
+            .flat_map(|(places, why)| {
+                assert_eq!(UNSAID, why);
+                places.into_iter().map(|at| at.erl('^'))
+            })
             .collect()
     }
 
@@ -230,7 +200,7 @@ mod tests {
         ] {
             let [one, its, other, second] = ids;
             assert_eq!(
-                vec![(1, vec![1, 2, 3, 4])],
+                vec!["OBR^1"],
                 found(&[
                     ORDER,
                     &organism(one, "A"),
@@ -246,7 +216,7 @@ mod tests {
     #[test]
     fn two_organisms_with_different_antibiotics_are_found() {
         assert_eq!(
-            vec![(1, vec![1, 3])],
+            vec!["OBR^1"],
             found(&[
                 ORDER,
                 &organism("", "A"),
@@ -261,7 +231,7 @@ mod tests {
     fn two_organisms_with_a_number_each_are_found() {
         let count = |value: &str| format!("OBX|1|NM|6690-2^Count^LN||{value}||||||F");
         assert_eq!(
-            vec![(1, vec![1, 2, 3, 4])],
+            vec!["OBR^1"],
             found(&[
                 ORDER,
                 &organism("", "A"),
@@ -278,7 +248,7 @@ mod tests {
         let flagged =
             |flag: &str| format!("OBX|1|NM|185-9^Ciprofloxacin^LN||0.5|ug/mL||{flag}|||F");
         assert_eq!(
-            vec![(1, vec![1, 2, 3, 4])],
+            vec!["OBR^1"],
             found(&[
                 ORDER,
                 &named("Synthetic one"),
@@ -341,5 +311,54 @@ mod tests {
         let (one, other) = (organism("", "A"), organism("", "B"));
         let (its, second) = (antibiotic("", "185-9", "S"), antibiotic("", "185-9", "R"));
         assert!(found(&[ORDER, &one, &its, ORDER, &other, &second]).is_empty());
+    }
+
+    #[test]
+    fn two_ways_to_write_a_concentration_are_two_answers() {
+        let named = |name: &str| format!("OBX|1|ST|600-7^Organism^LN||{name}||||||F");
+        let low = "OBX|1|SN|185-9^Ciprofloxacin^LN||<=^0.25|ug/mL||S|||F";
+        let high = "OBX|1|NM|185-9^Ciprofloxacin^LN||4|ug/mL||R|||F";
+        let message = [ORDER, &named("One"), low, &named("Other"), high];
+        assert_eq!(vec!["OBR^1"], found(&message));
+        let zone = antibiotic("", "185-9", "S");
+        assert!(
+            found(&[ORDER, &named("One"), low, &zone]).is_empty(),
+            "a concentration and the answer in words"
+        );
+    }
+
+    #[test]
+    fn a_stain_with_two_findings_beside_one_organism_is_not_found() {
+        let stain =
+            |finding: &str| format!("OBX|1|CWE|664-3^Gram stain^LN||{finding}^Synthetic^L||||||F");
+        for id in ["", "1"] {
+            let worded = format!("OBX|1|ST|600-7^Organism^LN|{id}|Synthetic organism||||||F");
+            for organism in [organism(id, "A"), worded] {
+                let message = [
+                    ORDER,
+                    &stain("COCCI"),
+                    &stain("LEUCOCYTES"),
+                    &organism,
+                    &antibiotic(id, "185-9", "S"),
+                    &antibiotic(id, "6932-8", "R"),
+                ];
+                assert!(found(&message).is_empty(), "{organism}");
+            }
+        }
+    }
+
+    #[test]
+    fn two_organisms_after_a_stain_are_found() {
+        assert_eq!(
+            vec!["OBR^1"],
+            found(&[
+                ORDER,
+                "OBX|1|CWE|664-3^Gram stain^LN||COCCI^Synthetic^L||||||F",
+                &organism("", "A"),
+                &organism("", "B"),
+                &antibiotic("", "185-9", "S"),
+                &antibiotic("", "6932-8", "R"),
+            ])
+        );
     }
 }

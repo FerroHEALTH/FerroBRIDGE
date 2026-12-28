@@ -31,9 +31,8 @@ use crate::hl7v2::said::{component, digest, named, number};
 use crate::hl7v2::status::NULL;
 use crate::hl7v2::times;
 use crate::hl7v2::units::{self, Given};
-use crate::hl7v2::unsaid;
 use crate::identity::placed::{Digest, Issuer};
-use crate::identity::result::{Apart, Mark, Measured, Report, Stored};
+use crate::identity::result::{Apart, Mark, Measured, Stored};
 use crate::identity::store::Store;
 
 /// What the digest of an ordered test is taken for.
@@ -41,9 +40,6 @@ const TEST: &str = "placed.result.test";
 
 /// What the digest of a test and its sub-ID is taken for.
 const WHAT: &str = "placed.result.what";
-
-/// What the digest of a test without its sub-ID is taken for.
-const TESTED: &str = "placed.result.tested";
 
 /// What the digest of the device that measured a result is taken for.
 const DEVICE: &str = "placed.result.device";
@@ -149,40 +145,6 @@ pub struct Order<'a> {
     /// The place of each OBX that takes back a result the same message brings anew,
     /// which corrects it then.
     pub replaced: Vec<usize>,
-    /// The test of each of its OBX without the sub-ID, by the place of that OBX.
-    pub tests: BTreeMap<usize, Digest>,
-    /// Those of them that stand in it more than once while nothing says which organism a
-    /// result is of ([`unsaid`]).
-    pub unsaid: BTreeSet<Digest>,
-}
-
-impl Order<'_> {
-    /// Whether `unit` would change one result of a test that stands more than once in one of
-    /// the reports `known`, which does not say which organism a result is of.
-    ///
-    /// Such results are one unit to the bridge, so a change of one would take the others with
-    /// it. The same results sent again change nothing.
-    pub(super) fn is_unsaid(&self, known: &[Report], unit: &Unit) -> bool {
-        let test = unit
-            .segments
-            .first()
-            .and_then(|place| self.tests.get(place));
-        let Some(test) = test else {
-            return false;
-        };
-        let mut reports = known
-            .iter()
-            .filter(|report| report.test == self.test && report.frame.unsaid.contains(test));
-        reports.any(|report| {
-            let mut same = (report.results.iter()).filter(|one| one.what == unit.said.what);
-            let is_part = same
-                .clone()
-                .any(|one| one.nodes.len() > unit.segments.len());
-            let is_again =
-                !is_part && same.any(|one| unit.said.wording().is_one_value(one.wording()));
-            unit.withdraws || is_part || (unit.said.status.corrects() && !is_again)
-        })
-    }
 }
 
 /// Returns each OBR of `message` that has a result, in message order.
@@ -237,8 +199,6 @@ pub fn orders<'a>(
                     units: Vec::new(),
                     withdrawn: Vec::new(),
                     replaced: Vec::new(),
-                    tests: BTreeMap::new(),
-                    unsaid: BTreeSet::new(),
                 });
             }
             // NOTE: HL7 v2.5.1 §9.5.2 has the parts of a document after its header, and they are no
@@ -249,8 +209,6 @@ pub fn orders<'a>(
                 let Some(order) = orders.last_mut().filter(|_| open) else {
                     continue;
                 };
-                let test = digest(store, TESTED, [identifier(segment, 3)]);
-                order.tests.insert(results, test);
                 let comments = segments
                     .iter()
                     .skip(index.saturating_add(1))
@@ -286,13 +244,7 @@ pub fn orders<'a>(
             unit.pending = text.map(|text| (text, pending::key(sender, control_id, *first)));
         }
     }
-    let unsaid = unsaid::of(message);
     for order in &mut orders {
-        let own = unsaid.iter().filter(|one| one.order == order.sequence);
-        let repeated = own.flat_map(|one| &one.repeated);
-        order.unsaid = repeated
-            .filter_map(|place| order.tests.get(place).cloned())
-            .collect();
         apart(order);
         by_device(order, store, control_id);
     }

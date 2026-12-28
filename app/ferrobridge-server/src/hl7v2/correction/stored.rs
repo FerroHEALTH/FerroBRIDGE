@@ -395,11 +395,7 @@ impl<'f> Settling<'f> {
             let stood = specimens_in(record, time.as_ref());
             let read = (bundle, &types, stood.as_slice());
             let said = entry.map_or_default(|entry| frame(facade.store(), read, entry.2));
-            Frame {
-                time,
-                unsaid: order.unsaid.clone(),
-                ..said
-            }
+            Frame { time, ..said }
         };
         let frame_of = |one: Option<&Sent<'_>>| read_as(one, &record);
         // What a report is remembered by once it holds what the message says, whatever stood.
@@ -425,9 +421,6 @@ impl<'f> Settling<'f> {
                     groups.entry(None).or_default().push(one);
                 }
                 continue;
-            }
-            if order.is_unsaid(&known, &one.unit) {
-                return Err(one.refused(Why::Unsaid));
             }
             let report = holding(&known, (&order.test, &said), &one)?;
             let stands = report.and_then(|place| known.get(place));

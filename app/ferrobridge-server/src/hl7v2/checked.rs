@@ -247,9 +247,7 @@ pub(super) fn checked(
     let placed = remarks::placed(&remarks, mapped.carried());
     let mut bundle = mapped.into_bundle();
     remarks::state(&mut bundle, &remarks, &placed);
-    let of_two = unsaid::of(message);
-    let told = unsaid::state(&mut bundle, &of_two, &tally.about.carried);
-    tally.asides.extend(told);
+    tally.asides.extend(unsaid::told(message));
     tally.about.carried.extend(placed);
     // An empty line of a remark says nothing that is lost.
     let empty = remarks.iter().flat_map(|remark| &remark.empty);

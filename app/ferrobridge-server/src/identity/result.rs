@@ -192,10 +192,6 @@ pub struct Frame {
     pub numbers: BTreeMap<Digest, BTreeSet<Digest>>,
     /// Its FHIR status when that says that it was corrected.
     pub corrected: Option<String>,
-    /// The test (OBX-3) of each result that stands in it more than once, when its message
-    /// did not say which organism a result is of. A row of an earlier release does not say so.
-    #[serde(default)]
-    pub unsaid: BTreeSet<Digest>,
 }
 
 impl Frame {

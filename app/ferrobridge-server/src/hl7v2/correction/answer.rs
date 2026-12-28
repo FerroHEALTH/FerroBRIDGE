@@ -151,10 +151,6 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
             "correction-ambiguous",
             "this correction was not made; the old value still stands: the order number names several results of this test: correct the record by hand",
         ),
-        Why::Unsaid => (
-            "correction-organism-unsaid",
-            "this change was not made; the old results still stand: this test stands more than once in the report, and its message did not say which organism each result is of, so nothing says which one is changed: ask the laboratory, and correct the record by hand",
-        ),
         Why::OtherPatient => (
             "correction-other-patient",
             "this correction was not made; the old value still stands: the result is in the record of another patient than the message names, and nothing is changed in either: ask the laboratory whose result it is",

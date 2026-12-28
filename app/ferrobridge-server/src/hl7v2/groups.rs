@@ -182,7 +182,7 @@ pub(super) fn has_code(line: &Segment) -> bool {
 
 /// Whether the OBX `line` has a text as its value that is no number and none of
 /// [`ANSWERS`].
-fn has_words(line: &Segment) -> bool {
+pub(super) fn has_words(line: &Segment) -> bool {
     let mut values = line.field(5).map_or_default(Field::repetitions).iter();
     let is_word = |text: String| !absent::is_number(&text) && !is_answer(&text);
     line.text(2).is_some_and(|kind| TEXTS.contains(&kind))
