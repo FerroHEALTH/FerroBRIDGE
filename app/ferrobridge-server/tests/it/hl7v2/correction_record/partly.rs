@@ -187,7 +187,7 @@ async fn a_message_stored_whole_says_so_again_after_a_later_one() -> Result<(), 
     let ack = laboratory.serving.send(first.as_bytes()).await?;
     assert!(ack.contains("MSA|AA|"), "{ack}");
     assert!(!ack.contains(IN_PART), "it was stored whole: {ack}");
-    assert!(listed_as(&queue, FINAL).await?.is_empty());
+    assert_eq!(0, listed_as(&queue, FINAL).await?.len());
     Ok(())
 }
 
