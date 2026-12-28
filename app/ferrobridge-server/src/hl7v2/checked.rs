@@ -16,12 +16,14 @@ use fhirconnect::engine::origin::MessageType;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{Settled, lost, unsettled};
 use crate::hl7v2::exchange::local;
+use crate::hl7v2::intake::{self, Trigger};
 use crate::hl7v2::{
     absent, author, collection, message_type_of, number, origin, pending, status, times,
 };
 use crate::sources::document::Mllp;
 
-/// A mapped message whose patient identifiers each name their system.
+/// A mapped message, of whose patients each that has a number in a domain of the
+/// source has no number without a system.
 pub(super) struct Checked {
     /// The message type.
     pub(super) message_type: MessageType,
@@ -39,8 +41,9 @@ pub(super) struct Checked {
 ///
 /// # Errors
 ///
-/// Returns [`Settled::Unregistered`] for a PID-3 assigning authority the
-/// identifier registry left unsettled, [`Settled::Time`] for the time of a
+/// Returns [`Settled::Unregistered`] for a patient no number of a known authority
+/// names, when the identifier registry left one of PID-3 unsettled,
+/// [`Settled::Time`] for the time of a
 /// result that is none, for one whose zone neither the message nor its source
 /// names, for one from after its own message and for a vaccination from before the
 /// birth of its patient, [`Settled::PatientNumber`]
@@ -54,9 +57,7 @@ pub(super) fn checked(
 ) -> Result<Checked, Settled> {
     tally.outcomes = mapped.counts();
     let unsettled = unsettled(mapped.outcomes());
-    if !unsettled.is_empty() {
-        return Err(Settled::Unregistered(unsettled));
-    }
+    let unsettled_at = number::unsettled_at(mapped.outcomes());
     if let Some(at) = times::unreadable(inbound.parsed().message()) {
         return Err(Settled::Time(times::Fault::Unreadable(at)));
     }
@@ -100,8 +101,24 @@ pub(super) fn checked(
     let mut bundle = mapped.into_bundle();
     pending::leave_out(&mut bundle, &pending);
     absent::state(&mut bundle, &bare, (&words, &judged));
-    number::identify(&mut bundle, message, mllp.patient_number_system.as_deref())
-        .map_err(Settled::PatientNumber)?;
+    let system = mllp.patient_number_system.as_deref();
+    number::identify(&mut bundle, message, system, &origins).map_err(Settled::PatientNumber)?;
+    let domains = mllp.domains();
+    let beside = number::set_aside(&mut bundle, message, (&origins, &domains), &unsettled_at);
+    if !beside.is_known && !unsettled.is_empty() {
+        return Err(Settled::Unregistered(unsettled));
+    }
+    tally.asides.extend(number::told(beside.at, number::ASIDE));
+    if let Some(trigger @ (Trigger::Upsert | Trigger::Merge)) = intake::trigger(message) {
+        let foreign = number::foreign(&mut bundle, message, (&origins, &domains));
+        tally.asides.extend(number::told(foreign, number::FOREIGN));
+        if trigger == Trigger::Merge {
+            let unmerged = intake::unmerged(message, &bundle, &domains);
+            tally
+                .asides
+                .extend(number::told(unmerged, number::UNMERGED));
+        }
+    }
     let made = message.header().and_then(|header| header.text(7));
     let made = made.and_then(|made| times::instant(made, &zones));
     tally.untimed = collection::place(

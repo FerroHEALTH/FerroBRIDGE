@@ -7,7 +7,7 @@
 
 use ferrobridge_hl7v2::decode::{self, Charset};
 use ferrobridge_hl7v2::parse::Message;
-use ferrobridge_server::hl7v2::intake::{Trigger, Unidentified, events, trigger};
+use ferrobridge_server::hl7v2::intake::{Trigger, Unidentified, events, trigger, unmerged};
 use ferrobridge_server::identity::death::Death;
 use ferrobridge_server::identity::message::{MessageKey, MessageSender};
 use ferrobridge_server::identity_source::domains::Domains;
@@ -311,12 +311,78 @@ fn a_patient_named_in_another_senders_domain_is_unidentified_at_pid_3() {
             &key(1)
         )
     );
-    // MRG-1 is paired with the first PID-3, so a later one of its own does not save the merge.
+    // PID-3 does not say which authority gave the number of the source's domain.
     let merge = adt("A40", &["MRG|PAT-0001^^^NORTHHOSP^MR"]);
     let second = numbered(&[(OTHER, "PAT-0002"), (SYSTEM, "PAT-0003")]);
     assert_eq!(
         unidentified,
         events(&merge, &second, (Trigger::Merge, &domains()), &key(1))
+    );
+}
+
+/// Returns an A40 whose PID-3 is `numbers` and whose MRG-1 is `priors`.
+fn merge(numbers: &str, priors: &str) -> Message {
+    message(&[
+        "MSH|^~\\&|ADMIT|NORTHHOSP|EHR|SOUTH|20260925090000+0200||ADT^A40^ADT_A39|MSG-A40|P|2.5.1",
+        "EVN||20260925085900+0200",
+        &format!("PID|1||{numbers}||Doe^Anna^^^^^L||19920304|F"),
+        &format!("MRG|{priors}"),
+    ])
+}
+
+/// The number of an insurer beside the one of the hospital, in PID-3, in MRG-1 and in
+/// both, at any place, merges the two numbers of the hospital and no other.
+#[test]
+fn a_merge_pairs_the_numbers_of_the_domain_of_its_source() -> Result<(), Box<dyn std::error::Error>>
+{
+    let own = numbered(&[(SYSTEM, "PAT-0003")]);
+    for (numbers, priors, beside) in [
+        (
+            "X-7^^^INSURER~PAT-0003^^^NORTHHOSP",
+            "PAT-0001^^^NORTHHOSP",
+            0,
+        ),
+        (
+            "PAT-0003^^^NORTHHOSP",
+            "X-6^^^INSURER~PAT-0001^^^NORTHHOSP",
+            1,
+        ),
+        (
+            "X-7^^^INSURER~PAT-0003^^^NORTHHOSP",
+            "X-6^^^INSURER~PAT-0001^^^NORTHHOSP",
+            1,
+        ),
+    ] {
+        let merge = merge(numbers, priors);
+        let stored = events(&merge, &own, (Trigger::Merge, &domains()), &key(1))?;
+        let [statement] = stored.as_slice() else {
+            return Err(format!("one event, got {stored:?}").into());
+        };
+        assert_eq!(
+            (SYSTEM, "PAT-0001"),
+            (statement.tenant.as_str(), statement.event.entity.as_str()),
+            "{numbers} {priors}"
+        );
+        assert_eq!(beside, unmerged(&merge, &own, &domains()).len(), "{priors}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_merge_that_only_an_insurer_numbers_twice_merges_nobody() {
+    let own = numbered(&[(SYSTEM, "PAT-0003")]);
+    // The prior number is of the insurer alone, so nothing says whom the hospital ends.
+    let insured = merge("X-7^^^INSURER~PAT-0003^^^NORTHHOSP", "X-6^^^INSURER");
+    let at = |segment, field| Err(Unidentified { segment, field });
+    assert_eq!(
+        at("MRG", 1),
+        events(&insured, &own, (Trigger::Merge, &domains()), &key(1))
+    );
+    // The insurer and the hospital gave the same number, so its authority is not known.
+    let alike = merge("PAT-0003^^^INSURER~PAT-0003^^^NORTHHOSP", "X-6^^^INSURER");
+    assert_eq!(
+        at("PID", 3),
+        events(&alike, &own, (Trigger::Merge, &domains()), &key(1))
     );
 }
 

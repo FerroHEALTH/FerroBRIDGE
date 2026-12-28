@@ -121,6 +121,31 @@ bridge asks about the number as it came: whether the domain and the number
 exist is the identity source's to say, and one it does not know is answered
 `AE` too.
 
+### More than one number in PID-3
+
+PID-3 repeats, so a patient can come with the number of an insurer, a national
+register or another hospital beside your own. **The number in the first of the
+`patient_domains` that PID-3 has one in says who the patient is**, wherever it
+stands in the field. The others never do, and they never refuse the message:
+
+| The other number | What happens to it |
+|---|---|
+| Of another domain in `patient_domains` | Handed on to the patient index with a registration |
+| Of a registered authority outside `patient_domains` | Not handed on. A registration is answered with a warning at its place in PID-3 |
+| Of an authority the terminology server does not register, or registers more than once | Not stored and asked of nobody. A warning at its place in PID-3 |
+| Without an authority | The same, when the source names no `patient_number_system` or PID-3 has a number of that system already |
+| A second number in the same domain | The first in the field decides, and a registration hands on both |
+| The same number twice, such as once as `PI` and once as `MR` | One number: its type (CX.5) decides nothing |
+
+A warning names the place and never the number. With no number in
+`patient_domains`, the message is answered `AE` and names each authority that is
+not registered. To take the numbers of an authority, load an identifier
+`NamingSystem` for it on the terminology server and add its system to
+`patient_domains`, after your own: a domain listed there can say who a patient is.
+
+A terminology server that cannot be reached refuses the message with `AR`, since
+the number it was asked about can be the one that decides.
+
 A source that a release before v0.0.44 stored has no `patient_domains`. Each of
 its messages is answered `AR` and enters the failures queue as
 `patient-domains-missing`, so the sender keeps the message and sends it again.
@@ -403,9 +428,12 @@ the patient with the identity source and ensure its one EHR
   - The bridge knows what the index holds only from the messages it handed on itself.
 - A40 and A47 store the source's merge statement: the prior identifier in
   MRG-1 is replaced by the identifier in PID-3, which reaches the identity
-  source as a Resolve Duplicate. MRG-1 must name the same assigning
-  authority as PID-3; otherwise the message is answered `AE` at MRG-1. The
-  first identifier of PID-3 must be in the source's `patient_domains`.
+  source as a Resolve Duplicate. The bridge merges the two numbers of one
+  assigning authority: the first of the source's `patient_domains` that has a
+  number in both fields, whatever other numbers stand beside them. Without such a
+  pair the message is answered `AE` at MRG-1, or at PID-3 when that has no number
+  in `patient_domains`. A warning names each other number in MRG-1, which is not
+  merged.
 - A [repeated message](#a-repeated-message) stores nothing again. Another
   message under the same MSH-10 is an event of its own. An event stamped
   (EVN-2, or MSH-7 when EVN-2 has no time) before the one its patient already applied or waits on is
@@ -962,6 +990,7 @@ The structure corrections built into the bridge:
 | `segment-pid-to-appointment` | override | Writes PID-2, PID-3 and PID-4 into the identifier of the Appointment's patient references, so the message keeps one Patient where the guide's `(Patient)` rows would create one per row (#336) |
 | `message-adt-a05-to-bundle`, `message-adt-a09-to-bundle` | override | Names the PD1 row `ADT_A05.PD1` and `ADT_A09.PD1`, where the guide names it `ADT_A01.PD1`, which leaves ADT_A05 and ADT_A09 with no message map (#332) |
 | `message-adt-a03-to-bundle` | added | ADT_A03 (A03 discharge), from the rows of the guide's ADT_A01 map at the same paths (#256) |
+| `message-adt-a12-to-bundle` | added | ADT_A12 (A12 cancel transfer from v2.5 on, where v2.4 sends ADT_A09), from the rows of the ADT_A09 map, whose segments and paths it shares (#3643) |
 | `message-bar-p01-to-bundle` | added | BAR_P01 (P01 add patient accounts), from the ADT_A01 rows for the segments the two share, the visit segments under `VISIT`; GT1, UB1, UB2, ACC and DRG have no segment map in the guide and are counted unmapped (#256) |
 | `message-orl-o22-to-bundle` | added | ORL_O22 (the laboratory order response), from the guide's OML_O21 rows under `RESPONSE`, with the MSA row into `MessageHeader.response` (#256) |
 | `message-oul-r22-to-bundle` | added | OUL_R22 (the specimen-oriented observation), from the guide's ORU_R01 rows at the OUL_R22 paths; the OBR row into a Specimen is left out, since SPM carries the specimen (#256) |

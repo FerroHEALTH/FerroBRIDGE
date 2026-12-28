@@ -153,7 +153,7 @@ pub struct Unsettled {
 /// run's `outcomes`, each once.
 ///
 /// The patient's identifier is the source identifier the identity source is
-/// asked by, so one with no system refuses the message before the ingest.
+/// asked by, so a patient with no other one refuses the message before the ingest.
 #[must_use]
 pub fn unsettled(outcomes: &[Outcome]) -> Vec<Unsettled> {
     let mut found: Vec<Unsettled> = Vec::new();
@@ -211,7 +211,7 @@ impl Unsettled {
     fn text(&self) -> String {
         if self.systems.is_empty() {
             return format!(
-                "PID-3 names the assigning authority {}, which no identifier NamingSystem on the terminology server registers, so the patient identifier has no system",
+                "PID-3 names the assigning authority {}, which no identifier NamingSystem on the terminology server registers, so the patient identifier has no system, and no other number of PID-3 is in the patient_domains of the source: register the authority, and name its identifier system in patient_domains if the numbers of this sender are of it",
                 self.authority
             );
         }
@@ -748,13 +748,20 @@ fn of_map_error(error: &MapError) -> (Code, Vec<Error>) {
         ),
         MapError::NoMessageHeader { .. } => (Code::Error, ErrorCode::Application, None),
     };
+    let text = match error {
+        // A sender takes an `AR` for a request to send again, which changes nothing here.
+        MapError::NoMessageMap { .. } => {
+            format!("{error}: this receiver does not take this message, so do not send it again")
+        }
+        _ => error.to_string(),
+    };
     (
         code,
         vec![Error {
             severity: Severity::Error,
             locations: at.into_iter().collect(),
             code: error_code,
-            text: error.to_string(),
+            text,
         }],
     )
 }

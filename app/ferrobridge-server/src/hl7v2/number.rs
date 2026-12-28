@@ -1,18 +1,30 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A patient number that names no assigning authority (PID-3, CX.4 empty).
+//! Which numbers of a patient say who they are, and what becomes of the rest.
 //!
+//! PID-3 repeats, "the list of identifiers (one or more) used by the healthcare
+//! facility to uniquely identify a patient" (HL7 v2.5.1 §3.4.2.3). A number in a
+//! domain of its source says who the patient is. A number whose system is not
+//! known is taken out of the Bundle before anybody is asked who the patient is,
+//! so it can decide nothing, and its sender is told.
+//!
+//! A number can also name no assigning authority (CX.4 empty).
 //! HL7 v2 makes the authority optional, and an analyser sends the bare
 //! number a person typed or scanned. The source says which identifier system
 //! such a number belongs to, and the identity source alone says whether it
 //! knows it: the bridge judges no number. No specification governs the
 //! setting: our own design. No refusal holds the number.
 
-use ferrobridge_hl7v2::parse::{Component, Field, Message};
+use std::collections::BTreeMap;
+
+use ferrobridge_hl7v2::map::Outcome;
+use ferrobridge_hl7v2::parse::{Component, Field, Location, Message, Repetition};
 use fhir_types::codec::Value;
 
+use crate::hl7v2::correction::answer::Aside;
 use crate::hl7v2::origin;
+use crate::identity_source::domains::Domains;
 
 /// Why the patient number of a message was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,59 +44,93 @@ pub struct Refusal {
     pub why: Why,
 }
 
-/// Writes `system` into each patient identifier of `bundle` that `message`
-/// gives without an authority.
+/// What the sender is told of a number whose system is not known.
+pub(super) const ASIDE: &str = "this patient number is not stored, and another one says who the patient is: it names no assigning authority, or one that no identifier NamingSystem on the terminology server registers, or more than one. To hand it on to the patient index, register its authority there and name its identifier system in the patient_domains of the source, after that of the sender's own numbers";
+
+/// What the sender is told of a number of an authority that is not one of its source.
+pub(super) const FOREIGN: &str = "this patient number is not handed on to the patient index, and another one says who the patient is: its identifier system is not in the patient_domains of the source. To hand it on, name it there, after that of the sender's own numbers";
+
+/// What the sender is told of a prior number that a merge leaves as it is.
+pub(super) const UNMERGED: &str = "this prior patient number is not merged: a merge takes one prior number, of the authority that numbers the patient in PID-3 and is in the patient_domains of the source. Send a message for each further number of that authority";
+
+/// The fields of the PID whose numbers become identifiers of the patient, the list
+/// first.
+const NUMBERED: [usize; 4] = [3, 2, 4, 20];
+
+/// What became of the numbers whose system is not known.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Beside {
+    /// Whether a number in a domain of the source names every patient that had one.
+    pub is_known: bool,
+    /// The place of each number that was taken out.
+    pub at: Vec<Location>,
+}
+
+/// Returns what the sender is told of the numbers at `places`, `None` for no place.
+pub(super) fn told(places: Vec<Location>, why: &'static str) -> Option<Aside> {
+    (!places.is_empty()).then_some((places, why))
+}
+
+/// Writes `system` into each patient identifier of `bundle` that PID-3 of
+/// `message` gives without an authority, unless the same PID has a number that
+/// names an authority of that system: the sender says whose that one is.
 ///
 /// A number that names an authority is left as the maps wrote it. Trailing
 /// blanks are no part of a bare one, since `CX.1` is an `ST`, "left justified
 /// with trailing blanks optional" (HL7 v2.5.1 §2.A.1.74); the rest goes on
-/// as it came.
+/// as it came. `origins` says which PID wrote each patient, by its `fullUrl`.
 ///
 /// # Errors
 ///
-/// Returns [`Refusal`] for a number without an authority, in PID-3 or MRG-1,
+/// Returns [`Refusal`] for a PID-3 or MRG-1 of numbers without an authority alone
 /// when `system` is `None`, and for a message that carries a result and names
 /// no patient.
 pub fn identify(
     bundle: &mut Value,
     message: &Message,
     system: Option<&str>,
+    origins: &BTreeMap<String, Location>,
 ) -> Result<(), Refusal> {
-    let mut bare = Vec::new();
     for at in [("PID", 3), ("MRG", 1)] {
-        for text in unassigned(message, at) {
-            if text.trim_end_matches(' ').is_empty() {
-                return Err(Refusal {
-                    at,
-                    why: Why::Missing,
-                });
+        let segments = message.segments().iter();
+        for segment in segments.filter(|segment| segment.id() == at.0) {
+            let numbers = segment.field(at.1).map_or_default(Field::repetitions);
+            if let Some(why) = refused(numbers, system) {
+                return Err(Refusal { at, why });
             }
-            if system.is_none() {
-                return Err(Refusal {
-                    at,
-                    why: Why::NoSystem,
-                });
-            }
-            bare.push(text);
         }
     }
     let mut named = false;
-    for identifier in identifiers(bundle) {
-        named = true;
-        let Value::Object(members) = identifier else {
+    for patient in patients(bundle, message, origins) {
+        named |= !patient.identifiers.is_empty();
+        let (Some(system), Some(pid)) = (system, patient.pid) else {
             continue;
         };
-        if members.contains_key("system") {
+        let mut numbers = patient.identifiers.iter().filter_map(number_of);
+        if numbers.any(|(of, _)| of == system) {
             continue;
         }
-        let number = members
-            .get("value")
-            .and_then(Value::as_str)
-            .filter(|value| bare.contains(value))
-            .map(|value| value.trim_end_matches(' ').to_owned());
-        if let (Some(system), Some(number)) = (system, number) {
-            members.insert(String::from("system"), Value::String(system.to_owned()));
-            members.insert(String::from("value"), Value::String(number));
+        let bare: Vec<&str> = repetitions(message, pid, 3)
+            .iter()
+            .filter(|number| number.is_valued() && !is_assigned(number))
+            .filter_map(Repetition::text)
+            .collect();
+        for identifier in patient.identifiers {
+            let Value::Object(members) = identifier else {
+                continue;
+            };
+            if members.contains_key("system") {
+                continue;
+            }
+            let number = members
+                .get("value")
+                .and_then(Value::as_str)
+                .filter(|value| bare.contains(value))
+                .map(|value| value.trim_end_matches(' ').to_owned());
+            if let Some(number) = number.filter(|number| !number.is_empty()) {
+                members.insert(String::from("system"), Value::String(system.to_owned()));
+                members.insert(String::from("value"), Value::String(number));
+            }
         }
     }
     if !named && origin::carries_results(message) {
@@ -96,26 +142,197 @@ pub fn identify(
     Ok(())
 }
 
-/// Returns the first component of each valued repetition of the field at
-/// `position` of each segment `id` that names no assigning authority (CX.4).
-fn unassigned<'m>(
-    message: &'m Message,
-    (id, position): (&'static str, usize),
-) -> impl Iterator<Item = &'m str> {
-    message
-        .segments()
-        .iter()
-        .filter(move |segment| segment.id() == id)
-        .filter_map(move |segment| segment.field(position))
-        .flat_map(Field::repetitions)
-        .filter(|repetition| {
-            repetition.is_valued() && !repetition.component(4).is_some_and(Component::is_valued)
-        })
-        .map(|repetition| repetition.text().unwrap_or_default())
+/// Returns the place of each number of a PID in `outcomes` whose assigning
+/// authority the identifier registry left unsettled.
+pub(super) fn unsettled_at(outcomes: &[Outcome]) -> Vec<Location> {
+    let places = outcomes.iter().filter_map(|outcome| match outcome {
+        Outcome::Unregistered { at, .. } | Outcome::RegistryAmbiguous { at, .. } => Some(at),
+        _ => None,
+    });
+    let mut found = Vec::new();
+    for at in places {
+        let Some(field) = at.field.filter(|field| NUMBERED.contains(field)) else {
+            continue;
+        };
+        let place = place_of(at.sequence, field, at.repetition.unwrap_or(1));
+        if at.segment == "PID" && !found.contains(&place) {
+            found.push(place);
+        }
+    }
+    found
 }
 
-/// Returns each identifier of each `Patient` of `bundle`.
-fn identifiers(bundle: &mut Value) -> Vec<&mut Value> {
+/// Takes the numbers without a system out of each patient of `bundle` that has one
+/// in `domains`, and returns the place of each in `message`.
+///
+/// A patient without a number in `domains` is left as it is, so nobody is taken for
+/// somebody by what is left. `unsettled` are the places the registry did not settle.
+pub fn set_aside(
+    bundle: &mut Value,
+    message: &Message,
+    (origins, domains): (&BTreeMap<String, Location>, &Domains),
+    unsettled: &[Location],
+) -> Beside {
+    let mut at: Vec<Location> = Vec::new();
+    let mut found = false;
+    let mut unknown = false;
+    for patient in patients(bundle, message, origins) {
+        let is_loose = |identifier: &Value| identifier.get("system").is_none();
+        let mut numbers = patient.identifiers.iter().filter_map(number_of);
+        let is_known = numbers.any(|(system, _)| domains.holds(system));
+        found |= is_known;
+        if !patient.identifiers.iter().any(is_loose) {
+            continue;
+        }
+        if !is_known {
+            unknown = true;
+            continue;
+        }
+        let mut taken = Vec::new();
+        patient.identifiers.retain(|identifier| {
+            let is_kept = !is_loose(identifier);
+            let value = identifier.get("value").and_then(Value::as_str);
+            taken.extend(value.filter(|_| !is_kept).map(str::to_owned));
+            is_kept
+        });
+        let Some(pid) = patient.pid else {
+            at.push(Location::segment("PID", 1).with_field(3));
+            continue;
+        };
+        at.extend(
+            unsettled
+                .iter()
+                .filter(|place| place.sequence == pid && text_at(message, place).is_some())
+                .cloned(),
+        );
+        for value in taken {
+            let is_told = at
+                .iter()
+                .any(|place| place.sequence == pid && text_at(message, place) == Some(&*value));
+            if !is_told {
+                at.extend(places(message, pid, &value).into_iter().next());
+            }
+        }
+    }
+    Beside {
+        is_known: found && !unknown,
+        at,
+    }
+}
+
+/// Returns the place in PID-3 of `message` of each number of a patient of `bundle`
+/// whose system is not in `domains`.
+pub(super) fn foreign(
+    bundle: &mut Value,
+    message: &Message,
+    (origins, domains): (&BTreeMap<String, Location>, &Domains),
+) -> Vec<Location> {
+    let mut found = Vec::new();
+    for patient in patients(bundle, message, origins) {
+        let Some(pid) = patient.pid else {
+            continue;
+        };
+        let numbers = patient.identifiers.iter().filter_map(number_of);
+        for (_, value) in numbers.filter(|(system, _)| !domains.holds(system)) {
+            let mut listed = places(message, pid, value);
+            listed.retain(|at| at.field == Some(3));
+            let at = match listed.as_slice() {
+                [] => continue,
+                [one] => one.clone(),
+                // Two authorities gave the same number, so the field is named alone.
+                _ => Location::segment("PID", pid).with_field(3),
+            };
+            if !found.contains(&at) {
+                found.push(at);
+            }
+        }
+    }
+    found
+}
+
+/// Returns why a field that holds `numbers` is refused, `None` when one of them names
+/// its assigning authority or each has the `system` of its source.
+fn refused(numbers: &[Repetition], system: Option<&str>) -> Option<Why> {
+    let mut valued = numbers.iter().filter(|number| number.is_valued());
+    if valued.clone().any(is_assigned) {
+        return None;
+    }
+    valued.find_map(|number| {
+        let text = number.text().unwrap_or_default();
+        if text.trim_end_matches(' ').is_empty() {
+            Some(Why::Missing)
+        } else {
+            system.is_none().then_some(Why::NoSystem)
+        }
+    })
+}
+
+/// Whether `number` names an assigning authority (CX.4).
+fn is_assigned(number: &Repetition) -> bool {
+    number.component(4).is_some_and(Component::is_valued)
+}
+
+/// Returns the system and the value of `identifier`, when it has both.
+fn number_of(identifier: &Value) -> Option<(&str, &str)> {
+    let member = |name| {
+        let text = identifier.get(name).and_then(Value::as_str);
+        text.filter(|text| !text.is_empty())
+    };
+    Some((member("system")?, member("value")?))
+}
+
+/// Returns the place of a repetition of `field` of the PID `sequence`.
+fn place_of(sequence: usize, field: usize, repetition: usize) -> Location {
+    let mut at = Location::segment("PID", sequence).with_field(field);
+    at.repetition = Some(repetition);
+    at
+}
+
+/// Returns the repetitions of `field` of the PID `sequence` of `message`.
+fn repetitions(message: &Message, sequence: usize, field: usize) -> &[Repetition] {
+    let mut pids = message.segments().iter().filter(|one| one.id() == "PID");
+    pids.nth(sequence.saturating_sub(1))
+        .and_then(|pid| pid.field(field))
+        .map_or_default(Field::repetitions)
+}
+
+/// Returns the number at `place`, `None` when it holds none.
+fn text_at<'m>(message: &'m Message, place: &Location) -> Option<&'m str> {
+    let numbers = repetitions(message, place.sequence, place.field?);
+    numbers.get(place.repetition?.checked_sub(1)?)?.text()
+}
+
+/// Returns each place of the PID `sequence` that holds the number `value`, those of
+/// PID-3 first.
+fn places(message: &Message, sequence: usize, value: &str) -> Vec<Location> {
+    let mut found = Vec::new();
+    for field in NUMBERED {
+        for (place, number) in (1_usize..).zip(repetitions(message, sequence, field)) {
+            if number.text() == Some(value) {
+                found.push(place_of(sequence, field, place));
+            }
+        }
+    }
+    found
+}
+
+/// A `Patient` of a Bundle.
+struct Patient<'b> {
+    /// The PID it was written from, from 1; `None` when that is not known.
+    pid: Option<usize>,
+    /// Its identifiers.
+    identifiers: &'b mut Vec<Value>,
+}
+
+/// Returns each `Patient` of `bundle` that has identifiers, with the PID of
+/// `message` it was written from: the only one, or the one `origins` names.
+fn patients<'b>(
+    bundle: &'b mut Value,
+    message: &Message,
+    origins: &BTreeMap<String, Location>,
+) -> Vec<Patient<'b>> {
+    let mut pids = message.segments().iter().filter(|one| one.id() == "PID");
+    let is_alone = pids.next().is_some() && pids.next().is_none();
     let Value::Object(document) = bundle else {
         return Vec::new();
     };
@@ -124,12 +341,20 @@ fn identifiers(bundle: &mut Value) -> Vec<&mut Value> {
     };
     let mut found = Vec::new();
     for entry in entries {
+        let origin = entry.get("fullUrl").and_then(Value::as_str);
+        let origin = origin.and_then(|url| origins.get(url));
+        let origin = origin.filter(|at| at.segment == "PID");
+        let pid = if is_alone {
+            Some(1)
+        } else {
+            origin.map(|at| at.sequence)
+        };
         if let Value::Object(entry) = entry
             && let Some(Value::Object(resource)) = entry.get_mut("resource")
             && resource.get("resourceType").and_then(Value::as_str) == Some("Patient")
             && let Some(Value::Array(identifiers)) = resource.get_mut("identifier")
         {
-            found.extend(identifiers);
+            found.push(Patient { pid, identifiers });
         }
     }
     found
@@ -137,10 +362,12 @@ fn identifiers(bundle: &mut Value) -> Vec<&mut Value> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use ferrobridge_hl7v2::decode::Charset;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::{Refusal, Value, Why, identify};
+    use super::{Domains, Location, Refusal, Value, Why, identify, set_aside};
 
     const SYSTEM: &str = "https://example.org/fhir/sid/mrn";
 
@@ -168,10 +395,12 @@ mod tests {
             r#"{{"resourceType":"Bundle","entry":[{{"resource":{{"resourceType":"Patient"{identifier}}}}}]}}"#
         ))
         .expect("a JSON document");
-        identify(&mut bundle, &message, system)?;
-        let held = super::identifiers(&mut bundle);
+        let origins = BTreeMap::new();
+        identify(&mut bundle, &message, system, &origins)?;
+        let held = super::patients(&mut bundle, &message, &origins);
         let member = |name| {
             held.first()
+                .and_then(|patient| patient.identifiers.first())
                 .and_then(|identifier| identifier.get(name))
                 .and_then(Value::as_str)
                 .map(str::to_owned)
@@ -212,6 +441,40 @@ mod tests {
             identified("H-1^^^NORTHLAB^MR", Some(SYSTEM)),
             Ok((None, Some(String::from("H-1"))))
         );
+    }
+
+    /// Two patients in one message: the second has only a number of an authority
+    /// nobody registered, which reads as the bare number of the first.
+    #[test]
+    fn a_bare_number_of_one_patient_is_never_given_to_another() {
+        let text = "MSH|^~\\&|LAB|NORTHLAB|||20260925143000||ORU^R01|1|P|2.4\r\
+                    PID|1||10234\rOBX|1|ST|Chol||5.4\r\
+                    PID|2||10234^^^INSURER^HC\rOBX|1|ST|Chol||5.4\r";
+        let message = lex(text, Charset::Ascii)
+            .expect("the message lexes")
+            .message;
+        let mut bundle: Value = serde_json::from_str(
+            r#"{"resourceType":"Bundle","entry":[
+                {"fullUrl":"urn:a","resource":{"resourceType":"Patient","identifier":[{"value":"10234"}]}},
+                {"fullUrl":"urn:b","resource":{"resourceType":"Patient","identifier":[{"value":"10234"}]}}
+            ]}"#,
+        )
+        .expect("a JSON document");
+        let origins = BTreeMap::from([
+            (String::from("urn:a"), Location::segment("PID", 1)),
+            (String::from("urn:b"), Location::segment("PID", 2)),
+        ]);
+        identify(&mut bundle, &message, Some(SYSTEM), &origins).expect("a number for each");
+        let domains = Domains::new(vec![String::from(SYSTEM)], "the test");
+        let unsettled = [super::place_of(2, 3, 1)];
+        let beside = set_aside(&mut bundle, &message, (&origins, &domains), &unsettled);
+        assert!(!beside.is_known, "nobody knows the second patient");
+        let held = super::patients(&mut bundle, &message, &origins);
+        let numbers: Vec<_> = held
+            .iter()
+            .map(|patient| patient.identifiers.first().and_then(super::number_of))
+            .collect();
+        assert_eq!(vec![Some((SYSTEM, "10234")), None], numbers);
     }
 
     #[test]
