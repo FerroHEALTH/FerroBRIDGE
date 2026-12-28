@@ -7,7 +7,7 @@
 //! `110106`), so every record is of that event: its creation (`C`), each
 //! answer to a receiver with the `recipient` it named (`R`), each refused
 //! passcode (`R`, a minor failure), its revocation (`D`) and its end by
-//! expiry, lockout or last use (`D`, by the system). A record names the
+//! expiry, lockout, last use or the erasure of the record (`D`, by the system). A record names the
 //! person by the patient id of their token and the link by its handle; never
 //! the manifest id, the key, a file or a passcode. No BALP pattern describes
 //! a link, so a record claims no profile (no specification governs these
@@ -61,7 +61,7 @@ pub enum Event<'a> {
     },
     /// The person revoked it.
     Revoked,
-    /// It ended by expiry, lockout or last use.
+    /// It ended by expiry, lockout, last use or the erasure of the record.
     Ended(Ending),
 }
 
@@ -175,5 +175,6 @@ const fn ending_code(ending: Ending) -> &'static str {
         Ending::Revoked => "revoked",
         Ending::Locked => "locked",
         Ending::Used => "used",
+        Ending::Erased => "erased",
     }
 }

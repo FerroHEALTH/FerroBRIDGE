@@ -13,6 +13,7 @@ use axum::body::Body;
 use ferrobridge_operator_api::failures::FailureSummary;
 use ferrobridge_server::config::{Config, Process};
 use ferrobridge_server::identity_source::{Running, feed};
+use ferrobridge_server::misfiled::is_half_way;
 use ferrobridge_server::smart::{Smart, SmartSettings};
 use ferrobridge_testkit::oidc::Provider;
 use ferrohealth_smart::kind::IssuerKind;
@@ -269,6 +270,25 @@ async fn an_undone_merge_told_under_two_message_ids_is_one_entry_and_one_move()
     taken(&receiver, &bearer, undone("message-3")).await?;
     assert_eq!(after, records(&case));
     assert!(case.open().await?.is_empty(), "nothing is asked again");
+    Ok(())
+}
+
+/// A dismissed entry can no longer be moved, so the move would stand for ever.
+#[tokio::test]
+async fn an_entry_whose_move_stopped_half_way_is_not_to_be_dismissed() -> Result<(), Box<dyn Error>>
+{
+    let Some(case) = Case::start().await? else {
+        return Ok(());
+    };
+    case.undone().await?;
+    let (_, key) = case.entry(MISFILED).await?;
+    let mut connection = case.store.pool().acquire().await?;
+    assert!(!is_half_way(&mut connection, &key).await?);
+    case.stub.world().refuses_deletions = 1;
+    assert!(case.misfiled.carry(&key, super::DECIDED).await.is_err());
+    assert!(is_half_way(&mut connection, &key).await?);
+    case.misfiled.carry(&key, super::DECIDED).await?;
+    assert!(!is_half_way(&mut connection, &key).await?);
     Ok(())
 }
 

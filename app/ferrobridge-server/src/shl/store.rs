@@ -9,7 +9,7 @@
 //! manifest id, a handle and a location token are stored as their SHA-256,
 //! and the handle is also sealed so its owner can list it, so none is stored
 //! in clear. A link leaves the store whole when it expires, is revoked, is
-//! locked by its passcode attempts, or has given its last answer and its
+//! locked by its passcode attempts, shares a record that was erased, or has given its last answer and its
 //! last location has been used or has lapsed. Every change of one link runs
 //! in one transaction that holds the link's row (`SELECT … FOR UPDATE`), so
 //! replicas count its answers and passcode attempts exactly and serve a
@@ -167,6 +167,8 @@ pub enum Ending {
     Locked,
     /// It gave its last answer and its last file was fetched or lapsed.
     Used,
+    /// The record it shared was erased.
+    Erased,
 }
 
 /// A link that left the store, for its record.
@@ -266,10 +268,40 @@ impl LinkStore {
     ///
     /// Returns [`StoreError::Unsealed`] when `[state.seal]` is absent.
     pub fn open(store: &crate::store::Store) -> Result<Self, StoreError> {
-        Ok(Self {
-            pool: store.pool().clone(),
-            keys: store.seal().cloned().ok_or(StoreError::Unsealed)?,
-        })
+        let keys = store.seal().cloned().ok_or(StoreError::Unsealed)?;
+        Ok(Self::over(store.pool().clone(), keys))
+    }
+
+    /// Returns the links behind `pool`, whose handles are sealed under `keys`.
+    pub(crate) fn over(pool: PgPool, keys: SealKeys) -> Self {
+        Self { pool, keys }
+    }
+
+    /// Removes every link of `owner`, whose record was erased, and returns those that
+    /// left the store. One whose handle does not open goes too and is logged, since no
+    /// record can name it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`sqlx::Error`] when the statement fails.
+    pub(crate) async fn erase(&self, owner: &str) -> Result<Vec<Gone>, sqlx::Error> {
+        let rows = sqlx::query(
+            "DELETE FROM shl_link WHERE owner = $1 \
+             RETURNING id_hash, handle_key_id, handle_sealed, record",
+        )
+        .bind(owner)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut ended = Vec::with_capacity(rows.len());
+        for row in &rows {
+            match self.link_of(row) {
+                Ok((_, link)) => ended.push(gone(&link, Ending::Erased)),
+                Err(error) => {
+                    tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a link of an erased record was removed and its end could not be recorded");
+                }
+            }
+        }
+        Ok(ended)
     }
 
     /// Stores `link` under the manifest id `id` with its sealed `files`.

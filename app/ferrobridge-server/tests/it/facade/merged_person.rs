@@ -314,6 +314,93 @@ async fn the_start_question_tells_a_refusal_from_an_answer() -> Result<(), Box<d
     Ok(())
 }
 
+/// Returns the pseudonym a write to `Patient/<pseudonym>` goes under, or the status of
+/// its refusal.
+async fn written_by(harness: &Harness, pseudonym: &str) -> Result<String, StatusCode> {
+    let client = harness.facade.client().clone();
+    let patients = harness.facade.patients(&client, &Access::Open);
+    let person = patients
+        .person_of_patient(pseudonym)
+        .await
+        .map_err(|refused| refused.status())?;
+    Ok(person.current().id().to_owned())
+}
+
+#[tokio::test]
+async fn a_write_to_the_address_of_a_merged_patient_goes_to_the_survivor()
+-> Result<(), Box<dyn Error>> {
+    let merged = harness().await;
+    mount_asked(&merged.cdr, CURRENT, another(PSEUDONYM, true)).await;
+    mount_asked(&merged.cdr, PSEUDONYM, another(CURRENT, false)).await;
+    for asked in [CURRENT, PSEUDONYM] {
+        let under = written_by(&merged, asked).await;
+        assert_eq!(Ok(CURRENT.to_owned()), under, "{asked}");
+    }
+    // The answers once the merge is undone.
+    let undone = harness().await;
+    for asked in [CURRENT, PSEUDONYM] {
+        let under = written_by(&undone, asked).await;
+        assert_eq!(Ok(asked.to_owned()), under, "{asked}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_write_for_a_pseudonym_nobody_has_is_refused() -> Result<(), Box<dyn Error>> {
+    // PIXm 3.1.0 §2:3.83.4.2.2.2 and §2:3.83.4.2.2.5: how an index answers for a patient it
+    // does not know, and for one it merged or deleted.
+    let nobody = r#"{"resourceType":"Bundle","type":"searchset","total":0}"#;
+    for answer in [
+        refusal(404, "not-found"),
+        ResponseTemplate::new(200).set_body_raw(nobody, "application/fhir+json"),
+    ] {
+        let harness = harness().await;
+        mount_asked(&harness.cdr, PSEUDONYM, answer).await;
+        let client = harness.facade.client().clone();
+        let patients = harness.facade.patients(&client, &Access::Open);
+        let refused = patients.person_of_patient(PSEUDONYM).await;
+        let refused = refused.err().ok_or("nobody has a record to write to")?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, refused.status());
+        assert!(!format!("{refused:?}").contains(PSEUDONYM));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_write_is_refused_where_the_index_does_not_say_who_survived() -> Result<(), Box<dyn Error>>
+{
+    let harness = harness().await;
+    mount_asked(&harness.cdr, CURRENT, another(PSEUDONYM, false)).await;
+    mount_asked(&harness.cdr, PSEUDONYM, another(CURRENT, false)).await;
+    for asked in [CURRENT, PSEUDONYM] {
+        let refused = Err(StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused, written_by(&harness, asked).await, "{asked}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_token_of_a_merged_patient_reaches_the_survivor_and_only_until_the_undo()
+-> Result<(), Box<dyn Error>> {
+    let merged = harness().await;
+    mount_asked(&merged.cdr, CURRENT, another(PSEUDONYM, true)).await;
+    mount_asked(&merged.cdr, PSEUDONYM, another(CURRENT, false)).await;
+    let undone = harness().await;
+    for (harness, admitted) in [(&merged, true), (&undone, false)] {
+        let client = harness.facade.client().clone();
+        let patients = harness.facade.patients(&client, &Access::Open);
+        let survivor = PersonId::new(NAMESPACE, CURRENT)?;
+        let launched = patients
+            .known_person(PSEUDONYM)
+            .await
+            .map_err(|refused| format!("the lookup was refused: {refused:?}"))?
+            .ok_or("the launch patient")?;
+        assert_eq!(admitted, launched.holds(&survivor));
+        assert!(!launched.holds(&PersonId::new(NAMESPACE, "synthetic-pseudonym-third")?));
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_write_goes_to_the_record_of_the_current_pseudonym() -> Result<(), Box<dyn Error>> {
     let cdr = MockServer::start().await;
