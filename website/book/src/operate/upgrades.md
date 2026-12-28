@@ -289,7 +289,7 @@ for a professional does not take it without two settings. For FerroEHR, in this 
 
 1. **Before the upgrade**, give FerroBRIDGE's client in FerroEHR a `commit_composition` grant with the
    origin `device` and an issuer for your systems.
-2. Then set `device_identifier_issuer` with that issuer in the source of each laboratory. With the
+2. Then, still before the upgrade, set `device_identifier_issuer` with that issuer in the source of each laboratory. With the
    setting and a grant with the origin `relay` alone, FerroEHR takes the system for a health professional.
 3. **After the upgrade**, look at the failures queue for `clinician-not-named`: a grant or a setting is
    missing for that sender. Ask the laboratory to send again what was refused, also before the upgrade.

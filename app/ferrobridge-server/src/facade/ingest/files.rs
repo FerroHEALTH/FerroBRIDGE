@@ -116,10 +116,10 @@ fn overtaken(
     let stood: BTreeSet<&str> = before.files.iter().map(|(data, _)| *data).collect();
     let stands: BTreeSet<&str> = after.files.iter().map(|(data, _)| *data).collect();
     let kept: BTreeSet<&str> = stood.intersection(&stands).copied().collect();
-    let uids = after.beyond(&before).filter_map(|one| uid(one.node));
+    let brought = after.beyond(&before);
+    let uids = brought.iter().filter_map(|one| uid(one.node));
     let changed: BTreeSet<String> = uids.map(str::to_owned).collect();
-    let is_changed =
-        after.beyond(&before).next().is_some() || before.beyond(&after).next().is_some();
+    let is_changed = !brought.is_empty() || !before.beyond(&after).is_empty();
     if is_changed {
         let told = (!kept.is_empty()).then_some((Apart::File, changed));
         return (kept.into_iter().map(str::to_owned).collect(), told);
@@ -142,8 +142,7 @@ fn overtaken(
 pub(super) fn brings_a_value(before: &Value, after: &Value) -> bool {
     let [before, after] = [before, after].map(Results::of);
     let stood: BTreeSet<&str> = before.files.iter().map(|(data, _)| *data).collect();
-    after.beyond(&before).next().is_some()
-        || after.files.iter().any(|(data, _)| !stood.contains(data))
+    !after.beyond(&before).is_empty() || after.files.iter().any(|(data, _)| !stood.contains(data))
 }
 
 /// A result that is no file, where it stands.
@@ -204,16 +203,24 @@ impl<'v> Results<'v> {
     /// Returns each of its results that `other` does not hold.
     ///
     /// Two organisms can have one answer to one antibiotic, so a result of `other` that stands
-    /// here too is no earlier form of another one.
-    fn beyond<'r>(&'r self, other: &'r Self) -> impl Iterator<Item = &'r Held<'v>> {
+    /// here too is no earlier form of another one, and each is the earlier form of one alone.
+    fn beyond(&self, other: &Self) -> Vec<&Held<'v>> {
         let stands: BTreeSet<&str> = self.values.iter().filter_map(|one| uid(one.node)).collect();
-        self.values.iter().filter(move |one| {
-            !other.values.iter().any(|before| {
+        let mut left: Vec<&Held<'_>> = other.values.iter().collect();
+        let is_new = |one: &&Held<'v>| {
+            let is_earlier = |before: &&Held<'_>| {
                 let name = uid(before.node);
                 let is_free = name.is_none_or(|name| !stands.contains(name));
                 (is_free || name == uid(one.node)) && one.says(before)
-            })
-        })
+            };
+            let of_the_same = |before: &&Held<'_>| before.organism == one.organism;
+            let mut places = left.iter();
+            let place = places
+                .position(|before| of_the_same(before) && is_earlier(before))
+                .or_else(|| left.iter().position(is_earlier));
+            place.map(|place| left.remove(place)).is_none()
+        };
+        self.values.iter().filter(is_new).collect()
     }
 }
 
@@ -355,6 +362,17 @@ mod tests {
         let swapped = json!([culture("A", &[("c", "R")]), culture("B", &[("d", "S")])]);
         assert!(brings_a_value(&before, &swapped), "both corrected");
         let again = json!([culture("A", &[("c", "S")]), culture("B", &[("d", "R")])]);
+        assert!(!brings_a_value(&before, &again), "sent again");
+    }
+
+    #[test]
+    fn an_answer_that_a_second_isolate_of_one_name_gets_is_a_new_value() {
+        let of =
+            |[one, two]: [(&str, &str); 2]| json!([culture("A", &[one]), culture("A", &[two])]);
+        let before = of([("a", "S"), ("b", "R")]);
+        let both = of([("c", "S"), ("d", "S")]);
+        assert!(brings_a_value(&before, &both), "one of them had it");
+        let again = of([("c", "S"), ("d", "R")]);
         assert!(!brings_a_value(&before, &again), "sent again");
     }
 
