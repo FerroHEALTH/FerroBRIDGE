@@ -106,7 +106,7 @@ impl Desk {
 
     /// Starts a second replica over the same state store and intake.
     async fn replica(&self) -> Result<Serving, Box<dyn Error>> {
-        let wiring = (
+        let wiring: super::Wiring = (
             super::listeners(),
             Arc::<Sources>::clone(&self.sources),
             Some(self.inbox.clone()),
