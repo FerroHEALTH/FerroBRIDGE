@@ -11,6 +11,7 @@
 
 use fhir_types::codec::Value;
 
+use crate::engine::outcome::Loss;
 use crate::engine::traverse::functions::MappingCodeError;
 use crate::engine::traverse::functions::Ports;
 
@@ -27,8 +28,12 @@ pub const SINGLE_VALUE: &str = "singleValue";
 /// The function that takes the one name of a device that identifies it best.
 pub const DEVICE_NAME: &str = "deviceName";
 
-/// The function that takes the one person among the authors of a document.
-pub const PERSON_AUTHOR: &str = "personAuthor";
+/// The function that takes the person among the authors of a document who becomes its composer.
+pub const LEAD_AUTHOR: &str = "leadAuthor";
+
+/// The function that takes the persons among the authors of a document that
+/// [`LEAD_AUTHOR`] does not.
+pub const FURTHER_AUTHORS: &str = "furtherAuthors";
 
 /// The function that takes no entry, so each is told: the row of an element the
 /// record has no place for.
@@ -38,8 +43,9 @@ pub const LEFT_OUT: &str = "leftOut";
 /// which an organism would look like one with no antibiotic result.
 pub const NO_NESTED_RESULTS: &str = "noNestedResults";
 
-/// Returns the places in the list of the entries a function takes.
-pub type Choice = fn(&[Value]) -> Vec<usize>;
+/// Returns the places in the list of the entries a function takes, the list being of the
+/// resource beside it.
+pub type Choice = fn(&[Value], &Value) -> Vec<usize>;
 
 /// Every function that chooses, by name.
 pub const CHOICES: &[(&str, Choice)] = &[
@@ -47,8 +53,9 @@ pub const CHOICES: &[(&str, Choice)] = &[
     (STUDY_INSTANCE_UID, study_instance_uid),
     (SINGLE_VALUE, single_value),
     (DEVICE_NAME, device_name),
-    (PERSON_AUTHOR, person_author),
-    (LEFT_OUT, |_entries| Vec::new()),
+    (LEAD_AUTHOR, lead_author),
+    (FURTHER_AUTHORS, further_authors),
+    (LEFT_OUT, |_entries, _resource| Vec::new()),
 ];
 
 /// The types of a device's name, in the order R4 lists them
@@ -70,8 +77,14 @@ const PERSONS: [&str; 4] = [
     "RelatedPerson",
 ];
 
-/// The type an author that is an organisation has.
-const ORGANIZATION: &str = "Organization";
+/// The types an author that is no person has (R4 `Composition.author`).
+const NO_PERSONS: [&str; 2] = ["Organization", "Device"];
+
+/// The modes of an attester that weigh most, the first above the second (R4
+/// composition-attestation-mode): `legal` is one who signs "and accepted legal
+/// responsibility for its content", `professional` one who signs "in their
+/// professional capacity".
+const SIGNING: [&str; 2] = ["legal", "professional"];
 
 /// The uses of an identifier that is not the current one (R4 `Identifier.use`).
 const NOT_CURRENT: [&str; 2] = ["old", "temp"];
@@ -97,7 +110,7 @@ fn text<'a>(element: &'a Value, name: &str) -> Option<&'a str> {
 
 /// Returns the place of the first identifier that is neither old nor
 /// temporary, or every place when all are.
-fn current(entries: &[Value]) -> Vec<usize> {
+fn current(entries: &[Value], _resource: &Value) -> Vec<usize> {
     entries
         .iter()
         .position(|entry| text(entry, "use").is_none_or(|used| !NOT_CURRENT.contains(&used)))
@@ -106,7 +119,7 @@ fn current(entries: &[Value]) -> Vec<usize> {
 
 /// Returns the place of each identifier that is a Study Instance UID, by its
 /// system or by its type. An accession number is none.
-fn study_instance_uid(entries: &[Value]) -> Vec<usize> {
+fn study_instance_uid(entries: &[Value], _resource: &Value) -> Vec<usize> {
     let typed = |entry: &Value| {
         entry
             .get("type")
@@ -145,7 +158,7 @@ pub fn no_nested_results(_element: &Value) -> Result<Ports, MappingCodeError> {
 /// Returns every place when the entries say one value, and none when they differ:
 /// where the record holds one, such as the category of an allergy, one of several
 /// alone would be wrong.
-fn single_value(entries: &[Value]) -> Vec<usize> {
+fn single_value(entries: &[Value], _resource: &Value) -> Vec<usize> {
     let one = entries
         .iter()
         .zip(entries.iter().skip(1))
@@ -160,7 +173,7 @@ fn single_value(entries: &[Value]) -> Vec<usize> {
 /// Returns the place of the first name whose type stands first in
 /// [`DEVICE_NAMES`]: the archetype holds one name and no type, so a second one
 /// in the same text would read back as part of the first.
-fn device_name(entries: &[Value]) -> Vec<usize> {
+fn device_name(entries: &[Value], _resource: &Value) -> Vec<usize> {
     let rank = |entry: &Value| {
         DEVICE_NAMES
             .iter()
@@ -174,27 +187,105 @@ fn device_name(entries: &[Value]) -> Vec<usize> {
         .map_or_default(|(place, _)| vec![place])
 }
 
-/// Returns the place of the one person when every other author is an
-/// organisation, and every place otherwise: `COMPOSITION.composer` is "the
-/// person primarily responsible for the content" (openEHR RM 1.1.0 ehr), and of
-/// two persons nothing says which one that is.
+/// Returns the places of the persons among the authors, none when the type of an
+/// author is not known: it may be a person too.
 ///
 /// Each entry is a `Reference` whose `type` the engine states
 /// ([`crate::engine::traverse::functions::MappingFunctions::chosen`]).
-fn person_author(entries: &[Value]) -> Vec<usize> {
-    let of = |kinds: &[&str]| -> Vec<usize> {
-        entries
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| text(entry, "type").is_some_and(|kind| kinds.contains(&kind)))
-            .map(|(place, _)| place)
-            .collect()
+fn persons(entries: &[Value]) -> Vec<usize> {
+    let is_known = |entry: &Value| {
+        is_person(entry) || text(entry, "type").is_some_and(|kind| NO_PERSONS.contains(&kind))
     };
-    let persons = of(&PERSONS);
-    let organisations = of(&[ORGANIZATION]).len();
-    if persons.len() == 1 && organisations.saturating_add(1) == entries.len() {
-        persons
-    } else {
-        (0..entries.len()).collect()
+    if !entries.iter().all(is_known) {
+        return Vec::new();
+    }
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| is_person(entry))
+        .map(|(place, _)| place)
+        .collect()
+}
+
+/// Whether the author `entry` is a person, by the `type` it states.
+fn is_person(entry: &Value) -> bool {
+    text(entry, "type").is_some_and(|kind| PERSONS.contains(&kind))
+}
+
+/// Returns the place of the person among the authors of `document` who becomes its
+/// composer: the one who also attests it, or else the first.
+///
+/// `COMPOSITION.composer` is "the person primarily responsible for the content of the
+/// Composition", one party, and `EVENT_CONTEXT.participations` the "Parties
+/// involved in the healthcare event" (openEHR RM 1.1.0 ehr), so the record has a place
+/// for each person. R4 gives the order of `Composition.author` no meaning, so the
+/// answer names each one that is not the composer ([`aside`]). An attester who is no
+/// author becomes none. No specification says which author it is: our own design.
+fn lead(entries: &[Value], document: &Value) -> Option<usize> {
+    persons(entries).into_iter().min_by_key(|&place| {
+        let weight = entries
+            .get(place)
+            .map_or(usize::MAX, |entry| attests(entry, document));
+        (weight, place)
+    })
+}
+
+/// Returns how much the attestation of `author` in `document` weighs, the least for the
+/// one that weighs most, and the greatest number for an author who attests nothing.
+fn attests(author: &Value, document: &Value) -> usize {
+    document
+        .get("attester")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|attester| {
+            attester
+                .get("party")
+                .is_some_and(|party| is_same(author, party))
+        })
+        .map(|attester| {
+            let mode = text(attester, "mode").unwrap_or_default();
+            SIGNING
+                .iter()
+                .position(|signing| *signing == mode)
+                .unwrap_or(SIGNING.len())
+        })
+        .min()
+        .unwrap_or(usize::MAX)
+}
+
+/// Whether two `Reference`s name one resource, by the reference or by the identifier.
+fn is_same(one: &Value, other: &Value) -> bool {
+    let identified = |held: &Value| {
+        let identifier = held.get("identifier")?;
+        let value = text(identifier, "value")?.to_owned();
+        Some((text(identifier, "system").map(str::to_owned), value))
+    };
+    let literal = text(one, "reference");
+    literal.is_some() && literal == text(other, "reference")
+        || identified(one).is_some_and(|held| identified(other) == Some(held))
+}
+
+/// Returns the place of the [`lead`], and every place when there is none.
+fn lead_author(entries: &[Value], document: &Value) -> Vec<usize> {
+    lead(entries, document).map_or_else(|| (0..entries.len()).collect(), |lead| vec![lead])
+}
+
+/// Returns the places of the persons who are not the [`lead`].
+fn further_authors(entries: &[Value], document: &Value) -> Vec<usize> {
+    let lead = lead(entries, document);
+    persons(entries)
+        .into_iter()
+        .filter(|place| Some(*place) != lead)
+        .collect()
+}
+
+/// Returns what is told of `entry`, which the function `code` does not take: `None`
+/// where the row of another function takes it or tells of it.
+pub(super) fn aside(code: &str, entry: &Value) -> Option<Loss> {
+    match code {
+        FURTHER_AUTHORS => None,
+        LEAD_AUTHOR if is_person(entry) => Some(Loss::FurtherAuthor),
+        _ => Some(Loss::NotStored),
     }
 }
