@@ -27,19 +27,19 @@ pub(super) struct Adt<'a> {
     /// MSH-7, when the message was made, a fixed time when a case does not say.
     pub(super) made: &'a str,
     /// EVN-2, when the event was recorded.
-    recorded: &'a str,
+    pub(super) recorded: &'a str,
     /// EVN-6, when it occurred.
     pub(super) occurred: &'a str,
     /// PV1-2, the patient class.
     pub(super) class: &'a str,
     /// PV1-3, the place.
-    place: &'a str,
+    pub(super) place: &'a str,
     /// PV1-19, the visit number.
-    number: &'a str,
+    pub(super) number: &'a str,
     /// PV1-44, the admit time.
     pub(super) admitted: &'a str,
     /// PV1-45, the discharge time.
-    discharged: &'a str,
+    pub(super) discharged: &'a str,
 }
 
 impl Adt<'_> {

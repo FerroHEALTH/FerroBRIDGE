@@ -33,6 +33,37 @@ const LAST: Oru<'static> = Oru {
 };
 
 impl Laboratory {
+    /// Sends what [`OTHER`]'s laboratory order would change of [`PANEL`], which stands in
+    /// their record and is not theirs. Each message waits, and nothing changes.
+    async fn changes_nothing_as_other(&self) -> Result<(), Box<dyn Error>> {
+        let stands = self.sorted().await?;
+        for (control, status, results) in [
+            ("ORU-B1", "C", &[(POTASSIUM, "4.5", "C")][..]),
+            ("ORU-B2", "F", &[(POTASSIUM, "4.9", "F")]),
+            ("ORU-B3", "F", &[(CHLORIDE, "101", "F")]),
+            ("ORU-B4", "C", &[(POTASSIUM, "5.4", "D")]),
+            (
+                "ORU-B5",
+                "C",
+                &[(POTASSIUM, "5.4", "D"), (SODIUM, "140", "D")],
+            ),
+        ] {
+            let of_other = Oru {
+                control,
+                minute: 25,
+                status,
+                patient: OTHER.patient,
+                results,
+                ..PANEL
+            };
+            let (answered, ack) = self.send(of_other).await?;
+            assert_eq!("AR", answered, "{control}: {ack}");
+            assert!(ack.contains("separated again"), "{control}: {ack}");
+            assert_eq!(stands, self.sorted().await?, "{control}");
+        }
+        Ok(())
+    }
+
     /// Finds the one composition that stands in the record of another person, and
     /// moves it as an operator has the bridge do. Returns the version of the copy.
     async fn carried(&self, store: &Store) -> Result<String, Box<dyn Error>> {
@@ -94,32 +125,7 @@ async fn what_a_person_wrote_before_the_move_is_never_deleted() -> Result<(), Bo
             );
         }
 
-        // Under the number of the person whose record it stands in, it is not theirs either.
-        let stands = laboratory.sorted().await?;
-        for (control, status, results) in [
-            ("ORU-B1", "C", &[(POTASSIUM, "4.5", "C")][..]),
-            ("ORU-B2", "F", &[(POTASSIUM, "4.9", "F")]),
-            ("ORU-B3", "F", &[(CHLORIDE, "101", "F")]),
-            ("ORU-B4", "C", &[(POTASSIUM, "5.4", "D")]),
-            (
-                "ORU-B5",
-                "C",
-                &[(POTASSIUM, "5.4", "D"), (SODIUM, "140", "D")],
-            ),
-        ] {
-            let of_other = Oru {
-                control,
-                minute: 25,
-                status,
-                patient: OTHER.patient,
-                results,
-                ..PANEL
-            };
-            let (answered, ack) = laboratory.send(of_other).await?;
-            assert_eq!("AR", answered, "{control}: {ack}");
-            assert!(ack.contains("separated again"), "{control}: {ack}");
-            assert_eq!(stands, laboratory.sorted().await?, "{control}");
-        }
+        laboratory.changes_nothing_as_other().await?;
 
         let copy = laboratory.carried(&store).await?;
         let container = copy.strip_suffix("::1").ok_or("a first version")?;
