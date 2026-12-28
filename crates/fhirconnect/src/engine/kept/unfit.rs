@@ -14,9 +14,8 @@
 //! differ: the event has one comment, so a volume before a drug would read as one after
 //! it. A panel with no value of its own is an event of its own and is not asked. Neither
 //! is a result with an archetype of its own inside the event, such as each analyte of a
-//! laboratory test: that one has a place for its status, and a status with no code there,
-//! such as `unknown`, is told as any other loss. No specification governs this: our own
-//! design.
+//! laboratory test: that one has a place for its status, and its mapping answers for it. No
+//! specification governs this: our own design.
 
 use std::collections::BTreeSet;
 
