@@ -401,6 +401,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 mapping: String::from(mapping.name()),
                 element: String::from(element),
                 source: Box::new(source),
+                node: None,
             })
     }
 
@@ -415,6 +416,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             mapping: String::from(mapping.name()),
             element: String::from(element),
             source: Box::new(source),
+            node: None,
         })
     }
 }

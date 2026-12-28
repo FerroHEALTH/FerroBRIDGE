@@ -203,6 +203,9 @@ pub enum EngineError {
         /// The refusal the cell returned.
         #[source]
         source: Box<LensError>,
+        /// The `aqlPath` of the node that holds the value, where the element has no form for it
+        /// and the resource would say something else than the record without it.
+        node: Option<String>,
     },
     /// An openEHR value could not be read or written.
     #[error("{mapping} could not carry the openEHR value at {node}")]
@@ -313,6 +316,20 @@ pub enum EngineError {
         node: String,
         /// The occurrences the composition holds.
         count: usize,
+    },
+    /// The record holds a value the element has no form for, and the resource would say
+    /// something else without it ([`crate::engine::kept`]).
+    #[error(
+        "{mapping} has no form for the value at {node} in {element}, and without it the resource \
+         would say something else than the record"
+    )]
+    NoForm {
+        /// The mapping being run.
+        mapping: String,
+        /// The element the value belongs in.
+        element: String,
+        /// The `aqlPath` of the node that holds the value.
+        node: String,
     },
     /// A required child produced no value.
     ///
@@ -655,6 +672,7 @@ impl EngineError {
             mapping: String::from(mapping.name()),
             element: String::from(target.expression().as_str()),
             source: Box::new(source),
+            node: None,
         }
     }
 

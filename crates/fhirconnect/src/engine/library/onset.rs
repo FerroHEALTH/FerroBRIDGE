@@ -95,7 +95,7 @@ pub fn age_to_openehr(element: &Value) -> Result<Ports, MappingCodeError> {
 
 /// Says each component of an ISO 8601 duration (`1 year 10 days`), `None` for a
 /// text that is no plain one.
-fn in_words(iso: &str) -> Option<String> {
+pub(in crate::engine) fn in_words(iso: &str) -> Option<String> {
     let mut said = Vec::new();
     let mut amount = String::new();
     let mut in_time = false;

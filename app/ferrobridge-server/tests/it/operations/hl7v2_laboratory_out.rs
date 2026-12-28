@@ -721,3 +721,152 @@ fn a_result_that_is_a_file_says_why_it_shows_no_value() -> Result<(), Box<dyn Er
     );
     Ok(())
 }
+
+// The reason says that the file is no value of R4, and nothing of the record.
+#[test]
+fn a_file_that_comes_back_with_its_reason_is_stored_without_a_missing_value()
+-> Result<(), Box<dyn Error>> {
+    let mut file = json!({"extension": [{
+        "url": "http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value",
+        "valueAttachment": {"contentType": "application/pdf", "data": "JVBERi0xLjcKJSVFT0Y=",
+            "title": "Report"}}]});
+    let missing = |file: &Value| -> Result<usize, Box<dyn Error>> {
+        let results = [result("11502-2", "Laboratory report", file.clone())];
+        let composition = stored(&bundle(&results, json!({}), &[]))?;
+        Ok(composition.to_string().matches("\"null_flavour\"").count())
+    };
+    let without = missing(&file)?;
+    file["dataAbsentReason"] = json!({"coding": [{
+        "system": "http://terminology.hl7.org/CodeSystem/data-absent-reason",
+        "code": "unsupported"}]});
+    assert_eq!(without, missing(&file)?);
+    Ok(())
+}
+
+/// Gives each result in `composition` that is a quantity the value `held` instead, as another
+/// application can store a bleeding time.
+pub(crate) fn revalued(composition: &mut Value, held: &Value) {
+    match composition {
+        Value::Object(members) => {
+            let is_quantity = members
+                .get("value")
+                .is_some_and(|value| value["_type"] == "DV_QUANTITY");
+            if members.get("archetype_node_id") == Some(&json!("at0001")) && is_quantity {
+                members.insert(String::from("value"), held.clone());
+                return;
+            }
+            members
+                .values_mut()
+                .for_each(|member| revalued(member, held));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| revalued(item, held)),
+        _ => {}
+    }
+}
+
+// NOTE: R4 `Observation.value[x]` has no `Duration`, and `obs-6` has a reason stand only where no
+// value does.
+#[test]
+fn a_duration_goes_alone_with_its_reason_and_the_other_results_stay() -> Result<(), Box<dyn Error>>
+{
+    let minutes = |status: &str| json!({"_type": "DV_DURATION", "value": "PT4M30S", "magnitude_status": status});
+    let texts = [
+        (
+            "=",
+            "The record holds 4 minutes 30 seconds, which FHIR R4 has no form for here",
+        ),
+        (
+            "<",
+            "The record holds < 4 minutes 30 seconds, which FHIR R4 has no form for here",
+        ),
+    ];
+    for (status, text) in texts {
+        let mut composition = stored(&bundle(
+            &[
+                result(
+                    "",
+                    "Bleeding time",
+                    json!({"valueQuantity": quantity(270.0, "s"), "referenceRange": [{"text": "2 to 9 min"}]}),
+                ),
+                result("", "Culture", json!({"valueString": "No growth"})),
+            ],
+            json!({}),
+            &[],
+        ))?;
+        revalued(&mut composition, &minutes(status));
+        let read = answered(&composition)?;
+        let of = |name: &str| read.iter().find(|one| one["code"]["text"] == name);
+        let bleeding = of("Bleeding time").ok_or("the result comes back")?;
+        assert_eq!(
+            Vec::<String>::new(),
+            differs(
+                bleeding,
+                &[
+                    ("/dataAbsentReason/coding/0/code", json!("unsupported")),
+                    ("/dataAbsentReason/text", json!(text)),
+                    ("/referenceRange/0/text", json!("2 to 9 min")),
+                    ("/status", json!("final")),
+                ]
+            )
+        );
+        let has_value = bleeding
+            .as_object()
+            .is_some_and(|members| members.keys().any(|name| name.starts_with("value")));
+        assert!(!has_value, "no other value is made of it: {bleeding}");
+        let culture = of("Culture").ok_or("the other result comes back")?;
+        assert_eq!(json!("No growth"), culture["valueString"], "{culture}");
+        assert!(culture.get("dataAbsentReason").is_none(), "{culture}");
+        let told = read
+            .iter()
+            .find(|one| one["resourceType"] == "OperationOutcome")
+            .ok_or("the reader is told")?
+            .to_string();
+        assert!(told.contains("Observation.value"), "{told}");
+        assert!(told.contains("at0001"), "{told}");
+        assert!(
+            !told.contains("4 minutes") && !told.contains("PT4M30S"),
+            "what is told holds no value: {told}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_duration_among_several_answers_goes_alone_in_its_component() -> Result<(), Box<dyn Error>> {
+    let mut composition = stored(&bundle(
+        &[result(
+            "",
+            "Times",
+            json!({"component": [
+                {"code": {"text": "Times"}, "valueString": "Clotted"},
+                {"code": {"text": "Times"}, "valueQuantity": quantity(270.0, "s")}]}),
+        )],
+        json!({}),
+        &[],
+    ))?;
+    revalued(
+        &mut composition,
+        &json!({"_type": "DV_DURATION", "value": "PT4M30S"}),
+    );
+    let read = observations_of(&composition)?;
+    let one = read.first().ok_or("the result comes back")?;
+    assert_eq!(
+        Vec::<String>::new(),
+        differs(
+            one,
+            &[
+                ("/component/0/valueString", json!("Clotted")),
+                (
+                    "/component/1/dataAbsentReason/coding/0/code",
+                    json!("unsupported")
+                ),
+            ]
+        )
+    );
+    assert!(
+        one.pointer("/component/0/dataAbsentReason").is_none(),
+        "{one}"
+    );
+    assert!(one.get("dataAbsentReason").is_none(), "{one}");
+    Ok(())
+}

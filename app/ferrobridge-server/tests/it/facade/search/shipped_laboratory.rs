@@ -34,6 +34,7 @@ use super::{
     stated_row,
 };
 use crate::operations::hl7v2_laboratory::{PROJECT, bundle, nodes, quantity, result, stored};
+use crate::operations::hl7v2_laboratory_out::revalued;
 use crate::support::{PIX_PATH, pseudonym_answer};
 
 /// The pseudonym domain of the settings of the facade.
@@ -680,5 +681,39 @@ async fn a_composition_written_with_a_null_is_refused_and_no_result_is_answered(
     let search = format!("Observation?patient={SUBJECT}&code=2951-2");
     let (status, body) = get(&harness, &search).await?;
     assert_eq!(StatusCode::BAD_GATEWAY, status, "{body}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_report_with_a_value_fhir_has_no_form_for_is_found_and_says_so()
+-> Result<(), Box<dyn Error>> {
+    let harness = laboratory().await?;
+    let mut composition = potassium(270.0)?;
+    revalued(
+        &mut composition,
+        &json!({"_type": "DV_DURATION", "value": "PT4M30S"}),
+    );
+    mount_rows(&harness.cdr, &[row(VERSION_ONE, &composition)]).await;
+    let (status, body) = get(
+        &harness,
+        &format!("DiagnosticReport?patient={SUBJECT}&_include=DiagnosticReport:result"),
+    )
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let entries = body["entry"].as_array().ok_or("the answer has entries")?;
+    let of = |kind: &str| {
+        let resources = entries.iter().map(|entry| &entry["resource"]);
+        resources
+            .into_iter()
+            .find(|one| one["resourceType"] == kind)
+            .ok_or_else(|| format!("no {kind}: {body}"))
+    };
+    let tag = of("DiagnosticReport")?["meta"]["tag"].to_string();
+    assert!(tag.contains("SUBSETTED") && tag.contains("at0001"), "{tag}");
+    let reason = &of("Observation")?["dataAbsentReason"];
+    assert_eq!("unsupported", reason["coding"][0]["code"], "{body}");
+    let told = of("OperationOutcome")?.to_string();
+    assert!(told.contains("SUBSETTED"), "{told}");
+    assert!(!told.contains("4 minutes"), "{told}");
     Ok(())
 }

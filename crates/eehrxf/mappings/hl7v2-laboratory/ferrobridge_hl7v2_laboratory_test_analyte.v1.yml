@@ -536,6 +536,7 @@ mappings:
       operator: "not empty"
 
   # NOTE: FHIRconnect NULL_FLAVOUR.adoc: a data-absent-reason code is the null flavour of an ELEMENT.
+  # That of a file (the row `fileUnsupported`) says nothing of the record, so it is none.
   - name: "absent"
     with:
       fhir: "$resource.dataAbsentReason.coding"
@@ -543,7 +544,9 @@ mappings:
       type: "NONE"
     fhirCondition:
       targetRoot: "$resource"
-      targetAttribute: "value"
+      targetAttributes:
+        - "value"
+        - "extension('http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value')"
       operator: "empty"
     openehrCondition:
       targetRoot: "$archetype/items[at0001 and name/value='Analyte result']"
@@ -587,6 +590,18 @@ mappings:
       targetRoot: "$archetype"
       targetAttribute: "items[at0001 and name/value='Analyte result']"
       operator: "empty"
+
+  # A duration has no `Quantity` for its limits to stand beside, so its range is the words alone.
+  - name: "rangeOfDuration"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.referenceRange.text"
+      openehr: "$archetype/items[at0003 and name/value='Reference range']"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "items[at0001 and name/value='Analyte result']"
+      operator: "type"
+      criteria: "DV_DURATION"
 
   - name: "flag"
     with:

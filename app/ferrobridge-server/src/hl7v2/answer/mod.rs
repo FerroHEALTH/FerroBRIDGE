@@ -409,6 +409,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         | Cause::TakenOver
         | Cause::NoAcceptedIdentifier
         | Cause::SeveralValues
+        | Cause::NoForm
         | Cause::DeathUnclear
         | Cause::PartyUnreadable
         | Cause::PartyWithheld

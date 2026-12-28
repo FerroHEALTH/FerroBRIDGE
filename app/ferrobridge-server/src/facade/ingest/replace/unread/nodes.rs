@@ -4,13 +4,16 @@
 //! The nodes of an entry as canonical JSON: what one says, what is left of it without
 //! what no read shows, and the way to one below it.
 
+use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::matching::archetype_release_version;
 use openehr_mapping_core::index::matching::node_id_matches;
+use openehr_rm::v1_2::paths::RmPath;
 use serde_json::Value as Json;
 
 use super::super::merge::node_id;
 use super::Below;
 use super::Unread;
+use crate::facade::engine::entry::same;
 
 /// The members of a node that say nothing a read shows of what the node is about.
 const APART: [&str; 5] = ["uid", "links", "feeder_audit", "archetype_details", "name"];
@@ -40,6 +43,40 @@ pub(super) fn spelled(node: &Json, way: &[String]) -> String {
         }
     }
     path
+}
+
+/// Returns the way to the element `path` names in `composition`: one, or that of each
+/// element there without a value, whose null flavour the path of the value does not reach.
+pub(super) fn ways(
+    index: &WebTemplateIndex,
+    composition: &Json,
+    mut path: RmPath,
+) -> Vec<Vec<String>> {
+    let split =
+        |pointer: &str| -> Vec<String> { pointer.split('/').skip(1).map(str::to_owned).collect() };
+    let is_value = |path: &RmPath| {
+        path.segments
+            .last()
+            .is_some_and(|last| last.attribute == "value")
+    };
+    if let Some(one) = index.navigator().instances(composition, &path).first() {
+        let mut way = split(&one.pointer());
+        if is_value(&path) {
+            way.pop();
+        }
+        return vec![way];
+    }
+    if !is_value(&path) {
+        return Vec::new();
+    }
+    path.segments.pop();
+    index
+        .navigator()
+        .instances(composition, &path)
+        .iter()
+        .filter(|element| element.value().get("value").is_none_or(Json::is_null))
+        .map(|element| split(&element.pointer()))
+        .collect()
 }
 
 /// Returns `unread` by the step of its way at `depth`, in the order of the ways.
@@ -161,4 +198,63 @@ pub(super) fn rest_of<'p>(path: &'p str, at: &str) -> Option<&'p str> {
         rest = below;
     }
     Some(rest)
+}
+
+/// Whether `node` is an element that holds a value.
+fn has_value(node: &Json) -> bool {
+    class(node) == "ELEMENT" && node.get("value").is_some_and(|value| !value.is_null())
+}
+
+/// Whether `node` is an element without a value.
+fn is_empty(node: &Json) -> bool {
+    class(node) == "ELEMENT" && !has_value(node)
+}
+
+/// Returns the place in `sent` that is the own one of the value at `place` in `stands`, by the
+/// order of those `is_alike` holds of, when an element without a value was sent there now.
+pub(super) fn own_place(
+    (stands, sent): (&[Json], &[Json]),
+    place: usize,
+    is_alike: impl Fn(&Json) -> bool,
+) -> Option<usize> {
+    stands.get(place).filter(|stood| has_value(stood))?;
+    let before = stands.iter().take(place).filter(|one| is_alike(one));
+    let mut alike = sent.iter().enumerate().filter(|(_, one)| is_alike(one));
+    let (there, one) = alike.nth(before.count())?;
+    (is_empty(one) && !stands.iter().any(|held| same(held, one))).then_some(there)
+}
+
+/// Returns the place in `sent` of the element that gives way to the value at `place` in `stands`:
+/// one that `is_alike` holds of and that has no value, its own one ([`own_place`]) before another.
+///
+/// One that stood without a value already is the last to do so, since it is that one again.
+pub(super) fn gives_way(
+    (stands, sent): (&[Json], &[Json]),
+    place: usize,
+    is_alike: impl Fn(&Json) -> bool,
+) -> Option<usize> {
+    stands.get(place).filter(|stood| has_value(stood))?;
+    let empty = || {
+        let sent = sent.iter().enumerate();
+        sent.filter(|(_, one)| is_empty(one) && is_alike(one))
+    };
+    let is_new = |one: &Json| !stands.iter().any(|held| same(held, one));
+    own_place((stands, sent), place, &is_alike).or_else(|| {
+        let first = empty().find(|(_, one)| is_new(one));
+        first.or_else(|| empty().next()).map(|(place, _)| place)
+    })
+}
+
+/// Whether as many elements with a value are in `sent` at the node of `stood` as in `stands`, so
+/// the update has filled every place there. A template can name one value and one of several
+/// differently, so the names say nothing here.
+pub(super) fn is_filled((stands, sent): (&[Json], &[Json]), stood: &Json) -> bool {
+    let valued = |list: &[Json]| {
+        let at_node = |one: &&Json| node_id_matches(node_id(stood), node_id(one));
+        list.iter()
+            .filter(at_node)
+            .filter(|one| has_value(one))
+            .count()
+    };
+    valued(sent) >= valued(stands)
 }
