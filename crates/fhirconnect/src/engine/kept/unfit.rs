@@ -1,9 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The results of a report that the composition would hold as good     // An observation that is mapped by itself has no report that could speak for its status.
-    found.contained = !asked.is_empty()
-        && contained(document).iter().all(|one| {s.
+//! The results of a report that the composition would hold as good ones.
 //!
 //! An archetype such as the one of an electrocardiogram holds the values of a
 //! report in one event, with one time and no status of each value. A result that
@@ -183,13 +181,15 @@ pub fn unfit<'a>(
             }
         }
     }
-    found.contained = contained(document).iter().all(|one| {
-        local(one).is_none_or(|literal| {
-            text(one, "resourceType") != Some("Observation")
-                || paths_of(arrived, Some(&literal)).is_empty()
-                || asked.contains(literal.as_str())
-        })
-    });
+    // An observation that is mapped by itself has no report that speaks for its status.
+    found.contained = !asked.is_empty()
+        && contained(document).iter().all(|one| {
+            local(one).is_none_or(|literal| {
+                text(one, "resourceType") != Some("Observation")
+                    || paths_of(arrived, Some(&literal)).is_empty()
+                    || asked.contains(literal.as_str())
+            })
+        });
     found
 }
 
