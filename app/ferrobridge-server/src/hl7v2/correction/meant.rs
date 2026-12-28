@@ -213,8 +213,8 @@ pub(super) fn is_lost(
 }
 
 /// Returns the type and the id of each report of `lost`, the results of its patient that
-/// were stored and not found again, beside whose same one the result `one` is stored. It
-/// corrects none, and the message says `said` of its report. `held` is the report among `known` that holds it.
+/// were stored and not found again, beside whose same one the result `one` is stored. A
+/// correction stands beside none. The message says `said` of its report. `held` is the report among `known` that holds it.
 ///
 /// One of another time or specimen is a result of its own, as beside one that was found,
 /// and so is one of another device that agrees. A copy that its own message left is no
@@ -222,7 +222,8 @@ pub(super) fn is_lost(
 ///
 /// # Errors
 ///
-/// Returns the refusal of one that the lost result, if it were found, would refuse.
+/// Returns the refusal of one that corrects a lost result, and of one that the lost result,
+/// if it were found, would refuse.
 // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
 pub(super) fn stands_beside_lost(
     (lost, known): (&[Report], &[Report]),
@@ -231,6 +232,14 @@ pub(super) fn stands_beside_lost(
     one: &Sent<'_>,
 ) -> Result<BTreeSet<(String, String)>, Unsettled> {
     let mut beside = BTreeSet::new();
+    if one.corrects() {
+        let is_lost = is_lost((lost, known), held, (test, said), &one.unit);
+        return if is_lost {
+            Err(one.refused(Why::Unfound))
+        } else {
+            Ok(beside)
+        };
+    }
     if held.is_some_and(|held| held.frame.takes(said)) {
         return Ok(beside);
     }

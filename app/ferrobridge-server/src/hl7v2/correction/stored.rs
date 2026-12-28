@@ -30,7 +30,7 @@ use super::fault::Fault;
 use super::held::HeldBack;
 use super::listed::Replaced;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
-use super::meant::{is_lost, late, stands_beside_lost};
+use super::meant::{late, stands_beside_lost};
 use super::patient::{Patient, of_nobody_else};
 use super::plan::Plan;
 use super::read::Order;
@@ -372,8 +372,10 @@ impl<'f> Settling<'f> {
             let report = holding(&known, (&order.test, &said), &one)?;
             let stands = report.and_then(|place| known.get(place));
             self.keep_none(stands.filter(|report| report.frame.takes(&said)), &mut one);
-            let twice = self.beside_lost((&lost, &known), stands, (&order.test, &said), &one)?;
+            let twice = stands_beside_lost((&lost, &known), stands, (&order.test, &said), &one)?;
             if !twice.is_empty() {
+                let at = Location::segment("OBX", one.sequence());
+                self.again.push((vec![at], BESIDE_UNFOUND));
                 self.stands_twice(facade, (row, &one), twice).await?;
             }
             if !stands.is_some_and(|report| report.frame.takes(&said)) {
@@ -429,35 +431,6 @@ impl<'f> Settling<'f> {
             self.remember((row, &order.test), (said, whole), sent);
         }
         Ok(())
-    }
-
-    /// Holds the result `one` of the ordered `test`, of whose report the message says
-    /// `said`, against those of `lost`, which were stored and not found again, and notes for
-    /// the sender when it stands beside one. Returns the type and the id of the report
-    /// of each of these. `held` is the report among `known` that holds it.
-    ///
-    /// # Errors
-    ///
-    /// Returns the refusal of one that corrects a lost result or speaks against it.
-    fn beside_lost(
-        &mut self,
-        (lost, known): (&[Report], &[Report]),
-        held: Option<&Report>,
-        (test, said): (&Digest, &Frame),
-        one: &Sent<'_>,
-    ) -> Result<BTreeSet<(String, String)>, Unsettled> {
-        if one.corrects() {
-            if is_lost((lost, known), held, (test, said), &one.unit) {
-                return Err(one.refused(Why::Unfound));
-            }
-            return Ok(BTreeSet::new());
-        }
-        let twice = stands_beside_lost((lost, known), held, (test, said), one)?;
-        if !twice.is_empty() {
-            let at = Location::segment("OBX", one.sequence());
-            self.again.push((vec![at], BESIDE_UNFOUND));
-        }
-        Ok(twice)
     }
 
     /// Remembers that the results `sent` are to be recorded in the row `row`.

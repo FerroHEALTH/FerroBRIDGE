@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! Settles the results of a message, one order after the other, and once more without
-//! each one that is held back ([`Held`]).
+//! each one that is held back (`Held`).
 
 use std::collections::BTreeSet;
 
@@ -48,7 +48,7 @@ pub(in crate::hl7v2) fn status_alone(message: &Message) -> Option<held::Fault> {
 ///
 /// `faults` are what the message alone shows of its results. A result that is refused is
 /// held back and the others are settled again without it, when the message `is_parted`:
-/// the failures queue is there to list it ([`Held`]).
+/// the failures queue is there to list it (`Held`).
 ///
 /// # Errors
 ///

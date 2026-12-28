@@ -179,7 +179,7 @@ pub fn without_zone(outcomes: &[Outcome]) -> Option<Location> {
 }
 
 /// Returns where the first of the `TIMED` fields is that holds something and
-/// is no time ([`every_unreadable`]).
+/// is no time.
 #[must_use]
 pub fn unreadable(message: &Message) -> Option<Location> {
     every_unreadable(message).next()
