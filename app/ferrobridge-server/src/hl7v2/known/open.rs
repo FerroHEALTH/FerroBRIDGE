@@ -17,12 +17,14 @@ use ferrobridge_hl7v2::parse::Location;
 use ferrobridge_operator_api::failures::Lane;
 
 use super::doses::{self, Said};
-use super::{Note, Refusal, Settling, Stood, Why, answer, shown, why};
+use super::{Note, Refusal, Settling, Sign, Stood, Why, answer, shown, why};
 use crate::facade::ingest::nodes::Correction;
 use crate::facade::ingest::{Ingest, UnmappedEntries, Update};
 use crate::hl7v2::Face;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::exchange::{Ready, Run};
+use crate::identity::placed::Key;
+use crate::identity::vaccination::Dose;
 
 /// One thing the failures queue lists for a person.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,7 +48,7 @@ pub(super) struct Changed {
     pub(super) position: usize,
     /// The composition it stands in.
     composition: String,
-    /// Where it stands, `None` in the record of another person.
+    /// Where it stands, `None` for one a person has to decide about first.
     update: Option<Update>,
     /// What tells it apart.
     why: Why,
@@ -54,7 +56,7 @@ pub(super) struct Changed {
     at: Location,
     /// What the queue knows it by.
     key: String,
-    /// What the queue knows it by while it awaits its move, `None` for an allergy.
+    /// What the queue knows it by while it awaits its move, `None` where it awaits none.
     awaiting: Option<String>,
     /// The reason the queue lists it with.
     reason: Cow<'static, str>,
@@ -118,6 +120,32 @@ impl Changed {
             ..Self::here(one, position, changed, stood)
         }
     }
+
+    /// Returns `one`, the entry at `position`, which the `sign` finds as `stood`: that one
+    /// is in the record of the patient, and of another person.
+    pub(super) fn of_another(one: &Said, position: usize, sign: Sign, stood: &Stood) -> Self {
+        Self {
+            sequence: one.sequence,
+            position,
+            composition: stood.update.binding.versioned_object_uid.clone(),
+            update: None,
+            why: Why::OfAnother,
+            at: shown(one, sign),
+            key: awaits_decision(&stood.key, &one.dose),
+            awaiting: None,
+            reason: Cow::Borrowed(answer::of_known(Why::OfAnother).1),
+        }
+    }
+}
+
+/// Returns what the queue knows `dose`, a vaccination of the patient whose record the row
+/// `key` is of, by while one of another person stands there in its place.
+pub(super) fn awaits_decision(key: &Key, dose: &Dose) -> String {
+    format!(
+        "vaccination-awaits-decision/{}/{}",
+        key.claim(),
+        dose.content
+    )
 }
 
 /// Returns what tells the vaccination `one`, as it changes the one that stands by what
@@ -160,10 +188,9 @@ impl Settling<'_> {
             if changed.why == Why::Allergy {
                 continue;
             }
-            let awaits = first
-                .as_ref()
-                .is_some_and(|(why, _)| *why == Why::AwaitsMove);
-            if first.is_none() || (changed.why == Why::AwaitsMove && !awaits) {
+            let waits = |why: Why| matches!(why, Why::AwaitsMove | Why::OfAnother);
+            let awaits = first.as_ref().is_some_and(|(why, _)| waits(*why));
+            if first.is_none() || (waits(changed.why) && !awaits) {
                 first = Some((changed.why, changed.at));
             }
         }

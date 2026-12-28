@@ -98,7 +98,7 @@ pub(super) fn reason_of_visit(fault: &stored::Fault) -> Option<(&'static str, &'
         )),
         stored::Fault::Refused(Refusal::Renumbered(_)) => Some((
             "visit-renumbered",
-            "the patient was admitted or released under another visit number than before, and two visits are not joined: send the message under the number the visit has, or end that visit with an A03 and open the new one with an A01",
+            "the patient was released (A07) under another visit number than before, and no visit is open under it: send an A04 with the time it began in PV1-44, or an A13 when that visit was ended too early, and then the A07 again",
         )),
         stored::Fault::Refused(Refusal::Unplaced) => Some((
             "visit-place-unnamed",

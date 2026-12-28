@@ -60,8 +60,17 @@ impl Laboratory {
 
     /// Returns another replica over the same identity map, which reaches the CDR at `url`.
     pub(super) async fn replica(&self, url: &str) -> Result<Facade, Box<dyn Error>> {
+        self.replica_of(std::path::Path::new(MAPPING), url).await
+    }
+
+    /// Returns what [`Laboratory::replica`] returns, with the mappings of the directory `mapping`.
+    pub(super) async fn replica_of(
+        &self,
+        mapping: &std::path::Path,
+        url: &str,
+    ) -> Result<Facade, Box<dyn Error>> {
         let client = CdrClient::new(&CdrConfig::new(self.cdr.base_url().parse()?))?;
-        let set = programs::read_set(std::path::Path::new(MAPPING))?;
+        let set = programs::read_set(mapping)?;
         let sets = std::slice::from_ref(&set);
         let templates = programs::fetch_templates(sets, &client, None).await?;
         let compiled = programs::compile_sets(sets, &templates)?;
@@ -377,6 +386,59 @@ async fn a_message_refused_whole_shows_in_the_report_it_disputes() -> Result<(),
             signed::close(&laboratory.facade, entry).await?;
             assert_eq!(settled(), laboratory.shows().await?, "{name}");
         }
+    }
+    Ok(())
+}
+
+/// The first fault of the message is a potassium without a status, and its sodium says something
+/// else than the one that stands (#3611).
+#[tokio::test]
+async fn a_dispute_beside_an_unreadable_result_shows_as_well() -> Result<(), Box<dyn Error>> {
+    let sodium = [(SODIUM, "128", "F")];
+    for next in [
+        [(POTASSIUM, "5.4", ""), (SODIUM, "130", "F")],
+        [(SODIUM, "130", "F"), (POTASSIUM, "5.4", "")],
+    ] {
+        let Some((laboratory, queue, _state)) = listing().await? else {
+            return Ok(());
+        };
+        laboratory.takes(("ORU-1", 10), &sodium).await?;
+        let both = of("ORU-2", 20, &next, "");
+        let ack = laboratory.serving.send(both.as_bytes()).await?;
+        assert!(ack.contains("MSA|AE|"), "{ack}");
+        for (place, (test, value, _)) in (1..).zip(next) {
+            assert!(ack.contains(&format!("OBX^{place}^")), "{test}: {ack}");
+            assert!(!ack.contains(value), "no value: {ack}");
+        }
+        assert!(ack.contains(MARKED), "{ack}");
+        assert_eq!(disputed(1), laboratory.shows().await?);
+        let page = Filter {
+            limit: 50,
+            ..Filter::default()
+        };
+        let page = queue.page(&page).await?;
+        assert_eq!(2, page.total, "the two results and not the message");
+
+        // The same message once more: one sign, one version.
+        let before = laboratory.report_versions().await?;
+        assert!(laboratory.refuses(&both).await?, "it is told again");
+        assert_eq!(before, laboratory.report_versions().await?);
+        assert_eq!(2, open(&queue).await?.len());
+
+        let settles = [(POTASSIUM, "5.4", "F"), (SODIUM, "130", "C")];
+        laboratory.accepted(settling(&settles)).await?;
+        assert_eq!(0, laboratory.shows().await?.1, "nothing is in dispute");
+        let left = open(&queue).await?;
+        assert_eq!(1, left.len(), "the dispute is over: {left:?}");
+        let page = Filter {
+            states: vec![State::NeedsDecision],
+            limit: 50,
+            ..Filter::default()
+        };
+        let page = queue.page(&page).await?;
+        let codes = page.failures.iter().map(|one| one.reason_code.as_str());
+        // Nothing of the refused message stands, so a person closes the unreadable one.
+        assert_eq!(vec!["result-status-missing"], codes.collect::<Vec<_>>());
     }
     Ok(())
 }

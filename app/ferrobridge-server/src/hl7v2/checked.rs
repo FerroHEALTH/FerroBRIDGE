@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::inbound::Inbound;
+use ferrobridge_hl7v2::map::lines::Lines;
 use ferrobridge_hl7v2::map::terminology::Contradicted;
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::map::{Mapped, Outcome};
@@ -45,6 +46,9 @@ pub(super) struct Checked {
     /// The types of its specimens as the maps wrote them, where the bridge changed one.
     pub(super) types: local_values::Types,
 }
+
+/// What the sender is told of a text that is no line of the one before it for certain.
+const TEXTS_APART: &str = "this text has the test (OBX-3) of the text before it and is stored as a result of its own, since nothing says for certain that the two are lines of one text: another field differs (such as the sub-ID, OBX-4), a comment (NTE) stands with one of them, one holds a number, or a line between them deletes its value (`\"\"`). The lines of one text have everything but OBX-1 and OBX-5 in common, so give all of them the same OBX-4";
 
 /// The fields of an OBX that hold its value and what a reader judges it by: the value
 /// (OBX-5), its unit, its range and its flags.
@@ -149,6 +153,7 @@ impl Authorities {
         message: &Message,
         (mllp, origins): (&Mllp, &BTreeMap<String, Location>),
     ) -> Result<Vec<Aside>, Settled> {
+        number::without_blanks(bundle, message, origins);
         let mut asides = Vec::new();
         let domains = mllp.domains();
         let of_source = (origins, &domains);
@@ -239,6 +244,14 @@ pub(super) fn checked(
         .extend(times::without_an_hour(mapped.outcomes()));
     tally.asides.extend(pending::told(&texts));
     tally.asides.extend(absent::told(&words, &judged));
+    let apart = Lines::of(message).apart().to_vec();
+    let apart = apart
+        .into_iter()
+        .map(|line| Location::segment("OBX", line).with_field(3));
+    let apart: Vec<Location> = apart.collect();
+    tally
+        .asides
+        .extend((!apart.is_empty()).then_some((apart, TEXTS_APART)));
     tally.pending = texts;
     tally.unread_analyses = times::unread_analyses(message);
     tally.hours = times::hours_alone(mapped.outcomes());

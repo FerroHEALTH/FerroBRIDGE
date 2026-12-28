@@ -15,6 +15,10 @@
 //! A value of an element that takes a code of FHIR alone stands in the
 //! extension [`RECORDED`] when no code says the same. An application may ignore
 //! an extension it does not know, so a resource with a `note` quotes it there.
+//!
+//! Few applications show a tag either, and a resource that is sent to another server has none. So
+//! an element whose value FHIR has no form for is told in a `note` too, by the name of the
+//! element ([`tell_left`]).
 
 use std::collections::BTreeSet;
 
@@ -56,6 +60,60 @@ pub(crate) const QUOTED: &str = " in the record: ";
 /// belong to it. A resource that comes back is known to hold it by these words.
 const BELONGING: &str = "Susceptibility or other results belong to this one.";
 
+/// What stands before and after the name of an element in the note of [`tell_left`]. A resource that
+/// comes back is known to hold the note by these words.
+const LEFT: (&str, &str) = (
+    "The record holds a value for ",
+    " that FHIR R4 has no form for here. Read it in the openEHR record.",
+);
+
+/// Tells in a `note` of `body` each element of it that `losses` say the record holds a value for and
+/// FHIR has no form for.
+///
+/// The value of a result has a `dataAbsentReason` in its place, which says the same.
+pub(super) fn tell_left(body: &mut Object, resource_type: &str, losses: &[Warning]) {
+    let elements: BTreeSet<&str> = losses
+        .iter()
+        .filter(|warning| matches!(*warning.loss(), Loss::Unread { .. }))
+        .filter_map(|warning| {
+            let element = warning.location().fhir()?.strip_prefix(resource_type)?;
+            element.strip_prefix('.')
+        })
+        .filter(|element| !element.contains('.'))
+        .filter(|element| !(resource_type == "Observation" && *element == "value"))
+        .collect();
+    let (before, after) = LEFT;
+    for element in elements {
+        add_note(body, format!("{before}{}{after}", in_words(element)));
+    }
+}
+
+/// Returns the name of an element as words: `body site` for `bodySite`.
+fn in_words(element: &str) -> String {
+    let mut words = String::new();
+    for letter in element.chars() {
+        if letter.is_ascii_uppercase() {
+            words.push(' ');
+        }
+        words.push(letter.to_ascii_lowercase());
+    }
+    words
+}
+
+/// Whether `line` is one that [`tell_left`] writes.
+fn tells_left(line: &str) -> bool {
+    let (before, after) = LEFT;
+    line.starts_with(before) && line.ends_with(after)
+}
+
+/// Adds a note of `text` to `body`.
+fn add_note(body: &mut Object, text: String) {
+    let notes = body.get("note").and_then(Value::as_array);
+    let mut notes = notes.unwrap_or_default().to_vec();
+    notes.push(Value::Object(object([("text", Value::String(text))])));
+    body.insert(String::from("note"), Value::Array(notes));
+}
+
 /// Tags `body` when `losses` say that the record holds more of its entry than
 /// it carries.
 pub(super) fn mark(body: &mut Object, losses: &[Warning]) {
@@ -69,9 +127,12 @@ pub(super) fn mark(body: &mut Object, losses: &[Warning]) {
         })
         .filter_map(|warning| {
             let location = warning.location();
-            location.openehr().or_else(|| location.fhir())
+            let path = location.openehr().or_else(|| location.fhir())?;
+            // An element of the resource that has no value is told, wherever that value stands.
+            let is_of_an_element =
+                location.fhir().is_some() && matches!(*warning.loss(), Loss::Unread { .. });
+            (is_of_an_element || !tells_of_the_method(path)).then_some(path)
         })
-        .filter(|path| !tells_of_the_method(path))
         .map(|path| extension(NOT_CARRIED, "valueString", Value::String(path.to_owned())))
         .collect();
     if !missing.is_empty() {
@@ -108,19 +169,13 @@ pub(super) fn mark_beside(body: &mut Object, uncarried: &str, place: Option<&Pla
             || BELONGING.to_owned(),
             |place| format!("{BELONGING} Read them in {}.", place.readable()),
         );
-        let mut notes = body
-            .get("note")
-            .and_then(Value::as_array)
-            .unwrap_or_default()
-            .to_vec();
-        notes.push(Value::Object(object([("text", Value::String(text))])));
-        body.insert(String::from("note"), Value::Array(notes));
+        add_note(body, text);
     }
 }
 
-/// Returns `document` without the notes of [`mark_beside`] and of a value in dispute in it, in
-/// a resource it contains or in one of its entries, `None` when it has none: they are no
-/// comment of the laboratory, and the results they speak of may be gone when they come back.
+/// Returns `document` without the notes of [`tell_left`], of [`mark_beside`] and of a value in
+/// dispute in it, in a resource it contains or in one of its entries, `None` when it has none:
+/// they are nobody's comment, and what they speak of may be gone when they come back.
 pub(crate) fn without_belonging(document: &Value) -> Option<Value> {
     let body = document.as_object()?;
     let is_result = body.get("resourceType").and_then(Value::as_str) == Some("Observation");
@@ -129,7 +184,8 @@ pub(crate) fn without_belonging(document: &Value) -> Option<Value> {
         ("entry", each(body.get("entry"), entry_without_belonging)),
         (
             "note",
-            body.get("note").filter(|_| is_result).and_then(own_notes),
+            body.get("note")
+                .and_then(|notes| own_notes(notes, is_result)),
         ),
     ];
     if lists.iter().all(|(_, list)| list.is_none()) {
@@ -172,15 +228,17 @@ fn each(list: Option<&Value>, change: fn(&Value) -> Option<Value>) -> Option<Vec
     })
 }
 
-/// Returns `notes` without the lines that begin with [`BELONGING`] or say that a value is in
-/// dispute ([`is_said`]), `None` when it has none.
-fn own_notes(notes: &Value) -> Option<Vec<Value>> {
+/// Returns `notes` without the lines of [`tell_left`] and, where they are those of a result, the
+/// lines that begin with [`BELONGING`] or say that a value is in dispute ([`is_said`]), `None`
+/// when it has none.
+fn own_notes(notes: &Value, is_result: bool) -> Option<Vec<Value>> {
     let notes = notes.as_array()?;
     let text_of = |note: &Value| note.get("text").and_then(Value::as_str).map(str::to_owned);
     let own = |text: &str| -> Vec<String> {
-        let lines = text
-            .lines()
-            .filter(|line| !(line.starts_with(BELONGING) || is_said(line)));
+        let is_ours = |line: &&str| {
+            tells_left(line) || (is_result && (line.starts_with(BELONGING) || is_said(line)))
+        };
+        let lines = text.lines().filter(|line| !is_ours(line));
         lines.map(str::to_owned).collect()
     };
     let mut kept = Vec::new();
@@ -382,7 +440,7 @@ fn object<const N: usize>(members: [(&str, Value); N]) -> Object {
 mod tests {
     use super::{
         HAS_MEMBER, RECORDED, extension, is_marked, mark, mark_beside, mark_later_draft, object,
-        quote, without_belonging,
+        quote, tell_left, without_belonging,
     };
     use crate::facade::handlers::laboratory_group::Place;
     use fhir_types::codec::{Object, Value};
@@ -469,6 +527,57 @@ mod tests {
         assert_eq!(None, without_belonging(&Value::Object(own)));
     }
 
+    /// A value for `element` that FHIR has no form for, held at `path`.
+    fn left(path: &str, element: &str) -> Warning {
+        let (loss, location) = unread(path).into_parts();
+        Warning::new(loss, location.with_fhir(element))
+    }
+
+    #[test]
+    fn an_element_that_is_left_out_is_told_in_a_note_that_does_not_come_back() {
+        let losses = [
+            left("/data[at0001]/items[at0012]", "Condition.bodySite"),
+            // One of another resource, a part of one, and one that no row reads.
+            left("/data[at0001]/items[at0013]", "Observation.value"),
+            left("/data[at0001]/items[at0014]", "Condition.stage.type"),
+            unread("/data[at0001]/items[at0120]"),
+        ];
+        let words = "The record holds a value for body site that FHIR R4 has no form for here. Read it in the openEHR record.";
+        let mut body = result(&["A synthetic remark"]);
+        body.insert(
+            String::from("resourceType"),
+            Value::String(String::from("Condition")),
+        );
+        let own = body.get("note").cloned();
+        tell_left(&mut body, "Condition", &losses);
+        assert_eq!(
+            Some(words),
+            at(&body, &["note", "1", "text"]).and_then(Value::as_str)
+        );
+        assert_eq!(None, at(&body, &["note", "2"]));
+        assert!(!is_marked(&body), "a strict endpoint takes it");
+        let back = without_belonging(&Value::Object(body)).expect("the note is taken out");
+        assert_eq!(own.as_ref(), back.get("note"));
+    }
+
+    #[test]
+    fn a_result_with_a_reason_in_the_place_of_its_value_has_no_note_beside_it() {
+        let mut body = result(&[]);
+        let losses = [left("/data[at0001]/items[at0001]", "Observation.value")];
+        tell_left(&mut body, "Observation", &losses);
+        assert_eq!(None, body.get("note"));
+    }
+
+    #[test]
+    fn a_note_of_a_diagnosis_that_reads_like_one_of_a_result_stays() {
+        let mut body = result(&["Susceptibility or other results belong to this one."]);
+        body.insert(
+            String::from("resourceType"),
+            Value::String(String::from("Condition")),
+        );
+        assert_eq!(None, without_belonging(&Value::Object(body)));
+    }
+
     #[test]
     fn only_a_result_that_others_belong_to_has_the_note() {
         let mut body = result(&[]);
@@ -517,6 +626,24 @@ mod tests {
             )
         );
         assert_eq!(None, at(&body, &["meta", "tag", "1"]), "one tag");
+    }
+
+    #[test]
+    fn a_value_left_out_of_an_element_is_named_though_it_tells_of_the_method() {
+        let path = "/content[openEHR-EHR-EVALUATION.synthetic.v1]/protocol[at0002]/items[at0003]";
+        let mut body = Object::default();
+        mark(&mut body, &[unread(path)]);
+        assert!(!is_marked(&body));
+        let last = Loss::LastOfMany {
+            path: String::from("Condition.recordedDate"),
+            dropped: 1,
+        };
+        let location = Location::default().with_openehr(path);
+        let last = Warning::new(last, location.with_fhir("Condition.recordedDate"));
+        mark(&mut body, &[last]);
+        assert!(!is_marked(&body), "one value of the method was given");
+        mark(&mut body, &[left(path, "Condition.recordedDate")]);
+        assert!(is_marked(&body));
     }
 
     #[test]

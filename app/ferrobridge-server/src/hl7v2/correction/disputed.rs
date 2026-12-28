@@ -10,10 +10,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrobridge_hl7v2::parse::Message;
+use ferrobridge_hl7v2::ack::{Code, Error};
+use ferrobridge_hl7v2::parse::{Location, Message};
 use ferrobridge_operator_api::failures::Lane;
 use fhir_types::codec::Value;
 
+use super::answer::SHOWN;
 use super::held::{Held, HeldBack, NOTHING_KEPT};
 use super::patient::Patient;
 use super::plan::status::Status;
@@ -51,17 +53,60 @@ pub(in crate::hl7v2) type InDispute = BTreeMap<Key, Vec<Disputing>>;
 
 /// What a message that is refused whole disputes of what stands.
 #[derive(Debug, Clone)]
-pub(in crate::hl7v2) struct Disputed {
+pub struct Disputed {
     /// The results the failures queue lists.
     held: Vec<HeldBack>,
+    /// What the sender is told of each of them, and whether its report is marked for it.
+    told: Vec<(Error, bool)>,
     /// What they dispute.
     by_row: InDispute,
     /// Whether these are all that the message is refused for.
     is_all: bool,
     /// Whether the queue lists all that the message is refused for.
-    pub(super) is_listed: bool,
+    is_listed: bool,
     /// Whether every report says what is in dispute of it.
     pub(super) is_shown: bool,
+}
+
+impl Disputed {
+    /// Whether the failures queue lists each result the message is refused for, so that it
+    /// needs no entry of the message.
+    pub(in crate::hl7v2) const fn is_listed(&self) -> bool {
+        self.is_listed
+    }
+
+    /// Returns the answer `(code, errors)`, which names the first fault of the message alone,
+    /// with an error for each other result.
+    pub(in crate::hl7v2) fn told_after(
+        &self,
+        (code, mut errors): (Code, Vec<Error>),
+    ) -> (Code, Vec<Error>) {
+        let named = |at: &Location| errors.iter().any(|error| error.locations.contains(at));
+        let others = self.told.iter();
+        let others = others.filter(|(error, _)| !error.locations.iter().all(named));
+        let more: Vec<Error> = others
+            .map(|(error, is_marked)| {
+                let mut error = error.clone();
+                if *is_marked && self.is_shown {
+                    error.text.push_str(SHOWN);
+                }
+                error
+            })
+            .collect();
+        errors.extend(more);
+        (code, errors)
+    }
+}
+
+impl Settled {
+    /// Returns what a message that is refused whole disputes of what stands.
+    pub(in crate::hl7v2) fn disputed(&self) -> Option<&Disputed> {
+        match self {
+            Self::Results(refusal) => refusal.disputed.as_deref(),
+            Self::Disputing(_, disputed) => Some(disputed),
+            _ => None,
+        }
+    }
 }
 
 /// Whether `unit`, which is not stored, says something else about the value of `stands`. The
@@ -167,6 +212,9 @@ impl<'f> Settling<'f> {
 
     /// Returns `refused`, for which a message is refused whole, with what the results `held`
     /// back dispute. Those are left out of which nothing says which result they are about.
+    ///
+    /// A result that the message alone shows to be wrong is listed beside the ones that
+    /// dispute what stands, and disputes it as it does in a message that is stored in part.
     pub(super) async fn refuse(
         &mut self,
         facade: &'f Facade,
@@ -174,8 +222,10 @@ impl<'f> Settling<'f> {
         mut held: Held<'_, '_>,
         mut refused: Unsettled,
     ) -> Unsettled {
-        let Unsettled::Refused(refusal) = &mut refused else {
-            return refused;
+        let is_in_part = match &refused {
+            Unsettled::Refused(refusal) => refusal.why == Why::InPart,
+            Unsettled::Unstorable(..) if !held.results.iter().all(HeldBack::is_unreadable) => false,
+            _ => return refused,
         };
         let all = held.results.iter().filter_map(HeldBack::entry).count();
         held.keep_disputing();
@@ -187,25 +237,41 @@ impl<'f> Settling<'f> {
         }
         let mut by_row = std::mem::take(&mut self.disputing);
         let found: BTreeSet<String> = entries_of(&by_row);
-        let is_all = found.len() == all;
-        if refusal.why == Why::InPart {
+        let unreadable = held.results.iter().filter(|one| one.is_unreadable());
+        let unreadable = unreadable.filter_map(HeldBack::entry).map(str::to_owned);
+        let unreadable: BTreeSet<String> = unreadable.collect();
+        let is_all = found.union(&unreadable).count() == all;
+        if is_in_part {
             // It names every result of its report, also those that say what stands.
             for of_row in by_row.values_mut() {
                 of_row.retain(|one| one.dispute.shows);
             }
         }
         by_row.retain(|_, of_row| !of_row.is_empty());
-        let listed = entries_of(&by_row);
+        if by_row.is_empty() {
+            return refused;
+        }
+        let mut listed = entries_of(&by_row);
+        listed.extend(unreadable);
         (held.results).retain(|one| one.entry().is_some_and(|entry| listed.contains(entry)));
-        refusal.disputed = (!by_row.is_empty()).then(|| {
-            Box::new(Disputed {
-                held: held.results,
-                by_row,
-                is_all,
-                is_listed: false,
-                is_shown: false,
-            })
+        let showing = by_row.values().flatten().filter(|one| one.dispute.shows);
+        let showing: BTreeSet<&str> = showing.map(|one| one.entry.as_str()).collect();
+        let is_marked = |one: &HeldBack| one.entry().is_some_and(|entry| showing.contains(entry));
+        let told = held.results.iter();
+        let told = told.map(|one| (one.refused(), is_marked(one))).collect();
+        let whole = Box::new(Disputed {
+            held: held.results,
+            told,
+            by_row,
+            is_all,
+            is_listed: false,
+            is_shown: false,
         });
+        match &mut refused {
+            Unsettled::Refused(refusal) => refusal.disputed = Some(whole),
+            Unsettled::Unstorable(_, disputed) => *disputed = Some(whole),
+            Unsettled::Upstream(_) | Unsettled::State(_) => {}
+        }
         refused
     }
 
@@ -228,9 +294,12 @@ impl Face {
         message: &Message,
         mut settled: Settled,
     ) -> Settled {
-        if let Settled::Results(refusal) = &mut settled
-            && let Some(disputed) = &mut refusal.disputed
-        {
+        let disputed = match &mut settled {
+            Settled::Results(refusal) => refusal.disputed.as_mut(),
+            Settled::Disputing(_, disputed) => Some(disputed),
+            _ => None,
+        };
+        if let Some(disputed) = disputed {
             let held = std::mem::take(&mut disputed.held);
             // Without an entry nobody could close the dispute, so the report shows none.
             if self.list_held(message, (&held, NOTHING_KEPT)).await.is_ok() {

@@ -42,6 +42,10 @@ pub struct Allergy {
     /// Whether a message of changes (IAM) wrote the version that stands, so that it
     /// can hold what an AL1 has no field for: a status, a number, who reported it.
     pub by_change: bool,
+    /// Whether its allergen is a code the terminology server knows. Words, and any other code,
+    /// can say that there is no allergy. An earlier release kept none, which reads as no.
+    #[serde(default)]
+    pub is_known: bool,
 }
 
 impl Allergy {
@@ -70,6 +74,7 @@ impl Allergy {
             number: self.number.clone().or_else(|| again.number.clone()),
             at: self.at.max(again.at),
             listed: self.listed || again.listed,
+            is_known: self.is_known || again.is_known,
             ..self.clone()
         }
     }
@@ -105,6 +110,7 @@ mod tests {
             at: Some(at.parse().expect("a time")),
             listed: true,
             by_change: false,
+            is_known: true,
         };
         let first = stated("2026-12-04T10:00:00Z/2026-12-04T10:00:05Z");
         let last = stated("2026-12-04T10:00:00Z/2026-12-04T10:00:40Z");

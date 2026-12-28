@@ -109,7 +109,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         };
         let party = PartyLens
             .put(&reference, None)
-            .map_err(EngineError::cell(mapping, target))?;
+            .map_err(EngineError::cell(mapping, target.expression().as_str()))?;
         Ok((party.name.is_some() || party.identifiers.is_some()).then_some(party))
     }
 
@@ -129,7 +129,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
         let mut reference = PartyLens
             .get(party)
-            .map_err(EngineError::cell(mapping, target))?;
+            .map_err(EngineError::cell(mapping, target.expression().as_str()))?;
         reference.r#type = kind.map(primitives::Uri::from);
         let element = target.resolved().leaf();
         let value = FhirValue::Reference(Box::new(reference))
@@ -156,7 +156,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         target: &FhirTarget,
         view: &FhirValue,
     ) -> Result<RmValue, EngineError> {
-        let refuse = EngineError::cell(mapping, target);
+        let refuse = EngineError::cell(mapping, target.expression().as_str());
         let FhirValue::Reference(reference) = view else {
             return Err(refuse(LensError::NoCell {
                 rm_type: String::from("PARTY_REF"),
@@ -324,5 +324,5 @@ fn reference_cell(
     read: Result<Reference, LensError>,
 ) -> Result<FhirValue, EngineError> {
     read.map(|reference| FhirValue::Reference(Box::new(reference)))
-        .map_err(EngineError::cell(mapping, target))
+        .map_err(EngineError::cell(mapping, target.expression().as_str()))
 }

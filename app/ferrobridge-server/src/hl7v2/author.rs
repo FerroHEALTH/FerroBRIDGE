@@ -233,37 +233,68 @@ pub fn authors(parsed: &Parsed, bundle: &Value, origins: &BTreeMap<String, Locat
         .filter(|segment| segment.id() == "EVN")
         .collect();
     let mut found = Authors::default();
-    let mut told = BTreeSet::new();
-    let mut others = BTreeSet::new();
+    let mut observers = Observers::default();
     for one in about(parsed, bundle, origins) {
         let named: Vec<&Segment> = (one.places.iter())
             .filter_map(|place| segments.get(*place))
             .chain(operators.iter().copied())
             .collect();
         let composer = clinician_of(message, &named);
-        if is_mapped(one.resource) {
-            for mut places in others_than(composer.as_ref(), segments, &one.results) {
-                // A report and a result of it that a mapping takes too name one place.
-                places.retain(|place| told.insert(*place));
-                if !places.is_empty() {
-                    others.insert(places);
-                }
-            }
-        }
+        observers.add(composer.as_ref(), segments, &one);
         if let Some(mut composer) = composer {
             composer.stated &= !is_told(one.resource);
             found.by_entry.insert(one.url.to_owned(), composer);
         }
     }
-    let at = |(place, repetition): &(usize, usize)| Location {
-        repetition: Some(*repetition).filter(|repetition| *repetition > 1),
-        ..parsed.location(*place).with_field(16)
-    };
-    found.others = others
-        .iter()
-        .map(|places| places.iter().map(at).collect())
-        .collect();
+    found.others = observers.places(parsed);
     found
+}
+
+/// Returns the places of each responsible observer of the reports among `entries`, which are
+/// of `parsed` and stand under the device that measured them.
+pub(super) fn beside_a_device(parsed: &Parsed, entries: &[About<'_>]) -> Vec<Vec<Location>> {
+    let mut observers = Observers::default();
+    for one in entries {
+        observers.add(None, parsed.message().segments(), one);
+    }
+    observers.places(parsed)
+}
+
+/// The responsible observers who are not the author of their report, each by the places of the
+/// OBX that name them and the repetition of its OBX-16.
+#[derive(Default)]
+struct Observers {
+    /// Every place that is named.
+    told: BTreeSet<(usize, usize)>,
+    /// The places of each observer.
+    others: BTreeSet<Vec<(usize, usize)>>,
+}
+
+impl Observers {
+    /// Adds those of the report `one`, whose results are among `segments`, but its `author`.
+    fn add(&mut self, author: Option<&Composer>, segments: &[Segment], one: &About<'_>) {
+        if !is_mapped(one.resource) {
+            return;
+        }
+        for mut places in others_than(author, segments, &one.results) {
+            // A report and a result of it that a mapping takes too name one place.
+            places.retain(|place| self.told.insert(*place));
+            if !places.is_empty() {
+                self.others.insert(places);
+            }
+        }
+    }
+
+    /// Returns where `parsed` names each of them.
+    fn places(&self, parsed: &Parsed) -> Vec<Vec<Location>> {
+        let at = |(place, repetition): &(usize, usize)| Location {
+            repetition: Some(*repetition).filter(|repetition| *repetition > 1),
+            ..parsed.location(*place).with_field(16)
+        };
+        (self.others.iter())
+            .map(|places| places.iter().map(at).collect())
+            .collect()
+    }
 }
 
 /// Returns the place in `message` of the segment that each of `entries` was

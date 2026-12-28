@@ -42,37 +42,151 @@ pub(super) const CARE: [(&str, &[usize]); 5] = [
     ("IN1", &[27]),
 ];
 
-/// The fields of an order, its result and its specimen that change how a result is
-/// read, by HL7 v2.5.1 §7.4.1 to §7.4.3. They are asked for one by one, since the
-/// rest of the segment can stand without them.
+/// Fields of the segments that are stored one by one, with why nobody is told that the record
+/// does not hold them. Every other field that is filled in and not in the record is told, so a
+/// field that is missing here is told and never lost without a word. The book has these rows.
 ///
-/// - `OBR`: the volume, the danger code, the clinical information, the reason, the
-///   collector's comment, the modifier of the procedure, and what the placer and the
-///   filler add to the test, such as its side or the position of the patient.
-/// - `OBX`: the probability, whether the normal range is one of an age, a sex or a race
-///   (OBX-10), the site that was observed and the mood.
-/// - `SPM`: the modifier of the type, the additives, the modifier of the source site,
-///   the collection site, the amount, the description, the risk, whether it is there,
-///   why it was rejected, its quality, whether it suits the test, its condition, and
-///   the type and the condition of its container.
-/// - `NTE`: who the comment is from and what kind of comment it is (§2.15.10).
-pub(super) const OF_A_RESULT: [(&str, &[usize]); 4] = [
-    ("OBR", &[9, 12, 13, 31, 39, 45, 46, 47]),
-    ("OBX", &[9, 10, 20, 22]),
+/// The positions are those of HL7 v2+, which keeps those of every release before it.
+pub(super) const PASSED_OVER: [(&str, &[usize], &str); 29] = [
+    (
+        "OBX",
+        &[2, 3, 5, 6, 11],
+        "The test, its value, its unit and its status: a result without one of them is told or refused by a check of its own",
+    ),
+    (
+        "OBX",
+        &[4],
+        "It ties results together: a message whose groups would be lost is refused",
+    ),
+    ("OBX", &[7], "The reference range is compared by itself"),
+    (
+        "OBX",
+        &[14, 19],
+        "The times of the result: one that cannot be read is told or refused by a check of its own",
+    ),
+    (
+        "OBX",
+        &[16, 18, 23],
+        "Who and what made the result: one that differs from the one the report names is told by a check of its own",
+    ),
+    (
+        "OBX",
+        &[24, 25],
+        "The address and the medical director of the laboratory that OBX-23 names",
+    ),
+    ("OBX", &[21], "A number of the result at its sender"),
+    (
+        "OBR",
+        &[2, 3, 51, 52, 53],
+        "The numbers of the order: the `FEEDER_AUDIT` holds the ones that name it",
+    ),
+    (
+        "OBR",
+        &[4, 25],
+        "The test and the status of the report: checks of their own refuse or tell what is missing",
+    ),
+    (
+        "OBR",
+        &[26],
+        "It ties the order to a result: a message whose groups would be lost is refused",
+    ),
+    (
+        "OBR",
+        &[7, 8],
+        "The times of the measurement: one that cannot be read is refused",
+    ),
+    (
+        "OBR",
+        &[14],
+        "When the laboratory received the specimen: SPM-18 says it too and is asked for, and without an SPM this time is not stored",
+    ),
+    (
+        "OBR",
+        &[22],
+        "When the report was issued: it is stored with the report, one without an hour is told by a check of its own, and one that is no date is left out",
+    ),
+    (
+        "OBR",
+        &[5, 6, 11, 23, 24, 27, 30, 36, 37, 38, 40, 41, 42, 43, 48],
+        "How the order was placed, planned, transported and paid",
+    ),
+    (
+        "OBR",
+        &[10, 16, 17, 28, 34, 35],
+        "Who drew the specimen, ordered, typed and gets a copy: they are stored only where one of them is the author of the report",
+    ),
     (
         "SPM",
-        &[5, 6, 9, 10, 12, 14, 16, 20, 21, 22, 23, 24, 27, 28],
+        &[2, 30, 31, 32],
+        "The numbers of the specimen: the `FEEDER_AUDIT` holds the ones that name it",
     ),
-    ("NTE", &[2, 4]),
-];
-
-/// The fields of an allergy that are asked for one by one, by HL7 v2.5.1 §3.4.6 and
-/// §3.4.7: all but the place, the allergen and the action.
-pub(super) const OF_AN_ALLERGY: [(&str, &[usize]); 2] = [
-    ("AL1", &[2, 4, 5, 6]),
+    (
+        "SPM",
+        &[11, 17],
+        "The role and the time of the specimen: checks of their own refuse what does not hold",
+    ),
+    (
+        "SPM",
+        &[25, 26],
+        "How much of the specimen is left, and how many containers there are",
+    ),
+    (
+        "ORC",
+        &[
+            1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27,
+            28, 29, 30, 31, 32, 33, 34, 36, 37, 38,
+        ],
+        "The numbers of the order, which are in the `FEEDER_AUDIT`, how it was placed and by whom. Its confidentiality (ORC-28) is told by a check of its own",
+    ),
+    (
+        "NTE",
+        &[3],
+        "The comment: a note that is not stored is told as a whole",
+    ),
+    (
+        "RXA",
+        &[1, 2, 21, 25, 26, 29],
+        "They number the dose, or say what is done with an earlier one, which is refused",
+    ),
+    (
+        "RXA",
+        &[3, 5, 6, 7, 9, 20],
+        "The vaccine, its time, its amount, its source and its status: checks of their own tell or refuse what is missing",
+    ),
+    (
+        "RXA",
+        &[10, 11, 17, 22, 27, 28],
+        "Who gave, made and typed it, and where: a place that is not stored is told by a check of its own",
+    ),
+    (
+        "TXA",
+        &[2, 3, 4, 6, 17, 18, 19],
+        "The kind, the times and the statuses of the document: checks of their own tell or refuse what is missing",
+    ),
+    (
+        "TXA",
+        &[7, 8, 30],
+        "When the document was typed and edited, and its events: they are not stored, and the time it was written (TXA-6) is",
+    ),
+    (
+        "TXA",
+        &[10, 22],
+        "Who is to sign and who signed: one who signed and is not the author is told by a check of its own",
+    ),
+    (
+        "TXA",
+        &[5, 9, 11, 12, 13, 14, 15, 16, 23, 26, 27, 31],
+        "Who did, wrote and typed it and gets a copy, and its numbers: a second author and a parent document are told by checks of their own",
+    ),
+    (
+        "AL1",
+        &[3],
+        "The allergen: an allergy without one is told by a check of its own",
+    ),
     (
         "IAM",
-        &[2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+        &[3, 6],
+        "The allergen and the action: checks of their own tell what is missing",
     ),
 ];
 
@@ -99,15 +213,23 @@ pub(super) const IN_AN_SPM: [(usize, usize); 3] = [(1, 4), (3, 7), (4, 8)];
 /// The codes that say nothing out of the ordinary, by field, with the HL7 table they
 /// are of: no additive, a specimen that is there, of excellent or good quality, that
 /// is preferred or appropriate, a generic normal range, an observation that was made,
-/// a contact whose role is unknown, and a comment of the laboratory itself that is a
-/// remark.
-const ORDINARY: [(&str, usize, &str, &[&str]); 9] = [
+/// a contact whose role is unknown, a comment of the laboratory itself that is a
+/// remark, an observation that is a result, a segment that adds something, an order that
+/// is on its way or done, and a document that is in use.
+const ORDINARY: [(&str, usize, &str, &[&str]); 16] = [
     ("SPM", 6, "HL70371", &["NONE"]),
     ("SPM", 20, "HL70136", &["Y"]),
     ("SPM", 22, "HL70491", &["E", "G"]),
     ("SPM", 23, "HL70492", &["A", "P"]),
     ("OBX", 10, "HL70080", &["N"]),
     ("OBX", 22, "HL70725", &["EVN"]),
+    ("OBX", 29, "HL70936", &["RSLT"]),
+    ("OBX", 31, "HL70206", &["A"]),
+    ("OBR", 55, "HL70206", &["A"]),
+    ("SPM", 35, "HL70206", &["A"]),
+    ("ORC", 5, "HL70038", &["A", "CM", "IP", "SC"]),
+    ("ORC", 35, "HL70206", &["A"]),
+    ("TXA", 20, "HL70275", &["AC", "AA"]),
     ("NK1", 7, "HL70131", &["U"]),
     ("NTE", 2, "HL70105", &["L"]),
     ("NTE", 4, "HL70364", &["RE"]),
@@ -125,6 +247,12 @@ pub(super) const BILLING: [(&str, &[usize]); 2] = [
     ("PV2", &[1, 16, 18, 19, 30, 32]),
 ];
 
+/// Whether nobody is told that the record does not hold `field` of `segment`.
+pub(super) fn is_passed_over(segment: &str, field: usize) -> bool {
+    let mut rows = PASSED_OVER.iter();
+    rows.any(|(id, fields, _)| *id == segment && fields.contains(&field))
+}
+
 /// Whether `list` has `field` of `segment`.
 pub(super) fn lists(list: &[(&str, &[usize])], segment: &str, field: usize) -> bool {
     list.iter()
@@ -133,11 +261,15 @@ pub(super) fn lists(list: &[(&str, &[usize])], segment: &str, field: usize) -> b
 
 /// Whether each value of `field` of `segment` says nothing out of the ordinary.
 ///
-/// A code of another coding system than the HL7 table is never taken for ordinary.
+/// A code of another coding system than the HL7 table is never taken for ordinary. The end of
+/// a vaccination (RXA-4) that repeats its start says nothing more.
 pub(super) fn is_ordinary(segment: &Segment, field: usize) -> bool {
     let Some(value) = segment.field(field) else {
         return false;
     };
+    if (segment.id(), field) == ("RXA", 4) {
+        return segment.text(3) == segment.text(4);
+    }
     let listed = ORDINARY
         .iter()
         .find(|(id, position, ..)| *id == segment.id() && *position == field);
@@ -153,4 +285,84 @@ pub(super) fn is_ordinary(segment: &Segment, field: usize) -> bool {
                 && (is_alone || part(3) == Some(*table))
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use ferrobridge_hl7v2::decode::Charset;
+    use ferrobridge_hl7v2::parse::lex::lex;
+
+    use super::super::{About, Arrived, Asked, is_numbered};
+    use super::PASSED_OVER;
+
+    /// The page that says what is told and what is not.
+    const BOOK: &str = include_str!("../../../../../website/book/src/operate/hl7v2-face.md");
+
+    /// The segments of which a mapping stores something and that are asked for field by field.
+    const STORED: [&str; 10] = [
+        "OBR", "OBX", "SPM", "NTE", "ORC", "RXA", "RXR", "TXA", "AL1", "IAM",
+    ];
+
+    /// Whether the sender is told of `field` of a segment `id` that is stored, when that field
+    /// alone is filled in and the record does not hold it.
+    fn is_told(id: &str, field: usize) -> bool {
+        let value = "SYNTHETIC^ONE^TWO^THREE^FOUR^FIVE";
+        let message = format!(
+            "MSH|^~\\&|LAB|NORTHLAB|||20260925||ORU^R01|M-1|P|2.5.1\r{id}{}{value}\r",
+            "|".repeat(field)
+        );
+        let lexed = lex(&message, Charset::Ascii).expect("the message lexes");
+        let mut segments = lexed.message.segments().iter();
+        let asked = Asked {
+            segment: segments.find(|one| one.id() == id).expect("the segment"),
+            sequence: 1,
+            about: &About::default(),
+            arrived: &Arrived::default(),
+            is_dead: false,
+            absence: None,
+            specimens: Vec::new(),
+        };
+        let told = asked.missing();
+        told.iter().any(|(_, at)| at.field == Some(field))
+    }
+
+    #[test]
+    fn every_field_of_a_stored_segment_is_told_or_has_its_reason() {
+        for id in STORED {
+            let definition = hl7v2_types::segment::find(id).expect("a segment of HL7 v2");
+            let fields = definition.fields.iter();
+            let fields: BTreeSet<usize> = fields.map(|one| usize::from(one.position)).collect();
+            let silent: BTreeSet<usize> = (fields.iter().copied())
+                .filter(|field| !is_told(id, *field))
+                .collect();
+            let rows = PASSED_OVER.iter().filter(|(of, ..)| *of == id);
+            let mut reasoned: BTreeSet<usize> =
+                rows.flat_map(|(_, fields, _)| *fields).copied().collect();
+            assert!(reasoned.is_subset(&fields), "{id} has no such field");
+            // The set id numbers the segment.
+            reasoned.extend(is_numbered(id).then_some(1));
+            assert_eq!(reasoned, silent, "{id}");
+        }
+    }
+
+    #[test]
+    fn no_field_has_two_reasons() {
+        let mut met = BTreeSet::new();
+        for (id, fields, _) in PASSED_OVER {
+            for field in fields {
+                assert!(met.insert((id, *field)), "{id}-{field}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_book_names_each_field_that_is_not_told() {
+        for (id, fields, reason) in PASSED_OVER {
+            let named: Vec<String> = fields.iter().map(|field| format!("{id}-{field}")).collect();
+            let row = format!("| {} | {reason} |", named.join(", "));
+            assert!(BOOK.contains(&row), "the book lacks this row:\n{row}");
+        }
+    }
 }

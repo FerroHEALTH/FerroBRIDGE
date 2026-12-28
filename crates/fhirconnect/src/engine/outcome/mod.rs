@@ -28,6 +28,7 @@ use crate::engine::lens::term_mapping::Cause;
 use crate::engine::lens::term_mapping::Withheld;
 use crate::engine::subject::SubjectIdentifier;
 use crate::engine::traverse::groups::Standing;
+use crate::engine::unlinked::Unlinked;
 
 mod words;
 
@@ -543,6 +544,12 @@ pub enum Loss {
     /// An element of the resource that the composition does not hold, going
     /// into openEHR ([`crate::engine::kept`]).
     NotStored,
+    /// A result or a report of a laboratory document that the record holds nothing
+    /// of, going into openEHR.
+    Unlinked(Unlinked),
+    /// The status of a laboratory document or of its report, which contradicts the
+    /// other one, going into openEHR.
+    Contradicted,
     /// The status of a result that was changed after it was final, which the composition has
     /// no place for, so the result reads as a final one ([`crate::engine::kept::corrected`]).
     Corrected,

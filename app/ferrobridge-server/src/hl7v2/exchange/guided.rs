@@ -17,7 +17,7 @@ use crate::hl7v2::checked::Checked;
 use crate::hl7v2::correction::held::Fault;
 use crate::hl7v2::correction::marker;
 use crate::hl7v2::{
-    Face, administered, beside, control, correction, document, edit, groups, origin, parties,
+    Face, administered, beside, control, correction, document, edit, file, groups, origin, parties,
     status, vaccination,
 };
 use crate::mappings::shipped::messages;
@@ -172,7 +172,8 @@ impl Face {
             return Err(Settled::Empty(at));
         }
         faults.extend(unstated.map(Fault::Status));
-        let lost = std::mem::take(&mut checked.lost);
+        let mut lost = std::mem::take(&mut checked.lost);
+        faults.extend(file::faults(message, &mut lost, mllp)?);
         faults.extend((!lost.is_empty()).then_some(Fault::Lost(lost)));
         checked.faults = self.leaves_some(message, faults)?;
         status::leave_out_units(&mut checked.bundle);

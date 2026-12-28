@@ -113,20 +113,24 @@ fn literal(reference: &Value) -> Option<&str> {
 fn rendered(entries: &[Entry], subject: &Subject) -> String {
     match *subject {
         Subject::Outside(ref reference) => reference.clone(),
-        Subject::Entry(position) => {
-            let Some((full_url, resource)) = entries.get(position) else {
-                return format!("entry {position}");
-            };
-            if let Some(url) = full_url {
-                return url.clone();
-            }
-            let kind = resource.get("resourceType").and_then(Value::as_str);
-            let id = resource.get("id").and_then(Value::as_str);
-            match (kind, id) {
-                (Some(kind), Some(id)) => format!("{kind}/{id}"),
-                (Some(kind), None) => format!("{kind} at entry {position}"),
-                _ => format!("entry {position}"),
-            }
-        }
+        Subject::Entry(position) => name_of(entries, position),
+    }
+}
+
+/// Returns how a refusal names the entry at `position`: its `fullUrl`, or else
+/// its type and id.
+pub(super) fn name_of(entries: &[Entry], position: usize) -> String {
+    let Some((full_url, resource)) = entries.get(position) else {
+        return format!("entry {position}");
+    };
+    if let Some(url) = full_url {
+        return url.clone();
+    }
+    let kind = resource.get("resourceType").and_then(Value::as_str);
+    let id = resource.get("id").and_then(Value::as_str);
+    match (kind, id) {
+        (Some(kind), Some(id)) => format!("{kind}/{id}"),
+        (Some(kind), None) => format!("{kind} at entry {position}"),
+        _ => format!("entry {position}"),
     }
 }

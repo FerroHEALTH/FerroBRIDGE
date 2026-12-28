@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::parse::Message;
 
-use super::{Aside, Why};
+use super::Aside;
+use super::why::Why;
 use crate::hl7v2::correction::read::identifier;
 use crate::hl7v2::known::open::Open;
 
@@ -138,10 +139,11 @@ mod tests {
     use ferrobridge_hl7v2::parse::structure::structure_for;
     use ferrobridge_hl7v2::parse::{Location, Message};
 
-    use super::{Why, listed};
+    use super::listed;
     use crate::facade::ingest::arrived::Arrived;
     use crate::hl7v2::known::open::Open;
     use crate::hl7v2::stamped::Stamped;
+    use crate::hl7v2::untold::why::Why;
     use crate::hl7v2::untold::{About, untold};
 
     const PATIENT: &str = "EVN||20260925090000\rPID|1||1^^^NORTHLAB^MR||Synthetic^Sam";

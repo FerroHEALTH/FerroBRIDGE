@@ -14,6 +14,8 @@
 //! from a `NULL_FLAVOUR` carries recorded content and is no loss. No
 //! specification governs declaring it: our own design.
 
+use fhir_types::codec::Object;
+
 /// The canonical URL of the FHIR R4 data-absent-reason extension.
 pub const DATA_ABSENT_REASON: &str = "http://hl7.org/fhir/StructureDefinition/data-absent-reason";
 
@@ -23,6 +25,21 @@ pub const DATA_ABSENT_REASON: &str = "http://hl7.org/fhir/StructureDefinition/da
 /// No specification governs it: our own design.
 pub const TIME_NOT_STATED: &str =
     "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated";
+
+/// The element that says why a result, or a component of one, has no value.
+pub(crate) const REASON: &str = "dataAbsentReason";
+
+/// How the text of a [`REASON`] ends that a run writes where the record holds a value and the
+/// element has no form for it. No specification governs the words: our own design.
+pub(crate) const NO_FORM: &str = "which FHIR R4 has no form for here";
+
+/// Whether `result` says that the record holds a value it does not give.
+pub(crate) fn is_for_no_form(result: &Object) -> bool {
+    result
+        .get(REASON)
+        .and_then(|reason| reason.get("text")?.as_str())
+        .is_some_and(|text| text.ends_with(NO_FORM))
+}
 
 /// Returns the FHIRPath of the element whose extension the located `url`
 /// path `path` belongs to: `Observation.performer[0]` for

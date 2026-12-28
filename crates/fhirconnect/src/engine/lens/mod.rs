@@ -262,6 +262,20 @@ pub enum LensError {
 }
 
 impl LensError {
+    /// Whether the cell refused what the value says, which another value of its class may not.
+    ///
+    /// Every other refusal is one of the mapping or of a value that is not whole.
+    #[must_use]
+    pub const fn is_of_the_value(&self) -> bool {
+        match *self {
+            Self::Shape { .. }
+            | Self::NoCell { .. }
+            | Self::NotAnInstant { .. }
+            | Self::UnrepresentableProportion { .. } => true,
+            Self::Missing { .. } | Self::OneWay { .. } | Self::Undefined { .. } => false,
+        }
+    }
+
     /// Returns why the cell refused without the value it refused, for a reader who may not
     /// see that.
     #[must_use]

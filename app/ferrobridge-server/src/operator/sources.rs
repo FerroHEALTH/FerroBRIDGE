@@ -225,7 +225,7 @@ async fn tests_without_unit(
     let mut tests = seen.map_err(|error| unavailable(&error))?;
     tests.retain(|test| {
         let is_it = |one: &Test| (&one.system, &one.code) == (&test.system, &test.code);
-        !named.iter().any(is_it)
+        test.with_unit > 0 || !named.iter().any(is_it)
     });
     Ok(axum::Json(UnitlessTests { tests }).into_response())
 }

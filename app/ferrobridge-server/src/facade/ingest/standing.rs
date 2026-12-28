@@ -26,6 +26,7 @@ use serde_json::Value;
 
 use super::arrived::Arrived;
 use super::entries::{Resolve, Resolved};
+use super::files::Told;
 use super::nodes::{self, node_id};
 use super::refusal::store_refusal;
 use super::remarks::{Remarked, archetype_of, became, is_remark, stands};
@@ -66,6 +67,8 @@ pub struct Compared {
     pub same: bool,
     /// What becomes of the remarks on the report that stand.
     pub remarked: Option<Remarked>,
+    /// What the message leaves apart between the files of the report and its results.
+    pub files: Option<Told>,
     /// What the composition that stands keeps as it was sent.
     pub original: Option<OriginalContent>,
 }
@@ -114,6 +117,7 @@ pub(super) fn compared(
         new,
         same,
         remarked,
+        files: None,
         original: original(standing),
     }
 }

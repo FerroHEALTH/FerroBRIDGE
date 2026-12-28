@@ -54,11 +54,30 @@ pub(super) struct Read {
     pub(super) nodes: BTreeSet<Instance>,
     /// Each cluster instance the run read with all it holds.
     pub(super) whole: Vec<Instance>,
+    /// Each element instance whose value FHIR has no form for, with the element of the resource
+    /// it belongs in.
+    pub(super) left: BTreeMap<Instance, String>,
 }
 
 impl Read {
-    /// Returns whether the run read `held`, on its own or in a cluster.
+    /// Returns the element whose value goes alone and that `held` is a part of, such as a limit of
+    /// its range, and `held` itself where there is none.
+    fn whole_of(&self, held: Instance) -> Instance {
+        let mut left = self.left.keys();
+        let whole = left.find(|(element, at)| {
+            let below = held.0.as_str().strip_prefix(element.as_str());
+            held.1.starts_with(at)
+                && below.is_some_and(|below| below.is_empty() || below.starts_with('/'))
+        });
+        whole.cloned().unwrap_or(held)
+    }
+
+    /// Returns whether the run read `held`, on its own or in a cluster. A value that goes alone
+    /// was not, though a row of an attribute of its element, such as its range, looked there.
     fn contains(&self, held: &Instance) -> bool {
+        if self.left.contains_key(held) {
+            return false;
+        }
         self.nodes.contains(held)
             || self.whole.iter().any(|(cluster, at)| {
                 held.1.starts_with(at)
@@ -126,6 +145,7 @@ pub(super) fn unread(
         let Some(held) = held_instance(key, root.as_deref(), &pinned) else {
             continue;
         };
+        let held = read.whole_of(held);
         if read.contains(&held) || !seen.insert(held.clone()) {
             continue;
         }
@@ -155,6 +175,10 @@ pub(super) fn unread(
             path.push('/');
             path.push_str(attribute);
         }
+        let mut location = Location::default().with_openehr(path);
+        if let Some(element) = read.left.get(&(node.flat_id().clone(), held.1.clone())) {
+            location = location.with_fhir(element.clone());
+        }
         let ordinal = ordinals.get(node.flat_id()).copied().unwrap_or(usize::MAX);
         warnings.push((
             (ordinal, held.1.clone()),
@@ -162,7 +186,7 @@ pub(super) fn unread(
                 Loss::Unread {
                     node: String::from(node_id),
                 },
-                Location::default().with_openehr(path),
+                location,
             ),
         ));
     }
@@ -227,7 +251,9 @@ fn element_of<'index>(
 ) -> Option<(&'index ResolvedNode, &'index str, Option<&'static str>)> {
     if let Ok(node) = index.node_by_flat_id(&held.0) {
         if let Some(node_id) = archetyped(node) {
-            if model::is_a(base_name(node.rm_type()), derive::STRUCTURAL) {
+            if !read.left.contains_key(held)
+                && model::is_a(base_name(node.rm_type()), derive::STRUCTURAL)
+            {
                 return None;
             }
             return Some((node, node_id, None));

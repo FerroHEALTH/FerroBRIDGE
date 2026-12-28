@@ -24,6 +24,7 @@ use ferrobridge_hl7v2::parse::authority::Authority;
 use ferrobridge_hl7v2::parse::{Field, Location, Message, Repetition, Segment};
 use fhir_types::codec::{Object, Value};
 
+use crate::hl7v2::number::value_of;
 use crate::hl7v2::times;
 use crate::identity::death::{Death, Detail};
 use crate::identity::message::MessageKey;
@@ -279,13 +280,6 @@ struct Pair<'a> {
     place: usize,
 }
 
-/// Returns the number a repetition of PID-3 or MRG-1 holds, without the trailing
-/// blanks an `ST` may have (HL7 v2.5.1 §2.A.1.74).
-fn number(cx: &Repetition) -> Option<&str> {
-    let number = cx.text()?.trim_end_matches(' ');
-    (!number.is_empty()).then_some(number)
-}
-
 /// Who gave a number, by what the maps read its system from.
 #[derive(Debug, PartialEq, Eq)]
 enum Issuer<'a> {
@@ -332,7 +326,7 @@ fn pair<'a>(
         for (_, survivor) in own {
             let issuers = |field: usize| {
                 let numbers = numbers(field).iter();
-                let same = numbers.filter(|cx| number(cx) == Some(*survivor));
+                let same = numbers.filter(|cx| value_of(cx) == Some(*survivor));
                 same.map(issuer)
             };
             let mut listed = issuers(3);
@@ -348,7 +342,7 @@ fn pair<'a>(
             let prior = (1_usize..)
                 .zip(priors)
                 .filter(|(_, cx)| issuer(cx) == own)
-                .filter_map(|(place, cx)| Some((place, number(cx)?)))
+                .filter_map(|(place, cx)| Some((place, value_of(cx)?)))
                 .find(|(_, prior)| prior != survivor);
             if let Some((place, prior)) = prior {
                 return Ok(Pair {
@@ -379,8 +373,8 @@ pub fn unmerged(message: &Message, bundle: &Value, domains: &Domains) -> Vec<Loc
         let priors = mrg.field(1).map_or_default(Field::repetitions);
         let merged = priors.get(pair.place.saturating_sub(1)).map(issuer);
         for (place, cx) in (1_usize..).zip(priors) {
-            let is_merged = number(cx) == Some(pair.prior) && Some(issuer(cx)) == merged;
-            if number(cx).is_some() && !is_merged {
+            let is_merged = value_of(cx) == Some(pair.prior) && Some(issuer(cx)) == merged;
+            if value_of(cx).is_some() && !is_merged {
                 let mut at = Location::segment("MRG", index.saturating_add(1)).with_field(1);
                 at.repetition = Some(place);
                 places.push(at);
@@ -411,9 +405,9 @@ pub fn prior_beside_a_visit(message: &Message) -> Vec<Location> {
             // A number without its authority is taken for the same one with it.
             let is_same = |held: &&Repetition| {
                 let (one, other) = (issuer(held), issuer(cx));
-                number(held) == number(cx) && (one.is_none() || other.is_none() || one == other)
+                value_of(held) == value_of(cx) && (one.is_none() || other.is_none() || one == other)
             };
-            if number(cx).is_some() && !current.iter().any(is_same) {
+            if value_of(cx).is_some() && !current.iter().any(is_same) {
                 let mut at = Location::segment("MRG", index.saturating_add(1)).with_field(1);
                 at.repetition = Some(place);
                 places.push(at);

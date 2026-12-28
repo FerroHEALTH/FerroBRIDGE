@@ -149,9 +149,16 @@ async fn an_admission_under_a_new_account_is_taken_and_its_cancel_leaves_the_arr
     let merged = format!("|M||||||||||ACC-1\rMRG|{patient}||ACC-0\rPV1|");
     let admitted = admitted.replace("|M\rPV1|", &merged);
     assert!(admitted.contains("MRG|"), "the message has its MRG");
-    let (code, ack) = hospital.answered(admitted.as_bytes(), "ADT-2").await?;
-    assert_eq!("AE", code, "nobody knows the visit: {ack}");
+    let released = admitted
+        .replace("ADT^A06^", "ADT^A07^")
+        .replace("|ADT-2|", "|ADT-0|");
+    let (code, ack) = hospital.answered(released.as_bytes(), "ADT-0").await?;
+    assert_eq!("AE", code, "nobody knows when the visit began: {ack}");
     assert!(ack.contains("(MRG-3)"), "for its account: {ack}");
+    let opened = hospital.answered(admitted.as_bytes(), "ADT-2").await?;
+    accepted(&opened);
+    let is_told = |err: &str| err.contains("MRG^1^3") && err.contains("send an A03");
+    assert!(opened.1.split('\r').any(is_told), "{}", opened.1);
     accepted(&hospital.send(step("A04", "ADT-1", "0900", "ED-1")).await?);
     let again = admitted.replace("|ADT-2|", "|ADT-3|");
     accepted(&hospital.answered(again.as_bytes(), "ADT-3").await?);

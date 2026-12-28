@@ -1,1 +1,0 @@
-- **A unit that comes later for the same number completes it**, in a new version of the report and without a correction. The same number without its unit leaves the one with a unit as it stands, and the `AA` says so at OBX-6. Both were held back for a person. Another number, range, flag or method still needs OBX-11 `C`.

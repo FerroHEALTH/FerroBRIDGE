@@ -22,7 +22,7 @@ pub(super) mod listed;
 pub(super) mod marker;
 mod matching;
 mod meant;
-mod patient;
+pub(super) mod patient;
 pub mod plan;
 mod quantity;
 pub mod read;

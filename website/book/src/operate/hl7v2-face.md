@@ -290,7 +290,8 @@ analyser sends the bare number somebody typed or scanned.
 
 The number is asked of the identity source in that system, as it came. Only
 trailing blanks are left out, since they say nothing in HL7 v2 (`ST`, "trailing
-blanks optional", v2.5.1 §2.A.1.74). A number that names its authority is read as the
+blanks optional", v2.5.1 §2.A.1.74). That holds for every patient number, with an
+authority or without. A number that names its authority is read as the
 message says, and the setting leaves it alone. Set it only for a source whose bare
 numbers are all of that system: beside a number of an authority nobody registered, the
 bare one decides. For an engine that sends for two hospitals, leave it empty.
@@ -424,8 +425,9 @@ one of SPM-4 above: the name of the laboratory is shown, and its code stands und
   `LIQ&Liquor`, is another specimen. With `HL70487` the code alone counts, so
   `LIQ&Ascites&HL70487` after `LIQ&Liquor&HL70487` is the same specimen, and so is `LIQ&Ascites`
   without `HL70487` or with `L`: the report shows the name of the table, and the `AA` says that the
-  name of the laboratory is not stored. A laboratory with several specimens in one order sends a
-  specimen number (SPM-2).
+  name of the laboratory is not stored. A code that the terminology server does not know in the
+  table keeps the name of the laboratory, and then another name is another specimen here too. A
+  laboratory with several specimens in one order sends a specimen number (SPM-2).
 - **An `SPM` goes first.** Nothing of OBR-15 is stored beside one. The sender is told when the
   order names another type or body site than the `SPM`, and when it says something the `SPM`
   leaves out.
@@ -669,7 +671,7 @@ a visit without a number and for a planned one, where the `ERR` says which it is
 | A12 | Takes back the transfer that happened at its EVN-6, or without EVN-6 the last one: the patient is at the place it names (PV1-3) |
 | A03 | Ends it |
 | A13 | Takes the end back, and a death the discharge stated |
-| A06, A07 | An outpatient is admitted, or an inpatient becomes an outpatient: changes the class, the place and what else the message names. The visit goes on and [keeps its start](#an-admission-during-a-visit). An MRG-5 that is not PV1-19 is refused. So is an MRG-3 that is neither PV1-19 nor PID-18, when the bridge knows no visit under PV1-19 |
+| A06, A07 | An outpatient is admitted, or an inpatient becomes an outpatient: changes the class, the place and what else the message names. The visit goes on and [keeps its start](#an-admission-during-a-visit). An A06 whose MRG-5 is not PV1-19 opens [a visit of its own](#an-admission-under-a-new-visit-number), and such an A07 goes back to a visit that is open. When the bridge knows no visit under PV1-19, an MRG-3 that is neither PV1-19 nor PID-18 opens one with an A06, and is refused with an A07 |
 | A08 | Changes what the message names |
 | A11 | Withdraws it: a deletion, and the earlier versions stay readable. A visit another application wrote into stays, and the message is refused. So does one whose patient an A06 admitted since: send an A07 for an admission that did not take place |
 
@@ -761,7 +763,8 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `visit-ended` | An admission or arrival after the end of the visit |
 | `visit-shared` | A cancel of a visit into which another application wrote |
 | `visit-place-unnamed` | A cancelled transfer that does not say where the patient is |
-| `visit-renumbered` | An A06 or A07 that gives the visit another number. Two visits are not joined |
+| `visit-renumbered` | An A07 that gives the visit another number (MRG-5), while no visit is open under PV1-19, or that gives an unknown visit another account (MRG-3). Nothing says when that visit began: send an A04 for it with its start in PV1-44, or an A13 when it was ended too early, and then the A07 again |
+| `visit-to-be-ended` | An A06 or A07 brought the patient under another visit number, and the visit before stands open beside it. The message is taken. Send an A03 for the visit before, which closes the entry. For an admission that did not take place, send an A07 under its number without MRG, and then an A11 |
 | `visit-admitted-since` | A cancel (A11) of a visit in which the patient was admitted (A06), or such an A06 that arrives after the cancel. An A11 withdraws the arrival too. Send an A07 for an admission that did not take place, and an A11 after it only when the patient never came |
 | `visit-place-differs` | A cancelled transfer, or an admission sent again after the patient was moved, whose PV1-3 is another place than the one the patient stays at. Or a message that shows that the patient is at another place than the record says, and does not name it. Or a transfer that happened before the admission was entered, when nobody can tell which was first. Or a new admission (A01, A06) that by its times lies before the last transfer. The message itself is taken |
 | `visit-begins-at-its-end` | A discharge (A03) before the first time the bridge has of the visit, which only says when it was entered. The message is taken, and the visit begins when it ended. Check PV1-45 with its year, and send the A03 again when it is wrong. When it is right, send the A04 with its time in PV1-44 |
@@ -773,12 +776,45 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `patient-not-updated` | A message that leaves out a detail the patient index holds. Nothing of it was handed on. |
 | `patient-detail-lost` | A death, or its end, that went to the patient index without a detail the message leaves out. The index no longer holds that detail. |
 | `visit-not-in-record` | The composition was removed from the record |
-| `visit-of-another-patient` | A cancel of a visit that belongs to another patient |
+| `visit-of-another-patient` | A cancel of a visit that belongs to another patient, or an A07 back to one |
 
 What the rows of a death and of the patient index say of the patient holds when the rest of the message is refused too, and the warnings at the PID stand in that answer as well.
 
 When two messages about one visit arrive at the same moment, one is answered `AR`
 and the sender sends it again.
+
+### An admission under a new visit number
+
+Some systems give a patient a new visit number at the admission, and name the one before in
+MRG-5 of the A06. The bridge does not join two visits:
+
+- The visit of PV1-19 is opened. It begins at the time of admission: PV1-44, or without it the
+  time of the A06 itself.
+- The visit of MRG-5 is not changed. While it is open, the sender gets a warning at MRG-5 and the
+  failures queue lists it as `visit-to-be-ended`. Its A03 ends it and closes the entry. Until then the
+  patient reads as present in both, and that visit counts on, also after the patient went home: a list
+  of who is present and a length of stay are wrong. Of two open visits, the one that began last says
+  where the patient is, unless an A07 brought the patient back: then the visit in the queue is the one
+  that is over.
+- The bridge cannot end the visit itself. Who reads the queue asks the sender for the A03. A dismissed
+  entry leaves the visit open, and nothing tells of it any more.
+- When the bridge holds no visit of this patient under MRG-5, the warning says that. When MRG-5
+  names no authority, that of PV1-19 is taken. The same number of two authorities is two visits.
+- HL7 v2.5.1 §3.3.6 names the prior account for this message (MRG-3), and not the prior visit. An A06
+  with MRG-3 alone, whose PV1-19 is unknown here, opens the visit too. A visit is not found by its
+  account, so the sender gets a warning at MRG-3 and nothing is listed: a visit the patient had under
+  another number needs its own A03.
+
+**An admission that did not take place** is taken back with an A07 that has the old visit in PV1-19
+and the new one in MRG-5. When the old visit is open, the patient is in it again, its entry in the
+queue closes, and the visit of the admission is listed instead. Send an A07 under the number of the
+admission, without MRG, and then an A11: that withdraws it and closes the entry. An A07 to a visit
+that is unknown, or that had ended by then, is refused with `AE` at MRG-5, `visit-renumbered`, and
+changes nothing. One to a visit of another patient is refused as `visit-of-another-patient`.
+
+**An A07 back that names the account alone (MRG-3), or has no MRG, does not end the visit of the
+admission.** The bridge does not find a visit by its account, so the message is taken, that visit stays
+open and nobody is told. Have the sender name it in MRG-5, or withdraw it as above.
 
 ### An admission during a visit
 
@@ -996,8 +1032,19 @@ that of each. When the words name an allergen, dismiss the entry: it stays close
 that sender. When they say that there is none, delete the
 allergy from the record by hand for each patient in the history of the entry, and have the sender leave
 the severity and the reaction out. Leave the entry open until the sender has done so, and look at its
-history again meanwhile: a dismissed entry asks about no later patient. Without a terminology server no
-code is known, so then each allergen of each sender comes up once.
+history again meanwhile: a dismissed entry asks about no later patient who has no other allergy. Without
+a terminology server no code is known, so then each allergen of each sender comes up once.
+
+Beside another allergy of the same patient such words can contradict it, so then the queue asks for
+each patient, as `allergy-in-words-beside-another`, whatever became of the entry on the words. It asks
+whichever of the two came first. **A patient has one open entry for all such allergies**, which names the
+composition of each. Look at each one, delete from the record by hand what says that there is no allergy,
+and dismiss the entry then. Dismissing it covers those allergies of that patient alone. When the patient
+gets another allergen in words, or the sender takes one of them back, a new entry names all that are left and
+the one before closes. It also closes once the terminology server knows the allergen and the sender states
+the allergy again. It compares the allergies that HL7 v2 messages brought, and not one
+that an application wrote to the record itself. Load the codes your senders use for allergens on the
+terminology server: an allergen in a code it knows is never asked about.
 
 A message without any `AL1` says nothing of the allergies sent before, so nothing is told
 of them. Two senders that state one allergy give two
@@ -1101,7 +1148,8 @@ accepts again; it never stops the bridge.
    number in the message. The values are those of a result, the vaccine, time, dose and
    lot of a vaccination, and the content of each part of a document. This holds whatever
    the cause, and no setting turns it off. A value that no line of the mapping names is
-   left out by its author's choice, and FerroBRIDGE does not refuse for it.
+   left out by its author's choice, and FerroBRIDGE does not refuse for it. For a file
+   among the results the `AA` [says so](#what-the-record-does-not-hold).
 7. The Bundle's entries go through the ingest service as one transaction. The
    programs are selected as the facade selects them, and the subject is read
    from the `Patient` entry's first identifier. Each composition's
@@ -1489,10 +1537,12 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | What is named | When |
 |---|---|
 | A whole segment, such as a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
+| Each field that is filled in of a segment that is stored (`OBR`, `OBX`, `SPM`, `NTE`, `ORC`, `RXA`, `RXR`, `TXA`), such as the reason of a change (ORC-16), the method of a result (OBX-17), who interpreted it (OBR-32) or a field a site gives its own meaning (OBR-18 to OBR-21) | The record does not hold it, and the table below does not list it with a reason |
 | The type, the severity, a date, who reported it and the other fields of an allergy (AL1-2, AL1-4 to AL1-6, IAM-2, IAM-4, IAM-5, IAM-7 to IAM-20) | The allergy is stored, and the record has no place for the field or no code for its value. [The segment is kept as it was sent](#allergies) |
 | A result line (`OBX`) | It is not stored, as for a line that states no result: OBX-11 `N` (not asked) or `O` (order detail), with an empty OBX-5 |
 | The value of a result that says it is final (OBX-11 `F`, `C`, `A`, `B` or `V`), at its OBX-5 | OBX-5 is empty, or `""`, which deletes the value. The result is stored without a value, with the status it has, and a unit alone (OBX-6) is not stored. The warning says which of the two it is. An empty line of a text whose other lines hold something is not named, also when one of the two lines has only the name of the test (OBX-3) and the other has it beside the code. A line of another device (OBX-18) is no such other line: the warning then says that the value of that device stands, and that the one of this device has to name it. A result that is passed over is not named either: a newer message set it, or the record says that the test gives none (OBX-11 `X`), and the `AA` then says that |
 | A reference range (OBX-7) | Its result is stored without it |
+| A file (OBX-2 `ED`), at its OBX-5 | Its result is stored and the mapping of your site reads no file. Get the file from the sender, and let the mapping read the extension `http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value` of the `Observation`, as `hl7v2-laboratory` does |
 | Fields of an order that change how its result is read: the volume (OBR-9), the danger code (OBR-12), the clinical information (OBR-13), the reason (OBR-31), the comment of the collector (OBR-39), the modifier of the procedure (OBR-45), and what the placer and the filler add to the test, such as its side or the position of the patient (OBR-46, OBR-47) | The record does not hold the field, also when the rest of the segment is stored |
 | Who a comment is from (NTE-2) in a code that is none of HL7 table 0105 (`L`, `P`, `O`), and the kind of comment (NTE-4) other than a remark (`RE`) | As above. The text of the comment is stored |
 | The additives, the modifier of the body site, such as the side, and the modifier of the collection method in the specimen source of an order (OBR-15.2, OBR-15.5, OBR-15.6), and its type, method and body site (OBR-15.1, OBR-15.3, OBR-15.4) when they are not stored | As above. The warning names the component. [Beside an `SPM`](#the-specimen-in-the-order-itself-obr-15) it says when the order names another type or body site |
@@ -1520,10 +1570,38 @@ These are not named, so that a sender does not get a warning for each message:
 | PD1-12 and PV2-22 with the value `N` | HL7 table 0136 reads it there as normal access |
 | SPM-20 with the value `Y` | The specimen is there |
 | SPM-6 `NONE`, SPM-22 `E` or `G`, SPM-23 `A` or `P`, OBX-10 `N`, and OBX-22 `EVN`, alone or as a code of their HL7 table | There is no additive, the specimen is of excellent or good quality and is appropriate or preferred, the normal range is the generic one, and the observation was made. The same code of another coding system is named |
+| ORC-5 `A`, `CM`, `IP` or `SC`, ORC-35 `A`, and TXA-20 `AC` or `AA`, alone or as a code of their HL7 table | The order is on its way or done, the segment adds something, and the document is in use. Any other status is named, such as `CA`, a cancelled order |
 | The set id of a segment, its first field, such as OBX-1 | It numbers the segment. A first field that is no set id, such as PD1-1, is compared as any other |
-| The other fields of `ORC` | Its numbers are in the `FEEDER_AUDIT` |
-| An `OBR` with result lines | Its numbers are in the `FEEDER_AUDIT`, and each line is named by itself |
-| Any other field of a segment that is stored in part | FerroBRIDGE does not compare these yet |
+| An `OBR` with result lines, as a whole | Its numbers are in the `FEEDER_AUDIT`, and each line is named by itself |
+| OBX-2, OBX-3, OBX-5, OBX-6, OBX-11 | The test, its value, its unit and its status: a result without one of them is told or refused by a check of its own |
+| OBX-4 | It ties results together: a message whose groups would be lost is refused |
+| OBX-7 | The reference range is compared by itself |
+| OBX-14, OBX-19 | The times of the result: one that cannot be read is told or refused by a check of its own |
+| OBX-16, OBX-18, OBX-23 | Who and what made the result: one that differs from the one the report names is told by a check of its own |
+| OBX-24, OBX-25 | The address and the medical director of the laboratory that OBX-23 names |
+| OBX-21 | A number of the result at its sender |
+| OBR-2, OBR-3, OBR-51, OBR-52, OBR-53 | The numbers of the order: the `FEEDER_AUDIT` holds the ones that name it |
+| OBR-4, OBR-25 | The test and the status of the report: checks of their own refuse or tell what is missing |
+| OBR-26 | It ties the order to a result: a message whose groups would be lost is refused |
+| OBR-7, OBR-8 | The times of the measurement: one that cannot be read is refused |
+| OBR-14 | When the laboratory received the specimen: SPM-18 says it too and is asked for, and without an SPM this time is not stored |
+| OBR-22 | When the report was issued: it is stored with the report, one without an hour is told by a check of its own, and one that is no date is left out |
+| OBR-5, OBR-6, OBR-11, OBR-23, OBR-24, OBR-27, OBR-30, OBR-36, OBR-37, OBR-38, OBR-40, OBR-41, OBR-42, OBR-43, OBR-48 | How the order was placed, planned, transported and paid |
+| OBR-10, OBR-16, OBR-17, OBR-28, OBR-34, OBR-35 | Who drew the specimen, ordered, typed and gets a copy: they are stored only where one of them is the author of the report |
+| SPM-2, SPM-30, SPM-31, SPM-32 | The numbers of the specimen: the `FEEDER_AUDIT` holds the ones that name it |
+| SPM-11, SPM-17 | The role and the time of the specimen: checks of their own refuse what does not hold |
+| SPM-25, SPM-26 | How much of the specimen is left, and how many containers there are |
+| ORC-1, ORC-2, ORC-3, ORC-4, ORC-6, ORC-7, ORC-8, ORC-9, ORC-10, ORC-11, ORC-12, ORC-13, ORC-14, ORC-15, ORC-17, ORC-18, ORC-19, ORC-20, ORC-21, ORC-22, ORC-23, ORC-24, ORC-26, ORC-27, ORC-28, ORC-29, ORC-30, ORC-31, ORC-32, ORC-33, ORC-34, ORC-36, ORC-37, ORC-38 | The numbers of the order, which are in the `FEEDER_AUDIT`, how it was placed and by whom. Its confidentiality (ORC-28) is told by a check of its own |
+| NTE-3 | The comment: a note that is not stored is told as a whole |
+| RXA-1, RXA-2, RXA-21, RXA-25, RXA-26, RXA-29 | They number the dose, or say what is done with an earlier one, which is refused |
+| RXA-3, RXA-5, RXA-6, RXA-7, RXA-9, RXA-20 | The vaccine, its time, its amount, its source and its status: checks of their own tell or refuse what is missing |
+| RXA-10, RXA-11, RXA-17, RXA-22, RXA-27, RXA-28 | Who gave, made and typed it, and where: a place that is not stored is told by a check of its own |
+| TXA-2, TXA-3, TXA-4, TXA-6, TXA-17, TXA-18, TXA-19 | The kind, the times and the statuses of the document: checks of their own tell or refuse what is missing |
+| TXA-7, TXA-8, TXA-30 | When the document was typed and edited, and its events: they are not stored, and the time it was written (TXA-6) is |
+| TXA-10, TXA-22 | Who is to sign and who signed: one who signed and is not the author is told by a check of its own |
+| TXA-5, TXA-9, TXA-11, TXA-12, TXA-13, TXA-14, TXA-15, TXA-16, TXA-23, TXA-26, TXA-27, TXA-31 | Who did, wrote and typed it and gets a copy, and its numbers: a second author and a parent document are told by checks of their own |
+| AL1-3 | The allergen: an allergy without one is told by a check of its own |
+| IAM-3, IAM-6 | The allergen and the action: checks of their own tell what is missing |
 
 A message that is sent again gets the same warnings of this section each time, since the
 first answer can be an `AR` that named nothing, as when the import record failed after the
@@ -1535,7 +1613,7 @@ one entry for each sender, segment and reason code, and one for each field under
 `field-not-in-record`, with the number of messages that brought
 it and the control id of the newest. An entry names the fields and never a value. The codes
 are `segment-not-in-record`, `result-not-in-record`, `result-without-value`,
-`result-value-deleted`, `range-not-in-record`,
+`result-value-deleted`, `range-not-in-record`, `file-not-in-record`,
 `field-not-in-record`, `disposition-not-in-record`, `death-not-in-record` and
 `restriction-not-kept`. The fields
 that a visit keeps as they were sent are not listed. **An entry you dismiss stays
@@ -1707,6 +1785,9 @@ so these levels are our own: `DI`, `DO`, `IP` and `IN` are one, then come `PA`, 
 | A lower level with other content, from a newer message | `AE`, `document-number-reused` |
 | The same status, or none, and other content | `AE`, `document-number-reused` |
 | A new version that leaves out the time (TXA-4, TXA-6) the letter that stands states | `AE` at TXA-4, `document-time-left-out`, and the letter that stands is unchanged |
+
+After a merge that was undone, a letter that stands under the same number and belongs to the
+other person is never changed: [the message waits](undone-merge.md#a-letter) with `AR`.
 
 A letter without any text or file is refused with `AE` at OBX-5, so an empty signed one
 never takes the place of the text that stands.
@@ -1916,10 +1997,13 @@ names no test of its own.
   the test was named, so show the texts beside it.
 
 To see what to name, ask the operator API for the tests of the source that came without a
-unit, each by its code with the number of messages:
+unit, each by its code with the number of messages that brought it without one and with one:
 [`GET /operator/sources/{id}/tests-without-unit`](operator-api.md#get-operatorsourcesidtests-without-unit).
-A test whose unit was forgotten stands on that list too, so ask the laboratory about each
-one before you name it.
+Compare the two counts. **A test that also comes with a unit has one**, and somebody forgot
+it: 3 without and 4,120 with is such a test, so do not name it. One that never comes with a
+unit may have none: ask the laboratory before you name it. A test you named stays on the list
+when messages bring it with a unit, which says that it was named by mistake, or that the
+laboratory began to send its unit.
 
 **A test that was named by mistake:**
 
@@ -1970,8 +2054,46 @@ as a number of two parts, refuses the message at its OBX-5. The face also holds
 every text it copies, of any field, against the words the sender wrote, and
 refuses the message when one is missing.
 
-A sender that writes each line in an OBX of its own sends as many results, and
-each is stored as one.
+OBX segments of the type `TX` or `FT` that follow one another and differ in
+nothing but OBX-1 and OBX-5 are the lines of one text, and are stored as one
+result with its empty lines. HL7 v2.5.1 §7.4.2.4 tells results of one test apart
+by their sub-ID (OBX-4), so another sub-ID begins another text: `1, 1, 2, 2` is two
+texts. With another status, a comment (NTE), or a number beside a word or two, each
+line is stored as a result of its own, and the `AA` says so at its OBX-3. It says the
+same of lines numbered in OBX-4 (`1, 2, 3`), which can be results of their own. Ask a
+laboratory that numbers its lines so to give a whole text one OBX-4.
+
+A file (`ED`) among the results, such as the report as a PDF, is stored with the
+result it stands in, byte for byte. As FHIR it is the value of its Observation, in the
+extension FHIR names for `Observation.value` of R5, with the `dataAbsentReason`
+`unsupported` for a reader that does not know it. A PDF, RTF, HTML or plain text is
+the `presentedForm` of the report as well, under the name of its test: the message
+does not say whether it is the whole report or that of one test. An image is not.
+A PDF below the last of several orders is in the report of that order alone.
+
+When a result of the report changes or is taken back and the file stays, the file can
+show the old value. Its title then begins with `OLDER THAN THE RESULTS (FerroBRIDGE)`, in the
+record and as FHIR (`Attachment.title`), and the `AA` has a `W` at that result. A new file
+(OBX-11 `C`) comes without it. If you build an application, show that title in the list and
+where the file is open: nothing in the file itself says that it is older.
+A file that is corrected alone gets a `W` that the results beside it stand as they were. A
+change in the report of another order marks nothing.
+
+FerroBRIDGE does not check that the bytes are of the type the sender names. An
+application that shows a file does that in a sandbox, and never as HTML in a page of its
+own.
+
+In encoding `A` the sender has to escape each separator (`&` as `\T\`, `^` as `\S\`): a
+file with a bare one is refused, since only a piece of it could be read. `Base64` needs no
+escape. A file whose type, encoding or data cannot be read is
+named at its OBX-5 and the other results are stored. Without `[state]` there is no failures
+queue to list it, and the whole message is refused with `AE`. ED.2 and ED.3 have to name a
+media type, or `media_types` in the source does it for them. The whole message has
+to fit in `frame_limit`, and Base64 adds a third to the size of a file: the default of 1 MiB
+holds a PDF of about 750 kB, and a larger message is answered `AR`. For scanned reports,
+set `[hl7v2] frame_limit = "8MiB"`, which holds one of about 6 MB. FerroBRIDGE holds several
+copies of a message while it stores it, and each open connection can keep a buffer of twice
+the limit, so lower `max_connections` to about the number of your senders with it.
 
 An OBX-5 that repeats a coded answer (`CE`, `CWE`) becomes one Observation with a
 component for each answer, and the laboratory mapping FerroBRIDGE ships stores each
@@ -2175,7 +2297,7 @@ queue has the reason.
   the same or have the same UCUM code (`mmol/L^^UCUM`); nothing is converted and no unit is
   guessed. `5,4` is no number in HL7 v2, so it is a text and another value than 5.4. A result
   stored by an earlier release is compared as it was written. A unit that one of the two
-  messages alone gives says nothing against the other ([above](#a-number-with-and-without-its-unit)).
+  messages alone gives says nothing against the other ([above](#values-units-and-bounds)).
 - **The dispute ends** when the laboratory corrects or withdraws the test in a later message, or
   sends the final result of one that was not final, or when a person dismisses the entry after
   asking. The comment goes in a new version of the report, and the entry closes after that one is

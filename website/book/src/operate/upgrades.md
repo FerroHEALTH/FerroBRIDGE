@@ -85,95 +85,258 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   before answers `404`.
 - [The patient definition](#the-patient-definition-0045): 0.0.45 writes patients under the
   definition FerroEHR uses.
-- [An authority with a name and an OID](#an-authority-with-a-name-and-an-oid-0047): 0.0.47 reads the
-  OID, so add it to your `NamingSystem`s before the upgrade, or senders have to wait.
 - [Stop every old replica](#stop-every-old-replica-0046): 0.0.46 is not rolled out one replica at a time.
 - [Your own ADL 1.4 files](#your-own-adl-14-files-0046): 0.0.46 does not start the operations with
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
-- [Stop every older replica](#stop-every-older-replica-0047): 0.0.47 is not rolled out one replica
-  at a time either. Begin here.
-- [New ids of the medicines of one order](#new-ids-of-the-medicines-of-one-order-0047): 0.0.47
-  makes the id of each medicine of an order of several from the medicine, so an id from before
-  answers `404`.
-- [Erased and merged patients](#erased-and-merged-patients-0047): 0.0.47 forgets what was erased,
-  and asks the patient index at each write to a pseudonym.
-- [A patient who is stored already](#a-patient-who-is-stored-already-0047): 0.0.47 answers the create
-  of one with a `409` and stores nobody.
-- [Visits from HL7 v2](#visits-from-hl7-v2-0047): 0.0.47 takes A06 and A07, and names the sending system
-  as the author of a visit without an operator.
-- [Laboratories over HL7 v2](#laboratories-over-hl7-v2-0047): what to ask, tell and set for each
-  laboratory, before and after the upgrade to 0.0.47.
+- [Stop every older replica](#stop-every-older-replica-0048): 0.0.48 is not rolled out one replica at
+  a time either. Begin here.
+- [Patient numbers with blanks behind them](#patient-numbers-with-blanks-behind-them-0048): 0.0.48
+  leaves the blanks out. With an index that keeps them, act before the upgrade.
+- [A new laboratory template](#a-new-laboratory-template-0048): 0.0.48 needs it in the CDR before
+  it stores a result from HL7 v2 or gives one over FHIR.
+- [More warnings and entries from HL7 v2](#more-warnings-and-entries-from-hl7-v2-0048): 0.0.48 names each
+  field the record does not hold, so expect new entries in the failures queue.
+- [Admissions under a new visit number](#admissions-under-a-new-visit-number-0048): 0.0.48 takes them,
+  and lists the visit that has to be ended.
+- [Stop every older replica](#stop-every-older-replica-0047): every step to 0.0.47 in order, from the days
+  before to the days after. Begin here. The other sections explain one change each.
+- [An authority with a name and an OID](#an-authority-with-a-name-and-an-oid-0047): 0.0.47 reads the
+  OID, so it has to be in your `NamingSystem` before the upgrade, or senders have to wait.
+- [Laboratories over HL7 v2](#laboratories-over-hl7-v2-0047): what each laboratory has to answer and to
+  know, and the new keys of its source.
 - [Messages stored in part](#messages-stored-in-part-0047): from 0.0.47 one laboratory result that
   needs a person no longer holds back the others, and the answer is `AA`.
 - [Local test codes](#local-test-codes-0047): from 0.0.47 a test code with the system `L` stands under
   its sender, and a query on `L` no longer finds new results.
+- [Specimens of a laboratory](#specimens-of-a-laboratory-0047): what a report without a specimen type
+  means, and which types 0.0.47 stores.
+- [Visits from HL7 v2](#visits-from-hl7-v2-0047): 0.0.47 takes A06 and A07, and names the sending system
+  as the author of a visit without an operator.
+- [Erased and merged patients](#erased-and-merged-patients-0047): 0.0.47 forgets what was erased,
+  and asks the patient index at each write to a pseudonym.
+- [A patient who is stored already](#a-patient-who-is-stored-already-0047): 0.0.47 answers the create
+  of one with a `409` and stores nobody.
+- [New ids of the medicines of one order](#new-ids-of-the-medicines-of-one-order-0047): 0.0.47
+  makes the id of each medicine of an order of several from the medicine, so an id from before
+  answers `404`.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
 
+### Stop every older replica (0.0.48)
+
+This holds for all of 0.0.48, with one replica or several. In this order:
+
+1. While the old release runs, do what has to be done before: the [patient numbers with
+   blanks](#patient-numbers-with-blanks-behind-them-0048) and the [laboratory
+   template](#a-new-laboratory-template-0048), its steps 1 and 2.
+2. **Stop every older replica, and only then start the first new one.** Back up the state store in
+   between. An older replica cannot read what 0.0.48 keeps of the allergies of a patient, so it answers
+   that patient's next allergy message with `AR`. It does not find a laboratory report 0.0.48 stored.
+   And it does not start again, since the store holds a migration it does not know. Senders keep their
+   messages until a replica answers.
+3. Start 0.0.48. Its migration adds one column to the list of tests without a unit and takes no time.
+
+To go back, stop every replica of 0.0.48 and restore the backup: 0.0.47 refuses the store. What 0.0.48
+stored in the CDR stays there ([what that means for reports](#a-new-laboratory-template-0048)).
+
+### Patient numbers with blanks behind them (0.0.48)
+
+This concerns you when a sender writes blanks behind a patient number that names its authority, as
+`10  ^^^&2.999.1&ISO`. Up to 0.0.47 the patient index was asked for the number with its blanks. From
+0.0.48 they are left out wherever a patient number is read, since they say nothing in HL7 v2 (`ST`,
+"trailing blanks optional", v2.5.1 §2.A.1.74). `010` and ` 10` stay other numbers than `10`.
+
+FerroPIX leaves the blanks out itself, so with it both spellings were one patient already. Another
+index can have registered `10  ` as a second patient, with a second record. After the upgrade every
+message goes to the patient `10`, and the other record gets nothing any more.
+
+**When a sender always writes the blanks**, such an index knows the patient as `10  ` alone, and `10`
+is nobody. Give that patient the number without the blanks as well, in the index, **before you upgrade**.
+Otherwise the ordinary day stops for each such patient:
+
+- Each result is refused with `AE`, `patient-unknown`, until the next ADT.
+- That ADT registers `10` as a second patient, with a second record.
+- A transfer or a discharge of a visit that is open, and a correction of a result, is refused with `AE`
+  until the two patients are merged.
+
+**Find them.** The state store holds each number the bridge handed to the index with an ADT message.
+Ask its database before the upgrade. The answer is the same after it:
+
+```sql
+SELECT tenant AS system, '[' || entity_key || ']' AS number, updated_at
+FROM inbound_work
+WHERE entity_key LIKE '% '
+ORDER BY tenant, entity_key;
+```
+
+No row means that no ADT message registered such a number. A number that came with results alone is
+not in this list: the bridge registers nobody by a result. The answer holds patient numbers, so treat
+it as patient data.
+
+**For each number found:**
+
+1. Look up both spellings in the patient index. When it knows the one with the blanks alone, add the
+   number without them to that patient before you upgrade. When both are one patient, only step 4 is left.
+2. When they are two patients, compare the name, the birth date and the sex. When both are the same person,
+   merge the one with the blanks into the other one in the index itself. An A40 sent through
+   FerroBRIDGE cannot do it: both numbers read the same there, and it is refused. Do it at once:
+   a visit that is open and a correction of a result wait for it.
+3. After the merge both records are of the one patient. A new message goes to the current one, a
+   correction goes to the record its result stands in, and the FHIR facade reads both. A query on one
+   `ehr_id` alone can miss the older one: ask for both.
+4. When the patient has died, send an A31 with PID-5, PID-7, PID-8, PID-29 and PID-30 once. The
+   bridge kept the death under the number with its blanks, and an A08 that leaves the death out
+   would make the patient read as alive.
+
+### A new laboratory template (0.0.48)
+
+Reports from HL7 v2 are stored under `ferrobridge_laboratory_report.v1.1.0`, which has a
+place for a file. The set `hl7v2-laboratory` waits until the CDR holds that template: each
+laboratory message is answered `AR`, so the sender sends it again, and **each FHIR read and
+search of laboratory reports and results answers `503`**, also of the reports you have. An older
+replica neither finds nor reads a report under `v1.1.0`, so old and new never run side by side.
+Do this in order:
+
+1. **Get the template into the CDR**, while the old release still runs. Write it with the
+   program of 0.0.48, since an older one writes `v1.0.0`:
+
+   ```sh
+   ferrobridge mapping templates --directory templates hl7v2-laboratory
+   curl -fsS -H 'Content-Type: application/xml' --data-binary @templates/ferrobridge_laboratory_report.opt https://cdr.example.org/openehr/v1/definition/template/adl1.4
+   ```
+
+   Replace nothing: `v1.0.0` stays in the CDR beside it. With `[mappings] store_templates = true`
+   0.0.48 stores it itself when it starts. Look then that the credentials of `[cdr]` [may store a
+   template](cdr-rights.md).
+2. **Run `ferrobridge check` of 0.0.48** with your configuration. It says whether the CDR holds the
+   template. With `store_templates = true` it is still missing here, and that alone is no reason
+   to stop.
+3. **[Stop every older replica](#stop-every-older-replica-0048)** and back up the state store.
+4. **Start 0.0.48.**
+5. **Look at `/health/readiness`.** `shipped_templates` must not be degraded. If it is, the log and
+   `GET /operator/templates` say why. The server looks again every 15 seconds and needs no
+   restart.
+
+Reports under `v1.0.0` stay as they are, and are found and read. A correction of one, or a
+file that joins it, stores its next version under `v1.1.0`. openEHR holds the archetype and the
+persistence of a composition the same over its versions, and says nothing of the template (RM EHR,
+`VERSIONED_COMPOSITION`), and ITS-REST 1.1.0 names no refusal for it. FerroEHR takes it, which is
+tested. With another CDR, try it on a test system first: one that refuses it leaves the old
+version as it was, and the message is answered with an error.
+
+**To go back** to 0.0.47, stop every replica of 0.0.48 first, and bring back the state store as
+[Roll out](#roll-out) says. What 0.0.48 stored or corrected
+stays in the CDR, and 0.0.47 does not find it. So go back only when you must, and return to
+0.0.48 to have those reports again.
+
+A query of your own that names `v1.0.0` has to name both.
+
+A set you copied from `hl7v2-laboratory` keeps working over `v1.0.0` and stores no file. The
+`AA` names each file it leaves out.
+
+Between 0.0.44 and 0.0.47 a letter sent as text (OBX-2 `ED`, encoding `A`) was cut at its first
+unescaped `&` or `^`, without a warning. If a sender of yours uses that encoding, compare its
+letters with the source, and let it send the ones that end too early again.
+
+### More warnings and entries from HL7 v2 (0.0.48)
+
+The answer names each filled-in field of a stored segment that the record does not hold, unless
+[the book lists it with a reason](hl7v2-face.md#what-the-record-does-not-hold). Nothing less is stored
+than before: you hear of what was left out all along. So in the first days:
+
+- **Expect new entries in the failures queue**, one for each sender and field (`field-not-in-record`).
+  Dismiss one when nobody at your site needs the field: later messages then only count in it.
+- **Tell your senders** that an `AA` can have more warnings (`ERR` with severity `W`), also for a
+  cancelled order (ORC-5) and for a laboratory that OBX-15 names.
+- **Look at each `allergy-in-words-beside-another`.** A patient whose allergy is in words, such as "NKDA"
+  with a reaction, and who has another allergy, gets an entry of their own. Allergies that an earlier
+  release stored count as not known until the sender states them again. Load the codes your senders
+  use for allergens on the terminology server, and fewer entries open.
+
+### Admissions under a new visit number (0.0.48)
+
+- **An A06 under a new visit number is taken.** One whose MRG-5 is another visit than PV1-19, or whose
+  MRG-3 is another account while the visit is unknown, was refused, and now opens the visit. The visit
+  before stays open until its A03. With MRG-5 the failures queue lists it as `visit-to-be-ended`: say
+  who looks at those entries ([how](hl7v2-face.md#an-admission-under-a-new-visit-number)).
+- **An A07 back to the visit before is taken** when that visit is open.
+
 ### Stop every older replica (0.0.47)
 
-This holds for all of 0.0.47. In this order:
+0.0.47 is not rolled out one replica at a time. This list holds every step, in order. The sections
+below say why, and what an application or a sender notices.
 
-1. Read the sections below for what to set before the upgrade: the search for a `Patient`, the
-   source of each HL7 v2 sender, and [what each laboratory has to
-   know](#laboratories-over-hl7-v2-0047). Look whether each sender has a queue, since none gets an
-   answer while no replica runs.
-2. Erase nobody in the CDR until every replica runs 0.0.47. An older one that follows the change feed
-   forgets the patient numbers alone, and the feed does not name the erasure again.
-3. On Kubernetes, give the pod a [`startupProbe`](container.md#the-health-probe) that allows for a long
-   first start, or take its `livenessProbe` out for that start. The port opens after the migration, so a
-   liveness probe kills the pod while the indexes are built, and the next one begins again.
-4. Stop every older replica, and back up the state store. An older replica cannot read what 0.0.47
-   keeps of a visit or a laboratory result. It cannot write during the migration: it answers
-   messages with `AR` and requests with a `5xx`, and their senders have to send them again. Two messages about one patient at one
-   moment are kept apart only once the last older replica is gone.
-5. Start the first replica of 0.0.47. It builds indexes over the identity map of the state store,
-   which takes a while on a large store, and it serves once that is done. A second new replica waits for
-   the first.
-6. Complete the source of each laboratory [before it sends again](#laboratories-over-hl7-v2-0047),
-   where you can hold it back.
+**In the days before, while 0.0.46 runs:**
 
-To go back, restore the backup: 0.0.46 refuses the store. The backup holds everybody who was erased
-since, so [forget them again](patient-numbers.md#after-a-restore).
+1. Look at one message of each HL7 v2 sender. When PID-3 has a name and an OID, add the OID to the
+   `NamingSystem` of the name ([how](#an-authority-with-a-name-and-an-oid-0047)). 0.0.46 does not
+   look at it, so this is safe now, and too late once the senders wait.
+2. Ask and tell each laboratory [what it has to know](#laboratories-over-hl7-v2-0047). Let the other
+   systems that take its reports read partial ones.
+3. When your FerroEHR refuses visits without a clinician, give the bridge its `device` grant there
+   ([how](hl7v2-face.md#a-visit-that-names-no-clinician)).
+4. Tell the makers of your FHIR clients about [the create of a
+   patient](#a-patient-who-is-stored-already-0047), [the ids of
+   medicines](#new-ids-of-the-medicines-of-one-order-0047) and [antibiotic
+   results](#laboratory-reports-with-panels-0047).
+5. Prepare the configuration, and run `config check` and `mapping check` of the new binary on it
+   ([Before you upgrade](#before-you-upgrade)):
+   - With patients written over FHIR, `[facade.party_search]` for `Patient` with a `query` and a
+     `system_query` ([why](#a-patient-who-is-stored-already-0047)).
+   - On Kubernetes, a [`startupProbe`](container.md#the-health-probe) that allows for a long first
+     start. The port opens after the migration, so a `livenessProbe` alone kills the pod while the
+     indexes are built, and the next one begins again.
+6. Write down the new document of each HL7 v2 source that needs one of these keys:
+   `test_code_system`, `test_concept_map`, `tests_without_unit`, or `device_identifier_issuer` for a
+   sender that is no device. **Do not send it yet:** 0.0.46 refuses each of them.
+7. Look whether each sender keeps its messages while nobody answers, and whether it keeps one that is
+   answered `AR`.
+8. Name who reads the failures queue every day from now on.
 
-### New ids of the medicines of one order (0.0.47)
+**In the night:**
 
-This concerns every client that keeps the id of a `MedicationRequest`, a `MedicationStatement` or a
-`Medication` that comes from an order with several medicines. Orders of one medicine keep their ids.
+1. Erase nobody in the CDR until every replica runs 0.0.47. An older replica that follows the change
+   feed forgets the patient numbers alone, and the feed does not name the erasure again.
+2. Pause each source from step 6 above: a `PUT` of the source as it is, with `"enabled": false`
+   ([Inbound sources](operator-api.md#inbound-sources)). It is answered `AR` until you open it again, so no result
+   is stored under the old settings. For a sender that goes on after an `AR`, close its connection
+   instead.
+3. Stop every older replica. None may run beside 0.0.47: it cannot read what the new one keeps of a
+   visit or a laboratory result, and two messages about one patient at one moment are kept apart only
+   without it.
+4. Back up the database of the state store.
+5. Start one replica of 0.0.47, and wait until `GET /health/readiness` answers `200`. It first builds
+   indexes over the identity map, which takes a while on a large store.
+6. Run [`ferrobridge check`](configuration.md#checking-the-whole-set-up) with the configuration of the
+   server, and do what it names.
+7. Send the new document of each paused source, with `"enabled": true`.
+8. Look at the first messages in the failures queue. `authority-without-universal-id` names a sender
+   whose OID is still missing: add it, and the messages are taken when they come again, after
+   ten minutes at most unless `authority_max_age` says otherwise.
+9. Start the other replicas, and the console of the same release.
 
-Up to 0.0.46 that id was made of all the medicine held, so it was lost when the dose changed or the
-medicine was stopped. A client that syncs by id then kept the old one as an active medicine. From
-0.0.47 the id is made of [the medicine and its order](../integrate/fhir-facade.md#medicines-of-one-order)
-and stays. Every id from before answers `404`.
+**To go back,** stop every replica, restore the backup and start 0.0.46, which refuses the store of
+0.0.47. Open the paused sources again. The backup holds everybody who was erased since, so
+[forget them again](patient-numbers.md#after-a-restore).
 
-- **Clients that keep ids:** read each id you keep. Take out every one that answers `404`, search the
-  medicines of that patient again, and store the new ids. Do both in one step, so the list is never
-  empty. A medicine that was stopped before the upgrade may still stand as active in a client: this is
-  the moment to find it.
-- **Clients that show a `MedicationRequest`:** it does not show that a medicine was stopped. Its `status`
-  is `unknown` before and after ([#1401](https://github.com/FerroHEALTH/FerroBRIDGE/issues/1401)). A
-  `MedicationStatement` does show it.
-- **Clients that read `MedicationRequest.identifier`:** the medicines of an order of several no longer
-  have the number of the order there, or the `uid` of its entry. The number is in `groupIdentifier`,
-  which held the identifier of the composition up to 0.0.46. An order of several without a number still
-  has the composition there in a prescription.
-- **A FHIR server that FerroBRIDGE [sends to](../integrate/fhir-outbound.md):** with the next version of a
-  composition the lane sends its medicines under the new ids and deletes the old ones. A server that
-  refuses such a deletion shows the medicine twice, under the old and the new id, until somebody acts on
-  the parked event. Look at the parked events after the upgrade.
+**In the days after:**
 
-### Erased and merged patients (0.0.47)
-
-- An erasure in the CDR now takes [everything the bridge keeps of
-  it](patient-numbers.md#an-erased-patient), App State and health links included. For what
-  was erased before the upgrade the feed says nothing again: run [`ferrobridge
-  forget`](patient-numbers.md#without-the-change-feed) for it.
-- A write to `Patient/<pseudonym>` asks the patient index who the patient is now. It is
-  refused while the index does not answer. It is refused with `422` when the index knows
-  nobody by the pseudonym, and when it names several and marks none as `old` ([After a
-  merge](configuration.md#after-a-merge)).
+1. Run [`ferrobridge forget`](patient-numbers.md#without-the-change-feed) for each patient who was
+   erased in the CDR before the upgrade.
+2. Let each FHIR client that keeps ids of medicines [replace
+   them](#new-ids-of-the-medicines-of-one-order-0047), and look at the parked events when the bridge
+   sends to another FHIR server.
+3. Ask each laboratory about its [tests without a unit](hl7v2-face.md#tests-without-a-unit) that the
+   list of its source names, and name in the source those that have none.
+4. Send again the [reports with panels](#laboratory-reports-with-panels-0047) that somebody has to read
+   over FHIR.
+5. Tell the people who read the record that a stored report [without a specimen
+   type](#specimens-of-a-laboratory-0047) can be one of urine or of another fluid. Ask the laboratory for a
+   correction only where that matters.
+6. Read the failures queue every day. A laboratory that acts on `AE` alone no longer sees that its
+   correction or withdrawal was not made, and the old value then still stands.
 
 ### An authority with a name and an OID (0.0.47)
 
@@ -185,8 +348,20 @@ decides. When the `NamingSystem` of the name has another `uri` and does not hold
 cannot tell whether both are of one authority. Each message of that sender is answered `AR`, so the
 sender keeps it and its messages wait until the OID is there.
 
-**Add the OID to that `NamingSystem` before you upgrade, while 0.0.46 runs.** 0.0.46 searches by the
-name alone, so the entry changes nothing there, and with 0.0.47 the number keeps the system it has:
+**Which senders need it.** 0.0.46 keeps neither the PID of a message nor its authority, in its log or
+its store, so the message itself has to say it. In PID-3, read what stands between the third and
+the fourth `^`. `HOSPITAL` alone needs nothing. `HOSPITAL&2.999.1.1&ISO` does, when this search finds a
+`NamingSystem` without the OID:
+
+```bash
+curl "https://terminology.example.org/fhir/NamingSystem?kind=identifier&value=HOSPITAL"
+```
+
+Nothing needs to change when the name is not registered, or is registered with the `uri`
+`urn:oid:2.999.1.1` itself. When 0.0.46 refused such messages, read
+[more than one number of a patient](hl7v2-face.md#more-than-one-number-of-a-patient).
+
+**What to add.** The last line of this example. The number then keeps the system it has:
 
 ```json
 {
@@ -203,101 +378,37 @@ name alone, so the entry changes nothing there, and with 0.0.47 the number keeps
 }
 ```
 
-- The last line is the one to add. Its value is the OID as the sender writes it, without `urn:oid:`.
+- The value is the OID as the sender writes it, without `urn:oid:`.
 - When another `NamingSystem` holds nothing but the OID, take the OID out of it.
-- Do not add `urn:oid:2.999.1.1` to the `patient_domains` of the source. The messages would be taken,
+- **Do not add `urn:oid:2.999.1.1` to the `patient_domains` of the source.** The messages would be taken,
   and every patient would be registered a second time, with a second record.
-- Nothing needs to change when the name is not registered, or is registered with the `uri`
-  `urn:oid:2.999.1.1` itself. When 0.0.46 refused such messages, read
-  [more than one number of a patient](hl7v2-face.md#more-than-one-number-of-a-patient).
 
-**Which senders need it.** 0.0.46 keeps neither the PID of a message nor its authority, in its log or
-its store, so look at one message of each sender. In PID-3, read what stands between the third and
-the fourth `^`. `HOSPITAL` alone needs nothing. `HOSPITAL&2.999.1.1&ISO` does, when this search finds a
-`NamingSystem` without the OID:
+**What else changes:**
 
-```bash
-curl "https://terminology.example.org/fhir/NamingSystem?kind=identifier&value=HOSPITAL"
-```
-
-After the upgrade, the failures queue lists each message of a sender you missed as
-`authority-without-universal-id`, and the answer to the sender names the entry to add.
-
-**A merge (A40, A47) is stricter.** Two authorities without an ISO or UUID universal id are one only
-when the name, the id and its type are all the same in PID-3 and MRG-1. Any other merge is answered
-`AE`, and nobody is merged.
-
-**An OID needs its type.** `10^^^HOSPITAL&2.999.1.1`, without `ISO`, is answered `AE` when
-`patient_domains` lists `urn:oid:2.999.1.1` and the name is registered for another system. 0.0.46 let the
-name decide.
-
-A clinician with such an authority (XCN.9) is stored with the OID as the issuer of their number, and
-no longer with the name. What stands in the record keeps the name.
-
-### A patient who is stored already (0.0.47)
-
-This concerns a client that sends `POST Patient`.
-
-Earlier releases stored a second person for a patient the bridge had stored before, and then failed
-with a `500`. From 0.0.47 the create is a `409` that names the `Patient`, and nothing is stored
-([the answers](../integrate/fhir-facade.md#party-resources)). With `If-None-Exist` it is a `200` with
-that one. Have the client compare the name and the date of birth before it uses it: a number that was
-typed wrongly names somebody else.
-
-Configure [`[facade.party_search]`](configuration.md#facadeparty_search) for `Patient` with a `query` and
-a `system_query`. After a create the CDR gave no answer to, the bridge then looks for the patient itself.
-Without the `system_query` a person has to look, and to settle an entry of the failures queue. The
-example there fits the shipped mappings. Search a patient you know by `identifier=<system>|<number>`
-first. Do not use a query that does not find them, since the bridge then stores a second person. See to
-it that the CDR and any proxy before it end a request within five minutes.
-
-### Visits from HL7 v2 (0.0.47)
-
-- **The author of a visit that names no operator is the system that sent it** (MSH-3), and no
-  longer FerroBRIDGE. A visit that is stored keeps the author it has. For a FerroEHR that
-  refused such visits, see
-  [a visit that names no clinician](hl7v2-face.md#a-visit-that-names-no-clinician): it needs
-  `device_identifier_issuer` in the source and a `device` grant.
-- **A06 and A07 change the visit.** Until now they changed no visit. A visit whose A06 was
-  not taken keeps the class it has until the next message that names one, such as an A08. The visit
-  begins at the arrival, so a length of stay counted from its start has the hours in the emergency
-  department in it.
-- **A PV1-44 of 00:00 in an A01 or A06 can keep the place in the emergency department.** The message is
-  then listed as `visit-place-differs`: send an A02. Ask your sender to leave PV1-44 empty when it does
-  not know the hour.
-- **Correct the class of a visit with an A08.** An A01 or A04 sent again with its old PV1-44 does not
-  correct it.
-- **An A06 that gives the visit a new number (MRG-5) is refused:** ask your sender whether it does
-  that. An A06 under a new number without MRG opens a visit of its own, and the one before it stays
-  open until its A03.
-- **An A11 after an A06 is refused,** since it would withdraw the arrival too. Send an A07 for an
-  admission that did not take place.
-- **An `AA` can have new warnings:** a further doctor in one field of PV1, an event that changes
-  no visit, and an order without a readable status.
+- **A merge (A40, A47) is stricter.** Two authorities without an ISO or UUID universal id are one only
+  when the name, the id and its type are all the same in PID-3 and MRG-1. Any other merge is answered
+  `AE`, and nobody is merged.
+- **An OID needs its type.** `10^^^HOSPITAL&2.999.1.1`, without `ISO`, is answered `AE` when
+  `patient_domains` lists `urn:oid:2.999.1.1` and the name is registered for another system. 0.0.46 let the
+  name decide.
+- **A clinician** with such an authority (XCN.9) is stored with the OID as the issuer of their number, and
+  no longer with the name. What stands in the record keeps the name.
 
 ### Laboratories over HL7 v2 (0.0.47)
 
 This concerns you when laboratories send results over HL7 v2.
 
-Before the upgrade:
+| Ask or tell the laboratory | Why |
+|---|---|
+| Do your test codes name a coding system (OBX-3, OBR-4)? | Without one, or with `L`, they stand under the sender. `test_code_system` in the source gives them a system of your choice. Set it with the upgrade, so that a series splits [once](#local-test-codes-0047) and not a second time later |
+| Which of your tests have no unit, such as an INR? | A number without a unit was refused with its whole message. It is now stored as a text that says so, until the source names its test in [`tests_without_unit`](hl7v2-face.md#tests-without-a-unit) |
+| Does each order name its specimen, in SPM-4 or in OBR-15 as `BLD&Whole blood&HL70487`? | The type is stored from now on, and [a report without one](#specimens-of-a-laboratory-0047) does not say what was measured |
+| Does a culture with two organisms say in OBX-4 which organism each result is of? | Without it the report is [one list](hl7v2-face.md#results-that-belong-together) that does not show it, as before. The laboratory now gets a warning, though not in every case, and the record says nothing. Read such a culture at the laboratory |
+| Read the `ERR` of an `AA` | It can now name a result that was [not stored](#messages-stored-in-part-0047) |
 
-1. Ask each laboratory whether its test codes name a coding system (OBX-3, OBR-4), and which of its
-   tests have no unit, such as an INR.
-2. Tell each laboratory to read the `ERR` of an `AA`: from now on it can name a result that was not
-   stored.
-3. Let your other systems read partial reports. A system that takes only final, amended or
-   corrected reports loses the whole report while one value of it is in dispute, with its good
-   results, and also a report it showed before. It sees the report again once the dispute ends.
-
-After it, before the laboratory sends again, since earlier releases do not know these keys:
-
-4. Set `test_code_system` in its source when its codes name no system or `L`
-   ([Local test codes](#local-test-codes-0047)), so the series splits once.
-5. Name its [tests without a unit](hl7v2-face.md#tests-without-a-unit) in the source. A number
-   without a unit was refused, and is now stored as a text until its test is named.
-
-From then on, let somebody read the failures queue every day. A laboratory that acts on `AE` alone no
-longer sees that its correction or withdrawal was not made. The old value then still stands.
+**Other systems that take these reports have to read partial ones.** A system that takes only final,
+amended or corrected reports loses the whole report while one value of it is in dispute, with its good
+results, and also a report it showed before. It sees the report again once the dispute ends.
 
 ### Messages stored in part (0.0.47)
 
@@ -330,8 +441,15 @@ two laboratories was one code. A code without a system refused its report. From 
   systems to have the whole series, or for the code with the name of the test.
 - **What is stored stays as it is.** A correction or a withdrawal still finds a result under `L`, and
   the corrected result then stands under the new system.
-- **Set `test_code_system` before you upgrade,** so the series splits once.
-- **A coded value and a specimen type with `L`** (OBX-5, SPM-4) stand under the address of the sender too.
+- **A coded value and a specimen type with `L` or without a system** (OBX-5, SPM-4) stand under the address of
+  the sender too, also when the source names a `test_code_system`.
+
+### Specimens of a laboratory (0.0.47)
+
+**A report without a specimen type says nothing about the specimen. Do not read it as blood.** Up to
+0.0.46 the specimen that an order names itself (OBR-15) was lost without a word, so a stored report can be
+one of urine or of another fluid.
+
 - **A specimen type without a coding system, or with `L`, is the sender's own code,** also when HL7
   table 0487 has the same letters. One with another system (`99LAB`) keeps that system and its name.
   Until now `SPT^Sputum` was stored as the code of the table, with the name of the table. A
@@ -344,12 +462,94 @@ two laboratories was one code. A code without a system refused its report. From 
   that are stored have none, and one that is sent again [is the one that
   stands](hl7v2-face.md#the-specimen-in-the-order-itself-obr-15). To see on a stored report whether
   it was blood or urine, let the laboratory send it as a correction that holds the whole report.
-- **A report without a specimen type says nothing about the specimen.** Do not read it as blood.
 - **A correction marks the report as corrected although no value changed.** Ask for it only where the
   specimen matters, and not for the whole archive.
 - **A laboratory can improve its specimen types at any time** (OBR-15, SPM-4). `BLD`, then
   `BLD&Whole blood&HL70487`, is one specimen, so an order that is sent again gives no second report.
   The report keeps the type it has, and the `AA` says so.
+  An order that leaves `HL70487` out again is the same specimen too. The report then shows the name of the
+  table when the terminology server knows the code, and the `AA` says what is not stored.
+- **With `HL70487` the code alone says which specimen it is,** whatever name stands beside it, when your
+  terminology server knows the code in that table. A code it does not know keeps the name of the
+  laboratory, and another name is then another specimen. A laboratory with several specimens in one order
+  has to send a specimen number (SPM-2).
+
+### Visits from HL7 v2 (0.0.47)
+
+- **The author of a visit that names no operator is the system that sent it** (MSH-3), and no
+  longer FerroBRIDGE. A visit that is stored keeps the author it has. A FerroEHR that refused such
+  visits takes them with [`device_identifier_issuer` in the source and a `device`
+  grant](hl7v2-face.md#a-visit-that-names-no-clinician).
+- **A06 and A07 change the visit.** Until now they changed no visit. A visit whose A06 was
+  not taken keeps the class it has until the next message that names one, such as an A08. The visit
+  begins at the arrival, so a length of stay counted from its start has the hours in the emergency
+  department in it.
+- **A PV1-44 of 00:00 in an A01 or A06 can keep the place in the emergency department.** The message is
+  then listed as `visit-place-differs`: send an A02. Ask your sender to leave PV1-44 empty when it does
+  not know the hour.
+- **Correct the class of a visit with an A08.** An A01 or A04 sent again with its old PV1-44 does not
+  correct it.
+- **An A06 that gives the visit a new number (MRG-5) is refused:** ask your sender whether it does
+  that. An A06 under a new number without MRG opens a visit of its own, and the one before it stays
+  open until its A03.
+- **An A11 after an A06 is refused,** since it would withdraw the arrival too. Send an A07 for an
+  admission that did not take place.
+- **An `AA` can have new warnings:** a further doctor in one field of PV1, an event that changes
+  no visit, and an order without a readable status.
+
+### Erased and merged patients (0.0.47)
+
+- An erasure in the CDR now takes [everything the bridge keeps of
+  it](patient-numbers.md#an-erased-patient), App State and health links included. For what
+  was erased before the upgrade the feed says nothing again, so you tell the bridge yourself with
+  `ferrobridge forget`.
+- A write to `Patient/<pseudonym>` asks the patient index who the patient is now. It is
+  refused while the index does not answer. It is refused with `422` when the index knows
+  nobody by the pseudonym, and when it names several and marks none as `old` ([After a
+  merge](configuration.md#after-a-merge)).
+
+### A patient who is stored already (0.0.47)
+
+This concerns a client that sends `POST Patient`.
+
+Earlier releases stored a second person for a patient the bridge had stored before, and then failed
+with a `500`. From 0.0.47 the create is a `409` that names the `Patient`, and nothing is stored
+([the answers](../integrate/fhir-facade.md#party-resources)). With `If-None-Exist` it is a `200` with
+that one. Have the client compare the name and the date of birth before it uses it: a number that was
+typed wrongly names somebody else.
+
+After a create the CDR gave no answer to, the bridge looks for the patient itself, with the
+`system_query` of [`[facade.party_search]`](configuration.md#facadeparty_search). Without one a person
+has to look, and to settle an entry of the failures queue. The example there fits the shipped mappings.
+Search a patient you know by `identifier=<system>|<number>` first: with a query that does not find
+them, the bridge stores a second person. See to it that the CDR and any proxy before it end a request
+within five minutes.
+
+### New ids of the medicines of one order (0.0.47)
+
+This concerns every client that keeps the id of a `MedicationRequest`, a `MedicationStatement` or a
+`Medication` that comes from an order with several medicines. Orders of one medicine keep their ids.
+
+Up to 0.0.46 that id was made of all the medicine held, so it was lost when the dose changed or the
+medicine was stopped. A client that syncs by id then kept the old one as an active medicine. From
+0.0.47 the id is made of [the medicine and its order](../integrate/fhir-facade.md#medicines-of-one-order)
+and stays. Every id from before answers `404`.
+
+- **Clients that keep ids:** read each id you keep. Take out every one that answers `404`, search the
+  medicines of that patient again, and store the new ids. Do both in one step, so the list is never
+  empty. A medicine that was stopped before the upgrade may still stand as active in a client: this is
+  the moment to find it.
+- **Clients that show a `MedicationRequest`:** it does not show that a medicine was stopped. Its `status`
+  is `unknown` before and after ([#1401](https://github.com/FerroHEALTH/FerroBRIDGE/issues/1401)). A
+  `MedicationStatement` does show it.
+- **Clients that read `MedicationRequest.identifier`:** the medicines of an order of several no longer
+  have the number of the order there, or the `uid` of its entry. The number is in `groupIdentifier`,
+  which held the identifier of the composition up to 0.0.46. An order of several without a number still
+  has the composition there in a prescription.
+- **A FHIR server that FerroBRIDGE [sends to](../integrate/fhir-outbound.md):** with the next version of a
+  composition the lane sends its medicines under the new ids and deletes the old ones. A server that
+  refuses such a deletion shows the medicine twice, under the old and the new id, until somebody acts on
+  the parked event.
 
 ### Laboratory reports with panels (0.0.47)
 

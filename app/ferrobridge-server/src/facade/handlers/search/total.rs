@@ -338,7 +338,7 @@ async fn count_units(
             .iter()
             .filter(|(unit, _)| is_asked(plan, unit))
             .count()),
-        Err(refused) if refused.cause() == Some(Cause::SeveralValues) => {
+        Err(refused) if matches!(refused.cause(), Some(Cause::SeveralValues | Cause::NoForm)) => {
             let asked = asked_at(facade, plan, (read, entry), &id).await?;
             Ok(usize::from(!asked.is_empty()))
         }
