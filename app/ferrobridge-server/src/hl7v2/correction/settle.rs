@@ -233,7 +233,7 @@ impl<'f> Settling<'f> {
             }
             if let Some(withdrawal) = withdrawal {
                 let reports = of_kind(bundle, REPORT);
-                Box::pin(self.take_back(facade, ingest, withdrawal, &reports)).await?;
+                Box::pin(self.take_back(facade, (ingest, bundle), withdrawal, &reports)).await?;
             }
         }
         self.pass_held(bundle);

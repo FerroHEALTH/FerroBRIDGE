@@ -29,6 +29,7 @@ use crate::engine::lens::Fallback;
 use crate::engine::lens::term_mapping::Cause;
 use crate::engine::lens::term_mapping::Withheld;
 use crate::engine::subject::SubjectIdentifier;
+use crate::engine::traverse::groups::Standing;
 
 /// A produced document with the losses the run declared.
 ///
@@ -522,6 +523,12 @@ pub enum Loss {
         /// The node identifier of the element in its archetype (`at0009`).
         node: String,
     },
+    /// What a laboratory result, or a report with one, does not say of the results it
+    /// belongs with ([`crate::engine::traverse::groups`]).
+    Beside {
+        /// How the result stands to them.
+        standing: Standing,
+    },
     /// An element of the resource that the composition does not hold, going
     /// into openEHR ([`crate::engine::kept`]).
     NotStored,
@@ -626,6 +633,14 @@ impl fmt::Display for Loss {
             Self::Unread { ref node } => write!(
                 f,
                 "the composition holds the element {node}, which no mapping carries into the resource"
+            ),
+            Self::Beside { standing } => write!(
+                f,
+                "the record holds more than this resource says: {}",
+                match standing {
+                    Standing::Own => "other results belong to this one, such as the susceptibility of an organism, and hasMember does not list them",
+                    other => other.uncarried().unwrap_or("the results it belongs with"),
+                }
             ),
             Self::NotStored => {
                 f.write_str("the record does not hold this element, and it is stored without it")

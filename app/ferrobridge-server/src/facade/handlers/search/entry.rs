@@ -11,6 +11,7 @@ use fhirconnect::engine::library::request::Standing;
 use crate::cdr::CdrClient;
 use crate::facade::Facade;
 use crate::facade::engine::entry::Entry;
+use crate::facade::handlers::laboratory_group::Place;
 use crate::facade::handlers::not_given::NotGiven;
 use crate::facade::handlers::read::binding;
 use crate::facade::handlers::render;
@@ -18,6 +19,7 @@ use crate::facade::handlers::search::Plan;
 use crate::facade::handlers::search::Row;
 use crate::facade::handlers::search::include;
 use crate::facade::handlers::search::rows::bound_at;
+use crate::facade::handlers::subset;
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::binding::EntrySite;
 use crate::facade::orders::Orders;
@@ -96,6 +98,27 @@ pub(super) enum Mapped {
     Given(Vec<Match>),
     /// The entry, which matches and is not given.
     NotGiven(NotGiven),
+}
+
+impl Mapped {
+    /// Whether the entry answers a resource.
+    pub(super) const fn gives(&self) -> bool {
+        matches!(self, Self::Given(matches) if !matches.is_empty())
+    }
+
+    /// Marks each resource it answers with the results it belongs with and does not
+    /// carry, as `entry` stands to them, and with the `place` that gives them together.
+    pub(super) fn mark(&mut self, entry: &Entry, place: Option<&Place>) {
+        let Self::Given(matches) = self else {
+            return;
+        };
+        let Some(uncarried) = entry.uncarried() else {
+            return;
+        };
+        for found in matches {
+            subset::mark_beside(&mut found.resource, uncarried, place);
+        }
+    }
 }
 
 /// Whether every `_id` occurrence of `plan` names `id`.

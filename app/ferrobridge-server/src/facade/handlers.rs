@@ -25,6 +25,7 @@ pub(crate) mod complete;
 mod conditional;
 mod dispatch;
 mod entry_plan;
+pub(crate) mod laboratory_group;
 mod narrative;
 pub(crate) mod not_given;
 pub(crate) mod read;

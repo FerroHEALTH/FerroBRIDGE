@@ -4,6 +4,8 @@
 //! The refusals the service answers with for what the CDR, the EHR
 //! resolution and the identity map refuse.
 
+use std::collections::BTreeSet;
+
 use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
 
@@ -11,6 +13,8 @@ use crate::cdr::error::CdrError;
 use crate::cdr::ids::ContributionUid;
 use crate::cdr::query::QueryPageError;
 use crate::facade::engine;
+use crate::facade::handlers::laboratory_group::Place;
+use crate::facade::handlers::laboratory_group::read_in;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::status;
@@ -172,6 +176,22 @@ pub(crate) fn not_admitted(named: &str) -> Refused {
         StatusCode::NOT_FOUND,
         Issue::error(IssueType::Suppressed).diagnosing(format!(
             "{named} is not given: what the record states in the entry it comes from is no such resource, by the condition of its mapping (FHIRconnect Conditions, in the preprocessor)"
+        )),
+    )
+}
+
+/// Returns the refusal of the laboratory result `named`, which belongs to another
+/// one, such as an antibiotic to the organism it was tested on, and does not say
+/// to which by itself. `place` gives the two together.
+///
+/// It is a `404`, since the record holds no such resource by itself (no
+/// specification governs this: our own design).
+pub(crate) fn of_another_result(named: &str, place: &Place) -> Refused {
+    Refused::new(
+        StatusCode::NOT_FOUND,
+        Issue::error(IssueType::Suppressed).diagnosing(format!(
+            "{named} is not given by itself: it belongs to another laboratory result, such as an antibiotic to the organism it was tested on, and alone it does not say to which. {}. To change it, send the report it is in",
+            read_in(&BTreeSet::from([place.clone()]))
         )),
     )
 }

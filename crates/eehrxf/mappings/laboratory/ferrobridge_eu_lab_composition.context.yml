@@ -28,6 +28,7 @@ context:
   extensions:
     - "ferrobridge_eu_lab_composition"
     - "ferrobridge_eu_lab_composition_report"
+    - "ferrobridge_eu_laboratory_panels"
     - "ferrobridge_eu_laboratory_analyte"
     - "ferrobridge_eu_laboratory_specimen"
   start: "COMPOSITION.report_result.v1.Composition"
