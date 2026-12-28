@@ -635,8 +635,9 @@ mod tests {
             uncoded: vec![order],
             ..About::default()
         };
+        let segments = "PID|1||1^^^NORTHLAB^MR||Synthetic^Sam\rORC|NW|F-1\rOBR|1|F-1||P^Panel^L";
         assert!(
-            told("ORU^R01^ORU_R01", PATIENT, &about).contains(&(at(&["ORC^1^1"]), Why::Uncoded))
+            told("ORU^R01^ORU_R01", segments, &about).contains(&(at(&["ORC^1^1"]), Why::Uncoded))
         );
         assert_eq!(Some("status-not-translated"), Why::Uncoded.code());
     }

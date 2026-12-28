@@ -17,7 +17,7 @@ impl Hospital {
     /// Returns the open entries of the failures queue with the reason `code`.
     pub(super) async fn listed(&self, code: &str) -> Result<Vec<FailureSummary>, Box<dyn Error>> {
         let filter = Filter {
-            states: vec![State::NeedsDecision],
+            states: vec![State::NeedsDecision, State::NeedsMappingChange],
             reason_code: Some(code.to_owned()),
             limit: 50,
             ..Filter::default()

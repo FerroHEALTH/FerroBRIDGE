@@ -102,6 +102,7 @@ impl Adt<'_> {
         let structure = match event {
             "A03" => "ADT_A03",
             "A02" => "ADT_A02",
+            "A06" | "A07" => "ADT_A06",
             "A11" | "A12" => "ADT_A09",
             _ => "ADT_A01",
         };

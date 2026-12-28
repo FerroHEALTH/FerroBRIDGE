@@ -235,15 +235,23 @@ async fn an_undone_merge_leaves_each_number_its_own_report() -> Result<(), Box<d
         results: &[(POTASSIUM, "3.9", "C")],
         ..CORRECTED
     };
-    laboratory
-        .refused(
-            Oru {
-                patient: NOW,
-                ..corrected
-            },
-            "another patient",
-        )
-        .await?;
+    // The report holds what came under both numbers, so its sender keeps the message (#3391).
+    let stands = laboratory.record_of(OLD).await?;
+    let of_other = Oru {
+        patient: NOW,
+        ..corrected
+    };
+    let tried = Box::pin(laboratory.tried(of_other)).await?;
+    let refused = tried.refused.ok_or("the trial refuses it")?;
+    let is_told = |text: &str| text.contains("separated again");
+    assert!(
+        refused.errors.iter().any(|error| is_told(&error.text)),
+        "a trial says so too: {refused:?}"
+    );
+    let (code, ack) = laboratory.send(of_other).await?;
+    assert_eq!("AR", code, "{ack}");
+    assert!(is_told(&ack), "{ack}");
+    assert_eq!(stands, laboratory.record_of(OLD).await?);
     laboratory
         .accepted(Oru {
             control: "ORU-4",
