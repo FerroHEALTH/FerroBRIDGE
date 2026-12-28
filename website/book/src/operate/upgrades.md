@@ -95,11 +95,17 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 
 This is about the mapping sets `laboratory` and `annex-x`. A report with panels can be read back
 over FHIR when this release or a later one stored it. One that an earlier release stored is still
-refused, and the answer names it. Send such a report again to make it readable.
+refused, and the answer names its id. To make it readable, send the whole report again with `PUT` to
+that id. A second `POST` stores another report and leaves the old one as it is.
 
-With `annex-x`, a search for `Observation` no longer gives an organism or its antibiotic results by
-themselves, and the answer says how many it left out. A client that reads them that way has to read
-the `DiagnosticReport` ([Laboratory reports](../evaluate/laboratory-mapping.md)).
+With `annex-x`, a search for `Observation` still gives an organism, and no longer gives its
+antibiotic results by themselves. The answer says how many it left out and names their
+`DiagnosticReport`. A client that reads antibiotic results that way has to read the report
+([Laboratory reports](../evaluate/laboratory-mapping.md#a-panel-and-its-results)).
+
+This holds for the reports of an earlier release too, where an organism is found by its code. Any
+other result of such a report with panels is given with a warning, since the record does not say
+whether it belongs to another result.
 
 ### Your own ADL 1.4 files (0.0.46)
 
