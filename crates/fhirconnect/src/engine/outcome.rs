@@ -536,6 +536,9 @@ pub enum Loss {
     /// R4 lets `AllergyIntolerance.code` be "either a positive or a negated/excluded
     /// statement", and words do not say which it is to a program that counts allergies.
     InWords,
+    /// An author of a document who is not its composer: the composition holds one, and
+    /// this one as a participation of its context.
+    FurtherAuthor,
     /// What a note of an update quotes of the record, and a new value of the element the
     /// loss is located at takes the place of ([`crate::engine::library::quoted`]).
     Replaced {
@@ -616,6 +619,9 @@ impl fmt::Display for Loss {
             ),
             Self::InWords => f.write_str(
                 "the allergen is stored in words alone: a program that counts allergies cannot tell an allergy from the statement that there is none, and a check of a prescription against allergies does not recognise it, so send its code",
+            ),
+            Self::FurtherAuthor => f.write_str(
+                "the composition has one composer, the author who attests the document or else the first person among the authors, and holds this author as a participation with the function `author`",
             ),
             Self::Replaced { ref about } => write!(
                 f,
