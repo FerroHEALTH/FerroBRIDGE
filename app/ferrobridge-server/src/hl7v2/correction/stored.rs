@@ -579,7 +579,8 @@ impl<'f> Settling<'f> {
             }
             return Ok(all());
         }
-        is_its_own(asked, (&binding.container(&id)?, Touch::Change)).await?;
+        let judged = is_its_own(asked, (&binding.container(&id)?, Touch::Change)).await;
+        judged.map_err(Unsettled::Upstream)?;
         let Some(place) = entry_of(report, reports, sent) else {
             return Err(correction.unwrap_or(first).refused(Why::Unpaired));
         };

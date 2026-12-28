@@ -153,6 +153,7 @@ impl Authorities {
         message: &Message,
         (mllp, origins): (&Mllp, &BTreeMap<String, Location>),
     ) -> Result<Vec<Aside>, Settled> {
+        number::without_blanks(bundle, message, origins);
         let mut asides = Vec::new();
         let domains = mllp.domains();
         let of_source = (origins, &domains);

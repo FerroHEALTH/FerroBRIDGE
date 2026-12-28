@@ -87,6 +87,9 @@ pub enum Why {
     /// other content that stands in the record of another person, where a merge that
     /// was undone left it.
     AwaitsMove,
+    /// A vaccination has the order number, or the vaccine, lot and time, of one that stands
+    /// in the record of its patient and is of another person since a merge was undone.
+    OfAnother,
     /// A new version of a document leaves out the time the one that stands states.
     DocumentTime,
     /// An allergy stands with a change somebody else made. It refuses no message.
@@ -201,6 +204,9 @@ pub enum Note {
     /// The vaccination may be one that stands in the record of another person, where a
     /// merge that was undone left it.
     UnsureAway,
+    /// The vaccination may be one that stands in the record of its patient and is of
+    /// another person since a merge was undone.
+    UnsureOfAnother,
     /// The vaccinations of the message and of its Bundle do not pair, so none
     /// was held against the record.
     Unpaired,
@@ -257,6 +263,9 @@ pub struct Settling<'f> {
     doses: Vec<New<Dose>>,
     /// The numbers it brings for vaccinations that stand without one.
     numbers: Numbers,
+    /// What the queue lists of each new vaccination that waited for a decision, by the
+    /// `fullUrl` of its entry.
+    waited: Vec<(String, String)>,
     /// What the message does to the allergies of its patient.
     allergies: Rows,
     /// What the sender is told.
@@ -452,9 +461,19 @@ impl<'f> Settling<'f> {
             held.extend(standing(facade, key, &ehrs, &said).await?);
         }
         let away = left_away(facade, ingest, (bundle, run), (&ehrs, &said)).await?;
+        let of_another = of_another(ingest, bundle, &mut held).await?;
         let (mut here, mut away) = (Standing::of(held), Standing::of(away));
+        let of_another = Standing::of(of_another);
         for (one, entry) in said.iter().zip(&entries) {
-            self.hold((one, &said), *entry, (&mut here, &mut away));
+            self.hold((one, &said), *entry, (&mut here, &of_another, &mut away));
+        }
+        for (new, key) in self
+            .doses
+            .iter()
+            .flat_map(|new| keys.iter().map(move |key| (new, key)))
+        {
+            let waited = open::awaits_decision(key, &new.record);
+            self.waited.push((new.url.clone(), waited));
         }
         claimed.extend(of_ehrs);
         let let_go = underway.let_go(&claimed);
@@ -466,13 +485,14 @@ impl<'f> Settling<'f> {
     }
 
     /// Holds `one` of the vaccinations of `message`, its `entry` in the Bundle, against
-    /// those that stand in the records of the patient, `here`, and those an undone
-    /// merge left in the record of another person, `away`.
+    /// those that stand in the records of the patient, `here`, those among them that are
+    /// `of_another` person since a merge was undone, and those it left in the record of
+    /// another person, `away`.
     fn hold(
         &mut self,
         (one, message): (&Said, &[Said]),
         (position, url, resource): (usize, &str, &Value),
-        (here, away): (&mut Standing, &mut Standing),
+        (here, of_another, away): (&mut Standing, &Standing, &mut Standing),
     ) {
         let rxa = Location::segment("RXA", one.sequence);
         let twice = doses::is_said_twice(one, message);
@@ -497,6 +517,25 @@ impl<'f> Settling<'f> {
             if doses::is_counted(&one.dose) {
                 self.notes.push((rxa.with_field(3), Note::Counted));
             }
+            return;
+        }
+        let waits = match judge(&of_another.doses, one, message) {
+            Ok(Known::New) => None,
+            Ok(Known::Unsure(_)) => {
+                self.notes.push((rxa.clone(), Note::UnsureOfAnother));
+                None
+            }
+            Ok(Known::Held) => (of_another.stood.values())
+                .find(|stood| stood.dose.content == one.dose.content)
+                .map(|stood| (Sign::Dose, stood)),
+            Err(changed) => {
+                (of_another.stood.get(&changed.immunization)).map(|stood| (changed.why, stood))
+            }
+        };
+        if let Some((sign, stood)) = waits {
+            self.passed.insert(position);
+            let change = Changed::of_another(one, position, sign, stood);
+            self.changed.push(change);
             return;
         }
         match judge(&away.doses, one, message) {
@@ -609,10 +648,19 @@ impl<'f> Settling<'f> {
         self.claims.clear();
     }
 
-    /// Returns what the failures queue lists as not stored of the allergies the record
-    /// now holds, `ingested` being what the message stored.
+    /// Returns what the failures queue lists as not stored of the allergies and the
+    /// vaccinations the record now holds, `ingested` being what the message stored.
     pub(in crate::hl7v2) fn settled(&self, ingested: Option<&Ingested>) -> Vec<String> {
-        self.allergies.settled(ingested)
+        let mut settled = self.allergies.settled(ingested);
+        let stored: BTreeSet<&str> = ingested
+            .into_iter()
+            .flat_map(Ingested::committed)
+            .map(|one| one.full_url.as_str())
+            .collect();
+        let waited = self.waited.iter();
+        let waited = waited.filter(|(url, _)| stored.contains(url.as_str()));
+        settled.extend(waited.map(|(_, key)| key.clone()));
+        settled
     }
 
     /// Remembers what a message that stores nothing changes: an allergy it deletes,
@@ -798,6 +846,32 @@ async fn left_away(
         );
     }
     Ok(left)
+}
+
+/// Takes out of `held`, which stand in the records of the patient of `bundle`, those that
+/// are of another person since a merge was undone, and returns them by their logical ids.
+///
+/// Nobody moved them yet, so the patient's own vaccination is neither one of these nor a
+/// correction of one.
+async fn of_another(
+    ingest: &Ingest<'_>,
+    bundle: &Value,
+    held: &mut BTreeMap<String, Stood>,
+) -> Result<BTreeMap<String, Stood>, Unsettled> {
+    let patients = of_kind(bundle, "Patient");
+    let Some((_, _, patient)) = patients.first() else {
+        return Ok(BTreeMap::new());
+    };
+    let container = |stood: &Stood| stood.update.binding.versioned_object_uid.clone();
+    let containers = held.values().map(container).collect();
+    let others = ingest.of_another(patient, containers).await;
+    let others = others.map_err(Unsettled::Upstream)?;
+    let all = std::mem::take(held);
+    let (of_another, own) = all
+        .into_iter()
+        .partition(|(_, stood)| others.contains(&container(stood)));
+    *held = own;
+    Ok(of_another)
 }
 
 /// Returns the compositions that came in under the number of the patient of `bundle` and

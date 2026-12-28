@@ -1,17 +1,24 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A list of vaccinations that comes after a merge was undone, while one of them
+//! A letter or a list of vaccinations that comes after a merge was undone, while one of them
 //! still stands in the record of the other person.
 
 use std::error::Error;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use ferrobridge_server::identity::state::StateStore;
+use ferrobridge_server::misfiled::{Misfiled, Scope};
 use wiremock::{Mock, Request, ResponseTemplate, matchers};
 
-use super::{INFLUENZA, PATIENT, PNEUMOCOCCAL, Running, VACCINATIONS, send, start, stored, vxu};
+use super::record::{OTHER, Record};
+use super::{
+    DOCUMENTS, INFLUENZA, LETTER, PATIENT, PNEUMOCOCCAL, Running, VACCINATIONS, lane, mdm, send,
+    start, stored, vxu,
+};
 use crate::facade::{EHR_ID, ehr_body};
+use crate::hl7v2::correction_record::moved::carried;
 use crate::support::{PIX_PATH, pseudonym_answer};
 
 /// The record of the patient after the merge was undone.
@@ -130,4 +137,183 @@ async fn a_changed_dose_before_the_move_is_told_and_kept_by_its_sender()
     );
     assert_eq!(vec![2], stored(&running).await?, "which stands as it was");
     running.stop().await
+}
+
+/// Asserts that `answer` is one `AR` whose error says `why`, and names no value.
+fn waits((code, errors): &(String, Vec<String>), why: &str) {
+    assert_eq!("AR", code, "{errors:?}");
+    assert!(
+        errors.iter().any(|error| error.contains(why)),
+        "{why}: {errors:?}"
+    );
+    for value in [PATIENT, OTHER, "DOC-0087", "LOT-"] {
+        assert!(
+            errors.iter().all(|error| !error.contains(value)),
+            "no value is told: {errors:?}"
+        );
+    }
+}
+
+/// A letter that came in under the number of one patient stands in the record of the other,
+/// and no check has listed it yet (#3606).
+#[tokio::test]
+async fn a_letter_of_another_person_is_not_changed_before_the_check() -> Result<(), Box<dyn Error>>
+{
+    let running = start(DOCUMENTS).await?;
+    let undone = undoing(&running, PATIENT).await;
+    let letter = |control: &str, status: &str| mdm(control, ("DOC-0087", "", status), &[LETTER]);
+    let answer = send(&running, &letter("M-1", "DI")).await?;
+    assert_eq!((String::from("AA"), Vec::new()), answer);
+
+    undone.store(true, Ordering::SeqCst);
+    for (control, status, patient) in [
+        ("M-2", "AU", OTHER),
+        ("M-3", "DI", OTHER),
+        ("M-4", "AU", PATIENT),
+        ("M-5", "DI", PATIENT),
+    ] {
+        let message = letter(control, status).replace(PATIENT, patient);
+        waits(&send(&running, &message).await?, "separated again");
+    }
+    assert_eq!(vec![1], stored(&running).await?, "the letter is unchanged");
+    let own = running
+        .requests("POST", &format!("/ehr/{OWN_EHR}/contribution"))
+        .await;
+    assert!(own.is_empty(), "and none is stored beside it");
+
+    let another = mdm("M-6", ("DOC-0088", "", "DI"), &[LETTER]).replace(PATIENT, OTHER);
+    let answer = send(&running, &another).await?;
+    assert_eq!((String::from("AA"), Vec::new()), answer, "their own letter");
+    assert_eq!(vec![1, 1], stored(&running).await?);
+    running.stop().await
+}
+
+/// The patient whose record holds the vaccination of another person had the same one, or one
+/// that looks like a correction of it (#3606).
+#[tokio::test]
+async fn a_dose_beside_that_of_another_person_waits_and_the_rest_is_stored()
+-> Result<(), Box<dyn Error>> {
+    const WHY: &str = "belongs to another person";
+    let running = start(VACCINATIONS).await?;
+    let undone = undoing(&running, PATIENT).await;
+    let answer = send(&running, &vxu("M-1", &[("V-1", &[INFLUENZA])])).await?;
+    assert_eq!((String::from("AA"), Vec::new()), answer);
+
+    undone.store(true, Ordering::SeqCst);
+    let lot = INFLUENZA.replace("LOT-1", "LOT-9");
+    for (control, dose) in [("M-2", lot.as_str()), ("M-3", INFLUENZA)] {
+        let message = vxu(control, &[("V-1", &[dose])]).replace(PATIENT, OTHER);
+        waits(&send(&running, &message).await?, WHY);
+    }
+    assert_eq!(vec![1], stored(&running).await?, "nothing is changed");
+
+    let list = vxu("M-4", &[("V-1", &[&lot]), ("V-2", &[PNEUMOCOCCAL])]);
+    let (code, errors) = send(&running, &list.replace(PATIENT, OTHER)).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let [error] = errors.as_slice() else {
+        return Err(format!("{} errors, not one: {errors:?}", errors.len()).into());
+    };
+    assert!(error.contains("|W|") && error.contains(WHY), "{error}");
+    assert_eq!(vec![1, 1], stored(&running).await?, "the rest is stored");
+    running.stop().await
+}
+
+/// Listed by the check or not, nothing changes the letter or the vaccination. Once it was
+/// moved, each patient has their own.
+#[tokio::test]
+async fn once_it_was_moved_each_patient_has_their_own() -> Result<(), Box<dyn Error>> {
+    let signed = |control: &str| mdm(control, ("DOC-0087", "", "AU"), &[LETTER]);
+    let dictated = |control: &str| mdm(control, ("DOC-0087", "", "DI"), &[LETTER]);
+    let given = |control: &str| vxu(control, &[("V-1", &[INFLUENZA])]);
+    let of_other = |message: String| message.replace(PATIENT, OTHER);
+    // The other one has a record of their own, by which the check knows whose it is.
+    let letter = mdm("M-0", ("DOC-0080", "", "AU"), &[LETTER]);
+    let dose = vxu("M-0", &[("V-9", &[PNEUMOCOCCAL])]);
+    let letters = ("hl7v2-document", [letter, dictated("M-1"), signed("M-2")]);
+    let doses = ("hl7v2-vaccination", [dose, given("M-1"), given("M-2")]);
+    for (set, [own, first, next]) in [letters, doses] {
+        let Some((_postgres, store)) = crate::store::sealed_store().await? else {
+            return Ok(());
+        };
+        let map = Arc::new(StateStore::open(&store).await?);
+        let started = Record::shipping_all(&[set], (lane(), None), map).await?;
+        let record = started.ok_or("the harness is admitted")?;
+        let (code, errors) = record.answered(&of_other(own)).await?;
+        assert_eq!("AA", code, "{set}: {errors:?}");
+        let merge = crate::support::merged(&record.answering.0, (OTHER, PATIENT)).await;
+        let (code, errors) = record.answered(&first).await?;
+        assert_eq!("AA", code, "{set}: {errors:?}");
+        drop(merge);
+
+        let theirs = of_other(next.replace("M-2", "M-3"));
+        let misfiled = Misfiled::open(Arc::clone(&record.facade), &store).await?;
+        for is_listed in [false, true] {
+            if is_listed {
+                assert_eq!(1, misfiled.check(Scope::Reached(&[])).await?.misfiled);
+            }
+            let (code, errors) = record.answered(&theirs).await?;
+            assert_eq!("AR", code, "{set}, listed {is_listed}: {errors:?}");
+            assert_eq!(vec![2], record.held().await?, "{set}, listed {is_listed}");
+        }
+
+        carried(&record.facade, &store).await?;
+        for (message, held) in [(&next, vec![1, 1]), (&theirs, vec![2, 1])] {
+            let (code, errors) = record.answered(message).await?;
+            assert_eq!("AA", code, "{set}: {errors:?}");
+            assert_eq!(held, record.held().await?, "{set}");
+        }
+    }
+    Ok(())
+}
+
+/// Two departments number their letters alike. While a person decides about the letter one
+/// patient has in the record of the other, a third patient has nothing to wait for, and the
+/// next version waits under each number of the patient it is of.
+#[tokio::test]
+async fn a_letter_waits_for_the_patient_it_can_be_of_and_for_nobody_else()
+-> Result<(), Box<dyn Error>> {
+    /// A second number of the patient.
+    const NATIONAL: &str = "synthetic-subject-0003";
+    let letter = |control: &str, status: &str, patient: &str| {
+        mdm(control, ("DOC-0087", "", status), &[LETTER]).replace(PATIENT, patient)
+    };
+    let Some((_postgres, store)) = crate::store::sealed_store().await? else {
+        return Ok(());
+    };
+    let map = Arc::new(StateStore::open(&store).await?);
+    let started = Record::shipping_all(&["hl7v2-document"], (lane(), None), map).await?;
+    let record = started.ok_or("the harness is admitted")?;
+    let own = mdm("M-0", ("DOC-0080", "", "AU"), &[LETTER]).replace(PATIENT, OTHER);
+    let index = &record.answering.0;
+    let (code, errors) = record.answered(&own).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let merge = crate::support::merged(index, (OTHER, PATIENT)).await;
+    let (code, errors) = record.answered(&letter("M-1", "DI", PATIENT)).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    drop(merge);
+    let _one_patient = crate::support::merged(index, (PATIENT, NATIONAL)).await;
+
+    let misfiled = Misfiled::open(Arc::clone(&record.facade), &store).await?;
+    for (is_listed, third, controls, held) in [
+        (false, "synthetic-subject-0004", ["M-2", "M-3"], vec![2, 1]),
+        (
+            true,
+            "synthetic-subject-0005",
+            ["M-4", "M-5"],
+            vec![2, 1, 1],
+        ),
+    ] {
+        if is_listed {
+            assert_eq!(1, misfiled.check(Scope::Reached(&[])).await?.misfiled);
+        }
+        let [of_third, of_patient] = controls;
+        let (code, errors) = record.answered(&letter(of_third, "DI", third)).await?;
+        assert_eq!("AA", code, "listed {is_listed}: {errors:?}");
+        assert_eq!(held, record.held().await?, "listed {is_listed}");
+        let next = letter(of_patient, "AU", NATIONAL);
+        let (code, errors) = record.answered(&next).await?;
+        assert_eq!("AR", code, "listed {is_listed}: {errors:?}");
+        assert_eq!(held, record.held().await?, "listed {is_listed}");
+    }
+    Ok(())
 }

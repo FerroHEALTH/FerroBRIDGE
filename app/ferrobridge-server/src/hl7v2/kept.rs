@@ -13,6 +13,7 @@ use fhirconnect::engine::origin::ItemId;
 
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
+use crate::facade::Settings;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused};
 use crate::hl7v2::answer::Settled;
@@ -28,6 +29,7 @@ use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, origin, parties, sending_facility};
 use crate::identity::message::MessageKey;
 use crate::identity::store::StoreError;
+use crate::sources::document::Mllp;
 
 /// The place of one import record in the audit outbox, when it has one.
 pub(super) type Place = Option<Box<dyn ihe_atna::balp::Reserved>>;
@@ -646,13 +648,27 @@ impl Face {
     ) -> Result<Option<stored::Due>, stored::Fault> {
         let zone = routed.mllp().zone();
         let zones = Zones::of(message, local(zone.as_ref()));
-        stored::due(
+        let mut due = stored::due(
             (&self.facade, client),
             (message, &zones, death),
             sender_of(routed),
             bundle,
         )
-        .await
+        .await?;
+        if let Some(due) = &mut due {
+            let settings = self.settings_of(routed.mllp());
+            let ingest = self.facade.ingest_under(client.clone(), &settings);
+            due.look_at_prior(&self.facade, &ingest, bundle).await?;
+        }
+        Ok(due)
+    }
+
+    /// Returns the facade's settings under those of the source that says `mllp`.
+    pub(super) fn settings_of(&self, mllp: &Mllp) -> Settings {
+        let mut settings = self.facade.settings().clone();
+        settings.ehr_policy = mllp.policy().unwrap_or(settings.ehr_policy);
+        settings.subject = settings.subject.accepting(mllp.domains());
+        settings
     }
 
     /// Takes the place of the import record of one message, `None` without an
@@ -702,7 +718,7 @@ impl Face {
         Box::pin(self.bring_in_line(disputes)).await;
         Box::pin(self.close(&settled, STORED)).await;
         if let Some(visit) = visit
-            && let Err(fault) = visit.remember(&self.facade, Some(&ingested)).await
+            && let Err(fault) = self.remember(visit, Some(&ingested)).await
         {
             return Settled::Visit(fault);
         }
@@ -759,12 +775,33 @@ impl Face {
             tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a withdrawn visit is not acknowledged: its import record could not be stored");
             return Settled::Unrecorded;
         }
-        match visit.remember(&self.facade, None).await {
+        match self.remember(visit, None).await {
             Ok(()) => Settled::Registered {
                 untaken: refused.issues().len().saturating_sub(1),
             },
             Err(fault) => Settled::Visit(fault),
         }
+    }
+
+    /// Remembers `visit` as the record holds it, `ingested` being what the message stored,
+    /// and closes what the failures queue lists of it once it is over.
+    ///
+    /// # Errors
+    ///
+    /// Returns the fault of [`stored::Due::remember`].
+    async fn remember(
+        &self,
+        visit: stored::Due,
+        ingested: Option<&Ingested>,
+    ) -> Result<(), stored::Fault> {
+        let settled = visit.settles();
+        visit.remember(&self.facade, ingested).await?;
+        self.close(
+            &settled,
+            "a message ended the visit, cancelled it or brought the patient back to it",
+        )
+        .await;
+        Ok(())
     }
 
     /// Settles a message that only takes results back and leaves none in their
