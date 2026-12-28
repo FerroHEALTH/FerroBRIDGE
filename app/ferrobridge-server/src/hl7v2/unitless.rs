@@ -4,7 +4,7 @@
 //! The tests a source names as ones that have no unit, such as an INR.
 //!
 //! Nothing in a message says whether a number has no unit or somebody forgot it
-//! ([`units`]), and the property LOINC gives a test does not settle it. A person at the
+//! (`units`), and the property LOINC gives a test does not settle it. A person at the
 //! laboratory knows, so the source names each such test by its code and coding system
 //! (OBX-3). An empty OBX-6 of one is then read as UCUM's unity, `1`, and a unit the message
 //! does name stands. No specification governs this: our own design.

@@ -35,7 +35,7 @@ impl UnitlessTests {
     }
 
     /// Counts one more message of the source `id` for each of `tests`, which are sorted and
-    /// each there once, and forgets those seen longest ago past [`KEPT`].
+    /// each there once, and keeps the 500 it saw last.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the store refuses a write, also for a source that is
