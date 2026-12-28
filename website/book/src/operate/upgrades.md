@@ -91,6 +91,28 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
 
+- [New ids of the medicines of one order](#new-ids-of-the-medicines-of-one-order-0047): 0.0.47
+  makes the id of each medicine of an order of several from the medicine, so an id from before
+  answers `404`.
+
+### New ids of the medicines of one order (0.0.47)
+
+This concerns every client that keeps the id of a `MedicationRequest`, a `MedicationStatement` or a
+`Medication` that comes from an order with several medicines. Orders of one medicine keep their ids.
+
+Up to 0.0.46 that id was made of all the medicine held, so it was lost when the dose changed or the
+medicine was stopped. A client that syncs by id then kept the old one as an active medicine. From
+0.0.47 the id is made of [the medicine and its order](../integrate/fhir-facade.md#medicines-of-one-order)
+and stays. Every id from before answers `404`.
+
+- **Clients:** search for the medicines of each patient again, take the ones you kept from such an
+  order out of your list, and keep the new ids. A medicine that was stopped before the upgrade may
+  still stand as active in a client: this is the moment to find it.
+- **Clients that read `MedicationRequest.identifier`:** the medicines of an order of several no longer
+  have the number of the order there. It is in `groupIdentifier`.
+- **A FHIR server that FerroBRIDGE [sends to](../integrate/fhir-outbound.md):** nothing to do. With the
+  next version of a composition the lane sends its medicines under the new ids and deletes the old ones.
+
 ### Your own ADL 1.4 files (0.0.46)
 
 This concerns you when `[mappings] templates` names a directory with `.adl` files.

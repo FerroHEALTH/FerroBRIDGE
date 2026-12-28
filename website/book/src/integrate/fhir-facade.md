@@ -229,7 +229,8 @@ composition reads back under the same id with a new `meta.versionId`.
 `meta.source` names the openEHR version uid the answer was read from.
 
 A laboratory result and a specimen are parts of a report, and their place moves when one before
-them is removed. Their id is made of [what identifies them](#laboratory-results-and-specimens).
+them is removed. Their id is made of [what identifies them](#laboratory-results-and-specimens), and
+so is the id of [each medicine of an order that has several](#medicines-of-one-order).
 
 The identity map lives in the state store ([`[state]`](../operate/configuration.md#state)),
 which every replica shares, in eight tables: a patient identifier to its
@@ -303,6 +304,48 @@ alike:
   or identifier. A search for the results themselves gives ids without this place.
 
 So read `effective`, `code` and `value` each time, and never keep a value under an id alone.
+
+No specification governs this: it is FerroBRIDGE's own design.
+
+### Medicines of one order
+
+One `INSTRUCTION.medication_order.v3` can hold several medicines, each an activity. Each is a
+`MedicationRequest` or a `MedicationStatement` of its own. Its id is made of the composition uid, the
+place of the order in the composition, the number of the order (`at0004`) where it has one, and the
+medicine: its code, or its name where it has no code. The `Medication` it references has an id made in
+the same way.
+
+Each medicine also names its order:
+
+| Resource | The number of the order |
+|---|---|
+| A `MedicationRequest` of an order of several | `groupIdentifier`, the same on each of them, and no `identifier` |
+| A `MedicationRequest` of an order of one | `identifier` |
+| A `MedicationStatement` | `basedOn.identifier` |
+
+An order without a number is named by the `uid` of its entry where the record gives it one, and in a
+prescription (MPD) by the composition. With neither, the resource names no order.
+
+A client that keeps medicines by id finds what became of one as follows. Search for the medicines of
+the patient again, and compare by `id`:
+
+- **The id is there with a higher `meta.versionId`:** the record has a new version. Read the medicine
+  again: its dose may have changed.
+- **The id is there with the `status` `stopped` or `completed`:** the medicine ended. Only a
+  `MedicationStatement` tells this. A `MedicationRequest` made from an order has the `status`
+  `unknown`, since the record states none.
+- **The id is no longer there, and a read of it answers `404`:** the medicine is no longer in the
+  record under that id. Take it out of the list, and take what the search gives in its place.
+
+An id gets lost, and the medicine a new one, when its code or name changes, when the number of the
+order changes, when the same medicine is added to the order a second time, and when an order of one
+gets a second medicine or an order of several is left with one. Two lines of one medicine, such as a
+dose that is built up, have ids made of all they hold, so a changed line gets a new id.
+
+An id never comes to name a medicine of another code or name in an order of several. **An order of one**
+has the id of its entry, which names whatever medicine the order holds, and the place of an order moves
+when an order before it is removed ([#3463](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3463)). So
+read the medicine each time, and never keep a dose under an id alone.
 
 No specification governs this: it is FerroBRIDGE's own design.
 
