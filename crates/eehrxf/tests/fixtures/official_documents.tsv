@@ -61,8 +61,8 @@ Bundle-DischargeBundle-Novak-Petr-Subsections.json	Condition.category.coding.cod
 Bundle-DischargeBundle-Novak-Petr-Subsections.json	Condition.category.coding.display	10	told
 Bundle-DischargeBundle-Novak-Petr-Subsections.json	Condition.category.coding.system	11	told
 Bundle-DischargeBundle-Novak-Petr-Subsections.json	Condition.category.coding.version	9	told
-Bundle-DischargeBundle-Novak-Petr-Subsections.json	Condition.clinicalStatus.coding.code	4	told
-Bundle-DischargeBundle-Novak-Petr-Subsections.json	Condition.clinicalStatus.coding.system	4	told
+Bundle-DischargeBundle-Novak-Petr-Subsections.json	Condition.clinicalStatus.coding.code	2	told
+Bundle-DischargeBundle-Novak-Petr-Subsections.json	Condition.clinicalStatus.coding.system	2	told
 Bundle-DischargeBundle-Novak-Petr-Subsections.json	Condition.code.coding.code	2	told
 Bundle-DischargeBundle-Novak-Petr-Subsections.json	Condition.code.coding.display	2	told
 Bundle-DischargeBundle-Novak-Petr-Subsections.json	Condition.code.coding.system	2	told
