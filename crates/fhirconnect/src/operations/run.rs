@@ -431,6 +431,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         &document,
         &|literal| references.entry(literal),
         (outcome.arrived(), outcome.reads()),
+        index,
     )
     .settle(turned);
     if !turned.is_empty() {

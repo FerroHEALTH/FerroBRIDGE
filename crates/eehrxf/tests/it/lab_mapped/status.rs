@@ -88,3 +88,20 @@ fn a_result_that_is_not_verified_is_stored_as_partial() -> Result<(), Box<dyn Er
     }
     Ok(())
 }
+
+// NOTE: R4 observation-status: `unknown` says that no status is known, and the archetype has no code for
+// it. The analyte stands for itself, so it is stored and the status is told.
+#[test]
+fn a_result_whose_status_is_unknown_is_stored_and_its_status_told() -> Result<(), Box<dyn Error>> {
+    let mut one = result();
+    one["status"] = Value::from("unknown");
+    let document = ReceivedDocument::read(&received_text_of(&one, &report())?)?;
+    let kept = mapping()?.to_openehr(&document, &settings())?;
+    assert!(
+        kept.composition().contains(r#""magnitude":182"#),
+        "{}",
+        kept.composition()
+    );
+    assert_eq!(kept.not_carried(), ["Observation.status"]);
+    Ok(())
+}

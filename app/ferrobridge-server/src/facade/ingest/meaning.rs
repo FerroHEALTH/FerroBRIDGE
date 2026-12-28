@@ -94,7 +94,7 @@ pub(crate) async fn not_kept(
     )
     .await?;
     let taken = (built.arrived(), built.reads());
-    missing.extend(unfit_alone(document, references, taken));
+    missing.extend(unfit_alone(document, references, taken, program.index()));
     Ok((missing, through))
 }
 

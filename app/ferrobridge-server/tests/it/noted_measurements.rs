@@ -195,7 +195,12 @@ async fn the_volumes_a_report_refers_to_are_judged_as_those_it_contains()
                 .with_territory("NL"),
             &CallContext::new(),
         )?;
-        let unfit = unfit_alone(&document, &references, (built.arrived(), built.reads()));
+        let unfit = unfit_alone(
+            &document,
+            &references,
+            (built.arrived(), built.reads()),
+            index,
+        );
         let named: Vec<(&str, Weight)> = unfit
             .iter()
             .map(|missing| (missing.path(), missing.weight()))

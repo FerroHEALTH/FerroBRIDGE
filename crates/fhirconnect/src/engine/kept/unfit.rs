@@ -12,12 +12,18 @@
 //! stored without the note that came with it, which may say that a drug was given
 //! before or that two leads were exchanged. Nor are two numbers of one code whose notes
 //! differ: the event has one comment, so a volume before a drug would read as one after
-//! it. A panel with no value of its own is an event of its own and is not asked. No
-//! specification governs this: our own design.
+//! it. A panel with no value of its own is an event of its own and is not asked. Neither
+//! is a result with an archetype of its own inside the event, such as each analyte of a
+//! laboratory test: that one has a place for its status, and a status with no code there,
+//! such as `unknown`, is told as any other loss. No specification governs this: our own
+//! design.
 
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
+use openehr_mapping_core::index::WebTemplateIndex;
+use openehr_rm::v1_2::paths::RmPath;
+use openehr_rm::v1_2::paths::is_archetype_root_node_id;
 
 use super::Missing;
 use super::Weight;
@@ -41,6 +47,9 @@ const CONCLUSION: &str = "DiagnosticReport.conclusion";
 
 /// The element that says whether a result stands.
 const STATUS: &str = "Observation.status";
+
+/// The elements of a result that say what was measured, and how much.
+const MEASURED: [&str; 2] = ["Observation.code", "Observation.value"];
 
 /// The element that holds the remarks on a result.
 const NOTE: &str = "Observation.note";
@@ -101,12 +110,14 @@ impl Judged {
 /// It asks of `document`, the resource the run mapped, and of each entry of the
 /// Bundle the run reached: `entry` answers it, with its place, for a literal
 /// reference. `arrived` is what the composition holds and `reads` what a mapping
-/// read, which a status its mapping always gives back is among.
+/// read, which a status its mapping always gives back is among. `index` is the template
+/// of the composition.
 #[must_use]
 pub fn unfit<'a>(
     document: &'a Value,
     entry: &dyn Fn(&str) -> Option<(usize, &'a Value)>,
     (arrived, reads): (&[Arrival], &[Location]),
+    index: &WebTemplateIndex,
 ) -> Judged {
     let mut reports: Vec<(Option<&str>, &Value)> = vec![(None, document)];
     for literal in arrived.iter().filter_map(Arrival::reference) {
@@ -128,7 +139,10 @@ pub fn unfit<'a>(
         let mut standing: Vec<(Option<usize>, &Value)> = Vec::new();
         for literal in results_of(report) {
             let held = paths_of(arrived, Some(literal));
-            if held.is_empty() || held.contains(&STATUS) {
+            if held.is_empty()
+                || held.contains(&STATUS)
+                || has_own_archetype(arrived, literal, index)
+            {
                 continue;
             }
             let (place, result) = match entry(literal) {
@@ -186,6 +200,7 @@ pub fn unfit_alone(
     document: &Value,
     references: &dyn ReferenceSource,
     taken: (&[Arrival], &[Location]),
+    index: &WebTemplateIndex,
 ) -> Vec<Missing> {
     let kind = ResourceType::new("Observation");
     let results: Vec<(&str, Value)> = results_of(document)
@@ -201,7 +216,7 @@ pub fn unfit_alone(
             .find(|(_, (held, _))| *held == literal)
             .map(|(place, (_, result))| (place, result))
     };
-    let mut found: Vec<Missing> = unfit(document, &entry, taken)
+    let mut found: Vec<Missing> = unfit(document, &entry, taken, index)
         .unfit
         .into_iter()
         .filter(|one| {
@@ -226,6 +241,36 @@ fn results_of(report: &Value) -> impl Iterator<Item = &str> {
         .into_iter()
         .flatten()
         .filter_map(|result| text(result, "reference"))
+}
+
+/// Whether what was measured by the result `literal` stands in an archetype of its own
+/// inside the entry, as an analyte of a laboratory test does.
+fn has_own_archetype(arrived: &[Arrival], literal: &str, index: &WebTemplateIndex) -> bool {
+    arrived
+        .iter()
+        .filter(|arrival| {
+            arrival.reference() == Some(literal)
+                && arrival
+                    .location()
+                    .fhir()
+                    .is_some_and(|path| MEASURED.iter().any(|outer| covers(outer, path)))
+        })
+        .flat_map(Arrival::places)
+        // NOTE: no specification governs this: our own design; the run wrote each place by this index, so
+        // one the index does not know is of no archetype.
+        .filter_map(|place| index.node_by_flat_id(place.node()).ok())
+        .any(|node| is_in_a_cluster(node.rm_path()))
+}
+
+/// Whether the innermost archetype that `path` leads through is a `CLUSTER`.
+fn is_in_a_cluster(path: &RmPath) -> bool {
+    path.segments
+        .iter()
+        .rev()
+        .filter_map(|segment| segment.predicate.archetype_node_id.as_deref())
+        .find(|id| is_archetype_root_node_id(id))
+        .and_then(|id| id.split('.').next())
+        .is_some_and(|class| class.ends_with("-CLUSTER"))
 }
 
 /// Whether `result` groups other results and has no value of its own.
@@ -329,6 +374,7 @@ mod tests {
     use super::against;
     use super::differ_in_notes;
     use super::is_bare;
+    use super::is_in_a_cluster;
     use super::is_panel;
 
     fn read(text: &str) -> Value {
@@ -401,6 +447,19 @@ mod tests {
         ));
         let plain = read(r#"{"resourceType":"Observation"}"#);
         assert!(!is_bare(&plain, &["Observation.value"]));
+    }
+
+    #[test]
+    fn an_analyte_has_an_archetype_of_its_own_and_a_volume_has_none() {
+        let test = "/content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]\
+                    /events[at0002]/data[at0003]\
+                    /items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0001]/value";
+        let volume = "/content[openEHR-EHR-OBSERVATION.spirometry_result.v2]/data[at0001]\
+                      /events[at0002]/data[at0003]/items[at0052]/items[at0053]/value";
+        for (path, own) in [(test, true), (volume, false)] {
+            let path = path.parse().expect("the path should be one");
+            assert_eq!(is_in_a_cluster(&path), own, "{path}");
+        }
     }
 
     #[test]
