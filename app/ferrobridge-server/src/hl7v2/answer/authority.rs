@@ -84,6 +84,21 @@ pub(super) fn of_unregistered(unsettled: &[Unsettled]) -> (Code, Vec<Error>) {
     )
 }
 
+/// What a sender has to do about an authority whose universal id is a domain of its
+/// source, and not by the type it is sent with.
+pub(super) const MISNAMED: &str = "the universal id of this assigning authority is in the patient_domains of the source, but its type is empty or wrong, and the name beside it is registered for another system, so nothing says whose patient this is: send ISO as the type of an OID, or UUID as that of a UUID, then send the message again";
+
+/// Returns the answer to a message with such patient numbers at `places`.
+pub(super) fn of_misnamed(places: &[Location]) -> (Code, Vec<Error>) {
+    let error = Error {
+        severity: Severity::Error,
+        locations: places.to_vec(),
+        code: ErrorCode::Application,
+        text: String::from(MISNAMED),
+    };
+    (Code::Error, vec![error])
+}
+
 /// What a person has to do about an authority whose name is registered without its
 /// universal id.
 pub(super) const WITHOUT_ID: &str = "the assigning authority of the patient number has a name that the terminology server registers and a universal id that it does not hold with it: add the universal id to the NamingSystem of the name, as the answer to the sender says, and not to the patient_domains of the source";
@@ -125,9 +140,15 @@ fn without_id(names: &Contradicted) -> String {
     } else {
         "oid"
     };
-    let todo = if systems.is_empty() {
+    // An entry that holds the id alone, under its own URI, does not say whose it is.
+    let todo = if systems.iter().all(|system| system == uri) {
+        let moved = if systems.is_empty() {
+            ""
+        } else {
+            ", and take the id out of the one that holds it alone"
+        };
         format!(
-            "The terminology server registers {name} for {registered} without that id. If both are of one authority, add a uniqueId of the type {kind} with the value {id} to that NamingSystem. If they are of two, register the id in a NamingSystem of its own"
+            "The terminology server registers {name} for {registered} without that id. If both are of one authority, add a uniqueId of the type {kind} with the value {id} to that NamingSystem{moved}. If they are of two, register the id in a NamingSystem of its own, with a uri that is not {uri}"
         )
     } else {
         format!(
@@ -167,6 +188,24 @@ mod tests {
         assert_eq!(vec![at(2), at(3)], error.locations);
         let entry = format!("a uniqueId of the type uuid with the value {id}");
         assert!(error.text.contains(&entry), "{}", error.text);
+    }
+
+    #[test]
+    fn an_id_that_an_entry_holds_alone_is_moved_to_the_one_of_the_name() {
+        let uri = "urn:oid:2.999.1.1";
+        let at = Location::segment("PID", 1).with_field(3);
+        for (systems, is_moved) in [([].as_slice(), false), (&[uri], true)] {
+            let names = contradicted("2.999.1.1", uri, systems);
+            let (_, errors) = of_contradicted(&[(at.clone(), names)]);
+            let text = errors.first().map(|error| error.text.as_str());
+            let text = text.expect("one error");
+            assert!(text.contains("add a uniqueId of the type oid"), "{text}");
+            assert!(
+                text.contains("with a uri that is not urn:oid:2.999.1.1"),
+                "{text}"
+            );
+            assert_eq!(is_moved, text.contains("holds it alone"), "{text}");
+        }
     }
 
     #[test]

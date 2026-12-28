@@ -192,6 +192,7 @@ pub(super) fn contradicted(outcomes: &[Outcome]) -> Vec<(Location, Contradicted)
 
 /// Returns those of `contradicted` that number a patient in one of `domains` by the
 /// name, while the registry says of no other authority that it has the universal id.
+/// An entry that holds the id alone, under its own URI, names no other authority.
 ///
 /// Such a number can be of the source itself, so no other number of the message says
 /// who the patient is before a person has settled whose it is: the patient index can
@@ -202,10 +203,58 @@ pub(super) fn without_id(
 ) -> Vec<(Location, Contradicted)> {
     let is_open = |(at, names): &&(Location, Contradicted)| {
         let is_number = at.segment == "PID" && at.field.is_some_and(|at| OF_PATIENT.contains(&at));
-        let is_elsewhere = !names.systems.is_empty() && !names.systems.contains(&names.registered);
+        let is_elsewhere = names.systems.iter().any(|system| *system != names.uri)
+            && !names.systems.contains(&names.registered);
         is_number && !is_elsewhere && domains.holds(&names.registered) && !domains.holds(&names.uri)
     };
     contradicted.iter().filter(is_open).cloned().collect()
+}
+
+/// Returns the place of each number of a patient that `bundle` holds in the system of
+/// the name of its authority, while the universal id beside the name is one of `domains`
+/// itself and only its type does not say so.
+///
+/// The source lists that id for another authority than the name, so the name would put
+/// the number of one hospital in the record of a patient of the other.
+pub(super) fn misnamed(
+    bundle: &mut Value,
+    message: &Message,
+    (origins, domains): (&BTreeMap<String, Location>, &Domains),
+) -> Vec<Location> {
+    let mut found = Vec::new();
+    for patient in patients(bundle, message, origins) {
+        let Some(pid) = patient.pid else {
+            continue;
+        };
+        for field in OF_PATIENT {
+            for (place, number) in (1_usize..).zip(repetitions(message, pid, field)) {
+                let Some(domain) = domain_of_id(number, domains) else {
+                    continue;
+                };
+                let mut held = patient.identifiers.iter().filter_map(number_of);
+                if held.any(|(system, value)| system != domain && number.text() == Some(value)) {
+                    found.push(place_of(pid, field, place));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Returns the one of `domains` that the universal id beside the name of an authority is
+/// as an OID or a UUID, when its type gives it no URI.
+fn domain_of_id<'d>(number: &Repetition, domains: &'d Domains) -> Option<&'d str> {
+    let hd = number.component(4)?;
+    hd.subcomponent(1)?;
+    let id = hd.subcomponent(2)?;
+    if Authority::of(|part| hd.subcomponent(part))?.uri().is_some() {
+        return None;
+    }
+    let mut accepted = domains.accepted().iter().map(String::as_str);
+    accepted.find(|domain| {
+        let of_id = domain.strip_prefix("urn:oid:");
+        of_id.or_else(|| domain.strip_prefix("urn:uuid:")) == Some(id)
+    })
 }
 
 /// Returns the place of each number of a patient in `message` whose authority has a
@@ -434,7 +483,9 @@ mod tests {
     use ferrobridge_hl7v2::decode::Charset;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::{Domains, Location, Refusal, Value, Why, identify, set_aside};
+    use super::{
+        Contradicted, Domains, Location, Refusal, Value, Why, identify, set_aside, without_id,
+    };
 
     const SYSTEM: &str = "https://example.org/fhir/sid/mrn";
 
@@ -542,6 +593,34 @@ mod tests {
             .map(|patient| patient.identifiers.first().and_then(super::number_of))
             .collect();
         assert_eq!(vec![Some((SYSTEM, "10234")), None], numbers);
+    }
+
+    /// The name is of the domain of the source, and the registry holds the id beside it
+    /// for nobody, for itself alone, for the name as well, or for another authority.
+    #[test]
+    fn only_an_entry_of_another_authority_settles_an_id_beside_the_name_of_the_source() {
+        const URI: &str = "urn:oid:2.999.1.1";
+        const OTHER: &str = "https://other.example/mrn";
+        let domains = Domains::new(vec![String::from(SYSTEM)], "the test");
+        for (systems, is_open) in [
+            ([].as_slice(), true),
+            (&[URI], true),
+            (&[SYSTEM, OTHER], true),
+            (&[SYSTEM, URI], true),
+            (&[OTHER], false),
+            (&[URI, OTHER], false),
+        ] {
+            let names = Contradicted {
+                name: String::from("HOSP"),
+                registered: String::from(SYSTEM),
+                id: String::from("2.999.1.1"),
+                uri: String::from(URI),
+                systems: systems.iter().map(|system| String::from(*system)).collect(),
+            };
+            let contradicted = [(super::place_of(1, 3, 1), names)];
+            let found = without_id(&contradicted, &domains);
+            assert_eq!(is_open, !found.is_empty(), "{systems:?}");
+        }
     }
 
     #[test]

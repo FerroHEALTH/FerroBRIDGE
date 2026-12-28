@@ -48,6 +48,7 @@ use super::Written;
 use super::binding::representation;
 use super::binding::resource_source;
 use super::binding::strict_read;
+use super::finish::Leftover;
 use super::pairing::pair;
 use super::refusal::cdr_refusal;
 use super::refusal::engine_refusal;
@@ -123,7 +124,7 @@ pub(super) fn one_contribution(committed: &[Option<CommittedSource>]) -> Option<
 /// order, so [`pair`] matches each version to its entry. A version of a
 /// composition in `withdrawn` is its deletion, holds no data and binds no
 /// entry, so it is left out.
-fn listed_versions(
+pub(super) fn listed_versions(
     contribution: &ContributionUid,
     stored: &Contribution,
     (expected, withdrawn): (usize, &[HierObjectId]),
@@ -302,13 +303,26 @@ impl Ingest<'_> {
                 versions,
             )
             .await?;
+        Ok(self.already_consumed(ehr_id, (partition, bundled), placed))
+    }
+
+    /// Returns the answer to a Bundle an earlier delivery committed in `ehr_id`: each
+    /// entry of `partition` at the place `placed` gives it, and what the compositions
+    /// hold of the entries `bundled`.
+    fn already_consumed(
+        &self,
+        ehr_id: EhrId,
+        (partition, bundled): (Partition, &[Value]),
+        placed: Vec<Placed>,
+    ) -> Ingested {
         let arrived = Arrived::of(&partition.mapped, bundled, &self.matched);
-        Ok(Ingested {
+        Ingested {
             ehr_id,
             commit: Commit::AlreadyConsumed,
             entries: outcomes(partition, placed),
             arrived,
-        })
+            leftover: Leftover::default(),
+        }
     }
 
     /// Answers a Bundle whose every entry the identity map already consumed,
@@ -333,13 +347,7 @@ impl Ingest<'_> {
                     .diagnosing("the Bundle carries no entry this server maps"),
             ));
         };
-        let arrived = Arrived::of(&partition.mapped, bundled, &self.matched);
-        Ok(Ingested {
-            ehr_id,
-            commit: Commit::AlreadyConsumed,
-            entries: outcomes(partition, placed),
-            arrived,
-        })
+        Ok(self.already_consumed(ehr_id, (partition, bundled), placed))
     }
 
     /// Returns what the identity map records of one Bundle entry's `source`:
@@ -492,7 +500,7 @@ impl Ingest<'_> {
     }
 
     /// Returns the composition the CDR holds as `version`.
-    async fn version_of(
+    pub(super) async fn version_of(
         &self,
         ehr_id: &EhrId,
         version: &ObjectVersionId,

@@ -157,6 +157,36 @@ async fn an_oid_in_the_domains_of_the_source_decides_beside_the_name_of_another_
     Ok(())
 }
 
+/// Two hospitals send through one source, each with a domain of its own, and the second
+/// one leaves the type of its OID out or wrong: its patient 10 is not the 10 of the first.
+#[tokio::test]
+async fn a_name_never_decides_against_an_untyped_id_that_is_a_domain_of_the_source()
+-> Result<(), Box<dyn Error>> {
+    const UUID: &str = "0b6a3f9e-0000-4000-8000-000000000001";
+    let by_uuid = format!("urn:uuid:{UUID}");
+    let domains = [PATIENTS, REGISTER, by_uuid.as_str()];
+    let guid = format!("{UUID}&GUID");
+    for message in [oru_r01(CONTROL_ID), adt_a01(CONTROL_ID)] {
+        for id in ["2.999.77", "2.999.77&L", "2.999.77&iso", guid.as_str()] {
+            for beside in ["", "~10^^^&2.999.1&ISO^MR"] {
+                let numbers = format!("10^^^NORTH&{id}^MR{beside}");
+                let (ack, asked, committed) =
+                    answered(&message, &numbers, (None, &domains)).await?;
+                let refused = vec![format!("MSA|AE|{CONTROL_ID}")];
+                assert_eq!(refused, segments(&ack, "MSA"), "{numbers}: {ack}");
+                let errors = segments(&ack, "ERR");
+                let is_told = |error: &&str| {
+                    error.starts_with("ERR||PID^1^3^1|") && error.contains("send ISO")
+                };
+                assert!(errors.iter().any(is_told), "{numbers}: {ack}");
+                assert_eq!("", asked, "{numbers}");
+                assert_eq!(0, committed, "{numbers}");
+            }
+        }
+    }
+    Ok(())
+}
+
 // NOTE: HL7 table 0301 names an OID `ISO`; any other type leaves HD.2 without a system.
 #[tokio::test]
 async fn an_oid_of_a_wrong_or_empty_type_is_told_beside_the_name_that_decides()

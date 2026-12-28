@@ -543,7 +543,7 @@ pub(crate) fn select_program(
     headers: &HeaderMap,
 ) -> Result<Loaded, Refusal> {
     let pin = template_pin(headers);
-    Ok(ingest::select(&facade.programs(), inbound, pin.as_ref())?.clone())
+    Ok(ingest::selection::select(&facade.programs(), inbound, pin.as_ref())?.clone())
 }
 
 /// Returns the `templateId` pin a request carries, when it carries one.

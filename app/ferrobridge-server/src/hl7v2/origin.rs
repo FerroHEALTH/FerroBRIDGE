@@ -361,6 +361,12 @@ const ORDERS: [&str; 9] = [
     "ORM", "OMG", "OML", "OMI", "OMD", "OMS", "OMN", "OMP", "RDE",
 ];
 
+/// Whether `message` is an order of HL7 v2.5.1 chapter 4.
+pub(super) fn is_order(message: &Message) -> bool {
+    let code = message.message_type(1);
+    code.is_some_and(|code| ORDERS.contains(&code))
+}
+
 /// Returns whether who the field `position` of `segment` names is responsible
 /// for the content of its message, whose code (MSH-9.1) is `code`.
 ///
@@ -600,6 +606,25 @@ pub fn device(message: &Message, segments: &[&Segment], issuer: &str) -> Option<
             namespace: issuer.to_owned(),
             scheme: String::from(DEVICE),
         }),
+        stated: false,
+    })
+}
+
+/// Returns the system that sent `message` (MSH-3) as the composer of what it registers
+/// when nobody is named, `None` when the message does not name it.
+///
+/// Its identifier is issued by `issuer`, and without one it has a name alone, since an
+/// identifier that nobody issued finds nothing. It is stated as nothing, so no reader
+/// takes it for an author. Naming the system is our own design.
+#[must_use]
+pub fn registering_system(message: &Message, issuer: Option<&str>) -> Option<Composer> {
+    if let Some(issuer) = issuer {
+        return device(message, &[], issuer);
+    }
+    Some(Composer {
+        name: sending_system(message)?,
+        id: None,
+        identifiers: Vec::new(),
         stated: false,
     })
 }

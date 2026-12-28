@@ -13,6 +13,7 @@
 //! the message is mapped to the record and written after it is committed. No
 //! specification governs how a receiver finds something again: our own design.
 
+pub(in crate::hl7v2) mod again;
 pub(in crate::hl7v2) mod allergies;
 mod allergy_apart;
 mod allergy_held;
@@ -41,7 +42,7 @@ use tokio::time::Instant;
 use self::allergies::Place;
 use self::allergy_rows::Rows;
 use self::allergy_words::Word;
-use self::beside::{Beside, Twice};
+use self::beside::{Beside, LookAt};
 use self::doses::{Doubt, Known, Said, Sign, judge};
 use self::numbers::Numbers;
 use self::open::{Changed, Open};
@@ -168,6 +169,15 @@ pub enum Note {
     OtherPatient,
     /// It is stored although an earlier message may have brought it too.
     Beside,
+    /// The first delivery of the message stored something that later messages did not
+    /// know of.
+    Unacknowledged,
+    /// The first delivery of the message was stored without it.
+    LeftOutBefore,
+    /// The first delivery of the message stored one that says something else now.
+    DiffersBefore,
+    /// The first delivery of the message did not withdraw the visit.
+    NotWithdrawn,
     /// The vaccination may be one the record holds.
     Unsure,
     /// Another vaccination of the same vaccine stands beside it, and one of the
@@ -210,13 +220,19 @@ struct New<R> {
 }
 
 impl<R> New<R> {
-    /// Returns where `ingested` stored it, and tells in `twice` when it may stand twice.
-    fn stored<'i>(&self, ingested: &'i Ingested, twice: &mut Vec<Twice>) -> Option<&'i Committed> {
+    /// Returns where `ingested` stored it, and tells in `look_at` when it may stand twice.
+    fn stored<'i>(
+        &self,
+        ingested: &'i Ingested,
+        look_at: &mut Vec<LookAt>,
+    ) -> Option<&'i Committed> {
         let one = ingested
             .committed()
-            .find(|entry| entry.full_url == self.url)?;
+            .find(|entry| entry.full_url == self.url)
+            // The row says what stands, which is no longer this one.
+            .filter(|entry| !ingested.is_written_since(entry))?;
         let beside = self.beside.as_ref();
-        twice.extend(beside.map(|beside| beside.told(self.at.clone(), "", one)));
+        look_at.extend(beside.map(|beside| beside.told(self.at.clone(), "", &one.version)));
         Some(one)
     }
 }
@@ -246,6 +262,8 @@ pub struct Settling<'f> {
     allergies: Rows,
     /// What the sender is told.
     notes: Vec<(Location, Note)>,
+    /// The names the allergies of the message are claimed by.
+    names: BTreeSet<String>,
     /// The claims on the rows, so no other message changes them meanwhile.
     claims: Vec<Claim<'f>>,
 }
@@ -614,7 +632,7 @@ impl<'f> Settling<'f> {
 
     /// Remembers where `ingested` stored the documents, the vaccinations and the
     /// allergies of the message, and the numbers it brings for those that stand. Tells in
-    /// `twice` what of it may stand in the record twice.
+    /// `look_at` what of it a person has to look at.
     ///
     /// Answers `false` when another replica changed one of the rows meanwhile.
     ///
@@ -625,19 +643,22 @@ impl<'f> Settling<'f> {
         self,
         facade: &Facade,
         ingested: &Ingested,
-        twice: &mut Vec<Twice>,
+        look_at: &mut Vec<LookAt>,
     ) -> Result<bool, StoreError> {
         if !self.number(facade).await? {
             return Ok(false);
         }
         // The claims are held until the rows are written.
         let _claims = self.claims;
-        let recorded = self.allergies.record(facade, Some(ingested), twice).await?;
+        let recorded = self
+            .allergies
+            .record(facade, Some(ingested), look_at)
+            .await?;
         if !recorded {
             return Ok(false);
         }
         if let Some((key, new)) = self.document
-            && let Some(one) = new.stored(ingested, twice)
+            && let Some(one) = new.stored(ingested, look_at)
         {
             let id = one.id.as_str().to_owned();
             let (after, mut held) = row::<Documents>(facade, &key).await?;
@@ -654,7 +675,7 @@ impl<'f> Settling<'f> {
             .doses
             .into_iter()
             .filter_map(|new| {
-                let one = new.stored(ingested, twice)?;
+                let one = new.stored(ingested, look_at)?;
                 Some(Dose {
                     immunization: one.id.as_str().to_owned(),
                     ..new.record

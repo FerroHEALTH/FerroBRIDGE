@@ -279,18 +279,43 @@ impl Message {
         &self.segments
     }
 
+    /// Returns the fields of the segment `at` names with the place of its field among them,
+    /// from zero.
+    fn fields_at(&mut self, at: &Location) -> Option<(&mut Vec<Field>, usize)> {
+        let mut of_id = (self.segments.iter_mut()).filter(|one| *one.id == *at.segment);
+        let segment = of_id.nth(at.sequence.checked_sub(1)?)?;
+        Some((&mut segment.fields, at.field?.checked_sub(1)?))
+    }
+
     /// Empties the field at `at`, as if the message left it out.
     fn clear(&mut self, at: &Location) {
-        let mut of_id = (self.segments.iter_mut()).filter(|one| *one.id == *at.segment);
-        let segment = at
-            .sequence
-            .checked_sub(1)
-            .and_then(|place| of_id.nth(place));
-        let position = at.field.and_then(|field| field.checked_sub(1));
-        if let Some((segment, position)) = segment.zip(position)
-            && let Some(field) = segment.fields.get_mut(position)
+        if let Some((fields, position)) = self.fields_at(at)
+            && let Some(field) = fields.get_mut(position)
         {
             *field = Field::default();
+        }
+    }
+
+    /// Writes `text` as the one value of the field at `at`, also in a segment that ends
+    /// before it.
+    fn write(&mut self, at: &Location, text: &str) {
+        let Some((fields, position)) = self.fields_at(at) else {
+            return;
+        };
+        while fields.len() <= position {
+            fields.push(Field::default());
+        }
+        let component = Component {
+            subcomponents: vec![text.to_owned()],
+        };
+        let repetition = Repetition {
+            components: vec![component],
+        };
+        if let Some(field) = fields.get_mut(position) {
+            *field = Field {
+                written: text.to_owned(),
+                repetitions: vec![repetition],
+            };
         }
     }
 
@@ -709,6 +734,19 @@ impl Parsed {
     pub fn without(mut self, places: &[Location]) -> Self {
         for at in places {
             self.message.clear(at);
+        }
+        self
+    }
+
+    /// Returns this message with `text` as the one value of each field `places` names, for a
+    /// receiver that reads a segment as saying something else than its sender wrote.
+    ///
+    /// A delimiter in `text` is a character of the value. The segments keep their places, and
+    /// nothing is parsed or refused anew.
+    #[must_use]
+    pub fn with_text(mut self, places: &[Location], text: &str) -> Self {
+        for at in places {
+            self.message.write(at, text);
         }
         self
     }

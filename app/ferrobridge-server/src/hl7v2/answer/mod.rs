@@ -113,6 +113,9 @@ pub enum Settled {
     /// A patient number names an authority by a name the registry holds for a domain of
     /// the source, and by a universal id the registry does not hold for it.
     Contradicted(Vec<(Location, Contradicted)>),
+    /// The patient numbers at these places name an authority by a name of one system, and
+    /// by a universal id that is a domain of the source and has another type.
+    Misnamed(Vec<Location>),
     /// A document message has this event (MSH-9.2), which brings no new
     /// document with its content.
     DocumentEvent(String),
@@ -232,6 +235,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         | Settled::PatientBusy => receiver::of_receiver(settled),
         Settled::Unregistered(unsettled) => authority::of_unregistered(unsettled),
         Settled::Contradicted(contradicted) => authority::of_contradicted(contradicted),
+        Settled::Misnamed(places) => authority::of_misnamed(places),
         Settled::DocumentEvent(event) => other_event(event),
         Settled::Grouped(at) => (Code::Error, vec![grouped(at)]),
         Settled::Status(fault) => fault.answer(),
@@ -326,6 +330,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "the source names no patient_domains, so no patient of its sender can be taken",
         )),
         Settled::Contradicted(_) => Some(("authority-without-universal-id", authority::WITHOUT_ID)),
+        Settled::Misnamed(_) => Some(("authority-id-of-wrong-type", authority::MISNAMED)),
         Settled::PatientNumber(refusal) => Some((
             match refusal.why {
                 Why::Missing => "patient-number-missing",
@@ -394,7 +399,8 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         | Cause::SeveralValues
         | Cause::DeathUnclear
         | Cause::PartyUnreadable
-        | Cause::PartyWithheld => None,
+        | Cause::PartyWithheld
+        | Cause::Unanswered => None,
     }
 }
 
@@ -458,7 +464,7 @@ const DOMAIN_UNKNOWN: &str = "the identity source does not know the domain of th
 
 /// What has to happen before a composition that stands in the record of another
 /// person changes.
-const AWAITS_DECISION: &str = "two patients were separated again and this result stands in the record of the other one: a person decides about it in the failures queue of the bridge, then send the message again";
+const AWAITS_DECISION: &str = "two patients were separated again, and what this message changes stands in the record of the other one or holds content of both: the bridge lists it within the hour and a person decides about it in its failures queue, then send the message again";
 
 /// What has to happen before anything is stored for a survivor without a
 /// record, where the bridge makes none.
@@ -466,7 +472,7 @@ const MERGED_WITHOUT_RECORD: &str = "the patient was merged and has no record un
 
 /// What a sender has to do about a message that changes both records of a
 /// merged patient.
-const TWO_RECORDS: &str = "the patient was merged and has two records, and the message changes something in each, so nothing of it is stored: send each order in a message of its own";
+const TWO_RECORDS: &str = "the patient was merged and has two records, and the message changes something in each, so nothing of it is stored: send each order in a message of its own, or correct the records by hand";
 /// What a person has to do about a change of a composition somebody is still
 /// writing.
 ///

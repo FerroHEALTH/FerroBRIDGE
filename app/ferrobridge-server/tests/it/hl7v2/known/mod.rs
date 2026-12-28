@@ -14,6 +14,7 @@
     reason = "the tests' fixtures and wire assertions are JSON"
 )]
 
+mod again;
 mod allergies;
 mod record;
 mod twice;

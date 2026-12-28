@@ -15,6 +15,8 @@
 //! - an analyte by its code, or its name where it has no code, and the specimen
 //!   it belongs to: the one it names itself, or else those of its event
 //! - one that states none of these by all it holds, as any other part
+//! - an event of a report, which a panel is made of, by its test name and its
+//!   specimens, as an analyte is
 //!
 //! Of those identified alike, as three glucose values of one test, nothing in
 //! the record says which one a later version holds: a laboratory may send them
@@ -48,10 +50,13 @@ use crate::engine::identity::base32;
 use crate::engine::seam::identity::FramedDigest;
 
 /// The archetype of an analyte, less its version.
-const ANALYTE: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte";
+pub(super) const ANALYTE: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte";
 
 /// The archetype of a specimen, less its version.
 const SPECIMEN: &str = "openEHR-EHR-CLUSTER.specimen";
+
+/// The archetype of a laboratory result, less its version.
+pub(super) const RESULT: &str = "openEHR-EHR-OBSERVATION.laboratory_test_result";
 
 /// The attributes of the openEHR RM that hold the structure of a composition,
 /// down to its clusters.
@@ -89,14 +94,14 @@ impl Name {
     }
 }
 
-/// The names of the analytes and specimens of a composition, or of one entry
-/// of it, by the JSON pointer each is at.
+/// The names of the analytes, specimens and events of the reports of a composition,
+/// or of one entry of it, by the JSON pointer each is at.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Names(BTreeMap<String, Name>);
 
 impl Names {
-    /// Names every analyte and specimen `document` holds at the JSON pointer
-    /// `scope` or below it.
+    /// Names every analyte, specimen and event of a report `document` holds at
+    /// the JSON pointer `scope` or below it.
     pub(super) fn below(document: &Value, scope: &str) -> Self {
         let mut found = Vec::new();
         if let Some(value) = document.pointer(scope) {
@@ -134,7 +139,7 @@ impl Names {
     }
 
     /// Returns the name of what is at the JSON pointer `pointer`, `None` where
-    /// that is no analyte and no specimen.
+    /// that is none of these.
     pub(super) fn at(&self, pointer: &str) -> Option<&Name> {
         self.0.get(pointer)
     }
@@ -158,15 +163,15 @@ fn is_of(node_id: &str, archetype: &str) -> bool {
     version.is_some_and(|version| version == "v1" || version.starts_with("v1."))
 }
 
-/// An analyte or a specimen of a composition.
+/// An analyte, a specimen or an event of a report in a composition.
 struct Found<'v> {
     /// The JSON pointer it is at.
     pointer: String,
     /// The digest of what identifies it.
     identity: String,
-    /// The cluster.
+    /// The cluster or the event.
     cluster: &'v Value,
-    /// The time of the event it is in.
+    /// The time of the event it is in, or of the event itself.
     time: Option<&'v str>,
 }
 
@@ -206,6 +211,17 @@ fn walk<'v>(
             time,
         });
     }
+    if holds(value, RESULT) {
+        let events = value.pointer("/data/events").and_then(Value::as_array);
+        for (place, event) in events.into_iter().flatten().enumerate() {
+            found.push(Found {
+                pointer: format!("{pointer}/data/events/{place}"),
+                identity: panel(event),
+                cluster: event,
+                time: event.pointer("/time/value").and_then(Value::as_str),
+            });
+        }
+    }
     // The nearest one around it that states a time, which is its event (openEHR RM, EVENT.time).
     let time = value
         .pointer("/time/value")
@@ -231,8 +247,8 @@ fn walk<'v>(
     }
 }
 
-/// Whether `value` is a cluster of `archetype`.
-fn holds(value: &Value, archetype: &str) -> bool {
+/// Whether `value` is of `archetype`.
+pub(super) fn holds(value: &Value, archetype: &str) -> bool {
     value
         .get("archetype_node_id")
         .and_then(Value::as_str)
@@ -253,6 +269,26 @@ fn analyte(cluster: &Value, siblings: &[Value]) -> String {
         for beside in siblings.iter().filter(|beside| holds(beside, SPECIMEN)) {
             digest.frame(specimen(beside).as_bytes());
         }
+    }
+    base32(&digest.finish())
+}
+
+/// Returns the digest of what identifies `event` of a laboratory result.
+fn panel(event: &Value) -> String {
+    let mut digest = FramedDigest::default();
+    digest.frame(RESULT.as_bytes());
+    // NOTE: OBSERVATION.laboratory_test_result.v1: at0005 is "Test name".
+    let held = event.get("data").unwrap_or(event);
+    if !frame(&mut digest, held, "at0005") {
+        return whole(event);
+    }
+    let items = held.get("items").and_then(Value::as_array);
+    for beside in items
+        .into_iter()
+        .flatten()
+        .filter(|one| holds(one, SPECIMEN))
+    {
+        digest.frame(specimen(beside).as_bytes());
     }
     base32(&digest.finish())
 }

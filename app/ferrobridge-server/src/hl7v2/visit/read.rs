@@ -14,7 +14,7 @@ use jiff::Timestamp;
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
 use crate::identity::recorded::Recorded;
-use crate::identity::visit::{TimeSource, Told, VisitField};
+use crate::identity::visit::{Arrival, Move, Stated, TimeSource, Told, VisitField};
 
 /// What an ADT trigger does to a visit (HL7 v2.4 §3.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +27,11 @@ pub enum Trigger {
     Discharge,
     /// A08: something about the patient or the visit changed.
     Update,
+    /// A06 and A07: an outpatient was admitted, or an inpatient became an outpatient.
+    Reclass {
+        /// Whether the patient was admitted (A06).
+        admits: bool,
+    },
     /// A11: the A01 or A04 is cancelled.
     CancelOpen,
     /// A12: the A02 is cancelled.
@@ -69,11 +74,67 @@ pub struct Said {
 }
 
 impl Said {
-    /// Returns when the event took place, or was recorded when nothing names an
-    /// instant for it.
+    /// Returns the time the message gives `field`, `None` when it gives none.
+    #[must_use]
+    pub fn told(&self, field: VisitField) -> Option<Told> {
+        match self.edits.get(&field)? {
+            Edit::Time { text, source } => Some(Told {
+                at: self.at,
+                text: text.clone(),
+                source: *source,
+            }),
+            Edit::Take | Edit::Clear => None,
+        }
+    }
+
+    /// Returns how the message names a place.
+    const fn by(&self) -> Arrival {
+        match self.trigger {
+            Trigger::Open if self.is_admission => Arrival::Admitted,
+            Trigger::Open => Arrival::Arrived,
+            Trigger::Transfer => Arrival::Transferred,
+            Trigger::Reclass { .. } => Arrival::Reclassed,
+            Trigger::CancelTransfer => Arrival::Returned,
+            _ => Arrival::Named,
+        }
+    }
+
+    /// Returns the PV1-44 of the message.
+    #[must_use]
+    pub fn stated(&self) -> Option<Stated> {
+        let told = self.told(VisitField::Start);
+        let told = told.filter(|told| told.source == TimeSource::Stated)?;
+        let is_open = self.trigger == Trigger::Open;
+        let by = if is_open { self.by() } else { Arrival::Named };
+        Some(Stated { by, told })
+    }
+
+    /// Returns when the message says its event happened, and nothing of the place it names.
+    #[must_use]
+    pub fn as_move(&self) -> Move {
+        let by = self.by();
+        // The PV1-44 of an A07 is no time of its own.
+        let is_release = self.trigger == Trigger::Reclass { admits: false };
+        let stated = self.stated().filter(|_| !is_release);
+        Move {
+            at: self.at,
+            happened: self.happened(),
+            since: self.event.clone().filter(|_| by.is_event()),
+            by,
+            ward: None,
+            stated: stated.map(|stated| stated.told.text),
+        }
+    }
+
+    /// Returns when the event took place (EVN-6, or the PV1-45 of an A03), or was recorded
+    /// when nothing names an instant for it.
     #[must_use]
     pub fn happened(&self) -> Timestamp {
-        let told = self.event.as_ref();
+        let event = self.event.as_ref();
+        let is_occurred = event.is_some_and(|told| told.source == TimeSource::Occurred);
+        let ended = self.told(VisitField::End);
+        let ended = ended.filter(|_| self.trigger == Trigger::Discharge && !is_occurred);
+        let told = ended.as_ref().or(event);
         told.and_then(|told| told.text.parse().ok())
             .unwrap_or(self.at.event())
     }
@@ -136,6 +197,15 @@ const FIELDS: [(VisitField, &str, usize); 8] = [
     (VisitField::Reason, "PV2", 3),
 ];
 
+/// Whether the composition of a visit is made from `field` of `segment`: a part of it, its
+/// number (PV1-19), its start (PV1-44) or its end (PV1-45).
+#[must_use]
+pub fn is_read(segment: &str, field: usize) -> bool {
+    let is_part =
+        |(_, id, position): &(VisitField, &str, usize)| (*id, *position) == (segment, field);
+    FIELDS.iter().any(is_part) || (segment == "PV1" && [19, 44, 45].contains(&field))
+}
+
 /// Returns what `message` does to a visit, `None` for a message that is no
 /// visit trigger.
 #[must_use]
@@ -147,12 +217,47 @@ pub fn trigger(message: &Message) -> Option<Trigger> {
         "A01" | "A04" => Some(Trigger::Open),
         "A02" => Some(Trigger::Transfer),
         "A03" => Some(Trigger::Discharge),
+        "A06" => Some(Trigger::Reclass { admits: true }),
+        "A07" => Some(Trigger::Reclass { admits: false }),
         "A08" => Some(Trigger::Update),
         "A11" => Some(Trigger::CancelOpen),
         "A12" => Some(Trigger::CancelTransfer),
         "A13" => Some(Trigger::CancelDischarge),
         _ => None,
     }
+}
+
+/// The events of a visit that the bridge does not take (HL7 v2.5.1 §3.3): what is
+/// planned or pending, a leave, the tracking of a patient, a change of a doctor alone,
+/// and the cancels of these.
+const NOT_TAKEN: [&str; 18] = [
+    "A05", "A09", "A10", "A14", "A15", "A16", "A21", "A22", "A25", "A26", "A27", "A32", "A33",
+    "A38", "A52", "A53", "A54", "A55",
+];
+
+/// Whether `message` tells of an event of a visit that changes none here.
+pub(super) fn is_not_taken(message: &Message) -> bool {
+    message.message_type(1) == Some("ADT")
+        && (message.message_type(2)).is_some_and(|event| NOT_TAKEN.contains(&event))
+}
+
+/// Returns the field of MRG that gives the visit of `message` another number before.
+///
+/// It is the prior visit (MRG-5), or the prior account (MRG-3) when that is the number of
+/// neither the visit (PV1-19) nor its account (PID-18). `is_known` says that the bridge
+/// holds a visit under PV1-19: the message is about that one then, whatever its account was.
+// NOTE: HL7 v2.5.1 §3.3.6: "If an MRG segment is included, the MRG-3 ... contains the old
+// account number", and PID-18 the new one.
+#[must_use]
+pub fn renumbered(message: &Message, is_known: bool) -> Option<usize> {
+    let of = |id: &str, field: usize| segment(message, id).and_then(|one| one.text(field));
+    let visit = of("PV1", 19);
+    if let Some(prior) = of("MRG", 5) {
+        return (Some(prior) != visit).then_some(5);
+    }
+    let prior = of("MRG", 3).filter(|_| !is_known)?;
+    let is_its_own = [visit, of("PID", 18)].contains(&Some(prior));
+    (!is_its_own).then_some(3)
 }
 
 /// Returns the visit number of `message` with who assigned it.

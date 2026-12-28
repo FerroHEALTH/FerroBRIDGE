@@ -3,7 +3,8 @@
 
 //! Create, update and delete of a party resource.
 //!
-//! A create with `If-None-Exist` first looks for the party ([`if_none_exist`]).
+//! A create with `If-None-Exist` first looks for the party ([`if_none_exist`]), and one
+//! of a `Patient` holds the patient, so nobody is stored twice ([`registration`]).
 //! A create maps the resource to a party and commits its first version, and
 //! for a party holding relationships a second version that sources them at
 //! the uid the CDR assigned, deleting the party again when that second write
@@ -55,6 +56,9 @@ use crate::facade::outcome::IssueType;
 use crate::facade::party;
 use crate::facade::party::Accepted;
 use crate::facade::party::Call;
+use crate::facade::party::registration;
+use crate::facade::party::registration::Creation;
+use crate::facade::party::registration::Registered;
 use crate::facade::programs::Loaded;
 use crate::facade::reply;
 use crate::facade::reply::Header;
@@ -67,6 +71,9 @@ use crate::identity::subject::Subject;
 use crate::terminology::Direction;
 
 /// `POST [base]/{type}` of a party type.
+///
+/// The create of a patient who is stored already stores nothing: one with
+/// `If-None-Exist` that finds the patient is answered with them, and another is a `409`.
 pub(crate) async fn create(
     call: Call<'_>,
     resource_type: &str,
@@ -84,6 +91,7 @@ pub(crate) async fn create(
     }
     let Prepared {
         party: built,
+        document,
         losses,
         person,
         ..
@@ -94,26 +102,32 @@ pub(crate) async fn create(
         (body, &jiff::Timestamp::now()),
     )
     .await?;
-    let (demographic, class) = party::reach(&client, call.loaded)?;
-    let creation = commit(call.cx.facade, call.loaded, Change::Creation)?;
+    let initial = commit(call.cx.facade, call.loaded, Change::Creation)?;
     let modification = commit(call.cx.facade, call.loaded, Change::Modification)?;
     let deletion = commit(call.cx.facade, call.loaded, Change::Deleted)?;
-    let first = commit_party(demographic, class, &built, &creation, None).await?;
-    let (party, version) = match relate(
-        call.loaded,
-        (demographic, class),
-        &built,
-        &modification,
-        &first,
-    )
-    .await
-    {
-        Ok(related) => related,
-        Err(relating) => {
-            let unrelated = withdraw((demographic, class), &first, &deletion, relating).await;
-            return Err(unrelated.into_refusal(resource_type));
-        }
+    let registration = match &person {
+        Some(person) => match registration::hold(call, &client, (person, &document)).await? {
+            Registered::Not(registration) => Some(registration),
+            Registered::As(party) => {
+                return if_none_exist(call, &client, resource_type)
+                    .await?
+                    .ok_or_else(|| registration::standing(&party));
+            }
+        },
+        None => None,
     };
+    let (party, version) = Creation {
+        client: client.clone(),
+        loaded: call.loaded.clone(),
+        resource_type: resource_type.to_owned(),
+        built,
+        initial,
+        modification,
+        deletion,
+        registration,
+    }
+    .run()
+    .await?;
     let written = Accepted {
         reader: call.loaded,
         party,
@@ -176,6 +190,9 @@ pub(crate) async fn update(
         Some((uid.value(), &preceding)),
     )
     .await?;
+    if let Some(person) = &person {
+        party::provision::record(call.cx.facade.store(), &version, person).await?;
+    }
     let written = Accepted {
         reader: call.loaded,
         party,
@@ -597,7 +614,7 @@ pub(crate) async fn missing(
 /// Every relationship a party holds has the party as its source (RM
 /// Demographic IM, the `PARTY` class, invariant `Relationships_validity`),
 /// and the CDR assigns the uid when it commits the first version.
-async fn relate(
+pub(super) async fn relate(
     loaded: &Loaded,
     (demographic, class): (Demographic<'_>, PartyClass),
     built: &CanonicalParty,
@@ -629,7 +646,7 @@ async fn relate(
 /// so it leaves no party behind: the party is deleted again. No specification
 /// governs the compensation: our own design.
 #[derive(Debug)]
-enum Unrelated {
+pub(super) enum Unrelated {
     /// The party was deleted, and the create answers the relationships'
     /// refusal.
     Withdrawn(Refused),
@@ -647,7 +664,7 @@ enum Unrelated {
 
 impl Unrelated {
     /// Returns the refusal the create answers with.
-    fn into_refusal(self, resource_type: &str) -> Refusal {
+    pub(super) fn into_refusal(self, resource_type: &str) -> Refusal {
         match self {
             Self::Withdrawn(relating) => Refusal::from(relating),
             Self::Stranded {
@@ -673,7 +690,7 @@ impl Unrelated {
 }
 
 /// Deletes the party `first` names after the CDR refused its relationships.
-async fn withdraw(
+pub(super) async fn withdraw(
     target: (Demographic<'_>, PartyClass),
     first: &ObjectVersionId,
     commit: &CommitContext,
@@ -752,8 +769,18 @@ fn preceding(headers: &HeaderMap, latest: &ObjectVersionId) -> Result<ObjectVers
     ))
 }
 
+/// Returns `refused` as the refusal of a commit the CDR may have stored all the same.
+fn unanswered(refused: Refused) -> Refused {
+    refused.with_cause(Cause::Unanswered)
+}
+
 /// Commits `party`: its first version, or a version over `over`.
-async fn commit_party(
+///
+/// # Errors
+///
+/// Returns the refusal of the CDR. That of a first version has the cause
+/// [`Cause::Unanswered`] when the CDR may have stored it all the same.
+pub(super) async fn commit_party(
     demographic: Demographic<'_>,
     class: PartyClass,
     party: &CanonicalParty,
@@ -783,19 +810,28 @@ async fn commit_party(
                     let Answered { outcome, upstream } = demographic
                         .$create(&typed, commit, Prefer::Minimal)
                         .await
-                        .map_err(|error| party::client_refusal(&error))?
+                        .map_err(|error| {
+                            let refused = party::client_refusal(&error);
+                            if error.may_be_done() {
+                                unanswered(refused)
+                            } else {
+                                refused
+                            }
+                        })?
                         .answered;
                     match outcome {
                         $created::Created { headers, .. } => party::version_of(
                             stringify!($create),
                             &upstream,
                             headers.etag.as_deref(),
-                        )?,
+                        )
+                        .map_err(unanswered)?,
                         $created::NoContent { headers } => party::version_of(
                             stringify!($create),
                             &upstream,
                             headers.etag.as_deref(),
-                        )?,
+                        )
+                        .map_err(unanswered)?,
                         _ => return Err(party::refused(&upstream).into()),
                     }
                 }
