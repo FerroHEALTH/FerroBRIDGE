@@ -52,6 +52,8 @@ export type Run = {
     compositions: Compositions;
     rows: Record<string, number>;
     concept_zero: number;
+    /** The records it left out, by reason; absent when it left none out. */
+    left_out?: Record<string, number>;
     refusals: {
         composition: string | null;
         /** The FHIR resource an `etl fhir` run refused, as `type/id` or its place in the input. */

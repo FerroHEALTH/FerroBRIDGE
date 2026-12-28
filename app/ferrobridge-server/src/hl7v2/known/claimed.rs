@@ -24,11 +24,10 @@ impl<'f> Settling<'f> {
         (run, latest): (Run, Instant),
         at: &Location,
     ) -> Result<(), Unsettled> {
-        if run == Run::Trial {
+        let is_held = (self.claim_here(facade, names.clone(), (run, latest), at)).await?;
+        if !is_held {
             return Ok(());
         }
-        self.claim_here(facade, names.clone(), (run, latest), at)
-            .await?;
         for name in names {
             if let Some(stopped) = underway.take(facade.client(), name, latest).await? {
                 return Err(Unsettled::Refused(Box::new(Refusal {
@@ -42,21 +41,21 @@ impl<'f> Settling<'f> {
     }
 
     /// Claims `names` for the message in this replica alone, unless it is only tried,
-    /// waiting until `latest` at most.
+    /// waiting until `latest` at most. Answers whether it holds them.
     pub(super) async fn claim_here(
         &mut self,
         facade: &'f Facade,
         names: BTreeSet<String>,
         (run, latest): (Run, Instant),
         at: &Location,
-    ) -> Result<(), Unsettled> {
+    ) -> Result<bool, Unsettled> {
         if run == Run::Trial {
-            return Ok(());
+            return Ok(false);
         }
         let left = latest.saturating_duration_since(Instant::now());
         let claim = (facade.claims().claim_within(names, left).await)
             .map_err(|_held| Unsettled::Refused(Box::new(Refusal::new(Why::Busy, at.clone()))))?;
         self.claims.push(claim);
-        Ok(())
+        Ok(true)
     }
 }

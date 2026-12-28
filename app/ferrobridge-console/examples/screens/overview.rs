@@ -11,7 +11,7 @@ use ferrobridge_operator_api::overview::{
 };
 use ferrohealth_health::document::{IndicatorState, Phase, Readiness, State};
 
-use crate::runs::RUNS;
+use crate::runs::{BROKEN, RUNS};
 
 pub(super) fn info() -> Info {
     let lane = |name: &str, enabled: bool, listen: Option<&str>| Lane {
@@ -164,6 +164,14 @@ pub(super) fn overview() -> Overview {
                 3,
                 "2026-12-18T02:14:06Z",
                 &format!("/operator/etl/runs/{}", RUNS[0].0),
+            ),
+            item(
+                AttentionKind::Run,
+                AttentionState::BrokenOff,
+                BROKEN,
+                1,
+                "2026-12-14T02:00:00Z",
+                &format!("/operator/etl/runs/{BROKEN}"),
             ),
         ],
     }

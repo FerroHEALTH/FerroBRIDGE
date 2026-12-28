@@ -16,8 +16,9 @@ use fhirconnect::engine::origin::MessageType;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{Settled, lost, unsettled};
 use crate::hl7v2::exchange::local;
-use crate::hl7v2::status::Absence;
-use crate::hl7v2::{author, collection, message_type_of, number, origin, pending, status, times};
+use crate::hl7v2::{
+    absent, author, collection, message_type_of, number, origin, pending, status, times,
+};
 use crate::sources::document::Mllp;
 
 /// A mapped message whose patient identifiers each name their system.
@@ -29,8 +30,6 @@ pub(super) struct Checked {
     /// Where the first value of each entry the maps wrote came from, by its
     /// `fullUrl`: an entry can be taken out later.
     pub(super) origins: BTreeMap<String, Location>,
-    /// Each result that is settled and holds no value, by its OBX from one, with why.
-    pub(super) valueless: BTreeMap<usize, Absence>,
     /// Where each result is whose value the run lost.
     pub(super) lost: Vec<Location>,
 }
@@ -79,18 +78,28 @@ pub(super) fn checked(
     let origins = author::by_entry(mapped.bundle(), mapped.origins());
     let message = inbound.parsed().message();
     let texts = pending::texts(message, &zones);
-    let valueless = status::valueless(message, &zones);
-    tally.about.valueless.clone_from(&valueless);
+    tally.about.valueless = status::valueless(message, &zones);
+    let (words, judged) = (absent::words(message, &zones), absent::judged(message));
+    // The words are stored as a comment, whatever their type says of them.
+    lost.retain(|at| {
+        let is_value = at.segment == "OBX" && at.field == Some(5);
+        !(is_value && words.contains_key(&at.sequence))
+    });
+    let is_bare = |place: &usize| words.contains_key(place) || judged.contains_key(place);
+    let bare = absent::resources(is_bare, mapped.carried());
+    tally.about.judged = judged.keys().copied().collect();
     let pending = pending::resources(&texts, mapped.carried());
     tally.asides = times::unread_precisions(inbound.parsed());
     tally
         .asides
         .extend(times::without_an_hour(mapped.outcomes()));
     tally.asides.extend(pending::told(&texts));
+    tally.asides.extend(absent::told(&words, &judged));
     tally.pending = texts;
     tally.hours = times::hours_alone(mapped.outcomes());
     let mut bundle = mapped.into_bundle();
     pending::leave_out(&mut bundle, &pending);
+    absent::state(&mut bundle, &bare, (&words, &judged));
     number::identify(&mut bundle, message, mllp.patient_number_system.as_deref())
         .map_err(Settled::PatientNumber)?;
     let made = message.header().and_then(|header| header.text(7));
@@ -104,7 +113,6 @@ pub(super) fn checked(
         message_type,
         bundle,
         origins,
-        valueless,
         lost,
     })
 }

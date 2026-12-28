@@ -55,9 +55,9 @@ pub(super) fn texts(message: &Message, zones: &Zones<'_>) -> BTreeSet<usize> {
     let mut others = BTreeSet::new();
     for line in lines(message, zones) {
         if is_pending_text(line.segment) {
-            found.push((line.sequence, line.of));
+            found.push((line.sequence, (line.of, line.device)));
         } else if line.segment.field(VALUE).is_some_and(Field::is_valued) {
-            others.insert(line.of);
+            others.insert((line.of, line.device));
         }
     }
     found

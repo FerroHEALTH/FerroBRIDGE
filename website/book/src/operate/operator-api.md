@@ -63,9 +63,12 @@ What the running load compiled, as one JSON document:
   `file`, `template`, `profile`, `profile_version`, `resource_type`,
   `models` (each with `name`, `file` and the `extensions` applied, in the
   order they applied) and `search`, the search declaration the facade
-  answers the context's searches with;
+  answers the context's searches with. A file of a [shipped
+  set](configuration.md#mappings) reads `shipped/<set>/<file>`, so this says
+  which sets are in use;
 - `templates`: each template the contexts compiled against, with `source`
-  (`directory` and its `file`, or `cdr`);
+  (`directory` and its `file`, `cdr`, or `shipped` for one that comes with
+  FerroBRIDGE);
 - `omocl`: the OMOCL files and whether they `valid`ate; `serve` loads and
   validates them and does not run them;
 - `counts` and `diagnostics`: what `ferrobridge mapping check` reports for
@@ -250,7 +253,8 @@ database does not answer, or holds no run table yet, answers `503`
 One run whole: the facts of the listing, the `rows` it wrote by CDM table,
 its `concept_zero` assignments, every refused record in `refusals` (its
 `composition`, or the FHIR `resource` of an `etl fhir` run, its `mapping`, `table`,
-`column`, openEHR `element` and `reason`), and its `deletions` (`checked`, `extant`, the `removed`, `kept`
+`column`, openEHR `element` and `reason`), how many records it left out for each reason in `left_out` (what they say did not
+happen to the patient, or no map reads them; absent when none), and its `deletions` (`checked`, `extant`, the `removed`, `kept`
 and `unknown` compositions by versioned object id, and the `rows` removed by
 table). A run the history does not hold answers `404`. A run names
 compositions by their versioned object id and never carries a clinical
@@ -309,7 +313,7 @@ more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `change-feed`, `inbound`, `patient-record`), the `record` by id, the `mapping`, a
 `reason_code` (`mapping-refused`, `resource-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
 `terminology-failed`, `message-refused`, `message-rejected`, `source-paused`, `version-not-read`, `death-not-registered`, `visit-unknown`, `visit-time-missing`, `visit-cancelled`, `visit-changed-since`, `visit-ends-before-start`, `visit-ended`, `visit-shared`, `visit-place-unnamed`, `visit-place-differs`, `death-still-stated`, `death-taken-back`, `death-in-visit`, `death-denied-since`, `death-not-in-index`, `patient-not-updated`, `patient-detail-lost`, `visit-not-in-record`, `visit-of-another-patient`,
-`not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `message-stored-in-part`, `an-earlier-message-is-not-finished`, `an-earlier-message-gets-no-answer`, `may-stand-twice`, `document-empty`, `value-lost`, `result-taken-back`, `withdrawn-copy-stands`, `result-withdrawn-before`, `withdrawal-without-original`, `withdrawal-unclear`, `withdrawal-original-unfound`, `withdrawal-unnumbered`, `withdrawal-older`, `withdrawal-other-patient`, `withdrawal-changed-since`, `withdrawal-in-part`, `result-group-unstored`, `result-already-final`, `correction-older`, `result-status-alone`, `result-pending-with-value`, `result-status-missing`, `report-status-missing`, `pending-text-not-stored`, `verified-part-replaced`, `result-value-left-out`, `correction-unnumbered`, `correction-unclear`, `correction-ambiguous`, `correction-other-patient`, `correction-original-gone`, `correction-other-collection`, `correction-other-measurement`, `correction-in-part`, `result-still-final`, `correction-original-unfound`, `order-busy`, `document-event-not-taken`, `patient-not-registered`, `patient-being-registered`, `registration-parked`, `identity-source-refused`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`, `time-unreadable`, `vaccination-time-after-message`, `vaccination-before-birth`, `document-time-after-message`,
+`not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `message-stored-in-part`, `an-earlier-message-is-not-finished`, `an-earlier-message-gets-no-answer`, `may-stand-twice`, `document-empty`, `value-lost`, `result-taken-back`, `withdrawn-copy-stands`, `result-withdrawn-before`, `withdrawal-without-original`, `withdrawal-unclear`, `withdrawal-original-unfound`, `withdrawal-unnumbered`, `withdrawal-older`, `withdrawal-other-patient`, `withdrawal-changed-since`, `withdrawal-in-part`, `result-group-unstored`, `result-already-final`, `correction-older`, `result-status-alone`, `result-pending-with-value`, `result-absent-with-value`, `result-status-missing`, `report-status-missing`, `pending-text-not-stored`, `verified-part-replaced`, `result-value-left-out`, `correction-unnumbered`, `correction-unclear`, `correction-ambiguous`, `correction-other-patient`, `correction-original-gone`, `correction-other-collection`, `correction-other-measurement`, `correction-in-part`, `result-still-final`, `correction-original-unfound`, `order-busy`, `document-event-not-taken`, `patient-not-registered`, `patient-being-registered`, `registration-parked`, `identity-source-refused`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`, `time-unreadable`, `vaccination-time-after-message`, `vaccination-before-birth`, `document-time-after-message`,
 `patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `vaccination-awaits-move`, `vaccination-date-left-out`, `document-number-reused`, `document-number-of-another-patient`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `draft-open`,
 `allergy-left-out`, `allergy-awaits-earlier-message`, `allergies-deleted`, `allergy-without-allergen`, `allergy-action-unknown`, `allergy-in-words`, `allergy-not-taken`, `allergy-erroneous`, `allergy-called-erroneous`, `allergy-update-unknown`, `allergy-delete-unknown`, `allergy-unclear`, `allergy-contradicted`, `allergy-not-the-same`, `allergy-list-differs`, `allergy-late`, `allergy-changed-in-record`, `allergy-without-template`, `allergy-refused`, `allergy-awaits-decision`, `allergy-in-other-record`, `allergy-not-changed`,
 `segment-not-in-record`, `result-not-in-record`, `result-without-value`, `result-value-deleted`, `range-not-in-record`, `field-not-in-record`, `disposition-not-in-record`, `death-not-in-record`, `restriction-not-kept`,

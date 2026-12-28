@@ -381,8 +381,8 @@ impl Face {
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
     /// [`Settled::Results`] for a status that comes without its result,
-    /// [`Settled::Status`] for a result that is still to come and holds a value and
-    /// for a report without a status,
+    /// [`Settled::Status`] for a result that is still to come or cannot be obtained and
+    /// holds a value and for a report without a status,
     /// [`Settled::DocumentEvent`] for a document message that brings no new
     /// document,
     /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
@@ -415,7 +415,9 @@ impl Face {
         }
         let zone = mllp.zone();
         let zones = Zones::of(message, local(zone.as_ref()));
-        if let Some(fault) = status::pending_with_value(message, &zones) {
+        if let Some(fault) = status::pending_with_value(message, &zones)
+            .or_else(|| status::absent_with_value(message, &zones))
+        {
             return Err(Settled::Status(fault));
         }
         if let Some(fault) = status::reports_unstated(message)
@@ -487,9 +489,7 @@ impl Face {
         if !checked.lost.is_empty() {
             return Err(Settled::Lost(std::mem::take(&mut checked.lost)));
         }
-        if !checked.valueless.is_empty() {
-            status::leave_out_units(&mut checked.bundle);
-        }
+        status::leave_out_units(&mut checked.bundle);
         let bundle = &mut checked.bundle;
         if mllp.profiles.is_empty() {
             let shipped = messages::profiles(&self.facade.programs());

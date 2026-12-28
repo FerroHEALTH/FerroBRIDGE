@@ -13,7 +13,7 @@ export type AttentionState =
     | 'warnings'
     | 'parked'
     | 'refusals'
-    | 'broken_off'
+    | 'broken-off'
     | 'waiting'
     | 'degraded'
     | 'down';

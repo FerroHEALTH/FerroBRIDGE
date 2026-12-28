@@ -34,6 +34,13 @@ pub enum Command {
     /// `serve`, `config check` and `healthcheck`.
     #[command(flatten)]
     Common(Common),
+    /// Asks every server the configuration names whether it has what the bridge
+    /// needs, changes nothing, and says what to do for each thing that is missing.
+    Check {
+        /// How the report is written to stdout.
+        #[arg(long, value_enum, default_value_t = ReportFormat::Text)]
+        format: ReportFormat,
+    },
     /// Runs an OMOP extract, transform and load job.
     Etl {
         /// The job to run.
@@ -313,6 +320,20 @@ mod tests {
             let cli = Cli::try_parse_from(argv).expect("the subcommand parses");
             assert_eq!(expected, cli.command, "{argv:?}");
             assert_eq!(None, cli.config.config, "no --config was given");
+        }
+    }
+
+    #[test]
+    fn the_check_of_the_set_up_writes_text_unless_told_otherwise() {
+        for (argv, format) in [
+            (["ferrobridge", "check"].as_slice(), ReportFormat::Text),
+            (
+                ["ferrobridge", "check", "--format", "json"].as_slice(),
+                ReportFormat::Json,
+            ),
+        ] {
+            let cli = Cli::try_parse_from(argv).expect("the subcommand parses");
+            assert_eq!(Command::Check { format }, cli.command);
         }
     }
 

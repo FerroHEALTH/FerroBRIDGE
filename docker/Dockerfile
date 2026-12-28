@@ -31,6 +31,10 @@ COPY --chmod=0555 dist/${TARGETOS}_${TARGETARCH}/ferrobridge /usr/local/bin/ferr
 # `[mappings] templates` the templates/ directory.
 COPY --chmod=0555 dist/${TARGETOS}_${TARGETARCH}/eehrxf /usr/share/ferrobridge/eehrxf
 
+# The OMOCL files the binary holds, to read or to copy and change, with the
+# licence of the published library.
+COPY --chmod=0555 dist/${TARGETOS}_${TARGETARCH}/omocl /usr/share/ferrobridge/omocl
+
 # The binary's own default is loopback, which no container can publish, so the
 # image default is every interface on the documented port. The configuration
 # key is `[server] listen`; every override is FERROBRIDGE__<SECTION>__<KEY>.
