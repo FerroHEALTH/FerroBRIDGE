@@ -783,6 +783,9 @@ async fn a_source_shows_the_tests_that_came_without_a_unit_until_they_are_named(
     Ok(())
 }
 
+/// A test by its code, with the messages that brought it without a unit and with one.
+type Counted = (String, u64, u64);
+
 /// A potassium named by mistake comes with its unit nearly every time, and that shows (#3654).
 #[tokio::test]
 #[expect(
@@ -816,7 +819,7 @@ async fn a_test_that_comes_with_a_unit_shows_both_counts_also_once_it_is_named()
         has_unit,
         is_named,
     };
-    let counts = async || -> Result<Vec<(String, u64, u64)>, Box<dyn Error>> {
+    let counts = async || -> Result<Vec<Counted>, Box<dyn Error>> {
         let answer = case.get(&listed, Some(OPERATOR)).await?;
         let tests: UnitlessTests = serde_json::from_slice(&bytes(answer).await?)?;
         let tests = tests.tests.into_iter();
