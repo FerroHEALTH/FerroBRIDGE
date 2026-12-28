@@ -64,8 +64,21 @@ macro_rules! nothing_special {
             false
         }
 
-        fn chosen(&self, _code: &str, _entries: &[fhir_types::codec::Value]) -> Option<Vec<usize>> {
+        fn chosen(
+            &self,
+            _code: &str,
+            _entries: &[fhir_types::codec::Value],
+            _resource: &fhir_types::codec::Value,
+        ) -> Option<Vec<usize>> {
             None
+        }
+
+        fn aside(
+            &self,
+            _code: &str,
+            _entry: &fhir_types::codec::Value,
+        ) -> Option<fhirconnect::engine::outcome::Loss> {
+            Some(fhirconnect::engine::outcome::Loss::NotStored)
         }
 
         fn admits(

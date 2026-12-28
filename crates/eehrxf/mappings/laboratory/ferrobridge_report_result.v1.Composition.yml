@@ -163,13 +163,37 @@ mappings:
       fhir: "$resource.date"
       openehr: "$composition/context/start_time"
 
-  # The composer is one party, so of a person and an organisation the person is it and the other is named
-  # as not stored. Two persons are refused, since nothing says which of them it is (#3291).
+  # The composer is one party, so of several authors the person who attests the document is it, or else the
+  # first person. An organisation or a device beside a person is named as not stored (#3291).
   - name: "author"
     with:
       fhir: "$resource.author"
       openehr: "$composition/composer"
-    mappingCode: "personAuthor"
+    mappingCode: "leadAuthor"
+
+  # NOTE: openEHR RM 1.1.0 EVENT_CONTEXT.participations: "Parties involved in the healthcare event". The
+  # persons who are authors beside the composer stand there, and the answer names each.
+  - name: "furtherAuthors"
+    unidirectional: "fhir->openEHR"
+    with:
+      fhir: "$resource.author"
+      openehr: "$composition/context"
+      type: "NONE"
+    mappingCode: "furtherAuthors"
+    followedBy:
+      mappings:
+        - name: "furtherAuthor"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$composition/context/participations"
+          participationsFunction: "author"
+
+  - name: "furtherAuthorsRecorded"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.author"
+      openehr: "$composition/context/participations"
+    participationsFunction: "author"
 
   - name: "type"
     unidirectional: "openEHR->fhir"
