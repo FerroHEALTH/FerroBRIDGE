@@ -40,6 +40,7 @@ pub mod store;
 pub mod subject;
 pub mod vaccination;
 pub mod visit;
+mod written;
 
 use core::fmt;
 

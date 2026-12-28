@@ -29,10 +29,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use ihe_iti::pixm::identifier::SourceIdentifier;
-use tokio::time::Instant;
 
 use crate::cdr::ids::EhrId;
-
 use crate::identity::ExternalResourceId;
 use crate::identity::FhirResourceId;
 use crate::identity::PersonId;
@@ -45,6 +43,7 @@ use crate::identity::record::IdentifierQuery;
 use crate::identity::record::SourceVersion;
 use crate::identity::record::external_key;
 use crate::identity::record::internal_key;
+use crate::identity::written::Table;
 use secrecy::ExposeSecret as _;
 
 /// Why the identity store could not answer.
@@ -490,20 +489,7 @@ struct Tables {
     /// Composition container to its EHR and the numbers it came in under.
     numbers: BTreeMap<String, (String, Vec<SourceIdentifier>)>,
     /// The kind and number digest of what a message told of to what is known of it.
-    placed: BTreeMap<Key, Written>,
-}
-
-/// A row of what a message told of, as it was written.
-#[derive(Debug)]
-struct Written {
-    /// Its revision.
-    revision: i64,
-    /// The record, as JSON.
-    state: String,
-    /// When it was written.
-    at: Instant,
-    /// What a test made it older by.
-    older: Duration,
+    placed: Table,
 }
 
 /// The identity map a test drives, held in memory and lost with the process.
@@ -528,31 +514,20 @@ impl MemoryStore {
         Ok(f(&mut guard))
     }
 
-    /// Makes each row written so far of what a message told of older by `older`, as time
-    /// that passes would.
+    /// Makes each row of what a message told of older by `older`, as time would.
     ///
     /// # Errors
     ///
     /// Returns [`StoreError`] when a writer panicked before.
     pub fn grow_older(&self, older: Duration) -> Result<(), StoreError> {
-        self.with(|tables| {
-            for written in tables.placed.values_mut() {
-                written.older = written.older.saturating_add(older);
-            }
-        })
+        self.with(|tables| tables.placed.grow_older(older))
     }
 }
 
 #[async_trait::async_trait]
 impl Rows for MemoryStore {
     async fn row(&self, key: &Key) -> Result<Option<Row>, StoreError> {
-        self.with(|tables| {
-            tables.placed.get(key).map(|written| Row {
-                revision: written.revision,
-                state: written.state.clone(),
-                age: written.at.elapsed().saturating_add(written.older),
-            })
-        })
+        self.with(|tables| tables.placed.row(key))
     }
 
     async fn write_row(
@@ -561,19 +536,7 @@ impl Rows for MemoryStore {
         state: &str,
         after: Option<i64>,
     ) -> Result<bool, StoreError> {
-        self.with(|tables| {
-            if tables.placed.get(key).map(|row| row.revision) != after {
-                return false;
-            }
-            let written = Written {
-                revision: after.unwrap_or_default().saturating_add(1),
-                state: state.to_owned(),
-                at: Instant::now(),
-                older: Duration::ZERO,
-            };
-            tables.placed.insert(key.clone(), written);
-            true
-        })
+        self.with(|tables| tables.placed.write(key, state, after))
     }
 }
 
