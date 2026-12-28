@@ -79,7 +79,8 @@ export const en = {
         }),
         'failures-dismissed-some': (count: number) => ({
             title: `Dismissed ${count} of the selected failures`,
-            description: 'The others were closed already.',
+            description:
+                'The others were closed already, or their report still says that a result is in dispute: their history says why.',
         }),
         'failures-assigned': (count: number) => ({
             title: count === 1 ? 'Assigned 1 failure' : `Assigned ${count} failures`,

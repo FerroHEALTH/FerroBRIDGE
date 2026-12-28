@@ -14,18 +14,23 @@ use ferrobridge_operator_api::failures::State;
 
 use super::pending::{listed_as, listing};
 use super::statuses::{line, told};
-use super::{CHLORIDE, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte};
+use super::{CHLORIDE, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, segments};
 use crate::operations::hl7v2_laboratory::nodes;
 
 /// What the sender is told of a message that is stored in part.
 const IN_PART: &str = "only a part of this message is stored";
 
 /// The reason code of the cases of the issue.
-const FINAL: &str = "result-already-final";
+pub(super) const FINAL: &str = "result-already-final";
 
 /// The message `control` of `minute` with `results`, all of the device `device` (OBX-18)
 /// when it is not empty.
-fn of(control: &str, minute: u8, results: &[(&str, &str, &str)], device: &str) -> String {
+pub(super) fn of(
+    control: &str,
+    minute: u8,
+    results: &[(&str, &str, &str)],
+    device: &str,
+) -> String {
     let message = Oru {
         control,
         minute,
@@ -46,7 +51,11 @@ fn of(control: &str, minute: u8, results: &[(&str, &str, &str)], device: &str) -
 impl Laboratory {
     /// Sends `message`, which is stored without the result at the OBX `place`, and returns
     /// what its sender is told of that one.
-    async fn stored_in_part(&self, message: &str, place: usize) -> Result<String, Box<dyn Error>> {
+    pub(super) async fn stored_in_part(
+        &self,
+        message: &str,
+        place: usize,
+    ) -> Result<String, Box<dyn Error>> {
         let ack = self.serving.send(message.as_bytes()).await?;
         assert!(ack.contains("MSA|AA|"), "{ack}");
         let warned = told(&ack, IN_PART)?;
@@ -178,6 +187,98 @@ async fn a_result_the_message_itself_speaks_against_stands_by_its_name_alone()
     Ok(())
 }
 
+// A ratio of two units has no class in openEHR, which only the mapping finds out.
+#[tokio::test]
+async fn a_result_the_mapping_cannot_convert_holds_back_no_other_one() -> Result<(), Box<dyn Error>>
+{
+    let Some((laboratory, queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    let results = [(POTASSIUM, "5.4", "F"), (SODIUM, "128", "F")];
+    let faulty = of("ORU-1", 10, &results, "");
+    let faulty = faulty.replacen("OBX|1|NM|", "OBX|1|SN|", 1);
+    let faulty = faulty.replacen("|5.4|", "|^5^/^731|", 1);
+    let warned = laboratory.stored_in_part(&faulty, 1).await?;
+    assert!(warned.contains("OBX^1^5"), "{warned}");
+    assert!(warned.contains("as Ratio"), "why: {warned}");
+    let expected = (
+        String::from("Partial"),
+        vec![
+            line(POTASSIUM, false, "Registered"),
+            line(SODIUM, true, "Final"),
+        ],
+    );
+    assert_eq!(expected, laboratory.lines().await?);
+    let open = listed_as(&queue, "value-lost").await?;
+    let [(_, State::NeedsDecision, reason)] = open.as_slice() else {
+        return Err(format!("one entry: {open:?}").into());
+    };
+    assert!(reason.starts_with("OBX[1]-5: "), "{reason}");
+    assert!(reason.contains("as Ratio"), "why: {reason}");
+    assert!(!reason.contains("731"), "and no value: {reason}");
+
+    let right = of("ORU-2", 20, &results, "");
+    let ack = laboratory.serving.send(right.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    assert!(!ack.contains(IN_PART), "{ack}");
+    let expected = vec![line(POTASSIUM, true, "Final"), line(SODIUM, true, "Final")];
+    assert_eq!((String::from("Final"), expected), laboratory.lines().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn each_result_the_mapping_cannot_convert_is_held_back() -> Result<(), Box<dyn Error>> {
+    let Some((laboratory, queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    let results = [
+        (POTASSIUM, "5.4", "F"),
+        (SODIUM, "128", "F"),
+        (CHLORIDE, "101", "F"),
+    ];
+    let mut faulty = of("ORU-1", 10, &results, "");
+    for (place, value) in [(1, "5.4"), (3, "101")] {
+        let number = format!("OBX|{place}|NM|");
+        faulty = faulty.replacen(&number, &format!("OBX|{place}|SN|"), 1);
+        faulty = faulty.replacen(&format!("|{value}|"), "|^5^/^731|", 1);
+    }
+    let ack = laboratory.serving.send(faulty.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    let (_, mut lines) = laboratory.lines().await?;
+    lines.sort();
+    let mut expected = vec![
+        line(POTASSIUM, false, "Registered"),
+        line(SODIUM, true, "Final"),
+        line(CHLORIDE, false, "Registered"),
+    ];
+    expected.sort();
+    assert_eq!(expected, lines);
+    assert_eq!(2, listed_as(&queue, "value-lost").await?.len(), "{ack}");
+    Ok(())
+}
+
+// What is said of a number without a unit is that it is stored, and this one is not.
+#[tokio::test]
+async fn a_result_that_is_held_back_is_never_called_stored() -> Result<(), Box<dyn Error>> {
+    let Some((laboratory, _queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    let first = of("ORU-1", 10, &[(POTASSIUM, "5.4", "F")], "");
+    let ack = laboratory.serving.send(first.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    let results = [(POTASSIUM, "4.5", "F"), (SODIUM, "128", "F")];
+    let other = of("ORU-2", 20, &results, "").replacen("|mmol/L|", "||", 1);
+    let ack = laboratory.serving.send(other.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    assert!(ack.contains(IN_PART), "{ack}");
+    let errors = segments(&ack, "ERR");
+    let of_it = errors.iter().filter(|error| error.contains("OBX^1^"));
+    assert_eq!(1, of_it.count(), "{ack}");
+    assert!(!ack.contains("OBX^1^6"), "{ack}");
+    assert!(!ack.contains("this number has no unit"), "{ack}");
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_result_that_cannot_be_read_touches_no_value_that_stands() -> Result<(), Box<dyn Error>> {
     let Some((laboratory, _queue, _state)) = listing().await? else {
@@ -202,7 +303,7 @@ async fn a_result_that_cannot_be_read_touches_no_value_that_stands() -> Result<(
 }
 
 /// The code of an organism, of a susceptibility and of a count.
-const ORGANISM: &str = "600-7";
+pub(super) const ORGANISM: &str = "600-7";
 /// Oxacillin.
 const OXACILLIN: &str = "6932-8";
 /// A count of leucocytes.
@@ -224,8 +325,8 @@ const SHAPES: [&str; 6] = ["group", "behind", "parent", "child", "loose", "neith
 /// The oxacillin is in the same group, which can have a stain before the organism, in an
 /// order about the organism (OBR-26) or about its order (OBR-29), in one order with it
 /// without a sub-ID of its own, or in one order and no sub-ID at all. A count beside them
-/// is of neither. It has its unit, since a number without one refuses its message (#3055).
-fn culture(control: &str, minute: u8, organism: &str, shape: &str) -> String {
+/// is of neither.
+pub(super) fn culture(control: &str, minute: u8, organism: &str, shape: &str) -> String {
     let id = if shape == "neither" { "" } else { "1" };
     let head = of(control, minute, &[], "");
     let organism = format!("OBX|1|{}\r", organism.replace("ID", id));
@@ -365,15 +466,18 @@ async fn a_message_is_refused_whole_when_nothing_else_can_be_stored() -> Result<
     laboratory.accepted(PANEL).await?;
     let before = laboratory.report().await?;
     let both = [(POTASSIUM, "4.5", "F"), (SODIUM, "128", "F")];
-    // Every result is refused, and the bridge would not find the others of an order without a number.
-    let numbered = of("ORU-2", 20, &both, "");
+    // The bridge would not find the others of an order without a number, and every result is refused.
     let results = [(POTASSIUM, "4.5", "X"), (CHLORIDE, "101", "F")];
     let unnumbered = of("ORU-3", 20, &results, "").replace("|FILLED-1|", "||");
-    for message in [numbered, unnumbered] {
+    let numbered = of("ORU-2", 20, &both, "");
+    // The second one disputes two values that stand, so a version of the report says so (#3581).
+    for (message, version, status) in [(unnumbered, "1", "Final"), (numbered, "2", "Partial")] {
         let ack = laboratory.serving.send(message.as_bytes()).await?;
         assert!(ack.contains("MSA|AE|"), "{ack}");
         assert!(!ack.contains(IN_PART), "{ack}");
-        assert_eq!(before, laboratory.report().await?);
+        let expected = (version.to_owned(), before.1.clone());
+        assert_eq!(expected, laboratory.report().await?);
+        assert_eq!(status, laboratory.lines().await?.0);
     }
     Ok(())
 }
@@ -436,7 +540,7 @@ async fn the_queue_lists_a_result_that_stands_twice_once() -> Result<(), Box<dyn
 
 impl Laboratory {
     /// Returns each standing composition as text.
-    async fn compositions(&self) -> Result<Vec<String>, Box<dyn Error>> {
+    pub(super) async fn compositions(&self) -> Result<Vec<String>, Box<dyn Error>> {
         let rows = self
             .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
             .await?;
@@ -444,7 +548,7 @@ impl Laboratory {
     }
 
     /// Returns the version of each standing composition.
-    async fn report_versions(&self) -> Result<Vec<String>, Box<dyn Error>> {
+    pub(super) async fn report_versions(&self) -> Result<Vec<String>, Box<dyn Error>> {
         let rows = self
             .rows("SELECT c/uid/value FROM EHR e CONTAINS COMPOSITION c")
             .await?;

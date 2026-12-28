@@ -17,7 +17,8 @@ use super::answer::{
     STILL_NONE_NOTED, STILL_UNOBTAINABLE,
 };
 use super::changes::Planned;
-use super::plan::{Plan, Status};
+use super::plan::Plan;
+use super::plan::status::Status;
 use super::refusal::Why;
 use super::sent::Sent;
 use super::stored::Settling;
@@ -221,7 +222,8 @@ mod tests {
     use crate::hl7v2::correction::changes::{Planned, left_out};
     use crate::hl7v2::correction::listed::{note, replaced};
     use crate::hl7v2::correction::matching::why;
-    use crate::hl7v2::correction::plan::{Plan, Said, Status, decide};
+    use crate::hl7v2::correction::plan::status::Status;
+    use crate::hl7v2::correction::plan::{Plan, Said, decide};
     use crate::hl7v2::correction::read::{Unit, Written};
     use crate::hl7v2::correction::sent::Sent;
     use crate::hl7v2::pending::Listing;
@@ -317,6 +319,9 @@ mod tests {
                         .map(|(_, value)| (digest(value), String::from("an OBX")))
                         .collect(),
                     number: value.map(digest),
+                    is_bare: false,
+                    fills: Vec::new(),
+                    quantities: None,
                     clears: written().any(|value| value == "\"\""),
                     content: content.collect::<BTreeSet<Digest>>(),
                     mark: Mark::default(),
@@ -337,7 +342,9 @@ mod tests {
             value: said.value,
             verified: said.verified,
             pending: BTreeMap::new(),
+            disputed: BTreeMap::new(),
             number: said.number,
+            quantities: said.quantities,
             content: said.content,
             mark: said.mark,
             corrected: None,

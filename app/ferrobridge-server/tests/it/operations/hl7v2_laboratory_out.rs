@@ -32,7 +32,7 @@ pub(crate) fn observations_of(composition: &Value) -> Result<Vec<Value>, Box<dyn
 }
 
 /// The resources `composition` is read back as.
-pub(super) fn answered(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
+pub(crate) fn answered(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
     let answer = to_fhir_in(
         (PROJECT, TEMPLATES, "ferrobridge_laboratory_report.opt"),
         "ferrobridge_hl7v2_laboratory.context",

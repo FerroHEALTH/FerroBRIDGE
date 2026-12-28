@@ -20,7 +20,8 @@ use crate::hl7v2::correction::held::{self, Fault};
 use crate::hl7v2::exchange::local;
 use crate::hl7v2::intake::{self, Trigger};
 use crate::hl7v2::{
-    Face, absent, author, collection, message_type_of, number, origin, pending, status, times,
+    Face, absent, author, collection, message_type_of, number, origin, pending, remarks, status,
+    times, units,
 };
 use crate::sources::document::Mllp;
 
@@ -165,8 +166,18 @@ pub(super) fn checked(
     tally.asides.extend(pending::told(&texts));
     tally.asides.extend(absent::told(&words, &judged));
     tally.pending = texts;
+    tally.unread_analyses = times::unread_analyses(message);
     tally.hours = times::hours_alone(mapped.outcomes());
+    let unitless = units::not_given(message, mapped.carried());
+    let remarks = remarks::read(message);
+    let placed = remarks::placed(&remarks, mapped.carried());
     let mut bundle = mapped.into_bundle();
+    remarks::state(&mut bundle, &remarks, &placed);
+    tally.about.carried.extend(placed);
+    // An empty line of a remark says nothing that is lost.
+    let empty = remarks.iter().flat_map(|remark| &remark.empty);
+    let empty = empty.map(|note| (String::from("NTE"), *note));
+    tally.about.told.extend(empty);
     pending::leave_out(&mut bundle, &pending);
     absent::state(&mut bundle, &bare, (&words, &judged));
     let domains = mllp.domains();
@@ -201,6 +212,9 @@ pub(super) fn checked(
                 .extend(number::told(unmerged, number::UNMERGED));
         }
     }
+    tally
+        .asides
+        .extend(units::state(&mut bundle, message, &unitless));
     let made = message.header().and_then(|header| header.text(7));
     let made = made.and_then(|made| times::instant(made, &zones));
     tally.untimed = collection::place(

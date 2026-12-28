@@ -267,7 +267,7 @@ impl Ingest<'_> {
             .recognise(&claim, &linked, program, &Provenance::EachResource)
             .await?
         {
-            Recognised::Replayed(written) => written,
+            Recognised::Replayed(written) => *written,
             Recognised::Revised(_) => {
                 return Err(Refused::new(
                     StatusCode::CONFLICT,

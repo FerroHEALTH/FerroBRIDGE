@@ -186,6 +186,27 @@ impl Key {
     pub fn claim(&self) -> String {
         format!("placed.{}/{}", self.kind, Digest::of(&self.digest))
     }
+
+    /// Returns the key of the row of `R` whose [`Key::claim`] begins `text`, `None` for a text
+    /// of anything else.
+    #[must_use]
+    pub fn claimed<R: Record>(text: &str) -> Option<Self> {
+        let text = text.strip_prefix("placed.")?.strip_prefix(R::KIND)?;
+        let spelled = text.strip_prefix('/')?.split('/').next()?;
+        let byte = |pair: &[u8]| {
+            // NOTE: no specification governs this: our own design; a text that spells no digest
+            // legitimately names no row.
+            let pair = std::str::from_utf8(pair)
+                .ok()
+                .filter(|pair| pair.len() == 2)?;
+            u8::from_str_radix(pair, 16).ok()
+        };
+        let digest: Option<Vec<u8>> = spelled.as_bytes().chunks(2).map(byte).collect();
+        Some(Self {
+            kind: R::KIND,
+            digest: digest.filter(|digest| !digest.is_empty())?,
+        })
+    }
 }
 
 /// A row as the table holds it.
@@ -287,6 +308,7 @@ fn unreadable(key: &Key, source: serde_json::Error) -> StoreError {
 mod tests {
     use super::{Digest, Issuer, Key, Record, read, write};
     use crate::cdr::ids::EhrId;
+    use crate::identity::result::ResultRecord;
     use crate::identity::store::MemoryStore;
     use serde::{Deserialize, Serialize};
     use std::collections::BTreeSet;
@@ -364,6 +386,22 @@ mod tests {
     #[test]
     fn a_digest_is_spelled_with_every_nibble() {
         assert_eq!("000fa0ff", Digest::of(&[0, 0x0f, 0xa0, 0xff]).to_string());
+    }
+
+    #[test]
+    fn a_claim_names_its_row_again() {
+        let store = MemoryStore::default();
+        let key = Key::of_name::<ResultRecord>(&store, "one");
+        let text = format!("{}/rest", key.claim());
+        assert_eq!(Some(key), Key::claimed::<ResultRecord>(&text));
+        for other in [
+            "placed.result/",
+            "placed.result/abc",
+            "placed.result/zz",
+            "text/ab",
+        ] {
+            assert_eq!(None, Key::claimed::<ResultRecord>(other), "{other}");
+        }
     }
 
     #[test]

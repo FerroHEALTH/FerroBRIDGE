@@ -296,9 +296,9 @@ impl Message {
         }
     }
 
-    /// Writes `text` as the one value of the field at `at`, also in a segment that ends
-    /// before it.
-    fn write(&mut self, at: &Location, text: &str) {
+    /// Makes `text` the one value of the field at `at`, also in a segment that ends before it,
+    /// with `written` as what the sender wrote there.
+    fn write(&mut self, at: &Location, (text, written): (&str, &str)) {
         let Some((fields, position)) = self.fields_at(at) else {
             return;
         };
@@ -313,7 +313,7 @@ impl Message {
         };
         if let Some(field) = fields.get_mut(position) {
             *field = Field {
-                written: text.to_owned(),
+                written: written.to_owned(),
                 repetitions: vec![repetition],
             };
         }
@@ -746,7 +746,20 @@ impl Parsed {
     #[must_use]
     pub fn with_text(mut self, places: &[Location], text: &str) -> Self {
         for at in places {
-            self.message.write(at, text);
+            self.message.write(at, (text, text));
+        }
+        self
+    }
+
+    /// Returns this message with `text` as the one value of each field `places` names, for a
+    /// receiver that knows what its sender left out.
+    ///
+    /// It is [`Parsed::with_text`] but for what [`Field::written`] returns of these fields,
+    /// which is empty: the sender wrote nothing there.
+    #[must_use]
+    pub fn with_unwritten(mut self, places: &[Location], text: &str) -> Self {
+        for at in places {
+            self.message.write(at, (text, ""));
         }
         self
     }

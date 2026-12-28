@@ -91,8 +91,11 @@ read and committed. Its document:
 | `media_types` | `{}` | The media type of a file whose sender writes none, by what it writes in ED.2 and ED.3 joined by `^`: `{"AP^PDF": "application/pdf", "IM^JPEG": "image/jpeg"}`. A file with neither is refused |
 | `facility_identifier_issuer` | none | The `DV_IDENTIFIER.issuer` a facility's namespace id (HD.1) is written under, the issuer the CDR client's declared facilities name it by; unset, the identifier names no issuer, and a CDR that checks facilities refuses the commit |
 | `patient_number_system` | none | The identifier system of a patient number that names no assigning authority, one more domain of this source alone ([patient numbers without an authority](#patient-numbers-without-an-authority)); unset, a message with one is refused |
+| `test_code_system` | none | The coding system of a test (OBX-3, OBR-4) whose code names none or `L`, an absolute URI without a parenthesis ([tests without a coding system](#tests-without-a-coding-system)); unset, the system is one of this sender's own codes |
+| `test_concept_map` | none | The URL of the `ConceptMap` on the terminology server that translates the codes of `test_code_system`, and named with it only |
 | `time_zone` | none | The time zone of the senders, a name of the IANA database such as `Europe/Amsterdam`, never an offset ([times without a time zone](#times-without-a-time-zone)); unset, a message with a time that names no zone is refused and can be sent again |
 | `control_marks` | `[]` | The places this sender marks a quality control in, beside the standard's: each a `segment`, a `field`, a `component` (the first unless named) and the `value` that marks a control ([production messages alone](#production-messages-alone)) |
+| `tests_without_unit` | `[]` | The tests that have no unit, such as an INR, each by the `code` and the coding `system` of OBX-3 ([tests without a unit](#tests-without-a-unit)) |
 | `log_outcomes` | `false` | Whether an `AE` or `AR` also logs the counted outcomes of the run, by kind, at debug level |
 
 ```json
@@ -304,6 +307,62 @@ again from the device.
 **The bridge does not judge a number, so a mistyped number that belongs to
 somebody else puts the result in that person's record.** The check belongs at the
 device: scan the bar code of the wristband or the label.
+
+## Tests without a coding system
+
+Many laboratories name a test by a code of their own and its name, `K^Kalium`, and leave
+the coding system (the third component of OBX-3 and OBR-4) empty or write `L`, HL7's name for
+a local code (table 0396). HL7 v2.5.1 §2.A.1.6 takes a coding system that is absent "to mean
+the locally-defined system", so both say the same. The result is stored with the name as its
+text and the code as the sender's own. The code is never taken for LOINC or for the same code
+of another sender.
+
+| The source names | The coding system in the record | The sender is told |
+|---|---|---|
+| nothing | `https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local/` followed by MSH-3, and by MSH-4 when the sender fills it, such as `.../hl7v2-local/LAB/NORTHLAB` | A warning (`W`) in the `AA` that names each field without a coding system, and none at `L` |
+| `test_code_system` | That system | Nothing |
+| `test_code_system` and `test_concept_map` | The code of the map comes first, as LOINC, and the sender's own code stays beside it | A warning that names each test the map has no single answer for, or the server took no question about |
+
+**Before you connect a laboratory:**
+
+- **Set `test_code_system` before the first result comes,** also when you have no map. It ends
+  the warning, and the code keeps one system when a map comes later. Without it MSH-3 and MSH-4
+  go out with every code: choose one when they hold the name of a person.
+- **Give each laboratory with a code list of its own a source of its own.** Laboratories
+  behind one MSH-3 and MSH-4 share one system, and so do all routes of a source with
+  `test_code_system`: the `K` of the one is then the `K` of the other.
+- **When you want LOINC,** load a `ConceptMap` from that system into your terminology server and
+  name it. Your laboratory knows which of its codes is which LOINC code, and the maker of an
+  analyser can have a list (LIVD). FerroBRIDGE has none and guesses none. A map that gives two
+  codes for one test gives none.
+
+**When something changes later:**
+
+- **A sender gets another name (MSH-3, MSH-4), or you add a map to a source that had no
+  `test_code_system`:** give the old address, such as `.../hl7v2-local/LAB/NORTHLAB`, as
+  `test_code_system`. Otherwise a query by code and system finds the results in two parts.
+- **With a map, LOINC is the `defining_code`** and the sender's own code stands in `mappings`.
+  An AQL query on the own code finds the results of before the map in `defining_code` and the
+  later ones in `mappings`, so ask for both. A search over FHIR looks in both.
+- **A wrong map is not repaired backwards.** Results that are stored keep the code they got,
+  and only a correction (OBX-11 `C`) writes the new one. The name of the test is always the
+  laboratory's.
+- **While the terminology server does not answer,** each message of this source is answered
+  `AR`, also an urgent one, and the sender sends it again. When the server answers and does not
+  take the question, such as for a map it does not hold, the results are stored with the
+  sender's code alone, and the failures queue has one entry for the source,
+  `test-map-unanswered`.
+- **An application follows the report** (`DiagnosticReport.result`) and not the id of a result.
+  The id is made of the code, so a corrected result with a new code has a new id, and the old
+  one answers `404`.
+- A laboratory that gives a code to another test makes one series of the two. Nobody can see
+  that but by the name of the day.
+
+A correction or a withdrawal finds the result by the code that was sent, whatever system or map
+you added since. `K^Kalium` and `K^Kalium^L` are one test there. A test with a name and no code
+(`^Kalium`) is stored by its name as a text, and a query by code does not find it. A code whose
+system is another than `L` is stored as sent, also beside one that has none
+(`K^Kalium^^2823-3^Potassium^LN`).
 
 ## Try a message before a sender goes live
 
@@ -1312,6 +1371,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | The value of a result that says it is final (OBX-11 `F`, `C`, `A`, `B` or `V`), at its OBX-5 | OBX-5 is empty, or `""`, which deletes the value. The result is stored without a value, with the status it has, and a unit alone (OBX-6) is not stored. The warning says which of the two it is. An empty line of a text whose other lines hold something is not named, also when one of the two lines has only the name of the test (OBX-3) and the other has it beside the code. A line of another device (OBX-18) is no such other line: the warning then says that the value of that device stands, and that the one of this device has to name it. A result that is passed over is not named either: a newer message set it, or the record says that the test gives none (OBX-11 `X`), and the `AA` then says that |
 | A reference range (OBX-7) | Its result is stored without it |
 | Fields of an order that change how its result is read: the volume (OBR-9), the danger code (OBR-12), the clinical information (OBR-13), the reason (OBR-31), the comment of the collector (OBR-39), the modifier of the procedure (OBR-45), and what the placer and the filler add to the test, such as its side or the position of the patient (OBR-46, OBR-47) | The record does not hold the field, also when the rest of the segment is stored |
+| Who a comment is from (NTE-2) in a code that is none of HL7 table 0105 (`L`, `P`, `O`), and the kind of comment (NTE-4) other than a remark (`RE`) | As above. The text of the comment is stored |
 | The additives, the modifier of the body site, such as the side, and the modifier of the collection method in the specimen source of an order (OBR-15.2, OBR-15.5, OBR-15.6) | As above. The warning names the component |
 | Fields of a result that change how it is read: its probability (OBX-9), the kind of normal range it is held against, such as one of an age or a sex (OBX-10), the site that was observed (OBX-20) and its mood, such as a goal (OBX-22) | As above |
 | Fields of a specimen that change how its results are read: the modifier of its type (SPM-5), the additives (SPM-6), the modifier of the source site, such as the side (SPM-9), the collection site (SPM-10), the amount (SPM-12), the description (SPM-14), the risk (SPM-16), the availability (SPM-20), the reject reason (SPM-21), the quality (SPM-22), the appropriateness (SPM-23), the condition (SPM-24), and the type and the condition of the container (SPM-27, SPM-28) | As above |
@@ -1671,10 +1731,78 @@ controls.
 | The sender writes | The record holds |
 |---|---|
 | A number with a unit (`NM`, OBX-6) | A quantity |
-| A number without a unit | Nothing yet: the message is refused (#3055) |
+| A number without a unit (`NM`, `SN`), such as an INR or a pH. A coding system alone, `^^UCUM`, is no unit | A text that says so, such as `2.4 (no unit given)`, with its range in words and its flag. The `AA` carries a warning at its OBX-6 |
+| The same of a test the source names as one [without a unit](#tests-without-a-unit) | A quantity with the unit `1` |
+| A number in a text (`ST`) without a unit | The text as it is, `5.4`. Nothing says that the unit is missing (#3055) |
 | A bound in a numeric field, such as `<5` | A quantity with the bound |
 | A text (`ST`, `TX`, `FT`) with a unit | The text with the unit after it, such as `4.85 mmol/L`: the unit's text (OBX-6.2) or else its code, and once when the text has it already |
 | Any other value with a unit | The value. The unit is counted as `unmapped-field` |
+
+A message does not say whether a value has no unit or somebody forgot it, and HL7
+v2.5.1 §7.4.2.6 asks one only of a value on a continuous scale. An openEHR quantity
+cannot leave its unit out, so the number is stored as a text and no unit is made up.
+A query on numbers, such as a trend, does not find it, and a FHIR reader gets it as
+`valueString`.
+
+An empty field says nothing of what stands (§2.5.3). So for one result that stands as
+final:
+
+| Stands | Comes as `F` | The record |
+|---|---|---|
+| The number without a unit | The same number with one | Holds it with its unit, in a new version, without `C` |
+| The number with a unit | The same number without one | Keeps it as it stands. The `AA` says so at OBX-6 |
+| Either | Another number, or another range, flag or method beside it | Keeps what it holds, until the laboratory sends a `C` |
+
+A withdrawal finds the number either way.
+
+### Tests without a unit
+
+A person at the laboratory knows which tests have no unit. Name them in the source, by
+the code and the coding system the sender writes in OBX-3:
+
+```json
+{
+  "tests_without_unit": [
+    { "code": "34714-6", "system": "LN" },
+    { "code": "2744-1", "system": "LN" },
+    { "code": "1759-0", "system": "LN" }
+  ]
+}
+```
+
+Take the codes from the list of your own source (below) and not from this page: a
+laboratory that sends the INR in plasma (6301-6) sees no change from the first line. These
+three are LOINC codes: the
+[INR in blood by coagulation assay](https://loinc.org/34714-6), the
+[pH of arterial blood](https://loinc.org/2744-1) and the
+[albumin/globulin mass ratio in serum or plasma](https://loinc.org/1759-0). FerroBRIDGE
+names no test of its own.
+
+- An empty OBX-6 of such a test gives a quantity with the unit `1`, the unity of
+  [UCUM](https://ucum.org/ucum) (§18), without a warning. Its reference range gets limits,
+  and a FHIR reader a `valueQuantity`.
+- **A unit the sender does give stands.** A graph of the INR can then hold `1` and
+  `{INR}`, which are two units to a program that compares them.
+- `system` is empty (`""`) for a sender that writes no coding system. The code can also be
+  the alternate one (OBX-3.4 and OBX-3.6). A name never counts.
+- Leave out what has a unit that somebody can forget: a ratio of two amounts such as
+  albumin/creatinine (mg/g or mg/mmol), a per cent, a count.
+- A setting changes nothing in the record. A result that was stored as a text becomes a
+  quantity when a new message brings the same number. Until then a graph starts on the day
+  the test was named, so show the texts beside it.
+
+To see what to name, ask the operator API for the tests of the source that came without a
+unit, each by its code with the number of messages:
+[`GET /operator/sources/{id}/tests-without-unit`](operator-api.md#get-operatorsourcesidtests-without-unit).
+A test whose unit was forgotten stands on that list too, so ask the laboratory about each
+one before you name it.
+
+**A test that was named by mistake:**
+
+1. Remove it from the source.
+2. Find what stands with an AQL query on its code and `value/units = '1'`.
+3. When the laboratory sends such a result again without a unit, it becomes the text again,
+   and with a unit it gets that unit. Correct the others by hand.
 
 ### Results that belong together
 
@@ -1866,6 +1994,12 @@ severity `W` that names each thing that was not stored. Three things belong to t
 message alone and are not compared: its own number (MSH-10), the identifiers the
 bridge gives its nodes, and a time the bridge filled in because the message gives none.
 
+A remark on the order (the NTE lines below the OBR) is of the whole report. A message that
+brings a part of the order, or a report that comes again, adds its remark to the ones that
+stand, unless one has those lines. When it joins another, the `AA` has a warning at that OBR.
+A message that has the whole order and changes it takes the place of the report: its remark is
+then the only one, and the `AA` names the OBR when an earlier one went.
+
 #### A message stored in part
 
 A laboratory sends thirty results and one of them needs a person: a final value came again
@@ -1874,8 +2008,8 @@ twenty-nine are stored, and that one is not.
 
 **Read these entries of the failures queue every day.** The answer is `AA`, so a laboratory
 that does not read the `ERR` takes a correction (`C`) or a withdrawal (`D`, `W`) in it as
-made. It was not made: the old value still stands, and the queue alone says so at the
-hospital.
+made. It was not made: the old value still stands. The report calls it in dispute, and the
+queue has the reason.
 
 - **The sender** gets `AA` with a warning (`W`) at that OBX, before any other `ERR`. HL7
   v2.5.1 has one code for a whole message (§2.9.2.2). After an `AE` many senders send the
@@ -1888,10 +2022,32 @@ hospital.
 - **The record** keeps what it held of that test. A result of several OBX is held back whole.
 - **A test the record holds nothing of** stands by its name when the message alone shows what
   is wrong: `X` or `I` with a value, no status, OBX-11 `U`, a value or a code that cannot be
-  stored, or a time (OBX-14) that is none. It has no value, the status Registered and the
+  stored, also when only the mapping finds that out (the warning and the entry then say its
+  reason), or a time (OBX-14) that is none. It has no value, the status Registered and the
   comment "FerroBRIDGE: a result of this test arrived and was not stored. Ask the
   laboratory.", so the report is Partial. The right result takes its place without `C` and
-  closes the entry. Any other entry stays open until a person closes it.
+  closes the entry.
+- **A value in dispute** stands as the laboratory verified it. When the refused result says
+  something else about it (another value, `X`, `""`, or a correction or withdrawal that was not
+  made), the report is Partial and has the comment "FerroBRIDGE: the laboratory sent something
+  else about Potassium, and it was not stored. What this report says of it may not hold. Ask the
+  laboratory." When other results were held back with it, the comment says "Potassium and the
+  results that belong to it". The same value with another comment, range or method is in the
+  queue alone, and so is the same number with its unit in one of the two alone.
+- **Over FHIR** the `DiagnosticReport` is `partial` and has the comment as an extension, and the
+  `Observation` of that test has the same words as a `note`, also when it is read or found alone.
+  Its status stays the one the laboratory gave.
+- **The same number written otherwise** is the same value: 5.40 and 5.4. The unit has to be written
+  the same or have the same UCUM code (`mmol/L^^UCUM`); nothing is converted and no unit is
+  guessed. `5,4` is no number in HL7 v2, so it is a text and another value than 5.4. A result
+  stored by an earlier release is compared as it was written. A unit that one of the two
+  messages alone gives says nothing against the other ([above](#a-number-with-and-without-its-unit)).
+- **The dispute ends** when the laboratory corrects or withdraws the test in a later message, or
+  sends the final result of one that was not final, or when a person dismisses the entry after
+  asking. The comment goes in a new version of the report, and the entry closes after that one is
+  stored. A report that somebody changed in the
+  CDR by hand is not touched: an entry stays open, and says so, while the report still has the
+  comment about its test. Another dispute of the same report keeps none open.
 - **What is about the held result** is held back with it, so an antibiogram does not stand
   beside another organism of the record than the one its message names:
   - each order whose parent result (OBR-26) it is. An order that names another order of the
@@ -1921,6 +2077,15 @@ The message is still refused whole, with `AE`, when
   with the next report;
 - a mapping of your own stores no status, so a line without a value would read as final;
 - the bridge keeps no failures queue, so nobody at the hospital would hear of the result.
+
+A message that is refused whole because its results dispute what stands, such as `4.5 F` alone
+over a verified 5.4, shows in the report as well, by the same rules as above. Nothing else of
+the message is written. The queue then lists each of its results and not the message, so the
+entry closes when the laboratory settles the test. The `ERR` of the `AE` says that the report is
+marked. It leaves that out when the CDR did not answer or somebody changed the report by hand:
+the entry is open then, and the same message sent again marks the report once the CDR answers. A
+message that is refused for anything else marks no report, such as one for another patient, one
+that cannot be read, or one that does not say which result it is about.
 
 When a correction names another specimen or time than the report that stands, or the whole
 report has to be replaced, all results of that report are held back, and those of the other
@@ -1995,8 +2160,8 @@ each OBX, so that a person can tell whoever acted on it. A comment under the wit
 The bridge takes back the result of the patient, the order, the test, the time and the
 specimen the message names, and the device when it names one. A value in the message has to
 be the one that stands. When one result is left by all the rest, words without a digit where a
-number stands, such as `withdrawn`, count as no value, and a number without its unit is
-compared as a number. When results of one test stand at several times, such as a glucose
+number stands, such as `withdrawn`, count as no value, and a number that has its
+unit in one of the two messages alone is compared as a number. When results of one test stand at several times, such as a glucose
 curve, the message has to name the time of the result itself (OBX-14), or a value with its unit
 that only one of them all has: the time of the order (OBR-7) is that of the first. A result for the wrong patient leaves the
 record of the patient the message names, and the result of the right one stays, whether it

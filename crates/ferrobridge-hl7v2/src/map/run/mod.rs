@@ -29,7 +29,7 @@ mod resource;
 mod segment;
 mod sibling;
 mod table;
-mod text;
+pub(super) mod text;
 mod undated;
 mod unit;
 mod value;

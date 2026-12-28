@@ -55,13 +55,15 @@ pub(super) const CARE: [(&str, &[usize]); 5] = [
 ///   the collection site, the amount, the description, the risk, whether it is there,
 ///   why it was rejected, its quality, whether it suits the test, its condition, and
 ///   the type and the condition of its container.
-pub(super) const OF_A_RESULT: [(&str, &[usize]); 3] = [
+/// - `NTE`: who the comment is from and what kind of comment it is (§2.15.10).
+pub(super) const OF_A_RESULT: [(&str, &[usize]); 4] = [
     ("OBR", &[9, 12, 13, 31, 39, 45, 46, 47]),
     ("OBX", &[9, 10, 20, 22]),
     (
         "SPM",
         &[5, 6, 9, 10, 12, 14, 16, 20, 21, 22, 23, 24, 27, 28],
     ),
+    ("NTE", &[2, 4]),
 ];
 
 /// The fields of an allergy that are asked for one by one, by HL7 v2.5.1 §3.4.6 and
@@ -90,8 +92,9 @@ pub(super) const OF_A_SOURCE: [(usize, Option<&str>); 3] = [
 /// The codes that say nothing out of the ordinary, by field, with the HL7 table they
 /// are of: no additive, a specimen that is there, of excellent or good quality, that
 /// is preferred or appropriate, a generic normal range, an observation that was made,
-/// and a contact whose role is unknown.
-const ORDINARY: [(&str, usize, &str, &[&str]); 7] = [
+/// a contact whose role is unknown, and a comment of the laboratory itself that is a
+/// remark.
+const ORDINARY: [(&str, usize, &str, &[&str]); 9] = [
     ("SPM", 6, "HL70371", &["NONE"]),
     ("SPM", 20, "HL70136", &["Y"]),
     ("SPM", 22, "HL70491", &["E", "G"]),
@@ -99,6 +102,8 @@ const ORDINARY: [(&str, usize, &str, &[&str]); 7] = [
     ("OBX", 10, "HL70080", &["N"]),
     ("OBX", 22, "HL70725", &["EVN"]),
     ("NK1", 7, "HL70131", &["U"]),
+    ("NTE", 2, "HL70105", &["L"]),
+    ("NTE", 4, "HL70364", &["RE"]),
 ];
 
 /// The fields of a visit that number a segment or are about beds and bills.
