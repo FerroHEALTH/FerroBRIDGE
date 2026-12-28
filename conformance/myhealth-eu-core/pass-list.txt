@@ -81,10 +81,16 @@ eehrxf-summary-two-runs.6.AllergyIntolerance
 eehrxf-test-report-ecg-device.1.DiagnosticReport
 eehrxf-test-report-ecg-device.2.Patient
 eehrxf-test-report-ecg-device.4.Organization
+eehrxf-test-report-ecg-measured.1.DiagnosticReport
+eehrxf-test-report-ecg-measured.2.Patient
+eehrxf-test-report-ecg-measured.4.Organization
 eehrxf-test-report-ecg.1.DiagnosticReport
 eehrxf-test-report-ecg.2.Patient
 eehrxf-test-report-ecg.4.Organization
+eehrxf-test-report-spirometry-measured.1.DiagnosticReport
+eehrxf-test-report-spirometry-measured.2.Patient
+eehrxf-test-report-spirometry-measured.4.Organization
 eehrxf-test-report-spirometry.1.DiagnosticReport
 eehrxf-test-report-spirometry.2.Patient
 eehrxf-test-report-spirometry.4.Organization
-total 93
+total 113
