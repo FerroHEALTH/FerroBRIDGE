@@ -340,8 +340,8 @@ fn pair<'a>(
                 continue;
             };
             // The source names a system for a bare number of PID-3 alone.
-            let mut beside = issuers(2).chain(issuers(4)).filter(Option::is_some);
-            if listed.any(|other| other != own) || beside.any(|other| other != own) {
+            let mut beside = issuers(2).chain(issuers(4)).flatten();
+            if listed.any(|other| other != own) || beside.any(|other| Some(other) != own) {
                 continue;
             }
             refused = MRG_1;
