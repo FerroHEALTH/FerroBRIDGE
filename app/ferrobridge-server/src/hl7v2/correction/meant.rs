@@ -151,7 +151,10 @@ pub(super) fn about(
         // The value alone tells them apart, so it is the whole of it and of one result.
         left.retain(|(_, _, stored)| unit.can_name(stored));
         match left.as_slice() {
-            [one] => Some(*one).filter(|(_, _, stored)| unit.said.value == stored.value),
+            [one] => Some(*one).filter(|(_, _, stored)| {
+                let said = unit.said.wording();
+                said.is_same_value(stored.wording())
+            }),
             _ => None,
         }
     };
@@ -368,6 +371,7 @@ mod tests {
                 apart: None,
                 value: digest(value),
                 number: digest(value),
+                quantities: None,
                 verified: BTreeMap::new(),
                 pending: BTreeMap::new(),
                 disputed: BTreeMap::new(),
@@ -409,6 +413,7 @@ mod tests {
                 values: digest(value).into_iter().collect(),
                 verified: BTreeMap::new(),
                 number: digest(value),
+                quantities: None,
                 clears: false,
                 content: BTreeSet::new(),
                 mark: Mark::default(),

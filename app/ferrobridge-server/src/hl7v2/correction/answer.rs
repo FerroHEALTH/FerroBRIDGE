@@ -72,7 +72,7 @@ pub(super) const PRELIMINARY_ENDED: &str = "this test gives no result (OBX-11 `X
 
 /// What the sender is told after the reason of a result that is refused, once the report
 /// says that the one that stands is in dispute.
-const SHOWN: &str = ". The report in the record is marked: it says that another result arrived and was not stored, until the laboratory settles it or a person closes it";
+const SHOWN: &str = ". The report in the record is marked: it says that the laboratory sent something else and that it was not stored, until the laboratory settles it or a person closes it";
 
 /// Returns the reason code and the reason of results refused for `why`.
 pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str) {

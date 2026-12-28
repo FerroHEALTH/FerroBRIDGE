@@ -117,7 +117,8 @@ fn is_unnoted(record: &ResultRecord, entry: &Committed, result: &Stored) -> bool
 
 /// Puts `result` of the ordered `test`, which `entry` holds, in `record`. `frame`
 /// is what its message says of the report, the `whole` of it or a part. One that
-/// `corrects`, or says something else of the value, settles what was in dispute of it.
+/// `corrects`, says something else of the value, or is final where that was not, settles what
+/// was in dispute of it.
 fn place(
     record: &mut ResultRecord,
     (entry, test): (&Committed, &Digest),
@@ -158,13 +159,15 @@ fn place(
         .find(|stored| stored.what == result.what)
     {
         Some(stood) => {
-            if stood.value == result.value && stood.finality == Finality::Final {
+            let is_same = stood.wording().is_same_value(result.wording());
+            if is_same && stood.finality == Finality::Final {
                 result.told = stood.told.or(stood.at);
             }
             let is_absent =
                 result.finality == Finality::Absent && stood.finality != Finality::Absent;
+            let is_final = result.finality == Finality::Final && stood.finality.is_open();
             let disputed = std::mem::take(&mut stood.disputed);
-            result.disputed = if corrects || is_absent || stood.value != result.value {
+            result.disputed = if corrects || is_absent || is_final || !is_same {
                 dispute::settled(disputed, result.at)
             } else {
                 disputed
@@ -250,6 +253,7 @@ impl Settling<'_> {
                 apart: set.unit.said.apart,
                 value: set.unit.said.value,
                 number: set.unit.said.number,
+                quantities: set.unit.said.quantities,
                 content: set.unit.said.content,
                 verified: set.unit.said.verified,
                 pending,

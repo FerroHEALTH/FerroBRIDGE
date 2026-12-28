@@ -39,7 +39,7 @@ pub(super) fn is_apart(stored: &Stored, said: &Said) -> Result<bool, plan::Refus
     if stored.finality != Finality::Final || said.status != Status::Final {
         return Ok(false);
     }
-    if stored.value == said.value {
+    if stored.wording().is_same_value(said.wording()) {
         Ok(true)
     } else {
         Err(plan::Refusal::OtherDevice)
@@ -175,7 +175,7 @@ fn second<'r>(
     let mut finals = standing
         .iter()
         .filter(|stored| stored.finality == Finality::Final);
-    let same = finals.find(|stored| stored.value == said.value);
+    let same = finals.find(|stored| stored.wording().is_same_value(said.wording()));
     Ok(Some(*same.unwrap_or(first)))
 }
 
@@ -200,7 +200,7 @@ fn several(units: Vec<&mut Unit>, (standing, gone): (&[&Stored], &[&Stored])) {
         if !met.insert(stored.what.clone()) {
             continue;
         }
-        let is_same = |unit: &&mut Unit| unit.said.value == stored.value;
+        let is_same = |unit: &&mut Unit| unit.said.wording().is_same_value(stored.wording());
         let place = if stored.mark.device.is_some() && stored.finality == Finality::Final {
             // Two devices that agree are two results.
             left.iter().position(|unit| !is_same(unit))
@@ -340,6 +340,7 @@ mod tests {
                 apart,
                 values: digested.iter().cloned().collect(),
                 number: digested.clone(),
+                quantities: None,
                 content: digested.iter().cloned().collect(),
                 value: digested,
                 verified: BTreeMap::new(),
@@ -365,6 +366,7 @@ mod tests {
             apart: unit.said.apart,
             value: unit.said.value,
             number: unit.said.number,
+            quantities: unit.said.quantities,
             content: unit.said.content,
             verified: unit.said.verified,
             pending: BTreeMap::new(),

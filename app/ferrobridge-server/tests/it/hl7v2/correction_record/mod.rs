@@ -20,6 +20,7 @@ mod beside;
 mod devices;
 mod disputed;
 mod doctors;
+mod ended;
 mod ids;
 mod kept;
 mod merged;

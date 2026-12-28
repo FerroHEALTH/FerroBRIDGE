@@ -73,7 +73,7 @@ fn shows(stands: &Stored, unit: &Unit) -> bool {
     }
     match &said.value {
         _ if said.status == Status::Absent => stands.finality != Finality::Absent,
-        Some(value) => stands.value.as_ref() != Some(value),
+        Some(_) => !stands.wording().is_same_value(said.wording()),
         None => stands.value.is_some() && (said.clears || said.status.corrects()),
     }
 }
@@ -145,7 +145,7 @@ impl<'f> Settling<'f> {
             patient
                 .others(facade, (ingest, bundle), &mut reports)
                 .await?;
-            for (unit, (entry, with_antibiogram)) in units {
+            for (unit, (entry, with_others)) in units {
                 let found = about(&reports, &order.test, unit).into_iter();
                 let found = found.map(|(report, stands)| Disputing {
                     report: (report.kind.clone(), report.id.clone()),
@@ -154,7 +154,7 @@ impl<'f> Settling<'f> {
                     dispute: Dispute {
                         at: unit.said.at,
                         shows: shows(stands, unit),
-                        with_antibiogram,
+                        with_others,
                         is_over: false,
                     },
                 });
@@ -284,8 +284,11 @@ impl Face {
                     continue;
                 }
             };
+            if let Some(error) = &aligned.failed {
+                tracing::warn!(error = %ferrohealth_server::run::chain(error), "a report does not show yet what is in dispute of it");
+            }
             is_shown |= aligned.is_shown;
-            is_behind |= aligned.is_changed;
+            is_behind |= aligned.is_changed || aligned.failed.is_some();
             let mut kept = queue.resolve(Lane::Hl7v2, &aligned.over, SETTLED).await;
             if aligned.is_changed {
                 for one in &new {

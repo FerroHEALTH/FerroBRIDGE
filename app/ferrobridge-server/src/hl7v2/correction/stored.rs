@@ -161,8 +161,8 @@ pub struct Settling<'f> {
     pub(super) disputing: InDispute,
     /// The first OBX of each of them of which a line is stored.
     pub(super) marked: BTreeSet<usize>,
-    /// The values that stand where such a line is not stored, by that OBX.
-    pub(super) stood: BTreeMap<usize, Vec<Option<Digest>>>,
+    /// The results that stand where such a line is not stored, by that OBX.
+    pub(super) stood: BTreeMap<usize, Vec<Stored>>,
     /// The results that are stored beside one the bridge does not find again.
     pub(super) beside: Vec<Beside>,
     /// The claim on the numbers, so no other message changes them meanwhile.
@@ -466,6 +466,10 @@ impl<'f> Settling<'f> {
             let corrected = corrected.or(was_corrected);
             if let Some(stood) = replaced {
                 one.unit.said.content.extend(stood.content);
+                if let (Some(own), Some(before)) = (&mut one.unit.said.quantities, stood.quantities)
+                {
+                    own.written.extend(before.written);
+                }
                 one.unit.said.mark.read.extend(stood.mark.read);
             }
             self.set.push(Set {

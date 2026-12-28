@@ -34,14 +34,14 @@ use super::{CHLORIDE, CdrConfig, Laboratory, MAPPING, POTASSIUM, SODIUM, analyte
 use crate::facade::auth::{Issuer, SigningKey, authority, bearing, ec_key, mint};
 
 /// What a report says of a test in dispute.
-const SIGN: &str = "FerroBRIDGE: another result of ";
+const SIGN: &str = "FerroBRIDGE: the laboratory sent something else about ";
 
 /// What stands before each dispute.
 const STANDS: [(&str, &str, &str); 2] = [(POTASSIUM, "5.4", "F"), (SODIUM, "140", "F")];
 
 impl Laboratory {
     /// Sends the message `control` of `minute` with `results`, which is answered `AA`.
-    async fn takes(
+    pub(super) async fn takes(
         &self,
         (control, minute): (&str, u8),
         results: &[(&str, &str, &str)],
@@ -53,13 +53,13 @@ impl Laboratory {
     }
 
     /// Returns the status of the one report, and how many tests it calls in dispute.
-    async fn shows(&self) -> Result<(String, usize), Box<dyn Error>> {
+    pub(super) async fn shows(&self) -> Result<(String, usize), Box<dyn Error>> {
         let text = self.compositions().await?.concat();
         Ok((self.lines().await?.0, text.matches(SIGN).count()))
     }
 
     /// Returns another replica over the same identity map, which reaches the CDR at `url`.
-    async fn replica(&self, url: &str) -> Result<Facade, Box<dyn Error>> {
+    pub(super) async fn replica(&self, url: &str) -> Result<Facade, Box<dyn Error>> {
         let client = CdrClient::new(&CdrConfig::new(self.cdr.base_url().parse()?))?;
         let set = programs::read_set(std::path::Path::new(MAPPING))?;
         let sets = std::slice::from_ref(&set);
@@ -77,7 +77,7 @@ impl Laboratory {
 }
 
 /// Returns what `queue` knows each entry by that is still open, in order.
-async fn open(queue: &Queue) -> Result<Vec<String>, Box<dyn Error>> {
+pub(super) async fn open(queue: &Queue) -> Result<Vec<String>, Box<dyn Error>> {
     let filter = Filter {
         states: vec![State::NeedsDecision],
         limit: 50,
@@ -94,12 +94,12 @@ async fn open(queue: &Queue) -> Result<Vec<String>, Box<dyn Error>> {
 }
 
 /// The report as it is without a dispute.
-fn settled() -> (String, usize) {
+pub(super) fn settled() -> (String, usize) {
     (String::from("Final"), 0)
 }
 
 /// The report with `tests` in dispute.
-fn disputed(tests: usize) -> (String, usize) {
+pub(super) fn disputed(tests: usize) -> (String, usize) {
     (String::from("Partial"), tests)
 }
 
@@ -126,7 +126,7 @@ async fn a_refused_result_shows_in_its_report_when_it_disputes_the_value()
             "{name}: the analyte is as the laboratory verified it: {results:?}"
         );
         let text = laboratory.compositions().await?.concat();
-        let sentence = format!("{SIGN}Synthetic {POTASSIUM} arrived and was not stored.");
+        let sentence = format!("{SIGN}Synthetic {POTASSIUM}, and it was not stored.");
         assert!(text.contains(&sentence), "{name}: it names the test");
         assert_eq!(1, open(&queue).await?.len(), "{name}");
 
@@ -299,7 +299,8 @@ async fn an_organism_in_dispute_names_its_antibiogram() -> Result<(), Box<dyn Er
         assert!(ack.contains("MSA|AA|"), "{ack}");
     }
     let text = laboratory.compositions().await?.concat();
-    let sentence = format!("{SIGN}Organism and its antibiogram arrived and was not stored.");
+    let sentence =
+        format!("{SIGN}Organism and the results that belong to it, and it was not stored.");
     assert!(text.contains(&sentence), "the sentence names both");
     Ok(())
 }
@@ -310,7 +311,7 @@ const MARKED: &str = "The report in the record is marked";
 impl Laboratory {
     /// Sends `message`, which is answered `AE`, and returns whether its sender is told that the
     /// report is marked.
-    async fn refuses(&self, message: &str) -> Result<bool, Box<dyn Error>> {
+    pub(super) async fn refuses(&self, message: &str) -> Result<bool, Box<dyn Error>> {
         let ack = self.serving.send(message.as_bytes()).await?;
         assert!(ack.contains("MSA|AE|"), "{ack}");
         Ok(ack.contains(MARKED))

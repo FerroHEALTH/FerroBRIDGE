@@ -25,6 +25,7 @@ use fhir_types::codec::Value;
 use super::answer::of_result;
 use super::bundle::{Entry, listed, of_kind, unfinished, without};
 use super::marker;
+use super::plan::Said;
 use super::read::{Order, Unit};
 use super::refusal::{Refusal, Unsettled, Why};
 use super::signed::ENTRY;
@@ -33,7 +34,7 @@ use crate::hl7v2::answer::{Settled, left_aside};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::{Face, failed, groups, status, times};
 use crate::identity::placed::{Digest, Key};
-use crate::identity::result::ResultRecord;
+use crate::identity::result::{ResultRecord, Stored};
 use crate::identity::store::Store;
 
 /// What the sender is told before the reason a result is held back.
@@ -44,6 +45,9 @@ const BESIDE: &str = "it belongs to another result of this message that is not s
 
 /// What a person is told after that reason.
 const ASK: &str = "No value is named here: the laboratory has the message, by its number (MSH-10)";
+
+/// What a person is told of a result that is refused for the one that stands, after that.
+const DISMISS: &str = ". Dismiss it only when what the record says of the test holds";
 
 /// What a person is told of the rest of a message that is stored in part.
 pub(in crate::hl7v2) const OTHERS_KEPT: &str =
@@ -205,11 +209,12 @@ impl HeldBack {
         } else {
             format!(". Held back with it: {}", beside.join(", "))
         };
+        let dismiss = self.refusal.as_ref().map_or("", |_| DISMISS);
         (!self.is_beside).then(|| Open {
             key: self.key.clone(),
             code: self.code,
             reason: Cow::Owned(format!(
-                "{}: this result was not stored from this message: {}{beside}. {rest}. {ASK}",
+                "{}: this result was not stored from this message: {}{beside}. {rest}. {ASK}{dismiss}",
                 places.join(", "),
                 self.reason
             )),
@@ -357,21 +362,26 @@ impl<'o, 'a> Held<'o, 'a> {
     /// Holds back what can be about a code or a text that the message alone shows to be
     /// wrong, such as an organism, when the record holds something else of its test: that
     /// stays, and the others would read as about it. No line of them is stored either, which
-    /// would read so as well. `stood` has the values that stand by the first OBX of each
+    /// would read so as well. `stood` has the results that stand by the first OBX of each
     /// line that is not stored for them. Answers whether there was one.
-    pub(super) fn meets(&mut self, stood: &BTreeMap<usize, Vec<Option<Digest>>>) -> bool {
+    pub(super) fn meets(&mut self, stood: &BTreeMap<usize, Vec<Stored>>) -> bool {
         let mut is_any = false;
         for mut head in self.results.clone() {
             let own: BTreeSet<usize> = head.segments.iter().copied().collect();
             let of_one = own.first().and_then(|first| stood.get(first));
             let is_word =
                 groups::is_code(self.message, &own) || groups::is_text(self.message, &own);
-            let Some(values) = of_one.filter(|_| is_word && !head.is_beside) else {
+            let Some(stands) = of_one.filter(|_| is_word && !head.is_beside) else {
                 continue;
             };
             let units = self.units(&own);
-            let said = units.iter().find_map(|(_, unit)| unit.said.value.as_ref());
-            if (values.iter()).all(|value| value.is_some() && value.as_ref() == said) {
+            let mut said = units.iter().map(|(_, unit)| &unit.said);
+            let said = said.find(|said| said.value.is_some());
+            let is_same = |stored: &Stored| {
+                let is_one = |said: &Said| stored.wording().is_same_value(said.wording());
+                stored.value.is_some() && said.is_some_and(is_one)
+            };
+            if stands.iter().all(is_same) {
                 continue;
             }
             for other in &mut self.results {
@@ -480,8 +490,8 @@ impl<'o, 'a> Held<'o, 'a> {
         left
     }
 
-    /// Returns what the failures queue knows `unit` by when it is held back, and whether an
-    /// antibiogram is with it. One that is held back with another alone has no entry.
+    /// Returns what the failures queue knows `unit` by when it is held back, and whether
+    /// others are held back with it. One that is held back with another alone has no entry.
     pub(super) fn of(&self, unit: &Unit) -> Option<(&str, bool)> {
         let mut own = self.results.iter().filter(|one| !one.is_beside);
         let one = own.find(|one| one.segments == unit.segments)?;
@@ -514,7 +524,11 @@ fn first_of(unit: &Unit) -> Location {
 /// one question to the laboratory whatever it says, for each time it was measured at.
 fn named(unit: &Unit, is_refused: bool) -> String {
     let told: Vec<String> = if is_refused {
-        unit.said.content.iter().map(Digest::to_string).collect()
+        let numbers = unit.said.quantities.as_ref();
+        let is_number = |one: &&Digest| numbers.is_some_and(|own| own.written.contains(*one));
+        let told = unit.said.content.iter().filter(|one| !is_number(one));
+        let numbers = numbers.map(|numbers| &numbers.value);
+        told.chain(numbers).map(Digest::to_string).collect()
     } else {
         let times = unit
             .measured

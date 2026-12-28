@@ -711,6 +711,7 @@ mod tests {
                 values: BTreeSet::new(),
                 verified: BTreeMap::new(),
                 number: None,
+                quantities: None,
                 clears: false,
                 content: BTreeSet::new(),
                 mark: Mark::default(),

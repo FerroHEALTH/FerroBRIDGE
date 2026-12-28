@@ -110,8 +110,11 @@ refused result, and lists that one in the failures queue.
 - **A report can say that a value is in dispute.** It is Partial with a comment that names the test, and
   goes back when the laboratory settles it or a person dismisses the entry. A message that is refused
   whole for such a value (`AE`) marks the report too, and is listed by its results.
-- **Upgrade all replicas together.** A replica of 0.0.46 cannot read the row of an order with a result in
-  dispute, and refuses the messages about it.
+- **Let your other systems read partial reports too.** A system that takes only final, amended or
+  corrected reports loses the whole report while one value of it is in dispute, with its good
+  results, and also a report it showed before. It sees the report again once the dispute ends.
+- **Upgrade all replicas together.** A replica of 0.0.46 cannot read the row of an order that 0.0.47
+  wrote, and refuses the messages about it.
 
 ### Stop every old replica (0.0.46)
 

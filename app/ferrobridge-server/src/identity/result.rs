@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::identity::dispute::{self, Disputes, Sign};
 use crate::identity::placed::{Digest, Record};
+use crate::identity::wording::{Quantities, Wording};
 
 /// Whether a later result may take the place of one without saying that it
 /// corrects it.
@@ -90,6 +91,10 @@ pub struct Stored {
     /// earlier release.
     #[serde(default)]
     pub number: Option<Digest>,
+    /// The numbers of the value with their units, `None` for another value and in a row of an
+    /// earlier release.
+    #[serde(default)]
+    pub quantities: Option<Quantities>,
     /// Each thing the message said of it but its status, so that a later one is
     /// seen to say less.
     pub content: BTreeSet<Digest>,
@@ -131,6 +136,16 @@ impl Stored {
     #[must_use]
     pub fn test(&self) -> &Digest {
         (self.apart.as_ref()).map_or(&self.what, |apart| &apart.test)
+    }
+
+    /// Returns how it is worded.
+    #[must_use]
+    pub const fn wording(&self) -> Wording<'_> {
+        Wording {
+            value: self.value.as_ref(),
+            quantities: self.quantities.as_ref(),
+            content: &self.content,
+        }
     }
 }
 
@@ -713,6 +728,7 @@ mod tests {
             pending: BTreeMap::new(),
             disputed: BTreeMap::new(),
             number: None,
+            quantities: None,
             content: BTreeSet::new(),
             mark: Mark::default(),
             finality: Finality::Final,

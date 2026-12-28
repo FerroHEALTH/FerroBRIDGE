@@ -1696,13 +1696,24 @@ queue has the reason.
   closes the entry.
 - **A value in dispute** stands as the laboratory verified it. When the refused result says
   something else about it (another value, `X`, `""`, or a correction or withdrawal that was not
-  made), the report is Partial and has the comment "FerroBRIDGE: another result of Potassium
-  arrived and was not stored. The value shown is the earlier one. Ask the laboratory." The same
-  value with another comment, range or method is in the queue alone.
+  made), the report is Partial and has the comment "FerroBRIDGE: the laboratory sent something
+  else about Potassium, and it was not stored. What this report says of it may not hold. Ask the
+  laboratory." When other results were held back with it, the comment says "Potassium and the
+  results that belong to it". The same value with another comment, range or method is in the
+  queue alone.
+- **Over FHIR** the `DiagnosticReport` is `partial` and has the comment as an extension, and the
+  `Observation` of that test has the same words as a `note`, also when it is read or found alone.
+  Its status stays the one the laboratory gave.
+- **The same number written otherwise** is the same value: 5.40 and 5.4. The unit has to be written
+  the same or have the same UCUM code (`mmol/L^^UCUM`); nothing is converted and no unit is
+  guessed. `5,4` is no number in HL7 v2, so it is a text and another value than 5.4. A result
+  stored by an earlier release is compared as it was written.
 - **The dispute ends** when the laboratory corrects or withdraws the test in a later message, or
-  when a person dismisses the entry after asking. The comment goes in a new version of the
-  report, and the entry closes after that one is stored. A report that somebody changed in the
-  CDR by hand is not touched: its entry stays open and says so.
+  sends the final result of one that was not final, or when a person dismisses the entry after
+  asking. The comment goes in a new version of the report, and the entry closes after that one is
+  stored. A report that somebody changed in the
+  CDR by hand is not touched: an entry stays open, and says so, while the report still has the
+  comment about its test. Another dispute of the same report keeps none open.
 - **What is about the held result** is held back with it, so an antibiogram does not stand
   beside another organism of the record than the one its message names:
   - each order whose parent result (OBR-26) it is. An order that names another order of the

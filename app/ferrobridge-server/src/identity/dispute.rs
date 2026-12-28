@@ -7,7 +7,7 @@
 //! It holds no name and no value. No specification says what a receiver does with a result
 //! in dispute: our own design.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -25,8 +25,8 @@ pub struct Dispute {
     pub at: Option<Timestamp>,
     /// Whether it says something else about the value, so that the report shows it.
     pub shows: bool,
-    /// Whether an antibiogram was held back with it.
-    pub with_antibiogram: bool,
+    /// Whether others were held back with it.
+    pub with_others: bool,
     /// Whether a later message settled it. It goes once the report no longer shows it.
     pub is_over: bool,
 }
@@ -79,6 +79,17 @@ impl Report {
                 .any(|stored| !stored.disputed.is_empty())
     }
 
+    /// Has each of `entries` be in dispute as it is in `was`, this report before.
+    pub fn keep(&mut self, was: &Self, entries: &BTreeSet<String>) {
+        for (stored, before) in self.results.iter_mut().zip(&was.results) {
+            let kept = before.disputed.iter();
+            for (entry, dispute) in kept.filter(|(entry, _)| entries.contains(*entry)) {
+                let known = stored.disputed.entry(entry.clone());
+                known.or_insert_with(|| dispute.clone());
+            }
+        }
+    }
+
     /// Whether the bridge wrote `version` of its composition as the last one. The first
     /// version is its own, also in a row that names none.
     #[must_use]
@@ -105,14 +116,17 @@ impl ResultRecord {
         }
     }
 
-    /// Forgets the disputes that are over in the reports `is_in_line` holds for, and in those
-    /// that were taken back, and returns what the queue knows those by that are left nowhere.
-    pub fn take_over(&mut self, is_in_line: impl Fn(&Report) -> bool) -> Vec<String> {
+    /// Forgets the disputes that are over and not `waiting` for a report that still shows them,
+    /// and returns what the queue knows those by that are left nowhere.
+    pub fn take_over(&mut self, waiting: &BTreeSet<String>) -> Vec<String> {
         let mut over = Vec::new();
-        let standing = self.reports.iter_mut().filter(|report| is_in_line(report));
-        for report in standing.chain(&mut self.withdrawn) {
+        let standing = self.reports.iter_mut().map(|report| (true, report));
+        let withdrawn = self.withdrawn.iter_mut().map(|report| (false, report));
+        for (stands, report) in standing.chain(withdrawn) {
             for stored in &mut report.results {
-                let gone = stored.disputed.extract_if(.., |_, dispute| dispute.is_over);
+                let gone = stored.disputed.extract_if(.., |entry, dispute| {
+                    dispute.is_over && !(stands && waiting.contains(entry))
+                });
                 over.extend(gone.map(|(entry, _)| entry));
             }
         }

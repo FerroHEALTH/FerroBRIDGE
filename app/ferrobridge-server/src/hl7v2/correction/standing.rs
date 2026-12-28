@@ -317,6 +317,7 @@ mod tests {
                         .map(|(_, value)| (digest(value), String::from("an OBX")))
                         .collect(),
                     number: value.map(digest),
+                    quantities: None,
                     clears: written().any(|value| value == "\"\""),
                     content: content.collect::<BTreeSet<Digest>>(),
                     mark: Mark::default(),
@@ -339,6 +340,7 @@ mod tests {
             pending: BTreeMap::new(),
             disputed: BTreeMap::new(),
             number: said.number,
+            quantities: said.quantities,
             content: said.content,
             mark: said.mark,
             corrected: None,

@@ -107,7 +107,7 @@ async fn the_comments_of_a_report_reach_a_client() -> Result<(), Box<dyn Error>>
     let harness = laboratory().await?;
     let mut composition = potassium(5.4)?;
     let texts = [
-        "FerroBRIDGE: another result of Potassium arrived and was not stored. The value shown is the earlier one. Ask the laboratory.",
+        "FerroBRIDGE: the laboratory sent something else about Potassium, and it was not stored. What this report says of it may not hold. Ask the laboratory.",
         "The sample came late.",
     ];
     let items = composition
@@ -137,6 +137,45 @@ async fn the_comments_of_a_report_reach_a_client() -> Result<(), Box<dyn Error>>
         .collect();
     assert_eq!(texts.to_vec(), notes, "{body}");
     assert_eq!(Value::Null, report["resource"]["conclusion"], "{body}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_in_dispute_says_so_when_it_is_found_alone() -> Result<(), Box<dyn Error>> {
+    let (mut composition, _) = whole_numbers()?;
+    let sentence = "FerroBRIDGE: the laboratory sent something else about Potassium, and it was not stored. What this report says of it may not hold. Ask the laboratory.";
+    let items = composition
+        .pointer_mut("/content/0/data/events/0/data/items")
+        .and_then(Value::as_array_mut)
+        .ok_or("the items of the report")?;
+    items.extend([sentence, "The sample came late."].map(|text| {
+        json!({
+            "_type": "ELEMENT",
+            "archetype_node_id": "at0101",
+            "name": {"_type": "DV_TEXT", "value": "Comment"},
+            "value": {"_type": "DV_TEXT", "value": text},
+        })
+    }));
+    let harness = laboratory().await?;
+    mount_rows(&harness.cdr, &[row(VERSION_ONE, &composition)]).await;
+    for search in [
+        "Observation?patient=",
+        "DiagnosticReport?_include=DiagnosticReport:result&patient=",
+    ] {
+        let (status, body) = get(&harness, &format!("{search}{SUBJECT}")).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        let entries = body["entry"].as_array().ok_or("entries")?;
+        let results = entries.iter().map(|entry| &entry["resource"]);
+        let results = results.filter(|one| one["resourceType"] == "Observation");
+        let said: Vec<Value> = results
+            .map(|one| json!([one["code"]["coding"][0]["code"], one["status"], one["note"]]))
+            .collect();
+        let expected = vec![
+            json!(["2823-3", "final", [{"text": sentence}]]),
+            json!(["2951-2", "final", null]),
+        ];
+        assert_eq!(expected, said, "{search}: {body}");
+    }
     Ok(())
 }
 

@@ -17,6 +17,7 @@ use jiff::Timestamp;
 
 use crate::identity::placed::Digest;
 use crate::identity::result::{Apart, Finality, Mark, Stored};
+use crate::identity::wording::{Quantities, Wording};
 
 /// What OBX-11 says of a result (HL7 table 0085).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,6 +111,8 @@ pub struct Said {
     pub verified: BTreeMap<Digest, String>,
     /// The number without its unit, `None` for another value.
     pub number: Option<Digest>,
+    /// The numbers of the value with their units, `None` for another value.
+    pub quantities: Option<Quantities>,
     /// Whether it takes the value away (OBX-5 `""`) and does not only leave it out.
     pub clears: bool,
     /// Each thing it says but the status.
@@ -125,6 +128,16 @@ impl Said {
     #[must_use]
     pub fn test(&self) -> &Digest {
         (self.apart.as_ref()).map_or(&self.what, |apart| &apart.test)
+    }
+
+    /// Returns how it is worded.
+    #[must_use]
+    pub const fn wording(&self) -> Wording<'_> {
+        Wording {
+            value: self.value.as_ref(),
+            quantities: self.quantities.as_ref(),
+            content: &self.content,
+        }
     }
 }
 
@@ -185,7 +198,8 @@ pub enum Refusal {
 /// Returns [`Refusal`] for one a person has to look at.
 pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
     let corrects = said.status.corrects();
-    let adds = !said.content.is_subset(&stored.content);
+    let adds = said.wording().adds_to(stored.wording());
+    let is_same_value = said.wording().is_same_value(stored.wording());
     let older = matches!((stored.at, said.at), (Some(set), Some(at)) if at < set);
     // NOTE: no specification governs this: our own design; the clock of a sender can be wrong, so
     // a correction that would be passed over for its time alone is shown to a person.
@@ -252,9 +266,7 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
             Ok(Plan::Replace { corrects: false })
         }
         // A part of what stands is verified, so no result without a verified part replaces it.
-        (Finality::Partly, Status::Open) if stored.value != said.value => {
-            Err(Refusal::AlreadyFinal)
-        }
+        (Finality::Partly, Status::Open) if !is_same_value => Err(Refusal::AlreadyFinal),
         // What such a test once brought in its value is none.
         (Finality::Absent, Status::Absent) if stored.value.is_some() => {
             Ok(Plan::Replace { corrects: false })
@@ -269,7 +281,7 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         (Finality::Partly, _) if changes_a_verified_part(stored, said) => Err(unsaid),
         (Finality::Open | Finality::Partly, _) => Ok(Plan::Replace { corrects: false }),
         (Finality::Absent, _) if said.value.is_some() => Ok(Plan::Replace { corrects: false }),
-        (Finality::Final | Finality::Absent, _) if stored.value != said.value => Err(unsaid),
+        (Finality::Final | Finality::Absent, _) if !is_same_value => Err(unsaid),
         (Finality::Final | Finality::Absent, _) => beside_the_value(stored, said, adds, older),
     }
 }
@@ -289,7 +301,10 @@ fn changes_a_verified_part(stored: &Stored, said: &Said) -> bool {
 /// have.
 pub fn verified_gone<'s>(stored: &'s Stored, said: &Said) -> impl Iterator<Item = &'s str> {
     let parts = stored.verified.iter();
-    let gone = parts.filter(|(value, _)| !said.values.contains(value));
+    let gone = parts.filter(|(value, _)| {
+        let part = (stored.wording(), *value);
+        !said.wording().has_part(&said.values, part)
+    });
     gone.map(|(_, came)| came.as_str())
 }
 
@@ -328,7 +343,8 @@ fn beside_the_value(
 /// the same value, and do not name two devices.
 #[must_use]
 pub fn is_sent_again(stored: &Stored, said: &Said) -> bool {
-    let value = stored.value.is_some() && stored.value == said.value;
+    let is_same = stored.wording().is_same_value(said.wording());
+    let value = stored.value.is_some() && is_same;
     let last = stored.finality == Finality::Final && said.status == Status::Final;
     value && last && !stored.mark.is_of_another_device(&said.mark)
 }
@@ -371,6 +387,7 @@ mod tests {
                 .chain(value.clone())
                 .collect(),
             number: value.clone(),
+            quantities: None,
             value,
             clears: false,
             at: format!("2026-12-04T09:{minute:02}:00Z").parse().ok(),
@@ -384,6 +401,7 @@ mod tests {
             apart: said.apart.clone(),
             value: said.value.clone(),
             number: said.number.clone(),
+            quantities: said.quantities.clone(),
             content: said.content.clone(),
             mark: said.mark.clone(),
             verified: said.verified.clone(),
