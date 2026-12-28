@@ -319,7 +319,13 @@ async fn an_id_never_comes_to_mean_another_medicine() -> Result<(), Box<dyn Erro
             reference.clone(),
         ] {
             let (status, body) = get(&harness, &path).await?;
-            if directions != TRIPLE[0].1 {
+            if directions == TRIPLE[0].1 {
+                assert_eq!(
+                    StatusCode::NOT_FOUND,
+                    status,
+                    "{medicine} at {path}: {body}"
+                );
+            } else {
                 assert_eq!(StatusCode::OK, status, "{medicine} still stands: {body}");
                 let dose = if directions == TRIPLE[2].1 {
                     changed
@@ -330,12 +336,6 @@ async fn an_id_never_comes_to_mean_another_medicine() -> Result<(), Box<dyn Erro
                 assert!(
                     said.contains(dose) || said.contains(medicine),
                     "{path} means {medicine}: {body}"
-                );
-            } else {
-                assert_eq!(
-                    StatusCode::NOT_FOUND,
-                    status,
-                    "{medicine} at {path}: {body}"
                 );
             }
         }

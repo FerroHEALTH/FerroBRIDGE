@@ -271,7 +271,7 @@ fn the_medicines_of_an_order_share_its_number_and_one_alone_has_it() -> Result<(
                 .with_patient(reference("Patient/synthetic-patient"))
                 .with_who(reference("Device/gateway")),
         )?;
-        let text = |value: &serde_json::Value| value.as_str().map(String::from);
+        let text = |value: &Value| value.as_str().map(String::from);
         Ok(of_type(run.bundle(), "MedicationRequest")?
             .iter()
             .map(|request| {
