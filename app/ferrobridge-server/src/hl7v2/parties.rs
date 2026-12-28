@@ -117,7 +117,9 @@ pub(super) fn responsible(
                 .filter_map(|place| message.segments().get(*place))
                 .collect();
             let device = device.and_then(|issuer| origin::device(message, &segments, issuer));
-            let named = device.as_ref().and_then(|device| device.id.as_ref());
+            let originating = (device.as_ref())
+                .and_then(|device| device.id.as_ref())
+                .map(|id| id.id.clone());
             let facility = facility_of(&one.places);
             let mut composer = device.or_else(|| composers.remove(one.url));
             if composer.is_none() && is_reporting && is_result(one.resource) {
@@ -128,7 +130,7 @@ pub(super) fn responsible(
                 place_filled: facility.as_ref().is_some_and(Facility::only_sent),
                 facility: facility.map(|facility| facility.party),
                 provider: origin::performing_organisation(&segments),
-                originating: named.map(|id| id.id.clone()),
+                originating,
                 composer: composer
                     .or_else(|| registering.clone().filter(|_| is_visit(one.resource))),
             };
