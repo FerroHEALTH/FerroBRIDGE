@@ -13,6 +13,7 @@ use fhir_types::codec::Value;
 use crate::fixtures;
 use crate::map::resources;
 use crate::support;
+use crate::tables::PackageTables;
 
 /// Maps the message of `event` with `segments` after its header, the guide's
 /// table maps answered.
@@ -248,4 +249,124 @@ async fn an_order_and_an_appointment_without_a_translated_status_are_named() {
         });
         assert!(named, "{event} {place:?}: {:?}", mapped.outcomes());
     }
+}
+
+/// The extension that keeps a code beside an element of FHIR's own codes.
+const ALTERNATE_CODES: &str = "http://hl7.org/fhir/StructureDefinition/alternate-codes";
+
+/// The `telecom` of a patient whose one number has `kind` as XTN.2 and XTN.3.
+async fn telecom(kind: &str) -> String {
+    let pid = format!("{}|||||^{kind}^^^^^^^^^+31200000003", patient("F"));
+    let mapped = mapped("ADT^A01^ADT_A01", &["EVN||20260925143000", &pid, "PV1|1|O"])
+        .await
+        .expect("the message maps");
+    held(&mapped, "Patient", "telecom")
+}
+
+/// `code` as the note beside `element`.
+fn beside(element: &str, code: &str) -> String {
+    format!(
+        r#""_{element}":{{"extension":[{{"url":"{ALTERNATE_CODES}","valueCodeableConcept":{{"text":"{code}"}}}}]}}"#
+    )
+}
+
+/// XTN.3 is read for `system`, and for `use` where XTN.2 is empty.
+#[tokio::test]
+async fn an_equipment_type_neither_the_system_nor_the_use_took_is_kept_once() {
+    let system = beside("system", "ZZ");
+    for (kind, home) in [("^ZZ", ""), ("PRN^ZZ", r#""use":"home","#)] {
+        assert_eq!(
+            format!(r#"[{{{system},{home}"value":"+31200000003"}}]"#),
+            telecom(kind).await,
+            "{kind}"
+        );
+    }
+}
+
+/// XTN.2 and XTN.3 are two codes, so each is told of itself, alike or not.
+#[tokio::test]
+async fn a_use_without_a_translation_is_kept_whatever_the_system_took() {
+    for (kind, system) in [
+        ("ZZ^FX", String::from(r#""system":"fax""#)),
+        ("ZZ^ZZ", beside("system", "ZZ")),
+    ] {
+        let kept = telecom(kind).await;
+        for part in [system, beside("use", "ZZ")] {
+            assert!(kept.contains(&part), "{kind} {part}: {kept}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_equipment_type_the_system_took_is_not_noted_on_the_use() {
+    for (kind, elements) in [
+        ("^PH", r#""system":"phone","#),
+        ("^FX", r#""system":"fax","#),
+        ("^BP", r#""system":"pager","#),
+        ("^CP", r#""system":"phone","use":"mobile","#),
+        ("PRN^PH", r#""system":"phone","use":"home","#),
+        ("PRN^FX", r#""system":"fax","use":"home","#),
+        ("PRN^BP", r#""system":"pager","use":"home","#),
+        ("PRN^CP", r#""system":"phone","use":"home","#),
+    ] {
+        assert_eq!(
+            format!(r#"[{{{elements}"value":"+31200000003"}}]"#),
+            telecom(kind).await,
+            "{kind}"
+        );
+    }
+}
+
+/// AL1-2 is read for `category`, for the extension of it that keeps the
+/// message's own code, and for `type`. Table 0127 has no category for `MA`, and
+/// neither a category nor a type for `MC`.
+#[tokio::test]
+async fn an_allergy_type_is_kept_once_in_the_extension_the_guide_names() {
+    for (code, of_type) in [("ZZ", "null"), ("MC", "null"), ("MA", r#""allergy""#)] {
+        let allergy = format!("AL1|1|{code}|ZZA^Synthetic substance^L");
+        let mapped = mapped(
+            "ADT^A01^ADT_A01",
+            &["EVN||20260925143000", &patient("F"), "PV1|1|O", &allergy],
+        )
+        .await
+        .expect("the message maps");
+        let whole: String = resources(mapped.bundle(), "AllergyIntolerance")
+            .into_iter()
+            .map(|one| serde_json::to_string(one).expect("JSON"))
+            .collect();
+        assert_eq!(1, whole.matches(ALTERNATE_CODES).count(), "{code}: {whole}");
+        assert!(whole.contains(&format!(r#""{code}""#)), "{code}: {whole}");
+        assert_eq!(of_type, held(&mapped, "AllergyIntolerance", "type"));
+        assert_eq!("null", held(&mapped, "AllergyIntolerance", "_type"));
+    }
+}
+
+/// PV1-2 is read for the status and the class of a visit, which mean different
+/// things: the status does not say what the class was.
+#[tokio::test]
+async fn a_patient_class_only_the_status_took_is_still_kept_as_the_class() {
+    let tables = PackageTables::load(&[
+        &support::package(),
+        &support::corrected_tables(),
+        &support::values(),
+    ])
+    .expect("the table maps load")
+    .without("table-hl70004-to-v3-actcode");
+    let (_server, client) = tables.serve().await.expect("the stub serves");
+    let pid = patient("F");
+    let mapped = map(
+        &support::parsed(&fixtures::message(&[
+            b"MSH|^~\\&|ADT|EAST|EHR|SOUTHCLINIC|20260925143000+0200||ADT^A01^ADT_A01|MSG00061|P|2.5.1",
+            b"EVN||20260925143000",
+            pid.as_bytes(),
+            b"PV1|1|I|WARD 1^^^EAST",
+        ])),
+        support::shipped(),
+        Some(&client),
+        &MediaTypes::default(),
+    )
+    .await
+    .expect("the message maps");
+    assert_eq!(r#""in-progress""#, held(&mapped, "Encounter", "status"));
+    assert_eq!(r#"{"display":"I"}"#, held(&mapped, "Encounter", "class"));
 }

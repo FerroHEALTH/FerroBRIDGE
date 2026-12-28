@@ -9,6 +9,8 @@
 //! sent and never dropped. No system is written that the message does not
 //! name. No specification governs any of it: our own design.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::tree::element::{Location as Element, Resolved};
@@ -67,6 +69,19 @@ impl Sent {
     fn words(&self) -> Option<&String> {
         self.text.as_ref().or(self.code.as_ref())
     }
+}
+
+/// One code of the message as one map reads it into one resource, whichever
+/// of its elements it goes to.
+///
+/// The location ends at the field, so the row's source names the component.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Reading<'r> {
+    resource: usize,
+    at: &'r Location,
+    map: &'static str,
+    source: &'static str,
+    code: &'r str,
 }
 
 impl<'a> Run<'a> {
@@ -187,14 +202,33 @@ impl<'a> Run<'a> {
 
     /// Writes what the message wrote for each request the terminology server has
     /// no translation for.
+    ///
+    /// A map may read one code for two elements, as `datatype-xtn-to-contactpoint`
+    /// reads XTN.3 for `system` and `use`. The code is not noted beside an element
+    /// ([`Kept::Beside`]) when another target of the same reading has it, translated
+    /// or as sent, so one that nothing translates is noted once. A target that holds
+    /// the code itself, or needs it, never gives way to another.
     pub(super) fn keep_untranslated(&mut self) {
         let requests = core::mem::take(&mut self.requests);
+        let mut holders: BTreeMap<Reading<'_>, BTreeSet<&'static str>> = BTreeMap::new();
+        for request in &requests {
+            if request.answer.is_some() || matches!(request.kept, Kept::Concept | Kept::Coding) {
+                let targets = holders.entry(request.reading()).or_default();
+                targets.insert(request.row.target);
+            }
+        }
         for request in requests.iter().filter(|request| request.answer.is_none()) {
             let (at, row) = (&request.at, &request.row);
             match request.kept {
                 Kept::Concept => self.keep_concept(&request.leaf, &request.sent, at, row),
                 Kept::Coding => self.keep_coding(&request.leaf, &request.sent, true, at, row),
-                Kept::Beside => self.keep_beside(&request.leaf, &request.sent, at, row),
+                Kept::Beside => {
+                    let targets = holders.entry(request.reading()).or_default();
+                    if targets.iter().all(|target| *target == row.target) {
+                        targets.insert(row.target);
+                        self.keep_beside(&request.leaf, &request.sent, at, row);
+                    }
+                }
                 Kept::Named => self.outcomes.push(Outcome::CodeNeeded {
                     at: at.clone(),
                     row: row.clone(),
@@ -265,6 +299,17 @@ impl<'a> Run<'a> {
 }
 
 impl Request {
+    /// Returns what the request reads.
+    fn reading(&self) -> Reading<'_> {
+        Reading {
+            resource: self.leaf.resource,
+            at: &self.at,
+            map: self.row.map,
+            source: self.row.source,
+            code: &self.code,
+        }
+    }
+
     /// Returns `part` of the translation, `None` without one.
     pub(super) fn part(&self, part: Part) -> Option<Value> {
         let concept = self.answer.as_ref()?;
