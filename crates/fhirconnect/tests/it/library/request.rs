@@ -337,8 +337,8 @@ fn every_function_that_reads_no_order_is_the_one_of_the_library() {
             "{code} takes the list"
         );
         assert_eq!(
-            Library.chosen(code, &one),
-            following.chosen(code, &one),
+            Library.chosen(code, &one, &one[0]),
+            following.chosen(code, &one, &one[0]),
             "{code} chooses"
         );
         assert_eq!(
