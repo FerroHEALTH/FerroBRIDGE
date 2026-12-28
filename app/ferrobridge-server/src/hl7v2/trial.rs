@@ -254,6 +254,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     let held = tally.held.iter();
     let others = tally.other_observers.iter();
     let laboratories = tally.other_laboratories.iter();
+    let unnamed = several(&tally.unnamed, answer::unnamed::UNNAMED);
     let again = tally.again.iter();
     let untold = tally.untold.iter();
     let unread = several(&tally.unread_analyses, answer::UNREAD_ANALYSIS);
@@ -266,6 +267,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     ]
     .into_iter()
     .filter_map(|(at, what)| Some(loss(at.to_owned(), what?)))
+    .chain(unnamed)
     .chain(others.filter_map(|at| several(at, answer::ANOTHER_OBSERVER)))
     .chain(laboratories.filter_map(|at| several(at, answer::ANOTHER_LABORATORY)))
     .chain(held.filter_map(|one| several(one.places(), &one.text())))

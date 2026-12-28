@@ -717,10 +717,7 @@ impl Face {
         tally.beside = beside.told();
         tally.places = places;
         tally.unknown_amounts = vaccination::unknown_amounts(message, &checked.bundle);
-        tally.other_observers.clone_from(&responsible.others);
-        tally
-            .other_laboratories
-            .clone_from(&responsible.laboratories);
+        responsible.tell(tally);
         let Checked {
             message_type,
             mut bundle,
@@ -899,6 +896,7 @@ fn contradictions(message: &Message, zones: &Zones<'_>) -> Vec<Fault> {
 pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
     let (code, mut errors) = answer::acknowledgment(settled);
     errors.splice(0..0, answer::visits::unattended(settled, tally));
+    errors.splice(0..0, answer::unnamed::told(code, settled, tally));
     if code == Code::Accept {
         // First, so that nobody reads the answer as one to a message that is stored whole.
         errors.splice(0..0, tally.held.iter().map(HeldBack::told));

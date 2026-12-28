@@ -908,7 +908,8 @@ issue that names it, says that nobody stated it and that the resource can name i
 
 The responsible observer an HL7 v2 message names (OBX-16) is stated, and is answered, and so is the
 ordering provider (ORC-12, OBR-16) of a message without results. The ordering provider of a result,
-the operator who keyed in the event (EVN-5) and a device that sends its own results are not
+the operator who keyed in the event (EVN-5), a device that sends its own results and the system that
+stands in when a result or a visit names nobody are not
 ([HL7 v2](../operate/hl7v2-face.md)).
 
 A received laboratory report is stored with the author it names as its composer. Of a person and

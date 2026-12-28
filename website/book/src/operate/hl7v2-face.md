@@ -82,7 +82,7 @@ read and committed. Its document:
 |---|---|---|
 | `routes` | none, at least one | Each sender: `sending_application` (MSH-3) and `sending_facility` (MSH-4), each a namespace id (HD.1) or `^<universal id>^<type>` (HD.2 and HD.3), bound to the `certificate_subject` its client certificate carries in its subject alternative name, to `source_cidrs` (networks in CIDR notation) for a device on the plain listener, or to both, in which case a connection must prove both. Leave `sending_facility` out for a sender that sends MSH-4 empty, as many analysers do: the route then takes the messages with an empty MSH-4 and no other. A sender is routed by one source at a time; a facility a composition names is one of the routes' facilities |
 | `origin` | `clinician` | `device` for an analyser feed with no human, whose results commit as acts of the device |
-| `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`. Required with `origin = "device"`. For another sender it names the sending system as the author of [a visit that names no clinician](#a-visit-that-names-no-clinician) |
+| `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`. Required with `origin = "device"`. For another sender it names the sending system as the author of [a visit](#a-visit-that-names-no-clinician) or [a result](#a-result-that-names-no-clinician) that names no clinician |
 | `profiles` | `{}` | Each R4 resource type to the profile a resource of that type claims in `meta.profile` when the guide's maps wrote none. Empty, the resources go to the [shipped HL7 v2 sets](#what-a-site-needs-before-a-message-is-stored) this bridge runs |
 | `patient_domains` | none, at least one | The identifier systems the senders' patients are numbered in, each an absolute URI, in the order a patient's identifiers are chosen by. They count for this source alone |
 | `unmapped_entries` | `skip_and_count` | What an entry no program maps does: `skip_and_count` commits the others, `refuse` refuses the message |
@@ -688,6 +688,33 @@ When the CDR refuses a visit all the same, the message is answered `AE` with cod
 EVN-5 and PV1-7, followed by what the CDR said. A death the message tells still reaches the
 patient index.
 
+### A result that names no clinician
+
+HL7 makes the responsible observer (OBX-16) and the ordering provider (ORC-12, OBR-16) of a
+result optional. When the order of a result names none of them and the message names no operator
+(EVN-5), the result is stored with the system that sent it (MSH-3) in the place of its composer.
+No clinician is made up: the record says that nobody stated the author, and a read over FHIR
+shows none. The performing organisation (OBX-23) is stored when the message names it.
+
+The message is answered `AA`, with one warning (`W`) that names the OBR-16 of each such order, or
+the OBX-16 of a result that stands in no order.
+
+- A correction, a repeat and a result in dispute find such a report by its order numbers, as they
+  find any other.
+- A report keeps the composer it has. A correction that names nobody takes no clinician away, and
+  an ordering provider in a later message does not take the place of the system. A responsible
+  observer (OBX-16) does, since the message then states who is responsible.
+
+Which settings a CDR that asks for a professional needs is the same as for
+[a visit](#a-visit-that-names-no-clinician): `device_identifier_issuer` in the source, and in
+FerroEHR a `commit_composition` grant with the origin `device` and that issuer. Without them such a
+CDR refuses the result, and the message is answered `AE` with code `101` at the same fields,
+followed by what the CDR said.
+
+This holds for a result alone. A letter (`MDM`), and an order with an `OBX`, that name nobody are
+answered `AE`: a person writes the one and asks for the other. That the system stands in is
+FerroBRIDGE's own design.
+
 ### Which discharge disposition is a death
 
 The discharge disposition (PV1-36) is of HL7 table 0112, which each site fills with codes of
@@ -952,7 +979,7 @@ accepts again; it never stops the bridge.
    its ORC and RXA. A composition takes its
    composer from the group its resource came from, and never the name of another
    group. When its group names nobody, the composer is the operator (EVN-5), or else
-   the sending system (MSH-3) for a visit and FerroBRIDGE itself for the rest, and nobody is its author.
+   the sending system (MSH-3) for a visit or a result and FerroBRIDGE itself for the rest, and nobody is its author.
    The ordering facility (ORC-21), the performing organisation (OBX-23) and the device
    (OBX-18) come from the same group, so a report never stands under the laboratory of
    another one. A group that names no performing organisation has none.
@@ -970,8 +997,8 @@ accepts again; it never stops the bridge.
    carries one `ERR` of severity `W`, whose ERR-2 repeats for every place that names them
    (HL7 v2.5.1 §2.15.5.2), and the record does not hold that name. Results of
    another time become a report of their own, with the observer of those results.
-   A message carrying a result (an `OBX`) that names nobody in these fields in any
-   group is answered `AE`.
+   A letter or an order with an `OBX` that names nobody in these fields in any group is answered
+   `AE`. [A result that names no clinician](#a-result-that-names-no-clinician) is stored.
    An `OBX` beside an RXA says something about a vaccination and is no result, so
    its observer (OBX-16) is not the composer of the vaccination. Who gave a vaccination
    that is told from history (RXA-9) fills in the composer and is not its author.
@@ -1226,7 +1253,8 @@ ERR-8.
 | Somebody has a draft of the composition open that the message would change | `AE` | `207`. Nothing is wrong with the message, but a draft can stay open for days, and a sender that repeats would hold up its other messages |
 | A patient trigger names no identifier its event can be keyed by, or MRG-1 names another assigning authority than PID-3 | `AE` | `101` at PID-3 or MRG-1 |
 | MSH-10 empty | `AE` | `101` at MSH-10 |
-| A result whose message names no clinician, from a sender that is no device | `AE` | `101` at OBX^1^16 |
+| A letter (`MDM`) or an order with an `OBX` whose message names no clinician, from a sender that is no device | `AE` | `101` at OBX^1^16 |
+| A [result that names no clinician](#a-result-that-names-no-clinician), which the CDR refuses for its content | `AE` | `101` at the OBR-16 of its order |
 | The time of a result, its order or its specimen (OBX-14, OBR-7, OBR-8, SPM-17) is there and is no time | `AE` | `102` at that field. One OBX-14 beside other results holds back [its own result alone](#a-message-stored-in-part) |
 | A result, a vaccination or a document is dated after its message, or a vaccination before the birth of the patient ([times](#times-without-a-time-zone)) | `AE` | `207` at that field, and nothing is committed |
 | A health care facility no listed sender names | `AE` | `207` at its field |

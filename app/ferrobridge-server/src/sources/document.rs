@@ -268,7 +268,7 @@ pub struct Mllp {
     pub origin: Origin,
     /// The `PARTY_REF.namespace` the identifiers of a device and of a sending system are
     /// issued in, required with `origin = "device"`. Any other sender needs it where the
-    /// CDR takes a visit that names no clinician only as an act of its system.
+    /// CDR takes a visit or a result that names no clinician only as an act of its system.
     pub device_identifier_issuer: Option<String>,
     /// The profile each R4 resource type claims when the message map wrote
     /// none, by resource type.

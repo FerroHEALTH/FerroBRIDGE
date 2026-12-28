@@ -210,7 +210,7 @@ async fn node(provider: &Provider, origins: &[&str]) -> Result<Cdr, Box<dyn Erro
 
 /// Starts the face over `cdr`, reached with the client credentials grant at
 /// `provider`, accepting NORTHLAB and SOUTHLAB on their own certificates,
-/// each sender of `devices` a device source issuing in the namespace it maps
+/// each sender of `issuing` with the origin and the namespace of its systems it maps
 /// to, with the stub identity source it asks, held while the face runs.
 #[expect(
     clippy::disallowed_types,
@@ -219,7 +219,7 @@ async fn node(provider: &Provider, origins: &[&str]) -> Result<Cdr, Box<dyn Erro
 async fn face(
     cdr: &Cdr,
     provider: &Provider,
-    devices: std::collections::BTreeMap<&str, &str>,
+    issuing: std::collections::BTreeMap<&str, (&str, &str)>,
 ) -> Result<(Serving, wiremock::MockServer), Box<dyn Error>> {
     let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?).with_oauth(
         ClientCredentials::new(
@@ -259,8 +259,8 @@ async fn face(
             "patient_domains": [super::PATIENTS],
             "facility_identifier_issuer": FACILITIES,
         });
-        if let Some(issuer) = devices.get(sender) {
-            source["origin"] = serde_json::json!("device");
+        if let Some((origin, issuer)) = issuing.get(sender) {
+            source["origin"] = serde_json::json!(origin);
             source["device_identifier_issuer"] = serde_json::json!(issuer);
         }
         source
@@ -436,7 +436,7 @@ async fn a_device_sender_s_result_commits_as_a_device_act_named_by_its_system_id
     let (serving, _pix) = face(
         &cdr,
         &provider,
-        std::collections::BTreeMap::from([("NORTHLAB", DEVICES)]),
+        std::collections::BTreeMap::from([("NORTHLAB", ("device", DEVICES))]),
     )
     .await?;
     let message = String::from_utf8(result(
@@ -460,6 +460,42 @@ async fn a_device_sender_s_result_commits_as_a_device_act_named_by_its_system_id
         vec![(String::from("ANALYSER-9"), String::from("ANALYSER-9"))],
         device_acts(cdr.base_url(), &access).await?,
         "the composer's identifier is the originating system"
+    );
+    serving.stop().await
+}
+
+#[tokio::test]
+async fn a_result_that_names_no_clinician_commits_as_an_act_of_the_system_that_sent_it()
+-> Result<(), Box<dyn Error>> {
+    if !ferrobridge_testkit::containers::e2e_enabled() {
+        return Ok(());
+    }
+    let (provider, access) = issuing().await?;
+    let cdr = node(&provider, &["device"]).await?;
+    let (serving, _pix) = face(
+        &cdr,
+        &provider,
+        std::collections::BTreeMap::from([("NORTHLAB", ("clinician", DEVICES))]),
+    )
+    .await?;
+    let message = String::from_utf8(result(
+        "NORTHLAB",
+        "MSG-UNNAMED-N1",
+        "synthetic-north-0003",
+        "NORTHWARD",
+        "DR-N",
+    ))?
+    .replace("DR-N^Doctor^Dana^^^^^^NORTHLAB", "");
+    let ack = send_as(&serving, &NORTHLAB, message.as_bytes()).await?;
+    assert_eq!(
+        Some("MSA|AA|MSG-UNNAMED-N1"),
+        msa(&ack),
+        "a CDR that asks for a professional takes it as a device's: {ack}"
+    );
+    assert_eq!(
+        vec![(String::from("LAB"), String::from("LAB"))],
+        device_acts(cdr.base_url(), &access).await?,
+        "the composer is the system the result came from"
     );
     serving.stop().await
 }

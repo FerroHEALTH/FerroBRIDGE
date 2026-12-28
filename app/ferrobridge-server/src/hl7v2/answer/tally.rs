@@ -55,6 +55,9 @@ pub struct Tally {
     /// Each responsible observer who is another person than the author of a report,
     /// by the places of OBX-16 that name them in it.
     pub other_observers: Vec<Vec<Location>>,
+    /// The orders whose results name no clinician, each by its OBR-16, or by the OBX-16 of a
+    /// result that stands in no order.
+    pub unnamed: Vec<Location>,
     /// Each OBX-19 that holds something and is no time.
     pub unread_analyses: Vec<Location>,
     /// What the sender is told of fields that are read otherwise than they were sent, or

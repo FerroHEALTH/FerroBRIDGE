@@ -615,7 +615,7 @@ pub fn device(message: &Message, segments: &[&Segment], issuer: &str) -> Option<
     })
 }
 
-/// Returns the system that sent `message` (MSH-3) as the composer of what it registers
+/// Returns the system that sent `message` (MSH-3) as the composer of a visit or a result
 /// when nobody is named, `None` when the message does not name it.
 ///
 /// Its identifier is issued by `issuer`, and without one it has a name alone, since an
@@ -636,6 +636,13 @@ pub fn registering_system(message: &Message, issuer: Option<&str>) -> Option<Com
 
 /// The `GENERIC_ID.scheme` of a device identifier (our own design).
 const DEVICE: &str = "device";
+
+/// Whether the results `message` carries are its own, and no part of a letter or something
+/// observed beside an order, whose author is a person.
+#[must_use]
+pub(super) fn reports_results(message: &Message) -> bool {
+    carries_results(message) && message.message_type(1) != Some(DOCUMENT) && !is_order(message)
+}
 
 /// Returns whether `message` carries a result, an `OBX`, which commits a
 /// composition and so needs a composer.
