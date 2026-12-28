@@ -9,9 +9,10 @@ use std::error::Error;
 
 use wiremock::ResponseTemplate;
 
+use super::authors::{DANA, request, result};
 use super::trial::{source, tried};
-use super::{Lane, Running, face_settings, oru_r01, segments};
-use crate::facade::{EHR_ID, ehr_body};
+use super::{CONTROL_ID, Lane, Running, face_settings, oru_r01, reports, segments};
+use crate::facade::ehr_body;
 
 /// `message` with a line feed after each of its segments.
 fn with_line_feeds(message: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
@@ -70,30 +71,29 @@ async fn a_trial_says_the_same() -> Result<(), Box<dyn Error>> {
 
 #[tokio::test]
 async fn a_source_that_says_so_is_stored_as_without_the_line_feeds() -> Result<(), Box<dyn Error>> {
-    let mut results = Vec::new();
-    for is_followed in [false, true] {
-        let running = start(true).await?;
-        let mut message = oru_r01("MSG-LF-3");
-        if is_followed {
-            message = with_line_feeds(&message)?;
-        }
+    let sent = reports::message(
+        "2.5.1",
+        &[request("FILLED-1", DANA), result("1111-1", "30000", "")],
+    );
+    for message in [with_line_feeds(&sent)?, sent] {
+        let (running, _) = reports::started_as(lane(true)).await?;
         let ack = running.send(&message).await?;
-        assert_eq!(vec!["MSA|AA|MSG-LF-3"], segments(&ack, "MSA"), "{ack}");
-        let told: Vec<String> = (segments(&ack, "ERR").into_iter())
-            .map(String::from)
-            .collect();
-        let sent = running
-            .requests("POST", &format!("/ehr/{EHR_ID}/contribution"))
-            .await;
-        let sent = String::from_utf8(sent.concat())?;
-        assert!(!sent.contains("\\n"), "no line feed is stored: {sent}");
-        results.push((sent.matches("\"magnitude\":5.4").count(), told));
+        assert_eq!(
+            vec![format!("MSA|AA|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{ack}"
+        );
+        assert!(segments(&ack, "ERR").is_empty(), "{ack}");
+        let stored = reports::compositions(&running).await?;
+        let [report] = stored.as_slice() else {
+            return Err(format!("{} reports, not one", stored.len()).into());
+        };
+        assert_eq!(Some("FILLED-1"), reports::filler(report));
+        let report = report.to_string();
+        assert!(report.contains("\"magnitude\":5.4"), "the result: {report}");
+        assert!(!report.contains("\\n"), "no line feed is stored: {report}");
         running.stop().await?;
     }
-    assert!(
-        matches!(results.as_slice(), [one, other] if one.0 > 0 && one == other),
-        "the result is stored either way, and the sender is told the same: {results:?}"
-    );
     Ok(())
 }
 
