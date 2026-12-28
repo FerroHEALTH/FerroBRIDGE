@@ -96,7 +96,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
     }
     let mut patient = Patient::Unasked(run);
     let mut rows = Vec::new();
-    // Each pass holds one more result back or is the last.
+    // Each pass holds more back or is the last.
     loop {
         let mut settling = Settling::new(bundle);
         settling.changed_before.clone_from(&before);
@@ -106,9 +106,18 @@ pub(in crate::hl7v2) async fn settle<'f>(
         let asked = (ingest, bundle, &mut patient);
         let settled = settling.pass(facade, asked, held.settled(), pairs.as_deref());
         match (Box::pin(settled).await, first.take()) {
-            // Another copy of what the bridge does not find again would come with each message.
-            (Ok(()), Some(first)) if !settling.beside.is_empty() => return Err(first),
-            (Ok(()), _) => {
+            (Ok(()), refused) => {
+                let is_met = held.meets(&settling.stood);
+                // Another copy of what the bridge does not find again would come with each message.
+                let is_whole = !settling.beside.is_empty() || (is_met && held.left().is_empty());
+                match refused {
+                    Some(refused) if is_whole => return Err(refused),
+                    refused => first = refused,
+                }
+                if is_met {
+                    rows = std::mem::take(&mut settling.rows);
+                    continue;
+                }
                 settling.results = results.iter().map(|(place, _, _)| *place).collect();
                 settling.claim = claim;
                 settling.held = held.results;

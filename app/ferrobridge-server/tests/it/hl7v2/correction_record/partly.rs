@@ -213,43 +213,58 @@ fn order(place: usize, filler: &str, parent: &str) -> String {
     )
 }
 
+/// The ways a message ties an oxacillin to the organism it is about ([`culture`]).
+const SHAPES: [&str; 5] = ["group", "parent", "child", "loose", "neither"];
+
 /// The culture `control` of `minute` with `organism`, a line from its type to its status
 /// whose sub-ID is `ID`: with the oxacillin in the same group, in an order about the
-/// organism, or in one order with it and nothing that ties the two. A count beside them is
-/// of neither.
+/// organism (OBR-26) or about its order (OBR-29), in one order with it without a sub-ID of
+/// its own, or in one order and no sub-ID at all. A count beside them is of neither.
 fn culture(control: &str, minute: u8, organism: &str, shape: &str) -> String {
     let id = if shape == "neither" { "" } else { "1" };
     let head = of(control, minute, &[], "");
     let organism = format!("OBX|1|{}\r", organism.replace("ID", id));
     let oxacillin = |id: &str| format!("OBX|1|ST|{OXACILLIN}^Oxacillin^LN|{id}|R||||||F\r");
-    let count = format!("OBX|1|NM|{COUNT}^Leucocytes^LN||9||||||F\r");
+    let count = |id: &str| format!("OBX|1|NM|{COUNT}^Leucocytes^LN|{id}|9||||||F\r");
     match shape {
-        "group" => format!("{head}{organism}{}{count}", oxacillin("1")),
-        "parent" => {
-            let child = order(2, "FILLED-2", &format!("{ORGANISM}^1"));
-            format!("{head}{organism}{count}{child}{}", oxacillin(""))
+        "group" => format!("{head}{organism}{}{}", oxacillin("1"), count("2")),
+        "loose" => format!("{head}{organism}{}{}", oxacillin(""), count("2")),
+        "parent" | "child" => {
+            let parent = if shape == "parent" {
+                format!("{ORGANISM}^1")
+            } else {
+                String::from("|||^FILLED-1")
+            };
+            let child = order(2, "FILLED-2", &parent);
+            format!("{head}{organism}{}{child}{}", count("2"), oxacillin(""))
         }
         _ => {
             let other = order(2, "FILLED-2", "");
-            format!("{head}{organism}{}{other}{count}", oxacillin(""))
+            format!("{head}{organism}{}{other}{}", oxacillin(""), count(""))
         }
     }
 }
 
 #[tokio::test]
 async fn an_antibiogram_never_stands_beside_another_organism() -> Result<(), Box<dyn Error>> {
-    let organism = |name: &str| format!("ST|{ORGANISM}^Organism^LN|ID|{name}||||||F");
-    for shape in ["group", "parent", "neither"] {
+    let organism =
+        |name: &str, end: &str| format!("ST|{ORGANISM}^Organism^LN|ID|{name}||||||{end}");
+    // What the second one has from its status (OBX-11) on, and why it is held back.
+    let refused = SHAPES.map(|shape| (shape, "F", FINAL));
+    let faulty = ["group", "child", "neither"].map(|shape| (shape, "", "result-status-missing"));
+    let untimed = [("neither", "F|||unknown", "time-unreadable")];
+    for (shape, end, code) in refused.into_iter().chain(faulty).chain(untimed) {
         let Some((laboratory, queue, _state)) = listing().await? else {
             return Ok(());
         };
         let id = if shape == "neither" { "" } else { "1" };
-        let line = organism("S. epidermidis").replace("ID", id);
+        let line = organism("S. epidermidis", "F").replace("ID", id);
         let first = format!("{}OBX|1|{line}\r", of("ORU-1", 10, &[], ""));
         let ack = laboratory.serving.send(first.as_bytes()).await?;
         assert!(ack.contains("MSA|AA|"), "{shape}: {ack}");
 
-        let second = culture("ORU-2", 20, &organism("S. aureus"), shape);
+        let second = culture("ORU-2", 20, &organism("S. aureus", end), shape);
+        let shape = format!("{shape} {code}");
         let ack = laboratory.serving.send(second.as_bytes()).await?;
         assert!(ack.contains("MSA|AA|"), "{shape}: {ack}");
         let beside = told(&ack, "it belongs to another result")?;
@@ -259,7 +274,7 @@ async fn an_antibiogram_never_stands_beside_another_organism() -> Result<(), Box
         assert!(!record.contains("S. aureus"), "{shape}: {record}");
         assert!(!record.contains(OXACILLIN), "{shape}: {record}");
         assert!(record.contains(COUNT), "{shape}: the count is stored");
-        let open = listed_as(&queue, FINAL).await?;
+        let open = listed_as(&queue, code).await?;
         let [(_, State::NeedsDecision, reason)] = open.as_slice() else {
             return Err(format!("{shape}: one entry for the group: {open:?}").into());
         };
@@ -271,7 +286,7 @@ async fn an_antibiogram_never_stands_beside_another_organism() -> Result<(), Box
 #[tokio::test]
 async fn an_antibiogram_goes_with_an_organism_that_cannot_be_read() -> Result<(), Box<dyn Error>> {
     let unread = format!("CWE|{ORGANISM}^Organism^LN|ID|SA^S. aureus^L||||||");
-    for shape in ["group", "parent", "neither"] {
+    for shape in SHAPES {
         let Some((laboratory, _queue, _state)) = listing().await? else {
             return Ok(());
         };
@@ -302,6 +317,32 @@ async fn an_antibiogram_goes_with_an_organism_that_cannot_be_read() -> Result<()
         found.sort_unstable();
         let expected = [(ORGANISM, false), (COUNT, true), (OXACILLIN, false)];
         assert_eq!(expected, found.as_slice(), "{shape}: names and no value");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn one_sub_id_on_every_result_of_a_panel_holds_back_the_faulty_one_alone()
+-> Result<(), Box<dyn Error>> {
+    // The faulty one is the first of its group, or it is not.
+    for place in [1, 2] {
+        let Some((laboratory, _queue, _state)) = listing().await? else {
+            return Ok(());
+        };
+        let mut results = vec![(SODIUM, "128", "F"), (CHLORIDE, "101", "F")];
+        results.insert(place - 1, (POTASSIUM, "5.4", "X"));
+        let message = of("ORU-1", 10, &results, "").replace("^LN||", "^LN|1|");
+        assert_eq!(3, message.matches("^LN|1|").count(), "{message}");
+        laboratory.stored_in_part(&message, place).await?;
+        let mut expected = vec![
+            line(POTASSIUM, false, "Registered"),
+            line(SODIUM, true, "Final"),
+            line(CHLORIDE, true, "Final"),
+        ];
+        expected.sort();
+        let (status, mut lines) = laboratory.lines().await?;
+        lines.sort();
+        assert_eq!(("Partial", expected), (status.as_str(), lines), "{place}");
     }
     Ok(())
 }

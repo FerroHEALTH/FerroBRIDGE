@@ -15,10 +15,10 @@
 // what was left aside of one that was taken; what is taken in part is our own design.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::ack::Error;
-use ferrobridge_hl7v2::parse::{Field, Location, Message};
+use ferrobridge_hl7v2::parse::{Location, Message};
 use ferrobridge_operator_api::failures::Lane;
 use fhir_types::codec::Value;
 
@@ -30,7 +30,7 @@ use super::refusal::{Refusal, Unsettled, Why};
 use super::stored::{REPORT, Settling};
 use crate::hl7v2::answer::{Settled, left_aside};
 use crate::hl7v2::known::open::Open;
-use crate::hl7v2::{Face, absent, failed, groups, status, times};
+use crate::hl7v2::{Face, failed, groups, status, times};
 use crate::identity::placed::{Digest, Key};
 use crate::identity::result::ResultRecord;
 use crate::identity::store::Store;
@@ -39,10 +39,7 @@ use crate::identity::store::Store;
 const IN_PART: &str = "only a part of this message is stored, and this result is not in it";
 
 /// What the sender is told of a result that is held back with another one.
-const BESIDE: &str = "it belongs to another result of this message that is not stored (OBX-4, OBR-26 or their one order), and without that one it would read as about something else";
-
-/// The types of a value that is a text (OBX-2).
-const TEXTS: [&str; 3] = ["ST", "TX", "FT"];
+const BESIDE: &str = "it belongs to another result of this message that is not stored (OBX-4, OBR-26, OBR-29 or their one order), and without that one it would read as about something else";
 
 /// What a person is told after that reason.
 const ASK: &str = "The other results of its message are handled on their own. No value is named here: the laboratory has the message, by its number (MSH-10)";
@@ -318,24 +315,73 @@ impl<'o, 'a> Held<'o, 'a> {
         for (is_subject, mut head) in heads {
             let own: BTreeSet<usize> = head.segments.iter().copied().collect();
             let with = groups::with(self.message, &own, is_subject);
-            let with: BTreeSet<usize> = with.difference(&met).copied().collect();
-            let mut others = Vec::new();
-            for (_, unit) in self.units(&with) {
-                met.extend(&unit.segments);
-                head.beside.push(first_of(unit));
-                others.push(HeldBack {
-                    segments: unit.segments.clone(),
-                    at: vec![first_of(unit)],
-                    reason: Cow::Borrowed(BESIDE),
-                    is_beside: true,
-                    beside: Vec::new(),
-                    ..head.clone()
-                });
-            }
+            let others = self.along(&mut head, with.difference(&met).copied().collect());
+            met.extend(others.iter().flat_map(|other| &other.segments));
             self.results.push(head);
             self.results.extend(others);
         }
         new.is_subset(&found) && !self.left().is_empty()
+    }
+
+    /// Returns the results with an OBX among `with` as held back with `head`, which names
+    /// them from now on.
+    fn along(&self, head: &mut HeldBack, with: BTreeSet<usize>) -> Vec<HeldBack> {
+        let mut others = Vec::new();
+        for (_, unit) in self.units(&with) {
+            head.beside.push(first_of(unit));
+            others.push(HeldBack {
+                segments: unit.segments.clone(),
+                at: vec![first_of(unit)],
+                reason: Cow::Borrowed(BESIDE),
+                is_beside: true,
+                beside: Vec::new(),
+                ..head.clone()
+            });
+        }
+        others
+    }
+
+    /// Holds back what can be about a code or a text that the message alone shows to be
+    /// wrong, such as an organism, when the record holds something else of its test: that
+    /// stays, and the others would read as about it. No line of them is stored either, which
+    /// would read so as well. `stood` has the values that stand by the first OBX of each
+    /// line that is not stored for them. Answers whether there was one.
+    pub(super) fn meets(&mut self, stood: &BTreeMap<usize, Vec<Option<Digest>>>) -> bool {
+        let mut is_any = false;
+        for mut head in self.results.clone() {
+            let own: BTreeSet<usize> = head.segments.iter().copied().collect();
+            let of_one = own.first().and_then(|first| stood.get(first));
+            let is_word =
+                groups::is_code(self.message, &own) || groups::is_text(self.message, &own);
+            let Some(values) = of_one.filter(|_| is_word && !head.is_beside) else {
+                continue;
+            };
+            let units = self.units(&own);
+            let said = units.iter().find_map(|(_, unit)| unit.said.value.as_ref());
+            if (values.iter()).all(|value| value.is_some() && value.as_ref() == said) {
+                continue;
+            }
+            for other in &mut self.results {
+                let is_of_it = other.is_beside && other.is_marked;
+                if is_of_it && other.at.iter().all(|at| head.beside.contains(at)) {
+                    other.is_marked = false;
+                    is_any = true;
+                }
+            }
+            let with = groups::with(self.message, &own, true);
+            let new = with.difference(&self.segments()).copied().collect();
+            let mut others = self.along(&mut head, new);
+            is_any |= !others.is_empty();
+            for other in &mut others {
+                other.is_marked = false;
+            }
+            let is_head = |one: &&mut HeldBack| !one.is_beside && one.segments == head.segments;
+            if let Some(one) = self.results.iter_mut().find(is_head) {
+                one.beside = head.beside;
+            }
+            self.results.extend(others);
+        }
+        is_any
     }
 
     /// Whether the other results of the order of `unit` can be about it, which is refused
@@ -348,20 +394,7 @@ impl<'o, 'a> Held<'o, 'a> {
             return is_code;
         };
         let is_other = unit.said.value.is_some() && refusal.why != Why::ReadsOtherwise;
-        is_other && (is_code || self.is_text(&own))
-    }
-
-    /// Whether one of the OBX at `results` has a text as its value that is no number.
-    fn is_text(&self, results: &BTreeSet<usize>) -> bool {
-        let lines = self.message.segments().iter();
-        let lines = (1_usize..).zip(lines.filter(|segment| segment.id() == "OBX"));
-        let mut own = lines.filter(|(sequence, _)| results.contains(sequence));
-        own.any(|(_, line)| {
-            let is_text = line.text(2).is_some_and(|kind| TEXTS.contains(&kind));
-            let mut values = line.field(5).map_or_default(Field::repetitions).iter();
-            let is_word = |text: String| !absent::is_number(&text);
-            is_text && values.any(|value| absent::text_of(value).is_some_and(is_word))
-        })
+        is_other && (is_code || groups::is_text(self.message, &own))
     }
 
     /// Holds back the results `fault` names, and answers as [`Held::add`] does.

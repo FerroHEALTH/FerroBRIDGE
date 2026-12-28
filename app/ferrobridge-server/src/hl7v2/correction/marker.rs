@@ -28,7 +28,7 @@ use super::stored::{RESULT, Settling};
 use crate::hl7v2::edit::{entries_of, resource_of};
 use crate::hl7v2::groups;
 use crate::identity::placed::Digest;
-use crate::identity::result::{Frame, Mark, Report};
+use crate::identity::result::{Frame, Mark, Report, Stored};
 
 /// The comment of such a line.
 const ARRIVED: &str =
@@ -131,19 +131,29 @@ impl Settling<'_> {
     /// Whether the line `one` of the ordered `test`, of whose report the message says
     /// `said`, is stored: none of `known`, nor of `lost`, those not found again, holds
     /// something of the test at that time, and it was not taken back since. A line that is
-    /// not stored is left out.
+    /// not stored is left out, and what stands in its place is kept in `stood`.
     pub(super) fn takes_line(
         &mut self,
         (known, lost, gone): (&[Report], &[Report], &[Report]),
         (test, said): (&Digest, &Frame),
         one: &Sent<'_>,
     ) -> bool {
-        let stands = |reports: &[Report]| {
-            of_test(reports, (test, &one.unit)).any(|(_, report, _)| {
+        let stands = of_test(known, (test, &one.unit)).chain(of_test(lost, (test, &one.unit)));
+        let stands: Vec<&Stored> = stands
+            .filter(|(_, report, _)| {
                 !report.frame.is_at_two_times(said) && !report.frame.is_of_another_specimen(said)
             })
-        };
-        let is_free = !stands(known) && !stands(lost) && late(gone, (test, said), one).is_ok();
+            .map(|(_, _, stored)| stored)
+            .collect();
+        let is_free = stands.is_empty() && late(gone, (test, said), one).is_ok();
+        // One that is still to come, such as an earlier line, says nothing yet.
+        let told = stands
+            .into_iter()
+            .filter(|stored| stored.value.is_some() || !stored.finality.is_open());
+        let told: Vec<Option<Digest>> = told.map(|stored| stored.value.clone()).collect();
+        if !told.is_empty() {
+            self.stood.insert(one.sequence(), told);
+        }
         if !is_free {
             for (place, url, _) in &one.entries {
                 self.dropped.insert(*place);

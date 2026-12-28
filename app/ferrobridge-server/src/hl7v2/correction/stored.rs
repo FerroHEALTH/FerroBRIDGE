@@ -158,6 +158,8 @@ pub struct Settling<'f> {
     pub(super) held: Vec<HeldBack>,
     /// The first OBX of each of them of which a line is stored.
     pub(super) marked: BTreeSet<usize>,
+    /// The values that stand where such a line is not stored, by that OBX.
+    pub(super) stood: BTreeMap<usize, Vec<Option<Digest>>>,
     /// The results that are stored beside one the bridge does not find again.
     pub(super) beside: Vec<Beside>,
     /// The claim on the numbers, so no other message changes them meanwhile.
