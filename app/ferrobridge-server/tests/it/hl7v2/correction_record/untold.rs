@@ -196,3 +196,68 @@ async fn an_ordinary_specimen_brings_no_warning() -> Result<(), Box<dyn Error>> 
     assert_eq!(0, named.len(), "{ack}");
     Ok(())
 }
+
+/// Fields no list names are told all the same, each at its place (#3131).
+#[tokio::test]
+async fn a_field_that_no_list_names_is_told_beside_the_stored_result() -> Result<(), Box<dyn Error>>
+{
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let lost = [
+        ("OBX|1|", 12, "OBX^1^12"),
+        ("OBX|1|", 13, "OBX^1^13"),
+        ("OBR|1|", 18, "OBR^1^18"),
+        ("OBR|1|", 44, "OBR^1^44"),
+        ("SPM|1|", 15, "SPM^1^15"),
+        ("SPM|1|", 29, "SPM^1^29"),
+    ];
+    let message = (lost.iter()).fold(
+        WITH_SPECIMEN.message(),
+        |message, (opening, position, _)| filled(&message, opening, *position, "SYNTHETIC-TEXT"),
+    );
+    let ack = laboratory.serving.send(message.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|ORU-1"), "{ack}");
+    for (_, _, place) in lost {
+        assert_eq!(1, told(&ack, place).len(), "{place}: {ack}");
+    }
+    assert!(!ack.contains("SYNTHETIC-TEXT"), "no value: {ack}");
+    Ok(())
+}
+
+/// What the report holds is not told: the flag, the method and the time of the analysis of a
+/// result, and how, where and when its specimen was taken and received.
+#[tokio::test]
+async fn a_full_result_that_is_stored_whole_brings_no_warning() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let plain = Oru {
+        site: "FOOT",
+        ..WITH_SPECIMEN
+    }
+    .message();
+    let time = "20260925093000+0200";
+    let message = [
+        ("OBX|1|", 8, "H^High^HL70078"),
+        ("OBX|1|", 17, "^Synthetic method"),
+        ("OBX|1|", 19, time),
+        ("OBR|1|", 5, "R"),
+        ("OBR|1|", 10, "DR-9^Collector^Cas"),
+        ("OBR|1|", 14, time),
+        ("OBR|1|", 24, "CH"),
+        ("SPM|1|", 7, "^Synthetic puncture"),
+        ("SPM|1|", 18, time),
+    ]
+    .into_iter()
+    .fold(plain, |message, (opening, position, value)| {
+        filled(&message, opening, position, value)
+    });
+    let ack = laboratory.serving.send(message.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|ORU-1"), "{ack}");
+    let named: Vec<_> = (segments(&ack, "ERR").into_iter())
+        .filter(|error| error.contains("not in the record as data"))
+        .collect();
+    assert_eq!(0, named.len(), "{ack}");
+    Ok(())
+}

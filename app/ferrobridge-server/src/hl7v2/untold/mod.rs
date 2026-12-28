@@ -25,10 +25,16 @@ use crate::hl7v2::labels;
 use crate::hl7v2::status::Absence;
 use crate::hl7v2::times;
 use crate::hl7v2::untold::fields::{
-    ADMINISTRATIVE, BILLING, CARE, ENVELOPE, OF_A_RESULT, OF_A_SOURCE, OF_AN_ALLERGY, ORDER,
-    SOURCE, VISIT, is_ordinary, lists,
+    ADMINISTRATIVE, BILLING, CARE, ENVELOPE, OF_A_SOURCE, ORDER, SOURCE, VISIT, is_ordinary,
+    is_passed_over, lists,
 };
 use crate::hl7v2::visit::read::is_read;
+
+/// The position of the flag of a result.
+const FLAG: usize = 8;
+
+/// The segments of an allergy, which keeps its own as it was sent.
+const ALLERGY: [&str; 2] = ["AL1", "IAM"];
 
 /// Why a place of the message is not in the record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -338,21 +344,46 @@ impl<'a> Asked<'a> {
         told
     }
 
-    /// Returns what of an order, its result or its specimen changes how the result is
-    /// read and is not in the record.
-    fn of_a_result(&self) -> Vec<(Why, Location)> {
-        let mut told = self.missing(&OF_A_RESULT, Why::Field);
-        told.extend(self.of_the_source());
+    /// Returns each field that is filled in and not in the record, but those of which nobody
+    /// is told ([`is_passed_over`]).
+    fn missing(&self) -> Vec<(Why, Location)> {
+        let id = self.segment.id();
+        let why = if ALLERGY.contains(&id) {
+            Why::OfAnAllergy
+        } else {
+            Why::Field
+        };
+        // The specimen source has parts that are asked for one by one.
+        let is_asked = |field: usize| {
+            (id, field) != ("OBR", SOURCE)
+                && !is_passed_over(id, field)
+                && !is_ordinary(self.segment, field)
+                && !(self.is_judged() && field == FLAG)
+        };
+        valued(self.segment)
+            .filter(|field| is_asked(*field) && !self.holds(*field))
+            .map(|field| (why, self.at(field)))
+            .chain(self.of_the_source())
+            .collect()
+    }
+
+    /// Returns the same of a segment that the answer names already: the fields no map reads.
+    fn beside_the_answer(&self) -> Vec<(Why, Location)> {
+        let id = self.segment.id();
+        if ALLERGY.contains(&id) {
+            return Vec::new();
+        }
+        let is_read = |at: &Location| {
+            at.component.is_none() && self.written().any(|one| Some(one.field) == at.field)
+        };
+        let mut told = self.missing();
+        told.retain(|(_, at)| !is_read(at));
         told
     }
 
-    /// Returns the fields of `list` that the record does not hold, each told as `why`.
-    fn missing(&self, list: &[(&str, &[usize])], why: Why) -> Vec<(Why, Location)> {
-        valued(self.segment)
-            .filter(|field| lists(list, self.segment.id(), *field))
-            .filter(|field| !is_ordinary(self.segment, *field) && !self.holds(*field))
-            .map(|field| (why, self.at(field)))
-            .collect()
+    /// Whether the answer names the flag or the range of this result without a value.
+    fn is_judged(&self) -> bool {
+        self.segment.id() == "OBX" && self.about.judged.contains(&self.sequence)
     }
 
     /// Returns what a PID says of a death that is not in the record.
@@ -436,7 +467,7 @@ impl<'a> Asked<'a> {
             told.push((why, self.whole()));
             return told;
         }
-        told.extend(self.of_a_result());
+        told.extend(self.missing());
         if let Some(absence) = self.absence {
             let why = match absence {
                 Absence::LeftOut => Why::NoValue,
@@ -446,9 +477,7 @@ impl<'a> Asked<'a> {
             };
             told.push((why, self.at(5)));
         }
-        told.extend(self.missing(&OF_AN_ALLERGY, Why::OfAnAllergy));
-        let is_judged = self.about.judged.contains(&self.sequence);
-        if id == "OBX" && !is_judged && self.segment.field(7).is_some_and(Field::is_valued) {
+        if id == "OBX" && !self.is_judged() && self.segment.field(7).is_some_and(Field::is_valued) {
             // The run says a range that every answer shares once, on the result itself.
             let is_stored = self.written().filter(|one| one.field == 7).any(|one| {
                 let whole = one.path.replacen(".component.", ".", 1);
@@ -493,12 +522,17 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
         let is_told = about.told.contains(&(id.to_owned(), asked.sequence));
         // The parts of a document are held against the record one by one before it is stored.
         let told = if ENVELOPE.contains(&id)
-            || ["ORC", "ARV"].contains(&id)
-            || (is_document && ["TXA", "OBX", "NTE"].contains(&id))
+            || id == "ARV"
+            || (is_document && ["OBX", "NTE"].contains(&id))
         {
             Vec::new()
-        } else if is_told || (id == "OBR" && has_results(message, index)) {
-            asked.of_a_result()
+        } else if id == "ORC"
+            || (id == "TXA" && is_document)
+            || (id == "OBR" && has_results(message, index))
+        {
+            asked.missing()
+        } else if is_told {
+            asked.beside_the_answer()
         } else if id == "PID" {
             asked.of_the_patient()
         } else if VISIT.contains(&id) || ADMINISTRATIVE.contains(&id) {

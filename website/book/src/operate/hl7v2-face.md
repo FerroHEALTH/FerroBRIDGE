@@ -1284,6 +1284,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | What is named | When |
 |---|---|
 | A whole segment, such as a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
+| Each field that is filled in of a segment that is stored (`OBR`, `OBX`, `SPM`, `NTE`, `ORC`, `RXA`, `RXR`, `TXA`), such as the reason of a change (ORC-16), the method of a result (OBX-17), who interpreted it (OBR-32) or a field a site gives its own meaning (OBR-18 to OBR-21) | The record does not hold it, and the table below does not list it with a reason |
 | The type, the severity, a date, who reported it and the other fields of an allergy (AL1-2, AL1-4 to AL1-6, IAM-2, IAM-4, IAM-5, IAM-7 to IAM-20) | The allergy is stored, and the record has no place for the field or no code for its value. [The segment is kept as it was sent](#allergies) |
 | A result line (`OBX`) | It is not stored, as for a line that states no result: OBX-11 `N` (not asked) or `O` (order detail), with an empty OBX-5 |
 | The value of a result that says it is final (OBX-11 `F`, `C`, `A`, `B` or `V`), at its OBX-5 | OBX-5 is empty, or `""`, which deletes the value. The result is stored without a value, with the status it has, and a unit alone (OBX-6) is not stored. The warning says which of the two it is. An empty line of a text whose other lines hold something is not named, also when one of the two lines has only the name of the test (OBX-3) and the other has it beside the code. A line of another device (OBX-18) is no such other line: the warning then says that the value of that device stands, and that the one of this device has to name it. A result that is passed over is not named either: a newer message set it, or the record says that the test gives none (OBX-11 `X`), and the `AA` then says that |
@@ -1315,9 +1316,31 @@ These are not named, so that a sender does not get a warning for each message:
 | SPM-20 with the value `Y` | The specimen is there |
 | SPM-6 `NONE`, SPM-22 `E` or `G`, SPM-23 `A` or `P`, OBX-10 `N`, and OBX-22 `EVN`, alone or as a code of their HL7 table | There is no additive, the specimen is of excellent or good quality and is appropriate or preferred, the normal range is the generic one, and the observation was made. The same code of another coding system is named |
 | The set id of a segment, its first field, such as OBX-1 | It numbers the segment. A first field that is no set id, such as PD1-1, is compared as any other |
-| The other fields of `ORC` | Its numbers are in the `FEEDER_AUDIT` |
-| An `OBR` with result lines | Its numbers are in the `FEEDER_AUDIT`, and each line is named by itself |
-| Any other field of a segment that is stored in part | FerroBRIDGE does not compare these yet |
+| An `OBR` with result lines, as a whole | Its numbers are in the `FEEDER_AUDIT`, and each line is named by itself |
+| OBX-2, OBX-3, OBX-5, OBX-6, OBX-11 | The test, its value, its unit and its status: a result without one of them is told or refused by a check of its own |
+| OBX-4 | It ties results together: a message whose groups would be lost is refused |
+| OBX-7 | The reference range is compared by itself |
+| OBX-14, OBX-19 | The times of the result: one that cannot be read is told or refused by a check of its own |
+| OBX-15, OBX-16, OBX-18, OBX-23, OBX-24, OBX-25 | Who and what made the result: one that differs from the one the report names is told by a check of its own |
+| OBX-21 | A number of the result at its sender |
+| OBR-2, OBR-3, OBR-51, OBR-52, OBR-53 | The numbers of the order: the `FEEDER_AUDIT` holds the ones that name it |
+| OBR-4, OBR-25 | The test and the status of the report: checks of their own refuse or tell what is missing |
+| OBR-26 | It ties the order to a result: a message whose groups would be lost is refused |
+| OBR-7, OBR-8, OBR-14, OBR-22 | The times of the order and of the laboratory: one that cannot be read is refused, and SPM-18 is asked for |
+| OBR-5, OBR-6, OBR-11, OBR-23, OBR-24, OBR-27, OBR-30, OBR-36, OBR-37, OBR-38, OBR-40, OBR-41, OBR-42, OBR-43, OBR-48 | How the order was placed, planned, transported and paid |
+| OBR-10, OBR-16, OBR-17, OBR-28, OBR-34, OBR-35 | Who drew the specimen, ordered, typed and gets a copy |
+| SPM-2, SPM-30, SPM-31, SPM-32 | The numbers of the specimen: the `FEEDER_AUDIT` holds the ones that name it |
+| SPM-11, SPM-17 | The role and the time of the specimen: checks of their own refuse what does not hold |
+| SPM-13, SPM-25, SPM-26 | How many containers there are, and how much is left |
+| ORC-1, ORC-2, ORC-3, ORC-4, ORC-5, ORC-6, ORC-7, ORC-8, ORC-9, ORC-10, ORC-11, ORC-12, ORC-13, ORC-14, ORC-15, ORC-17, ORC-18, ORC-19, ORC-20, ORC-21, ORC-22, ORC-23, ORC-24, ORC-26, ORC-27, ORC-28, ORC-29, ORC-30, ORC-31, ORC-32, ORC-33, ORC-34, ORC-35, ORC-36, ORC-37, ORC-38 | The numbers of the order, which are in the `FEEDER_AUDIT`, how it was placed and by whom. Its confidentiality (ORC-28) is told by a check of its own |
+| NTE-3 | The comment: a note that is not stored is told as a whole |
+| RXA-1, RXA-2, RXA-21, RXA-25, RXA-26, RXA-29 | They number the dose, or say what is done with an earlier one, which is refused |
+| RXA-3, RXA-5, RXA-6, RXA-7, RXA-9, RXA-20 | The vaccine, its time, its amount, its source and its status: checks of their own tell or refuse what is missing |
+| RXA-10, RXA-11, RXA-17, RXA-22, RXA-27, RXA-28 | Who gave, made and typed it, and where: a place that is not stored is told by a check of its own |
+| TXA-2, TXA-3, TXA-4, TXA-6, TXA-7, TXA-8, TXA-17, TXA-18, TXA-19, TXA-30 | The kind, the times and the statuses of the document: checks of their own tell or refuse what is missing |
+| TXA-5, TXA-9, TXA-10, TXA-11, TXA-12, TXA-14, TXA-15, TXA-16, TXA-22, TXA-23, TXA-26, TXA-27, TXA-31 | Who wrote, signed and gets the document, and its numbers |
+| AL1-3 | The allergen: an allergy without one is told by a check of its own |
+| IAM-3, IAM-6 | The allergen and the action: checks of their own tell what is missing |
 
 A message that is sent again gets the same warnings of this section each time, since the
 first answer can be an `AR` that named nothing, as when the import record failed after the
