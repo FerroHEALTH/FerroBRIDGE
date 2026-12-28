@@ -78,6 +78,18 @@ impl SinkError {
     pub const fn is_transient(&self) -> bool {
         !matches!(self, Self::Refused { .. })
     }
+
+    /// Returns whether the endpoint answered the content with a failure: a
+    /// refusal, or a `5xx`. A credential it does not take and a rate it limits
+    /// say nothing of the content.
+    #[must_use]
+    pub fn is_answer(&self) -> bool {
+        match self {
+            Self::Refused { .. } => true,
+            Self::Unavailable { status, .. } => status.is_server_error(),
+            Self::Transport(_) | Self::Token(_) => false,
+        }
+    }
 }
 
 /// The endpoint: the family's outbound client of `[fhir_outbound.endpoint]`,
@@ -117,15 +129,47 @@ impl Sink {
                     .body(bundle.to_vec())
             })
             .await
-            .map_err(|error| match error {
-                SendError::Transport(source) => SinkError::Transport(source.without_url()),
-                other => SinkError::Token(Box::new(other)),
-            })?;
+            .map_err(unsent)?;
         let status = answer.status();
         if status.is_success() {
             return Ok(());
         }
         Err(refusal(status, OutcomeExcerpt::of_answer(answer).await))
+    }
+
+    /// Reads `reference`, a `[type]/[id]`, to learn whether the endpoint is up.
+    ///
+    /// The resource itself says so, and so does a `4xx` about it, as the `404`
+    /// and the `410` of one that is gone
+    /// (<https://hl7.org/fhir/R4/http.html#read>). The content is left unread.
+    ///
+    /// # Errors
+    /// Returns [`SinkError`] for every answer that may pass, and for no answer.
+    pub async fn answers(&self, reference: &str) -> Result<(), SinkError> {
+        let mut url = self.client.url().clone();
+        if let Ok(mut path) = url.path_segments_mut() {
+            path.pop_if_empty().extend(reference.split('/'));
+        }
+        let answer = self
+            .client
+            .send(&Method::GET, &url, |request| {
+                request.header(http::header::ACCEPT, FHIR_JSON)
+            })
+            .await
+            .map_err(unsent)?;
+        let status = answer.status();
+        if status.is_success() || STATUSES.failure(status) == Failure::Poisoned {
+            return Ok(());
+        }
+        Err(refusal(status, OutcomeExcerpt::of_answer(answer).await))
+    }
+}
+
+/// Returns why a request that got no answer was not delivered.
+fn unsent(error: SendError) -> SinkError {
+    match error {
+        SendError::Transport(source) => SinkError::Transport(source.without_url()),
+        other => SinkError::Token(Box::new(other)),
     }
 }
 
@@ -148,6 +192,7 @@ mod tests {
     fn a_refusal_of_the_content_is_not_transient() {
         for status in [StatusCode::BAD_REQUEST, StatusCode::UNPROCESSABLE_ENTITY] {
             assert!(!refusal(status, None).is_transient(), "{status}");
+            assert!(refusal(status, None).is_answer(), "{status}");
         }
         for status in [
             StatusCode::UNAUTHORIZED,
@@ -156,5 +201,13 @@ mod tests {
         ] {
             assert!(refusal(status, None).is_transient(), "{status}");
         }
+    }
+
+    #[test]
+    fn a_credential_and_a_rate_say_nothing_of_the_content() {
+        for status in [StatusCode::UNAUTHORIZED, StatusCode::TOO_MANY_REQUESTS] {
+            assert!(!refusal(status, None).is_answer(), "{status}");
+        }
+        assert!(refusal(StatusCode::INTERNAL_SERVER_ERROR, None).is_answer());
     }
 }

@@ -36,6 +36,7 @@ mod mhd;
 mod names;
 mod outbound;
 mod outbound_crash;
+mod outbound_kept;
 mod party;
 mod party_batch;
 mod patient_ehr;
