@@ -398,6 +398,7 @@ async fn visits_keep_their_ids_and_resolve_references() -> Result<(), Box<dyn Er
             .writer
             .write_visits(std::slice::from_ref(&visit), concepts)
             .await?
+            .rows
     );
     assert_eq!(
         1,

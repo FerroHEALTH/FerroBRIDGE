@@ -158,7 +158,7 @@ async fn told(
     };
     let value = format!("synthetic-number-{ehr}");
     let key = Key::of::<DeathRecord>(map, issued(), &value);
-    assert!(placed::write(map, &key, &death, None).await?);
+    assert!(placed::write(map, &key, &death, None).await?, "the death");
     let row = Vaccinations {
         doses: doses
             .iter()
@@ -176,7 +176,7 @@ async fn told(
             .collect(),
     };
     let key = Key::of_ehr::<Vaccinations>(map, &EhrId::new(EHRS[ehr])?);
-    assert!(placed::write(map, &key, &row, None).await?);
+    assert!(placed::write(map, &key, &row, None).await?, "the doses");
     sqlx::query(
         "INSERT INTO placed (kind, number_hmac, revision, state) VALUES ('underway', \
          sha256(convert_to($1, 'UTF8')), 1, jsonb_build_object('by', jsonb_build_object( \

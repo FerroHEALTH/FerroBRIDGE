@@ -19,7 +19,7 @@ use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::identity::death::DeathRecord;
 use ferrobridge_server::identity::placed::{self, Issuer, Key, Record};
 use ferrobridge_server::inbound::store::{InboxStore, WorkKey};
-use ferrobridge_server::sources::{Routes, Sources};
+use ferrobridge_server::sources::Sources;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -86,7 +86,7 @@ impl Desk {
         let running = Box::pin(Running::start_wired(
             (
                 super::listeners(),
-                Arc::clone(&sources) as Arc<dyn Routes>,
+                Arc::<Sources>::clone(&sources),
                 Some(inbox.clone()),
                 Some(Arc::clone(&queue)),
             ),
@@ -108,7 +108,7 @@ impl Desk {
     async fn replica(&self) -> Result<Serving, Box<dyn Error>> {
         let wiring = (
             super::listeners(),
-            Arc::clone(&self.sources) as Arc<dyn Routes>,
+            Arc::<Sources>::clone(&self.sources),
             Some(self.inbox.clone()),
             Some(Arc::clone(&self.queue)),
         );

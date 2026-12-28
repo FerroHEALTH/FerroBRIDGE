@@ -214,7 +214,7 @@ impl Face {
         }
         let domains = routed.mllp().domains();
         let named = (trigger.unwrap_or(intake::Trigger::Death), &domains);
-        let mut events = match intake::events(message, bundle, named, key) {
+        let events = match intake::events(message, bundle, named, key) {
             Ok(events) => events,
             Err(_) if trigger.is_none() => {
                 return Ok(Admitted::plain(Registration::None, Outcome::Unknown));
