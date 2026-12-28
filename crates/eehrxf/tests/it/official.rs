@@ -24,6 +24,8 @@ use std::path::PathBuf;
 
 use eehrxf::mapping::Mapping;
 use eehrxf::receive::ReceivedDocument;
+use eehrxf::receive::openehr::ReceivedComposition;
+use fhir_types::r4::reference::Reference;
 use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::traverse::defaults::Defaults;
 use fhirconnect::operations::run::Settings;
@@ -150,6 +152,31 @@ fn told_entries(holder: &Value, path: &str, told: &[String], named: &mut BTreeSe
     }
 }
 
+/// Why `failed`, with each cause.
+fn reason(failed: &dyn Error) -> String {
+    let mut reason = failed.to_string();
+    let mut cause = failed.source();
+    while let Some(error) = cause {
+        reason = format!("{reason}: {error}");
+        cause = error.source();
+    }
+    reason
+}
+
+/// Every path the answer names: what the record says it does not hold, and each element
+/// an issue of the outcome is about.
+fn told(received: &ReceivedComposition) -> Vec<String> {
+    let issues = received
+        .outcome()
+        .into_iter()
+        .flat_map(|outcome| &outcome.issue)
+        .flat_map(|issue| &issue.expression)
+        .filter_map(|path| path.value.clone());
+    let mut told: Vec<String> = received.not_carried().to_vec();
+    told.extend(issues);
+    told
+}
+
 /// What `document` loses on its way through `mapping`, one line each.
 fn lines(name: &str, text: &str, mapping: &Mapping) -> Result<Vec<String>, Box<dyn Error>> {
     let settings = Settings::new("Device/ferrobridge-test", NOW)
@@ -157,13 +184,7 @@ fn lines(name: &str, text: &str, mapping: &Mapping) -> Result<Vec<String>, Box<d
     let received = match mapping.to_openehr(&ReceivedDocument::read(text)?, &settings) {
         Ok(received) => received,
         Err(refused) => {
-            let mut reason = refused.to_string();
-            let mut cause = refused.source();
-            while let Some(error) = cause {
-                reason = format!("{reason}: {error}");
-                cause = error.source();
-            }
-            return Ok(vec![format!("{name}\t-\trefused\t{reason}")]);
+            return Ok(vec![format!("{name}\t-\trefused\t{}", reason(&refused))]);
         }
     };
     let mut lines = vec![format!("{name}\t-\tstored\t-")];
@@ -172,21 +193,32 @@ fn lines(name: &str, text: &str, mapping: &Mapping) -> Result<Vec<String>, Box<d
         "_type": "OBJECT_VERSION_ID",
         "value": "5b0c3f7e-0000-4000-8000-000000000208::ferrobridge.example::1"
     });
-    let (run, _) =
-        mapping.to_fhir_with_warnings(&composition.to_string(), &settings, CallContext::new())?;
     let sent: Value = serde_json::from_str(text)?;
+    let context = CallContext::new().with_patient(Reference {
+        reference: sent["entry"][0]["resource"]["subject"]["reference"]
+            .as_str()
+            .map(Into::into),
+        ..Reference::default()
+    });
+    let run = match mapping.to_fhir_with_warnings(&composition.to_string(), &settings, context) {
+        Ok((run, _)) => run,
+        Err(failed) => {
+            lines.push(format!("{name}\t-\tnot read back\t{}", reason(&failed)));
+            return Ok(lines);
+        }
+    };
     let back: Value = serde_json::to_value(run.bundle())?;
     let mut held = BTreeMap::new();
     for (_, resource) in resources(&back) {
         let kind = resource["resourceType"].as_str().unwrap_or_default();
         leaves(resource, kind, &mut held);
     }
-    let told = received.not_carried();
+    let told = told(&received);
     let plainly: Vec<String> = told.iter().map(|path| plain(path)).collect();
     let mut named = BTreeSet::new();
     for (_, resource) in resources(&sent) {
         if resource["resourceType"] == "Composition" {
-            told_entries(resource, "Composition", told, &mut named);
+            told_entries(resource, "Composition", &told, &mut named);
         }
     }
     let mut lost: BTreeMap<(String, bool), usize> = BTreeMap::new();

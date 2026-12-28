@@ -112,6 +112,12 @@ fn mapping() -> Result<Mapping, Box<dyn Error>> {
 }
 
 /// The shipped mapping of a whole laboratory document.
+#[cfg(all(
+    feature = "fhir-r4",
+    feature = "patient-summary",
+    feature = "discharge",
+    feature = "imaging"
+))]
 pub(crate) fn document_mapping() -> Result<Mapping, Box<dyn Error>> {
     Ok(Mapping::compile_project(
         &TemplateSource::opt14(LAB_TEMPLATE)?,
