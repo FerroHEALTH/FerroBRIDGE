@@ -808,6 +808,7 @@ pub const ANNEX_X: Project = Project {
         shipped!("annex-x", "ferrobridge_specimen.v1.yml"),
         shipped!("annex-x", "ferrobridge_eu_laboratory_result.yml"),
         shipped!("annex-x", "ferrobridge_eu_laboratory_analyte.yml"),
+        shipped!("annex-x", "ferrobridge_eu_laboratory_observation_alone.yml"),
         shipped!("annex-x", "ferrobridge_eu_laboratory_specimen.yml"),
         shipped!(
             "annex-x",

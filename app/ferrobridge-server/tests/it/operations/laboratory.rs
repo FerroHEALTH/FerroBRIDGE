@@ -138,7 +138,9 @@ pub(crate) fn map_report(bundle: &Value) -> Result<Result<Mapped, OperationError
 
 /// Maps the report of the document `bundle` through the shipped `annex-x`
 /// project against the templates the crate ships.
-fn annex_x_report(bundle: &Value) -> Result<Result<Mapped, OperationError>, Box<dyn Error>> {
+pub(super) fn annex_x_report(
+    bundle: &Value,
+) -> Result<Result<Mapped, OperationError>, Box<dyn Error>> {
     map_in(ANNEX_X, EEHRXF_TEMPLATES, (bundle, "DiagnosticReport"))
 }
 
@@ -432,15 +434,15 @@ pub(super) fn run_to_fhir(
 }
 
 #[test]
-fn a_report_of_one_event_maps_back_and_one_with_panel_events_is_refused()
+fn a_report_of_one_event_maps_back_and_one_with_unnamed_panel_events_is_refused()
 -> Result<(), Box<dyn Error>> {
     let single = report_composition("Bundle-SimpleChemistryResultReport.json")?;
     assert_eq!(1, events_of(&single).len());
     to_fhir(&single)?.map_err(|error| ferrohealth_server::run::chain(&error))?;
-    // FHIRconnect selects an occurrence by content alone (basics/Conditions.adoc,
-    // basics/path_operators.adoc), and the report's event and a panel's share
-    // the template's shape, so no mapping says which one the report is.
-    let paneled = report_composition("Bundle-BundleHepatitisPanel.json")?;
+    // An event without the name of a panel says nothing of which one the report is, as in a record
+    // stored before panels were named, and the place in the list never decides it.
+    let mut paneled = report_composition("Bundle-BundleHepatitisPanel.json")?;
+    paneled["content"][0]["data"]["events"][1]["name"]["value"] = Value::from("Any event");
     let error = to_fhir(&paneled)?
         .err()
         .ok_or("the paneled report is refused")?;
@@ -573,13 +575,13 @@ fn a_quantity_with_only_other_ranges_maps_back_without_a_gap() -> Result<(), Box
 }
 
 /// The shipped `annex-x` project and the templates the crate ships for it.
-const ANNEX_X: &str = concat!(
+pub(super) const ANNEX_X: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../crates/eehrxf/mappings/annex-x"
 );
 
 /// The templates the `eehrxf` crate ships.
-const EEHRXF_TEMPLATES: &str =
+pub(super) const EEHRXF_TEMPLATES: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/eehrxf/templates");
 
 #[test]

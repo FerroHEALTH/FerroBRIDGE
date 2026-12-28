@@ -118,11 +118,9 @@ fn values_of_events(composition: &Value) -> Vec<Vec<String>> {
         .collect()
 }
 
-#[test]
-fn two_organisms_each_keep_their_own_antibiotic_result_in_one_event() -> Result<(), Box<dyn Error>>
-{
-    // Both organisms are told under one test code, so an antibiotic result in an
-    // event without its organism could be either's.
+/// A report of two organisms under one test code, each with a result of the same
+/// antibiotic, resistant and susceptible.
+pub(super) fn two_organisms() -> Result<Value, Box<dyn Error>> {
     let mut bundle = example("Bundle-BundleHepatitisPanel.json")?;
     let entries = bundle["entry"].as_array_mut().ok_or("the entries")?;
     entries.extend(organism("culture-a", "organism-a", "resistant"));
@@ -134,7 +132,15 @@ fn two_organisms_each_keep_their_own_antibiotic_result_in_one_event() -> Result<
         { "reference": "https://example.org/fhir/Observation/culture-a" },
         { "reference": "https://example.org/fhir/Observation/culture-b" }
     ]);
-    for (lane, mapped) in each_way(&bundle)? {
+    Ok(bundle)
+}
+
+#[test]
+fn two_organisms_each_keep_their_own_antibiotic_result_in_one_event() -> Result<(), Box<dyn Error>>
+{
+    // Both organisms are told under one test code, so an antibiotic result in an
+    // event without its organism could be either's.
+    for (lane, mapped) in each_way(&two_organisms()?)? {
         let mapped = mapped.map_err(|error| ferrohealth_server::run::chain(&error))?;
         let held: Vec<Vec<String>> = values_of_events(&mapped.composition)
             .into_iter()

@@ -258,6 +258,7 @@ fn page_reply(
         resource_type,
         left_out.another_step,
     ));
+    outcome.extend(issues::of_a_group_issue(left_out.of_a_group));
     outcome.extend(issues::not_admitted_issue(
         resource_type,
         left_out.not_admitted,

@@ -473,6 +473,35 @@ mappings:
             operator: "not empty"
           followedBy:
             mappings:
+              # Nothing else in the record tells the event of a panel from the one of the report, so its
+              # name does, and says whether the panel has a result of its own, such as an organism. No
+              # specification governs the two names: our own design.
+              - name: "panelMark"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$openehrRoot"
+                fhirCondition:
+                  targetRoot: "$fhirRoot"
+                  targetAttribute: "value"
+                  operator: "empty"
+                manual:
+                  - name: "ofResults"
+                    openehr:
+                      - path: "name/value"
+                        value: "Panel of results"
+              - name: "valuedPanelMark"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$openehrRoot"
+                fhirCondition:
+                  targetRoot: "$fhirRoot"
+                  targetAttribute: "value"
+                  operator: "not empty"
+                manual:
+                  - name: "ofAResult"
+                    openehr:
+                      - path: "name/value"
+                        value: "Result with results of its own"
               - name: "panelTime"
                 with:
                   fhir: "effective.as(DateTime)"
@@ -535,3 +564,124 @@ mappings:
                               fhir: "$fhirRoot"
                               openehr: "$openehrRoot"
                             slotArchetype: "CLUSTER.laboratory_test_analyte.v1"
+
+  # A panel goes out as an Observation that lists every result of its event. A panel with a result of
+  # its own, such as an organism, lists that one beside those that belong to it: the record keeps
+  # them together and does not say which of them is its own. Its status was not stored, so it is
+  # `unknown`, and that of the report when the report is withdrawn or cancelled.
+  - name: "panelsOut"
+    extension: "add"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.result"
+      openehr: "$archetype/data[at0001]/events[at0002]"
+    openehrCondition:
+      targetRoot: "$archetype/data[at0001]/events[at0002]"
+      targetAttribute: "name/value"
+      operator: "one of"
+      criteria:
+        - "Panel of results"
+        - "Result with results of its own"
+    followedBy:
+      mappings:
+        - name: "panelReference"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$reference"
+          reference:
+            resourceType: "Observation"
+            mappings:
+              - name: "panelProfile"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "panelIs"
+                    fhir:
+                      - path: "meta.profile"
+                        value: "http://hl7.eu/fhir/laboratory/StructureDefinition/Observation-resultslab-eu-lab"
+                      - path: "status"
+                        value: "unknown"
+                      - path: "category.coding.system"
+                        value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                      - path: "category.coding.code"
+                        value: "laboratory"
+                      - path: "category.coding.display"
+                        value: "Laboratory"
+                      - path: "performer.extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+                      - path: "performer.extension.valueCode"
+                        value: "unknown"
+              - name: "panelOfAWithdrawnReport"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "cancelledReport"
+                    fhir:
+                      - path: "status"
+                        value: "cancelled"
+                    openehrCondition:
+                      targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+                      targetAttribute: "defining_code/code_string"
+                      operator: "one of"
+                      criteria: "cancelled"
+                  - name: "reportInError"
+                    fhir:
+                      - path: "status"
+                        value: "entered-in-error"
+                    openehrCondition:
+                      targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+                      targetAttribute: "defining_code/code_string"
+                      operator: "one of"
+                      criteria: "entered-in-error"
+              - name: "panelHeld"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$openehrRoot"
+                followedBy:
+                  mappings:
+                    - name: "panelCode"
+                      with:
+                        fhir: "code"
+                        openehr: "data[at0003]/items[at0005]"
+                    - name: "panelEffective"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "time"
+                    - name: "panelResults"
+                      with:
+                        fhir: "hasMember"
+                        openehr: "data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
+                      followedBy:
+                        mappings:
+                          - name: "panelResultReference"
+                            with:
+                              fhir: "$fhirRoot"
+                              openehr: "$reference"
+                            reference:
+                              resourceType: "Observation"
+                              mappings:
+                                - name: "panelResult"
+                                  with:
+                                    fhir: "$fhirRoot"
+                                    openehr: "$openehrRoot"
+                                  slotArchetype: "CLUSTER.laboratory_test_analyte.v1"
+        # The bridge stores no specimen in the event of a panel; one that another application put there
+        # goes out with the report.
+        - name: "panelSpecimen"
+          with:
+            fhir: "$resource.specimen"
+            openehr: "data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1]"
+          followedBy:
+            mappings:
+              - name: "panelSpecimenReference"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Specimen"
+                  mappings:
+                    - name: "panelSpecimenHeld"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                      slotArchetype: "CLUSTER.specimen.v1"

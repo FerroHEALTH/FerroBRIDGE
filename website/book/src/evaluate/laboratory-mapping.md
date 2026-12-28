@@ -153,6 +153,21 @@ with its antibiotic results listed under it is one event, which holds the organi
 results. A panel with no value of its own has no place for its status, its interpretation, its
 notes, its method and its time of issue, and the answer names each.
 
+A read gives each panel as an `Observation` with its code and its time, whose `hasMember` lists
+every result of its event. An organism stands there beside its own antibiotic results, never beside
+those of another organism. The record does not say which of the results is the organism, so the
+`Observation` of the group has no value itself. The status of a panel is not stored and reads as
+`unknown`, or as that of the report when the report is withdrawn or cancelled.
+
+The event of a panel is told from the one of the report by its name, `Panel of results`, or
+`Result with results of its own` where the panel has a value. A report with panels that was stored
+before v0.0.46 has no such names. It is still refused as one that holds several values, and the
+answer names it. Send it again to store it with the names.
+
+A search for `Observation` with the set `annex-x` does not give an organism or its antibiotic
+results by themselves, since an antibiotic result alone does not say which organism it is about.
+The answer says how many it left out. Read them in their `DiagnosticReport`.
+
 Of every result, listed by the report or by a panel, the answer names the `performer`, the
 `specimen`, each `component` and the `dataAbsentReason` as not stored. The specimens the report
 itself lists are stored.

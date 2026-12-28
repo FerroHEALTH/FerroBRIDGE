@@ -53,6 +53,9 @@ pub(super) struct LeftOut {
     pub(super) somebody_else: usize,
     /// Those at a step of their activity that is none their context maps.
     pub(super) another_step: usize,
+    /// Those of a laboratory report that say what they belong to in the report
+    /// alone.
+    pub(super) of_a_group: usize,
     /// Those that are no resource of the type, by any other condition of their
     /// context.
     pub(super) not_admitted: usize,
@@ -66,8 +69,10 @@ impl LeftOut {
             &mut self.somebody_else
         } else if entry.is_admitted() {
             return false;
-        } else if by_step(plan) {
+        } else if asks(plan, "ism_transition") {
             &mut self.another_step
+        } else if asks(plan, "laboratory_test_result") {
+            &mut self.of_a_group
         } else {
             &mut self.not_admitted
         };
@@ -79,6 +84,7 @@ impl LeftOut {
     fn add(&mut self, other: Self) {
         self.somebody_else = self.somebody_else.saturating_add(other.somebody_else);
         self.another_step = self.another_step.saturating_add(other.another_step);
+        self.of_a_group = self.of_a_group.saturating_add(other.of_a_group);
         self.not_admitted = self.not_admitted.saturating_add(other.not_admitted);
     }
 }
@@ -403,16 +409,17 @@ impl Reading {
     }
 }
 
-/// Whether the context of `plan` takes the entries of its archetype by the step
-/// of their activity, so one it leaves out is at another step or at none.
-fn by_step(plan: &Plan<'_>) -> bool {
+/// Whether the condition the context of `plan` takes the entries of its archetype
+/// by reads the `part` of a path: the step of an activity, so one it leaves out is
+/// at another step or at none, or the laboratory result an analyte stands in.
+fn asks(plan: &Plan<'_>, part: &str) -> bool {
     let condition = plan.program.program().openehr_condition();
     condition.is_some_and(|condition| {
         condition
             .attributes()
             .iter()
             .any(|attribute| match attribute {
-                Target::Openehr(target) => target.path().to_string().contains("ism_transition"),
+                Target::Openehr(target) => target.path().to_string().contains(part),
                 Target::Fhir(_) => false,
             })
     })
