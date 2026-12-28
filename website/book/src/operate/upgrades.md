@@ -128,7 +128,9 @@ What to do depends on the sub-IDs (OBX-4) of the results that stand:
 
 - **They had sub-IDs:** ask the laboratory to send the whole culture again in one message, under the
   same sub-IDs, with every result that stands and the new ones. Each result then moves into the
-  group of its organism.
+  group of its organism. An antibiotic that came with a time of its own (OBX-14) can stand in a
+  report of its own, and whether it moves was not tried: look for an antibiotic that still stands
+  alone, and correct the record by hand.
 - **They had none:** ask the laboratory to take them back (OBX-11 `D`) and to send the whole culture
   again, each organism and its antibiotics with a sub-ID of their own. Both can be in one message.
 - **The laboratory can do neither:** correct the record by hand.

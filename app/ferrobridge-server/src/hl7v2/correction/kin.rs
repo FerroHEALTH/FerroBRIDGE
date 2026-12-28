@@ -33,6 +33,8 @@ pub struct Kin {
     pub plain: Option<Digest>,
     /// Its own time (OBX-14) when it is stored at another one, that of the results it stands with.
     pub own_time: Option<Measured>,
+    /// The time of its order (OBR-7), `None` when nobody states one.
+    pub ordered: Option<Measured>,
     /// Whether it is a code or a name, which can be that of an organism.
     pub is_name: bool,
     /// Whether it answers an antibiotic or is a number, which can be about an organism.
@@ -92,6 +94,7 @@ pub(super) fn each(message: &Message, store: &dyn Store) -> Vec<Kin> {
                 id: result.text(4).map(str::to_owned),
                 plain: Some(plain(store, result)),
                 own_time: None,
+                ordered: None,
                 is_name: result.field(5).is_some_and(Field::is_valued)
                     && !answers
                     && !is_long_text(result)

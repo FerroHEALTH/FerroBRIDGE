@@ -1920,6 +1920,7 @@ Later messages about such a culture:
 |---|---|
 | An antibiotic with the sub-ID of an organism that stands | It joins that organism |
 | An antibiotic whose organism is not certain | It is not stored, and is listed as `organism-unclear` |
+| A result under the sub-ID of an organism, whose order has another time (OBR-7) and which comes without that organism | It can be of another specimen, so it never joins that organism: it has a report of its own when its time is another one, and is listed as `organism-unclear` otherwise |
 | An antibiotic the organism has already, under a sub-ID written in another way (`1a` and then `1b`) or from another device | It is not stored, and is listed as `organism-unclear`: it can be of a second isolate |
 | A remark such as "ESBL positive" with the sub-ID of an organism | It joins that organism, with the antibiotics that come with it |
 | Antibiotics with a sub-ID in one message, with several times of their own (OBX-14) | Each joins its organism, with a warning (`W`) at each OBX-14 that is not stored. When the organisms stand in two reports, since they came with two times, or a number has no `S`, `I` or `R`, the message is stored in part or refused, and what is not stored is listed as `organism-unclear`: the laboratory sends the results of each organism in a message of its own |

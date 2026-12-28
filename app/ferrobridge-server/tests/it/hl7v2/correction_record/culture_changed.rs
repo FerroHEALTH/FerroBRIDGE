@@ -360,6 +360,60 @@ async fn an_antibiotic_with_a_time_of_its_own_finds_its_organism_again()
     Ok(())
 }
 
+/// `message` of a specimen that was taken four hours before the other ones (OBR-7).
+fn of_the_morning(message: &str) -> String {
+    let (noon, morning) = ("|20260925120000+0200|", "|20260925080000+0200|");
+    assert_eq!(1, message.matches(noon).count(), "{message}");
+    message.replace(noon, morning)
+}
+
+#[tokio::test]
+async fn a_result_of_another_specimen_joins_no_organism() -> Result<(), Box<dyn Error>> {
+    let first = [(ORGANISM, "1", "E. coli", "F"), (CIPRO, "1", "S", "P")];
+    let first = culture("ORU-1", 10, &first);
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.took(&timed(&first, &["13", "13"])).await?;
+    for (control, result) in [
+        ("ORU-2", (OXA, "1", "R", "F")),
+        ("ORU-3", (CIPRO, "1", "R", "F")),
+    ] {
+        let other = of_the_morning(&culture(control, 20, &[result]));
+        let why = "nothing says for certain which organism";
+        laboratory
+            .refuses_culture(&timed(&other, &["13"]), why)
+            .await?;
+    }
+    let same = timed(&culture("ORU-4", 30, &[(OXA, "1", "R", "F")]), &["13"]);
+    laboratory.took(&same).await?;
+    let expected = ["600-7 E. coli #1", "185-9 S", "6932-8 R"];
+    assert_eq!(
+        vec![block(OF_ONE, &expected)],
+        laboratory.one_culture().await?
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_specimen_without_times_of_its_results_has_a_report_of_its_own()
+-> Result<(), Box<dyn Error>> {
+    let first = [(ORGANISM, "1", "E. coli", "F"), (CIPRO, "1", "S", "F")];
+    let Some(laboratory) = Laboratory::with_culture(&first).await? else {
+        return Ok(());
+    };
+    let other = culture("ORU-2", 20, &[(OXA, "1", "R", "F")]);
+    laboratory.took(&of_the_morning(&other)).await?;
+    assert_eq!(
+        vec![
+            vec![block(OF_ONE, &["600-7 E. coli #1", "185-9 S"])],
+            vec![block(REPORT, &["6932-8 R"])],
+        ],
+        laboratory.blocks().await?
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_remark_and_an_antibiotic_join_the_organism_in_either_order() -> Result<(), Box<dyn Error>>
 {

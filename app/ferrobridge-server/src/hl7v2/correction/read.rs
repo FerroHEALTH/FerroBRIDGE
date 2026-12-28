@@ -342,6 +342,7 @@ fn relate(
             }
             let own = (unit.segments.first()).and_then(|place| own_times.get(place));
             unit.kin.own_time = own.map(|time| measured_at(store, time));
+            unit.kin.ordered.clone_from(&order.ordered);
             if let Some(block) = &mut unit.kin.block {
                 block.ordered.clone_from(&order.ordered);
             }
