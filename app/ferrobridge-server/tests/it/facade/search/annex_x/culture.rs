@@ -179,11 +179,11 @@ async fn results(harness: &Harness, composition: &Value) -> Result<Value, Box<dy
     let mut nodes = Vec::new();
     analytes(composition, &mut nodes);
     assert_eq!(5, nodes.len(), "{composition}");
-    found(harness, composition, nodes).await
+    found(harness, composition, nodes, "").await
 }
 
-/// Searches `harness` for the results with the value `value` in `composition`, whose
-/// rows the CDR answers for it alone, as for a search by its own code.
+/// Searches `harness` by the code of the cultures in `composition`, for which the CDR
+/// answers a row for the one with the value `value` alone.
 async fn results_of(
     harness: &Harness,
     composition: &Value,
@@ -193,21 +193,24 @@ async fn results_of(
     analytes(composition, &mut nodes);
     nodes.retain(|node| node.to_string().contains(&format!("\"{value}\"")));
     assert_eq!(1, nodes.len(), "{value}: {composition}");
-    found(harness, composition, nodes).await
+    // A row says which result it is of only where the search binds a node of one.
+    found(harness, composition, nodes, "&code=culture").await
 }
 
-/// Searches `harness`, whose CDR answers a row for each of `nodes` in `composition`.
+/// Searches `harness` for results and `more`, whose CDR answers a row for each of
+/// `nodes` in `composition`.
 async fn found(
     harness: &Harness,
     composition: &Value,
     nodes: Vec<&Value>,
+    more: &str,
 ) -> Result<Value, Box<dyn Error>> {
     let rows: Vec<Value> = nodes
         .into_iter()
         .map(|node| json!([EHR_ID, VERSION_ONE, composition, node, node, node]))
         .collect();
     mount_rows(&harness.cdr, &rows).await;
-    let (status, body) = get(harness, &format!("{RESULTS}{SUBJECT}")).await?;
+    let (status, body) = get(harness, &format!("{RESULTS}{SUBJECT}{more}")).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     Ok(body)
 }
