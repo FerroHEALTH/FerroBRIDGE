@@ -186,8 +186,8 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Takes the maps from each request for a code of a specimen that names another coding
-    /// system than the one its map translates, so that the code stays as it was sent.
+    /// Takes the maps from each request for a specimen type that names another coding system
+    /// than the one its map translates, so that the code stays as it was sent.
     ///
     /// `LIQ^Liquor^99LAB` is cerebrospinal fluid at its laboratory, and `LIQ` a liquid in HL7
     /// table 0487. A name the message gives a system is asked of `terminology` when it is
@@ -199,14 +199,15 @@ impl<'a> Run<'a> {
     /// Returns [`MapError::Registry`] when the server refuses a search or cannot be reached.
     // NOTE: HL7 v2.5.1 §2.A.1.13, `CWE`: a coding system that is not present means "HL7 coding
     // system", and component 3 "identifies the coding scheme being used in the identifier".
-    // TODO(#3663): the codes of other resources.
+    // TODO(#3663): the other codes of a specimen, and those of other resources.
     pub(super) async fn leave_other_systems(
         &mut self,
         terminology: &Terminology,
     ) -> Result<(), MapError> {
         for request in &mut self.requests {
             let resource = self.resources.get(request.leaf.resource);
-            let is_specimen = resource.is_some_and(|one| one.type_name == "Specimen");
+            let is_type = resource.is_some_and(|one| one.type_name == "Specimen")
+                && matches!(request.leaf.slots.as_slice(), [slot] if &*slot.name == "type");
             let Some(name) = request.sent.system.as_deref() else {
                 continue;
             };
@@ -215,7 +216,7 @@ impl<'a> Run<'a> {
                 .groups
                 .iter()
                 .any(|one| is_name_of(name, &one.source));
-            if !is_specimen || request.kept != Kept::Concept || is_table(name) || is_named {
+            if !is_type || request.kept != Kept::Concept || is_table(name) || is_named {
                 continue;
             }
             let oid = name.strip_prefix("urn:oid:").unwrap_or(name);

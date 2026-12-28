@@ -26,7 +26,7 @@ use crate::operations::hl7v2_laboratory_out::observations_of;
 const OF_THE_SENDER: &str = "https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local/LAB/NORTHLAB";
 
 /// What the sender is told of a value without a coding system.
-const WITHOUT_SYSTEM: &str = "this value has a code and names no coding system";
+const WITHOUT_SYSTEM: &str = "this code names no coding system";
 
 /// The text, the code and the code's system of each `ELEMENT` `id` of `node`.
 fn coded(node: &Value, id: &str) -> Vec<[Value; 3]> {
@@ -235,11 +235,16 @@ async fn a_specimen_code_of_another_system_keeps_its_name_and_its_system()
 /// A system of fixed width fills a code up with spaces, which no code of FHIR may have.
 #[tokio::test]
 async fn a_specimen_code_with_spaces_refuses_no_report() -> Result<(), Box<dyn Error>> {
-    for code in ["WANG ", "WA  NG"] {
+    for (code, system) in [
+        ("WANG ", ""),
+        ("WA  NG", ""),
+        ("WANG ", "^L"),
+        ("WANG ", "^99LAB"),
+    ] {
         let (ack, reports) = answered(&[
             order("FILLED-1"),
             String::from("OBX|1|NM|2823-3^Potassium^LN||5.4|mmol/L|||||F"),
-            format!("SPM|1|SPC-1||{code}^Wangslijmvlies|||||||P"),
+            format!("SPM|1|SPC-1||{code}^Wangslijmvlies{system}|||||||P"),
         ])
         .await?;
         let report = reports.first().ok_or("a report")?;
