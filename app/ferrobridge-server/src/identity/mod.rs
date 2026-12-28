@@ -26,6 +26,7 @@ pub mod claims;
 pub mod created;
 pub mod death;
 pub mod derive;
+pub mod dispute;
 pub mod document;
 pub mod ehr;
 pub mod forget;
@@ -40,6 +41,7 @@ pub mod store;
 pub mod subject;
 pub mod vaccination;
 pub mod visit;
+pub mod wording;
 mod written;
 
 use core::fmt;

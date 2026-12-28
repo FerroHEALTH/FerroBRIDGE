@@ -151,7 +151,10 @@ pub(super) fn about(
         // The value alone tells them apart, so it is the whole of it and of one result.
         left.retain(|(_, _, stored)| unit.can_name(stored));
         match left.as_slice() {
-            [one] => Some(*one).filter(|(_, _, stored)| unit.said.value == stored.value),
+            [one] => Some(*one).filter(|(_, _, stored)| {
+                let said = unit.said.wording();
+                said.is_same_value(stored.wording())
+            }),
             _ => None,
         }
     };
@@ -361,14 +364,17 @@ mod tests {
             id: String::from("one"),
             frame,
             version: None,
+            sign: None,
             withdrawn_by: BTreeSet::new(),
             results: vec![Stored {
                 what: Digest::of(b"potassium"),
                 apart: None,
                 value: digest(value),
                 number: digest(value),
+                quantities: None,
                 verified: BTreeMap::new(),
                 pending: BTreeMap::new(),
+                disputed: BTreeMap::new(),
                 content: BTreeSet::new(),
                 mark: Mark::default(),
                 finality: Finality::Final,
@@ -409,6 +415,7 @@ mod tests {
                 number: digest(value),
                 is_bare: false,
                 fills: Vec::new(),
+                quantities: None,
                 clears: false,
                 content: BTreeSet::new(),
                 mark: Mark::default(),
@@ -579,6 +586,7 @@ mod tests {
         let written = |value: &str, written, number| {
             let mut unit = unit(value, 20, false);
             (unit.written, unit.said.number) = (written, number);
+            unit.said.is_bare = written == Written::Bare;
             unit
         };
         let words = written("withdrawn", Written::Words, None);

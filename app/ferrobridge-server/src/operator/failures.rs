@@ -38,7 +38,9 @@ use crate::change_feed::ReaderName;
 use crate::change_feed::dead_letter::DeadLetters;
 use crate::etl::launch::Launcher;
 use crate::etl::{Retry, RunOptions};
+use crate::facade::Facade;
 use crate::failures::queue::{Filter, Queue, Target};
+use crate::hl7v2::correction::signed::{self, Unaligned};
 use crate::inbound::store::InboxStore;
 use crate::misfiled::carry::CarryError;
 use crate::misfiled::{CheckError, Misfiled, Scope};
@@ -64,6 +66,8 @@ pub struct Failures {
     pub launcher: Option<Arc<Launcher>>,
     /// What moves a composition to the record of the person it belongs to.
     pub misfiled: Option<Arc<Misfiled>>,
+    /// What a report that says that a result is in dispute is changed through.
+    pub facade: Option<Arc<Facade>>,
 }
 
 impl FromRef<Failures> for Option<Arc<Queue>> {
@@ -81,6 +85,12 @@ impl FromRef<Failures> for Option<Arc<Launcher>> {
 impl FromRef<Failures> for Option<Arc<Misfiled>> {
     fn from_ref(failures: &Failures) -> Self {
         failures.misfiled.clone()
+    }
+}
+
+impl FromRef<Failures> for Option<Arc<Facade>> {
+    fn from_ref(failures: &Failures) -> Self {
+        failures.facade.clone()
     }
 }
 
@@ -178,7 +188,7 @@ async fn retry(
     axum::Json(settle): axum::Json<Settle>,
 ) -> Result<Response, Refused> {
     let decided = decided(&access, Decision::Retry, &settle)?;
-    let settled = settled(&queue, launcher.as_deref(), &settle.ids, &decided).await?;
+    let settled = settled((&queue, None), launcher.as_deref(), &settle.ids, &decided).await?;
     audited!(
         decided.by.as_str(),
         "failures-retry",
@@ -192,14 +202,16 @@ async fn retry(
 }
 
 /// `POST /operator/failures/dismiss`: settles each selected failure without
-/// running it again, through its lane.
+/// running it again, through its lane. One of a result in dispute stays open while its
+/// report still says so.
 async fn dismiss(
     Lane(queue): Lane<Queue>,
+    State(facade): State<Option<Arc<Facade>>>,
     access: Access,
     axum::Json(settle): axum::Json<Settle>,
 ) -> Result<Response, Refused> {
     let decided = decided(&access, Decision::Discard, &settle)?;
-    let settled = settled(&queue, None, &settle.ids, &decided).await?;
+    let settled = settled((&queue, facade.as_deref()), None, &settle.ids, &decided).await?;
     audited!(
         decided.by.as_str(),
         "failures-dismiss",
@@ -455,7 +467,7 @@ fn selected(ids: &[u64]) -> Result<(), Refused> {
 /// Returns the refusal of a retry run that did not start, which settles no
 /// failure, or of a queue that could not be read or written.
 async fn settled(
-    queue: &Queue,
+    (queue, facade): (&Queue, Option<&Facade>),
     launcher: Option<&Launcher>,
     ids: &[u64],
     decided: &Decided,
@@ -503,7 +515,7 @@ async fn settled(
             Some(target) if decided.decision == Decision::Retry && !target.can_retry() => {
                 OutcomeKind::NotReadable
             }
-            Some(target) => lane_settled(queue, target, decided).await?,
+            Some(target) => lane_settled((queue, facade), target, decided).await?,
         };
         outcomes.push(Outcome { id: *id, outcome });
     }
@@ -517,7 +529,7 @@ async fn settled(
 /// # Errors
 /// Returns the refusal of a store that could not be written.
 async fn lane_settled(
-    queue: &Queue,
+    (queue, facade): (&Queue, Option<&Facade>),
     target: &Target,
     decided: &Decided,
 ) -> Result<OutcomeKind, Refused> {
@@ -551,6 +563,11 @@ async fn lane_settled(
             _,
             _,
         ) => {
+            if let (failures::Lane::Hl7v2, Some(facade)) = (target.lane, facade)
+                && let Err(error) = Box::pin(signed::close(facade, &target.record_key)).await
+            {
+                return still_shown(queue, target, &error).await;
+            }
             let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
             crate::failures::decided(&mut tx, (target.lane, &target.record_key), decided)
                 .await
@@ -564,6 +581,26 @@ async fn lane_settled(
         OutcomeKind::Done
     } else {
         OutcomeKind::Closed
+    })
+}
+
+/// Returns what became of `target`, whose report still says that its result is in dispute for
+/// `error`. The history of the failure says so too.
+///
+/// # Errors
+/// Returns the refusal of a queue that could not be written.
+async fn still_shown(
+    queue: &Queue,
+    target: &Target,
+    error: &Unaligned,
+) -> Result<OutcomeKind, Refused> {
+    tracing::warn!(failure = target.id, error = %ferrohealth_server::run::chain(error), "a failure stays open: its report still says that a result is in dispute");
+    let text = format!("not closed: {error}");
+    let noted = queue.noted((target.lane, &target.record_key), &text).await;
+    noted.map_err(|error| unavailable(&error))?;
+    Ok(match error {
+        Unaligned::Changed => OutcomeKind::ReportChanged,
+        _ => OutcomeKind::ReportNotReached,
     })
 }
 

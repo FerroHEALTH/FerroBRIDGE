@@ -20,6 +20,7 @@ use crate::facade::ingest::Ingested;
 use crate::hl7v2::pending::Listing;
 use crate::hl7v2::status::{CORRECTED_UNFINISHED, UNFINISHED};
 use crate::identity::result::Report;
+use crate::identity::wording::Likeness;
 
 /// A report with a result that is not final: its `fullUrl`, its own and those of these
 /// results, and what its sender is told.
@@ -59,7 +60,10 @@ impl Settling<'_> {
     pub(super) fn note_units(&mut self, planned: &[Planned<'_, '_>]) {
         let stays = planned.iter().filter(|(one, stood, plan)| {
             matches!(plan, Some(Plan::Same | Plan::Kept))
-                && stood.is_some_and(|stored| one.unit.said.leaves_unit_out(stored))
+                && stood.is_some_and(|stored| {
+                    let said = one.unit.said.wording();
+                    said.likeness(stored.wording()) == Likeness::LeavesUnitOut
+                })
         });
         let places: Vec<usize> = stays
             .flat_map(|(one, _, _)| one.unit.segments.iter().copied())

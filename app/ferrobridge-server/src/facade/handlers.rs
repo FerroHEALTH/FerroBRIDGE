@@ -24,6 +24,7 @@ mod batch;
 pub(crate) mod complete;
 mod conditional;
 mod dispatch;
+mod disputed;
 mod entry_plan;
 mod narrative;
 pub(crate) mod not_given;

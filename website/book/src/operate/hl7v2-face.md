@@ -1745,8 +1745,8 @@ twenty-nine are stored, and that one is not.
 
 **Read these entries of the failures queue every day.** The answer is `AA`, so a laboratory
 that does not read the `ERR` takes a correction (`C`) or a withdrawal (`D`, `W`) in it as
-made. It was not made: the old value still stands, and the queue alone says so at the
-hospital.
+made. It was not made: the old value still stands. The report calls it in dispute, and the
+queue has the reason.
 
 - **The sender** gets `AA` with a warning (`W`) at that OBX, before any other `ERR`. HL7
   v2.5.1 has one code for a whole message (§2.9.2.2). After an `AE` many senders send the
@@ -1759,10 +1759,32 @@ hospital.
 - **The record** keeps what it held of that test. A result of several OBX is held back whole.
 - **A test the record holds nothing of** stands by its name when the message alone shows what
   is wrong: `X` or `I` with a value, no status, OBX-11 `U`, a value or a code that cannot be
-  stored, also when only the mapping finds that out (the warning and the entry then say its reason), or a time (OBX-14) that is none. It
-  has no value, the status Registered and the comment "FerroBRIDGE: a result of this test
-  arrived and was not stored. Ask the laboratory.", so the report is Partial. The right
-  result takes its place without `C` and closes the entry. Any other entry stays open until a person closes it.
+  stored, also when only the mapping finds that out (the warning and the entry then say its
+  reason), or a time (OBX-14) that is none. It has no value, the status Registered and the
+  comment "FerroBRIDGE: a result of this test arrived and was not stored. Ask the
+  laboratory.", so the report is Partial. The right result takes its place without `C` and
+  closes the entry.
+- **A value in dispute** stands as the laboratory verified it. When the refused result says
+  something else about it (another value, `X`, `""`, or a correction or withdrawal that was not
+  made), the report is Partial and has the comment "FerroBRIDGE: the laboratory sent something
+  else about Potassium, and it was not stored. What this report says of it may not hold. Ask the
+  laboratory." When other results were held back with it, the comment says "Potassium and the
+  results that belong to it". The same value with another comment, range or method is in the
+  queue alone, and so is the same number with its unit in one of the two alone.
+- **Over FHIR** the `DiagnosticReport` is `partial` and has the comment as an extension, and the
+  `Observation` of that test has the same words as a `note`, also when it is read or found alone.
+  Its status stays the one the laboratory gave.
+- **The same number written otherwise** is the same value: 5.40 and 5.4. The unit has to be written
+  the same or have the same UCUM code (`mmol/L^^UCUM`); nothing is converted and no unit is
+  guessed. `5,4` is no number in HL7 v2, so it is a text and another value than 5.4. A result
+  stored by an earlier release is compared as it was written. A unit that one of the two
+  messages alone gives says nothing against the other ([above](#a-number-with-and-without-its-unit)).
+- **The dispute ends** when the laboratory corrects or withdraws the test in a later message, or
+  sends the final result of one that was not final, or when a person dismisses the entry after
+  asking. The comment goes in a new version of the report, and the entry closes after that one is
+  stored. A report that somebody changed in the
+  CDR by hand is not touched: an entry stays open, and says so, while the report still has the
+  comment about its test. Another dispute of the same report keeps none open.
 - **What is about the held result** is held back with it, so an antibiogram does not stand
   beside another organism of the record than the one its message names:
   - each order whose parent result (OBR-26) it is. An order that names another order of the
@@ -1792,6 +1814,15 @@ The message is still refused whole, with `AE`, when
   with the next report;
 - a mapping of your own stores no status, so a line without a value would read as final;
 - the bridge keeps no failures queue, so nobody at the hospital would hear of the result.
+
+A message that is refused whole because its results dispute what stands, such as `4.5 F` alone
+over a verified 5.4, shows in the report as well, by the same rules as above. Nothing else of
+the message is written. The queue then lists each of its results and not the message, so the
+entry closes when the laboratory settles the test. The `ERR` of the `AE` says that the report is
+marked. It leaves that out when the CDR did not answer or somebody changed the report by hand:
+the entry is open then, and the same message sent again marks the report once the CDR answers. A
+message that is refused for anything else marks no report, such as one for another patient, one
+that cannot be read, or one that does not say which result it is about.
 
 When a correction names another specimen or time than the report that stands, or the whole
 report has to be replaced, all results of that report are held back, and those of the other

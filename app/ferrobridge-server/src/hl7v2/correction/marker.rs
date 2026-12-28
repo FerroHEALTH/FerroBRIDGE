@@ -63,6 +63,7 @@ pub(super) fn of(unit: &Unit, key: Option<&str>) -> Unit {
             number: None,
             is_bare: false,
             fills: Vec::new(),
+            quantities: None,
             clears: false,
             content: BTreeSet::from([comment.clone()]),
             mark: Mark {
@@ -152,7 +153,7 @@ impl Settling<'_> {
         let told = stands
             .into_iter()
             .filter(|stored| stored.value.is_some() || !stored.finality.is_open());
-        let told: Vec<Option<Digest>> = told.map(|stored| stored.value.clone()).collect();
+        let told: Vec<Stored> = told.cloned().collect();
         if !told.is_empty() {
             self.stood.insert(one.sequence(), told);
         }

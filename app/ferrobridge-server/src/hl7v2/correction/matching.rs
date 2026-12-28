@@ -240,7 +240,8 @@ pub(super) fn holding(
     // A result that names no device is one of those that stand when it says the same, and is
     // judged against the first when nothing but the device tells them apart.
     let same = fitting.iter().find(|(_, report)| {
-        same_test(report, &sent.unit.said).any(|stored| stored.value == sent.unit.said.value)
+        let mut stands = same_test(report, &sent.unit.said);
+        stands.any(|stored| sent.unit.said.wording().is_one_value(stored.wording()))
     });
     let alike = fitting
         .first()

@@ -175,7 +175,7 @@ pub(super) fn leaves_open(report: &Report, planned: &[Planned<'_, '_>]) -> bool 
 fn says_less(planned: &Planned<'_, '_>) -> bool {
     let (one, stood, plan) = planned;
     (matches!(plan, Some(Plan::Same | Plan::Kept)) || gives_none(planned))
-        && stood.is_some_and(|stored| !stored.content.is_subset(&one.unit.said.content))
+        && stood.is_some_and(|stored| stored.wording().adds_to(one.unit.said.wording()))
 }
 
 /// Returns the name of each result that says something and is not taken in: the
@@ -185,7 +185,7 @@ pub(super) fn left_out(planned: &[Planned<'_, '_>]) -> BTreeSet<String> {
         .iter()
         .filter(|(one, stood, plan)| {
             matches!(plan, Some(Plan::Kept | Plan::Older))
-                && stood.is_some_and(|stored| !one.unit.said.content.is_subset(&stored.content))
+                && stood.is_some_and(|stored| one.unit.said.wording().adds_to(stored.wording()))
         })
         .map(|(one, _, _)| one.name())
         .collect()
@@ -252,6 +252,7 @@ mod tests {
                     number: None,
                     is_bare: false,
                     fills: Vec::new(),
+                    quantities: None,
                     clears: false,
                     content: BTreeSet::from([value]),
                     mark: Mark::default(),
@@ -270,7 +271,9 @@ mod tests {
             value: one.unit.said.value,
             verified: one.unit.said.verified,
             pending: BTreeMap::new(),
+            disputed: BTreeMap::new(),
             number: None,
+            quantities: None,
             content: one.unit.said.content,
             mark: Mark::default(),
             finality: one.unit.said.status.finality(),
@@ -286,6 +289,7 @@ mod tests {
             id: String::from("one"),
             frame: Frame::default(),
             version: None,
+            sign: None,
             results: vec![stored(sent("K", "F")), stored(sent("Na", "R"))],
             withdrawn_by: BTreeSet::new(),
         };

@@ -12,23 +12,7 @@
 
 use super::plan::{Plan, Said, Status};
 use crate::identity::result::Stored;
-
-impl Said {
-    /// Whether it is the number of `stored`, which stands without a unit of its sender, and
-    /// says otherwise which one it has.
-    #[must_use]
-    pub fn completes(&self, stored: &Stored) -> bool {
-        let value = stored.value.as_ref();
-        value.is_some_and(|value| self.fills.contains(value))
-    }
-
-    /// Whether it is the number of `stored` and leaves the unit out that stands with it.
-    #[must_use]
-    pub fn leaves_unit_out(&self, stored: &Stored) -> bool {
-        let is_one = self.number.is_some() && self.number == stored.number;
-        self.is_bare && is_one && self.value != stored.value && !self.completes(stored)
-    }
-}
+use crate::identity::wording::Likeness;
 
 /// Returns what `said`, which corrects nothing, does to `stored` when a unit alone tells the
 /// two numbers apart. `None` for any other value, and when what a reader judges the value by
@@ -38,16 +22,20 @@ pub(super) fn by_unit(stored: &Stored, said: &Said, older: bool) -> Option<Plan>
         return None;
     }
     let (stands, comes) = (&stored.mark.read, &said.mark.read);
-    if said.leaves_unit_out(stored) && comes.is_subset(stands) {
-        let adds = !said.content.is_subset(&stored.content);
-        return Some(if adds { Plan::Kept } else { Plan::Same });
+    match said.wording().likeness(stored.wording()) {
+        Likeness::LeavesUnitOut if comes.is_subset(stands) => {
+            let adds = said.wording().adds_to(stored.wording());
+            Some(if adds { Plan::Kept } else { Plan::Same })
+        }
+        Likeness::Completes if said.status == Status::Final && stands.is_subset(comes) => {
+            Some(if older {
+                Plan::Older
+            } else {
+                Plan::Replace { corrects: false }
+            })
+        }
+        _ => None,
     }
-    let is_whole = said.status == Status::Final && said.completes(stored);
-    (is_whole && stands.is_subset(comes)).then_some(if older {
-        Plan::Older
-    } else {
-        Plan::Replace { corrects: false }
-    })
 }
 
 #[cfg(test)]
@@ -85,7 +73,9 @@ mod tests {
             value: said.value,
             verified: said.verified,
             pending: BTreeMap::new(),
+            disputed: BTreeMap::new(),
             number: said.number,
+            quantities: said.quantities,
             content: said.content,
             mark: said.mark,
             corrected: None,
@@ -103,6 +93,7 @@ mod tests {
             (["NM", "5.4", "^^UCUM", ""], ["NM", "5.40", "mmol/L", ""]),
             (["NM", "5.4", "", ""], ["NM", "5.4", "mmol/L", "3.5-5.0"]),
             (["SN", "<^0.8", "", ""], ["SN", "<^0.8", "mg/L", ""]),
+            (["NM", "5.4", "", ""], ["NM", "5.40", "mmol/L^^UCUM", ""]),
         ] {
             let stands = stored(said(10, bare));
             let filled = Ok(Plan::Replace { corrects: false });
@@ -119,6 +110,8 @@ mod tests {
             let bare = said(20, ["NM", "5.4", "", range]);
             assert_eq!(Ok(plan), decide(&stands, &bare), "{range}");
         }
+        let long = said(20, ["NM", "5.40", "", "3.5-5.0"]);
+        assert_eq!(Ok(Plan::Same), decide(&stands, &long), "written otherwise");
     }
 
     #[test]

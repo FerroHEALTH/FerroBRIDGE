@@ -21,11 +21,16 @@ use crate::operations::hl7v2_laboratory::nodes;
 const IN_PART: &str = "only a part of this message is stored";
 
 /// The reason code of the cases of the issue.
-const FINAL: &str = "result-already-final";
+pub(super) const FINAL: &str = "result-already-final";
 
 /// The message `control` of `minute` with `results`, all of the device `device` (OBX-18)
 /// when it is not empty.
-fn of(control: &str, minute: u8, results: &[(&str, &str, &str)], device: &str) -> String {
+pub(super) fn of(
+    control: &str,
+    minute: u8,
+    results: &[(&str, &str, &str)],
+    device: &str,
+) -> String {
     let message = Oru {
         control,
         minute,
@@ -46,7 +51,11 @@ fn of(control: &str, minute: u8, results: &[(&str, &str, &str)], device: &str) -
 impl Laboratory {
     /// Sends `message`, which is stored without the result at the OBX `place`, and returns
     /// what its sender is told of that one.
-    async fn stored_in_part(&self, message: &str, place: usize) -> Result<String, Box<dyn Error>> {
+    pub(super) async fn stored_in_part(
+        &self,
+        message: &str,
+        place: usize,
+    ) -> Result<String, Box<dyn Error>> {
         let ack = self.serving.send(message.as_bytes()).await?;
         assert!(ack.contains("MSA|AA|"), "{ack}");
         let warned = told(&ack, IN_PART)?;
@@ -294,7 +303,7 @@ async fn a_result_that_cannot_be_read_touches_no_value_that_stands() -> Result<(
 }
 
 /// The code of an organism, of a susceptibility and of a count.
-const ORGANISM: &str = "600-7";
+pub(super) const ORGANISM: &str = "600-7";
 /// Oxacillin.
 const OXACILLIN: &str = "6932-8";
 /// A count of leucocytes.
@@ -317,7 +326,7 @@ const SHAPES: [&str; 6] = ["group", "behind", "parent", "child", "loose", "neith
 /// order about the organism (OBR-26) or about its order (OBR-29), in one order with it
 /// without a sub-ID of its own, or in one order and no sub-ID at all. A count beside them
 /// is of neither.
-fn culture(control: &str, minute: u8, organism: &str, shape: &str) -> String {
+pub(super) fn culture(control: &str, minute: u8, organism: &str, shape: &str) -> String {
     let id = if shape == "neither" { "" } else { "1" };
     let head = of(control, minute, &[], "");
     let organism = format!("OBX|1|{}\r", organism.replace("ID", id));
@@ -457,15 +466,18 @@ async fn a_message_is_refused_whole_when_nothing_else_can_be_stored() -> Result<
     laboratory.accepted(PANEL).await?;
     let before = laboratory.report().await?;
     let both = [(POTASSIUM, "4.5", "F"), (SODIUM, "128", "F")];
-    // Every result is refused, and the bridge would not find the others of an order without a number.
-    let numbered = of("ORU-2", 20, &both, "");
+    // The bridge would not find the others of an order without a number, and every result is refused.
     let results = [(POTASSIUM, "4.5", "X"), (CHLORIDE, "101", "F")];
     let unnumbered = of("ORU-3", 20, &results, "").replace("|FILLED-1|", "||");
-    for message in [numbered, unnumbered] {
+    let numbered = of("ORU-2", 20, &both, "");
+    // The second one disputes two values that stand, so a version of the report says so (#3581).
+    for (message, version, status) in [(unnumbered, "1", "Final"), (numbered, "2", "Partial")] {
         let ack = laboratory.serving.send(message.as_bytes()).await?;
         assert!(ack.contains("MSA|AE|"), "{ack}");
         assert!(!ack.contains(IN_PART), "{ack}");
-        assert_eq!(before, laboratory.report().await?);
+        let expected = (version.to_owned(), before.1.clone());
+        assert_eq!(expected, laboratory.report().await?);
+        assert_eq!(status, laboratory.lines().await?.0);
     }
     Ok(())
 }
@@ -528,7 +540,7 @@ async fn the_queue_lists_a_result_that_stands_twice_once() -> Result<(), Box<dyn
 
 impl Laboratory {
     /// Returns each standing composition as text.
-    async fn compositions(&self) -> Result<Vec<String>, Box<dyn Error>> {
+    pub(super) async fn compositions(&self) -> Result<Vec<String>, Box<dyn Error>> {
         let rows = self
             .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
             .await?;
@@ -536,7 +548,7 @@ impl Laboratory {
     }
 
     /// Returns the version of each standing composition.
-    async fn report_versions(&self) -> Result<Vec<String>, Box<dyn Error>> {
+    pub(super) async fn report_versions(&self) -> Result<Vec<String>, Box<dyn Error>> {
         let rows = self
             .rows("SELECT c/uid/value FROM EHR e CONTAINS COMPOSITION c")
             .await?;

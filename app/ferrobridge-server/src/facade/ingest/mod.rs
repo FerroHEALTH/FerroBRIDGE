@@ -406,7 +406,7 @@ pub enum Recognised {
     Unknown,
     /// The source repeats one the map consumed, so nothing is committed and
     /// the answer names the composition the first delivery produced.
-    Replayed(Written),
+    Replayed(Box<Written>),
     /// The map consumed another version of the source's `id`, so the create
     /// commits a later version of the composition that version produced.
     Revised(ConsumedSource),

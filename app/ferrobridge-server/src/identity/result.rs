@@ -16,7 +16,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::identity::dispute::{self, Disputes, Sign};
 use crate::identity::placed::{Digest, Record};
+use crate::identity::wording::{Quantities, Wording};
 
 /// Whether a later result may take the place of one without saying that it
 /// corrects it.
@@ -89,6 +91,10 @@ pub struct Stored {
     /// earlier release.
     #[serde(default)]
     pub number: Option<Digest>,
+    /// The numbers of the value with their units, `None` for another value and in a row of an
+    /// earlier release.
+    #[serde(default)]
+    pub quantities: Option<Quantities>,
     /// Each thing the message said of it but its status, so that a later one is
     /// seen to say less.
     pub content: BTreeSet<Digest>,
@@ -100,6 +106,9 @@ pub struct Stored {
     /// that by. It goes once a value comes or an `X`.
     #[serde(default)]
     pub pending: BTreeMap<Digest, String>,
+    /// The results that were refused for it and wait for a person.
+    #[serde(default)]
+    pub disputed: Disputes,
     /// What tells it from another, and what a reader judges it by.
     pub mark: Mark,
     /// Whether it is final.
@@ -123,6 +132,19 @@ pub struct Stored {
 }
 
 impl Stored {
+    /// Returns how it is worded.
+    #[must_use]
+    pub const fn wording(&self) -> Wording<'_> {
+        Wording {
+            value: self.value.as_ref(),
+            number: self.number.as_ref(),
+            quantities: self.quantities.as_ref(),
+            content: &self.content,
+            is_bare: false,
+            fills: &[],
+        }
+    }
+
     /// Returns the test and its sub-ID, whichever device measured it.
     #[must_use]
     pub fn test(&self) -> &Digest {
@@ -307,6 +329,9 @@ pub struct Report {
     /// The last version of its composition up to which the bridge alone wrote it,
     /// `None` when no row says so yet.
     pub version: Option<String>,
+    /// What it shows of the results in dispute, `None` when it shows nothing of any.
+    #[serde(default)]
+    pub sign: Option<Sign>,
     /// Its results, in the order the bridge met them.
     pub results: Vec<Stored>,
     /// The messages that took these results back, each by its sender, its MSH-10 and its
@@ -373,6 +398,7 @@ impl ResultRecord {
             id: id.to_owned(),
             frame: held.map_or(frame, |report| report.frame.clone()),
             version: None,
+            sign: None,
             results: vec![result],
             withdrawn_by: BTreeSet::new(),
         });
@@ -403,6 +429,7 @@ impl ResultRecord {
                     .map(|stored| Stored {
                         at: one.at,
                         nodes: Vec::new(),
+                        disputed: dispute::settled(stored.disputed, one.at),
                         ..stored
                     }),
             );
@@ -702,7 +729,9 @@ mod tests {
             value: None,
             verified: BTreeMap::new(),
             pending: BTreeMap::new(),
+            disputed: BTreeMap::new(),
             number: None,
+            quantities: None,
             content: BTreeSet::new(),
             mark: Mark::default(),
             finality: Finality::Final,
@@ -719,6 +748,7 @@ mod tests {
                 id: String::from("one"),
                 frame: frame("08:00", &[], ""),
                 version: None,
+                sign: None,
                 results: tests.iter().map(result).collect(),
                 withdrawn_by: BTreeSet::new(),
             }],
@@ -841,6 +871,8 @@ mod tests {
             .replace(r#","withdrawn_by":[]"#, "")
             .replace(r#","unfound":[]"#, "")
             .replace(r#","told":null"#, "")
+            .replace(r#","disputed":{}"#, "")
+            .replace(r#","sign":null"#, "")
             .replace(r#","number":null"#, "");
         assert!(
             [
@@ -849,6 +881,8 @@ mod tests {
                 "withdrawn_by",
                 "unfound",
                 "told",
+                "disputed",
+                "sign",
                 "number"
             ]
             .iter()

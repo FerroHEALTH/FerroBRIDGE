@@ -326,7 +326,7 @@ impl Face {
             arrived,
         } = match tried {
             Ok(attempt) => attempt,
-            Err(settled) => return settled,
+            Err(settled) => return Box::pin(self.dispute(message, settled)).await,
         };
         tally.settled(&results, &known, &ready.bundle);
         let sent = (place, message, peer);
@@ -344,8 +344,7 @@ impl Face {
                     && refused.cause() == Some(Cause::NothingMapped) =>
             {
                 let (mut place, message, peer) = sent;
-                let mut settled = Settled::Repeated;
-                let mut is_part = false;
+                let (mut settled, mut is_part) = (Settled::Repeated, false);
                 if results.whole() && results.takes_back() {
                     let sent = (place.take(), message, peer);
                     settled = self.taken_back(results, &ingest, sent).await;
@@ -353,6 +352,8 @@ impl Face {
                         return settled;
                     }
                     is_part = true;
+                } else {
+                    Box::pin(self.look_again(results)).await;
                 }
                 tally.compare(message, &arrived);
                 match Box::pin(self.allergies_alone(&mut known, &ingest)).await {
@@ -367,8 +368,7 @@ impl Face {
                 match visit {
                     Some(visit) => {
                         let (stored, sent) = ((&ingest, &ready.bundle), (place, message, peer));
-                        let settled = self.visited(visit, stored, sent, &refused).await;
-                        told_after(is_part, settled)
+                        told_after(is_part, self.visited(visit, stored, sent, &refused).await)
                     }
                     None => settled,
                 }
@@ -457,7 +457,8 @@ impl Face {
         let (results, mut known) = self
             .results(made, (message, ready), (routed, Run::Delivery))
             .await?;
-        self.list_held(message, &results).await?;
+        let held = (results.held(), correction::held::OTHERS_KEPT);
+        self.list_held(message, held).await?;
         let unmapped = routed.mllp().unmapped_entries.into();
         let stated = results.stated(&ready.bundle);
         // A report reads its results through its references, so these say what is stated too.
@@ -606,6 +607,7 @@ impl Face {
         }
         let settled = known.settled(Some(&ingested));
         let mut twice = Vec::new();
+        let disputes = results.in_dispute();
         let recorded = match results
             .record((&self.facade, ingest), Some(&ingested))
             .await
@@ -617,6 +619,7 @@ impl Face {
         if let Some(settled) = unrecorded(recorded) {
             return settled;
         }
+        Box::pin(self.bring_in_line(disputes)).await;
         Box::pin(self.close(&settled, STORED)).await;
         if let Some(visit) = visit
             && let Err(fault) = visit.remember(&self.facade, Some(&ingested)).await
@@ -715,8 +718,12 @@ impl Face {
             tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a withdrawn result is not acknowledged: its import record could not be stored");
             return Settled::Unrecorded;
         }
+        let disputes = results.in_dispute();
         match results.record((&self.facade, ingest), None).await {
-            Ok(true) => Settled::Registered { untaken: 0 },
+            Ok(true) => {
+                Box::pin(self.bring_in_line(disputes)).await;
+                Settled::Registered { untaken: 0 }
+            }
             Ok(false) => Settled::Unrecorded,
             Err(error) => {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a withdrawn result is not acknowledged: that it is taken back could not be stored");

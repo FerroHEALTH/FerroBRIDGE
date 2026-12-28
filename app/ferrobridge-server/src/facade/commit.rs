@@ -26,6 +26,7 @@ use ferrohealth_smart::resource::Access;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
 use openehr_its::rest::generated::common::UpdateAudit;
 use openehr_its::rest::generated::common::UpdateAuditData;
+use openehr_rm::v1_2::common::generic::audit_details::AuditDetails;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentified;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -240,6 +241,44 @@ pub fn context(
                 source: Box::new(source),
             })?,
         ),
+    })
+}
+
+/// Returns the commit headers one composition write of the system `system_id` carries, with
+/// `description` as the reason of the change (RM Common IM, `AUDIT_DETAILS.description`).
+///
+/// # Errors
+///
+/// Returns [`CommitError::Template`] when the template identifier cannot travel.
+pub fn context_for(
+    change: Change,
+    (system_id, template): (&str, &str),
+    description: &str,
+) -> Result<CommitContext, CommitError> {
+    let mut context = context(change, system_id, template)?;
+    if let Some(audit) = &mut context.audit {
+        audit.description = Some(DvText::DvText(DvTextData {
+            value: String::from(description),
+            hyperlink: None,
+            formatting: None,
+            mappings: None,
+            language: None,
+            encoding: None,
+        }));
+    }
+    Ok(context)
+}
+
+/// Returns the reason of the change `audit` gives (RM Common IM, `AUDIT_DETAILS.description`).
+#[must_use]
+pub fn described(audit: &AuditDetails) -> Option<&str> {
+    let description = match audit {
+        AuditDetails::AuditDetails(audit) => audit.description.as_deref(),
+        AuditDetails::Attestation(attestation) => attestation.description.as_deref(),
+    }?;
+    Some(match description {
+        DvText::DvText(text) => text.value.as_str(),
+        DvText::DvCodedText(coded) => coded.value.as_str(),
     })
 }
 
