@@ -132,8 +132,8 @@ fn two_organisms_come_back_each_with_its_own_antibiotic_result() -> Result<(), B
         }
         groups.sort();
         assert_eq!(
-            vec![["organism-a", "resistant"], ["organism-b", "susceptible"]],
             groups,
+            [["organism-a", "resistant"], ["organism-b", "susceptible"]],
             "{set}"
         );
     }
