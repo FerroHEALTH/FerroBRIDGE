@@ -525,6 +525,9 @@ pub enum Loss {
     /// An element of the resource that the composition does not hold, going
     /// into openEHR ([`crate::engine::kept`]).
     NotStored,
+    /// The status of a result that was changed after it was final, which the composition has
+    /// no place for, so the result reads as a final one ([`crate::engine::kept::corrected`]).
+    Corrected,
     /// What the resources of the request say of a party beside the name and the
     /// one identifier the record holds of it, going into openEHR.
     PartyParts {
@@ -636,6 +639,9 @@ impl fmt::Display for Loss {
             Self::NotStored => {
                 f.write_str("the record does not hold this element, and it is stored without it")
             }
+            Self::Corrected => f.write_str(
+                "this result was changed after it was final, and the record has no place for that status: it is stored and reads as a final one. Replace the earlier result with it, since an earlier one that stays beside it still reads as right",
+            ),
             Self::PartyParts { ref parts } => write!(
                 f,
                 "the record holds the name and one identifier of this party, and does not hold {}",

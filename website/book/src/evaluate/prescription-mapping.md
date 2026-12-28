@@ -124,6 +124,11 @@ refuses a Bundle of any other type. `Mapping::resources_to_openehr` maps it
 into one composition and keeps the collection as received in the
 composition's `FEEDER_AUDIT.original_content`.
 
+The outcome and the composition's feeder audit name each element of the
+prescription, the dispense and their medicine that no row stores, such as
+`MedicationRequest.priority`. The template has no comment, so the record's
+reader does not see those names.
+
 `ReceivedComposition::instructed_by` names the order the dispense carries
 out in the `ACTION`'s `instruction_details`. That value is a `LOCATABLE_REF`
 to the order's versioned composition, which the caller resolves. The system

@@ -190,15 +190,33 @@ mappings:
                   resourceType: "Observation"
                   mappings:
                     # NOTE: R4 observation-status: a `preliminary` observation "may be incomplete or unverified".
+                    # Coming in, at0009 itself says that a device made it, so it holds the status.
                     - name: "unverified"
-                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "$fhirRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "status"
+                        operator: "one of"
+                        criteria: "preliminary"
                       manual:
                         - name: "device"
                           fhir:
                             - path: "status"
                               value: "preliminary"
+                          fhirCondition:
+                            targetRoot: "$fhirRoot"
+                            targetAttribute: "code.text"
+                            operator: "one of"
+                            criteria: "Device interpretation"
+
+                    - name: "device"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "interpretation"
+                          fhir:
                             - path: "code.text"
                               value: "Device interpretation"
 

@@ -785,3 +785,74 @@ fn a_prescription_that_is_not_to_be_carried_out_is_refused() {
         assert!(told.contains(&named), "{told}");
     }
 }
+
+/// The template of a prescription has no comment, so the outcome and the feeder audit are
+/// where a lost element is told.
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn what_a_received_prescription_loses_is_named() -> Result<(), Box<dyn Error>> {
+    let mut prescription = request();
+    prescription["priority"] = serde_json::json!("urgent");
+    prescription["courseOfTherapyType"] = serde_json::json!({"text": "Synthetic course"});
+    let mut supply = dispense();
+    supply["daysSupply"] = serde_json::json!({"value": 10});
+    supply["receiver"] = serde_json::json!([{"display": "Synthetic neighbour"}]);
+    let of_request: &[&str] = &[
+        "MedicationRequest.priority",
+        "MedicationRequest.courseOfTherapyType",
+        "MedicationRequest.status",
+        "Medication.ingredient[0]",
+    ];
+    let of_dispense: &[&str] = &[
+        "MedicationDispense.daysSupply",
+        "MedicationDispense.receiver[0]",
+        "Medication.ingredient[0]",
+    ];
+    for (context, resource, lost, kept) in [
+        (
+            REQUEST,
+            prescription,
+            of_request,
+            [
+                "MedicationRequest.requester",
+                "MedicationRequest.authoredOn",
+            ],
+        ),
+        (
+            DISPENSE,
+            supply,
+            of_dispense,
+            ["MedicationDispense.status", "MedicationDispense.quantity"],
+        ),
+    ] {
+        let mut sent: serde_json::Value = serde_json::from_str(&collection(&resource))?;
+        sent["entry"][1]["resource"]["ingredient"] =
+            serde_json::json!([{"itemCodeableConcept": {"text": "Synthetic ingredient"}}]);
+        let received = ReceivedResources::read(&sent.to_string())?;
+        let composition = mapping(context)?.resources_to_openehr(&received, &settings())?;
+        let named = composition.not_carried();
+        for path in lost {
+            assert!(named.iter().any(|one| one == path), "{path}: {named:?}");
+        }
+        for path in kept.into_iter().chain(["Medication.code"]) {
+            assert!(!named.iter().any(|one| one == path), "{path}: {named:?}");
+        }
+        let outcome = serde_json::to_string(&composition.outcome())?;
+        let written: serde_json::Value = serde_json::from_str(composition.composition())?;
+        let audit = written["feeder_audit"]["feeder_system_audit"].to_string();
+        for path in lost {
+            assert!(outcome.contains(path), "{path}: {outcome}");
+            assert!(audit.contains(path), "{path}: {audit}");
+        }
+        for told in [&outcome, &audit] {
+            assert!(
+                !told.contains("Synthetic ingredient"),
+                "a value is told: {told}"
+            );
+        }
+    }
+    Ok(())
+}

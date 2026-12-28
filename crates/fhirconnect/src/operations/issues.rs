@@ -92,6 +92,7 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         | Loss::UnmappedOccurrences { .. }
         | Loss::Unread { .. }
         | Loss::NotStored
+        | Loss::Corrected
         | Loss::PartyParts { .. }
         | Loss::InWords
         | Loss::Replaced { .. }

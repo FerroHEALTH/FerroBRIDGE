@@ -16,7 +16,8 @@ use fhir_types::codec::Value;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
 use super::allergies::ALLERGY;
-use super::allergy_rows::{Fate, Step};
+use super::allergy_rows::Fate;
+use super::allergy_rows::step::Step;
 use super::allergy_words::Word;
 use super::{Settling, Stands, Unsettled, away_from, row, stands};
 use crate::cdr::ids::EhrId;

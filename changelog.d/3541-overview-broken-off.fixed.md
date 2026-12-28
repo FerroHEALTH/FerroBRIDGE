@@ -1,1 +1,0 @@
-- The Overview of the console opens again after an OMOP ETL run was broken off, and names that run (#3541).

@@ -189,6 +189,182 @@ mappings:
           - path: "code"
             value: "provisional"
 
+  # NOTE: R4 Condition.clinicalStatus binds condition-clinical as required. A diagnosis that has ended goes
+  # into the status of CKM problem_qualifier.v2 with the code the sender gave, by the rows of the sets
+  # `annex-x` and `eps`, so it never reads as one that is there now (#3216). Each is closed on the way
+  # out as "diagnosticStatus" is.
+  - name: "activeInactive"
+    with:
+      fhir: "$resource.clinicalStatus.coding"
+      openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0000"
+    manual:
+      - name: "active"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0026"
+          - path: "value"
+            value: "Active"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "code"
+          operator: "one of"
+          criteria: "active"
+        fhir:
+          - path: "system"
+            value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+          - path: "code"
+            value: "active"
+      # FHIR R4 makes `recurrence` a child of `active`: the illness is there now. The occurrence
+      # alone does not say so, and beside a date of resolution it would read as past.
+      - name: "activeAgain"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0026"
+          - path: "value"
+            value: "Active"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "code"
+          operator: "one of"
+          criteria: "recurrence"
+        fhir:
+          - path: "system"
+            value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+          - path: "code"
+            value: "recurrence"
+      - name: "inactive"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0027"
+          - path: "value"
+            value: "Inactive"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "code"
+          operator: "one of"
+          criteria: "inactive"
+        fhir:
+          - path: "system"
+            value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+          - path: "code"
+            value: "inactive"
+
+  - name: "resolutionPhase"
+    with:
+      fhir: "$resource.clinicalStatus.coding"
+      openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0000"
+    manual:
+      - name: "resolved"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0084"
+          - path: "value"
+            value: "Resolved"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "code"
+          operator: "one of"
+          criteria: "resolved"
+        fhir:
+          - path: "system"
+            value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+          - path: "code"
+            value: "resolved"
+      - name: "relapsed"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0097"
+          - path: "value"
+            value: "Relapsed"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "code"
+          operator: "one of"
+          criteria: "relapse"
+        fhir:
+          - path: "system"
+            value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+          - path: "code"
+            value: "relapse"
+
+  - name: "remissionStatus"
+    with:
+      fhir: "$resource.clinicalStatus.coding"
+      openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0000"
+    manual:
+      - name: "inRemission"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0090"
+          - path: "value"
+            value: "In remission"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "code"
+          operator: "one of"
+          criteria: "remission"
+        fhir:
+          - path: "system"
+            value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+          - path: "code"
+            value: "remission"
+
+  - name: "occurrence"
+    with:
+      fhir: "$resource.clinicalStatus.coding"
+      openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0071]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0000"
+    manual:
+      - name: "recurrence"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0096"
+          - path: "value"
+            value: "Recurrence"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "code"
+          operator: "one of"
+          criteria: "recurrence"
+        fhir:
+          - path: "system"
+            value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+          - path: "code"
+            value: "recurrence"
+
   # What a reader is told of the status, by every part of the record that speaks of it. One rule
   # holds the rows, so a run into openEHR, which reads the rows below it, names one rule skipped.
   - name: "certainty"

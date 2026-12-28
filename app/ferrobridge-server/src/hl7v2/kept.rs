@@ -574,7 +574,7 @@ impl Face {
     }
 
     /// Records what `ingested` committed through `ingest`, and what it did to the visit.
-    /// Notes in `tally` what of it may stand in the record twice.
+    /// Notes in `tally` what of it a person has to look at.
     pub(super) async fn kept(
         &self,
         (ingest, ingested): (&Ingest<'_>, Ingested),
@@ -592,15 +592,15 @@ impl Face {
             return Settled::Unrecorded;
         }
         let settled = known.settled(Some(&ingested));
-        let mut twice = Vec::new();
+        let mut look_at = Vec::new();
         let recorded = match results
             .record((&self.facade, ingest), Some(&ingested))
             .await
         {
-            Ok(true) => known.record(&self.facade, &ingested, &mut twice).await,
+            Ok(true) => known.record(&self.facade, &ingested, &mut look_at).await,
             other => other,
         };
-        tally.twice(twice);
+        tally.look_at(look_at);
         if let Some(settled) = unrecorded(recorded) {
             return settled;
         }
