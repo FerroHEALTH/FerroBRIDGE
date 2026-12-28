@@ -49,6 +49,7 @@ eehrxf-euvac-vaccination-history.0.Composition Composition.type http://loinc.org
 eehrxf-euvac-vaccination-history.5.Immunization Immunization.vaccineCode http://snomed.info/sct|836398006
 eehrxf-imaging-mapped.0.Composition Composition.section.code http://loinc.org|11329-0
 eehrxf-imaging-mapped.0.Composition Composition.section.code http://loinc.org|18726-0,http://loinc.org|30954-2
+eehrxf-imaging-mapped.0.Composition Composition.section.code http://loinc.org|19005-8
 eehrxf-imaging-mapped.0.Composition Composition.section.code http://loinc.org|55111-9,http://loinc.org|29554-3
 eehrxf-imaging-mapped.0.Composition Composition.section.code http://loinc.org|55115-0
 eehrxf-imaging-mapped.0.Composition Composition.type http://loinc.org|24802-1,http://loinc.org|18748-4
@@ -118,5 +119,5 @@ eehrxf-test-report-ecg-device.5.Observation Observation.category http://terminol
 eehrxf-test-report-ecg-device.5.Observation Observation.code http://terminology.hl7.org/CodeSystem/v3-NullFlavor|OTH
 eehrxf-test-report-ecg.0.Composition Composition.section.code http://loinc.org|30954-2
 eehrxf-test-report-spirometry.0.Composition Composition.section.code http://loinc.org|30954-2
-total 127
-reviewed 5
+total 128
+reviewed 6
