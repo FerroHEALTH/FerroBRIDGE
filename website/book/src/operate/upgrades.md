@@ -95,14 +95,25 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 
 ### Erased and merged patients (0.0.47)
 
-- The first start builds indexes over the identity map of the state store. On a large
-  store that takes a while, and the server serves once it is done.
+- Stop every older replica first. The first start builds indexes over the identity map of
+  the state store, which takes a while on a large store, and the server serves once it is
+  done. An older replica cannot write meanwhile: it answers messages with `AR` and requests
+  with a `5xx`, and their senders have to send them again. A second new replica waits for
+  the first.
+- Erase nobody in the CDR until every replica runs 0.0.47. An older one that follows the
+  change feed forgets the patient numbers alone, and the feed does not name the erasure
+  again. Two messages about one patient at one moment are also kept apart only once the last
+  older replica is gone.
+- To go back, restore the backup: 0.0.46 refuses the store. The backup holds everybody who
+  was erased since, so [forget them again](patient-numbers.md#after-a-restore).
 - An erasure in the CDR now takes [everything the bridge keeps of
-  it](patient-numbers.md#an-erased-patient). For what was erased before the upgrade
-  the feed says nothing again, so what was kept of it stays.
+  it](patient-numbers.md#an-erased-patient), App State and health links included. For what
+  was erased before the upgrade the feed says nothing again: run [`ferrobridge
+  forget`](patient-numbers.md#without-the-change-feed) for it.
 - A write to `Patient/<pseudonym>` asks the patient index who the patient is now. It is
-  refused while the index does not answer, and with `422` when the index names several
-  pseudonyms and marks none as `old` ([After a merge](configuration.md#after-a-merge)).
+  refused while the index does not answer. It is refused with `422` when the index knows
+  nobody by the pseudonym, and when it names several and marks none as `old` ([After a
+  merge](configuration.md#after-a-merge)).
 
 ### Your own ADL 1.4 files (0.0.46)
 

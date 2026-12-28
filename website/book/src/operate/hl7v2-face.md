@@ -382,9 +382,11 @@ the patient with the identity source and ensure its one EHR
   §2.7), although the index is updated as a whole:
   - Two messages about one patient are read one after the other, also when they arrive at
     the same moment at two instances of FerroBRIDGE. A message that waited longer than ten
-    seconds for the other one is answered `AE`, and nothing of it is stored: send it
-    again. A message that failed half way holds the patient until it is sent again, for
-    five minutes at most.
+    seconds for the other one is answered `AR`, and its `ERR` says that another message
+    about the patient is still being stored: send it again. Let your interface engine
+    repeat a message on `AR`. A message that failed half way holds the patient until it is
+    sent again, for five minutes at most. When it is never sent again, the next update
+    that leaves the death out can reach the index without it, and without a warning.
   - A death that stands goes along with a message that does not name it. An A01, A04,
     A05, A08, A28 or A31 that leaves it out is answered with a warning at PID-30 that
     the patient stays recorded as dead. If the patient lives, send `N` or `""` in

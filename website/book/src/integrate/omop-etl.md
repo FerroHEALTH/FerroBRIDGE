@@ -254,7 +254,8 @@ foreign key to `PERSON` (CDM v5.4), so every `person_id` a run writes names a
      row: the composition is rolled back and counted in the run report, so
      the person contributes no data. A composition the query answers before the one
      that writes the `PERSON` row waits for it: the run reads it again after all
-     others. The visits of the person are written then too. A visit whose person
+     others, so a first load can take up to twice as long. The visits of the person are
+     written then too. A visit whose person
      has no row at the end of the run is not written, and the report lists it.
    - `create_on_first_sight` writes a placeholder row the first time a row or
      a visit names the EHR: `gender_concept_id`, `race_concept_id` and

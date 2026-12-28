@@ -961,9 +961,20 @@ does from v0.0.74.
 A write to `Patient/<pseudonym>` asks the same question. It goes to the EHR of the
 pseudonym the person has now, so after a merge to the survivor's, and after the undo
 to their own again. The bridge takes the pseudonym whose others are all marked `old`.
-When the index names others and marks none, the write is refused with `422`: name the
-patient by a number then. An index that refuses the question or does not answer refuses
-the write as it does the search.
+The index is asked for each write, whatever `[identity_source.cache]` holds. The write is
+refused in these cases:
+
+| The identity source answers | The write |
+|---|---|
+| `404`, or a `200` with an empty Bundle: it knows nobody by the pseudonym, or deleted the patient | `422`. Nothing is written for a patient the index does not know |
+| other pseudonyms, and none of them marked `old` | `422`. Sending it again, or naming the patient by a number, changes nothing: the index has to mark the older identifiers with `use` `old`, or say itself who survived |
+| `400`, `403`, a `5xx`, no answer, or one that cannot be read | `502` or `503` |
+
+One case the bridge cannot see. A survivor who has no pseudonym of their own yet is known
+by the old ones of the merged patients alone. Asked with one of those, FerroPIX names the
+others as `old` and does not say that the one asked with is old too, so the write goes to
+the EHR of that one. A read covers it, and nothing is lost. Name such a patient by a
+number: the index then gives them a pseudonym of their own.
 
 At its start the bridge asks this once with a pseudonym it makes up, and logs a
 warning when the identity source refuses the question. Let the bridge's client ask it

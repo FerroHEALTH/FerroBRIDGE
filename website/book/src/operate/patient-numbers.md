@@ -41,8 +41,12 @@ A digest cannot be asked.
 - Each number stands once, sealed with AES-256-GCM under a key of its own
   ([`[state.numbers]`](configuration.md#statenumbers)). It is found again by a
   keyed digest.
-- It is in the state store alone: never in the CDR, a log line, an error or an
-  answer of the operator API.
+- What this page is about is in the state store alone: never in the CDR, a log line, an
+  error or an answer of the operator API.
+- Two other places hold a patient number that is not sealed. The inbound intake holds the
+  number of each patient event it hands to the index. An audit record of `[audit]` names
+  the patient by number or by pseudonym, since it has to say whose data was touched
+  ([what stays](#what-stays)).
 - The keys are apart from every other key of the bridge, so you can keep and
   rotate them on their own.
 
@@ -59,30 +63,99 @@ A number that no composition refers to any more is deleted with the last one.
 
 ## An erased patient
 
-Erase in this order: the record in the CDR, then the patient in the patient index. The
-bridge hears of the first over the [change feed](../integrate/change-feed.md) and of the
-second over the feed of the index
-([`[identity_source.cache]`](configuration.md#identity_sourcecache)). It then removes
-from its state store:
+Before you erase an EHR, empty the **Patient record** lane of the failures queue for it,
+and finish the moves out of it and into it. A composition listed there may be another
+patient's ([After an undone merge](undone-merge.md)). The CDR erases it with the EHR, and
+nothing brings it back.
+
+Then erase in this order:
+
+1. The record in the CDR. The bridge hears of it over the
+   [change feed](../integrate/change-feed.md), or you
+   [tell it yourself](#without-the-change-feed).
+2. The patient in the patient index. The bridge hears of it over the feed of the index
+   ([`[identity_source.cache]`](configuration.md#identity_sourcecache)), or you tell it
+   yourself with the patient's number.
+
+It then removes from its state store:
 
 | When this is erased | What goes |
 |---|---|
 | A composition | the ids and identifiers of its resources, where each came from, its patient numbers, what HL7 v2 messages told of it (its visit, letter, results, vaccinations and allergies), and its entries in the failures queue |
-| An EHR | all of this for each composition in it, whose EHR it is, the claims of messages for it, and of a number that no other EHR has: the death and the patient events the index has taken |
+| An EHR | all of this for each composition in it, whose EHR it is, the claims of messages for it, and the App State, the launch Tasks and the health links kept for its patient under `Patient/<pseudonym>` |
+| A `Patient` party, in the CDR | whose party it is, and the App State, the launch Tasks and the health links kept under `Patient/<party id>` |
 | A patient, in the index | the numbers, the death and the patient events the index has taken |
 
 - A repeat changes nothing. An id the bridge does not know is no error.
-- A number that also came in for another EHR, or for a composition a person still has to
-  place, may be another patient's. What is known of that death stays.
-- A patient event the index has not taken yet stays until it has.
+- An erased EHR leaves what is known of a death. The patient may have a second EHR, and a
+  number may be another patient's by now. It goes when the index has deleted the patient.
+  Until then an update that leaves the death out does not make the patient alive again.
+- A health link that is removed answers its receivers no more. The audit records of its
+  creation and use stay, and none is written for its end.
 - A message that is sent again after the erasure is new to the bridge and is stored again
   when the CDR and the patient index take it. Stop the sender first.
-- The audit records stay, as the law asks of them. So do the parked events of the change
-  feed, which name records by id.
+- When a row cannot be read, because a newer release wrote it or its key is no longer in the
+  configuration, nothing of that erasure is removed. The change feed parks it, the failures
+  queue lists it, and the feed goes on. Repair the cause and choose **Retry**.
 
-A deployment without the change feed does not hear of an erasure in the CDR, and what
-this page lists for a composition and an EHR then stays. Follow the feed with at least one
-consumer when you store patient data.
+### Without the change feed
+
+The bridge hears of an erasure over the change feed when `[change_feed] source` is
+`ferroehr`, at least one consumer follows it, and the reader has its grant in the CDR
+([the change feed](../integrate/change-feed.md)). The `aql` source brings no erasure: an
+erased record is not in the answer of a query. FerroEHR writes no event at all while no
+reader is granted.
+
+For every other case there is a command. Use it without the feed, after you
+[restored a backup](#after-a-restore), and for what was erased before 0.0.47:
+
+```sh
+ferrobridge forget ehr <ehr_id> --operator "j.jansen" --reason "request 2026-114"
+ferrobridge forget composition <uid> --operator "j.jansen" --reason "request 2026-114"
+ferrobridge forget patient --system urn:oid:2.999.1 --number-file number.txt \
+  --operator "j.jansen" --reason "request 2026-114"
+```
+
+- It takes one EHR, one composition or one patient number, and no list. The number comes
+  from a file, or with `-` from standard input, since a command line is seen by every user
+  of the machine.
+- It asks first. The CDR has to answer that it does not hold the EHR or the composition,
+  and the patient index that it knows nobody by the number. It erases nothing there. While
+  one of them still holds it, or does not answer, the command stops.
+- The CDR answers the same for a record that the bridge's client may not read. Make sure
+  that the record was erased.
+- It stops while a composition of it waits in the **Patient record** lane or is being moved,
+  and names it.
+- It says what it removes. It removes it when you add `--confirm`.
+- It keeps who asked, when and why in the record of the operators' actions. Name no
+  patient in the reason. When this cannot be kept, nothing is removed.
+- Its answer is the same for an id the bridge never knew, and a repeat changes nothing.
+- It runs beside the server, with the same configuration, and every replica forgets.
+
+### After a restore
+
+A backup of the state store holds everybody who was erased since it was made, and the
+change feed names no erasure a second time. Run `ferrobridge forget` again for each. The
+record of the operators' actions in the backup ends where the backup does, so keep your own
+list of what was erased, by `ehr_id`.
+
+### What stays
+
+| Where | What | How long |
+|---|---|---|
+| The audit records in `audit_outbox` | the patient number, not sealed, for a patient event of the inbound intake, and the pseudonym for a stored HL7 v2 message and a new EHR | until the audit repository took it |
+| `audit_quarantine` | the same, of a record the audit repository refused | until you remove it |
+| The audit repository | the same | as long as you keep its records |
+| The inbound intake | the patient number, not sealed, and the sealed message, of an event the index has not taken yet | until the index takes it. A parked event stays, and its message goes after `[inbound] parked_body_retention` |
+| The parked events of the change feed | the `ehr_id` and the uids of compositions | they stay, also once settled |
+| The failures queue | a refused message by its MSH-10, a refused resource by its sender's id, and what the OMOP load refused of an erased EHR | they stay |
+| The record of the operators' actions | the `ehr_id` or the uid of what was forgotten | it stays |
+| The OMOP database | the rows of the patient, as [`[etl] deletions`](../integrate/omop-etl.md) says | with the incremental load, until the erasure arrives. Without it they stay: `etl run` keeps the rows of what the CDR answers `404` for. The number that stands for the EHR there always stays |
+| App State and links of a `Patient` party | when the bridge does not follow the change feed | App State stays, and a link until it expires |
+
+An audit record is kept whole: it says who saw or stored what, and one that is changed
+proves nothing. The bridge removes and alters none. To limit how long the number is in it,
+set a retention in the audit repository, and look at `audit_quarantine` after each refusal.
 
 ## Compositions from before
 
