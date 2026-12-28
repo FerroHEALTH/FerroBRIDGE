@@ -41,6 +41,31 @@ const STILL_OPEN: &str = "the record holds an earlier result of this test withou
 /// What the sender and the failures queue are told of a final result beside an organism.
 const STILL_STANDS: &str = "the record holds an earlier final result of this test without a sub-ID (OBX-4), such as \"no growth\", and this message brings an organism: both stand: ask the laboratory whether the earlier one holds, and let it take that back with OBX-11 D when it does not";
 
+/// Why nothing says which organism of a culture a result is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doubt {
+    /// The report has an organism with results of its own, and the message does not name one.
+    Unplaced,
+    /// The record holds several results of the test, and the message has not as many.
+    OneOfSeveral,
+}
+
+impl Doubt {
+    /// Returns its reason code and what a person has to do.
+    pub(super) const fn reason(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Unplaced => (
+                "organism-unclear",
+                "this result was not stored: the report in the record holds an organism with its own results, and nothing says for certain which organism this one is of: let the laboratory send it with the sub-ID (OBX-4) of its organism, or the whole culture again",
+            ),
+            Self::OneOfSeveral => (
+                "organism-unclear",
+                "this change was not made; the old results still stand: the report holds more than one result of this test, which can be of more than one organism, and the message does not say which of them it changes: let the laboratory take back every result of the culture (OBX-11 D) and send the whole culture again, each organism and its antibiotics with a sub-ID of their own (OBX-4)",
+            ),
+        }
+    }
+}
+
 /// Where one result goes, and the block it stands in then.
 pub(super) type Placed = (Place, Option<Block>);
 
@@ -75,7 +100,7 @@ pub(super) fn places(
         match stands {
             // A message that changes nothing moves nothing.
             Some(stands) if !is_changed => Ok(stands),
-            _ => place(report, planned, one).ok_or((index, Why::Unplaced)),
+            _ => place(report, planned, one).ok_or((index, Why::Organism(Doubt::Unplaced))),
         }
     })
     .collect()
@@ -183,7 +208,7 @@ pub(super) fn is_told_apart(planned: &[Planned<'_, '_>]) -> Result<(), Unsettled
         if let (Some(stored), Some(Plan::Replace { .. })) = (stood, plan)
             && is_one_of_several(stored, lines, one.unit.kin.is_one_line)
         {
-            return Err(one.refused(Why::OneOfSeveral));
+            return Err(one.refused(Why::Organism(Doubt::OneOfSeveral)));
         }
     }
     Ok(())
@@ -215,13 +240,28 @@ pub(super) fn renew(store: &dyn Store, (reports, test): (&mut [Report], &Digest)
 }
 
 impl Settling<'_> {
-    /// Takes in the `placed` of each of `planned`, which change `report` as `part` says.
+    /// Takes in where each of `planned` goes, as `placed` says, when they change the `part` of
+    /// `report`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a result that has no place for certain.
     pub(super) fn place(
         &mut self,
         report: &Report,
         planned: &[Planned<'_, '_>],
-        (placed, part): (Vec<Placed>, &mut Part),
-    ) {
+        (placed, part): (Result<Vec<Placed>, (usize, Why)>, Option<&mut Part>),
+    ) -> Result<(), Unsettled> {
+        let Some(part) = part else {
+            return Ok(());
+        };
+        let placed = match placed {
+            Ok(placed) => placed,
+            Err((index, why)) => {
+                let refused = planned.get(index).map(|(one, _, _)| one.refused(why));
+                return refused.map_or(Ok(()), Err);
+            }
+        };
         for ((one, _, _), (_, block)) in planned.iter().zip(placed) {
             let is_told = |block: &Block| block.tie == Tie::Organism;
             if block.as_ref().is_some_and(is_told) {
@@ -262,6 +302,7 @@ impl Settling<'_> {
                 }
             }
         }
+        Ok(())
     }
 
     /// Tells the sender and a person of `aside`, which is about `report`.

@@ -296,19 +296,7 @@ pub fn orders<'a>(
             _ => {}
         }
     }
-    let each = kin::each(message, store);
-    for unit in orders.iter_mut().flat_map(|order| &mut order.units) {
-        let places = unit.segments.iter();
-        let lines: Vec<&Kin> = places
-            .filter_map(|place| each.get(place.checked_sub(1)?))
-            .collect();
-        if let Some(first) = lines.first() {
-            unit.kin = Kin {
-                is_one_line: lines.iter().all(|line| line.is_one_line),
-                ..(*first).clone()
-            };
-        }
-    }
+    relate(&mut orders, &kin::each(message, store));
     // The text of a pending result is no value of it.
     let texts = pending::texts(message, zones);
     for unit in orders.iter_mut().flat_map(|order| &mut order.units) {
@@ -327,6 +315,22 @@ pub fn orders<'a>(
         !(order.units.is_empty() && order.withdrawn.is_empty() && order.replaced.is_empty())
     });
     orders
+}
+
+/// Has each result of `orders` say what `each` OBX says of the others it belongs to.
+fn relate(orders: &mut [Order<'_>], each: &[Kin]) {
+    for unit in orders.iter_mut().flat_map(|order| &mut order.units) {
+        let places = unit.segments.iter();
+        let lines: Vec<&Kin> = places
+            .filter_map(|place| each.get(place.checked_sub(1)?))
+            .collect();
+        if let Some(first) = lines.first() {
+            unit.kin = Kin {
+                is_one_line: lines.iter().all(|line| line.is_one_line),
+                ..(*first).clone()
+            };
+        }
+    }
 }
 
 /// An OBX as [`add`] takes it.
@@ -407,15 +411,7 @@ fn add<'a>(
             && unit.withdraws == withdraws
             && unit.said.mark.device == device
     };
-    let came = || {
-        let at = Location::segment("OBX", sequence).with_field(5);
-        format!("{at} of the message {control_id}")
-    };
-    let verified: BTreeMap<Digest, String> = value
-        .iter()
-        .filter(|_| status.is_verified())
-        .map(|value| (value.clone(), came()))
-        .collect();
+    let verified = verified(status, value.as_ref(), (sequence, control_id));
     let Some(unit) = order.units.iter_mut().find(same) else {
         order.units.push(Unit {
             segments: vec![sequence],
@@ -469,6 +465,20 @@ fn add<'a>(
     unit.said.clears |= clears;
     // One part that corrects makes the unit a correction, and one that is open keeps it open.
     unit.said.status = unit.said.status.with(status);
+}
+
+/// Returns the `value` of the OBX at `sequence` of the message `control_id` with where it came,
+/// when `status` says that it is verified.
+fn verified(
+    status: Status,
+    value: Option<&Digest>,
+    (sequence, control_id): (usize, &str),
+) -> BTreeMap<Digest, String> {
+    let at = Location::segment("OBX", sequence).with_field(5);
+    let value = value.filter(|_| status.is_verified()).into_iter();
+    value
+        .map(|value| (value.clone(), format!("{at} of the message {control_id}")))
+        .collect()
 }
 
 /// Returns what names the test of `result` in its order: the test (OBX-3) and the

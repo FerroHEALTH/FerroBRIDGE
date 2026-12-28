@@ -34,7 +34,7 @@ use super::listed::Replaced;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::meant::{late, stands_beside_lost};
 use super::patient::{Patient, is_its_own, of_nobody_else};
-use super::placing::{is_told_apart, places, renew};
+use super::placing::{places, renew};
 use super::plan::Plan;
 use super::read::Order;
 use super::recorded::{Row, Set};
@@ -595,7 +595,6 @@ impl<'f> Settling<'f> {
         };
         // Without the refused one the rest would be results of another time or specimen.
         let planned = planned(report, sent).map_err(|one| one.of_frame(takes))?;
-        is_told_apart(&planned)?;
         let placed = places(report, &planned);
         self.left_out.extend(left_out(&planned));
         self.outranked.extend(outranked(&planned));
@@ -619,15 +618,7 @@ impl<'f> Settling<'f> {
             Taken::Whole => (None, all()),
             Taken::Part(part, recorded) => (Some(part), (recorded, false)),
         };
-        if let Some(part) = &mut part {
-            let placed = placed.map_err(|(index, why)| {
-                planned
-                    .get(index)
-                    .map_or(first, |(one, _, _)| *one)
-                    .refused(why)
-            })?;
-            self.place(report, &planned, (placed, part));
-        }
+        self.place(report, &planned, (placed, part.as_mut()))?;
         self.lists(report, &planned);
         self.take_over(&planned, part.is_some());
         self.finish(place, reports, leaves_open(report, &planned));

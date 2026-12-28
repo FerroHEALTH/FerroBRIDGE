@@ -179,14 +179,7 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
             "correction-original-unfound",
             "this change was not made; the old value still stands: the bridge stored the result, and the mapping of this source puts it where the bridge does not find it again: correct the record by hand",
         ),
-        Why::Unplaced => (
-            "organism-unclear",
-            "this result was not stored: the report in the record holds an organism with its own results, and nothing says for certain which organism this one is of: let the laboratory send it with the sub-ID (OBX-4) of its organism, or the whole culture again",
-        ),
-        Why::OneOfSeveral => (
-            "organism-unclear",
-            "this change was not made; the old results still stand: the report holds more than one result of this test, which can be of more than one organism, and the message does not say which of them it changes: let the laboratory take back every result of the culture (OBX-11 D) and send the whole culture again, each organism and its antibiotics with a sub-ID of their own (OBX-4)",
-        ),
+        Why::Organism(doubt) => doubt.reason(),
         Why::InPart => (
             "correction-in-part",
             "this correction was not made; the old value still stands: the mapping of this source gives the results of a report no place of their own, so one of them cannot be replaced: correct the record by hand",

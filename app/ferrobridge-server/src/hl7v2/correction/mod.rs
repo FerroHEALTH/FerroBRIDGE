@@ -24,7 +24,7 @@ pub(super) mod marker;
 mod matching;
 mod meant;
 mod patient;
-mod placing;
+pub mod placing;
 pub mod plan;
 mod quantity;
 pub mod read;

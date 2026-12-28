@@ -11,7 +11,7 @@
 use std::collections::BTreeSet;
 
 use super::matching::why;
-use super::placing::Placed;
+use super::placing::{Placed, is_told_apart};
 use super::plan::{Plan, decide};
 use super::refusal::{Unsettled, Why};
 use super::sent::Sent;
@@ -133,7 +133,8 @@ pub(super) fn planned<'p, 'b>(
     report: &'p Report,
     sent: &'p [Sent<'b>],
 ) -> Result<Vec<Planned<'p, 'b>>, Unsettled> {
-    sent.iter()
+    let planned = sent
+        .iter()
         .map(|one| {
             let stood = report
                 .results
@@ -145,7 +146,9 @@ pub(super) fn planned<'p, 'b>(
                 .map_err(|refusal| one.refused(why(refusal)))?;
             Ok((one, stood, plan))
         })
-        .collect()
+        .collect::<Result<Vec<_>, Unsettled>>()?;
+    is_told_apart(&planned)?;
+    Ok(planned)
 }
 
 /// Whether a result changes the one that stands, or is new to its report.

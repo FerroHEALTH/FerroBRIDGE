@@ -242,6 +242,21 @@ fn left_alone(leaves: &[&Stored], stays: &[&Stored]) -> (BTreeSet<Digest>, Vec<S
     (groups.map(|one| one.group).collect(), nodes.collect())
 }
 
+/// Refuses one of `units` that takes back one of several results among `leaves` and does not say
+/// which, while others are among `stays`. A culture that goes as a whole goes.
+fn is_told_apart(
+    units: &[&Unit],
+    (leaves, stays): (&[&Stored], &[&Stored]),
+) -> Result<(), Unsettled> {
+    let is_one = |unit: &&&Unit| {
+        let mut stood = leaves.iter().filter(|stored| stored.what == unit.said.what);
+        let lines = unit.segments.len();
+        stood.any(|stored| is_one_of_several(stored, lines, unit.kin.is_one_line))
+    };
+    let mut units = units.iter().filter(|_| !stays.is_empty());
+    (units.find(is_one)).map_or(Ok(()), |unit| Err(Fault::OneOfSeveral.of(unit)))
+}
+
 /// What an order takes back, found before anything else of the order is judged.
 #[derive(Debug)]
 pub(super) struct Withdrawal<'u> {
@@ -543,15 +558,7 @@ impl Settling<'_> {
         let (ehr_id, container) = (binding.ehr(&id)?, binding.container(&id)?);
         let changed = self.changed_at(&id);
         let (leaves, stays) = parted(report, &units);
-        if !stays.is_empty() {
-            for unit in &units {
-                let mut stood = leaves.iter().filter(|stored| stored.what == unit.said.what);
-                let lines = unit.segments.len();
-                if stood.any(|stored| is_one_of_several(stored, lines, unit.kin.is_one_line)) {
-                    return Err(Fault::OneOfSeveral.of(unit));
-                }
-            }
-        }
+        is_told_apart(&units, (&leaves, &stays))?;
         let (closes, closing) = left_alone(&leaves, &stays);
         let what = if stays.is_empty() && changed.is_none() {
             Touch::Withdrawal
@@ -617,12 +624,7 @@ impl Settling<'_> {
             });
             return Ok(());
         }
-        if !closing.is_empty() {
-            let places = units.iter().flat_map(|unit| &unit.segments);
-            let places = places.map(|one| Location::segment("OBX", *one).with_field(11));
-            let aside = (places.collect(), ORGANISM_GONE);
-            self.ask(report, aside, "organism-taken-back");
-        }
+        self.tell_gone(report, &units, &closing);
         let is_open = stays.iter().any(|stored| stored.finality.is_open());
         let at = latest.value().to_owned();
         let place = if let Some(place) = changed {
@@ -731,6 +733,17 @@ impl Settling<'_> {
         if let Some(place) = place.filter(|place| self.is_emptied(reports, *place)) {
             self.passed.insert(place);
             self.dropped.insert(place);
+        }
+    }
+
+    /// Tells the sender and a person that `units` take back an organism of `report` whose results,
+    /// the nodes `closing`, stay.
+    fn tell_gone(&mut self, report: &Report, units: &[&Unit], closing: &[String]) {
+        if !closing.is_empty() {
+            let places = units.iter().flat_map(|unit| &unit.segments);
+            let places = places.map(|one| Location::segment("OBX", *one).with_field(11));
+            let aside = (places.collect(), ORGANISM_GONE);
+            self.ask(report, aside, "organism-taken-back");
         }
     }
 

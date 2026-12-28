@@ -11,7 +11,7 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 use super::plan::Said;
 use super::read::Unit;
 use super::stored::Settling;
-use super::withdrawn::is_own;
+use super::withdrawn::{TakenBack, is_own};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
@@ -215,6 +215,25 @@ async fn begins_own(
     }
 }
 
+/// The blocks a report loses the organism of: the place of its row, its type and its id.
+type Closed = (usize, (String, String), BTreeSet<Digest>);
+
+/// Returns the blocks that lose their organism with what is `taken` back.
+fn closed(taken: &[TakenBack]) -> Vec<Closed> {
+    let each = taken.iter().filter(|one| !one.closes.is_empty());
+    each.map(|one| (one.row, one.report.clone(), one.closes.clone()))
+        .collect()
+}
+
+/// Has the blocks `closed` of `rows` be without an organism.
+fn close(rows: &mut [Row], closed: Vec<Closed>) {
+    for (row, (kind, id), groups) in closed {
+        if let Some(row) = rows.get_mut(row) {
+            row.record.close_blocks((&kind, &id), &groups);
+        }
+    }
+}
+
 impl Settling<'_> {
     /// Records where `ingested` stored the results of the message, and which were taken
     /// back, asking `ingest` who wrote a composition that was moved. It is `None` when
@@ -235,14 +254,13 @@ impl Settling<'_> {
         let mut rows = self.rows;
         let mut changed = BTreeSet::new();
         // What is taken back goes first, since the message can bring the test anew.
-        let mut closed = Vec::new();
+        let closed = closed(&self.taken);
         for taken in self.taken {
             if let Some(row) = rows.get_mut(taken.row) {
                 let (kind, id) = &taken.report;
                 row.record.take_out((kind, id), &taken.results);
                 changed.insert(taken.row);
             }
-            closed.push((taken.row, taken.report, taken.closes));
         }
         for set in self.set {
             let (Some(ingested), Some(row)) = (ingested, rows.get_mut(set.row)) else {
@@ -293,11 +311,7 @@ impl Settling<'_> {
             );
         }
         // A result of the message that joined the block of such an organism has none either.
-        for (row, (kind, id), groups) in closed {
-            if let Some(row) = rows.get_mut(row) {
-                row.record.close_blocks((&kind, &id), &groups);
-            }
-        }
+        close(&mut rows, closed);
         for one in self.taken_again {
             if let Some(row) = rows.get_mut(one.row) {
                 let (kind, id) = &one.report;
