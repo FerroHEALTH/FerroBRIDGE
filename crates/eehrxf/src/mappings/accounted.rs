@@ -23,4 +23,5 @@ pub(super) const TEST_REPORT: &[&str] = &[
     "DiagnosticReport.conclusion",
     "DiagnosticReport.conclusionCode",
     "DiagnosticReport.presentedForm",
+    "Observation.note",
 ];

@@ -29,6 +29,7 @@ use crate::engine::identity;
 use crate::engine::kept::labels;
 use crate::engine::kept::told;
 use crate::engine::kept::turned::turned;
+use crate::engine::kept::unfit::unfit;
 use crate::engine::origin::Origin;
 use crate::engine::origin::SourceItem;
 use crate::engine::outcome::Location;
@@ -421,11 +422,20 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         source: Box::new(source),
         warnings: noted,
     })?;
-    let turned = turned(
+    let mut turned = turned(
         &document,
         &|literal| references.entry(literal),
         (outcome.arrived(), outcome.displaced()),
     );
+    for one in unfit(
+        &document,
+        &|literal| references.entry(literal),
+        (outcome.arrived(), outcome.reads()),
+    ) {
+        if !turned.contains(&one) {
+            turned.push(one);
+        }
+    }
     if !turned.is_empty() {
         return Err(OperationError::Turned {
             turned,

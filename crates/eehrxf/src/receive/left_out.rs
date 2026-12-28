@@ -193,7 +193,7 @@ impl Standing {
         Ok(())
     }
 
-    /// Takes the entry at `at` out of the sections that list it.
+    /// Takes the entry at `at` out of the sections and the reports that list it.
     ///
     /// Any other reference to it stays, so a resource that needs it is not
     /// stored as if it had never named it.
@@ -212,6 +212,9 @@ impl Standing {
                 for section in &mut composition.section {
                     unlisted(section, &url);
                 }
+            }
+            if let Some(Resource::DiagnosticReport(report)) = entry.resource.as_mut() {
+                report.result.retain(|result| !names(result, &url));
             }
         }
     }
@@ -249,7 +252,13 @@ fn name(resource: &Object, entries: &[Entry<'_>], holder: usize) -> Option<Strin
 fn state(path: &str, resource: &Object) -> String {
     let member = path.split_once('.').map_or(path, |(_, member)| member);
     let value = resource.get(member);
+    let is_report =
+        resource.get("resourceType").and_then(Value::as_str) == Some("DiagnosticReport");
     match (member, value) {
+        ("status", _) if path == "DiagnosticReport.status" && !is_report => {
+            String::from("its report was taken back")
+        }
+        ("effective", _) => String::from("of another time than its report"),
         ("doNotPerform", Some(_)) => {
             let medicine = path.starts_with("Medication");
             String::from(if medicine {

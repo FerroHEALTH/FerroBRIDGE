@@ -25,6 +25,7 @@ const VALUES: &[(&str, &str, &str, &str, &str)] = &[
     ("at0020", "P axis", "45", "deg", "8626-4"),
     ("at0021", "QRS axis", "60", "deg", "8632-2"),
     ("at0022", "T axis", "30", "deg", "8638-9"),
+    ("at0105", "RR interval global", "833", "ms", "8637-1"),
 ];
 
 /// An element of each of [`VALUES`].
@@ -135,23 +136,39 @@ fn the_qtc_of_an_unjudged_ecg_is_preliminary_and_names_its_algorithm() -> Result
     Ok(())
 }
 
-// NOTE: DICOM PS3.16 TID 3713: "RR interval global" is 2:16168, and R4 mdc.html writes 65536 times the
-// partition plus the term code.
+// NOTE: openEHR-EHR-OBSERVATION.ecg_result.v1 at0102: "a significant technical quality issue that impacts the
+// ECG result", such as "Limb electrodes interchanged", which makes an axis a wrong one.
 #[test]
-fn an_rr_interval_has_the_code_of_the_device_nomenclature() -> Result<(), Box<dyn Error>> {
+fn a_doubt_about_the_recording_travels_with_each_value() -> Result<(), Box<dyn Error>> {
+    let mut items = values();
+    items.push(text("at0090", "Comment", "Synthetic repeat."));
+    let mut composition: Value = serde_json::from_str(&electrocardiogram_of(&items))?;
+    composition["content"][0]["protocol"] = serde_json::json!({
+        "_type": "ITEM_TREE",
+        "name": {"_type": "DV_TEXT", "value": "Tree"},
+        "archetype_node_id": "at0003",
+        "items": [
+            serde_json::from_str::<Value>(&text("at0102", "Technical quality", "Synthetic leads reversed"))?,
+            serde_json::from_str::<Value>(&text("at0102", "Technical quality", "Synthetic tremor"))?
+        ]
+    });
     let bundle = document_of(
         ECG_CONTEXT,
-        &electrocardiogram_of(&[quantity("at0105", "RR interval global", "833", "ms")]),
+        &composition.to_string(),
         "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f024",
     )?;
-    let measured = result(&bundle, "RR interval global")?;
-    let coding = &measured["code"]["coding"][0];
-    assert_eq!(
-        coding["system"], "urn:iso:std:iso:11073:10101",
-        "{measured}"
-    );
-    assert_eq!(coding["code"], "147240", "{measured}");
-    assert_eq!(measured["category"][0]["coding"][0]["code"], "procedure");
+    for (_, name, ..) in VALUES {
+        let measured = result(&bundle, name)?;
+        assert_eq!(
+            measured["note"],
+            serde_json::json!([
+                { "text": "Synthetic leads reversed" },
+                { "text": "Synthetic tremor" },
+                { "text": "Synthetic repeat." }
+            ]),
+            "{measured}"
+        );
+    }
     Ok(())
 }
 

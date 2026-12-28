@@ -136,7 +136,7 @@ mappings:
                 - path: "status"
                   value: "additional"
                 - path: "div"
-                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>This spirometry was a bronchial challenge test.</p><p>The record holds more about this spirometry, such as the expiratory time or a remark, that this report does not show.</p></div>"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>This spirometry was a bronchial challenge test.</p><p>The record holds more about this spirometry, such as the expiratory time, the position, what may have influenced the test or a remark, that this report does not show.</p></div>"
               openehrCondition:
                 targetRoot: "$archetype"
                 targetAttribute: "protocol[at0029]/items[at0192]/defining_code/code_string"
@@ -147,7 +147,7 @@ mappings:
                 - path: "status"
                   value: "additional"
                 - path: "div"
-                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>This spirometry was a reversibility test.</p><p>The record holds more about this spirometry, such as the expiratory time or a remark, that this report does not show.</p></div>"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>This spirometry was a reversibility test.</p><p>The record holds more about this spirometry, such as the expiratory time, the position, what may have influenced the test or a remark, that this report does not show.</p></div>"
               openehrCondition:
                 targetRoot: "$archetype"
                 targetAttribute: "protocol[at0029]/items[at0192]/defining_code/code_string"
@@ -158,7 +158,7 @@ mappings:
                 - path: "status"
                   value: "additional"
                 - path: "div"
-                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this spirometry, such as the expiratory time or a remark, that this report does not show.</p></div>"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this spirometry, such as the expiratory time, the position, what may have influenced the test or a remark, that this report does not show.</p></div>"
               openehrCondition:
                 targetRoot: "$archetype"
                 targetAttribute: "protocol[at0029]/items[at0192]/defining_code/code_string"
@@ -186,6 +186,8 @@ mappings:
         # NOTE: LOINC (loinc.org/<code>): 19868-9 is "Forced vital capacity [Volume] Respiratory system by
         # Spirometry" in L, 20150-9 "FEV1" in L and 19926-5 "FEV1/FVC" in %. Every other name has the SNOMED CT code
         # the archetype binds in its term_bindings, and one it binds none for goes out as its text.
+        # MIP and MEP go out as their text too, since SNOMED CT 27913002 and 17202005 name the peak pressures of the
+        # airway, and so do FEF and FIF at 25% and 75%, whose bound terms count what is left of the volume.
         # A predicted value is one expected value and no normal range, so it is a component and never a
         # referenceRange, and a component says which kind of test each value is of.
         - name: "volume"
@@ -665,6 +667,25 @@ mappings:
                               fhir: "effective.as(DateTime)"
                               openehr: "$archetype/data[at0001]/events[at0002]/time"
 
+                          # NOTE: R4 Observation.note: "Comments about the observation or the results". A doubt about the
+                          # recording and the name of its event, such as one after a drug, belong to each value of it.
+                          - name: "remark"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+
+                          - name: "eventName"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/name"
+                            openehrCondition:
+                              targetRoot: "$archetype"
+                              targetAttribute: "data[at0001]/events[at0002]/name/value"
+                              operator: "not of"
+                              criteria: "Any event"
+
                           - name: "result"
                             with:
                               fhir: "value.as(Quantity)"
@@ -794,12 +815,12 @@ mappings:
                           - "FEF25-50%"
                           - "FIF25-75%"
                           - "FIF25-50%"
-                          - "251921003"
+                          - "FEF25%"
                           - "251920002"
-                          - "251919008"
-                          - "251927004"
+                          - "FEF75%"
+                          - "FIF25%"
                           - "251926008"
-                          - "251924006"
+                          - "FIF75%"
                       followedBy:
                         mappings:
                           - name: "standing"
@@ -969,17 +990,13 @@ mappings:
                                   criteria: "at0075"
                               - name: "FEF25%"
                                 fhir:
-                                  - path: "code.coding.system"
-                                    value: "http://snomed.info/sct"
-                                  - path: "code.coding.code"
-                                    value: "251921003"
                                   - path: "code.text"
                                     value: "FEF25%"
                                 fhirCondition:
                                   targetRoot: "$fhirRoot"
-                                  targetAttribute: "code.coding.code"
+                                  targetAttribute: "code.text"
                                   operator: "one of"
-                                  criteria: "251921003"
+                                  criteria: "FEF25%"
                                 openehr:
                                   - path: "name/defining_code/terminology_id/value"
                                     value: "local"
@@ -1019,17 +1036,13 @@ mappings:
                                   criteria: "at0178"
                               - name: "FEF75%"
                                 fhir:
-                                  - path: "code.coding.system"
-                                    value: "http://snomed.info/sct"
-                                  - path: "code.coding.code"
-                                    value: "251919008"
                                   - path: "code.text"
                                     value: "FEF75%"
                                 fhirCondition:
                                   targetRoot: "$fhirRoot"
-                                  targetAttribute: "code.coding.code"
+                                  targetAttribute: "code.text"
                                   operator: "one of"
-                                  criteria: "251919008"
+                                  criteria: "FEF75%"
                                 openehr:
                                   - path: "name/defining_code/terminology_id/value"
                                     value: "local"
@@ -1044,17 +1057,13 @@ mappings:
                                   criteria: "at0179"
                               - name: "FIF25%"
                                 fhir:
-                                  - path: "code.coding.system"
-                                    value: "http://snomed.info/sct"
-                                  - path: "code.coding.code"
-                                    value: "251927004"
                                   - path: "code.text"
                                     value: "FIF25%"
                                 fhirCondition:
                                   targetRoot: "$fhirRoot"
-                                  targetAttribute: "code.coding.code"
+                                  targetAttribute: "code.text"
                                   operator: "one of"
-                                  criteria: "251927004"
+                                  criteria: "FIF25%"
                                 openehr:
                                   - path: "name/defining_code/terminology_id/value"
                                     value: "local"
@@ -1094,17 +1103,13 @@ mappings:
                                   criteria: "at0187"
                               - name: "FIF75%"
                                 fhir:
-                                  - path: "code.coding.system"
-                                    value: "http://snomed.info/sct"
-                                  - path: "code.coding.code"
-                                    value: "251924006"
                                   - path: "code.text"
                                     value: "FIF75%"
                                 fhirCondition:
                                   targetRoot: "$fhirRoot"
-                                  targetAttribute: "code.coding.code"
+                                  targetAttribute: "code.text"
                                   operator: "one of"
-                                  criteria: "251924006"
+                                  criteria: "FIF75%"
                                 openehr:
                                   - path: "name/defining_code/terminology_id/value"
                                     value: "local"
@@ -1144,6 +1149,23 @@ mappings:
                             with:
                               fhir: "effective.as(DateTime)"
                               openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                          - name: "remark"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+
+                          - name: "eventName"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/name"
+                            openehrCondition:
+                              targetRoot: "$archetype"
+                              targetAttribute: "data[at0001]/events[at0002]/name/value"
+                              operator: "not of"
+                              criteria: "Any event"
 
                           - name: "result"
                             with:
@@ -1268,8 +1290,8 @@ mappings:
                           - "code.text"
                         operator: "one of"
                         criteria:
-                          - "17202005"
-                          - "27913002"
+                          - "MEP"
+                          - "MIP"
                           - "SNIP"
                       followedBy:
                         mappings:
@@ -1302,17 +1324,13 @@ mappings:
                             manual:
                               - name: "MEP"
                                 fhir:
-                                  - path: "code.coding.system"
-                                    value: "http://snomed.info/sct"
-                                  - path: "code.coding.code"
-                                    value: "17202005"
                                   - path: "code.text"
                                     value: "MEP"
                                 fhirCondition:
                                   targetRoot: "$fhirRoot"
-                                  targetAttribute: "code.coding.code"
+                                  targetAttribute: "code.text"
                                   operator: "one of"
-                                  criteria: "17202005"
+                                  criteria: "MEP"
                                 openehr:
                                   - path: "name/defining_code/terminology_id/value"
                                     value: "local"
@@ -1327,17 +1345,13 @@ mappings:
                                   criteria: "at0170"
                               - name: "MIP"
                                 fhir:
-                                  - path: "code.coding.system"
-                                    value: "http://snomed.info/sct"
-                                  - path: "code.coding.code"
-                                    value: "27913002"
                                   - path: "code.text"
                                     value: "MIP"
                                 fhirCondition:
                                   targetRoot: "$fhirRoot"
-                                  targetAttribute: "code.coding.code"
+                                  targetAttribute: "code.text"
                                   operator: "one of"
-                                  criteria: "27913002"
+                                  criteria: "MIP"
                                 openehr:
                                   - path: "name/defining_code/terminology_id/value"
                                     value: "local"
@@ -1398,6 +1412,23 @@ mappings:
                             with:
                               fhir: "effective.as(DateTime)"
                               openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                          - name: "remark"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+
+                          - name: "eventName"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/name"
+                            openehrCondition:
+                              targetRoot: "$archetype"
+                              targetAttribute: "data[at0001]/events[at0002]/name/value"
+                              operator: "not of"
+                              criteria: "Any event"
 
                           - name: "result"
                             with:
@@ -1674,6 +1705,23 @@ mappings:
                             with:
                               fhir: "effective.as(DateTime)"
                               openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                          - name: "remark"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+
+                          - name: "eventName"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/name"
+                            openehrCondition:
+                              targetRoot: "$archetype"
+                              targetAttribute: "data[at0001]/events[at0002]/name/value"
+                              operator: "not of"
+                              criteria: "Any event"
 
                           - name: "result"
                             with:

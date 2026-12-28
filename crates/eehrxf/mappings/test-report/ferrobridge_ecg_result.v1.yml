@@ -118,6 +118,7 @@ mappings:
               - "data[at0001]/events[at0002]/data[at0005]/items[at0027]"
               - "data[at0001]/events[at0002]/data[at0005]/items[at0090]"
               - "data[at0001]/events[at0002]/data[at0005]/items[at0096]"
+              - "data[at0001]/events[at0002]/data[at0005]/items[at0100]"
               - "data[at0001]/events[at0002]/state[at0077]/items[at0079]"
               - "data[at0001]/events[at0002]/state[at0077]/items[at0116]"
               - "protocol[at0003]/items[at0102]"
@@ -129,7 +130,7 @@ mappings:
                 - path: "status"
                   value: "additional"
                 - path: "div"
-                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this ECG, such as values per lead, an axis in words or a remark, that this report does not show.</p></div>"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this ECG, such as values per lead, an axis in words, the kind of ECG, the quality of the recording or a remark, that this report does not show.</p></div>"
 
         # An axis the record holds in words has no quantity to send.
         - name: "axisInWords"
@@ -150,7 +151,7 @@ mappings:
                 - path: "status"
                   value: "additional"
                 - path: "div"
-                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this ECG, such as values per lead, an axis in words or a remark, that this report does not show.</p></div>"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this ECG, such as values per lead, an axis in words, the kind of ECG, the quality of the recording or a remark, that this report does not show.</p></div>"
 
         - name: "conclusion"
           with:
@@ -201,15 +202,33 @@ mappings:
                   resourceType: "Observation"
                   mappings:
                     # NOTE: R4 observation-status: a `preliminary` observation "may be incomplete or unverified".
+                    # Coming in, at0009 itself says that a device made it, so it holds the status.
                     - name: "unverified"
-                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "$fhirRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "status"
+                        operator: "one of"
+                        criteria: "preliminary"
                       manual:
                         - name: "device"
                           fhir:
                             - path: "status"
                               value: "preliminary"
+                          fhirCondition:
+                            targetRoot: "$fhirRoot"
+                            targetAttribute: "code.text"
+                            operator: "one of"
+                            criteria: "Device interpretation"
+
+                    - name: "device"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "interpretation"
+                          fhir:
                             - path: "code.text"
                               value: "Device interpretation"
 
@@ -251,6 +270,31 @@ mappings:
                         fhir: "effective.as(DateTime)"
                         openehr: "$archetype/data[at0001]/events[at0002]/time"
 
+                    # NOTE: R4 Observation.note: "Comments about the observation or the results". A doubt about the
+                    # recording and the name of its event, such as one after a drug, belong to each value of it.
+                    - name: "technicalQuality"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/protocol[at0003]/items[at0102]"
+
+                    - name: "remark"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+
+                    - name: "eventName"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/name"
+                      openehrCondition:
+                        targetRoot: "$archetype"
+                        targetAttribute: "data[at0001]/events[at0002]/name/value"
+                        operator: "not of"
+                        criteria: "Any event"
+
                     - name: "statement"
                       with:
                         fhir: "value.as(CodeableConcept)"
@@ -262,8 +306,8 @@ mappings:
                         criteria: "Device interpretation"
 
         # NOTE: LOINC (loinc.org/<code>), each `:Pt:Heart:Qn:EKG`: 8625-6 "PR interval", 8633-0 "QRS duration",
-        # 8634-8 "QT interval" and 8636-3 "Q-T interval corrected", a Time; 8626-4, 8632-2 and 8638-9 the axes,
-        # an Angle; 8894-8 the P waves of the atria and 8897-1 the QRS complexes of the ventricles, an NRat.
+        # 8634-8 "QT interval", 8636-3 "Q-T interval corrected" and 8637-1 "R-R interval", a Time; 8626-4, 8632-2 and
+        # 8638-9 the axes, an Angle; 8894-8 the P waves of the atria and 8897-1 the QRS complexes of the ventricles, an NRat.
         - name: "atrialHeartRate"
           with:
             fhir: "result"
@@ -335,6 +379,29 @@ mappings:
                       with:
                         fhir: "effective.as(DateTime)"
                         openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "technicalQuality"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/protocol[at0003]/items[at0102]"
+
+                    - name: "remark"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+
+                    - name: "eventName"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/name"
+                      openehrCondition:
+                        targetRoot: "$archetype"
+                        targetAttribute: "data[at0001]/events[at0002]/name/value"
+                        operator: "not of"
+                        criteria: "Any event"
 
                     - name: "value"
                       with:
@@ -418,6 +485,29 @@ mappings:
                         fhir: "effective.as(DateTime)"
                         openehr: "$archetype/data[at0001]/events[at0002]/time"
 
+                    - name: "technicalQuality"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/protocol[at0003]/items[at0102]"
+
+                    - name: "remark"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+
+                    - name: "eventName"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/name"
+                      openehrCondition:
+                        targetRoot: "$archetype"
+                        targetAttribute: "data[at0001]/events[at0002]/name/value"
+                        operator: "not of"
+                        criteria: "Any event"
+
                     - name: "value"
                       with:
                         fhir: "value.as(Quantity)"
@@ -499,6 +589,29 @@ mappings:
                       with:
                         fhir: "effective.as(DateTime)"
                         openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "technicalQuality"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/protocol[at0003]/items[at0102]"
+
+                    - name: "remark"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+
+                    - name: "eventName"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/name"
+                      openehrCondition:
+                        targetRoot: "$archetype"
+                        targetAttribute: "data[at0001]/events[at0002]/name/value"
+                        operator: "not of"
+                        criteria: "Any event"
 
                     - name: "value"
                       with:
@@ -582,6 +695,29 @@ mappings:
                         fhir: "effective.as(DateTime)"
                         openehr: "$archetype/data[at0001]/events[at0002]/time"
 
+                    - name: "technicalQuality"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/protocol[at0003]/items[at0102]"
+
+                    - name: "remark"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+
+                    - name: "eventName"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/name"
+                      openehrCondition:
+                        targetRoot: "$archetype"
+                        targetAttribute: "data[at0001]/events[at0002]/name/value"
+                        operator: "not of"
+                        criteria: "Any event"
+
                     - name: "value"
                       with:
                         fhir: "value.as(Quantity)"
@@ -663,6 +799,29 @@ mappings:
                       with:
                         fhir: "effective.as(DateTime)"
                         openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "technicalQuality"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/protocol[at0003]/items[at0102]"
+
+                    - name: "remark"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+
+                    - name: "eventName"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/name"
+                      openehrCondition:
+                        targetRoot: "$archetype"
+                        targetAttribute: "data[at0001]/events[at0002]/name/value"
+                        operator: "not of"
+                        criteria: "Any event"
 
                     - name: "value"
                       with:
@@ -746,6 +905,29 @@ mappings:
                         fhir: "effective.as(DateTime)"
                         openehr: "$archetype/data[at0001]/events[at0002]/time"
 
+                    - name: "technicalQuality"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/protocol[at0003]/items[at0102]"
+
+                    - name: "remark"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+
+                    - name: "eventName"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/name"
+                      openehrCondition:
+                        targetRoot: "$archetype"
+                        targetAttribute: "data[at0001]/events[at0002]/name/value"
+                        operator: "not of"
+                        criteria: "Any event"
+
                     - name: "value"
                       with:
                         fhir: "value.as(Quantity)"
@@ -766,8 +948,6 @@ mappings:
                         operator: "one of"
                         criteria: "8636-3"
 
-        # NOTE: DICOM PS3.16 TID 3713 "RR interval global" is 2:16168 of ISO/IEEE 11073-10101, which R4 (mdc.html)
-        # writes as the partition times 65536 plus the term code.
         - name: "rrInterval"
           with:
             fhir: "result"
@@ -814,9 +994,9 @@ mappings:
                         - name: "item"
                           fhir:
                             - path: "code.coding.system"
-                              value: "urn:iso:std:iso:11073:10101"
+                              value: "http://loinc.org"
                             - path: "code.coding.code"
-                              value: "147240"
+                              value: "8637-1"
                             - path: "code.text"
                               value: "RR interval global"
 
@@ -840,6 +1020,29 @@ mappings:
                         fhir: "effective.as(DateTime)"
                         openehr: "$archetype/data[at0001]/events[at0002]/time"
 
+                    - name: "technicalQuality"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/protocol[at0003]/items[at0102]"
+
+                    - name: "remark"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+
+                    - name: "eventName"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/name"
+                      openehrCondition:
+                        targetRoot: "$archetype"
+                        targetAttribute: "data[at0001]/events[at0002]/name/value"
+                        operator: "not of"
+                        criteria: "Any event"
+
                     - name: "value"
                       with:
                         fhir: "value.as(Quantity)"
@@ -848,7 +1051,7 @@ mappings:
                         targetRoot: "$fhirRoot"
                         targetAttribute: "code.coding.code"
                         operator: "one of"
-                        criteria: "147240"
+                        criteria: "8637-1"
 
         - name: "pAxis"
           with:
@@ -926,6 +1129,29 @@ mappings:
                       with:
                         fhir: "effective.as(DateTime)"
                         openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "technicalQuality"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/protocol[at0003]/items[at0102]"
+
+                    - name: "remark"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+
+                    - name: "eventName"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/name"
+                      openehrCondition:
+                        targetRoot: "$archetype"
+                        targetAttribute: "data[at0001]/events[at0002]/name/value"
+                        operator: "not of"
+                        criteria: "Any event"
 
                     - name: "value"
                       with:
@@ -1014,6 +1240,29 @@ mappings:
                         fhir: "effective.as(DateTime)"
                         openehr: "$archetype/data[at0001]/events[at0002]/time"
 
+                    - name: "technicalQuality"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/protocol[at0003]/items[at0102]"
+
+                    - name: "remark"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+
+                    - name: "eventName"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/name"
+                      openehrCondition:
+                        targetRoot: "$archetype"
+                        targetAttribute: "data[at0001]/events[at0002]/name/value"
+                        operator: "not of"
+                        criteria: "Any event"
+
                     - name: "value"
                       with:
                         fhir: "value.as(Quantity)"
@@ -1100,6 +1349,29 @@ mappings:
                       with:
                         fhir: "effective.as(DateTime)"
                         openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "technicalQuality"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/protocol[at0003]/items[at0102]"
+
+                    - name: "remark"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+
+                    - name: "eventName"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/name"
+                      openehrCondition:
+                        targetRoot: "$archetype"
+                        targetAttribute: "data[at0001]/events[at0002]/name/value"
+                        operator: "not of"
+                        criteria: "Any event"
 
                     - name: "value"
                       with:
@@ -1195,6 +1467,29 @@ mappings:
                       with:
                         fhir: "effective.as(DateTime)"
                         openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "technicalQuality"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/protocol[at0003]/items[at0102]"
+
+                    - name: "remark"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+
+                    - name: "eventName"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/events[at0002]/name"
+                      openehrCondition:
+                        targetRoot: "$archetype"
+                        targetAttribute: "data[at0001]/events[at0002]/name/value"
+                        operator: "not of"
+                        criteria: "Any event"
 
                     - name: "value"
                       with:

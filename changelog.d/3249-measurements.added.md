@@ -2,4 +2,8 @@
   QRS, QT, QTc with its algorithm, RR and the axes) and each finding is a result of its own, with its unit, its code
   and its time. So is each volume, flow, pressure and ratio of a spirometry, with the predicted value, the share of it
   and the kind of test beside it. A predicted value is never given as a normal range. A measurement is `final` only
-  when a person has judged the test, and `preliminary` otherwise. All of them come back in a received report (#3249).
+  when a person has judged the test, and `preliminary` otherwise. The technical quality of an ECG, the remark of either
+  test and the name of its event, such as one after a drug, stand in the `note` of each measurement (#3249).
+- A measurement of a received ECG or spirometry report is stored only when it stands: one that was withdrawn, that is of
+  another time than its report, or that is `preliminary` in a report a person concluded is left out, and the answer
+  names it (#3249).

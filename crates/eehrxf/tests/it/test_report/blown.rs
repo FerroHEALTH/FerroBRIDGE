@@ -31,7 +31,7 @@ fn percentage(node: &str, name: &str, numerator: &str) -> String {
 }
 
 /// An FEV1 of 2.1 L where 3.4 L was predicted.
-fn fev1() -> String {
+pub(super) fn fev1() -> String {
     cluster(
         "at0052",
         "at0067",
@@ -56,7 +56,10 @@ fn fvc() -> String {
 
 /// A spirometry of `items`, done as the kind of test `kind` names by its
 /// code and its term.
-fn spirometry_of(items: &[String], kind: Option<(&str, &str)>) -> Result<String, Box<dyn Error>> {
+pub(super) fn spirometry_of(
+    items: &[String],
+    kind: Option<(&str, &str)>,
+) -> Result<String, Box<dyn Error>> {
     let mut held: Value = serde_json::from_str(&composition(&observation(
         "openEHR-EHR-OBSERVATION.spirometry_result.v2",
         "Spirometry result",
@@ -283,5 +286,86 @@ fn a_proportion_of_another_kind_is_never_sent_as_a_percentage() -> Result<(), Bo
         let measured = result(&bundle, "FEV1/FVC ratio")?;
         assert_ne!(measured["valueQuantity"]["code"], "%", "{measured}");
     }
+    Ok(())
+}
+
+// NOTE: SNOMED CT 27913002 and 17202005 are the "Peak inspiratory pressure" and the "Peak expiratory
+// pressure", which a ventilator gives; the terms the archetype binds to the flows count what is left to breathe.
+#[test]
+fn a_name_whose_code_would_say_something_else_goes_out_in_words() -> Result<(), Box<dyn Error>> {
+    for (node, code, name, value, units) in [
+        ("at0156", "at0181", "MIP", "at0165", "cm[H2O]"),
+        ("at0156", "at0170", "MEP", "at0165", "cm[H2O]"),
+        ("at0057", "at0177", "FEF25%", "at0058", "L/s"),
+        ("at0057", "at0179", "FEF75%", "at0058", "L/s"),
+        ("at0057", "at0186", "FIF25%", "at0058", "L/s"),
+        ("at0057", "at0188", "FIF75%", "at0058", "L/s"),
+    ] {
+        let bundle = document_of(
+            SPIROMETRY_CONTEXT,
+            &spirometry_of(
+                &[cluster(
+                    node,
+                    code,
+                    name,
+                    &[quantity(value, "Result", "5", units)],
+                )],
+                None,
+            )?,
+            "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f025",
+        )?;
+        let measured = result(&bundle, name)?;
+        assert!(measured["code"].get("coding").is_none(), "{measured}");
+        assert_eq!(
+            measured["valueQuantity"]["value"].as_f64(),
+            Some(5.0),
+            "{measured}"
+        );
+    }
+    Ok(())
+}
+
+// NOTE: openEHR-EHR-OBSERVATION.spirometry_result.v2 at0002, "may be explicitly defined [...] at run-time":
+// the name of the event is where a record says that a value was measured after a drug.
+#[test]
+fn every_value_says_what_its_event_is_called_and_what_was_remarked() -> Result<(), Box<dyn Error>> {
+    let mut held: Value = serde_json::from_str(&spirometry_of(
+        &[
+            fev1(),
+            fvc(),
+            text("at0101", "Comment", "Synthetic poor effort."),
+        ],
+        None,
+    )?)?;
+    held["content"][0]["data"]["events"][0]["name"]["value"] =
+        Value::from("Synthetic post bronchodilator");
+    let bundle = document_of(
+        SPIROMETRY_CONTEXT,
+        &held.to_string(),
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f026",
+    )?;
+    for name in ["FEV1", "FVC"] {
+        let measured = result(&bundle, name)?;
+        assert_eq!(
+            measured["note"],
+            serde_json::json!([
+                { "text": "Synthetic poor effort." },
+                { "text": "Synthetic post bronchodilator" }
+            ]),
+            "{measured}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_event_with_the_name_of_the_archetype_says_nothing_more() -> Result<(), Box<dyn Error>> {
+    let bundle = document_of(
+        SPIROMETRY_CONTEXT,
+        &spirometry_of(&[fev1()], None)?,
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f027",
+    )?;
+    let measured = result(&bundle, "FEV1")?;
+    assert!(measured.get("note").is_none(), "{measured}");
     Ok(())
 }
