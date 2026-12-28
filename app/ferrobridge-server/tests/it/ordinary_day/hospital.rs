@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The hospital of the ordinary day: FerroEHR, FerroPIX and FerroTERM beside
-//! the bridge, with the configurations `compose.quickstart.yaml` writes, and
-//! the addresses of the test in place of its own.
+//! The hospital of the ordinary day: the CDR, the patient index and the
+//! terminology server beside the bridge, with the configurations
+//! `compose.quickstart.yaml` writes, and the addresses of the test in place of
+//! its own.
 
 #![expect(
     clippy::disallowed_types,
