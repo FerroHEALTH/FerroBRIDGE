@@ -102,7 +102,7 @@ fn blocks_of(report: &Value) -> Vec<Block> {
 
 impl Laboratory {
     /// Sends `message`, which is accepted, and returns the answer.
-    async fn takes(&self, message: &str) -> Result<String, Box<dyn Error>> {
+    async fn took(&self, message: &str) -> Result<String, Box<dyn Error>> {
         let ack = self.serving.send(message.as_bytes()).await?;
         assert!(ack.contains("MSA|AA|"), "{ack}");
         Ok(ack)
@@ -128,7 +128,7 @@ async fn two_organisms_with_opposite_answers_each_keep_their_own() -> Result<(),
         return Ok(());
     };
     let ack = laboratory
-        .takes(&culture(
+        .took(&culture(
             "ORU-1",
             10,
             &[
@@ -181,7 +181,7 @@ async fn what_no_sub_id_ties_to_one_of_two_organisms_says_so() -> Result<(), Box
         return Ok(());
     };
     let ack = laboratory
-        .takes(&culture(
+        .took(&culture(
             "ORU-1",
             10,
             &[
@@ -214,7 +214,7 @@ async fn a_culture_without_sub_ids_says_at_each_result_that_nobody_tied_it()
         return Ok(());
     };
     laboratory
-        .takes(&culture(
+        .took(&culture(
             "ORU-1",
             10,
             &[
@@ -251,7 +251,7 @@ async fn one_organism_without_a_sub_id_stays_one_list_and_nothing_is_said()
         (CIPRO, "", "S", "F"),
         (OXA, "", "R", "F"),
     ];
-    let ack = laboratory.takes(&culture("ORU-1", 10, &results)).await?;
+    let ack = laboratory.took(&culture("ORU-1", 10, &results)).await?;
     assert!(!ack.contains("ERR|"), "nothing to say: {ack}");
     assert_eq!(
         vec![vec![block(
@@ -273,7 +273,7 @@ async fn the_antibiogram_of_an_absent_culture_stands_beside_no_organism_of_this_
     let message = culture("ORU-1", 10, &[(ORGANISM, "1", "E. coli", "F")])
         + &child(2, "FILLED-2", "600-7^1|||^FILLED-0")
         + "OBX|1|ST|185-9^Synthetic 185-9^LN||R||||||F\r";
-    let ack = laboratory.takes(&message).await?;
+    let ack = laboratory.took(&message).await?;
     let warned = told(&ack, "stored as a report of their own")?;
     assert!(warned.contains("OBR^2^26"), "{warned}");
     assert_eq!(
