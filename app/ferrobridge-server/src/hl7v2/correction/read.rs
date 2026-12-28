@@ -91,6 +91,8 @@ pub struct Unit {
     pub noted: bool,
     /// How its value is written.
     pub written: Written,
+    /// The value it would have without its unit, `None` for one that is no number with a unit.
+    pub bare: Option<Digest>,
     /// What it says.
     pub said: Said,
 }
@@ -109,14 +111,15 @@ pub enum Written {
 impl Unit {
     /// Whether the value it names is the one of `stored`, or none.
     ///
-    /// Words where a number stands name no value, and a number without a unit is
-    /// held against the number alone.
+    /// Words where a number stands name no value. A number without a unit is held against the
+    /// number alone, and one with its unit names the same number that stands without one.
     // NOTE: no specification governs this: our own design; HL7 table 0085 says nothing of what a
     // result that is taken back holds in OBX-5.
     pub(super) fn names(&self, stored: &Stored) -> bool {
         let value = &self.said.value;
         value.is_none()
             || *value == stored.value
+            || is_one(self.bare.as_ref(), stored.value.as_ref())
             || match self.written {
                 Written::Words => stored.number.is_some(),
                 Written::Bare => is_one(self.said.number.as_ref(), stored.number.as_ref()),
@@ -300,6 +303,17 @@ fn add<'a>(
     });
     let (number, how) = number_of(store, segment);
     let number = number.filter(|_| valued);
+    let has_unit = segment.field(6).is_some_and(Field::is_valued);
+    let bare = (has_unit && number.is_some()).then(|| {
+        let without = OF_THE_VALUE.map(|field| {
+            if field == 6 {
+                ""
+            } else {
+                written(segment, field)
+            }
+        });
+        digest(store, VALUE, without)
+    });
     let clears = written(segment, 5) == NULL;
     let comments: Vec<String> = comments
         .flat_map(|comment| named(comment).filter(|(position, _)| *position != 1))
@@ -345,6 +359,7 @@ fn add<'a>(
             timed: segment.field(14).is_some_and(Field::is_valued),
             noted,
             written: how,
+            bare,
             said: Said {
                 status,
                 what,
@@ -374,6 +389,7 @@ fn add<'a>(
     unit.said.value = both(store, unit.said.value.take(), value);
     // A value in parts is no number.
     unit.said.number = None;
+    unit.bare = None;
     if unit.written != how {
         unit.written = Written::Whole;
     }

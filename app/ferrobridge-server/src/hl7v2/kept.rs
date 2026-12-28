@@ -90,14 +90,18 @@ pub(super) struct Attempt<'f, 'i> {
     pub(super) arrived: Arrived,
 }
 
-/// Returns the cause for which `tried` was refused.
-fn cause_of(tried: &Result<Attempt<'_, '_>, Settled>) -> Option<Cause> {
-    let refused = match tried {
+/// Returns the refusal `tried` ended in, `None` without one of the ingest.
+fn refusal_of<'t>(tried: &'t Result<Attempt<'_, '_>, Settled>) -> Option<&'t Refused> {
+    match tried {
         Ok(attempt) => attempt.outcome.as_ref().err(),
         Err(Settled::Refused(refused)) => Some(refused),
         Err(_) => None,
-    };
-    refused.and_then(Refused::cause)
+    }
+}
+
+/// Returns the cause for which `tried` was refused.
+fn cause_of(tried: &Result<Attempt<'_, '_>, Settled>) -> Option<Cause> {
+    refusal_of(tried).and_then(Refused::cause)
 }
 
 /// Returns how a message settles whose rows were not `recorded`, `None` when they
@@ -322,6 +326,15 @@ impl Face {
             Ok(true) => tried = self.attempt(&made, of_ready, routed).await,
             Ok(false) => {}
             Err(settled) => return settled,
+        }
+        let parted =
+            refusal_of(&tried).and_then(|refused| self.parted((message, routed), ready, refused));
+        if let Some(parted) = parted {
+            // Nothing of the message is stored, so it is settled again without that result.
+            self.let_go(&mut tried, ready).await;
+            drop((tried, place));
+            let delivery = (message, peer, routed);
+            return Box::pin(self.taken(delivery, (&parted, visit), client, tally)).await;
         }
         let Attempt {
             results,

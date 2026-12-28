@@ -707,6 +707,7 @@ mod tests {
             timed: false,
             noted: false,
             written: Written::Whole,
+            bare: None,
             said: Said {
                 status: Status::Final,
                 what: Digest::of(b"potassium"),

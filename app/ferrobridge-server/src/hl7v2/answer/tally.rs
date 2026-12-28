@@ -15,7 +15,7 @@ use crate::facade::ingest::trial::Trial;
 use crate::hl7v2::known::beside::Twice;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
-use crate::hl7v2::{absent, collection, correction, known, times, untold};
+use crate::hl7v2::{absent, collection, correction, known, times, units, untold};
 
 /// What one settled message produced, for the log.
 #[derive(Debug, Default)]
@@ -134,7 +134,7 @@ impl Tally {
         let passed = results.passed_over();
         (self.about.valueless).retain(|sequence, _| !passed.contains(sequence));
         for (places, why) in &mut self.asides {
-            if *why == absent::WORDS {
+            if [absent::WORDS, units::NO_UNIT].contains(why) {
                 places.retain(|at| !passed.contains(&at.sequence));
             }
         }

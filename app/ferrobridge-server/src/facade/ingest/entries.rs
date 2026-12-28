@@ -572,7 +572,8 @@ impl Ingest<'_> {
 }
 
 /// Returns the issue that refuses a Bundle whose entry at `full_url` the
-/// engine refused with `error`.
+/// engine refused with `error`, located at that entry and at each resource it names on the
+/// way to the one that was refused.
 ///
 /// A run refused because a referenced resource could not be fetched, or
 /// because the terminology server failed, failed upstream and takes the
@@ -590,7 +591,9 @@ fn entry_refusal(error: &EngineError, full_url: &str) -> Issue {
     } else {
         IssueType::Processing
     };
-    Issue::error(code)
+    let issue = Issue::error(code)
         .diagnosing(chain(error))
-        .at(String::from(full_url))
+        .at(String::from(full_url));
+    let entered = error.referenced().into_iter();
+    entered.fold(issue, Issue::at)
 }

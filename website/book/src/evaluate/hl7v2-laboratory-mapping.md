@@ -44,7 +44,8 @@ Knowledge Manager.
 
 A bound such as "< 5" stays a bound. A titre such as "1:80" keeps both numbers and
 its sign. A ratio of two units, such as 5 mg to 100 mL, has no class in openEHR that
-holds both units, so the run refuses the report and drops no unit. A result with no
+holds both units, so the bridge refuses it and drops no unit. A number
+without a unit, such as an INR, is stored as a text that says so. A result with no
 value keeps its name and gets the reason as a null flavour, so it is never a missing
 line.
 

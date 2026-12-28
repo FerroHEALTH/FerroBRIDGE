@@ -334,6 +334,7 @@ mod tests {
             timed: false,
             noted: false,
             written: Written::Whole,
+            bare: None,
             said: Said {
                 status: Status::of(Some(status)),
                 what: if is_beside { named } else { test },

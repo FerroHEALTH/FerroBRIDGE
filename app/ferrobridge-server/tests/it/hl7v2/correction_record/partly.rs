@@ -178,6 +178,40 @@ async fn a_result_the_message_itself_speaks_against_stands_by_its_name_alone()
     Ok(())
 }
 
+// The unit names a code system and no code, which only the mapping finds out.
+#[tokio::test]
+async fn a_result_the_mapping_cannot_convert_holds_back_no_other_one() -> Result<(), Box<dyn Error>>
+{
+    let Some((laboratory, queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    let results = [(POTASSIUM, "5.4", "F"), (SODIUM, "128", "F")];
+    let faulty = of("ORU-1", 10, &results, "").replacen("|mmol/L|", "|^^UCUM|", 1);
+    let warned = laboratory.stored_in_part(&faulty, 1).await?;
+    assert!(warned.contains("OBX^1^5"), "{warned}");
+    let expected = (
+        String::from("Partial"),
+        vec![
+            line(POTASSIUM, false, "Registered"),
+            line(SODIUM, true, "Final"),
+        ],
+    );
+    assert_eq!(expected, laboratory.lines().await?);
+    let open = listed_as(&queue, "value-lost").await?;
+    let [(_, State::NeedsDecision, reason)] = open.as_slice() else {
+        return Err(format!("one entry: {open:?}").into());
+    };
+    assert!(reason.starts_with("OBX[1]-5: "), "{reason}");
+
+    let right = of("ORU-2", 20, &results, "");
+    let ack = laboratory.serving.send(right.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    assert!(!ack.contains(IN_PART), "{ack}");
+    let expected = vec![line(POTASSIUM, true, "Final"), line(SODIUM, true, "Final")];
+    assert_eq!((String::from("Final"), expected), laboratory.lines().await?);
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_result_that_cannot_be_read_touches_no_value_that_stands() -> Result<(), Box<dyn Error>> {
     let Some((laboratory, _queue, _state)) = listing().await? else {
@@ -224,7 +258,7 @@ const SHAPES: [&str; 6] = ["group", "behind", "parent", "child", "loose", "neith
 /// The oxacillin is in the same group, which can have a stain before the organism, in an
 /// order about the organism (OBR-26) or about its order (OBR-29), in one order with it
 /// without a sub-ID of its own, or in one order and no sub-ID at all. A count beside them
-/// is of neither. It has its unit, since a number without one refuses its message (#3055).
+/// is of neither.
 fn culture(control: &str, minute: u8, organism: &str, shape: &str) -> String {
     let id = if shape == "neither" { "" } else { "1" };
     let head = of(control, minute, &[], "");

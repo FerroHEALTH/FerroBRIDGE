@@ -1473,10 +1473,18 @@ controls.
 | The sender writes | The record holds |
 |---|---|
 | A number with a unit (`NM`, OBX-6) | A quantity |
-| A number without a unit | Nothing yet: the message is refused (#3055) |
+| A number without a unit, such as an INR, a pH or a ratio in an `NM` | A text that says so, such as `2.4 (no unit given)`, with its range in words and its flag. The `AA` carries a warning at its OBX-6 |
 | A bound in a numeric field, such as `<5` | A quantity with the bound |
 | A text (`ST`, `TX`, `FT`) with a unit | The text with the unit after it, such as `4.85 mmol/L`: the unit's text (OBX-6.2) or else its code, and once when the text has it already |
 | Any other value with a unit | The value. The unit is counted as `unmapped-field` |
+
+A message does not say whether a value has no unit or somebody forgot it, and HL7
+v2.5.1 §7.4.2.6 asks one only of a value on a continuous scale. An openEHR quantity
+cannot leave its unit out, so the number is stored as a text and no unit is made up.
+A query on numbers, such as a trend, does not find it, and a FHIR reader gets it as
+`valueString`. A number with its unit and the same number without one are two values:
+the laboratory corrects one into the other with OBX-11 `C`. A withdrawal finds the
+number either way.
 
 ### Results that belong together
 
@@ -1690,10 +1698,10 @@ hospital.
 - **The record** keeps what it held of that test. A result of several OBX is held back whole.
 - **A test the record holds nothing of** stands by its name when the message alone shows what
   is wrong: `X` or `I` with a value, no status, OBX-11 `U`, a value or a code that cannot be
-  stored, or a time (OBX-14) that is none. It has no value, the status Registered and the
-  comment "FerroBRIDGE: a result of this test arrived and was not stored. Ask the
-  laboratory.", so the report is Partial. The right result takes its place without `C` and
-  closes the entry. Any other entry stays open until a person closes it.
+  stored, also when only the mapping finds that out, or a time (OBX-14) that is none. It
+  has no value, the status Registered and the comment "FerroBRIDGE: a result of this test
+  arrived and was not stored. Ask the laboratory.", so the report is Partial. The right
+  result takes its place without `C` and closes the entry. Any other entry stays open until a person closes it.
 - **What is about the held result** is held back with it, so an antibiogram does not stand
   beside another organism of the record than the one its message names:
   - each order whose parent result (OBR-26) it is. An order that names another order of the
@@ -1797,8 +1805,8 @@ each OBX, so that a person can tell whoever acted on it. A comment under the wit
 The bridge takes back the result of the patient, the order, the test, the time and the
 specimen the message names, and the device when it names one. A value in the message has to
 be the one that stands. When one result is left by all the rest, words without a digit where a
-number stands, such as `withdrawn`, count as no value, and a number without its unit is
-compared as a number. When results of one test stand at several times, such as a glucose
+number stands, such as `withdrawn`, count as no value, and a number that has its
+unit in one of the two messages alone is compared as a number. When results of one test stand at several times, such as a glucose
 curve, the message has to name the time of the result itself (OBX-14), or a value with its unit
 that only one of them all has: the time of the order (OBR-7) is that of the first. A result for the wrong patient leaves the
 record of the patient the message names, and the result of the right one stays, whether it
