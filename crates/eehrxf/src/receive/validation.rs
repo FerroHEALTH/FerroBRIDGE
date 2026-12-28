@@ -32,12 +32,15 @@ use ferrobridge_validator::issue::{Issue, Rule, Severity};
 use ferrobridge_validator::report::{Constraint, Reason, Report};
 use ferrobridge_validator::set::PackageSet;
 use ferrobridge_validator::terminology::Terminology;
-use ferrobridge_validator::validate::{ValidateError, Validator};
+use ferrobridge_validator::validate::{DocumentEntries, ValidateError, Validator};
 use fhir_types::codec::Value;
 use http::StatusCode;
 
 use crate::receive::ReceivedDocument;
 use crate::receive::conform::{Finding, FindingKind, Unevaluated, Unread};
+
+/// The `Bundle` profile of HL7 Europe Laboratory Report 2.1.0.
+const LABORATORY: &str = "http://hl7.eu/fhir/laboratory/StructureDefinition/Bundle-eu-lab";
 
 impl ReceivedDocument {
     /// Validates the document against `profile`, the canonical of its
@@ -60,6 +63,7 @@ impl ReceivedDocument {
     ) -> Result<Validated, ValidationError> {
         let document = Value::Object(self.tree().clone());
         let mut report = Validator::new(set)
+            .with_document_entries(admitted(profile))
             .validate_against(&document, profile)
             .map_err(|source| ValidationError::Validator {
                 profile: profile.to_owned(),
@@ -123,6 +127,17 @@ pub enum ValidationError {
         #[source]
         source: Box<ValidateError>,
     },
+}
+
+/// Which entries a document of the `Bundle` profile `profile` may hold.
+fn admitted(profile: &str) -> DocumentEntries {
+    // NOTE: HL7 Europe Laboratory Report 2.1.0, design-choice.html, "Pre-adoption of R5 Rules for
+    // Document Bundles": the guide allows them "in opposition to the R4 rules".
+    if profile == LABORATORY {
+        DocumentEntries::Linked
+    } else {
+        DocumentEntries::Referenced
+    }
 }
 
 /// The outcome of `report`, a validation against `profile`.

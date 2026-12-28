@@ -9,6 +9,9 @@ use super::Loss;
 use super::SkipReason;
 use super::Warning;
 
+/// What [`Loss::Contradicted`] says.
+const CONTRADICTED: &str = "the status of the document and the one of its report contradict each other: the record holds the one that claims less or says that the report was changed, and does not hold this one";
+
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(&self.loss, f)
@@ -68,6 +71,8 @@ impl fmt::Display for Loss {
             Self::NotStored => {
                 f.write_str("the record does not hold this element, and it is stored without it")
             }
+            Self::Unlinked(ref entry) => fmt::Display::fmt(entry, f),
+            Self::Contradicted => f.write_str(CONTRADICTED),
             Self::Corrected => f.write_str(
                 "this result was changed after it was final, and the record has no place for that status: it is stored and reads as a final one. Replace the earlier result with it, since an earlier one that stays beside it still reads as right",
             ),

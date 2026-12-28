@@ -87,6 +87,8 @@ document Bundle is held to the content rules R4 gives documents: the
 resources the Composition references are in the Bundle, and the Bundle holds
 only the Composition, what it references directly or indirectly, a CSS
 stylesheet `Binary` and the `Provenance` of what it includes.
+`Validator::with_document_entries(DocumentEntries::Linked)` admits what R5 does,
+for an R4 guide that says so itself: what references one of them too.
 
 Every invariant on every element in play, of the core definitions and of
 each profile, is evaluated with

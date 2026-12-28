@@ -9,6 +9,7 @@ use ferrobridge_validator::issue::MessageId;
 use ferrobridge_validator::release::R4;
 use ferrobridge_validator::report::Report;
 use ferrobridge_validator::set::PackageSet;
+use ferrobridge_validator::validate::{DocumentEntries, Validator};
 use serde_json::json;
 
 use super::bundle;
@@ -17,6 +18,7 @@ use crate::eu::empty_reason;
 use crate::eu::eu_set;
 use crate::support::TestResult;
 use crate::support::core;
+use crate::support::instance;
 use crate::support::locations;
 use crate::support::validate;
 
@@ -93,10 +95,19 @@ fn complete() -> Vec<(&'static str, serde_json::Value)> {
 )]
 fn document(entries: &[(&str, serde_json::Value)]) -> TestResult<Report> {
     let set = PackageSet::<R4>::load([core()])?;
+    validate(&set, &bundled(entries), None)
+}
+
+/// The document `Bundle` of `entries`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn bundled(entries: &[(&str, serde_json::Value)]) -> serde_json::Value {
     let mut document = bundle("document", entries);
     document["identifier"] = json!({"system": "urn:ietf:rfc:3986", "value": "urn:uuid:4a1e8f9e-0000-4000-8000-00000000003b"});
     document["timestamp"] = json!("2026-01-01T00:00:00Z");
-    validate(&set, &document, None)
+    document
 }
 
 #[test]
@@ -129,6 +140,44 @@ fn a_document_carrying_an_unreferenced_resource_is_refused() -> TestResult {
     assert_eq!(
         locations(&report, MessageId::DocumentEntryUnreferenced),
         ["Bundle.entry[5]"]
+    );
+    Ok(())
+}
+
+// NOTE: R5 documents.html admits "any resources that are part of the graph of resources that
+// reference or are referenced from the composition set, either directly or indirectly".
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_resource_that_references_the_composition_is_admitted_by_the_rule_of_r5_alone() -> TestResult {
+    let interpreter = "urn:uuid:4a1e8f9e-0000-4000-8000-000000000042";
+    let mut entries = complete();
+    entries.push((
+        "urn:uuid:4a1e8f9e-0000-4000-8000-000000000041",
+        json!({"resourceType": "DiagnosticReport", "status": "final", "code": {"text": "synthetic"},
+               "result": [{"reference": OBSERVATION}],
+               "resultsInterpreter": [{"reference": interpreter}]}),
+    ));
+    entries.push((interpreter, practitioner()));
+    entries.push((
+        "urn:uuid:4a1e8f9e-0000-4000-8000-000000000043",
+        practitioner(),
+    ));
+    let report = document(&entries)?;
+    assert_eq!(
+        locations(&report, MessageId::DocumentEntryUnreferenced),
+        ["Bundle.entry[5]", "Bundle.entry[6]", "Bundle.entry[7]"]
+    );
+    let set = PackageSet::<R4>::load([core()])?;
+    let report = Validator::new(&set)
+        .with_document_entries(DocumentEntries::Linked)
+        .validate(&instance(&bundled(&entries))?)?;
+    assert_eq!(
+        locations(&report, MessageId::DocumentEntryUnreferenced),
+        ["Bundle.entry[7]"],
+        "the one that nothing links"
     );
     Ok(())
 }

@@ -6,12 +6,14 @@
 //! referenced by the Composition as listed below SHALL be included in the
 //! bundle", and "The document bundle SHALL include only" the Composition with
 //! what it references directly or indirectly, a stylesheet `Binary` and the
-//! `Provenance` of what the document includes.
+//! `Provenance` of what the document includes. A guide that takes over the rule of
+//! R5 has more of them included ([`DocumentEntries::Linked`]).
 //!
 //! The Composition is the first entry; a document whose first entry is none
 //! is the invariant `bdl-11`'s to report, and these rules are not applied to
 //! it.
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
@@ -20,6 +22,7 @@ use crate::issue::IssueType;
 use crate::issue::MessageId;
 use crate::issue::Severity;
 use crate::release::Release;
+use crate::validate::DocumentEntries;
 use crate::validate::reference::address;
 use crate::validate::reference::literal;
 use crate::validate::resolver::Resolution;
@@ -68,7 +71,7 @@ impl<'i, R: Release> Walk<'_, '_, 'i, R> {
                 ),
             }
         }
-        let included = self.included(composition);
+        let included = self.included(composition, entries);
         for (index, entry) in entries.iter().enumerate().skip(1) {
             let Some(resource) = entry.get("resource") else {
                 continue;
@@ -105,15 +108,25 @@ impl<'i, R: Release> Walk<'_, '_, 'i, R> {
         self.resolve_reference_in(reference, &scope)
     }
 
-    /// The addresses of the Composition and of every entry it references,
-    /// directly or indirectly, through the references the walk resolved.
-    fn included(&self, composition: &'i Value) -> BTreeSet<usize> {
+    /// The addresses of the Composition and of every one of `entries` it references,
+    /// directly or indirectly, through the references the walk resolved, and with
+    /// [`DocumentEntries::Linked`] of every one that references any of them.
+    fn included(&self, composition: &'i Value, entries: &'i [Value]) -> BTreeSet<usize> {
+        let mut referencing: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        if self.validator().document_entries == DocumentEntries::Linked {
+            for from in entries.iter().filter_map(|entry| entry.get("resource")) {
+                for to in self.links(address(from)) {
+                    referencing.entry(to).or_default().push(address(from));
+                }
+            }
+        }
         let mut included = BTreeSet::from([address(composition)]);
         let mut pending = vec![address(composition)];
-        while let Some(from) = pending.pop() {
-            for to in self.links(from) {
-                if included.insert(to) {
-                    pending.push(to);
+        while let Some(at) = pending.pop() {
+            let holders = referencing.remove(&at).unwrap_or_default();
+            for next in self.links(at).into_iter().chain(holders) {
+                if included.insert(next) {
+                    pending.push(next);
                 }
             }
         }

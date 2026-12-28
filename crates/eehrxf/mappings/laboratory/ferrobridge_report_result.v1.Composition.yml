@@ -116,10 +116,8 @@ mappings:
           operator: "one of"
           criteria: "entered-in-error"
 
-      # NOTE: R4 diagnostic-report-status puts `corrected` and `appended` under `amended` and
-      # `preliminary` under `partial`, and composition-status has the wider code of each alone. It has
-      # none for `registered`, `cancelled` and `unknown`: such a report is refused, and never sent as
-      # a document that says something else.
+      # NOTE: HL7 Europe Laboratory Report 2.1.0, status-mgmt.html, pairs each status of a report with
+      # one of the document. `cancelled`, for which it has `final`, and `unknown` go out in no document.
       - name: "corrected"
         unidirectional: "openehr->fhir"
         fhir:
@@ -150,6 +148,102 @@ mappings:
           targetAttribute: "defining_code/code_string"
           operator: "one of"
           criteria: "partial"
+      - name: "registered"
+        unidirectional: "openehr->fhir"
+        fhir:
+          - path: "status"
+            value: "preliminary"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "registered"
+
+      # The run gives the document the status of its report before it maps it.
+      - name: "registeredReport"
+        unidirectional: "fhir->openehr"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "registered"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "http://hl7.org/fhir/diagnostic-report-status"
+          - path: "defining_code/code_string"
+            value: "registered"
+          - path: "value"
+            value: "Registered"
+      - name: "partialReport"
+        unidirectional: "fhir->openehr"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "partial"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "http://hl7.org/fhir/diagnostic-report-status"
+          - path: "defining_code/code_string"
+            value: "partial"
+          - path: "value"
+            value: "Partial"
+      - name: "correctedReport"
+        unidirectional: "fhir->openehr"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "corrected"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "http://hl7.org/fhir/diagnostic-report-status"
+          - path: "defining_code/code_string"
+            value: "corrected"
+          - path: "value"
+            value: "Corrected"
+      - name: "appendedReport"
+        unidirectional: "fhir->openehr"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "appended"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "http://hl7.org/fhir/diagnostic-report-status"
+          - path: "defining_code/code_string"
+            value: "appended"
+          - path: "value"
+            value: "Appended"
+      - name: "cancelledReport"
+        unidirectional: "fhir->openehr"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "cancelled"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "http://hl7.org/fhir/diagnostic-report-status"
+          - path: "defining_code/code_string"
+            value: "cancelled"
+          - path: "value"
+            value: "Cancelled"
+      - name: "unknownReport"
+        unidirectional: "fhir->openehr"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "unknown"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "http://hl7.org/fhir/diagnostic-report-status"
+          - path: "defining_code/code_string"
+            value: "unknown"
+          - path: "value"
+            value: "Unknown"
 
   # KDS_Laborbericht requires the report identifier (other_context at0002,
   # occurrences 1..1), which the document's business identifier carries.

@@ -21,6 +21,7 @@ use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 use fhir_types::r4::bundle::Bundle;
 use fhir_types::r4::composition::CompositionSection;
+use fhir_types::r4::observation::Observation;
 use fhir_types::r4::operation_outcome::OperationOutcomeIssue;
 use fhir_types::r4::primitives;
 use fhir_types::r4::reference::Reference;
@@ -36,6 +37,9 @@ use crate::receive::reference::resolve_in;
 /// The `IssueType` code of an element the composition does not carry
 /// (<https://hl7.org/fhir/R4/valueset-issue-type.html>).
 const INCOMPLETE: &str = "incomplete";
+
+/// The element that lists the results of a panel.
+const MEMBERS: &str = "Observation.hasMember";
 
 /// An entry of a received Bundle that was left out of the composition.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,20 +188,35 @@ impl Standing {
         if found.is_empty() {
             return Err(refused);
         }
+        let mut emptied = Vec::new();
         for (at, elements) in found.into_iter().rev() {
-            self.unlist(at);
-            self.bundle.entry.remove(at);
-            let place = self.places.remove(at);
-            self.left_out.insert(place, LeftOut { place, elements });
+            emptied.extend(self.take_out(at, elements));
+        }
+        while let Some(place) = emptied.pop() {
+            if let Some(at) = self.places.iter().position(|&held| held == place) {
+                emptied.extend(self.take_out(at, vec![String::from(MEMBERS)]));
+            }
         }
         Ok(())
     }
 
-    /// Takes the entry at `at` out of the sections and the reports that list it.
+    /// Leaves out the entry at `at` for `elements`, and returns the place of each
+    /// panel that says nothing without it.
+    fn take_out(&mut self, at: usize, elements: Vec<String>) -> Vec<usize> {
+        let emptied = self.unlist(at);
+        self.bundle.entry.remove(at);
+        let place = self.places.remove(at);
+        self.left_out.insert(place, LeftOut { place, elements });
+        emptied
+    }
+
+    /// Takes the entry at `at` out of the sections, the reports and the panels that
+    /// list it, and returns the place of each panel it was the last member of.
     ///
     /// Any other reference to it stays, so a resource that needs it is not
     /// stored as if it had never named it.
-    fn unlist(&mut self, at: usize) {
+    fn unlist(&mut self, at: usize) -> Vec<usize> {
+        let mut emptied = Vec::new();
         let Some(url) = self
             .bundle
             .entry
@@ -205,18 +224,29 @@ impl Standing {
             .and_then(|entry| entry.full_url.as_ref())
             .and_then(|url| url.value.clone())
         else {
-            return;
+            return emptied;
         };
-        for entry in &mut self.bundle.entry {
+        for (entry, &place) in self.bundle.entry.iter_mut().zip(&self.places) {
             if let Some(Resource::Composition(composition)) = entry.resource.as_mut() {
                 for section in &mut composition.section {
                     unlisted(section, &url);
                 }
             }
-            if let Some(Resource::DiagnosticReport(report)) = entry.resource.as_mut() {
-                report.result.retain(|result| !names(result, &url));
+            match entry.resource {
+                Some(Resource::DiagnosticReport(ref mut report)) => {
+                    report.result.retain(|result| !names(result, &url));
+                }
+                Some(Resource::Observation(ref mut panel)) => {
+                    let listed = !panel.has_member.is_empty();
+                    panel.has_member.retain(|member| !names(member, &url));
+                    if listed && panel.has_member.is_empty() && !says_something(panel) {
+                        emptied.push(place);
+                    }
+                }
+                _ => {}
             }
         }
+        emptied
     }
 }
 
@@ -269,6 +299,7 @@ fn state(path: &str, resource: &Object) -> String {
                 "not to be done"
             })
         }
+        ("hasMember", _) => String::from("none of its results is in the list"),
         ("doNotPerform", None) => {
             String::from("the sender says in an extension whether it is to be given")
         }
@@ -298,6 +329,11 @@ fn concept(held: &Value) -> Option<String> {
         })
         .collect();
     (!codings.is_empty()).then(|| codings.join(", "))
+}
+
+/// Whether `panel` states a result of its own, or why it has none.
+fn says_something(panel: &Observation) -> bool {
+    panel.value.is_some() || panel.data_absent_reason.is_some() || !panel.component.is_empty()
 }
 
 /// Takes the references to the entry `url` out of `section` and the sections in

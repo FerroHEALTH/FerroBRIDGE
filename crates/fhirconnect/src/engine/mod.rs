@@ -82,3 +82,5 @@ pub mod subject;
 pub mod terminology;
 
 pub mod traverse;
+
+pub mod unlinked;

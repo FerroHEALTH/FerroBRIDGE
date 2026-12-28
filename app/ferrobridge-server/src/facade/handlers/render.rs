@@ -709,6 +709,8 @@ pub(crate) const fn loss_kind(loss: &Loss) -> &'static str {
         Loss::Unread { .. } => "unread",
         Loss::Beside { .. } => "beside",
         Loss::NotStored => "not-stored",
+        Loss::Unlinked(_) => "unlinked-entry",
+        Loss::Contradicted => "contradicted-status",
         Loss::Corrected => "corrected",
         Loss::PartyParts { .. } => "party-parts",
         Loss::InWords => "in-words",

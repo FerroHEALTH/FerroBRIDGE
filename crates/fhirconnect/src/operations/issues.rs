@@ -93,6 +93,8 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         | Loss::Unread { .. }
         | Loss::Beside { .. }
         | Loss::NotStored
+        | Loss::Unlinked(_)
+        | Loss::Contradicted
         | Loss::Corrected
         | Loss::PartyParts { .. }
         | Loss::InWords
