@@ -67,16 +67,14 @@ fn is_told(outcome: &Value, about: &str) {
         .flatten()
         .filter(|issue| issue["expression"][0] == "Observation.status")
         .collect();
-    let [issue] = named.as_slice() else {
-        panic!("{about}: {outcome}");
+    assert_eq!(1, named.len(), "{about}: {outcome}");
+    let advises = |issue: &&Value| {
+        issue["severity"] == "warning"
+            && issue
+                .to_string()
+                .contains("Replace the earlier result with it")
     };
-    assert_eq!("warning", issue["severity"], "{about}: {outcome}");
-    assert!(
-        issue
-            .to_string()
-            .contains("Replace the earlier result with it"),
-        "{about}: {outcome}"
-    );
+    assert!(named.iter().all(advises), "{about}: {outcome}");
 }
 
 #[tokio::test]
