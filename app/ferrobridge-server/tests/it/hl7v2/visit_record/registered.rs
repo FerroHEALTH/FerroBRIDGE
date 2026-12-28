@@ -145,10 +145,13 @@ async fn an_admission_under_a_new_account_is_taken_and_its_cancel_leaves_the_arr
         ..ADMITTED
     };
     let admitted = step("A06", "ADT-2", "1000", "WARD-1").written();
-    let admitted = admitted.replace("|M\rPV1|", "|M||||||||||ACC-1\rMRG|PAT-0||ACC-0\rPV1|");
+    let patient = format!("{}^^^&2.999.1&ISO^MR", ADMITTED.patient);
+    let merged = format!("|M||||||||||ACC-1\rMRG|{patient}||ACC-0\rPV1|");
+    let admitted = admitted.replace("|M\rPV1|", &merged);
     assert!(admitted.contains("MRG|"), "the message has its MRG");
     let (code, ack) = hospital.answered(admitted.as_bytes(), "ADT-2").await?;
     assert_eq!("AE", code, "nobody knows the visit: {ack}");
+    assert!(ack.contains("(MRG-3)"), "for its account: {ack}");
     accepted(&hospital.send(step("A04", "ADT-1", "0900", "ED-1")).await?);
     let again = admitted.replace("|ADT-2|", "|ADT-3|");
     accepted(&hospital.answered(again.as_bytes(), "ADT-3").await?);
