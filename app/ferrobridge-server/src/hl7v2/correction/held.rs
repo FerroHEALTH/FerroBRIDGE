@@ -27,6 +27,7 @@ use super::bundle::{Entry, listed, of_kind, unfinished, without};
 use super::marker;
 use super::read::{Order, Unit};
 use super::refusal::{Refusal, Unsettled, Why};
+use super::signed::ENTRY;
 use super::stored::{REPORT, Settling};
 use crate::hl7v2::answer::{Settled, left_aside};
 use crate::hl7v2::known::open::Open;
@@ -209,7 +210,7 @@ pub(super) struct Held<'o, 'a> {
     /// The message.
     message: &'o Message,
     /// The orders of it.
-    orders: &'o [Order<'a>],
+    pub(super) orders: &'o [Order<'a>],
     /// What takes the digests.
     store: &'o dyn Store,
     /// Those that are held back.
@@ -255,8 +256,7 @@ impl<'o, 'a> Held<'o, 'a> {
         results.flat_map(|one| &one.segments).copied().collect()
     }
 
-    /// Returns each result with an OBX among `sequences`, with what the row of its order is
-    /// claimed by.
+    /// Returns each result with an OBX among `sequences`, with the row of its order.
     fn units(&self, sequences: &BTreeSet<usize>) -> Vec<(String, &'o Unit)> {
         let mut found = Vec::new();
         for order in self.orders {
@@ -265,8 +265,8 @@ impl<'o, 'a> Held<'o, 'a> {
             };
             let units = order.units.iter().chain(&order.withdrawn);
             let meant = units.filter(|unit| unit.segments.iter().any(|at| sequences.contains(at)));
-            let claim = Key::of::<ResultRecord>(self.store, issuer, number).claim();
-            found.extend(meant.map(|unit| (claim.clone(), unit)));
+            let row = Key::of::<ResultRecord>(self.store, issuer, number).claim();
+            found.extend(meant.map(|unit| (row.clone(), unit)));
         }
         found
     }
@@ -288,7 +288,7 @@ impl<'o, 'a> Held<'o, 'a> {
             .flat_map(|(_, unit)| unit.segments.clone())
             .collect();
         let mut heads = Vec::new();
-        for (claim, unit) in units {
+        for (row, unit) in units {
             let is_own =
                 |at: &&Location| at.segment == "OBX" && unit.segments.contains(&at.sequence);
             let mut places: Vec<Location> = at.iter().filter(is_own).cloned().collect();
@@ -303,7 +303,7 @@ impl<'o, 'a> Held<'o, 'a> {
                     at: places,
                     code,
                     reason: reason.clone(),
-                    key: format!("result-not-stored/{claim}/{key}"),
+                    key: format!("{ENTRY}{row}/{key}"),
                     refusal: refusal.cloned(),
                     is_marked: refusal.is_none(),
                     is_beside: false,
@@ -465,6 +465,14 @@ impl<'o, 'a> Held<'o, 'a> {
         }
         left.retain(|order| !(order.units.is_empty() && order.withdrawn.is_empty()));
         left
+    }
+
+    /// Returns what the failures queue knows `unit` by when it is held back, and whether an
+    /// antibiogram is with it. One that is held back with another alone has no entry.
+    pub(super) fn of(&self, unit: &Unit) -> Option<(&str, bool)> {
+        let mut own = self.results.iter().filter(|one| !one.is_beside);
+        let one = own.find(|one| one.segments == unit.segments)?;
+        Some((one.key.as_str(), !one.beside.is_empty()))
     }
 
     /// Returns the first OBX of each result of which a line is stored.

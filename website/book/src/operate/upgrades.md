@@ -107,6 +107,10 @@ refused result, and lists that one in the failures queue.
 - **Tell your laboratories** to read the `ERR` of an `AA`.
 - **A report can hold a test as Registered without a value,** with a comment that says that a result
   arrived and was not stored. The report is Partial until the laboratory sends the right one.
+- **A report can say that a value is in dispute.** It is Partial with a comment that names the test, and
+  goes back when the laboratory settles it or a person dismisses the entry.
+- **Upgrade all replicas together.** A replica of 0.0.46 cannot read the row of an order with a result in
+  dispute, and refuses the messages about it.
 
 ### Your own ADL 1.4 files (0.0.46)
 

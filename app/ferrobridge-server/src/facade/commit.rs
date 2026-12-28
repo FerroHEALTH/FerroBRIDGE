@@ -243,6 +243,31 @@ pub fn context(
     })
 }
 
+/// Returns the commit headers one composition write of the system `system_id` carries, with
+/// `description` as the reason of the change (RM Common IM, `AUDIT_DETAILS.description`).
+///
+/// # Errors
+///
+/// Returns [`CommitError::Template`] when the template identifier cannot travel.
+pub fn context_for(
+    change: Change,
+    (system_id, template): (&str, &str),
+    description: &str,
+) -> Result<CommitContext, CommitError> {
+    let mut context = context(change, system_id, template)?;
+    if let Some(audit) = &mut context.audit {
+        audit.description = Some(DvText::DvText(DvTextData {
+            value: String::from(description),
+            hyperlink: None,
+            formatting: None,
+            mappings: None,
+            language: None,
+            encoding: None,
+        }));
+    }
+    Ok(context)
+}
+
 /// Returns the `UpdateAudit` a contribution entry carries.
 ///
 /// The CONTRIBUTION body states the committer and the change type as schema

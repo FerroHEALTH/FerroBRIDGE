@@ -388,6 +388,7 @@ mod tests {
             mark: said.mark.clone(),
             verified: said.verified.clone(),
             pending: BTreeMap::new(),
+            disputed: BTreeMap::new(),
             finality: said.status.finality(),
             corrected: (said.status == Status::Corrects).then(|| String::from("corrected")),
             at: said.at,

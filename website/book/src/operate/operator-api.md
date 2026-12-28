@@ -372,7 +372,8 @@ a failure answers `sender-resends` and nothing changes. A `record-unnamed` failu
 names nothing to read again, and a `resource-refused` one was in a file a load was
 given, so both answer `not-readable`. The answer names what became of
 each failure (`done`, `unknown`, `closed` for one already resolved or dismissed,
-`sender-resends`, `not-readable`, or `needs-decision` for one of the lane
+`sender-resends`, `not-readable`, `report-not-reached` or `report-changed` for a dismissed HL7 v2 result whose report
+still says that it is in dispute, or `needs-decision` for one of the lane
 `patient-record`, which a person moves or dismisses) and the started `run`. A
 missing reason answers `400`
 ([`reason-required`](problems.md#reason-required)).

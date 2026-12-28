@@ -18,6 +18,7 @@ mod another;
 mod apart;
 mod beside;
 mod devices;
+mod disputed;
 mod doctors;
 mod ids;
 mod kept;

@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::identity::dispute::{self, Disputes, Sign};
 use crate::identity::placed::{Digest, Record};
 
 /// Whether a later result may take the place of one without saying that it
@@ -100,6 +101,9 @@ pub struct Stored {
     /// that by. It goes once a value comes or an `X`.
     #[serde(default)]
     pub pending: BTreeMap<Digest, String>,
+    /// The results that were refused for it and wait for a person.
+    #[serde(default)]
+    pub disputed: Disputes,
     /// What tells it from another, and what a reader judges it by.
     pub mark: Mark,
     /// Whether it is final.
@@ -307,6 +311,9 @@ pub struct Report {
     /// The last version of its composition up to which the bridge alone wrote it,
     /// `None` when no row says so yet.
     pub version: Option<String>,
+    /// What it shows of the results in dispute, `None` when it shows nothing of any.
+    #[serde(default)]
+    pub sign: Option<Sign>,
     /// Its results, in the order the bridge met them.
     pub results: Vec<Stored>,
     /// The messages that took these results back, each by its sender, its MSH-10 and its
@@ -373,6 +380,7 @@ impl ResultRecord {
             id: id.to_owned(),
             frame: held.map_or(frame, |report| report.frame.clone()),
             version: None,
+            sign: None,
             results: vec![result],
             withdrawn_by: BTreeSet::new(),
         });
@@ -403,6 +411,7 @@ impl ResultRecord {
                     .map(|stored| Stored {
                         at: one.at,
                         nodes: Vec::new(),
+                        disputed: dispute::settled(stored.disputed, one.at),
                         ..stored
                     }),
             );
@@ -702,6 +711,7 @@ mod tests {
             value: None,
             verified: BTreeMap::new(),
             pending: BTreeMap::new(),
+            disputed: BTreeMap::new(),
             number: None,
             content: BTreeSet::new(),
             mark: Mark::default(),
@@ -719,6 +729,7 @@ mod tests {
                 id: String::from("one"),
                 frame: frame("08:00", &[], ""),
                 version: None,
+                sign: None,
                 results: tests.iter().map(result).collect(),
                 withdrawn_by: BTreeSet::new(),
             }],
@@ -841,6 +852,8 @@ mod tests {
             .replace(r#","withdrawn_by":[]"#, "")
             .replace(r#","unfound":[]"#, "")
             .replace(r#","told":null"#, "")
+            .replace(r#","disputed":{}"#, "")
+            .replace(r#","sign":null"#, "")
             .replace(r#","number":null"#, "");
         assert!(
             [
@@ -849,6 +862,8 @@ mod tests {
                 "withdrawn_by",
                 "unfound",
                 "told",
+                "disputed",
+                "sign",
                 "number"
             ]
             .iter()

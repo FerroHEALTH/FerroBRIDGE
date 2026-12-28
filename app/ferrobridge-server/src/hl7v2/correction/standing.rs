@@ -337,6 +337,7 @@ mod tests {
             value: said.value,
             verified: said.verified,
             pending: BTreeMap::new(),
+            disputed: BTreeMap::new(),
             number: said.number,
             content: said.content,
             mark: said.mark,

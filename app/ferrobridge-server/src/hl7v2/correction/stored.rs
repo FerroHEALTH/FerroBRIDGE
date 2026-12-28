@@ -26,6 +26,7 @@ use super::bundle::{
     status_of_correction, unfinished, with_partial, without,
 };
 use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, restates, taken};
+use super::disputed::InDispute;
 use super::fault::Fault;
 use super::held::HeldBack;
 use super::listed::Replaced;
@@ -156,6 +157,8 @@ pub struct Settling<'f> {
     arrived: Option<Arrived>,
     /// The results that are not stored while the others are.
     pub(super) held: Vec<HeldBack>,
+    /// The results that stand and one of them speaks against, by the row of their order.
+    pub(super) disputing: InDispute,
     /// The first OBX of each of them of which a line is stored.
     pub(super) marked: BTreeSet<usize>,
     /// The values that stand where such a line is not stored, by that OBX.
@@ -219,6 +222,7 @@ impl<'f> Settling<'f> {
             }
             Err(_) => return first,
         };
+        first.disputing = settled.in_dispute();
         first.finish_rows(&mut settled);
         first.outranked = settled.outranked;
         first.outranked.retain(|one| !one.is_older);

@@ -140,6 +140,29 @@ mappings:
             fhir: "conclusion"
             openehr: "data[at0003]/items[at0057]"
 
+        # NOTE: FHIR R5 DiagnosticReport.note, 0..*, "Comments about the diagnostic report", which R4 lacks,
+        # so it goes out as the extension FHIR R5 versions.html names for an element of another version.
+        - name: "comment"
+          unidirectional: "openehr->fhir"
+          with:
+            fhir: "$resource.extension"
+            openehr: "data[at0003]/items[at0101]"
+            type: "NONE"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
         - name: "specimen"
           with:
             fhir: "specimen"

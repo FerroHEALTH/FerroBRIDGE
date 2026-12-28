@@ -220,16 +220,18 @@ impl Operator {
 /// operator scope.
 ///
 /// They read `sources`, the `concept_maps` of the HL7 v2 face, the ETL
-/// `launcher`, the failures `queue` with what `misfiled` moves, and the
+/// `launcher`, the failures `queue` with what `misfiled` moves and the
+/// facade a report in `disputed` is changed through, and the
 /// `connections`.
 pub fn routes(
     sources: overview::Sources,
     smart: &crate::smart::Smart,
     concept_maps: Option<Arc<crate::hl7v2::directory::Directory>>,
     launcher: Option<Arc<crate::etl::launch::Launcher>>,
-    (queue, misfiled): (
+    (queue, misfiled, disputed): (
         Option<Arc<crate::failures::queue::Queue>>,
         Option<Arc<crate::misfiled::Misfiled>>,
+        Option<Arc<crate::facade::Facade>>,
     ),
     connections: crate::connections::Listing,
 ) -> Router {
@@ -259,6 +261,7 @@ pub fn routes(
         queue,
         launcher: launcher.clone(),
         misfiled,
+        facade: disputed,
     });
     let cdm = omop::routes(etl_history.clone());
     let history = etl::routes(etl::Etl {
@@ -541,6 +544,7 @@ pub(crate) fn mounted(
                 .store()
                 .map(|store| Arc::new(crate::failures::queue::Queue::new(store.pool().clone()))),
             state.misfiled().cloned(),
+            state.facade().cloned(),
         ),
         state.connections(),
     )

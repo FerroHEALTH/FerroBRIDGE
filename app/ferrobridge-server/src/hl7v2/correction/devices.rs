@@ -368,6 +368,7 @@ mod tests {
             content: unit.said.content,
             verified: unit.said.verified,
             pending: BTreeMap::new(),
+            disputed: BTreeMap::new(),
             mark: unit.said.mark,
             finality: unit.said.status.finality(),
             corrected: None,
@@ -382,6 +383,7 @@ mod tests {
             id: String::from("one"),
             frame: Frame::default(),
             version: None,
+            sign: None,
             results: units.into_iter().map(stored).collect(),
             withdrawn_by: BTreeSet::new(),
         }

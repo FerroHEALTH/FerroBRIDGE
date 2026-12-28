@@ -1676,8 +1676,8 @@ twenty-nine are stored, and that one is not.
 
 **Read these entries of the failures queue every day.** The answer is `AA`, so a laboratory
 that does not read the `ERR` takes a correction (`C`) or a withdrawal (`D`, `W`) in it as
-made. It was not made: the old value still stands, and the queue alone says so at the
-hospital.
+made. It was not made: the old value still stands. The report calls it in dispute, and the
+queue has the reason.
 
 - **The sender** gets `AA` with a warning (`W`) at that OBX, before any other `ERR`. HL7
   v2.5.1 has one code for a whole message (§2.9.2.2). After an `AE` many senders send the
@@ -1693,7 +1693,16 @@ hospital.
   stored, or a time (OBX-14) that is none. It has no value, the status Registered and the
   comment "FerroBRIDGE: a result of this test arrived and was not stored. Ask the
   laboratory.", so the report is Partial. The right result takes its place without `C` and
-  closes the entry. Any other entry stays open until a person closes it.
+  closes the entry.
+- **A value in dispute** stands as the laboratory verified it. When the refused result says
+  something else about it (another value, `X`, `""`, or a correction or withdrawal that was not
+  made), the report is Partial and has the comment "FerroBRIDGE: another result of Potassium
+  arrived and was not stored. The value shown is the earlier one. Ask the laboratory." The same
+  value with another comment, range or method is in the queue alone.
+- **The dispute ends** when the laboratory corrects or withdraws the test in a later message, or
+  when a person dismisses the entry after asking. The comment goes in a new version of the
+  report, and the entry closes after that one is stored. A report that somebody changed in the
+  CDR by hand is not touched: its entry stays open and says so.
 - **What is about the held result** is held back with it, so an antibiogram does not stand
   beside another organism of the record than the one its message names:
   - each order whose parent result (OBR-26) it is. An order that names another order of the

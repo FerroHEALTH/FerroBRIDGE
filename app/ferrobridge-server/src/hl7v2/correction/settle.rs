@@ -119,6 +119,10 @@ pub(in crate::hl7v2) async fn settle<'f>(
                     continue;
                 }
                 settling.results = results.iter().map(|(place, _, _)| *place).collect();
+                if run == Run::Delivery {
+                    let asked = (ingest, bundle, &mut patient);
+                    Box::pin(settling.dispute(facade, asked, &held)).await?;
+                }
                 settling.claim = claim;
                 settling.held = held.results;
                 return Ok(settling);

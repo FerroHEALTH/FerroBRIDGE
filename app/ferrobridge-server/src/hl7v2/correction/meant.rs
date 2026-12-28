@@ -361,6 +361,7 @@ mod tests {
             id: String::from("one"),
             frame,
             version: None,
+            sign: None,
             withdrawn_by: BTreeSet::new(),
             results: vec![Stored {
                 what: Digest::of(b"potassium"),
@@ -369,6 +370,7 @@ mod tests {
                 number: digest(value),
                 verified: BTreeMap::new(),
                 pending: BTreeMap::new(),
+                disputed: BTreeMap::new(),
                 content: BTreeSet::new(),
                 mark: Mark::default(),
                 finality: Finality::Final,

@@ -358,6 +358,11 @@ impl Face {
                         return settled;
                     }
                     is_part = true;
+                } else {
+                    let disputes = results.in_dispute();
+                    // It holds the claim on the orders these are of.
+                    drop(results);
+                    Box::pin(self.bring_in_line(disputes)).await;
                 }
                 tally.compare(message, &arrived);
                 match Box::pin(self.allergies_alone(&mut known, &ingest)).await {
@@ -576,6 +581,7 @@ impl Face {
         }
         let settled = known.settled(Some(&ingested));
         let mut twice = Vec::new();
+        let disputes = results.in_dispute();
         let recorded = match results
             .record((&self.facade, ingest), Some(&ingested))
             .await
@@ -587,6 +593,7 @@ impl Face {
         if let Some(settled) = unrecorded(recorded) {
             return settled;
         }
+        Box::pin(self.bring_in_line(disputes)).await;
         Box::pin(self.close(&settled, STORED)).await;
         if let Some(visit) = visit
             && let Err(fault) = visit.remember(&self.facade, Some(&ingested)).await
@@ -685,8 +692,12 @@ impl Face {
             tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a withdrawn result is not acknowledged: its import record could not be stored");
             return Settled::Unrecorded;
         }
+        let disputes = results.in_dispute();
         match results.record((&self.facade, ingest), None).await {
-            Ok(true) => Settled::Registered { untaken: 0 },
+            Ok(true) => {
+                Box::pin(self.bring_in_line(disputes)).await;
+                Settled::Registered { untaken: 0 }
+            }
             Ok(false) => Settled::Unrecorded,
             Err(error) => {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a withdrawn result is not acknowledged: that it is taken back could not be stored");

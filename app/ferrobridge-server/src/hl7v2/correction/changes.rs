@@ -268,6 +268,7 @@ mod tests {
             value: one.unit.said.value,
             verified: one.unit.said.verified,
             pending: BTreeMap::new(),
+            disputed: BTreeMap::new(),
             number: None,
             content: one.unit.said.content,
             mark: Mark::default(),
@@ -284,6 +285,7 @@ mod tests {
             id: String::from("one"),
             frame: Frame::default(),
             version: None,
+            sign: None,
             results: vec![stored(sent("K", "F")), stored(sent("Na", "R"))],
             withdrawn_by: BTreeSet::new(),
         };
