@@ -157,21 +157,12 @@ pub(super) fn frame(
         let told: BTreeMap<String, Digest> = elements(specimen)
             .filter_map(|(name, value)| {
                 let written = url.and_then(|url| types.get(url));
-                let Some(written) = written.filter(|_| name == TYPE) else {
-                    return Some((name, digest(value)?));
-                };
-                let mut ways = (written.iter())
-                    .filter(|way| **way != Value::Null)
-                    .filter_map(digest);
-                let Some(first) = ways.next() else {
-                    return Some((name, digest(value)?));
-                };
-                let told = if stood.contains(&first) {
-                    first
-                } else {
-                    ways.find(|way| stood.contains(way)).unwrap_or(first)
-                };
-                Some((name, told))
+                let written = written.filter(|_| name == TYPE).into_iter().flatten();
+                let ways = written.filter(|way| **way != Value::Null);
+                let ways: Vec<Digest> = ways.filter_map(digest).collect();
+                let known = ways.iter().find(|way| stood.contains(way));
+                let told = known.or(ways.first()).cloned();
+                told.or_else(|| digest(value)).map(|told| (name, told))
             })
             .collect();
         let named = ["identifier", "accessionIdentifier"]

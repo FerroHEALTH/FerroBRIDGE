@@ -345,14 +345,12 @@ mod tests {
             .collect();
         assert_eq!(
             // The record holds nothing here, so the type and the site are told as well.
-            ["OBR-15.1", "OBR-15.4", "OBR-15.5"]
-                .map(|place| {
-                    (
-                        format!("not-in-record/APP^NORTHLAB/OBR/field-not-in-record/{place}"),
-                        format!("{place}: these fields are not in the record as data"),
-                    )
-                })
-                .into(),
+            BTreeSet::from(["OBR-15.1", "OBR-15.4", "OBR-15.5"].map(|place| {
+                (
+                    format!("not-in-record/APP^NORTHLAB/OBR/field-not-in-record/{place}"),
+                    format!("{place}: these fields are not in the record as data"),
+                )
+            })),
             items
         );
     }
