@@ -162,6 +162,27 @@ fn of_known(unsettled: known::Unsettled) -> Settled {
     }
 }
 
+/// Returns what a message does that is `unsettled` for what the record holds: nothing for a
+/// letter that waits for a decision and is `repeated`, since it is stored already.
+///
+/// # Errors
+///
+/// Returns how any other one settles.
+fn stands_known<'f>(
+    unsettled: known::Unsettled,
+    repeated: bool,
+    ready: &Ready,
+) -> Result<known::Settling<'f>, Settled> {
+    match unsettled {
+        known::Unsettled::Refused(refusal)
+            if repeated && refusal.why == known::Why::DocumentWaits =>
+        {
+            Ok(known::Settling::of_stored_letter(&ready.bundle))
+        }
+        unsettled => Err(of_known(unsettled)),
+    }
+}
+
 /// Returns `settled` as its sender is told it, where `is_part` of the message was withdrawn
 /// before.
 fn told_after(is_part: bool, settled: Settled) -> Settled {
@@ -276,15 +297,7 @@ impl Face {
         if !repeated {
             self.visit_waits(&ingest, &ready.bundle, key).await?;
         }
-        let mut known = match known {
-            // A letter that waits for a decision asks for none when it is stored already.
-            Err(known::Unsettled::Refused(refusal))
-                if repeated && refusal.why == known::Why::DocumentWaits =>
-            {
-                known::Settling::of_stored_letter(&ready.bundle)
-            }
-            known => known.map_err(of_known)?,
-        };
+        let mut known = known.or_else(|unsettled| stands_known(unsettled, repeated, ready))?;
         let unmapped = routed.mllp().unmapped_entries.into();
         Box::pin(self.look(&mut known, made, (ready, unmapped, run))).await?;
         if let Ok(settling) = &settled {

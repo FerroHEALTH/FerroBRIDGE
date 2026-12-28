@@ -760,7 +760,6 @@ mod tests {
     use crate::facade::ingest::refusal::ehr_refusal;
     use crate::facade::ingest::{Cause, Refused};
     use crate::facade::outcome::{Issue, IssueType};
-    use crate::hl7v2::exchange::answered;
     use crate::identity::ehr::EhrError;
     use ferrobridge_hl7v2::ack::Code;
     use ferrobridge_hl7v2::map::MapError;
@@ -814,7 +813,8 @@ mod tests {
         let refused = Refused::of(StatusCode::CONFLICT, Vec::new());
         let refused = refused.with_cause(Cause::OrganismUnclear);
         let refused = refused.with_standing("urn:uuid:report", "culture::cdr::2");
-        let (_, errors) = answered(&Settled::Refused(refused), &Tally::default());
+        let settled = Settled::Refused(refused);
+        let (_, errors) = crate::hl7v2::exchange::answered(&settled, &Tally::default());
         let places: Vec<String> = (errors.iter())
             .flat_map(|error| error.locations.iter().map(|at| at.erl('^')))
             .collect();
