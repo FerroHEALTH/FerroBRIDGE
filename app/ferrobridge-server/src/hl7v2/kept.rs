@@ -276,7 +276,15 @@ impl Face {
         if !repeated {
             self.visit_waits(&ingest, &ready.bundle, key).await?;
         }
-        let mut known = known.map_err(of_known)?;
+        let mut known = match known {
+            // A letter that waits for a decision asks for none when it is stored already.
+            Err(known::Unsettled::Refused(refusal))
+                if repeated && refusal.why == known::Why::DocumentWaits =>
+            {
+                known::Settling::of_stored_letter(&ready.bundle)
+            }
+            known => known.map_err(of_known)?,
+        };
         let unmapped = routed.mllp().unmapped_entries.into();
         Box::pin(self.look(&mut known, made, (ready, unmapped, run))).await?;
         if let Ok(settling) = &settled {

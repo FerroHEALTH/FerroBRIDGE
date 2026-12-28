@@ -38,7 +38,7 @@ use crate::identity::placed::Key;
 use crate::identity::store::Store;
 
 /// The R4 type a document is mapped as.
-const DOCUMENT: &str = "DocumentReference";
+pub(super) const DOCUMENT: &str = "DocumentReference";
 
 /// The header of a document.
 const TXA: &str = "TXA";

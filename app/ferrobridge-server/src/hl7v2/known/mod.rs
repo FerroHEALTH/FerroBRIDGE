@@ -269,6 +269,9 @@ pub struct Settling<'f> {
     /// What the queue lists of each new vaccination that waited for a decision, by the
     /// `fullUrl` of its entry.
     waited: Vec<(String, String)>,
+    /// What the queue lists of each vaccination while it waited for a decision, for those the
+    /// record of the patient holds as their own now.
+    decided: Vec<String>,
     /// What the message does to the allergies of its patient.
     allergies: Rows,
     /// What the sender is told.
@@ -405,6 +408,18 @@ async fn row<R: Record + Default>(
 }
 
 impl<'f> Settling<'f> {
+    /// Returns what a letter does whose maps wrote `bundle` and that is stored already: nothing,
+    /// whoever's record it stands in since.
+    pub(in crate::hl7v2) fn of_stored_letter(bundle: &Value) -> Self {
+        let letters = of_kind(bundle, documents::DOCUMENT).into_iter();
+        let brought: BTreeSet<usize> = letters.map(|(position, _, _)| position).collect();
+        Self {
+            passed: brought.clone(),
+            brought,
+            ..Self::default()
+        }
+    }
+
     /// Holds each vaccination of the message against those the record of the
     /// patient has.
     async fn vaccinations(
@@ -503,7 +518,15 @@ impl<'f> Settling<'f> {
         if twice && !one.numbered && (one.dose.given || one.dose.number.is_none()) {
             self.notes.push((rxa.clone(), Note::Twice));
         }
-        let known = match judge(&here.doses, one, message) {
+        let judged = judge(&here.doses, one, message);
+        if !matches!(judged, Ok(Known::New | Known::Unsure(_))) {
+            // A person left the one that was found here, so nothing waits for a decision.
+            let rows: BTreeSet<String> = (here.stood.values())
+                .map(|stood| open::awaits_decision(&stood.key, &one.dose))
+                .collect();
+            self.decided.extend(rows);
+        }
+        let known = match judged {
             Ok(known) => known,
             Err(changed) => {
                 if let Some(stood) = here.stood.get(&changed.immunization) {
@@ -663,6 +686,7 @@ impl<'f> Settling<'f> {
         let waited = self.waited.iter();
         let waited = waited.filter(|(url, _)| stored.contains(url.as_str()));
         settled.extend(waited.map(|(_, key)| key.clone()));
+        settled.extend(self.decided.iter().cloned());
         settled
     }
 
