@@ -25,6 +25,7 @@ use fhirconnect::engine::terminology::{SAME, TerminologyError, accepted, request
 
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
+use crate::hl7v2::checked::Checked;
 use crate::hl7v2::edit::{entries_of, resource_of};
 use crate::hl7v2::kept::sender_of;
 use crate::hl7v2::said::component;
@@ -51,7 +52,7 @@ const WITHOUT_SYSTEM: &str = "this test has a code and names no coding system, s
 const UNTRANSLATED: &str = "the concept map of the receiving site has no single answer for the code of this test, so the test has the code and the name of the sender alone";
 
 impl Face {
-    /// Gives each test of `bundle`, which the maps made of `message`, that names no coding
+    /// Gives each test of the `checked` `message` that names no coding
     /// system the one of the sender `routed`, with the translation of the site's concept
     /// map before it, and notes in `tally` what the sender is told.
     ///
@@ -59,11 +60,12 @@ impl Face {
     ///
     /// Returns [`Settled::TableMaps`] when the terminology server does not answer, so the
     /// sender sends the message again and no result waits under another code.
-    pub(super) async fn name_tests(
+    pub(super) async fn own_tests(
         &self,
         message: &Message,
         routed: &Routed,
-        (bundle, tally): (&mut Value, &mut Tally),
+        checked: &mut Checked,
+        tally: &mut Tally,
     ) -> Result<(), Settled> {
         let is_document = message.segments().iter().any(|one| one.id() == "TXA");
         if !origin::carries_results(message) || is_document {
@@ -74,7 +76,7 @@ impl Face {
         let tests = unnamed(message);
         let codes = tests.keys().copied().collect();
         let translated = self.translated(mllp, &system, codes).await?;
-        name(bundle, &system, &translated);
+        name(&mut checked.bundle, &system, &translated);
         let told = match (&mllp.test_code_system, &mllp.test_concept_map) {
             (None, _) => Some(WITHOUT_SYSTEM),
             (Some(_), Some(_)) => Some(UNTRANSLATED),
@@ -221,11 +223,11 @@ fn complete(
         let Value::Object(coding) = coding else {
             continue;
         };
-        let text = |name: &str| coding.get(name).and_then(Value::as_str).map(str::to_owned);
-        let Some(code) = text("code").filter(|_| !coding.contains_key("system")) else {
+        let member = |name: &str| coding.get(name).and_then(Value::as_str).map(str::to_owned);
+        let Some(code) = member("code").filter(|_| !coding.contains_key("system")) else {
             continue;
         };
-        let name = text("display").unwrap_or_else(|| code.clone());
+        let name = member("display").unwrap_or_else(|| code.clone());
         coding.insert(String::from("system"), Value::String(system.to_owned()));
         first.get_or_insert((code, name));
     }

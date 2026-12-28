@@ -160,6 +160,7 @@ pub(super) fn checked(
     tally.asides.extend(pending::told(&texts));
     tally.asides.extend(absent::told(&words, &judged));
     tally.pending = texts;
+    tally.unread_analyses = times::unread_analyses(message);
     tally.hours = times::hours_alone(mapped.outcomes());
     let remarks = remarks::read(message);
     let placed = remarks::placed(&remarks, mapped.carried());

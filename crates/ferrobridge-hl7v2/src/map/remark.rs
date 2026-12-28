@@ -9,9 +9,10 @@ use crate::parse::{Delimiters, Field};
 /// The type of NTE-3.
 const FORMATTED: &str = "FT";
 
-/// Returns the lines of `field`, a comment (NTE-3), one for each repetition, with the
-/// formatting commands of a line as its line breaks. A repetition that holds nothing, or
-/// the explicit null, is an empty line.
+/// Returns the lines of `field`, a comment (NTE-3), one for each repetition.
+///
+/// The formatting commands of a line are its line breaks. A repetition that holds
+/// nothing, or the explicit null, is an empty line.
 // NOTE: HL7 v2.5.1 §2.15.10.3: NTE-3 is an `FT` that repeats, and an `FT` without commands is a
 // `TX`, whose repetitions are lines (§2.A, `TX`).
 #[must_use]

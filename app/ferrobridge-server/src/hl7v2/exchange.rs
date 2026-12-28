@@ -36,7 +36,7 @@ use crate::hl7v2::known::open::Open;
 use crate::hl7v2::known::underway::{Ended, Held};
 use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
-use crate::hl7v2::times::{self, SenderZone};
+use crate::hl7v2::times::SenderZone;
 use crate::hl7v2::visit::{encounter, stored};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
@@ -630,8 +630,7 @@ impl Face {
         let (mapped, lost) = self.named(inbound, mapped, mllp).await?;
         tally.about.carried = mapped.carried().to_vec();
         let mut checked = checked(inbound, (mapped, lost), mllp, tally)?;
-        self.name_tests(message, routed, (&mut checked.bundle, &mut *tally))
-            .await?;
+        self.own_tests(message, routed, &mut checked, tally).await?;
         let (key, patient) = self
             .admitted(
                 message,
@@ -654,7 +653,6 @@ impl Face {
         tally
             .other_laboratories
             .clone_from(&responsible.laboratories);
-        tally.unread_analyses = times::unread_analyses(message);
         let Checked {
             message_type,
             mut bundle,

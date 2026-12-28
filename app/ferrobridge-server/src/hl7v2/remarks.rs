@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use ferrobridge_hl7v2::map::carried::Carried;
 use ferrobridge_hl7v2::map::remark::lines;
-use ferrobridge_hl7v2::parse::{Field, Message};
+use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
 
 use crate::facade::ingest::nodes::says;
@@ -161,8 +161,8 @@ pub(super) fn state(bundle: &mut Value, remarks: &[Remark], placed: &[Carried]) 
             continue;
         };
         let is_of = |url: &str| {
-            let mut places = placed.iter();
-            places.any(|one| &*one.full_url == url && remark.said.contains(&one.sequence))
+            let mut written = placed.iter();
+            written.any(|one| &*one.full_url == url && remark.said.contains(&one.sequence))
         };
         for entry in entries_of(bundle).into_iter().flatten() {
             let url = entry.get("fullUrl").and_then(Value::as_str);
