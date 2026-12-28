@@ -19,6 +19,9 @@ const WITHOUT_SYSTEM: &str = "this code names no coding system";
 /// What the sender is told of a message that is stored in part.
 const IN_PART: &str = "only a part of this message is stored";
 
+/// What the sender is told of a message whose other final value is not stored.
+const NOT_MADE: &str = "this change was not made; the old value still stands";
+
 /// The message `control` of `minute` with the coded `value` of `status` beside the sodium, on
 /// a specimen without a number that has the type `kind`.
 fn coded(control: &str, minute: u8, (value, status): (&str, &str), kind: &str) -> String {
@@ -58,13 +61,17 @@ impl Laboratory {
 
 #[tokio::test]
 async fn a_code_with_and_without_l_is_one_value() -> Result<(), Box<dyn Error>> {
-    // Most laboratories send no OBX-4.
-    let ways: [(&str, Way); 2] = [("with OBX-4", apart), ("without OBX-4", str::to_owned)];
+    // Most laboratories send no OBX-4. The sodium can then belong to the organism beside it, so
+    // another organism holds back the whole message and no part of it.
+    let ways: [(&str, Way, &str); 2] = [
+        ("with OBX-4", apart, IN_PART),
+        ("without OBX-4", str::to_owned, NOT_MADE),
+    ];
     let pairs = [
         ["SA^S. aureus", "SA^S. aureus^L"],
         ["SA^S. aureus^L", "SA^S. aureus"],
     ];
-    for ([first, next], (how, sent)) in pairs
+    for ([first, next], (how, sent, held_back)) in pairs
         .into_iter()
         .flat_map(|pair| ways.map(|way| (pair, way)))
     {
@@ -84,16 +91,16 @@ async fn a_code_with_and_without_l_is_one_value() -> Result<(), Box<dyn Error>> 
 
         // Another organism is another value, however its code is named.
         for (control, other) in [("ORU-3", "EC^E. coli^L"), ("ORU-4", "EC^E. coli")] {
-            let ack = laboratory
-                .taken(&sent(&coded(control, 30, (other, "F"), "")))
-                .await?;
-            assert!(ack.contains(IN_PART), "{how}, {other}: {ack}");
+            let message = sent(&coded(control, 30, (other, "F"), ""));
+            let ack = laboratory.serving.send(message.as_bytes()).await?;
+            assert!(ack.contains(held_back), "{how}, {other}: {ack}");
             assert!(
                 !listed_as(&queue, FINAL).await?.is_empty(),
                 "{how}, {other}"
             );
             let held = laboratory.compositions().await?.concat();
             assert!(held.contains("S. aureus"), "{how}, {other}: {held}");
+            assert!(!held.contains("E. coli"), "{how}, {other}: {held}");
         }
         laboratory
             .taken(&sent(&coded("ORU-5", 40, ("EC^E. coli^L", "C"), "")))

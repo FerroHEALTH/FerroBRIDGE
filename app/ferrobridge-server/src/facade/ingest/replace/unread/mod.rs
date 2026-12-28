@@ -17,7 +17,7 @@
 //!   another form ([`Mapped::outdated`]), the day of the last update ([`LAST_UPDATED`]), and
 //!   the rest of a concept that stands for several elements ([`Merge::said_as`]).
 //! - What stands in a slot that the template keeps open has no node there, so no run names it.
-//!   It is unread like the rest ([`beyond`]).
+//!   It is unread like the rest ([`beyond()`]).
 //! - Words that a row writes by itself, such as that nobody stated a time, are the resource
 //!   that was sent before: what is sent now decides whether they stand ([`Mapped::words`]).
 //!

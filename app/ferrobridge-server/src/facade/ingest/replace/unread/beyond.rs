@@ -19,6 +19,7 @@ use serde_json::Value as Json;
 
 use super::super::mapped::unnamed;
 use super::super::merge::node_id;
+use super::nodes::APART;
 use super::nodes::class;
 use super::nodes::rest_of;
 use super::nodes::spelled;
@@ -63,7 +64,11 @@ fn take(
     };
     match node {
         Json::Object(members) => {
-            for (name, member) in members.iter().filter(|(_, member)| !member.is_string()) {
+            // The audit of a node has elements of its own, which say how it came about.
+            let content = members
+                .iter()
+                .filter(|(name, member)| !APART.contains(&name.as_str()) && !member.is_string());
+            for (name, member) in content {
                 below(name.clone(), member);
             }
         }

@@ -16,7 +16,7 @@ use super::Unread;
 use crate::facade::engine::entry::same;
 
 /// The members of a node that say nothing a read shows of what the node is about.
-const APART: [&str; 5] = ["uid", "links", "feeder_audit", "archetype_details", "name"];
+pub(super) const APART: [&str; 5] = ["uid", "links", "feeder_audit", "archetype_details", "name"];
 
 /// The class `node` states, empty for one that states none.
 pub(super) fn class(node: &Json) -> &str {
