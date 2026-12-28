@@ -398,8 +398,9 @@ fn is_author(segment: &str, position: usize, code: &str) -> bool {
 const XCN: &str = "XCN";
 
 /// Returns the clinician `message` names, from the first of TXA-9, RXA-10, OBR-32,
-/// OBX-16, TXA-5, ORC-12, OBR-16 and EVN-5 that names one. A document message
-/// (`MDM`) has TXA-5 before OBX-16, and neither it nor an order has OBR-32.
+/// OBX-16, TXA-5, ORC-12, OBR-16 and EVN-5 that names one.
+///
+/// A document message (`MDM`) has TXA-5 before OBX-16, and neither it nor an order has OBR-32.
 ///
 /// Only the first four, or in an order ORC-12 or OBR-16, state the composer; any
 /// other of them fills it in ([`Composer::stated`]), and so does OBX-16 in a

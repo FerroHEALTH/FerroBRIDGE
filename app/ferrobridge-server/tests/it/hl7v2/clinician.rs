@@ -131,10 +131,9 @@ fn who_ordered_or_keyed_in_is_an_author_only_where_the_message_says_so()
     const REQUEST: &str = "OBR|1|PLC-1||2345-7^Glucose^LN||||||||||||DR-1^Doctor^Dana";
     const RESULT: &str = "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F";
     const OBSERVED: &str = "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F|||||OBS-7^Observer^Omar";
-    const INTERPRETED: &str = "OBR|1|PLC-1||2345-7^Glucose^LN||||||||||||DR-1^Doctor^Dana||||||||||||||||INT-1&Interpreter&Ines^20260925";
     const LETTER: &str = "TXA|1|CN|TX|20260925120000+0200|DR-3^Performer^Pia";
     const WRITTEN: &str = "TXA|1|CN|TX|20260925120000+0200|DR-3^Performer^Pia||||DR-2^Writer^Wim";
-    let cases: [(&str, &[&str], Named); 21] = [
+    let cases: [(&str, &[&str], Named); 17] = [
         (
             "ADT^A01^ADT_A01",
             &[OPERATOR],
@@ -184,27 +183,6 @@ fn who_ordered_or_keyed_in_is_an_author_only_where_the_message_says_so()
             &[OPERATOR, OBSERVED],
             Some(("Omar Observer", true)),
         ),
-        // Who interpreted a report is responsible for it, and an observer for one result of it.
-        (
-            "ORU^R01^ORU_R01",
-            &[ORDER, INTERPRETED, RESULT],
-            Some(("Ines Interpreter", true)),
-        ),
-        (
-            "ORU^R01^ORU_R01",
-            &[OPERATOR, INTERPRETED, OBSERVED],
-            Some(("Ines Interpreter", true)),
-        ),
-        (
-            "OML^O21^OML_O21",
-            &[ORDER, INTERPRETED, RESULT],
-            Some(("Dana Doctor", true)),
-        ),
-        (
-            "MDM^T02^MDM_T02",
-            &[INTERPRETED, "TXA|1|CN|TX"],
-            Some(("Dana Doctor", false)),
-        ),
         ("VXU^V04^VXU_V04", &[ORDER], Some(("Dana Doctor", false))),
         (
             "MDM^T02^MDM_T02",
@@ -228,6 +206,36 @@ fn who_ordered_or_keyed_in_is_an_author_only_where_the_message_says_so()
             Some(("Wim Writer", true)),
         ),
         ("ORU^R01^ORU_R01", &[RESULT], None),
+    ];
+    for (kind, segments, expected) in cases {
+        let expected = expected.map(|(name, stated)| (name.to_owned(), stated));
+        assert_eq!(expected, named(kind, segments)?, "{kind}: {segments:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn who_interpreted_a_report_is_its_author_and_nobody_is_asked_in_an_order_or_a_letter()
+-> Result<(), Box<dyn Error>> {
+    const INTERPRETED: &str = "OBR|1|PLC-1||2345-7^Glucose^LN||||||||||||DR-1^Doctor^Dana||||||||||||||||INT-1&Interpreter&Ines^20260925";
+    const OBSERVED: &str = "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F|||||OBS-7^Observer^Omar";
+    // An observer is responsible for one result, and who interpreted the report for all of it.
+    let cases: [(&str, &[&str], Named); 3] = [
+        (
+            "ORU^R01^ORU_R01",
+            &[INTERPRETED, OBSERVED],
+            Some(("Ines Interpreter", true)),
+        ),
+        (
+            "OML^O21^OML_O21",
+            &[INTERPRETED, OBSERVED],
+            Some(("Omar Observer", true)),
+        ),
+        (
+            "MDM^T02^MDM_T02",
+            &[INTERPRETED, "TXA|1|CN|TX"],
+            Some(("Dana Doctor", false)),
+        ),
     ];
     for (kind, segments, expected) in cases {
         let expected = expected.map(|(name, stated)| (name.to_owned(), stated));
