@@ -261,8 +261,7 @@ fn unread(
         let path = warning.location().openehr().unwrap_or_default();
         let ways = path
             .parse::<RmPath>()
-            .map(|path| ways(index, view.value(), path))
-            .unwrap_or_default();
+            .map_or_default(|path| ways(index, view.value(), path));
         if ways.is_empty() {
             return Err(refused(&format!(
                 "the record holds the element {node}, which a read does not show, and it is not found again, so nothing is changed"

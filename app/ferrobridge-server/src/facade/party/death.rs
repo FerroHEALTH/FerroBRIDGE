@@ -25,6 +25,7 @@ use fhirconnect::resolve::program::mapping::Method;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::matching::node_id_matches;
 use openehr_rm::v1_2::paths::RmPath;
+use openehr_sdt::flat::navigate::Instance;
 use serde_json::Value as Json;
 
 use crate::facade::engine::entry::name_at;
@@ -60,7 +61,7 @@ pub(super) fn settled(
     let index = loaded.index();
     let place = |party: &Json| {
         let found = index.navigator().instances(party, path);
-        found.first().map(|death| death.pointer())
+        found.first().map(Instance::pointer)
     };
     let at = place(standing)?;
     let stood = standing.pointer(&at)?;

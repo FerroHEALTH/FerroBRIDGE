@@ -242,8 +242,7 @@ pub(crate) fn contains(value: &serde_json::Value, node: &serde_json::Value) -> b
 pub(crate) fn nodes_at<'i>(index: &'i WebTemplateIndex, path: &str) -> Vec<&'i ResolvedNode> {
     let at = |path: &str| {
         path.parse::<RmPath>()
-            .map(|path| index.all_at_rm_path(&path))
-            .unwrap_or_default()
+            .map_or_default(|path| index.all_at_rm_path(&path))
     };
     let own = at(path);
     if own.is_empty() {

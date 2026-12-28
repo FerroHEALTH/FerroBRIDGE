@@ -289,9 +289,7 @@ impl Ingest<'_> {
         let view = target.isolate(&standing);
         let shown = self.shown(program, &view).await?;
         let read = shown.as_ref().map(Outcome::value);
-        let kept = self
-            .with_quoted(program, (&standing, &target), read, sent)
-            .await?;
+        let kept = quoted::with_quoted(program, (&standing, &target), read, sent)?;
         let (kept, replaced) = kept.unzip();
         let sent = Sent {
             built: kept.as_ref().unwrap_or(sent.built),

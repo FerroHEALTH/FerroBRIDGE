@@ -61,7 +61,6 @@ use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::subset;
 use crate::facade::handlers::subset::QUOTED;
 use crate::facade::handlers::subset::RECORDED;
-use crate::facade::ingest::Ingest;
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::Revision;
 use crate::facade::ingest::binding::canonical_as;
@@ -185,107 +184,102 @@ pub(in crate::facade::ingest) fn without(
     Ok((!taken.is_empty()).then(|| inbound.clone().unquoted(Value::Object(body), taken)))
 }
 
-impl Ingest<'_> {
-    /// Returns the composition of `sent` with each value of the entry `target` of
-    /// `standing` that `read`, what that entry alone reads as, quotes, where the resource states no other
-    /// one, with what is said of each that another one took the place of; `None` when
-    /// there is none to put back or to name.
-    ///
-    /// A quote counts when a reader is given it in a note, whether it was sent back or not,
-    /// and one in [`ONSET`] when it was sent back.
-    ///
-    /// # Errors
-    ///
-    /// Returns a `422` that names a value which cannot be put back, so none is lost
-    /// without a word, a `500` when the entries of the composition cannot be named, and
-    /// the refusal of a terminology server that did not answer.
-    pub(super) async fn with_quoted(
-        &self,
-        program: &Loaded,
-        (standing, target): (&CanonicalComposition, &Entry),
-        read: Option<&Value>,
-        sent: Sent<'_>,
-    ) -> Result<Option<(CanonicalComposition, Vec<Warning>)>, Refused> {
-        let Some(stood) = target.item(standing) else {
-            return Ok(None);
-        };
-        let quotes = quotes(program.program(), stood);
-        if quotes.is_empty() {
-            return Ok(None);
-        }
-        let resource_type = program.program().resource().as_str();
-        let mut shown = read.and_then(Value::as_object).cloned();
-        let shown = shown.as_mut().map_or_default(|shown| {
-            subset::quote(shown, resource_type);
-            take_out(
-                shown,
-                &quotes.iter().map(|quote| quote.line.clone()).collect(),
-            )
-        });
-        let counts =
-            |quote: &Quote| sent.quoted.contains(&quote.line) || shown.contains(&quote.line);
-        if !quotes.iter().any(counts) {
-            return Ok(None);
-        }
-        let mut spoken = BTreeMap::new();
-        for (element, _) in STANDS_FOR {
-            let is_quoted = |quote: &Quote| quote.stated_by() == Some(element) && counts(quote);
-            if quotes.iter().any(is_quoted) {
-                spoken.insert(element, said(read, (sent.document, element)));
-            }
-        }
-        let entry = engine::entry::entry_of(program.program(), program.index(), sent.built)?;
-        let Some((entry, mut item)) = entry.and_then(|entry| {
-            let item = entry.item(sent.built)?.clone();
-            Some((entry, item))
-        }) else {
-            return Ok(None);
-        };
-        let outdated = outdates_the_end(read, sent.document);
-        let is_ended = outdated.is_none() && ends(read, sent.document);
-        let mut told = Vec::new();
-        for quote in quotes.iter().filter(|quote| counts(quote)) {
-            let element = quote.stated_by();
-            match element.and_then(|element| Some((element, spoken.get(element)?))) {
-                Some((element, Said::Another)) => {
-                    told.push(quote.replaced_by(resource_type, element));
-                }
-                None if outdated.is_some()
-                    && quote.name == quoted::RESOLUTION_DATE.about
-                    && nodes(&item, &quote.path).is_empty() =>
-                {
-                    if outdated == Some(Outdated::LeftOut) {
-                        let element = format!("{resource_type}.{CLINICAL_STATUS}");
-                        for about in [quote.name.as_str(), CLINICAL_STATUS] {
-                            let about = about.to_owned();
-                            let at = Location::default().with_fhir(element.clone());
-                            told.push(Warning::new(Loss::LeftOut { about }, at));
-                        }
-                    } else {
-                        told.push(quote.replaced_by(resource_type, CLINICAL_STATUS));
-                    }
-                }
-                Some((_, Said::AsRead | Said::Unstated)) | None => {
-                    let is_kept_day = is_ended
-                        && quote.name == quoted::RESOLUTION_DATE.about
-                        && nodes(&item, &quote.path).is_empty();
-                    restore(&mut item, stood, quote)?;
-                    if is_kept_day {
-                        let at = format!("{resource_type}.{CLINICAL_STATUS}");
-                        let at = Location::default().with_fhir(at);
-                        told.push(Warning::new(Loss::DayKept, at));
-                    }
-                    if is_changed(quote, read, sent.document) {
-                        let about = quote.name.clone();
-                        let at = Location::default().with_fhir(format!("{resource_type}.note"));
-                        told.push(Warning::new(Loss::QuoteChanged { about }, at));
-                    }
-                }
-            }
-        }
-        let built = entry.replaced(sent.built, item);
-        Ok(built.map(|built| (built, told)))
+/// Returns the composition of `sent` with each value of the entry `target` of
+/// `standing` that `read`, what that entry alone reads as, quotes, where the resource states no other
+/// one, with what is said of each that another one took the place of; `None` when
+/// there is none to put back or to name.
+///
+/// A quote counts when a reader is given it in a note, whether it was sent back or not,
+/// and one in [`ONSET`] when it was sent back.
+///
+/// # Errors
+///
+/// Returns a `422` that names a value which cannot be put back, so none is lost
+/// without a word, and a `500` when the entries of the composition cannot be named.
+pub(super) fn with_quoted(
+    program: &Loaded,
+    (standing, target): (&CanonicalComposition, &Entry),
+    read: Option<&Value>,
+    sent: Sent<'_>,
+) -> Result<Option<(CanonicalComposition, Vec<Warning>)>, Refused> {
+    let Some(stood) = target.item(standing) else {
+        return Ok(None);
+    };
+    let quotes = quotes(program.program(), stood);
+    if quotes.is_empty() {
+        return Ok(None);
     }
+    let resource_type = program.program().resource().as_str();
+    let mut shown = read.and_then(Value::as_object).cloned();
+    let shown = shown.as_mut().map_or_default(|shown| {
+        subset::quote(shown, resource_type);
+        take_out(
+            shown,
+            &quotes.iter().map(|quote| quote.line.clone()).collect(),
+        )
+    });
+    let counts = |quote: &Quote| sent.quoted.contains(&quote.line) || shown.contains(&quote.line);
+    if !quotes.iter().any(counts) {
+        return Ok(None);
+    }
+    let mut spoken = BTreeMap::new();
+    for (element, _) in STANDS_FOR {
+        let is_quoted = |quote: &Quote| quote.stated_by() == Some(element) && counts(quote);
+        if quotes.iter().any(is_quoted) {
+            spoken.insert(element, said(read, (sent.document, element)));
+        }
+    }
+    let entry = engine::entry::entry_of(program.program(), program.index(), sent.built)?;
+    let Some((entry, mut item)) = entry.and_then(|entry| {
+        let item = entry.item(sent.built)?.clone();
+        Some((entry, item))
+    }) else {
+        return Ok(None);
+    };
+    let outdated = outdates_the_end(read, sent.document);
+    let is_ended = outdated.is_none() && ends(read, sent.document);
+    let mut told = Vec::new();
+    for quote in quotes.iter().filter(|quote| counts(quote)) {
+        let element = quote.stated_by();
+        match element.and_then(|element| Some((element, spoken.get(element)?))) {
+            Some((element, Said::Another)) => {
+                told.push(quote.replaced_by(resource_type, element));
+            }
+            None if outdated.is_some()
+                && quote.name == quoted::RESOLUTION_DATE.about
+                && nodes(&item, &quote.path).is_empty() =>
+            {
+                if outdated == Some(Outdated::LeftOut) {
+                    let element = format!("{resource_type}.{CLINICAL_STATUS}");
+                    for about in [quote.name.as_str(), CLINICAL_STATUS] {
+                        let about = about.to_owned();
+                        let at = Location::default().with_fhir(element.clone());
+                        told.push(Warning::new(Loss::LeftOut { about }, at));
+                    }
+                } else {
+                    told.push(quote.replaced_by(resource_type, CLINICAL_STATUS));
+                }
+            }
+            Some((_, Said::AsRead | Said::Unstated)) | None => {
+                let is_kept_day = is_ended
+                    && quote.name == quoted::RESOLUTION_DATE.about
+                    && nodes(&item, &quote.path).is_empty();
+                restore(&mut item, stood, quote)?;
+                if is_kept_day {
+                    let at = format!("{resource_type}.{CLINICAL_STATUS}");
+                    let at = Location::default().with_fhir(at);
+                    told.push(Warning::new(Loss::DayKept, at));
+                }
+                if is_changed(quote, read, sent.document) {
+                    let about = quote.name.clone();
+                    let at = Location::default().with_fhir(format!("{resource_type}.note"));
+                    told.push(Warning::new(Loss::QuoteChanged { about }, at));
+                }
+            }
+        }
+    }
+    let built = entry.replaced(sent.built, item);
+    Ok(built.map(|built| (built, told)))
 }
 
 /// Returns what the `document` of an update says in `element`, against `read`, what its
