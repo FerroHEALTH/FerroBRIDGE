@@ -1,19 +1,23 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Which of the times the messages of a visit named is its start, and which its
-//! end.
+//! When a visit began, when the patient was admitted during it and when it ended, computed
+//! from what its messages said.
 //!
-//! A time the sender states (PV1-44, PV1-45) stands over one of the event, and
-//! of two stated ones the newer message has it. Without one the event's own time
-//! stands in, when it happened (EVN-6) or was recorded (EVN-2).
+//! A message has a time of its event, when it happened (EVN-6) or was recorded (EVN-2), and
+//! can state one of the visit (PV1-44, PV1-45). Which moment a PV1-44 speaks of depends on
+//! when its message was recorded: before the patient changed class (A06, A07) it is the
+//! arrival, and from then on it is the admission, whichever message has it.
 //!
-//! - **The start** is the earliest of those: an arrival and an admission are two
-//!   events of one visit, and whoever was recorded in the house at ten was there at
-//!   ten.
-//! - **The time of admission** an A06 or A07 states (PV1-44) is no start: the visit went on
-//!   from before it (HL7 v2.5.1 §3.3.6). Neither is the same time in any other message of
-//!   the visit. Only a visit of which nothing else tells a start begins at it.
+//! - **The start** is the arrival: the newest PV1-44 of before the change, or without one
+//!   the earliest event of an A01 or A04. A visit that never changed class has its start by
+//!   the same rule from all its messages.
+//! - **A start nobody said.** Without an A01 or A04 the visit that changed class began at
+//!   the earliest moment any message has the patient in the house, so no end lies before it.
+//!   An arrival that is only known by when it was entered (EVN-2) gives way to an admission
+//!   before it: whoever was admitted at ten was there at ten.
+//! - **The admission** is the newest PV1-44 from the A06 on that does not repeat the arrival,
+//!   or without one the event of the A06. An A07 ends it, and what is stated after it is none.
 //! - **The end** is what the newest message says happened (EVN-6). Between two
 //!   times of entry (EVN-2) the earliest stands, since the same discharge can be
 //!   sent again days later. An A13 takes back the ends told up to it.
@@ -27,7 +31,7 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan as _};
 
 use crate::identity::recorded::Recorded;
-use crate::identity::visit::{TimeSource, Times, Told, VisitField, VisitRecord};
+use crate::identity::visit::{Reclassed, TimeSource, Times, Told, VisitField, VisitRecord};
 
 /// The hours by which a day somewhere begins before, and ends after, the day in
 /// UTC.
@@ -44,29 +48,67 @@ pub fn takes(record: &VisitRecord, event: &Told) -> bool {
 }
 
 impl Times {
-    /// Returns the start that stands.
-    #[must_use]
-    pub fn start(&self) -> Option<&Told> {
-        let is_start =
-            |one: &&Told| one.source != TimeSource::Stated || !self.is_admission(&one.text);
-        self.start
-            .iter()
-            .chain(&self.stated)
-            .filter(is_start)
-            .reduce(|held, told| {
-                if starts_better(told, held) {
-                    told
-                } else {
-                    held
-                }
-            })
-            .or_else(|| self.admissions.iter().min_by_key(|one| latest(one)))
+    /// Returns the PV1-44 that is the arrival: the newest one of before the patient changed
+    /// class.
+    fn arrival(&self) -> Option<&Told> {
+        let is_stated = |one: &&Told| one.source == TimeSource::Stated;
+        let stated = self.start.iter().filter(is_stated).chain(&self.stated);
+        let before = stated.filter(|one| !self.is_after_a_change(one.at));
+        before.max_by_key(|one| one.at)
     }
 
-    /// Whether an A06 or A07 stated `text` as the time of admission.
+    /// Returns the start of the visit.
+    // NOTE: HL7 v2.5.1 §3.3.6: the patient of an A06 "was present for a non-admitted visit", which
+    // goes on, so the admission is no start of it.
     #[must_use]
-    pub fn is_admission(&self, text: &str) -> bool {
-        self.admissions.iter().any(|one| is_same(&one.text, text))
+    pub fn start(&self) -> Option<&Told> {
+        let arrival = self.arrival();
+        let entered = self.start.as_ref();
+        if arrival.is_some()
+            || self.reclassed.is_empty()
+            || entered.is_some_and(|one| one.source == TimeSource::Occurred)
+        {
+            return arrival.or(entered);
+        }
+        let known = entered.into_iter().chain(self.stated.last());
+        let known = known.chain(self.admission());
+        if entered.is_some() {
+            return known.min_by_key(|one| latest(one));
+        }
+        known
+            .chain(&self.earliest)
+            .chain(self.end())
+            .min_by_key(|one| latest(one))
+    }
+
+    /// Returns when the patient was admitted during the visit, `None` when no A06 says so.
+    #[must_use]
+    pub fn admission(&self) -> Option<&Told> {
+        let (mut from, mut until) = (None::<&Reclassed>, None);
+        let mut is_admitted = false;
+        for one in &self.reclassed {
+            match (one.admits, is_admitted) {
+                (true, false) => (from, until) = (Some(one), None),
+                (false, true) => until = Some(one.at),
+                _ => {}
+            }
+            is_admitted = one.admits;
+        }
+        let from = from?;
+        // A sender can repeat the time of the arrival in every message.
+        let is_arrival =
+            |one: &Told| (self.arrival()).is_some_and(|it| is_same(&it.text, &one.text));
+        let is_within = |one: &&Told| {
+            one.at >= from.at && until.is_none_or(|until| one.at < until) && !is_arrival(one)
+        };
+        let stated = self.stated.iter().filter(is_within);
+        stated.max_by_key(|one| one.at).or(from.event.as_ref())
+    }
+
+    /// Whether the PV1-44 of a message recorded at `at` is no start of the visit.
+    #[must_use]
+    pub fn is_after_a_change(&self, at: Recorded) -> bool {
+        self.reclassed.first().is_some_and(|one| one.at <= at)
     }
 
     /// Returns the end that stands.
@@ -87,20 +129,36 @@ impl Times {
         }
     }
 
-    /// Takes the start `told`.
+    /// Takes the time of the event of an A01 or A04, or a PV1-44.
     pub(super) fn begins(&mut self, told: Told) {
         let is_stated = |one: &mut Told| one.source == TimeSource::Stated;
         self.stated.extend(self.start.take_if(is_stated));
         if told.source == TimeSource::Stated {
-            newest_of_each(&mut self.stated, told);
+            if !self.stated.contains(&told) {
+                self.stated.push(told);
+            }
+            self.stated.sort_by_key(|one| one.at);
+            thin(&mut self.stated, |one, other| {
+                is_same(&one.text, &other.text)
+            });
         } else if (self.start.as_ref()).is_none_or(|held| starts_better(&told, held)) {
             self.start = Some(told);
         }
     }
 
-    /// Takes the time of admission `told` by an A06 or A07.
-    pub(super) fn admits(&mut self, told: Told) {
-        newest_of_each(&mut self.admissions, told);
+    /// Takes the event `told` of a message that is no A01 or A04.
+    pub(super) fn sees(&mut self, told: &Told) {
+        if (self.earliest.as_ref()).is_none_or(|held| starts_better(told, held)) {
+            self.earliest = Some(told.clone());
+        }
+    }
+
+    /// Takes the A06 or A07 `one`.
+    pub(super) fn changes_class(&mut self, one: Reclassed) {
+        if !self.reclassed.contains(&one) {
+            self.reclassed.push(one);
+            self.reclassed.sort_by_key(|one| one.at);
+        }
     }
 
     /// Takes the end `told`, unless a later cancel took it back already.
@@ -147,30 +205,19 @@ pub(super) fn is_same(one: &str, other: &str) -> bool {
     one == other || span(one).is_some_and(|time| Some(time) == span(other))
 }
 
-/// Adds `told` to `times`, which keep the newest message of each time.
-fn newest_of_each(times: &mut Vec<Told>, told: Told) {
-    let is_known = |held: &Told| is_same(&held.text, &told.text) && held.at > told.at;
-    if !times.iter().any(is_known) {
-        times.retain(|held| !is_same(&held.text, &told.text));
-        times.push(told);
+/// Leaves out of `facts`, which are in order, each one between two of the `same`: another
+/// that arrives between them later finds the same before and after it.
+pub(super) fn thin<T>(facts: &mut Vec<T>, same: impl Fn(&T, &T) -> bool) {
+    let is_between =
+        |three: &[T]| matches!(three, [one, two, last] if same(one, two) && same(two, last));
+    while let Some(before) = facts.windows(3).position(is_between) {
+        facts.remove(before + 1);
     }
 }
 
-/// Whether the visit began at `told` rather than at `held`.
+/// Whether the event `told` was before `held`, or has the better source for the same time.
 fn starts_better(told: &Told, held: &Told) -> bool {
-    match (
-        told.source == TimeSource::Stated,
-        held.source == TimeSource::Stated,
-    ) {
-        (true, true) => told.at >= held.at,
-        (true, false) => true,
-        (false, true) => false,
-        (false, false) => match latest(told).cmp(&latest(held)) {
-            std::cmp::Ordering::Less => true,
-            std::cmp::Ordering::Equal => told.source > held.source,
-            std::cmp::Ordering::Greater => false,
-        },
-    }
+    (latest(told), held.source) < (latest(held), told.source)
 }
 
 /// Whether the visit ended at `told` rather than at `held`.
@@ -218,14 +265,16 @@ pub(super) fn span(text: &str) -> Option<(Timestamp, Timestamp)> {
 }
 
 /// Returns the items a composition of the visit `record` names in its
-/// `FEEDER_AUDIT` for each time that is not the one its sender stated.
+/// `FEEDER_AUDIT` for each time that is not the one its sender stated, and for when the
+/// patient was admitted during it.
 ///
 /// The type of the item says which time it is about and the id is the field
 /// it was read from, so a reader never takes the time an event was recorded
 /// at for a stated admission. `issuer` is the sending system.
 #[must_use]
 pub fn time_items(record: &VisitRecord, issuer: Option<&str>) -> Vec<ItemId> {
-    [
+    let mut items = since_items(record.times.admission(), "visit-admitted-since", issuer);
+    let read = [
         (VisitField::Start, "visit-start-read-from"),
         (VisitField::End, "visit-end-read-from"),
     ]
@@ -241,8 +290,31 @@ pub fn time_items(record: &VisitRecord, issuer: Option<&str>) -> Vec<ItemId> {
             kind: kind.to_owned(),
             issuer: issuer.map(str::to_owned),
         })
-    })
-    .collect()
+    });
+    items.extend(read);
+    items
+}
+
+/// Returns the items of the type `kind` that name `since` and the field that says it, none
+/// without a time. `issuer` is the sending system.
+pub(super) fn since_items(since: Option<&Told>, kind: &str, issuer: Option<&str>) -> Vec<ItemId> {
+    let Some(since) = since else {
+        return Vec::new();
+    };
+    let field = match since.source {
+        TimeSource::Recorded => "EVN-2",
+        TimeSource::Occurred => "EVN-6",
+        TimeSource::Stated => "PV1-44",
+    };
+    let item = |id: &str, kind: String| ItemId {
+        id: id.to_owned(),
+        kind,
+        issuer: issuer.map(str::to_owned),
+    };
+    vec![
+        item(&since.text, kind.to_owned()),
+        item(field, format!("{kind}-read-from")),
+    ]
 }
 
 /// Whether `told` lies after `end`, whatever a time that is less than an instant

@@ -979,6 +979,7 @@ mod visit;
 mod visit_admitted;
 mod visit_death;
 mod visit_encounter;
+mod visit_orders;
 mod visit_places;
 mod visit_record;
 mod waiting;

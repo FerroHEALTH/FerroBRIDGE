@@ -73,6 +73,26 @@ pub struct Said {
 }
 
 impl Said {
+    /// Returns the time the message gives `field`, `None` when it gives none.
+    #[must_use]
+    pub fn told(&self, field: VisitField) -> Option<Told> {
+        match self.edits.get(&field)? {
+            Edit::Time { text, source } => Some(Told {
+                at: self.at,
+                text: text.clone(),
+                source: *source,
+            }),
+            Edit::Take | Edit::Clear => None,
+        }
+    }
+
+    /// Returns the PV1-44 of the message.
+    #[must_use]
+    pub fn stated(&self) -> Option<Told> {
+        let start = self.told(VisitField::Start);
+        start.filter(|start| start.source == TimeSource::Stated)
+    }
+
     /// Returns when the event took place, or was recorded when nothing names an
     /// instant for it.
     #[must_use]

@@ -48,7 +48,7 @@ pub const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2
 const VISIT_NUMBER: &str = "VN";
 
 /// What the sender of a time of admission that is not the start of the visit is told.
-const START_KEPT: &str = "the visit keeps the start it has: this time of admission (PV1-44) is not in the record as data. If the visit began at another time than the record says, send that time in an A08";
+const START_KEPT: &str = "the visit keeps the start it has, since the patient changed class (A06, A07) after they came: this time (PV1-44) is no start, and the record names the time of an admission beside its parts. If the start is wrong, send the arrival (A04) with an EVN-2 of before the change and the right time in PV1-44";
 
 /// The R4 type a visit is.
 const ENCOUNTER: &str = "Encounter";

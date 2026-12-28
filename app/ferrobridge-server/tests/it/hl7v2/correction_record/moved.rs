@@ -11,6 +11,7 @@ use std::error::Error;
 use std::sync::Arc;
 
 use ferrobridge_operator_api::failures::{Lane, State};
+use ferrobridge_server::facade::Facade;
 use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::state::StateStore;
@@ -63,30 +64,33 @@ impl Laboratory {
         }
         Ok(())
     }
+}
 
-    /// Finds the one composition that stands in the record of another person, and
-    /// moves it as an operator has the bridge do. Returns the version of the copy.
-    async fn carried(&self, store: &Store) -> Result<String, Box<dyn Error>> {
-        let misfiled = Misfiled::open(Arc::clone(&self.facade), store).await?;
-        let checked = misfiled.check(Scope::Reached(&[])).await?;
-        assert_eq!(1, checked.misfiled, "{checked:?}");
-        let queue = Queue::new(store.pool().clone());
-        let page = queue
-            .page(&Filter {
-                states: vec![State::NeedsDecision],
-                lane: Some(Lane::PatientRecord),
-                limit: 50,
-                ..Filter::default()
-            })
-            .await?;
-        let mut open = page.failures.iter();
-        let found = open.find(|failure| failure.reason_code == MISFILED);
-        let found = found.ok_or("the entry of the misfiled composition")?;
-        let targets = queue.targets(&[found.id]).await?;
-        let target = targets.first().ok_or("the entry is there")?;
-        let decided = ("operator-test", "two persons after all");
-        Ok(misfiled.carry(&target.record_key, decided).await?.to)
-    }
+/// Finds the one composition that stands in the record of another person, and
+/// moves it as an operator has the bridge do. Returns the version of the copy.
+pub(in crate::hl7v2) async fn carried(
+    facade: &Arc<Facade>,
+    store: &Store,
+) -> Result<String, Box<dyn Error>> {
+    let misfiled = Misfiled::open(Arc::clone(facade), store).await?;
+    let checked = misfiled.check(Scope::Reached(&[])).await?;
+    assert_eq!(1, checked.misfiled, "{checked:?}");
+    let queue = Queue::new(store.pool().clone());
+    let page = queue
+        .page(&Filter {
+            states: vec![State::NeedsDecision],
+            lane: Some(Lane::PatientRecord),
+            limit: 50,
+            ..Filter::default()
+        })
+        .await?;
+    let mut open = page.failures.iter();
+    let found = open.find(|failure| failure.reason_code == MISFILED);
+    let found = found.ok_or("the entry of the misfiled composition")?;
+    let targets = queue.targets(&[found.id]).await?;
+    let target = targets.first().ok_or("the entry is there")?;
+    let decided = ("operator-test", "two persons after all");
+    Ok(misfiled.carry(&target.record_key, decided).await?.to)
 }
 
 #[tokio::test]
@@ -127,7 +131,7 @@ async fn what_a_person_wrote_before_the_move_is_never_deleted() -> Result<(), Bo
 
         laboratory.changes_nothing_as_other().await?;
 
-        let copy = laboratory.carried(&store).await?;
+        let copy = carried(&laboratory.facade, &store).await?;
         let container = copy.strip_suffix("::1").ok_or("a first version")?;
         assert_eq!(before, laboratory.row().await?.1.record);
 

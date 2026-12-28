@@ -13,7 +13,7 @@ use ferrobridge_server::hl7v2::visit::plan::{Plan, Refusal, after_the_end, decid
 use ferrobridge_server::hl7v2::visit::read::{
     Edit, NoVisit, Said, Trigger, Unreadable, number, said, trigger,
 };
-use ferrobridge_server::identity::placed::Issuer;
+use ferrobridge_server::identity::placed::{Digest, Issuer};
 use ferrobridge_server::identity::visit::{Holds, Standing, TimeSource, VisitField, VisitRecord};
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use std::error::Error;
@@ -77,7 +77,11 @@ impl Adt<'_> {
     pub(super) fn said(self, event: &str) -> Result<Said, Box<dyn Error>> {
         let message = self.message(event)?;
         let trigger = trigger(&message).ok_or("a visit trigger")?;
-        Ok(said(&message, trigger, &Zones::of(&message, None))?)
+        let mut said = said(&message, trigger, &Zones::of(&message, None))?;
+        // The store makes the digest of the place, so it is made here as well.
+        let is_named = !self.place.is_empty() && self.place != "\"\"";
+        said.ward = is_named.then(|| Digest::of(self.place.as_bytes()));
+        Ok(said)
     }
 }
 

@@ -87,9 +87,9 @@ fn a_repeated_time_of_admission_is_no_start_in_any_order() -> Result<(), Box<dyn
     Ok(())
 }
 
-/// A sender that states a third time means the start (#3247).
+/// From the A06 on another PV1-44 corrects the admission and never the start (#3247).
 #[test]
-fn a_start_the_sender_corrects_after_the_admission_stands() -> Result<(), Box<dyn Error>> {
+fn a_corrected_time_of_admission_moves_no_start() -> Result<(), Box<dyn Error>> {
     let stating = |event, recorded, admitted| {
         Adt {
             admitted,
@@ -98,14 +98,16 @@ fn a_start_the_sender_corrects_after_the_admission_stands() -> Result<(), Box<dy
         .said(event)
     };
     let arrived = at(NINE, "ED").said("A04")?;
-    let admitted = stating("A06", ELEVEN, ELEVEN)?;
-    let corrected = stating("A08", NOON, TEN)?;
-    let repeated = stating("A02", FIVE, ELEVEN)?;
-    for order in orders(&[arrived, admitted, corrected.clone(), repeated]) {
+    let admitted = stating("A06", TEN, TEN)?;
+    let repeated = stating("A02", ELEVEN, TEN)?;
+    let corrected = stating("A08", NOON, ELEVEN)?;
+    for order in orders(&[arrived, admitted, repeated, corrected.clone()]) {
         let (record, _) = run(&order)?;
-        assert_eq!((Some(AT_TEN), None), period(record.as_ref()));
+        assert_eq!((Some(AT_NINE), None), period(record.as_ref()));
         let record = record.ok_or("the visit")?;
-        assert!(!keeps_its_start(&record, &corrected));
+        let admission = record.times.admission().ok_or("the admission")?;
+        assert_eq!("2026-03-01T11:00:00+00:00", admission.text);
+        assert!(keeps_its_start(&record, &corrected), "the sender is told");
     }
     Ok(())
 }

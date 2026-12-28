@@ -173,7 +173,6 @@ async fn a_visit_is_found_by_its_number_and_changes_one_revision_at_a_time()
         encounter: None,
         standing: Standing::Open,
         is_unadmitted: false,
-        reclassed: None,
         since: at,
         marks: BTreeMap::from([(
             VisitField::Start,

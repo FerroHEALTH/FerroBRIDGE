@@ -3,19 +3,18 @@
 
 //! What one message does to a visit as the earlier messages left it.
 //!
-//! Messages about one visit can arrive out of order, so each part of the
-//! visit keeps when the message that last set it was recorded, and a message
-//! changes only what an older one set. The start and the end have rules of their
-//! own ([`super::moments`]), and so has the place ([`super::places`]). No specification governs these rules: our own design.
+//! Messages about one visit can arrive out of order. So the bridge keeps what each said of
+//! the times and the places, and computes from all of it when the visit began and ended
+//! ([`super::moments`]) and where the patient is ([`super::places`]). Every other part keeps
+//! when the message that last set it was recorded, and a message changes only what an older
+//! one set. No specification governs these rules: our own design.
 
 use std::collections::BTreeMap;
 
 use super::moments;
-use super::places::{self, Moved};
 use super::read::{Edit, Said, Trigger};
 use crate::identity::visit::{
-    Holds, Mark, Places, Reclassed, Standing, TimeSource, Times, Told, VisitField, VisitRecord,
-    Written,
+    Arrival, Holds, Mark, Reclassed, Standing, TimeSource, Times, Told, VisitField, VisitRecord,
 };
 
 /// What a message does to its visit.
@@ -105,7 +104,12 @@ pub fn decide(record: Option<&VisitRecord>, said: &Said) -> Result<Plan, Refusal
                 next: cancelled(None, said),
             }),
             Trigger::Open => opened(said, Refusal::Unstarted),
-            _ if states_start(said) => opened(said, Refusal::Unknown),
+            // Without PV1-44 the patient of an A06 was there when they were admitted.
+            trigger
+                if said.stated().is_some() || trigger == (Trigger::Reclass { admits: true }) =>
+            {
+                opened(said, Refusal::Unknown)
+            }
             _ => Err(Refusal::Unknown),
         };
     };
@@ -128,17 +132,6 @@ pub fn decide(record: Option<&VisitRecord>, said: &Said) -> Result<Plan, Refusal
     }
 }
 
-/// Whether `said` states when the visit began.
-fn states_start(said: &Said) -> bool {
-    matches!(
-        said.edits.get(&VisitField::Start),
-        Some(Edit::Time {
-            source: TimeSource::Stated,
-            ..
-        })
-    )
-}
-
 /// Returns the mark `edit` of a message recorded at `said.at` leaves.
 fn mark(said: &Said, edit: &Edit) -> Mark {
     Mark {
@@ -151,23 +144,10 @@ fn mark(said: &Said, edit: &Edit) -> Mark {
     }
 }
 
-/// Returns the time the edit of `field` in `said` names, `None` when it names
-/// none.
-fn told(said: &Said, field: VisitField) -> Option<Told> {
-    match said.edits.get(&field)? {
-        Edit::Time { text, source } => Some(Told {
-            at: said.at,
-            text: text.clone(),
-            source: *source,
-        }),
-        Edit::Take | Edit::Clear => None,
-    }
-}
-
 /// Whether `said` admits or receives the patient again after the visit `record`
 /// ended, by a time that is not the one it was recorded at.
 fn comes_back(record: &VisitRecord, said: &Said) -> bool {
-    match (told(said, VisitField::Start), record.times.end()) {
+    match (said.told(VisitField::Start), record.times.end()) {
         (Some(start), Some(end)) => moments::returned(&start, end),
         _ => false,
     }
@@ -181,7 +161,7 @@ fn comes_back(record: &VisitRecord, said: &Said) -> bool {
 #[must_use]
 pub fn after_the_end(record: &VisitRecord, said: &Said) -> Option<&'static str> {
     let end = record.times.end()?;
-    let start = told(said, VisitField::Start)?;
+    let start = said.told(VisitField::Start)?;
     let late = record.standing == Standing::Open
         && said.trigger == Trigger::Open
         && start.source == TimeSource::Recorded
@@ -191,34 +171,41 @@ pub fn after_the_end(record: &VisitRecord, said: &Said) -> Option<&'static str> 
     )
 }
 
-/// Whether the PV1-44 of `said` is a time of admission that an A06 or A07 of the visit
-/// `record` stated, `record` being the visit once `said` is applied.
+/// Whether the PV1-44 of `said` is no start of the visit `record`, which is the visit once
+/// `said` is applied: an A06 or A07 came before it.
 #[must_use]
 pub fn states_an_admission(record: &VisitRecord, said: &Said) -> bool {
-    let stated = told(said, VisitField::Start).filter(|told| told.source == TimeSource::Stated);
-    stated.is_some_and(|stated| record.times.is_admission(&stated.text))
+    said.stated().is_some() && record.times.is_after_a_change(said.at)
 }
 
 /// Whether `said` states such a time and the visit `record` has another start.
 #[must_use]
 pub fn keeps_its_start(record: &VisitRecord, said: &Said) -> bool {
-    let stated = told(said, VisitField::Start).filter(|_| states_an_admission(record, said));
     let start = record.times.start();
-    stated.is_some_and(|stated| {
-        start.is_none_or(|start| !moments::is_same(&start.text, &stated.text))
-    })
+    states_an_admission(record, said)
+        && said.stated().is_some_and(|stated| {
+            start.is_none_or(|start| !moments::is_same(&start.text, &stated.text))
+        })
 }
 
-/// Applies what `said` says of the start and the end to `times`.
+/// Applies what `said` says of the times of the visit to `times`.
 fn take_times(times: &mut Times, said: &Said) {
-    // NOTE: HL7 v2.5.1 §3.3.6: the patient "was present for a non-admitted visit", which goes
-    // on, so the admission is no start of it.
-    match (told(said, VisitField::Start), said.trigger) {
-        (Some(admitted), Trigger::Reclass { .. }) => times.admits(admitted),
-        (Some(start), _) => times.begins(start),
-        (None, _) => {}
+    if let Some(start) = said.told(VisitField::Start) {
+        times.begins(start);
     }
-    match told(said, VisitField::End) {
+    if let Some(event) = &said.event
+        && said.trigger != Trigger::Open
+    {
+        times.sees(event);
+    }
+    if let Trigger::Reclass { admits } = said.trigger {
+        times.changes_class(Reclassed {
+            at: said.at,
+            admits,
+            event: said.event.clone(),
+        });
+    }
+    match said.told(VisitField::End) {
         Some(end) => times.ends(end),
         None if said.edits.contains_key(&VisitField::End) => times.reopens(said.at),
         None => {}
@@ -232,65 +219,20 @@ fn take_times(times: &mut Times, said: &Said) {
 /// Returns `unstarted` when it names no start, and
 /// [`Refusal::EndsBeforeStart`] when its end lies before it.
 fn opened(said: &Said, unstarted: Refusal) -> Result<Plan, Refusal> {
-    let mut times = Times::default();
-    take_times(&mut times, said);
-    if times.start().is_none() {
+    let mut blank = VisitRecord::blank(Standing::Open, said.at);
+    blank.is_unadmitted = said.trigger == Trigger::Open && !said.is_admission;
+    let (edits, next) = applied(&blank, said)?;
+    if next.times.start().is_none() {
         return Err(unstarted);
     }
-    if times.backwards() {
-        return Err(Refusal::EndsBeforeStart);
-    }
-    let mut places = Places::default();
-    places.take(said, false)?;
-    let marks = said
-        .edits
-        .iter()
-        .map(|(field, edit)| (*field, mark(said, edit)))
-        .collect();
-    Ok(Plan::Open {
-        edits: said
-            .edits
-            .iter()
-            .filter(|(_, edit)| **edit != Edit::Clear)
-            .map(|(field, edit)| (*field, edit.clone()))
-            .collect(),
-        next: VisitRecord {
-            encounter: None,
-            standing: Standing::Open,
-            is_unadmitted: said.trigger == Trigger::Open && !said.is_admission,
-            reclassed: reclassed(said),
-            since: said.at,
-            marks,
-            times,
-            places,
-            written: Written::default(),
-        },
-    })
-}
-
-/// Returns what `said`, an A06 or A07, makes of the patient, `None` for another message.
-fn reclassed(said: &Said) -> Option<Reclassed> {
-    match said.trigger {
-        Trigger::Reclass { admits } => Some(Reclassed {
-            at: said.at,
-            admits,
-        }),
-        _ => None,
-    }
+    Ok(Plan::Open { edits, next })
 }
 
 /// Returns the record of a visit that `said` cancels.
 fn cancelled(encounter: Option<String>, said: &Said) -> VisitRecord {
     VisitRecord {
         encounter,
-        standing: Standing::Cancelled,
-        is_unadmitted: false,
-        reclassed: None,
-        since: said.at,
-        marks: BTreeMap::new(),
-        times: Times::default(),
-        places: Places::default(),
-        written: Written::default(),
+        ..VisitRecord::blank(Standing::Cancelled, said.at)
     }
 }
 
@@ -299,7 +241,11 @@ fn withdrawn(record: &VisitRecord, said: &Said) -> Result<Plan, Refusal> {
     if said.at < record.since {
         return Ok(Plan::Superseded);
     }
-    if (record.reclassed).is_some_and(|last| last.admits && last.at <= said.at) {
+    let mut before = record.times.reclassed.iter().rev();
+    if before
+        .find(|one| one.at <= said.at)
+        .is_some_and(|last| last.admits)
+    {
         return Err(Refusal::AdmittedSince);
     }
     if record.marks.values().any(|mark| mark.at > said.at) {
@@ -317,34 +263,51 @@ fn withdrawn(record: &VisitRecord, said: &Said) -> Result<Plan, Refusal> {
 ///
 /// # Errors
 ///
+/// Returns what [`applied`] does.
+fn changed(record: &VisitRecord, said: &Said) -> Result<Plan, Refusal> {
+    let (edits, next) = applied(record, said)?;
+    let admission = |of: &VisitRecord| of.times.admission().map(|one| one.text.clone());
+    // The record names when the patient was admitted beside its parts.
+    Ok(
+        if !edits.is_empty() || admission(&next) != admission(record) {
+            Plan::Change { edits, next }
+        } else if next == *record {
+            Plan::Superseded
+        } else {
+            Plan::Remember { next }
+        },
+    )
+}
+
+/// Returns the visit `record` with what `said` says of it, and the parts that change in the
+/// record.
+///
+/// # Errors
+///
 /// Returns [`Refusal::EndsBeforeStart`] when the visit would then end before it
 /// began, and [`Refusal::Unplaced`] when it would have a place nobody named.
-fn changed(record: &VisitRecord, said: &Said) -> Result<Plan, Refusal> {
+fn applied(
+    record: &VisitRecord,
+    said: &Said,
+) -> Result<(BTreeMap<VisitField, Edit>, VisitRecord), Refusal> {
     let mut next = record.clone();
+    if record.is_unadmitted {
+        // A row written before an A04 was told from an A01 has it as an admission.
+        for one in &mut next.places.moves {
+            if one.by == Arrival::Admitted {
+                one.by = Arrival::Arrived;
+            }
+        }
+    }
     if said.trigger == Trigger::Open {
         next.since = record.since.max(said.at);
         next.is_unadmitted &= !said.is_admission;
     }
-    let newer = |one: &Reclassed| record.reclassed.is_none_or(|last| last.at <= one.at);
-    next.reclassed = reclassed(said).filter(newer).or(next.reclassed);
     let mut edits = moved(record, &mut next, said);
     if next.times.backwards() {
         return Err(Refusal::EndsBeforeStart);
     }
-    let moved = if places::admits_again(record, said) {
-        Moved::Stays
-    } else {
-        next.places.take(said, places::is_first(record, said))?
-    };
-    if let (Moved::Taken, Some(edit)) = (moved, said.edits.get(&VisitField::Place)) {
-        let stood = record.marks.get(&VisitField::Place);
-        if *edit != Edit::Clear || stood.is_some_and(|mark| mark.holds != Holds::Nothing) {
-            edits.insert(VisitField::Place, edit.clone());
-        }
-        let mut mark = mark(said, edit);
-        mark.at = stood.map_or(mark.at, |stood| stood.at.max(mark.at));
-        next.marks.insert(VisitField::Place, mark);
-    }
+    edits.extend(placed(record, &mut next, said)?);
     for (field, edit) in &said.edits {
         if matches!(
             field,
@@ -373,13 +336,53 @@ fn changed(record: &VisitRecord, said: &Said) -> Result<Plan, Refusal> {
             (Effect::Confirmed, None) | (Effect::Passed, _) => {}
         }
     }
-    Ok(if !edits.is_empty() {
-        Plan::Change { edits, next }
-    } else if next == *record {
-        Plan::Superseded
-    } else {
-        Plan::Remember { next }
-    })
+    Ok((edits, next))
+}
+
+/// Applies what `said` says of the place of the visit `record` to `next`, and returns the
+/// place when it changes in the record.
+///
+/// # Errors
+///
+/// Returns [`Refusal::Unplaced`] for a cancelled transfer after which the patient is at a
+/// place that `said` does not name.
+fn placed(
+    record: &VisitRecord,
+    next: &mut VisitRecord,
+    said: &Said,
+) -> Result<Option<(VisitField, Edit)>, Refusal> {
+    next.places.outdated = None;
+    next.places.take(said);
+    let (shown, stands) = (record.places.shown(), next.places.ward().cloned());
+    if let Some(edit) = said.edits.get(&VisitField::Place) {
+        let mark = Mark {
+            at: said.at,
+            holds: stands
+                .as_ref()
+                .map_or(Holds::Nothing, |_place| Holds::Value),
+        };
+        let held = next.marks.entry(VisitField::Place).or_insert(mark);
+        *held = Mark {
+            at: held.at.max(said.at),
+            ..mark
+        };
+        if stands.as_ref() != shown && (stands == said.ward || stands.is_none()) {
+            let cleared = stands.map_or(Edit::Clear, |_place| edit.clone());
+            return Ok(Some((VisitField::Place, cleared)));
+        }
+    }
+    if stands.as_ref() == shown {
+        return Ok(None);
+    }
+    // NOTE: HL7 v2.4 §3.3.12: "PV1-3 - assigned patient location must show the location of the
+    // patient prior to the original transfer".
+    if said.trigger == Trigger::CancelTransfer
+        && said.edits.get(&VisitField::Place) != Some(&Edit::Take)
+    {
+        return Err(Refusal::Unplaced);
+    }
+    next.places.outdated = shown.cloned();
+    Ok(None)
 }
 
 /// Applies what `said` says of the start and the end of the visit `record` to
@@ -388,15 +391,15 @@ fn moved(record: &VisitRecord, next: &mut VisitRecord, said: &Said) -> BTreeMap<
     take_times(&mut next.times, said);
     let mut edits = BTreeMap::new();
     for field in [VisitField::Start, VisitField::End] {
-        if !said.edits.contains_key(&field) {
-            continue;
-        }
         let stands = next.times.of(field);
         let holds = stands.map_or(Holds::Nothing, |told| Holds::Time(told.source));
         let newest = record.marks.get(&field).map(|mark| mark.at);
         let at = newest.map_or(said.at, |newest| newest.max(said.at));
         let written = |told: Option<&Told>| told.map(|told| (told.text.clone(), told.source));
         let (held, stands) = (written(record.times.of(field)), written(stands));
+        if held == stands && !said.edits.contains_key(&field) {
+            continue;
+        }
         if held != stands {
             edits.insert(
                 field,

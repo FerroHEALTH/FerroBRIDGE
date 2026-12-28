@@ -86,7 +86,7 @@ pub(super) fn reason_of_visit(fault: &stored::Fault) -> Option<(&'static str, &'
         )),
         stored::Fault::Refused(Refusal::AdmittedSince) => Some((
             "visit-admitted-since",
-            "an A11 withdraws the whole visit, and the patient of this one arrived before they were admitted (A06): send an A07 for an admission that did not take place, and an A11 after it only when the patient never came. When the visit is no longer in the record, send the arrival again",
+            "an A11 withdraws the whole visit, and the patient of this one arrived before they were admitted (A06): send an A07 for an admission that did not take place, and an A11 after it only when the patient never came. When the visit is no longer in the record, send the arrival again with a new EVN-2 and its time in PV1-44, and the A06 after it with a new EVN-2 too",
         )),
         stored::Fault::Refused(Refusal::EndsBeforeStart) => Some((
             "visit-ends-before-start",

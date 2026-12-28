@@ -43,7 +43,7 @@ The compositions stand in the failures queue of the operator console, in the lan
 | Reason code | What it is | What you can do |
 |---|---|---|
 | `another-persons-record` | The composition belongs to the other person | Move it, or leave it here |
-| `mixed` | Its versions came in under the numbers of both | Correct both records by hand |
+| `mixed` | Its versions came in under the numbers of both | Correct both records by hand, and dismiss the entry after it: until then a message that waits for it is answered `AR` |
 | `number-not-kept` | Other compositions in the same record have no number: they are from before FerroBRIDGE kept it, or somebody else wrote them in the CDR. The entry counts them, and its history names the newest 20 | Look at them by hand |
 
 *Leave it here* dismisses the entry and changes nothing in the CDR. It comes back
@@ -70,6 +70,9 @@ composition stands in both records and never in none. The history of the entry
 says where it stopped. Move it again, and it goes on from there.
 
 A link from another composition to the one that was moved still names the old one.
+
+A visit goes on in the record it was moved to: its next transfer, its discharge and its cancel are
+taken there.
 
 A result that was corrected in the record of the merged patient while the merge
 stood is theirs, and stays there. When the correction came under the other number it
