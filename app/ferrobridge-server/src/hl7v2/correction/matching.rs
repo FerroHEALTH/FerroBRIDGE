@@ -9,7 +9,8 @@
 
 use super::answer::{DATE_ALONE, STORED_BESIDE};
 use super::devices::is_apart;
-use super::plan::{self, Said, is_sent_again};
+use super::plan::again::is_sent_again;
+use super::plan::{self, Said};
 use super::refusal::{Unsettled, Why};
 use super::sent::Sent;
 use crate::hl7v2::times;

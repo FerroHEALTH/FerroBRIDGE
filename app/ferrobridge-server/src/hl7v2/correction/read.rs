@@ -16,7 +16,8 @@ use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use jiff::Timestamp;
 
-use super::plan::{Said, Status};
+use super::plan::Said;
+use super::plan::status::Status;
 use super::quantity::{OF_THE_VALUE, both, fills, joined, number_of, quantity_of, value_of};
 use crate::hl7v2::absent;
 use crate::hl7v2::layout::Layout;

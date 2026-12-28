@@ -11,89 +11,21 @@
 //! corrects it. No specification governs how a receiver decides it: our own
 //! design.
 
+pub(super) mod again;
+pub(super) mod status;
+pub(super) mod verified;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
 
+use self::again::beside_the_value;
+use self::status::Status;
+use self::verified::changes_a_verified_part;
 use super::completed::by_unit;
 use crate::identity::placed::Digest;
 use crate::identity::result::{Apart, Finality, Mark, Stored};
 use crate::identity::wording::{Quantities, Wording};
-
-/// What OBX-11 says of a result (HL7 table 0085).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Status {
-    /// It is not final: `P`, `R`, `S` and `I`.
-    Open,
-    /// It "cannot be obtained for this observation": `X`.
-    Absent,
-    /// It is final: `F` and every other status.
-    Final,
-    /// It corrects one sent before: `C`, and `A` that amends one.
-    Corrects,
-    /// A part of it is final, and another is not.
-    FinalOpen,
-    /// It corrects one sent before, and another part of it is not final.
-    CorrectsOpen,
-}
-
-impl Status {
-    /// Returns what the code `status` of OBX-11 says.
-    #[must_use]
-    pub fn of(status: Option<&str>) -> Self {
-        match status {
-            Some("P" | "R" | "S" | "I") => Self::Open,
-            Some("X") => Self::Absent,
-            Some("C" | "A") => Self::Corrects,
-            _ => Self::Final,
-        }
-    }
-
-    /// Returns what a result with this status is once it is stored.
-    #[must_use]
-    pub const fn finality(self) -> Finality {
-        match self {
-            Self::Open => Finality::Open,
-            Self::FinalOpen | Self::CorrectsOpen => Finality::Partly,
-            Self::Absent => Finality::Absent,
-            Self::Final | Self::Corrects => Finality::Final,
-        }
-    }
-
-    /// Whether a value with this status is verified.
-    #[must_use]
-    pub const fn is_verified(self) -> bool {
-        matches!(self, Self::Final | Self::Corrects)
-    }
-
-    /// Whether it corrects one sent before.
-    #[must_use]
-    pub const fn corrects(self) -> bool {
-        matches!(self, Self::Corrects | Self::CorrectsOpen)
-    }
-
-    /// Returns the status of one result of which a part has this one and another has `other`.
-    ///
-    /// A part that is not final keeps the whole open, and one that corrects makes the whole a
-    /// correction. A final part beside an open one is remembered, since only another final one
-    /// may take its place. No specification governs it: our own design.
-    #[must_use]
-    pub fn with(self, other: Self) -> Self {
-        let both = [self, other];
-        let is_open = both.iter().any(|one| one.finality().is_open());
-        let is_final = both
-            .iter()
-            .any(|one| matches!(one, Self::Final | Self::FinalOpen));
-        match (both.iter().any(|one| one.corrects()), is_open) {
-            (true, true) => Self::CorrectsOpen,
-            (true, false) => Self::Corrects,
-            (false, true) if is_final => Self::FinalOpen,
-            (false, true) => Self::Open,
-            (false, false) if both == [Self::Absent, Self::Absent] => Self::Absent,
-            (false, false) => Self::Final,
-        }
-    }
-}
 
 /// What a message says of one result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -302,88 +234,25 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
     }
 }
 
-/// Whether `said` leaves out the value of a verified part of `stored`, and is not one
-/// final value in one part. That one is of the whole, and what goes with it is told
-/// ([`verified_gone`]), unless the only value that stands is the verified one.
-// NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
-fn changes_a_verified_part(stored: &Stored, said: &Said) -> bool {
-    let stands = stored.value.as_ref();
-    let is_verified = stands.is_some_and(|value| stored.verified.contains_key(value));
-    let is_whole = said.values.len() == 1 && said.status != Status::FinalOpen && !is_verified;
-    !is_whole && verified_gone(stored, said).next().is_some()
-}
-
-/// Returns where each verified part of `stored` came from whose value `said` does not
-/// have, not with a unit either.
-pub fn verified_gone<'s>(stored: &'s Stored, said: &Said) -> impl Iterator<Item = &'s str> {
-    let parts = stored.verified.iter();
-    let gone = parts.filter(|(value, _)| {
-        let part = (stored.wording(), *value);
-        !said.wording().has_part(&said.values, part)
-    });
-    gone.map(|(_, came)| came.as_str())
-}
-
-/// Returns what `said` does to the final result `stored` of the same value.
-/// `adds` holds when it says something that `stored` does not, and `older` when
-/// its message was made first.
-///
-/// What a reader judges the value by changes with a correction alone, and is
-/// taken in where there was none. Anything else is taken in unless something a
-/// reader judges by would go with it.
-// NOTE: no specification governs which fields these are: our own design.
-fn beside_the_value(
-    stored: &Stored,
-    said: &Said,
-    adds: bool,
-    older: bool,
-) -> Result<Plan, Refusal> {
-    if !adds {
-        return Ok(Plan::Same);
-    }
-    if said.status.finality().is_open() {
-        return Ok(Plan::Kept);
-    }
-    let new = !said.mark.read.is_subset(&stored.mark.read);
-    let gone = !stored.mark.read.is_subset(&said.mark.read);
-    match (new, gone) {
-        (true, true) if said.status == Status::Absent => Err(Refusal::AbsentReadsOtherwise),
-        (true, true) => Err(Refusal::ReadsOtherwise),
-        (false, true) => Ok(Plan::Kept),
-        (false, false) if older => Ok(Plan::Kept),
-        (_, false) => Ok(Plan::Replace { corrects: false }),
-    }
-}
-
-/// Whether `said` is the final result `stored` once more: both are final, have
-/// the same value, or the same number with a unit in one of them alone, and do not
-/// name two devices.
-#[must_use]
-pub fn is_sent_again(stored: &Stored, said: &Said) -> bool {
-    let is_same = said.wording().is_one_value(stored.wording());
-    let value = stored.value.is_some() && is_same;
-    let last = stored.finality == Finality::Final && said.status == Status::Final;
-    value && last && !stored.mark.is_of_another_device(&said.mark)
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
     use super::super::devices::is_apart;
-    use super::{Plan, Refusal, Said, Status, decide, verified_gone};
+    use super::status::Status;
+    use super::{Plan, Refusal, Said, decide};
     use crate::identity::placed::Digest;
     use crate::identity::result::{Finality, Mark, Stored};
 
     /// What a message of `minute` says with the OBX-11 `status` and `value`,
     /// which is empty for none, and no comment.
-    fn said(status: &str, value: &str, minute: u8) -> Said {
+    pub(super) fn said(status: &str, value: &str, minute: u8) -> Said {
         commented(status, (value, &[]), minute)
     }
 
     /// What a message of `minute` says with the OBX-11 `status`, `value` and
     /// `comments`.
-    fn commented(status: &str, (value, comments): (&str, &[&str]), minute: u8) -> Said {
+    pub(super) fn commented(status: &str, (value, comments): (&str, &[&str]), minute: u8) -> Said {
         let value = (!value.is_empty()).then(|| Digest::of(value.as_bytes()));
         let read = comments
             .iter()
@@ -414,7 +283,7 @@ mod tests {
     }
 
     /// The result `said` left.
-    fn stored(said: &Said) -> Stored {
+    pub(super) fn stored(said: &Said) -> Stored {
         Stored {
             what: said.what.clone(),
             apart: said.apart.clone(),
@@ -436,10 +305,10 @@ mod tests {
     }
 
     /// The result takes the place of the other without correcting it.
-    const REPLACES: Result<Plan, Refusal> = Ok(Plan::Replace { corrects: false });
+    pub(super) const REPLACES: Result<Plan, Refusal> = Ok(Plan::Replace { corrects: false });
 
     /// The result corrects the other.
-    const CORRECTS: Result<Plan, Refusal> = Ok(Plan::Replace { corrects: true });
+    pub(super) const CORRECTS: Result<Plan, Refusal> = Ok(Plan::Replace { corrects: true });
 
     #[test]
     fn a_correction_takes_the_place_of_whatever_stands() {
@@ -497,35 +366,6 @@ mod tests {
                 "X after {before}"
             );
         }
-    }
-
-    #[test]
-    fn a_correction_of_a_comment_alone_is_one() {
-        let commented = commented("C", ("5.4", &["haemolytic"]), 20);
-        assert_eq!(CORRECTS, decide(&stored(&said("F", "5.4", 10)), &commented));
-    }
-
-    #[test]
-    fn a_comment_is_taken_in_and_never_lost_without_a_correction() {
-        let plain = |status, minute| said(status, "5.4", minute);
-        let warned = |status, minute| commented(status, ("5.4", &["haemolytic"]), minute);
-        assert_eq!(REPLACES, decide(&stored(&plain("F", 10)), &warned("F", 20)));
-        assert_eq!(
-            Ok(Plan::Same),
-            decide(&stored(&warned("F", 10)), &plain("F", 20)),
-            "a system that strips the comment takes nothing away"
-        );
-        let other = commented("F", ("5.4", &["checked"]), 20);
-        assert_eq!(
-            Err(Refusal::ReadsOtherwise),
-            decide(&stored(&warned("F", 10)), &other),
-            "one comment for another would lose one of them"
-        );
-        assert_eq!(
-            CORRECTS,
-            decide(&stored(&warned("F", 10)), &plain("C", 20)),
-            "a correction may take it away"
-        );
     }
 
     #[test]
@@ -675,36 +515,6 @@ mod tests {
         }
     }
 
-    /// `said` naming `observer` beside its value.
-    fn observed(said: Said, observer: &str) -> Said {
-        let mut content = said.content.clone();
-        content.insert(Digest::of(observer.as_bytes()));
-        Said { content, ..said }
-    }
-
-    #[test]
-    fn what_no_reader_judges_by_is_taken_in_and_takes_no_comment_away() {
-        let final_one = |observer| observed(said("F", "5.4", 10), observer);
-        let later = observed(said("F", "5.4", 20), "observer 2");
-        assert_eq!(
-            REPLACES,
-            decide(&stored(&final_one("observer 1")), &later),
-            "the version before keeps the first observer"
-        );
-        let warned = stored(&commented("F", ("5.4", &["haemolytic"]), 10));
-        assert_eq!(
-            Ok(Plan::Kept),
-            decide(&warned, &later),
-            "the comment would go with it"
-        );
-        let open = observed(said("P", "5.4", 20), "observer 2");
-        assert_eq!(
-            Ok(Plan::Kept),
-            decide(&stored(&final_one("observer 1")), &open),
-            "a preliminary result changes no final one"
-        );
-    }
-
     #[test]
     fn a_value_that_a_newer_x_overtook_is_shown_to_a_person() {
         let absent = said("X", "", 10);
@@ -822,162 +632,6 @@ mod tests {
             is_apart(&first, &by("")),
             "silence is no other device"
         );
-    }
-
-    #[test]
-    fn a_result_with_an_open_part_is_not_final_and_still_corrects() {
-        for statuses in [["C", "R"], ["R", "C"], ["A", "P"], ["I", "C"]] {
-            let [first, second] = statuses.map(|status| Status::of(Some(status)));
-            let whole = Said {
-                status: first.with(second),
-                ..said("F", "4.5", 20)
-            };
-            let stands = stored(&said("F", "5.4", 10));
-            assert_eq!(CORRECTS, decide(&stands, &whole), "{statuses:?}");
-            assert_eq!(
-                REPLACES,
-                decide(&stored(&whole), &said("F", "4.6", 30)),
-                "{statuses:?}: the final value needs no C"
-            );
-            let empty = Said {
-                status: first.with(second),
-                ..said("F", "", 20)
-            };
-            assert_eq!(
-                Err(Refusal::ValueLeftOut),
-                decide(&stands, &empty),
-                "{statuses:?}: another value is announced and not sent"
-            );
-        }
-        let of = |status| Status::of(Some(status));
-        for (first, second, whole) in [("C", "F", "C"), ("X", "X", "X"), ("X", "F", "F")] {
-            assert_eq!(of(whole), of(first).with(of(second)), "{first} {second}");
-            assert_eq!(of(whole), of(second).with(of(first)), "{second} {first}");
-        }
-    }
-
-    #[test]
-    fn a_verified_part_never_gives_way_to_a_result_that_is_not_verified() {
-        let of = |status| Status::of(Some(status));
-        for (verified, open) in [("C", "R"), ("F", "R"), ("F", "I"), ("A", "P")] {
-            for whole in [of(verified).with(of(open)), of(open).with(of(verified))] {
-                assert_eq!(Finality::Partly, whole.finality(), "{verified} {open}");
-                let parts = |value, minute| Said {
-                    status: whole,
-                    ..said("F", value, minute)
-                };
-                let stands = stored(&parts("4.5 and 4.6", 10));
-                for alone in ["P", "R", "S", "I"] {
-                    assert_eq!(
-                        Err(Refusal::AlreadyFinal),
-                        decide(&stands, &said(alone, "9.9", 20)),
-                        "{alone} after {verified} {open}"
-                    );
-                    assert_eq!(Ok(Plan::Same), decide(&stands, &said(alone, "", 20)));
-                }
-                assert_eq!(
-                    Err(Refusal::ValueStands),
-                    decide(&stands, &said("X", "", 20))
-                );
-                assert_eq!(Ok(Plan::Same), decide(&stands, &parts("4.5 and 4.6", 20)));
-                assert_eq!(REPLACES, decide(&stands, &said("F", "4.6", 20)));
-                assert_eq!(CORRECTS, decide(&stands, &said("C", "4.6", 20)));
-            }
-        }
-        let both = of("F").with(of("R"));
-        let next = Said {
-            status: both,
-            ..said("F", "4.5 and 4.7", 20)
-        };
-        let first = Said {
-            status: both,
-            ..said("F", "4.5 and 4.6", 10)
-        };
-        assert_eq!(REPLACES, decide(&stored(&first), &next));
-    }
-
-    /// What a message of `minute` says of one result in `parts`, each a status and a
-    /// value.
-    fn in_parts(parts: &[(&str, &str)], minute: u8) -> Said {
-        let value = |text: &str| Digest::of(text.as_bytes());
-        let of = |status: &str| Status::of(Some(status));
-        let valued = || parts.iter().filter(|(_, text)| !text.is_empty());
-        let texts: Vec<&str> = valued().map(|(_, text)| *text).collect();
-        let whole = said("F", &texts.join(" and "), minute);
-        Said {
-            status: parts
-                .iter()
-                .map(|(status, _)| of(status))
-                .reduce(Status::with)
-                .unwrap_or(whole.status),
-            values: valued().map(|(_, text)| value(text)).collect(),
-            verified: valued()
-                .filter(|(status, _)| of(status).is_verified())
-                .map(|(_, text)| (value(text), (*text).to_owned()))
-                .collect(),
-            ..whole
-        }
-    }
-
-    #[test]
-    fn a_verified_part_changes_with_a_correction_alone() {
-        let stands = stored(&in_parts(&[("F", "4.5"), ("R", "4.6")], 10));
-        for second in ["R", "F"] {
-            assert_eq!(
-                Err(Refusal::AlreadyFinal),
-                decide(&stands, &in_parts(&[("F", "5.5"), (second, "4.6")], 20)),
-                "{second}: 4.5 was verified"
-            );
-            assert_eq!(
-                REPLACES,
-                decide(&stands, &in_parts(&[("F", "4.5"), (second, "4.7")], 20)),
-                "{second}: the other part was not"
-            );
-            assert_eq!(
-                CORRECTS,
-                decide(&stands, &in_parts(&[("C", "5.5"), (second, "4.6")], 20)),
-                "{second}"
-            );
-        }
-        let whole = in_parts(&[("F", "4.6")], 20);
-        assert_eq!(REPLACES, decide(&stands, &whole));
-        let gone: Vec<&str> = verified_gone(&stands, &whole).collect();
-        assert_eq!(vec!["4.5"], gone, "a person is told of it");
-        let empty = in_parts(&[("F", "")], 20);
-        assert_eq!(Err(Refusal::ValueLeftOut), decide(&stands, &empty));
-        let clears = Said {
-            clears: true,
-            ..empty
-        };
-        assert_eq!(
-            Err(Refusal::TakenAway),
-            decide(&stands, &clears),
-            "it takes a verified value away without a correction"
-        );
-    }
-
-    #[test]
-    fn the_only_value_of_a_result_changes_with_a_correction_when_it_is_verified() {
-        let stands = stored(&in_parts(&[("F", "5.4"), ("R", "")], 10));
-        assert_eq!(
-            Err(Refusal::AlreadyFinal),
-            decide(&stands, &in_parts(&[("F", "4.5")], 20))
-        );
-        assert_eq!(REPLACES, decide(&stands, &in_parts(&[("F", "5.4")], 20)));
-        assert_eq!(CORRECTS, decide(&stands, &in_parts(&[("C", "4.5")], 20)));
-    }
-
-    #[test]
-    fn a_verified_part_without_a_value_keeps_no_value_out() {
-        let stands = stored(&in_parts(&[("F", ""), ("I", "")], 10));
-        assert_eq!(Finality::Partly, stands.finality);
-        for status in ["P", "R", "F"] {
-            assert_eq!(
-                REPLACES,
-                decide(&stands, &said(status, "5.4", 20)),
-                "{status}"
-            );
-        }
     }
 
     #[test]

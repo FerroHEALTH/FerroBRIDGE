@@ -16,7 +16,7 @@ use fhir_types::codec::Value;
 
 use super::held::{Held, HeldBack, NOTHING_KEPT};
 use super::patient::Patient;
-use super::plan::Status;
+use super::plan::status::Status;
 use super::read::Unit;
 use super::refusal::{Unsettled, Why};
 use super::signed::{self, CHANGED, Step};

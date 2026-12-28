@@ -686,7 +686,8 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::told_of;
-    use crate::hl7v2::correction::plan::{Said, Status};
+    use crate::hl7v2::correction::plan::Said;
+    use crate::hl7v2::correction::plan::status::Status;
     use crate::hl7v2::correction::read::{Unit, Written};
     use crate::identity::placed::Digest;
     use crate::identity::result::Mark;

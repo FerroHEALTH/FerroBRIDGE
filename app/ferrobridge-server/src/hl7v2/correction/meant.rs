@@ -329,7 +329,8 @@ mod tests {
 
     use super::{About, about, is_carried_out, is_lost, late, means_lost};
     use crate::hl7v2::correction::fault::Fault;
-    use crate::hl7v2::correction::plan::{Said, Status};
+    use crate::hl7v2::correction::plan::Said;
+    use crate::hl7v2::correction::plan::status::Status;
     use crate::hl7v2::correction::read::{Unit, Written};
     use crate::hl7v2::correction::sent::Sent;
     use crate::identity::placed::Digest;

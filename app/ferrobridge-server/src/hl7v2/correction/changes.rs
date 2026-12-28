@@ -221,7 +221,8 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::{Taken, planned, taken};
-    use crate::hl7v2::correction::plan::{Said, Status};
+    use crate::hl7v2::correction::plan::Said;
+    use crate::hl7v2::correction::plan::status::Status;
     use crate::hl7v2::correction::read::{Unit, Written};
     use crate::hl7v2::correction::refusal::Why;
     use crate::hl7v2::correction::sent::Sent;

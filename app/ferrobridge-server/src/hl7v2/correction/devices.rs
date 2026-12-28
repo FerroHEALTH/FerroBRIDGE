@@ -12,7 +12,8 @@
 use std::collections::BTreeSet;
 
 use super::fault::Fault;
-use super::plan::{self, Said, Status};
+use super::plan::status::Status;
+use super::plan::{self, Said};
 use super::read::Unit;
 use super::refusal::{Refusal, Unsettled, Why};
 use super::stored::Settling;
@@ -302,7 +303,8 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::{find, is_apart};
-    use crate::hl7v2::correction::plan::{self, Said, Status};
+    use crate::hl7v2::correction::plan::status::Status;
+    use crate::hl7v2::correction::plan::{self, Said};
     use crate::hl7v2::correction::read::{Unit, Written};
     use crate::hl7v2::correction::refusal::{Unsettled, Why};
     use crate::identity::placed::Digest;

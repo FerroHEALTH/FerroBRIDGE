@@ -10,7 +10,8 @@
 // NOTE: HL7 v2.5.1 §2.5.3: an empty field says nothing of what stands. No specification says what
 // a receiver does then: our own design.
 
-use super::plan::{Plan, Said, Status};
+use super::plan::status::Status;
+use super::plan::{Plan, Said};
 use crate::identity::result::Stored;
 use crate::identity::wording::Likeness;
 
@@ -46,7 +47,8 @@ mod tests {
     use ferrobridge_hl7v2::map::zone::Zones;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use crate::hl7v2::correction::plan::{Plan, Refusal, Said, decide, verified_gone};
+    use crate::hl7v2::correction::plan::verified::verified_gone;
+    use crate::hl7v2::correction::plan::{Plan, Refusal, Said, decide};
     use crate::hl7v2::correction::read::orders;
     use crate::identity::result::Stored;
     use crate::identity::store::MemoryStore;
