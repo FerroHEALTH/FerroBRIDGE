@@ -15,7 +15,7 @@ use super::fault::Fault;
 use super::held::{self, Held};
 use super::patient::Patient;
 use super::read::{Order, STATUS_ALONE, Unit, orders};
-use super::refusal::{Refusal, Unsettled, Why};
+use super::refusal::{Reach, Refusal, Unsettled, Why};
 use super::sent::Sent;
 use super::stored::{ORDER_WAIT, REPORT, RESULT, Settling};
 use super::withdrawn::{all_ordered, changed_before, message_of};
@@ -66,6 +66,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
     let results = of_kind(bundle, RESULT);
     let pairs = paired(message, &results);
     let mut held = Held::new(message, &found, facade.store());
+    let is_listed = is_parted;
     let is_parted = is_parted && held.is_possible(pairs.as_deref());
     let mut first = None;
     if let Some(fault) = faults.first() {
@@ -111,7 +112,13 @@ pub(in crate::hl7v2) async fn settle<'f>(
                 // Another copy of what the bridge does not find again would come with each message.
                 let is_whole = !settling.beside.is_empty() || (is_met && held.left().is_empty());
                 match refused {
-                    Some(refused) if is_whole => return Err(refused),
+                    Some(refused) if is_whole => {
+                        if run == Run::Trial {
+                            return Err(refused);
+                        }
+                        let asked = (ingest, bundle, &mut patient);
+                        return Err(Box::pin(settling.refuse(facade, asked, held, refused)).await);
+                    }
                     refused => first = refused,
                 }
                 if is_met {
@@ -127,11 +134,17 @@ pub(in crate::hl7v2) async fn settle<'f>(
                 settling.held = held.results;
                 return Ok(settling);
             }
-            (Err(Unsettled::Refused(refusal)), refused) if is_parted => {
-                let is_held = held.refusal(&refusal);
+            (Err(Unsettled::Refused(refusal)), refused) if is_listed => {
+                let is_held = held.refusal(&refusal) && is_parted;
+                let is_of_message = refusal.reach == Reach::Message;
                 let refusal = Unsettled::Refused(refusal);
                 if !is_held {
-                    return Err(refused.unwrap_or(refusal));
+                    let refused = refused.unwrap_or(refusal);
+                    if is_of_message || run == Run::Trial {
+                        return Err(refused);
+                    }
+                    let asked = (ingest, bundle, &mut patient);
+                    return Err(Box::pin(settling.refuse(facade, asked, held, refused)).await);
                 }
                 first = Some(refused.unwrap_or(refusal));
                 rows = std::mem::take(&mut settling.rows);

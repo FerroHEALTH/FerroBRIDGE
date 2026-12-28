@@ -9,15 +9,29 @@
 use std::error::Error;
 use std::sync::Arc;
 
+use axum::Router;
+use axum::body::Body;
 use ferrobridge_operator_api::failures::State;
 use ferrobridge_server::cdr::CdrClient;
+use ferrobridge_server::check::Report;
 use ferrobridge_server::facade::{Facade, programs};
 use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::hl7v2::correction::signed::{self, Unaligned};
+use ferrobridge_server::operator::Operator;
+use ferrobridge_server::operator::overview::Sources;
+use ferrobridge_server::operator::snapshot::Snapshot;
+use ferrobridge_server::state::AppState;
+use ferrohealth_health::registry::Registry;
+use http::{Request, StatusCode, header};
+use jsonwebtoken::Algorithm;
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
 
+use super::devices::BOTH;
 use super::partly::{FINAL, ORGANISM, culture, of};
 use super::pending::{listed_as, listing};
 use super::{CHLORIDE, CdrConfig, Laboratory, MAPPING, POTASSIUM, SODIUM, analyte};
+use crate::facade::auth::{Issuer, SigningKey, authority, bearing, ec_key, mint};
 
 /// What a report says of a test in dispute.
 const SIGN: &str = "FerroBRIDGE: another result of ";
@@ -95,6 +109,7 @@ async fn a_refused_result_shows_in_its_report_when_it_disputes_the_value()
     for (name, value, status, minute) in [
         ("another value", "4.5", "F", 20),
         ("no result", "", "X", 20),
+        ("a deleted value", "\"\"", "F", 20),
         ("an older correction", "4.5", "C", 5),
         ("a value without a status", "4.5", "", 20),
     ] {
@@ -286,5 +301,272 @@ async fn an_organism_in_dispute_names_its_antibiogram() -> Result<(), Box<dyn Er
     let text = laboratory.compositions().await?.concat();
     let sentence = format!("{SIGN}Organism and its antibiogram arrived and was not stored.");
     assert!(text.contains(&sentence), "the sentence names both");
+    Ok(())
+}
+
+/// What the sender of a message that is refused whole is told once the report says so.
+const MARKED: &str = "The report in the record is marked";
+
+impl Laboratory {
+    /// Sends `message`, which is answered `AE`, and returns whether its sender is told that the
+    /// report is marked.
+    async fn refuses(&self, message: &str) -> Result<bool, Box<dyn Error>> {
+        let ack = self.serving.send(message.as_bytes()).await?;
+        assert!(ack.contains("MSA|AE|"), "{ack}");
+        Ok(ack.contains(MARKED))
+    }
+}
+
+#[tokio::test]
+async fn a_message_refused_whole_shows_in_the_report_it_disputes() -> Result<(), Box<dyn Error>> {
+    for (name, value, status, minute, settles) in [
+        ("another value", "4.5", "F", 20, true),
+        ("no result", "", "X", 20, true),
+        ("a deleted value", "\"\"", "F", 20, false),
+        ("an older correction", "4.5", "C", 5, false),
+        ("an older withdrawal", "5.4", "D", 5, false),
+    ] {
+        let Some((laboratory, queue, _state)) = listing().await? else {
+            return Ok(());
+        };
+        laboratory.takes(("ORU-1", 10), &STANDS).await?;
+        let (_, stands) = laboratory.report().await?;
+        let alone = of("ORU-2", minute, &[(POTASSIUM, value, status)], "");
+        assert!(laboratory.refuses(&alone).await?, "{name}: it is told");
+        assert_eq!(disputed(1), laboratory.shows().await?, "{name}");
+        assert_eq!(stands, laboratory.report().await?.1, "{name}: as it was");
+        let entries = open(&queue).await?;
+        let [entry] = entries.as_slice() else {
+            return Err(format!("{name}: one entry: {entries:?}").into());
+        };
+        let page = queue
+            .page(&Filter {
+                limit: 50,
+                ..Filter::default()
+            })
+            .await?;
+        assert_eq!(1, page.total, "{name}: the result and not the message");
+
+        // The same message once more: one sign, one version, one entry.
+        let before = laboratory.report_versions().await?;
+        assert!(laboratory.refuses(&alone).await?, "{name}: told again");
+        assert_eq!(before, laboratory.report_versions().await?, "{name}");
+        assert_eq!(entries, open(&queue).await?, "{name}");
+
+        if settles {
+            laboratory
+                .takes(("ORU-3", 30), &[(POTASSIUM, "4.5", "C")])
+                .await?;
+            let shown = laboratory.shows().await?;
+            assert_eq!(("Corrected", 0), (shown.0.as_str(), shown.1), "{name}");
+            assert_eq!(0, open(&queue).await?.len(), "{name}: it is closed");
+        } else {
+            signed::close(&laboratory.facade, entry).await?;
+            assert_eq!(settled(), laboratory.shows().await?, "{name}");
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_message_refused_for_another_reason_marks_no_report() -> Result<(), Box<dyn Error>> {
+    let potassium = |status| of("ORU-2", 20, &[(POTASSIUM, "4.5", status)], "");
+    for (name, message) in [
+        ("no status", potassium("")),
+        ("no number", potassium("C").replace("|FILLED-1|", "||")),
+        (
+            "another patient",
+            potassium("C").replace("synthetic-subject-0001", "synthetic-subject-0002"),
+        ),
+    ] {
+        let Some((laboratory, _queue, _state)) = listing().await? else {
+            return Ok(());
+        };
+        laboratory.takes(("ORU-1", 10), &STANDS).await?;
+        let before = laboratory.report_versions().await?;
+        assert!(!laboratory.refuses(&message).await?, "{name}");
+        assert_eq!(before, laboratory.report_versions().await?, "{name}");
+        assert_eq!(settled(), laboratory.shows().await?, "{name}");
+    }
+
+    // Two devices have a value, and nothing says which of them it is about.
+    let Some((laboratory, _queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    let devices = [("5.4", "F", "DEV-1"), ("5.6", "F", "DEV-2")];
+    let (code, ack) = laboratory.send_by(BOTH, &devices).await?;
+    assert_eq!("AA", code, "{ack}");
+    assert!(!laboratory.refuses(&potassium("F")).await?);
+    assert_eq!(settled(), laboratory.shows().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_message_refused_for_a_comment_alone_is_for_the_queue() -> Result<(), Box<dyn Error>> {
+    let Some((laboratory, queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    let range = |control, minute, range: &str| {
+        let results = [(POTASSIUM, "5.4", "F")];
+        of(control, minute, &results, "").replacen("|mmol/L||", &format!("|mmol/L|{range}|"), 1)
+    };
+    let first = range("ORU-1", 10, "3.5-5.0");
+    let ack = laboratory.serving.send(first.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    assert!(!laboratory.refuses(&range("ORU-2", 20, "3.0-6.0")).await?);
+    assert_eq!(1, open(&queue).await?.len());
+    assert_eq!(settled(), laboratory.shows().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_cdr_that_does_not_answer_changes_no_refusal() -> Result<(), Box<dyn Error>> {
+    let Some((laboratory, queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    laboratory.takes(("ORU-1", 10), &STANDS).await?;
+    let alone = of("ORU-2", 20, &[(POTASSIUM, "4.5", "F")], "");
+    // RFC 6761 §6.4: nothing answers under `.invalid`.
+    let deaf = Arc::new(laboratory.replica("http://cdr.invalid/").await?);
+    let (serving, _source) = Laboratory::serve(deaf, Some(Arc::clone(&queue))).await?;
+    let ack = serving.send(alone.as_bytes()).await?;
+    assert!(ack.contains("MSA|AE|"), "{ack}");
+    assert!(ack.contains("the old value still stands"), "{ack}");
+    assert!(!ack.contains(MARKED), "nobody says what is not so: {ack}");
+    assert_eq!(settled(), laboratory.shows().await?);
+    assert_eq!(1, open(&queue).await?.len(), "the entry is there");
+
+    assert!(laboratory.refuses(&alone).await?, "a repeat marks it");
+    assert_eq!(disputed(1), laboratory.shows().await?);
+    Ok(())
+}
+
+/// The failures routes of the operator API over a queue and a facade.
+struct Desk {
+    /// The authorization server.
+    issuer: Issuer,
+    /// Its key.
+    key: SigningKey,
+    /// The queue.
+    queue: Arc<Queue>,
+}
+
+impl Desk {
+    /// Opens one over `queue`.
+    async fn open(queue: &Arc<Queue>) -> Self {
+        let key = ec_key("k1", Algorithm::ES256);
+        let issuer = Issuer::start(&[&key]).await;
+        Self {
+            issuer,
+            key,
+            queue: Arc::clone(queue),
+        }
+    }
+
+    /// Dismisses the one open entry on a bridge that stores through `facade`, and returns what
+    /// became of it.
+    async fn dismiss(&self, facade: &Arc<Facade>) -> Result<Value, Box<dyn Error>> {
+        let filter = Filter {
+            states: vec![State::NeedsDecision],
+            limit: 50,
+            ..Filter::default()
+        };
+        let page = self.queue.page(&filter).await?;
+        let id = page.failures.first().ok_or("an open entry")?.id;
+        let smart = authority(self.issuer.settings()).await;
+        let running = Snapshot::new(Report::default(), std::collections::BTreeMap::new());
+        let operator = Arc::new(Operator::new(Vec::new(), running));
+        let state = AppState::with_health(Registry::default());
+        let sources = Sources {
+            operator,
+            health: state.health().clone(),
+            lifecycle: state.lifecycle().clone(),
+            traffic: Arc::clone(state.traffic()),
+            change_feed: None,
+            etl_history: None,
+        };
+        let settling = (
+            Some(Arc::clone(&self.queue)),
+            None,
+            Some(Arc::clone(facade)),
+        );
+        let app: Router = ferrobridge_server::operator::routes(
+            sources,
+            &smart,
+            None,
+            None,
+            settling,
+            state.connections(),
+        );
+        let body = json!({"ids": [id], "reason": "the laboratory says that the value holds"});
+        let request = Request::post("/operator/failures/dismiss")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))?;
+        let token = mint(&self.key, &self.issuer.claims("__ferrobridge.operator"));
+        let answered = app.oneshot(bearing(request, &token)).await?;
+        let status = answered.status();
+        let body = axum::body::to_bytes(answered.into_body(), 64 * 1024).await?;
+        let body: Value = serde_json::from_slice(&body)?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        Ok(body["outcomes"][0]["outcome"].clone())
+    }
+}
+
+#[tokio::test]
+async fn a_person_dismisses_a_dispute_once_the_report_no_longer_shows_it()
+-> Result<(), Box<dyn Error>> {
+    let Some((laboratory, queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    laboratory.takes(("ORU-1", 10), &STANDS).await?;
+    let alone = of("ORU-2", 20, &[(POTASSIUM, "4.5", "F")], "");
+    assert!(laboratory.refuses(&alone).await?);
+    let desk = Desk::open(&queue).await;
+
+    let deaf = Arc::new(laboratory.replica("http://cdr.invalid/").await?);
+    assert_eq!(json!("report-not-reached"), desk.dismiss(&deaf).await?);
+    assert_eq!(1, open(&queue).await?.len(), "it stays open");
+    assert_eq!(disputed(1), laboratory.shows().await?);
+
+    assert_eq!(json!("done"), desk.dismiss(&laboratory.facade).await?);
+    assert_eq!(0, open(&queue).await?.len());
+    assert_eq!(settled(), laboratory.shows().await?);
+
+    // What a person closed is not opened by the same message.
+    assert!(!laboratory.refuses(&alone).await?);
+    assert_eq!(0, open(&queue).await?.len());
+    assert_eq!(settled(), laboratory.shows().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_report_changed_by_hand_is_not_touched() -> Result<(), Box<dyn Error>> {
+    // The report is changed before the dispute, or while it shows it.
+    for is_before in [true, false] {
+        let Some((laboratory, queue, _state)) = listing().await? else {
+            return Ok(());
+        };
+        let desk = Desk::open(&queue).await;
+        laboratory.takes(("ORU-1", 10), &STANDS).await?;
+        let alone = of("ORU-2", 20, &[(POTASSIUM, "4.5", "F")], "");
+        if is_before {
+            laboratory.written_by_hand("532").await?;
+            let before = laboratory.report_versions().await?;
+            assert!(!laboratory.refuses(&alone).await?, "it is not marked");
+            assert_eq!(before, laboratory.report_versions().await?);
+            assert_eq!(settled(), laboratory.shows().await?);
+            // It shows no dispute, so nothing keeps a person from closing the entry.
+            assert_eq!(json!("done"), desk.dismiss(&laboratory.facade).await?);
+        } else {
+            assert!(laboratory.refuses(&alone).await?);
+            laboratory.written_by_hand("532").await?;
+            let before = laboratory.report_versions().await?;
+            let answered = desk.dismiss(&laboratory.facade).await?;
+            assert_eq!(json!("report-changed"), answered);
+            assert_eq!(1, open(&queue).await?.len(), "it stays open");
+            assert_eq!(disputed(1), laboratory.shows().await?);
+            assert_eq!(before, laboratory.report_versions().await?);
+        }
+    }
     Ok(())
 }

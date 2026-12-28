@@ -70,6 +70,10 @@ pub(super) const KEPT_BESIDE: &str = "this test gives no result (OBX-11 `X`) and
 /// a value that was not final.
 pub(super) const PRELIMINARY_ENDED: &str = "this test gives no result (OBX-11 `X`), so the value that was not final and what was said beside it no longer stand: the version before this one still shows them. If a value holds, send it with OBX-11 `F`";
 
+/// What the sender is told after the reason of a result that is refused, once the report
+/// says that the one that stands is in dispute.
+const SHOWN: &str = ". The report in the record is marked: it says that another result arrived and was not stored, until the laboratory settles it or a person closes it";
+
 /// Returns the reason code and the reason of results refused for `why`.
 pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str) {
     match why {
@@ -192,11 +196,12 @@ pub(in crate::hl7v2) fn of_results(refusal: &Refusal) -> (Code, Vec<Error>) {
     };
     let (_, text) = of_result(refusal.why);
     let named = refusal.named_devices().unwrap_or_default();
+    let shown = if refusal.is_shown() { SHOWN } else { "" };
     let error = Error {
         severity: Severity::Error,
         locations: vec![Location::segment(segment, sequence).with_field(field)],
         code: error,
-        text: format!("{text}{named}"),
+        text: format!("{text}{named}{shown}"),
     };
     (code, vec![error])
 }

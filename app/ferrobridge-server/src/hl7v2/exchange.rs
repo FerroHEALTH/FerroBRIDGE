@@ -162,6 +162,8 @@ pub(super) struct Answered {
     pub(super) reason: Option<(&'static str, &'static str)>,
     /// What of the message the queue lists for a person, whatever its code.
     pub(super) open: Vec<Open>,
+    /// Whether the queue lists each result of a refused message already, and not the message.
+    pub(super) is_listed: bool,
     /// What the queue lists of earlier messages that this one settles.
     pub(super) settled: Vec<String>,
     /// What it lists of the patient, beside the message itself when that is refused.
@@ -180,6 +182,7 @@ impl Answered {
             reply,
             reason,
             open: Vec::new(),
+            is_listed: false,
             settled: Vec::new(),
             patient: Vec::new(),
         }
@@ -360,6 +363,7 @@ impl Face {
                 code,
                 reply,
                 open,
+                is_listed: matches!(settled, Settled::Results(refusal) if refusal.is_listed()),
                 settled: brought
                     .iter()
                     .filter(|_| code == Code::Accept)

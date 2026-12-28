@@ -331,7 +331,7 @@ impl Face {
             arrived,
         } = match tried {
             Ok(attempt) => attempt,
-            Err(settled) => return settled,
+            Err(settled) => return Box::pin(self.dispute(message, settled)).await,
         };
         tally.settled(&results, &known, &ready.bundle);
         let sent = (place, message, peer);
@@ -427,7 +427,8 @@ impl Face {
         let (results, mut known) = self
             .results(made, (message, ready), (routed, Run::Delivery))
             .await?;
-        self.list_held(message, &results).await?;
+        let held = (results.held(), correction::held::OTHERS_KEPT);
+        self.list_held(message, held).await?;
         let unmapped = routed.mllp().unmapped_entries.into();
         let stated = results.stated(&ready.bundle);
         // A report reads its results through its references, so these say what is stated too.

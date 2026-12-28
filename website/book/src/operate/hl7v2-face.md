@@ -1733,6 +1733,15 @@ The message is still refused whole, with `AE`, when
 - a mapping of your own stores no status, so a line without a value would read as final;
 - the bridge keeps no failures queue, so nobody at the hospital would hear of the result.
 
+A message that is refused whole because its results dispute what stands, such as `4.5 F` alone
+over a verified 5.4, shows in the report as well, by the same rules as above. Nothing else of
+the message is written. The queue then lists each of its results and not the message, so the
+entry closes when the laboratory settles the test. The `ERR` of the `AE` says that the report is
+marked. It leaves that out when the CDR did not answer or somebody changed the report by hand:
+the entry is open then, and the same message sent again marks the report once the CDR answers. A
+message that is refused for anything else marks no report, such as one for another patient, one
+that cannot be read, or one that does not say which result it is about.
+
 When a correction names another specimen or time than the report that stands, or the whole
 report has to be replaced, all results of that report are held back, and those of the other
 orders in the message are stored. Without the refused one they would read as results of

@@ -100,6 +100,46 @@ async fn a_report_is_found_with_its_results_and_each_says_when_and_what()
     Ok(())
 }
 
+// NOTE: FHIR R5 DiagnosticReport.note, which R4 lacks, goes out as the cross-version extension
+// FHIR R5 versions.html names.
+#[tokio::test]
+async fn the_comments_of_a_report_reach_a_client() -> Result<(), Box<dyn Error>> {
+    let harness = laboratory().await?;
+    let mut composition = potassium(5.4)?;
+    let texts = [
+        "FerroBRIDGE: another result of Potassium arrived and was not stored. The value shown is the earlier one. Ask the laboratory.",
+        "The sample came late.",
+    ];
+    let items = composition
+        .pointer_mut("/content/0/data/events/0/data/items")
+        .and_then(Value::as_array_mut)
+        .ok_or("the items of the report")?;
+    items.extend(texts.map(|text| {
+        json!({
+            "_type": "ELEMENT",
+            "archetype_node_id": "at0101",
+            "name": {"_type": "DV_TEXT", "value": "Comment"},
+            "value": {"_type": "DV_TEXT", "value": text},
+        })
+    }));
+    mount_rows(&harness.cdr, &[row(VERSION_ONE, &composition)]).await;
+    let (status, body) = get(&harness, &format!("DiagnosticReport?patient={SUBJECT}")).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let found = matches(&body);
+    let [report] = found.as_slice() else {
+        return Err(format!("{} reports, not one: {body}", found.len()).into());
+    };
+    let url = "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note";
+    let extensions = report["resource"]["extension"].as_array();
+    let notes: Vec<&Value> = (extensions.into_iter().flatten())
+        .filter(|extension| extension["url"] == url)
+        .map(|extension| &extension["valueAnnotation"]["text"])
+        .collect();
+    assert_eq!(texts.to_vec(), notes, "{body}");
+    assert_eq!(Value::Null, report["resource"]["conclusion"], "{body}");
+    Ok(())
+}
+
 /// A facade over the set, which knows the record of [`PSEUDONYM`].
 async fn laboratory() -> Result<Harness, Box<dyn Error>> {
     let harness = harness_built(PROJECT, settings(), Some(Limits::default())).await;

@@ -53,6 +53,9 @@ const FOLLOWS: &str = "The sign of a result in dispute was brought up to date af
 /// What the history of an entry says when its report is not the bridge's to change.
 pub(super) const CHANGED: &str = "the report was changed in the CDR by somebody else, so the bridge does not change what it says of this result: correct the report by hand";
 
+/// What a sentence of the sign names when nothing says which of several results it is about.
+const UNNAMED: &str = "a test of this report";
+
 /// The node of a laboratory report, without its version.
 const REPORT: &str = "openEHR-EHR-OBSERVATION.laboratory_test_result.";
 /// The node of one result, without its version.
@@ -87,6 +90,8 @@ pub(super) struct Aligned {
     pub(super) over: Vec<String>,
     /// Whether one was not changed, since somebody else wrote its last version.
     pub(super) is_changed: bool,
+    /// Whether one shows what the message disputes.
+    pub(super) is_shown: bool,
 }
 
 /// Why a report does not show what its row says.
@@ -153,6 +158,12 @@ impl Step<'_> {
             }
         }
     }
+
+    /// Whether a message disputes a value of `report`.
+    fn shows(self, report: &Report) -> bool {
+        let is_of = |one: &Disputing| (&one.report.0, &one.report.1) == (&report.kind, &report.id);
+        matches!(self, Self::Message(new) if new.iter().any(|one| one.dispute.shows && is_of(one)))
+    }
 }
 
 /// Brings each report of the row `key` in line with what is in dispute of it, after `step`.
@@ -194,7 +205,10 @@ pub(super) async fn align(
             report.is_in_dispute() || was.is_some_and(Report::is_in_dispute)
         }) {
             match Box::pin(sign(facade, report)).await {
-                Ok(()) => continue,
+                Ok(()) => {
+                    aligned.is_shown |= report.sign.is_some() && step.shows(report);
+                    continue;
+                }
                 Err(Unaligned::Busy) => is_contended = true,
                 Err(Unaligned::Changed) => aligned.is_changed = true,
                 Err(error) => failed = Some(error),
@@ -249,11 +263,20 @@ async fn sign(facade: &Facade, report: &mut Report) -> Result<(), Unaligned> {
         }
     };
     let mut value = openehr_its::json::to_canonical_value(&stands.composition);
+    if items_of(&mut value).is_none() {
+        // A template of the site's own has no place for the sign, and shows none.
+        report.sign = None;
+        return Ok(());
+    }
     let mut tests: BTreeMap<String, bool> = BTreeMap::new();
     for stored in &report.results {
         let mut shown = stored.shown().peekable();
         if shown.peek().is_some() {
-            let name = name_of(&value, &stored.nodes).ok_or(Unaligned::Changed)?;
+            let name = if stored.nodes.is_empty() && results_in(&value) != 1 {
+                String::from(UNNAMED)
+            } else {
+                name_of(&value, &stored.nodes).ok_or(Unaligned::Changed)?
+            };
             *tests.entry(name).or_default() |= shown.any(|dispute| dispute.with_antibiogram);
         }
     }
@@ -388,6 +411,18 @@ fn items_of(value: &mut Value) -> Option<&mut Vec<Value>> {
     }
 }
 
+/// Returns how many results `value` holds.
+fn results_in(value: &Value) -> usize {
+    if is_node(value, RESULT) {
+        return 1;
+    }
+    match value {
+        Value::Array(items) => items.iter().map(results_in).sum(),
+        Value::Object(members) => members.values().map(results_in).sum(),
+        _ => 0,
+    }
+}
+
 /// Returns the name of the test of the result with one of `nodes` in `value`, or of its one
 /// result when it has no node of its own.
 fn name_of(value: &Value, nodes: &[String]) -> Option<String> {
@@ -497,7 +532,7 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{name_of, put};
+    use super::{name_of, put, results_in};
 
     /// What a report says with the status `code` and the comments `comments`.
     fn items(code: &str, text: &str, comments: &[&str]) -> Vec<Value> {
@@ -608,5 +643,6 @@ mod tests {
         let name = |uid: &str| name_of(&report, &[uid.to_owned()]);
         assert_eq!(Some("Potassium"), name("b").as_deref());
         assert_eq!(None, name("c"));
+        assert_eq!(2, results_in(&report));
     }
 }

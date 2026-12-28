@@ -369,15 +369,18 @@ async fn a_message_is_refused_whole_when_nothing_else_can_be_stored() -> Result<
     laboratory.accepted(PANEL).await?;
     let before = laboratory.report().await?;
     let both = [(POTASSIUM, "4.5", "F"), (SODIUM, "128", "F")];
-    // Every result is refused, and the bridge would not find the others of an order without a number.
-    let numbered = of("ORU-2", 20, &both, "");
+    // The bridge would not find the others of an order without a number, and every result is refused.
     let results = [(POTASSIUM, "4.5", "X"), (CHLORIDE, "101", "F")];
     let unnumbered = of("ORU-3", 20, &results, "").replace("|FILLED-1|", "||");
-    for message in [numbered, unnumbered] {
+    let numbered = of("ORU-2", 20, &both, "");
+    // The second one disputes two values that stand, so a version of the report says so (#3581).
+    for (message, version, status) in [(unnumbered, "1", "Final"), (numbered, "2", "Partial")] {
         let ack = laboratory.serving.send(message.as_bytes()).await?;
         assert!(ack.contains("MSA|AE|"), "{ack}");
         assert!(!ack.contains(IN_PART), "{ack}");
-        assert_eq!(before, laboratory.report().await?);
+        let expected = (version.to_owned(), before.1.clone());
+        assert_eq!(expected, laboratory.report().await?);
+        assert_eq!(status, laboratory.lines().await?.0);
     }
     Ok(())
 }

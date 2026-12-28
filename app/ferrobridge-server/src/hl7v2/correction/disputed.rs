@@ -4,24 +4,27 @@
 //! The results that stand while another one of their test is held back.
 //!
 //! The row of the order remembers each, so that the report shows it ([`super::signed`]) and
-//! the entry of the failures queue closes when the laboratory settles it. No specification
-//! says what a receiver does with a result in dispute: our own design.
+//! the entry of the failures queue closes when the laboratory settles it. That holds too for
+//! a message that is refused whole for what stands: nothing else of it is written. No
+//! specification says what a receiver does with a result in dispute: our own design.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use ferrobridge_hl7v2::parse::Message;
 use ferrobridge_operator_api::failures::Lane;
 use fhir_types::codec::Value;
 
-use super::held::Held;
+use super::held::{Held, HeldBack, NOTHING_KEPT};
 use super::patient::Patient;
 use super::plan::Status;
 use super::read::Unit;
-use super::refusal::Unsettled;
+use super::refusal::{Unsettled, Why};
 use super::signed::{self, CHANGED, Step};
 use super::stored::Settling;
 use crate::facade::Facade;
 use crate::facade::ingest::Ingest;
 use crate::hl7v2::Face;
+use crate::hl7v2::answer::Settled;
 use crate::identity::dispute::Dispute;
 use crate::identity::placed::{Digest, Key};
 use crate::identity::result::{Finality, Report, ResultRecord, Stored};
@@ -45,6 +48,21 @@ pub(in crate::hl7v2) struct Disputing {
 /// What the results of a message dispute, by the row of their order. A row the message only
 /// touches has none.
 pub(in crate::hl7v2) type InDispute = BTreeMap<Key, Vec<Disputing>>;
+
+/// What a message that is refused whole disputes of what stands.
+#[derive(Debug, Clone)]
+pub(in crate::hl7v2) struct Disputed {
+    /// The results the failures queue lists.
+    held: Vec<HeldBack>,
+    /// What they dispute.
+    by_row: InDispute,
+    /// Whether these are all that the message is refused for.
+    is_all: bool,
+    /// Whether the queue lists all that the message is refused for.
+    pub(super) is_listed: bool,
+    /// Whether every report says what is in dispute of it.
+    pub(super) is_shown: bool,
+}
 
 /// Whether `unit`, which is not stored, says something else about the value of `stands`. The
 /// same value with another comment, range or method does not.
@@ -90,6 +108,12 @@ fn about<'r>(reports: &'r [Report], test: &Digest, unit: &Unit) -> Vec<(&'r Repo
     } else {
         timed
     }
+}
+
+/// Returns what the failures queue knows the refused results of `disputes` by.
+fn entries_of(disputes: &InDispute) -> BTreeSet<String> {
+    let all = disputes.values().flatten();
+    all.map(|one| one.entry.clone()).collect()
 }
 
 impl<'f> Settling<'f> {
@@ -140,6 +164,50 @@ impl<'f> Settling<'f> {
         Ok(())
     }
 
+    /// Returns `refused`, for which a message is refused whole, with what the results `held`
+    /// back dispute. Those are left out of which nothing says which result they are about.
+    pub(super) async fn refuse(
+        &mut self,
+        facade: &'f Facade,
+        asked: (&Ingest<'_>, &Value, &mut Patient),
+        mut held: Held<'_, '_>,
+        mut refused: Unsettled,
+    ) -> Unsettled {
+        let Unsettled::Refused(refusal) = &mut refused else {
+            return refused;
+        };
+        let all = held.results.iter().filter_map(HeldBack::entry).count();
+        held.keep_disputing();
+        if self.dispute(facade, asked, &held).await.is_err() {
+            tracing::warn!(
+                "a refused message is not shown in the report it is about: where its results stand could not be read"
+            );
+            return refused;
+        }
+        let mut by_row = std::mem::take(&mut self.disputing);
+        let found: BTreeSet<String> = entries_of(&by_row);
+        let is_all = found.len() == all;
+        if refusal.why == Why::InPart {
+            // It names every result of its report, also those that say what stands.
+            by_row
+                .values_mut()
+                .for_each(|of_row| of_row.retain(|one| one.dispute.shows));
+        }
+        by_row.retain(|_, of_row| !of_row.is_empty());
+        let listed = entries_of(&by_row);
+        (held.results).retain(|one| one.entry().is_some_and(|entry| listed.contains(entry)));
+        refusal.disputed = (!by_row.is_empty()).then(|| {
+            Box::new(Disputed {
+                held: held.results,
+                by_row,
+                is_all,
+                is_listed: false,
+                is_shown: false,
+            })
+        });
+        refused
+    }
+
     /// Returns what the message disputes, with each row it is about.
     pub(in crate::hl7v2) fn in_dispute(&self) -> InDispute {
         let mut all = self.disputing.clone();
@@ -151,6 +219,28 @@ impl<'f> Settling<'f> {
 }
 
 impl Face {
+    /// Has the reports a message that is refused whole disputes say so, and lists each result
+    /// that does in the failures queue first. Returns how the message settles, which stays a
+    /// refusal whatever comes of it.
+    pub(in crate::hl7v2) async fn dispute(
+        &self,
+        message: &Message,
+        mut settled: Settled,
+    ) -> Settled {
+        if let Settled::Results(refusal) = &mut settled
+            && let Some(disputed) = &mut refusal.disputed
+        {
+            let held = std::mem::take(&mut disputed.held);
+            // Without an entry nobody could close the dispute, so the report shows none.
+            if self.list_held(message, (&held, NOTHING_KEPT)).await.is_ok() {
+                disputed.is_listed = disputed.is_all;
+                let by_row = std::mem::take(&mut disputed.by_row);
+                disputed.is_shown = Box::pin(self.bring_in_line(by_row)).await;
+            }
+        }
+        settled
+    }
+
     /// Does what [`Face::bring_in_line`] does for the `results` of a message that stores nothing
     /// new, and lets go of the claim they hold on their orders first.
     pub(in crate::hl7v2) async fn look_again(&self, results: Settling<'_>) {
@@ -160,15 +250,17 @@ impl Face {
     }
 
     /// Brings each report of the rows of `disputes` in line with what is in dispute of it,
-    /// once their message is recorded, and closes the entries the message settled.
+    /// once their message is recorded or refused, and closes the entries the message settled.
+    /// Answers whether one is in dispute and each that is says so.
     ///
-    /// The message is stored, so what fails here is logged. The next message about the order
-    /// makes up for it, or a person who closes the entry.
-    pub(in crate::hl7v2) async fn bring_in_line(&self, disputes: InDispute) {
+    /// The message is answered whatever fails here, so that is logged. The next message about
+    /// the order makes up for it, or a person who closes the entry.
+    pub(in crate::hl7v2) async fn bring_in_line(&self, disputes: InDispute) -> bool {
         // Without a queue no result is held back.
         let Some(queue) = self.failures.as_deref() else {
-            return;
+            return false;
         };
+        let (mut is_shown, mut is_behind) = (false, false);
         for (key, mut new) in disputes {
             let entries: Vec<String> = new.iter().map(|one| one.entry.clone()).collect();
             if !entries.is_empty() {
@@ -176,6 +268,7 @@ impl Face {
                     // A person closed it before, and the same result comes once more.
                     Ok(closed) => new.retain(|one| !closed.contains(&one.entry)),
                     Err(error) => {
+                        is_behind = true;
                         tracing::warn!(reason = %crate::indicators::reason(&error), "a result in dispute is not shown in its report: its entry in the failures queue could not be read");
                         continue;
                     }
@@ -186,10 +279,13 @@ impl Face {
             {
                 Ok(aligned) => aligned,
                 Err(error) => {
+                    is_behind = true;
                     tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a report does not show yet what is in dispute of it");
                     continue;
                 }
             };
+            is_shown |= aligned.is_shown;
+            is_behind |= aligned.is_changed;
             let mut kept = queue.resolve(Lane::Hl7v2, &aligned.over, SETTLED).await;
             if aligned.is_changed {
                 for one in &new {
@@ -201,5 +297,6 @@ impl Face {
                 tracing::warn!(reason = %crate::indicators::reason(&error), "what became of a result in dispute could not be kept in the failures queue");
             }
         }
+        is_shown && !is_behind
     }
 }
