@@ -30,6 +30,7 @@ use crate::engine::lens::term_mapping::Cause;
 use crate::engine::lens::term_mapping::Withheld;
 use crate::engine::subject::SubjectIdentifier;
 use crate::engine::traverse::groups::Standing;
+use crate::engine::unlinked::Unlinked;
 
 /// A produced document with the losses the run declared.
 ///
@@ -552,12 +553,9 @@ pub enum Loss {
     /// An element of the resource that the composition does not hold, going
     /// into openEHR ([`crate::engine::kept`]).
     NotStored,
-    /// A result of a laboratory document that neither a section nor the report
-    /// lists, going into openEHR.
-    Unlisted {
-        /// The result, by the `fullUrl` of its entry or its type and id.
-        result: String,
-    },
+    /// A result or a report of a laboratory document that the record holds nothing
+    /// of, going into openEHR.
+    Unlinked(Unlinked),
     /// The status of a laboratory document or of its report, which contradicts the
     /// other one, going into openEHR.
     Contradicted,
@@ -674,10 +672,7 @@ impl fmt::Display for Loss {
             Self::NotStored => {
                 f.write_str("the record does not hold this element, and it is stored without it")
             }
-            Self::Unlisted { ref result } => write!(
-                f,
-                "the document holds the result {result} and no report in it lists it, so the record does not hold it: name it in DiagnosticReport.result"
-            ),
+            Self::Unlinked(ref entry) => fmt::Display::fmt(entry, f),
             Self::Contradicted => f.write_str(CONTRADICTED),
             Self::Corrected => f.write_str(
                 "this result was changed after it was final, and the record has no place for that status: it is stored and reads as a final one. Replace the earlier result with it, since an earlier one that stays beside it still reads as right",

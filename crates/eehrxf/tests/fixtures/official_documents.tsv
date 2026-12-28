@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # What the official example documents lose through the bridge (tests/it/official.rs): document, path, count, told or #issue.
 # Refused: the patient summaries on purpose, since storing one made two entries of each medicine (#3294); the
-# laboratory report that names a panel by text alone, where the template asks for a code; the imaging report about
-# two studies (#3635).
+# culture of the laboratory guide, which names a panel by text alone where the template asks for a code (#3695) and
+# nests its panels (#3490); the imaging report about two studies (#3635).
 # What is told and not stored of a discharge report is #3636.
 Bundle-EPSExampleBundle01NoProblemsMedicationAllergies.json	-	refused	the mapping run was refused: the mapping `ferrobridge_eu_eps.context` writes a Composition from the record and takes none into it, so nothing of the bundle would be stored
 Bundle-Instance-Bundle-1a24e60d-9b12-4109-a50a-07249a4f21c3.json	-	refused	the mapping run was refused: the mapping `ferrobridge_eu_eps.context` writes a Composition from the record and takes none into it, so nothing of the bundle would be stored

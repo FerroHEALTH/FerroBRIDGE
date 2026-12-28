@@ -106,7 +106,9 @@ fn claims(status: &str) -> usize {
         "registered" => 2,
         "unknown" => 3,
         "partial" | "preliminary" => 4,
-        _ => 5,
+        // A changed report that reads as a first one hides that an earlier one was wrong.
+        "amended" | "corrected" | "appended" => 5,
+        _ => 6,
     }
 }
 

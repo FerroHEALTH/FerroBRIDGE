@@ -19,6 +19,7 @@
 use std::error::Error;
 
 use fhirconnect::engine::outcome::Loss;
+use fhirconnect::engine::unlinked::Unlinked;
 use fhirconnect::operations::error::OperationError;
 use serde_json::{Value, json};
 
@@ -80,12 +81,33 @@ fn doubled(bundle: &mut Value, kind: &str) -> Result<String, Box<dyn Error>> {
     Ok(first)
 }
 
-/// Whether `mapped` tells a result that no report lists.
-fn tells_an_unlisted(mapped: &Mapped, result: &str) -> bool {
-    mapped
-        .warnings
-        .iter()
-        .any(|warning| matches!(warning.loss(), Loss::Unlisted { result: told } if told == result))
+/// Adds `resource` to `bundle` at the address `url`.
+fn add(bundle: &mut Value, url: &str, resource: &Value) -> Result<(), Box<dyn Error>> {
+    bundle["entry"]
+        .as_array_mut()
+        .ok_or("the entries")?
+        .push(json!({"fullUrl": url, "resource": resource}));
+    Ok(())
+}
+
+/// The results and the reports `mapped` tells as not in the record, by their addresses.
+fn unlinked(mapped: &Mapped) -> (Vec<&str>, Vec<&str>) {
+    let (mut results, mut reports) = (Vec::new(), Vec::new());
+    for warning in &mapped.warnings {
+        match *warning.loss() {
+            Loss::Unlinked(Unlinked::Result { ref name }) => results.push(name.as_str()),
+            Loss::Unlinked(Unlinked::Report { ref name }) => reports.push(name.as_str()),
+            _ => {}
+        }
+    }
+    (results, reports)
+}
+
+/// Whether the content of `mapped` holds the quantity `value`.
+fn holds(mapped: &Mapped, value: usize) -> bool {
+    mapped.composition["content"]
+        .to_string()
+        .contains(&format!("\"magnitude\":{value}"))
 }
 
 #[test]
@@ -152,17 +174,91 @@ fn an_extension_that_names_no_report_of_the_document_is_refused() -> Result<(), 
 fn a_result_that_no_section_and_no_report_names_is_told() -> Result<(), Box<dyn Error>> {
     let mut bundle = example(CHEMISTRY)?;
     let whole = document(&bundle)??;
-    assert!(
-        !whole
-            .warnings
-            .iter()
-            .any(|warning| matches!(warning.loss(), Loss::Unlisted { .. })),
-        "{:?}",
-        whole.warnings
+    assert_eq!(
+        (vec![], vec![]),
+        unlinked(&whole),
+        "every result is in the report"
     );
     doubled(&mut bundle, "Observation")?;
     let mapped = document(&bundle)??;
-    assert!(tells_an_unlisted(&mapped, ADDED), "{:?}", mapped.warnings);
+    assert_eq!((vec![ADDED], vec![]), unlinked(&mapped));
+    Ok(())
+}
+
+/// The chemistry with a second report that nothing links to the `Composition` and that
+/// lists the sodium in place of the first one, and the address of the sodium.
+fn sodium_of_another_report() -> Result<(Value, String), Box<dyn Error>> {
+    let mut bundle = example(CHEMISTRY)?;
+    let mut other = entry(&mut bundle, "DiagnosticReport")?["resource"].clone();
+    let sodium = other["result"][1]["reference"]
+        .as_str()
+        .ok_or("the second result")?
+        .to_owned();
+    entry(&mut bundle, "DiagnosticReport")?["resource"]["result"]
+        .as_array_mut()
+        .ok_or("the results")?
+        .truncate(1);
+    other["id"] = json!("synthetic-second");
+    other["result"] = json!([{"reference": sodium}]);
+    other
+        .as_object_mut()
+        .ok_or("the report")?
+        .remove("extension");
+    add(&mut bundle, ADDED, &other)?;
+    Ok((bundle, sodium))
+}
+
+// The sodium would come under the status, the conclusion and the specimen of a report that
+// does not list it.
+#[test]
+fn a_result_of_a_report_that_is_not_linked_is_never_stored_under_the_linked_one()
+-> Result<(), Box<dyn Error>> {
+    let (bundle, sodium) = sodium_of_another_report()?;
+    let mapped = document(&bundle)??;
+    assert!(holds(&mapped, 310), "the urea of the linked report");
+    assert!(!holds(&mapped, 156), "the sodium of the other one");
+    assert_eq!((vec![sodium.as_str()], vec![ADDED]), unlinked(&mapped));
+    let told: Vec<String> = mapped.warnings.iter().map(ToString::to_string).collect();
+    assert!(
+        told.iter()
+            .any(|told| told.contains("no report that is linked to the Composition lists it")),
+        "{told:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_panel_with_a_member_of_a_report_that_is_not_linked_is_told() -> Result<(), Box<dyn Error>> {
+    let (mut bundle, sodium) = sodium_of_another_report()?;
+    let panel = "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e002";
+    add(
+        &mut bundle,
+        panel,
+        &json!({"resourceType": "Observation", "id": "synthetic-panel", "status": "final",
+            "code": {"text": "Synthetic panel"}, "hasMember": [{"reference": sodium}]}),
+    )?;
+    entry(&mut bundle, "Composition")?["resource"]["section"] =
+        json!([{"entry": [{"reference": panel}]}]);
+    let mapped = document(&bundle)??;
+    assert!(!holds(&mapped, 156), "the sodium of the other report");
+    assert_eq!(
+        (vec![sodium.as_str(), panel], vec![ADDED]),
+        unlinked(&mapped)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_report_that_is_not_linked_and_lists_nothing_is_told() -> Result<(), Box<dyn Error>> {
+    let mut bundle = example(CHEMISTRY)?;
+    add(
+        &mut bundle,
+        ADDED,
+        &json!({"resourceType": "DiagnosticReport", "id": "synthetic-second", "status": "final",
+            "code": {"text": "Synthetic report"}, "conclusion": "A synthetic conclusion."}),
+    )?;
+    let mapped = document(&bundle)??;
+    assert_eq!((vec![], vec![ADDED]), unlinked(&mapped));
     Ok(())
 }
 
@@ -273,6 +369,9 @@ fn the_record_never_claims_more_than_the_report_or_its_document() -> Result<(), 
         ("partial", "final", "partial", &told_document),
         ("corrected", "final", "corrected", &told_document),
         ("final", "preliminary", "preliminary", &told_report),
+        ("final", "amended", "amended", &told_report),
+        ("amended", "final", "amended", &told_document),
+        ("corrected", "amended", "corrected", &Vec::new()),
         (
             "final",
             "entered-in-error",
@@ -302,6 +401,22 @@ fn the_record_never_claims_more_than_the_report_or_its_document() -> Result<(), 
         );
         assert_eq!(told, &contradicted(&mapped), "{report}, {composition}");
     }
+    Ok(())
+}
+
+// The run skips the report that the Bundle does not hold and stores the other one.
+#[test]
+fn a_report_beside_one_that_the_document_does_not_hold_keeps_its_status()
+-> Result<(), Box<dyn Error>> {
+    let mut bundle = example(CHEMISTRY)?;
+    let held = entry(&mut bundle, "DiagnosticReport")?["fullUrl"].clone();
+    entry(&mut bundle, "Composition")?["resource"]["section"] = json!([{"entry": [
+        {"reference": held},
+        {"reference": "http://example.org/fhir/DiagnosticReport/9"}
+    ]}]);
+    let mapped = document(&bundle)??;
+    assert_eq!(Some("registered"), status_of(&mapped.composition));
+    assert_eq!(vec!["Composition.status"], contradicted(&mapped));
     Ok(())
 }
 
@@ -343,6 +458,46 @@ fn a_result_keeps_its_own_time_beside_that_of_its_report() -> Result<(), Box<dyn
         "the time of the report is told: {:?}",
         mapped.warnings
     );
+    Ok(())
+}
+
+#[test]
+fn the_results_of_two_reports_each_keep_their_own_time() -> Result<(), Box<dyn Error>> {
+    let mut bundle = example(BLOOD_GROUP)?;
+    let other = "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e002";
+    let held = entry(&mut bundle, "Observation")?.clone();
+    entry(&mut bundle, "DiagnosticReport")?["resource"]["result"] =
+        json!([{"reference": held["fullUrl"]}]);
+    let mut result = held["resource"].clone();
+    result["id"] = json!("synthetic-second");
+    result["effectiveDateTime"] = json!("2023-03-10T08:00:00+01:00");
+    add(&mut bundle, other, &result)?;
+    let mut second = entry(&mut bundle, "DiagnosticReport")?.clone();
+    second["resource"]["id"] = json!("synthetic-second");
+    second["resource"]["result"] = json!([{"reference": other}]);
+    add(&mut bundle, ADDED, &second["resource"])?;
+    entry(&mut bundle, "Composition")?["resource"]["section"] =
+        json!([{"entry": [{"reference": second["fullUrl"]}, {"reference": ADDED}]}]);
+    let mapped = document(&bundle)??;
+    let mut times: Vec<&str> = mapped.composition["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.pointer("/data/events")?.as_array())
+        .flatten()
+        .filter_map(|event| event.pointer("/time/value")?.as_str())
+        .collect();
+    times.sort_unstable();
+    assert_eq!(
+        vec!["2023-03-09T13:35:00+01:00", "2023-03-10T08:00:00+01:00"],
+        times
+    );
+    let told = mapped
+        .warnings
+        .iter()
+        .filter(|warning| warning.location().fhir() == Some("DiagnosticReport.effective"))
+        .count();
+    assert_eq!(2, told, "the time of each report: {:?}", mapped.warnings);
     Ok(())
 }
 

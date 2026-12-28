@@ -27,6 +27,7 @@ use crate::engine::bundle::resolve;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::Warning;
+use crate::engine::unlinked::Unlinked;
 use crate::operations::consistent;
 use crate::operations::error::OperationError;
 use crate::operations::subjects::name_of;
@@ -53,9 +54,10 @@ const RESULT: &str = "Observation";
 /// `at`, and in the report each result that only a section names.
 ///
 /// What was sent keeps its place, since both are added behind it. The answer
-/// tells each result of the document that no report has then, and the status and the
-/// time that the record does not hold ([`consistent`]). A section that names a
-/// report `entries` do not hold leaves them as they are, and the run tells it.
+/// tells each result of the document that no linked report has then, each report that
+/// is not linked, and the status and the time that the record does not hold
+/// ([`consistent`]). A section that names a report `entries` do not hold gets nothing
+/// added, since what is missing can belong to that one, and the run tells it.
 ///
 /// # Errors
 ///
@@ -82,13 +84,20 @@ pub(super) fn join(entries: &mut [Entry], at: usize) -> Result<Vec<Warning>, Ope
             })
         })
         .collect();
+    let in_a_section = of_type(entries, &listed, REPORT);
     if listed
         .iter()
         .any(|one| one.at.is_none() && one.names_a_report)
     {
-        return Ok(Vec::new());
+        if in_a_section.is_empty() {
+            return Ok(Vec::new());
+        }
+        let held = with_members(entries, &results_of(entries, &in_a_section));
+        let mut told = unlinked(entries, &in_a_section, &held);
+        told.extend(consistent::status(entries, &in_a_section, at)?);
+        told.extend(times(entries, &in_a_section, &[]));
+        return Ok(told);
     }
-    let in_a_section = of_type(entries, &listed, REPORT);
     let mut linked = BTreeSet::new();
     for literal in extensions(composition, REPORT_OF) {
         let report = one(entries, address.as_deref(), literal)
@@ -115,41 +124,28 @@ pub(super) fn join(entries: &mut [Entry], at: usize) -> Result<Vec<Warning>, Ope
         return Err(OperationError::NoReport);
     }
     let results = of_type(entries, &listed, RESULT);
-    let own: Vec<usize> = reports
-        .iter()
-        .flat_map(|&report| listed_in(entries, report, "result"))
-        .collect();
-    let mut held = with_members(entries, &own);
+    let mut held = with_members(entries, &results_of(entries, &reports));
     // Nothing says which of several reports a result belongs to that none of them lists.
     let added = match *reports.as_slice() {
-        [_] => unlisted(entries, &results, &held),
+        [_] => {
+            let others: Vec<usize> = (0..entries.len())
+                .filter(|at| is(entries, *at, REPORT) && !reports.contains(at))
+                .collect();
+            let of_others = with_members(entries, &results_of(entries, &others));
+            unlisted(entries, &results, (&held, &of_others))
+        }
         _ => Vec::new(),
     };
     held.extend(with_members(entries, &added));
-    let mut told: Vec<Warning> = (0..entries.len())
-        .filter(|at| is(entries, *at, RESULT) && !held.contains(at))
-        .map(|at| {
-            let result = name_of(entries, at);
-            Warning::new(
-                Loss::Unlisted { result },
-                Location::default().with_fhir(RESULT),
-            )
-        })
-        .collect();
+    let mut told = unlinked(entries, &reports, &held);
     told.extend(consistent::status(entries, &reports, at)?);
-    let in_its_event: Vec<usize> = own
-        .iter()
-        .chain(&added)
-        .copied()
-        .filter(|&at| is(entries, at, RESULT) && !is_a_panel(entries, at))
-        .collect();
+    told.extend(times(entries, &reports, &added));
     let added: Vec<Value> = added
         .iter()
         .filter_map(|&result| listed.iter().find(|one| one.at == Some(result)))
         .map(|one| reference_to(&one.literal))
         .collect();
     if let [report] = *reports.as_slice() {
-        told.extend(consistent::time(entries, report, &in_its_event));
         let name = reference_to(&name_of(entries, report));
         if let Some((_, resource)) = entries.get_mut(report) {
             append(resource, "result", added);
@@ -270,6 +266,50 @@ fn listed_in(entries: &[Entry], at: usize, name: &str) -> Vec<usize> {
         .collect()
 }
 
+/// Returns each entry that one of `reports` lists as its result.
+fn results_of(entries: &[Entry], reports: &[usize]) -> Vec<usize> {
+    reports
+        .iter()
+        .flat_map(|&report| listed_in(entries, report, "result"))
+        .collect()
+}
+
+/// Tells each report that is none of `reports`, and each result that is not in `held`,
+/// what these hold.
+fn unlinked(entries: &[Entry], reports: &[usize], held: &BTreeSet<usize>) -> Vec<Warning> {
+    let mut told = Vec::new();
+    for at in 0..entries.len() {
+        let name = name_of(entries, at);
+        let (entry, kind) = if is(entries, at, REPORT) && !reports.contains(&at) {
+            (Unlinked::Report { name }, REPORT)
+        } else if is(entries, at, RESULT) && !held.contains(&at) {
+            (Unlinked::Result { name }, RESULT)
+        } else {
+            continue;
+        };
+        told.push(Warning::new(
+            Loss::Unlinked(entry),
+            Location::default().with_fhir(kind),
+        ));
+    }
+    told
+}
+
+/// Gives each of `reports` the time of the results in its own event, `added` among
+/// them, and tells each time that the record does not hold ([`consistent::time`]).
+fn times(entries: &mut [Entry], reports: &[usize], added: &[usize]) -> Vec<Warning> {
+    let mut told = Vec::new();
+    for &report in reports {
+        let in_its_event: Vec<usize> = listed_in(entries, report, "result")
+            .into_iter()
+            .chain(added.iter().copied())
+            .filter(|&at| is(entries, at, RESULT) && !is_a_panel(entries, at))
+            .collect();
+        told.extend(consistent::time(entries, report, &in_its_event));
+    }
+    told
+}
+
 /// Returns `results` with the members of each, at any depth.
 fn with_members(entries: &[Entry], results: &[usize]) -> BTreeSet<usize> {
     let mut found = BTreeSet::new();
@@ -284,11 +324,19 @@ fn with_members(entries: &[Entry], results: &[usize]) -> BTreeSet<usize> {
 
 /// Returns each of `results` that `held` does not hold, a member of another one
 /// of them by that one alone.
-fn unlisted(entries: &[Entry], results: &[usize], held: &BTreeSet<usize>) -> Vec<usize> {
+///
+/// One that is in `of_others`, or has a member there, belongs to a report that is not
+/// linked, and never comes under the status and the conclusion of this one.
+fn unlisted(
+    entries: &[Entry],
+    results: &[usize],
+    (held, of_others): (&BTreeSet<usize>, &BTreeSet<usize>),
+) -> Vec<usize> {
     let missing: Vec<usize> = results
         .iter()
         .copied()
         .filter(|at| !held.contains(at))
+        .filter(|&at| with_members(entries, &[at]).is_disjoint(of_others))
         .collect();
     let is_a_member = |at: usize| {
         missing
