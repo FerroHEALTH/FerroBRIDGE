@@ -172,8 +172,9 @@ mod tests {
                 NAMES.contains(&format!("WHEN '{kind}' THEN")),
                 "`placed_names` of migration 0025 does not list `{kind}`, so no erasure finds its rows"
             );
-            // A death names nothing, and a claim is emptied in a statement of its own.
-            if kind != "death" && kind != "underway" {
+            // A claim is emptied in a statement of its own.
+            let names_nothing = NAMES.contains(&format!("WHEN '{kind}' THEN '{{}}'::text[]"));
+            if !names_nothing && kind != "underway" {
                 let refused = left(&kind, "{}", &BTreeSet::new());
                 let is_unknown = refused
                     .is_err_and(|error| error.to_string().contains("does not know the kind"));

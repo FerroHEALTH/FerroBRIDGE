@@ -16,7 +16,8 @@ use std::path::Path;
 
 use http::StatusCode;
 use ihe_atna::user::OnBehalfOf;
-use ihe_iti::pixm::identifier::{InvalidInput, SourceIdentifier};
+use ihe_iti::pixm::error::InvalidInput;
+use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_its::rest::generated::ehr::client::EhrGetByIdOutcome;
 use secrecy::{ExposeSecret as _, SecretString};
