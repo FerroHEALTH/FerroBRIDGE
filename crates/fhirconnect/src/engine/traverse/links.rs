@@ -32,6 +32,7 @@ use crate::tree::element::Table;
 
 use crate::engine::traverse::Binding;
 use crate::engine::traverse::Run;
+use crate::engine::traverse::authors;
 use crate::engine::traverse::error::EngineError;
 use crate::engine::traverse::member::Named;
 use crate::engine::traverse::member::nobody;
@@ -328,7 +329,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 for (binding, (participant, performer)) in bindings.iter().zip(found.iter()) {
                     let Some(literal) = self.participant_reference(participant) else {
                         if let Some(party) = performer {
-                            self.write_logical_party(mapping, binding, party)?;
+                            let kind = (function == authors::AUTHOR)
+                                .then(|| authors::type_of(party))
+                                .flatten();
+                            self.write_logical_party(mapping, binding, (party, kind))?;
                         }
                         continue;
                     };

@@ -122,6 +122,11 @@ pub struct Turned {
 }
 
 impl Turned {
+    /// Creates the element at `path` of the resource at the place `entry` of the Bundle.
+    pub(super) const fn new(entry: Option<usize>, path: String) -> Self {
+        Self { entry, path }
+    }
+
     /// Returns the place in the Bundle of the resource the element is of,
     /// `None` for the resource the run mapped and for one that it or an entry
     /// contains.

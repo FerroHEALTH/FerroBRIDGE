@@ -51,6 +51,7 @@ use fhirconnect::engine::condition::Verdict;
 use fhirconnect::engine::condition::evaluate;
 use fhirconnect::engine::seam::ReferenceError;
 use fhirconnect::engine::seam::ReferenceSource;
+use fhirconnect::engine::seam::Whereabouts;
 use fhirconnect::engine::seam::identity::IdentityRequest;
 use fhirconnect::engine::seam::identity::IdentitySink;
 use fhirconnect::engine::traverse::defaults::Defaults;
@@ -185,6 +186,10 @@ impl ReferenceSource for MapReferences {
         _expected: &ResourceType,
     ) -> Result<Option<Value>, ReferenceError> {
         Ok(self.0.get(reference).cloned())
+    }
+
+    fn whereabouts(&self, reference: &str) -> Result<Whereabouts, ReferenceError> {
+        Ok(Whereabouts::outside(reference))
     }
 }
 

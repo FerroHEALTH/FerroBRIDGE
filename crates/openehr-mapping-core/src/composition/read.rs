@@ -9,6 +9,8 @@
     reason = "a canonical composition is built and read as openEHR canonical JSON"
 )]
 
+use std::borrow::Cow;
+
 use openehr_rm::v1_2::paths::PathSegment;
 use openehr_rm::v1_2::paths::RmPath;
 use openehr_sdt::flat::build::BuildOptions;
@@ -81,7 +83,8 @@ impl WebTemplateIndex {
         let (carried, names) = self.split_names(values)?;
         let mut flat = serde_json::Map::new();
         for value in carried {
-            flat.insert(self.flat_key(value)?.to_string(), value.value.clone());
+            let (key, written) = self.flat_entry(value)?;
+            flat.insert(key, written);
         }
         let mut value = self.draft_from_flat(&flat, now)?;
         if !names.is_empty() {
@@ -133,9 +136,21 @@ impl WebTemplateIndex {
 
     /// Writes each of `names` into `built`, an instance of the template's
     /// root.
+    ///
+    /// The node is found as a reader finds it, since an ADL 2 template says
+    /// `problem_diagnosis.v1` where what is built says `problem_diagnosis.v1.0.0`
+    /// ([`Self::entry_pointer`]).
     pub(crate) fn write_names(&self, built: &mut Value, names: Vec<Name>) -> Result<(), PathError> {
         let root = openehr_rm::v1_2::typing::RmType::simple(self.root().rm_type());
         for (path, name) in names {
+            let node = path.segments.split_last().and_then(|(_, node)| {
+                let found = self.navigator().descend(&Instance::root(built), node);
+                found.first().map(Instance::pointer)
+            });
+            if let Some(Value::Object(node)) = node.and_then(|node| built.pointer_mut(&node)) {
+                node.insert(String::from("name"), name);
+                continue;
+            }
             openehr_rm::v1_2::paths::write::set_at_path(built, &root, &path, name).map_err(
                 |source| PathError::NameWrite {
                     template_id: self.template_id().to_owned(),
@@ -520,8 +535,21 @@ impl WebTemplateIndex {
         (!hidden).then_some(instance)
     }
 
+    /// Returns the FLAT key one value is written under, and what is written there:
+    /// the value, without a `precision` that its node does not admit
+    /// ([`Self::with_admitted_places`]).
+    pub(crate) fn flat_entry(&self, value: &NodeValue) -> Result<(String, Value), PathError> {
+        let written = match value.place {
+            Place::Node { ref flat_id, .. } if value.sub_path.is_empty() => {
+                self.with_admitted_places(flat_id, &value.value)
+            }
+            Place::Node { .. } | Place::Context => Cow::Borrowed(&value.value),
+        };
+        Ok((self.flat_key(value)?.to_string(), written.into_owned()))
+    }
+
     /// Returns the FLAT key one value is written under.
-    pub(crate) fn flat_key(&self, value: &NodeValue) -> Result<FlatKey, PathError> {
+    fn flat_key(&self, value: &NodeValue) -> Result<FlatKey, PathError> {
         let mut segments = Vec::new();
         let flat_id = match value.place {
             // NOTE: Simplified Formats master04 §Context, a context field is

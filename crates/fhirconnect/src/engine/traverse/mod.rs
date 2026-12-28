@@ -26,6 +26,7 @@
     reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
 )]
 
+mod authors;
 pub mod build;
 pub mod convert;
 pub mod defaults;
@@ -36,6 +37,7 @@ pub mod event;
 mod flags;
 mod frame;
 pub mod functions;
+mod gathered;
 pub mod groups;
 mod identified;
 pub mod inward;
