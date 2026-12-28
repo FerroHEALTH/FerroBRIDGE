@@ -29,6 +29,7 @@ use crate::map::run::undated;
 use crate::map::run::unit;
 use crate::map::run::write::resolve_path;
 use crate::map::run::{Identity, Kept, Pending, Request, Resource, Run, Write};
+use crate::map::terminology::Terminology;
 use crate::map::{MapError, Outcome};
 use crate::parse::Location;
 use ferrobridge_term::client::Client;
@@ -97,12 +98,13 @@ impl Run<'_> {
     /// # Errors
     ///
     /// Returns [`MapError::Terminology`] when the server refuses a
-    /// translation before the one that answers, or cannot be reached.
+    /// translation before the one that answers, or cannot be reached, and what
+    /// [`Run::leave_other_systems`] returns.
     pub(in crate::map) async fn translate(
         &mut self,
-        translator: Option<&Client>,
+        terminology: Option<&Terminology>,
     ) -> Result<usize, MapError> {
-        let Some(translator) = translator else {
+        let Some(terminology) = terminology else {
             let unanswered: Vec<Outcome> = self
                 .requests
                 .iter()
@@ -115,6 +117,8 @@ impl Run<'_> {
             self.outcomes.extend(unanswered);
             return Ok(0);
         };
+        self.leave_other_systems(terminology).await?;
+        let translator = terminology.client();
         let mut asked = answer(translator, self.requests.iter_mut().collect()).await?;
         // NOTE: no specification governs this: our own design; a server that does not hold the
         // extending map yet still translates each code the guide's own map has.

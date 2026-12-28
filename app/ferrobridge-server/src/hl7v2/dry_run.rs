@@ -118,6 +118,7 @@ impl Face {
         let (_control, mapped) = self.guided(inbound, routed.mllp()).await?;
         let message = inbound.parsed().message();
         let lost = lost_in(message, mapped.outcomes(), routed.mllp());
+        tally.about.carried = mapped.carried().to_vec();
         let mut checked = checked(inbound, (mapped, lost), routed.mllp(), tally)?;
         self.own_tests(message, &routed, &mut checked, tally)
             .await?;

@@ -22,8 +22,8 @@ use crate::hl7v2::correction::held::{self, Fault};
 use crate::hl7v2::exchange::local;
 use crate::hl7v2::intake::{self, Trigger};
 use crate::hl7v2::{
-    Face, absent, author, collection, message_type_of, number, origin, pending, remarks, spelled,
-    status, times, units,
+    Face, absent, author, collection, local_values, message_type_of, number, origin, pending,
+    remarks, spelled, status, times, units,
 };
 use crate::sources::document::Mllp;
 
@@ -42,6 +42,8 @@ pub(super) struct Checked {
     /// What the message alone shows to be wrong with some of its results, while it has
     /// others.
     pub(super) faults: Vec<Fault>,
+    /// The types of its specimens as the maps wrote them, where the bridge changed one.
+    pub(super) types: local_values::Types,
 }
 
 /// The fields of an OBX that hold its value and what a reader judges it by: the value
@@ -273,5 +275,6 @@ pub(super) fn checked(
             .then(|| Fault::Time(tally.unread_times.clone()))
             .into_iter()
             .collect(),
+        types: local_values::Types::new(),
     })
 }

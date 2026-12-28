@@ -42,8 +42,8 @@ use crate::hl7v2::visit::{encounter, stored};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, administered, answer, beside, control, correction, disposition, document, edit,
-    failed, groups, intake, known, origin, parties, pending, repeat, status, uncoded, undated,
-    unitless, untold, vaccination, wait,
+    failed, groups, intake, known, local_values, origin, parties, pending, repeat, status, uncoded,
+    undated, unitless, untold, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -91,6 +91,7 @@ pub(super) enum Run {
 
 /// A mapped message ready for the ingest service, under the settings of its
 /// source.
+#[derive(Clone)]
 pub(super) struct Ready {
     /// The message Bundle, edited as its source says.
     pub(super) bundle: Value,
@@ -107,6 +108,8 @@ pub(super) struct Ready {
     /// What the message alone shows to be wrong with some of its results, while it has
     /// others.
     pub(super) faults: Vec<Fault>,
+    /// The types of its specimens as the maps wrote them.
+    pub(super) types: local_values::Types,
     /// The allergies it brings that a mapping takes.
     pub(super) allergies: Vec<known::allergies::Place>,
     /// The identifier of the message in the bridge.
@@ -119,20 +122,10 @@ impl Ready {
     /// Returns this message with the results `faults` name as their lines alone
     /// ([`marker::state`]).
     pub(super) fn without(&self, read: (&Message, &Zones<'_>), faults: Vec<Fault>) -> Self {
-        let mut bundle = self.bundle.clone();
-        marker::state(&mut bundle, read, &faults);
-        Self {
-            bundle,
-            provenance: self.provenance.clone(),
-            event: self.event,
-            settings: self.settings.clone(),
-            responsible: self.responsible.clone(),
-            beside: self.beside.clone(),
-            faults,
-            allergies: self.allergies.clone(),
-            control: self.control.clone(),
-            underway: Arc::clone(&self.underway),
-        }
+        let mut parted = self.clone();
+        marker::state(&mut parted.bundle, read, &faults);
+        parted.faults = faults;
+        parted
     }
 
     /// Returns whether the intake stores a patient event of the message.
@@ -725,6 +718,7 @@ impl Face {
             message_type,
             mut bundle,
             faults,
+            types,
             ..
         } = checked;
         let visit = self
@@ -744,14 +738,7 @@ impl Face {
             Some(stored::Change::Opened | stored::Change::Changed) => untold::Visit::Written,
             Some(stored::Change::Unchanged) | None => untold::Visit::Named,
         };
-        tally.about.is_death_told = visit.is_some()
-            || matches!(
-                patient.registration,
-                Registration::Stored | Registration::Death | Registration::Withheld
-            )
-            || tally.notices.iter().any(|(at, _)| {
-                at.segment == "PID" && matches!(at.field, Some(intake::PID_29 | intake::PID_30))
-            });
+        tally.about.is_death_told = visit.is_some() || is_death_told(patient.registration, tally);
         tally.about.disposition =
             disposition::of(message, self.terminology.as_ref().map(Terminology::client)).await;
         tally.is_unattended =
@@ -788,6 +775,7 @@ impl Face {
             responsible,
             beside,
             faults,
+            types,
             allergies,
             control: control_item,
         };
@@ -984,6 +972,19 @@ pub(super) fn registered(refused: Refused, message: &Message, event: Registratio
         Registration::NoIntake => Settled::NoIntake,
         Registration::Death | Registration::None => Settled::Refused(refused),
     }
+}
+
+/// Whether what became of the patient event, the `registration`, or a notice of `tally` tells
+/// of the death in a message.
+fn is_death_told(registration: Registration, tally: &Tally) -> bool {
+    let is_kept = matches!(
+        registration,
+        Registration::Stored | Registration::Death | Registration::Withheld
+    );
+    is_kept
+        || tally.notices.iter().any(|(at, _)| {
+            at.segment == "PID" && matches!(at.field, Some(intake::PID_29 | intake::PID_30))
+        })
 }
 
 #[cfg(test)]

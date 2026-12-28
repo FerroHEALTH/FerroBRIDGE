@@ -18,7 +18,8 @@ use fhirconnect::tree::element::{Location as Element, Resolved};
 use crate::map::maps::{Kind, MappedVia};
 use crate::map::run::datum::Datum;
 use crate::map::run::{Base, Kept, Part, Pending, Request, Run};
-use crate::map::{Outcome, RowRef};
+use crate::map::terminology::{Registry, Terminology};
+use crate::map::{MapError, Outcome, RowRef};
 use crate::parse::Location;
 
 /// HL7's extension that keeps a code beside an element bound to other codes.
@@ -200,6 +201,54 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Takes the maps from each request for a specimen type that names another coding system
+    /// than the one its map translates, so that the code stays as it was sent.
+    ///
+    /// `LIQ^Liquor^99LAB` is cerebrospinal fluid at its laboratory, and `LIQ` a liquid in HL7
+    /// table 0487. A name the message gives a system is asked of `terminology` when it is
+    /// neither the address of the table nor its name of HL7 table 0396. A code without a
+    /// system is read as one of the table.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MapError::Registry`] when the server refuses a search or cannot be reached.
+    // NOTE: HL7 v2.5.1 §2.A.1.13, `CWE`: a coding system that is not present means "HL7 coding
+    // system", and component 3 "identifies the coding scheme being used in the identifier".
+    // TODO(#3663): the other codes of a specimen, and those of other resources.
+    pub(super) async fn leave_other_systems(
+        &mut self,
+        terminology: &Terminology,
+    ) -> Result<(), MapError> {
+        for request in &mut self.requests {
+            let resource = self.resources.get(request.leaf.resource);
+            let is_type = resource.is_some_and(|one| one.type_name == "Specimen")
+                && matches!(request.leaf.slots.as_slice(), [slot] if &*slot.name == "type");
+            let Some(name) = request.sent.system.as_deref() else {
+                continue;
+            };
+            let is_table = |system: &str| request.groups.iter().any(|one| one.source == system);
+            let is_named = request
+                .groups
+                .iter()
+                .any(|one| is_name_of(name, &one.source));
+            if !is_type || request.kept != Kept::Concept || is_table(name) || is_named {
+                continue;
+            }
+            let oid = name.strip_prefix("urn:oid:").unwrap_or(name);
+            let (systems, _) = terminology
+                .systems(Registry::CodeSystem, oid)
+                .await
+                .map_err(|source| MapError::Registry {
+                    authority: name.to_owned(),
+                    source: Box::new(source),
+                })?;
+            if !systems.iter().any(|system| is_table(system)) {
+                request.groups.clear();
+            }
+        }
+        Ok(())
+    }
+
     /// Writes what the message wrote for each request the terminology server has
     /// no translation for.
     ///
@@ -296,6 +345,13 @@ impl<'a> Run<'a> {
         let value = Pending::Ready(Value::String(String::from(text)));
         self.write(leaf, value, at, row, false);
     }
+}
+
+/// Whether `name` is the one HL7 table 0396 gives the HL7 table at the address `system`, such
+/// as `HL70487` for `http://terminology.hl7.org/CodeSystem/v2-0487`.
+fn is_name_of(name: &str, system: &str) -> bool {
+    let number = system.rsplit_once("/v2-").map(|(_, number)| number);
+    number.is_some() && name.strip_prefix("HL7") == number
 }
 
 impl Request {
