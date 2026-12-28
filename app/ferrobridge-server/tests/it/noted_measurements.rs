@@ -156,15 +156,11 @@ async fn a_report_whose_volumes_would_share_a_note_is_refused_by_name() -> Resul
             written.1
         );
     }
-    let asked = cdr.received_    // The patient is looked up at the PIX manager with a POST, on the same stub.
+    let asked = cdr.received_requests().await.unwrap_or_default();
+    // The patient is looked up at the PIX manager with a POST, on the same stub.
     assert!(
-        asked
-            .iter()
-            .all(|request| request.method == Method::GET
-                || request.url.path() == "/pix/Patient/$ihe-pix"),
-s().await.unwrap_or_default();
-    assert!(
-        asked.iter().all(|request| request.method == Method::GET),
+        asked.iter().all(|request| request.method == Method::GET
+            || request.url.path() == "/pix/Patient/$ihe-pix"),
         "nothing is written: {asked:?}"
     );
     Ok(())
