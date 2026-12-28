@@ -60,8 +60,12 @@ pub(super) struct Read {
 }
 
 impl Read {
-    /// Returns whether the run read `held`, on its own or in a cluster.
+    /// Returns whether the run read `held`, on its own or in a cluster. A value that goes alone
+    /// was not, though a row of an attribute of its element, such as its range, looked there.
     fn contains(&self, held: &Instance) -> bool {
+        if self.left.contains_key(held) {
+            return false;
+        }
         self.nodes.contains(held)
             || self.whole.iter().any(|(cluster, at)| {
                 held.1.starts_with(at)

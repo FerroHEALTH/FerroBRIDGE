@@ -216,7 +216,7 @@ pub(super) fn no_form(mapping: &Mapping, target: &FhirTarget, node: &OpenehrTarg
 
 /// Takes the reason of [`Run::give_reason`] out of `document`, and out of each component of it,
 /// where another mapping wrote the value: "dataAbsentReason SHALL only be present if
-/// Observation.value[x] is not present" (R4 `obs-6`).
+/// Observation.value\[x\] is not present" (R4 `obs-6`).
 pub(super) fn settle(document: &mut Value) {
     let Value::Object(result) = document else {
         return;
