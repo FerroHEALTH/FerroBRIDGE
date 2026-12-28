@@ -156,14 +156,13 @@ impl Times {
     /// Returns when the patient was admitted during the visit, `None` when no A06 says so.
     #[must_use]
     pub fn admission(&self) -> Option<&Told> {
-        let settled = |one| (self.settled(&one.event).happened, one.event.at, one);
-        let mut changes: Vec<(_, _, &Reclassed)> = self.reclassed.iter().map(settled).collect();
-        changes.sort_by_key(|(happened, at, _)| (*happened, *at));
+        let mut changes: Vec<&Reclassed> = self.reclassed.iter().collect();
+        changes.sort_by_key(|one| (self.settled(&one.event).happened, one.event.at));
         // The A06, and the A07 before and after it.
         let (mut from, mut after, mut until) = (None::<&Reclassed>, None, None);
-        for (_, at, one) in changes {
+        for one in changes {
             if !one.admits {
-                until = until.or(Some(at));
+                until = until.or(Some(one.event.at));
             } else if from.is_none() || until.is_some() {
                 (from, after, until) = (Some(one), until, None);
             }
