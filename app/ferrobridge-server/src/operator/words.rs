@@ -43,7 +43,7 @@ use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::failures::queue::Queue;
 use crate::failures::words::{Question, Said, in_words_key, words_in};
-use crate::identity::allergy::{Allergies, Allergy, SettledWords};
+use crate::identity::allergy::{Allergies, Allergy, Settled, SettledWords};
 use crate::identity::placed::{self, Key};
 use crate::identity::state::erased::holding;
 use crate::identity::store::StoreError;
@@ -433,7 +433,9 @@ async fn says_none(queue: &Queue, facade: &Facade, composition: &str) -> Result<
             return Ok(());
         };
         for one in &mut row.allergies {
-            one.says_none |= is_in(one, composition);
+            if is_in(one, composition) {
+                one.answered = Some(Settled::NoAllergy);
+            }
         }
         let written = placed::write(facade.store(), &key, &row, after).await;
         if written.map_err(|error| unread(&error))? {
@@ -554,7 +556,7 @@ mod tests {
             listed: true,
             by_change: false,
             is_known: false,
-            says_none: false,
+            answered: None,
         };
         assert!(is_in(&one, "c-12") && !is_in(&one, "c-1"));
         one.resource = None;

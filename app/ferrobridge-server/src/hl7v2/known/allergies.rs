@@ -303,7 +303,7 @@ pub(super) fn said(
         listed: !is_change,
         by_change: is_change,
         is_known: place.is_known,
-        says_none: false,
+        answered: None,
     };
     let is_nothing = |field: Option<&Field>| field.is_some_and(|field| field.written() == "\"\"");
     let act = if !is_change && is_nothing(segment.field(3)) {

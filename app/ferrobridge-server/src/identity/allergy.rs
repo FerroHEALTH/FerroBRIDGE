@@ -18,6 +18,14 @@ use crate::identity::placed::{self, Digest, Key, Record};
 use crate::identity::recorded::Recorded;
 use crate::identity::store::{Store, StoreError};
 
+/// What a person said of the words of one allergy of a patient.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Settled {
+    /// They say that there is no allergy, and it was gone from the record then.
+    NoAllergy,
+}
+
 /// One allergy a sender stated.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -49,11 +57,10 @@ pub struct Allergy {
     /// can say that there is no allergy. An earlier release kept none, which reads as no.
     #[serde(default)]
     pub is_known: bool,
-    /// Whether a person said that its words say that there is no allergy, and it was gone from
-    /// the record then. Nothing is asked of it any more, and it is no other allergy of the
-    /// patient.
+    /// What a person said of its words, for this patient alone. Nothing is asked of it any
+    /// more, and it is no other allergy of the patient.
     #[serde(default)]
-    pub says_none: bool,
+    pub answered: Option<Settled>,
 }
 
 impl Allergy {
@@ -70,7 +77,7 @@ impl Allergy {
     #[must_use]
     pub fn is_doubted(&self, named: &BTreeSet<String>) -> bool {
         !self.is_known
-            && !self.says_none
+            && self.answered.is_none()
             && self.words().is_none_or(|words| !named.contains(&words))
     }
 
@@ -178,7 +185,7 @@ mod tests {
             listed: true,
             by_change: false,
             is_known: true,
-            says_none: false,
+            answered: None,
         };
         let first = stated("2026-12-04T10:00:00Z/2026-12-04T10:00:05Z");
         let last = stated("2026-12-04T10:00:00Z/2026-12-04T10:00:40Z");

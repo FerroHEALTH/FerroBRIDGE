@@ -42,8 +42,9 @@ fn in_words<'a>(
     held: &[&'a Allergy],
     is_doubted: impl Fn(&Allergy) -> bool,
 ) -> BTreeMap<&'a str, &'a Allergy> {
-    let is_beside =
-        |one: &Allergy| (held.iter()).any(|other| !other.says_none && is_another(one, other));
+    let is_beside = |one: &Allergy| {
+        (held.iter()).any(|other| other.answered.is_none() && is_another(one, other))
+    };
     held.iter()
         .filter(|one| is_doubted(one) && is_beside(one))
         .filter_map(|one| Some((one.resource.as_deref()?, *one)))
@@ -135,7 +136,7 @@ mod tests {
 
     use super::{Written, ask};
     use crate::hl7v2::known::beside::Looked;
-    use crate::identity::allergy::{Allergy, words_of};
+    use crate::identity::allergy::{Allergy, Settled, words_of};
     use crate::identity::placed::Digest;
 
     /// An allergy to `allergen` that stands as `resource`.
@@ -152,7 +153,7 @@ mod tests {
             listed: true,
             by_change: false,
             is_known,
-            says_none: false,
+            answered: None,
         }
     }
 
@@ -324,7 +325,7 @@ mod tests {
     #[test]
     fn what_a_person_said_to_be_none_is_asked_no_second_time() {
         let none = Allergy {
-            says_none: true,
+            answered: Some(Settled::NoAllergy),
             ..stands("a-1", "NKDA", false)
         };
         let real = stands("a-2", "7980", true);

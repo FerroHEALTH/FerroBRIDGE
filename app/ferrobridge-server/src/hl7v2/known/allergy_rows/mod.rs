@@ -370,7 +370,8 @@ impl<'f> Settling<'f> {
                 self.notes
                     .push((at.with_field(word.field()), Note::Allergy(word)));
                 // A person said that its words say that there is no allergy, and deleted it.
-                let is_over = (step.known.as_ref()).is_some_and(|(known, _)| known.says_none);
+                let is_over =
+                    (step.known.as_ref()).is_some_and(|(known, _)| known.answered.is_some());
                 if word == Word::Touched && is_over {
                     return;
                 }
