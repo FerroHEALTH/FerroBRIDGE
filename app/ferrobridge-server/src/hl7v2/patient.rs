@@ -194,8 +194,9 @@ impl Face {
     /// # Errors
     ///
     /// Returns [`Settled::NoDeath`] for a death the face cannot hand on or take
-    /// back, [`Settled::Unidentified`] for a patient without a number, and
-    /// [`Settled::Unstored`] when the intake or the state cannot be written.
+    /// back, [`Settled::Unidentified`] for a patient without a number,
+    /// [`Settled::PatientBusy`] while another message about the patient is being stored,
+    /// and [`Settled::Unstored`] when the intake or the state cannot be written.
     pub(super) async fn store_patient(
         &self,
         message: &Message,
@@ -429,7 +430,7 @@ impl Face {
         let claim = claims
             .claim_within(claimed.collect(), ORDER_WAIT)
             .await
-            .map_err(|_held| Settled::Unstored)?;
+            .map_err(|_held| Settled::PatientBusy)?;
         let Some(key) = key else {
             return Ok((claim, None));
         };
@@ -438,7 +439,7 @@ impl Face {
             let stopped = held.take(client, &key.claim(), held.latest()).await;
             if stopped.map_err(|error| unread(&error))?.is_some() {
                 tracing::warn!("another message about the same patient is still being stored");
-                return Err(Settled::Unstored);
+                return Err(Settled::PatientBusy);
             }
         }
         let held = placed::read::<DeathRecord>(self.facade.store(), &key).await;

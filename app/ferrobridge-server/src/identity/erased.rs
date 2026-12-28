@@ -17,6 +17,7 @@ use crate::identity::placed::Record;
 use crate::identity::result::ResultRecord;
 use crate::identity::store::{MemoryStore, NumbersOf, Store as _, StoreError};
 use crate::identity::vaccination::Vaccinations;
+use crate::identity::visit::VisitRecord;
 
 /// What the CDR erased.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +43,9 @@ pub trait Forgets: Send + Sync {
     async fn forget_erased(&self, erased: Erased<'_>) -> Result<(), StoreError>;
 
     /// Forgets the patient `number` names, whom the patient index deleted: the number,
-    /// what is known of their death, and the patient events that were applied.
+    /// what is known of their death, and the patient events that were applied. No erasure
+    /// in the CDR takes the last two, since the patient may stay or the number may be
+    /// another patient's by now.
     ///
     /// # Errors
     ///
@@ -75,7 +78,8 @@ impl Forgets for MemoryStore {
 ///
 /// # Errors
 ///
-/// Returns the decoder's error for a row this version cannot read.
+/// Returns the decoder's error for a row this version cannot read, and one for a kind
+/// it does not know.
 pub(super) fn left(
     kind: &str,
     state: &str,
@@ -108,7 +112,10 @@ pub(super) fn left(
                 .retain(|one| one.resource.as_ref().is_none_or(stays));
             kept(&row, row.allergies.is_empty())
         }
-        _ => Ok(None),
+        VisitRecord::KIND => Ok(None),
+        _ => Err(serde::de::Error::custom(
+            "this version does not know the kind of the row",
+        )),
     }
 }
 
@@ -118,4 +125,65 @@ fn kept<R: Record>(row: &R, is_empty: bool) -> Result<Option<String>, serde_json
         return Ok(None);
     }
     serde_json::to_string(row).map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    use super::left;
+
+    /// The migration that says which ids a row of each kind names.
+    const NAMES: &str = include_str!("../../migrations/state/0025_erased.sql");
+
+    /// Adds the kind of each record the sources below `directory` declare to `kinds`, but
+    /// those of their own test modules.
+    fn declared(directory: &Path, kinds: &mut BTreeSet<String>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(directory)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                declared(&path, kinds)?;
+                continue;
+            }
+            if path.extension().is_none_or(|extension| extension != "rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path)?;
+            let code = text.split("\n#[cfg(test)]\nmod ").next().unwrap_or(&text);
+            for line in code.lines() {
+                let declares = line.trim().strip_prefix("const KIND: &'static str = \"");
+                if let Some(kind) = declares.and_then(|rest| rest.strip_suffix("\";")) {
+                    kinds.insert(kind.to_owned());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_erasure_knows_every_kind_of_what_messages_told() {
+        let mut kinds = BTreeSet::new();
+        let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        declared(&sources, &mut kinds).expect("the sources read");
+        assert!(kinds.len() >= 7, "the kinds are found: {kinds:?}");
+        for kind in kinds {
+            assert!(
+                NAMES.contains(&format!("WHEN '{kind}' THEN")),
+                "`placed_names` of migration 0025 does not list `{kind}`, so no erasure finds its rows"
+            );
+            // A death names nothing, and a claim is emptied in a statement of its own.
+            if kind != "death" && kind != "underway" {
+                let refused = left(&kind, "{}", &BTreeSet::new());
+                let is_unknown = refused
+                    .is_err_and(|error| error.to_string().contains("does not know the kind"));
+                assert!(!is_unknown, "`left` does not know `{kind}`");
+            }
+        }
+    }
+
+    #[test]
+    fn a_kind_of_a_newer_release_is_refused_and_not_removed() {
+        assert!(left("a-newer-kind", "{}", &BTreeSet::new()).is_err());
+    }
 }

@@ -5,8 +5,9 @@
 -- (docs/architecture.md section 9, "The patient's number").
 --
 -- placed_names says for each kind of placed which ids a row names: the resources
--- it was stored as, the visits a death is known from, and the EHRs a claim began to
--- commit in. A kind it does not list names nothing and no erasure finds its rows.
+-- it was stored as, and the EHRs a claim began to commit in. Every kind is listed: an
+-- erasure finds no row of a kind that is not. A death names nothing, since it is
+-- known of the patient and goes when the patient index deletes them.
 --
 -- No specification governs the storage: our own design (GDPR Art 17).
 
@@ -14,7 +15,7 @@ CREATE FUNCTION placed_names(kind text, state jsonb) RETURNS text[]
     LANGUAGE sql IMMUTABLE PARALLEL SAFE
     RETURN CASE kind
         WHEN 'visit' THEN array_remove(ARRAY[state ->> 'encounter'], NULL)
-        WHEN 'death' THEN ARRAY(SELECT jsonb_object_keys(state -> 'visits'))
+        WHEN 'death' THEN '{}'::text[]
         WHEN 'document' THEN ARRAY(SELECT one #>> '{}'
             FROM jsonb_path_query(state, '$.documents[*].reference') AS one)
         WHEN 'result' THEN ARRAY(SELECT one #>> '{}'

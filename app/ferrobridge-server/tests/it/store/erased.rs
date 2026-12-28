@@ -15,7 +15,7 @@ use ferrobridge_server::identity::record::{
     CommittedSource, CompositionBinding, Identifier, SourceVersion,
 };
 use ferrobridge_server::identity::state::StateStore;
-use ferrobridge_server::identity::store::{EntryWrite, Store as _};
+use ferrobridge_server::identity::store::{EntryWrite, Store as _, StoreError};
 use ferrobridge_server::identity::vaccination::{Dose, Vaccinations};
 use ferrobridge_server::identity::visit::VisitRecord;
 use ferrobridge_server::identity::{ExternalResourceId, FhirResourceId, PersonId};
@@ -23,16 +23,16 @@ use ferrobridge_server::store::Store;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 
 /// The EHR that is erased, and another patient's.
-const EHRS: [&str; 2] = [
+pub(super) const EHRS: [&str; 2] = [
     "bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f11",
     "bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f22",
 ];
 
 /// The assigning authority of the numbers.
-const SYSTEM: &str = "urn:oid:2.999.1";
+pub(super) const SYSTEM: &str = "urn:oid:2.999.1";
 
 /// The tables an erasure reaches, with how many rows each holds.
-async fn held(store: &Store) -> Result<BTreeMap<&'static str, i64>, sqlx::Error> {
+pub(super) async fn held(store: &Store) -> Result<BTreeMap<&'static str, i64>, sqlx::Error> {
     let mut held = BTreeMap::new();
     for table in [
         "composition_binding",
@@ -76,7 +76,7 @@ const fn issued() -> Issuer<'static> {
 
 /// Stores the composition `one` of the patient `ehr`, with the visit it was stored for
 /// and the failure listed of it.
-async fn stored(
+pub(super) async fn stored(
     (store, map): (&Store, &StateStore),
     ehr: usize,
     one: &str,
@@ -250,16 +250,16 @@ async fn an_erasure_takes_what_is_kept_of_it_and_nothing_else() -> Result<(), Bo
         assert_eq!(vec!["encounter-b"], left);
     }
 
-    // The EHR: nothing of the patient is left, and all of the other one is.
+    // The EHR: what is known of the death and what the index was given of the patient stay
+    // for the index to end, and all of the other patient does.
     for _again in 0..2 {
         map.forget_erased(Erased::Ehr(EHRS[0])).await?;
         let after = held(&store).await?;
         for table in before.keys() {
             let stays = match *table {
                 // The claim is empty and names nobody, until it is a day old.
-                "placed" => 5,
-                // What the patient index still has to be given stays for each.
-                "inbound_work" | "inbound_event" => 3,
+                "placed" => 6,
+                "inbound_work" | "inbound_event" => 4,
                 _ => 1,
             };
             assert_eq!(Some(&stays), after.get(table), "{table}");
@@ -276,7 +276,231 @@ async fn an_erasure_takes_what_is_kept_of_it_and_nothing_else() -> Result<(), Bo
     let after = held(&store).await?;
     let left = ["placed", "inbound_work", "patient_number", "person_ehr"];
     let left = left.map(|table| after.get(table).copied());
-    assert_eq!([Some(4), Some(2), Some(0), Some(1)], left, "{after:?}");
+    assert_eq!([Some(5), Some(3), Some(0), Some(1)], left, "{after:?}");
+    // And the one whose EHR was erased before. What the index was not given yet stays.
+    map.forget_patient(&number(0)?).await?;
+    let after = held(&store).await?;
+    let left = ["placed", "inbound_work", "inbound_event"];
+    let left = left.map(|table| after.get(table).copied());
+    assert_eq!([Some(4), Some(2), Some(2)], left, "{after:?}");
+    Ok(())
+}
+
+/// Returns the key of what is known of the death of the patient `value` names.
+fn death_of(map: &StateStore, value: &str) -> Key {
+    Key::of::<DeathRecord>(map, issued(), value)
+}
+
+/// An erased EHR takes no death: the patient may have another EHR, the result in it may
+/// have been of a patient of an undone merge that nobody checked yet, and the number may
+/// have been given to somebody else since.
+#[tokio::test]
+async fn a_death_stays_when_an_ehr_goes() -> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = super::sealed_store().await? else {
+        return Ok(());
+    };
+    let map = StateStore::open(&store).await?;
+    let both = (&store, &map);
+    stored(both, 0, "a").await?;
+    stored(both, 1, "b").await?;
+    // The first number stands in the other EHR too, and the second one in the erased EHR
+    // alone, as after an undone merge.
+    for (ehr, one, value) in [(1, "b", 0), (0, "a", 3)] {
+        let binding = map
+            .binding_of(
+                "Encounter",
+                &FhirResourceId::new(&format!("encounter-{one}"))?,
+            )
+            .await?
+            .ok_or("the binding")?;
+        assert_eq!(EHRS[ehr], binding.ehr_id);
+        map.record_number(&binding, &number(value)?).await?;
+    }
+    let visit = Digest::of(Key::of::<VisitRecord>(&map, issued(), "a").digest());
+    let dead = InVisit {
+        at: "2026-03-01T09:00:00Z".parse()?,
+        dead: true,
+    };
+    let died = DeathRecord {
+        visits: BTreeMap::from([(visit, dead)]),
+        ..DeathRecord::default()
+    };
+    // The third is the number of a patient who has no composition yet.
+    let patients = [
+        "synthetic-number-0",
+        "synthetic-number-3",
+        "synthetic-number-4",
+    ];
+    for patient in patients {
+        assert!(placed::write(&map, &death_of(&map, patient), &died, None).await?);
+    }
+
+    map.forget_erased(Erased::Ehr(EHRS[0])).await?;
+    assert_eq!(0, map.numbers_of("uid-a").await?.len());
+    assert_eq!(2, map.numbers_of("uid-b").await?.len());
+    for patient in patients {
+        let known = placed::read::<DeathRecord>(&map, &death_of(&map, patient)).await?;
+        let known = known.ok_or_else(|| format!("{patient}: the death stays"))?;
+        assert_eq!(died, known.record, "{patient}");
+        assert_eq!(1, known.revision, "{patient}");
+    }
+    Ok(())
+}
+
+/// The base the facade of the cases is served at.
+const BASE: &str = "https://bridge.example.org/fhir";
+
+#[tokio::test]
+async fn what_apps_and_links_hold_goes_with_the_patient_and_no_other_one()
+-> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = super::sealed_store().await? else {
+        return Ok(());
+    };
+    let map = StateStore::open(&store).await?.served_at(BASE);
+    stored((&store, &map), 0, "a").await?;
+    stored((&store, &map), 1, "b").await?;
+    let kept = [
+        (
+            "Basic",
+            "own",
+            "subject",
+            format!("{BASE}/Patient/pseudonym-0"),
+        ),
+        ("Task", "own", "for", String::from("Patient/pseudonym-0")),
+        (
+            "Task",
+            "elsewhere",
+            "for",
+            String::from("https://other.example.org/Patient/pseudonym-0"),
+        ),
+        (
+            "Basic",
+            "other",
+            "subject",
+            format!("{BASE}/Patient/pseudonym-1"),
+        ),
+        (
+            "Basic",
+            "longer",
+            "subject",
+            format!("{BASE}/Patient/pseudonym-00"),
+        ),
+        (
+            "Basic",
+            "clinician",
+            "subject",
+            format!("{BASE}/Practitioner/pseudonym-0"),
+        ),
+        (
+            "Basic",
+            "party",
+            "subject",
+            format!("{BASE}/Patient/party-a"),
+        ),
+    ];
+    for (kind, id, member, reference) in &kept {
+        sqlx::query(
+            "INSERT INTO owned_resource (resource_type, id, version, body) VALUES ($1, $2, 1, \
+             jsonb_build_object($3::text, jsonb_build_object('reference', $4::text)))",
+        )
+        .bind(kind)
+        .bind(id)
+        .bind(member)
+        .bind(reference)
+        .execute(store.pool())
+        .await?;
+    }
+    for owner in ["pseudonym-0", "pseudonym-1", "party-a"] {
+        sqlx::query(
+            "WITH link AS (INSERT INTO shl_link (id_hash, handle_hash, handle_key_id, \
+               handle_sealed, owner, expires, record) VALUES (convert_to($1, 'UTF8'), \
+               convert_to($1, 'UTF8'), 'test', 'x', $1, 1, '{}') RETURNING id_hash) \
+             INSERT INTO shl_file (id_hash, position, jwe) SELECT id_hash, 0, 'jwe' FROM link",
+        )
+        .bind(owner)
+        .execute(store.pool())
+        .await?;
+    }
+    let left = async || -> Result<(Vec<String>, Vec<String>), sqlx::Error> {
+        let resources = sqlx::query_scalar("SELECT id FROM owned_resource ORDER BY id")
+            .fetch_all(store.pool())
+            .await?;
+        let links = sqlx::query_scalar(
+            "SELECT owner FROM shl_link JOIN shl_file USING (id_hash) ORDER BY owner",
+        )
+        .fetch_all(store.pool())
+        .await?;
+        Ok((resources, links))
+    };
+
+    map.forget_erased(Erased::Composition("uid-a")).await?;
+    assert_eq!((7, 3), {
+        let (resources, links) = left().await?;
+        (resources.len(), links.len())
+    });
+    map.forget_erased(Erased::Ehr(EHRS[0])).await?;
+    let (resources, links) = left().await?;
+    assert_eq!(
+        vec!["clinician", "elsewhere", "longer", "other", "party"],
+        resources
+    );
+    assert_eq!(vec!["party-a", "pseudonym-1"], links);
+    map.forget_erased(Erased::Party("party-a")).await?;
+    let (resources, links) = left().await?;
+    assert_eq!(vec!["clinician", "elsewhere", "longer", "other"], resources);
+    assert_eq!(vec!["pseudonym-1"], links);
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_entry_of_a_record_whose_numbers_were_not_kept_goes_with_it()
+-> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = super::sealed_store().await? else {
+        return Ok(());
+    };
+    let map = StateStore::open(&store).await?;
+    for ehr in EHRS {
+        sqlx::query(
+            "INSERT INTO failure (lane, record_key, record, reason_code, reason, state) \
+             VALUES ('patient-record', $1, 'r', 'number-not-kept', 'r', 'parked')",
+        )
+        .bind(format!("{ehr}/number-not-kept"))
+        .execute(store.pool())
+        .await?;
+    }
+    map.forget_erased(Erased::Ehr(EHRS[0])).await?;
+    let left: Vec<String> = sqlx::query_scalar("SELECT record_key FROM failure")
+        .fetch_all(store.pool())
+        .await?;
+    assert_eq!(vec![format!("{}/number-not-kept", EHRS[1])], left);
+    Ok(())
+}
+
+/// A row this version cannot read stops the erasure it belongs to, whole, and no other.
+#[tokio::test]
+async fn an_unreadable_row_stops_its_own_erasure_alone() -> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = super::sealed_store().await? else {
+        return Ok(());
+    };
+    let map = StateStore::open(&store).await?;
+    stored((&store, &map), 0, "a").await?;
+    stored((&store, &map), 1, "b").await?;
+    sqlx::query(
+        "INSERT INTO placed (kind, number_hmac, revision, state) VALUES ('document', \
+         sha256('synthetic'), 1, '{\"documents\": [{\"reference\": \"encounter-a\", \
+         \"newer\": 1}]}')",
+    )
+    .execute(store.pool())
+    .await?;
+    let before = held(&store).await?;
+    let refused = map.forget_erased(Erased::Ehr(EHRS[0])).await;
+    assert!(
+        matches!(refused, Err(StoreError::Record { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(before, held(&store).await?, "nothing of it went");
+    map.forget_erased(Erased::Ehr(EHRS[1])).await?;
+    assert!(map.person_of(&EhrId::new(EHRS[1])?).await?.is_none());
     Ok(())
 }
 

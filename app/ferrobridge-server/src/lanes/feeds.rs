@@ -261,7 +261,10 @@ async fn start_change_feed(
         let map = crate::identity::state::StateStore::open(&store)
             .await
             .context("opening the identity map an erasure reaches")?;
-        Some(Arc::new(map))
+        Some(Arc::new(match settings.facade.as_ref() {
+            Some(facade) => map.served_at(&facade.settings.base_url),
+            None => map,
+        }))
     } else {
         None
     };

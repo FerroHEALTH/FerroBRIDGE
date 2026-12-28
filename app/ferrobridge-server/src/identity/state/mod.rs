@@ -12,8 +12,8 @@
 //! is stored in clear (GDPR Art 5(1)(c) and Art 32,
 //! <https://eur-lex.europa.eu/eli/reg/2016/679/oj>). The `identity_meta` row
 //! pins the derivation and the lookup key, so a build of another derivation
-//! or a changed key refuses the start. The rows no write but a move
-//! ([`misfiled`]) changes are read through the replica's copy
+//! or a changed key refuses the start. The rows that only a move
+//! ([`misfiled`]) and an erasure change are read through the replica's copy
 //! ([`crate::identity::cache`]). No specification governs the storage: our own
 //! design.
 
@@ -69,6 +69,8 @@ pub struct StateStore {
     numbers: SealKeys,
     /// The replica's copy of the record-once rows, when it keeps one.
     copy: Option<IdentityCopy>,
+    /// The base URL the facade serves a `Patient` under, when it is known.
+    base: Option<String>,
 }
 
 impl StateStore {
@@ -118,7 +120,18 @@ impl StateStore {
             keys,
             numbers,
             copy: None,
+            base: None,
         })
+    }
+
+    /// Returns this map knowing the base URL the facade is served at, which an erasure
+    /// finds what the facade keeps of a patient by.
+    #[must_use]
+    pub fn served_at(self, base: &str) -> Self {
+        Self {
+            base: Some(base.trim_end_matches('/').to_owned()),
+            ..self
+        }
     }
 
     /// Returns this map reading the record-once rows through a copy of at
@@ -277,6 +290,7 @@ impl Store for StateStore {
         if let Some(found) = self.serving().and_then(|rows| rows.ehrs.get(&key)) {
             return Ok(Some(found));
         }
+        let drops = self.serving().map(Rows::drops);
         let found: Option<String> = sqlx::query_scalar(
             "SELECT ehr_id FROM person_ehr WHERE namespace = $1 AND id_hmac = $2",
         )
@@ -287,8 +301,8 @@ impl Store for StateStore {
         let found = found
             .map(|value| checked(patient.namespace(), "ehr_id", value, EhrId::new))
             .transpose()?;
-        if let (Some(rows), Some(ehr)) = (self.serving(), &found) {
-            rows.ehrs.put(key, ehr.clone());
+        if let (Some(rows), Some(drops), Some(ehr)) = (self.serving(), drops, &found) {
+            rows.copy(drops, &rows.ehrs, key, ehr.clone());
         }
         Ok(found)
     }
@@ -298,6 +312,7 @@ impl Store for StateStore {
         if let Some(found) = self.serving().and_then(|rows| rows.ehrs.get(&key)) {
             return Ok(found);
         }
+        let drops = self.serving().map(Rows::drops);
         let subject = EhrSubject {
             namespace: patient.namespace().to_owned(),
             id: patient.id().to_owned(),
@@ -332,8 +347,8 @@ impl Store for StateStore {
         let stood = stood.ok_or_else(|| StoreError::Missing {
             key: patient.namespace().to_owned(),
         })?;
-        if let Some(rows) = self.serving() {
-            rows.ehrs.put(key, stood.clone());
+        if let (Some(rows), Some(drops)) = (self.serving(), drops) {
+            rows.copy(drops, &rows.ehrs, key, stood.clone());
         }
         Ok(stood)
     }
@@ -346,13 +361,15 @@ impl Store for StateStore {
         if let Some(sealed) = copied {
             return self.opened(&sealed, ehr.as_str(), &context).map(Some);
         }
+        let drops = self.serving().map(Rows::drops);
         let row = sqlx::query("SELECT key_id, person_sealed FROM ehr_subject WHERE ehr_id = $1")
             .bind(ehr.as_str())
             .fetch_optional(&self.pool)
             .await?;
         let sealed = Self::sealed_of_row(row, ehr.as_str())?;
-        if let (Some(rows), Some(sealed)) = (self.serving(), &sealed) {
-            rows.subjects.put(ehr.as_str().to_owned(), sealed.clone());
+        if let (Some(rows), Some(drops), Some(sealed)) = (self.serving(), drops, &sealed) {
+            let key = ehr.as_str().to_owned();
+            rows.copy(drops, &rows.subjects, key, sealed.clone());
         }
         sealed
             .map(|sealed| self.opened(&sealed, ehr.as_str(), &context))
@@ -434,10 +451,11 @@ impl Store for StateStore {
         if let Some(found) = self.serving().and_then(|rows| rows.internals.get(&key)) {
             return Ok(Some(found));
         }
+        let drops = self.serving().map(Rows::drops);
         let mut connection = self.pool.acquire().await?;
         let found = rows::internal(&mut connection, resource_type, external).await?;
-        if let (Some(rows), Some(id)) = (self.serving(), &found) {
-            rows.internals.put(key, id.clone());
+        if let (Some(rows), Some(drops), Some(id)) = (self.serving(), drops, &found) {
+            rows.copy(drops, &rows.internals, key, id.clone());
         }
         Ok(found)
     }
@@ -452,11 +470,12 @@ impl Store for StateStore {
         if let Some(found) = self.serving().and_then(|rows| rows.internals.get(&key)) {
             return Ok(found);
         }
+        let drops = self.serving().map(Rows::drops);
         let mut connection = self.pool.acquire().await?;
         let stood =
             rows::record_internal(&mut connection, resource_type, external, internal).await?;
-        if let Some(rows) = self.serving() {
-            rows.internals.put(key, stood.clone());
+        if let (Some(rows), Some(drops)) = (self.serving(), drops) {
+            rows.copy(drops, &rows.internals, key, stood.clone());
         }
         Ok(stood)
     }
@@ -474,7 +493,7 @@ impl Store for StateStore {
         let mut connection = self.pool.acquire().await?;
         let found = rows::binding(&mut connection, resource_type, internal).await?;
         if let (Some(rows), Some(drops), Some(binding)) = (self.serving(), drops, &found) {
-            rows.put_binding(drops, key, binding.clone());
+            rows.copy(drops, &rows.bindings, key, binding.clone());
         }
         Ok(found)
     }
@@ -493,7 +512,7 @@ impl Store for StateStore {
         let mut connection = self.pool.acquire().await?;
         let stood = rows::record_binding(&mut connection, resource_type, internal, binding).await?;
         if let (Some(rows), Some(drops)) = (self.serving(), drops) {
-            rows.put_binding(drops, key, stood.clone());
+            rows.copy(drops, &rows.bindings, key, stood.clone());
         }
         Ok(stood)
     }
@@ -667,9 +686,9 @@ impl Store for StateStore {
             }
         };
         if let (Some(rows), Some(drops)) = (self.serving(), drops) {
-            rows.internals.put(internal_key, id.clone());
+            rows.copy(drops, &rows.internals, internal_key, id.clone());
             let key = typed(write.resource_type, id.as_str());
-            rows.put_binding(drops, key, stood.clone());
+            rows.copy(drops, &rows.bindings, key, stood.clone());
         }
         Ok((id, stood))
     }
@@ -713,6 +732,7 @@ mod tests {
                 LookupKey::new(&key),
             ),
             copy: None,
+            base: None,
         }
     }
 

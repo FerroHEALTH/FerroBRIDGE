@@ -7,7 +7,7 @@
 //! `ferrohealth-server`; the batch jobs share the same configuration and the
 //! same run path. No specification governs the command line: our own design.
 
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use ferrohealth_server::cli::{Common, ConfigArgs};
 use std::path::PathBuf;
 
@@ -71,6 +71,65 @@ pub enum Command {
         #[command(subcommand)]
         command: Mapping,
     },
+    /// Forgets what the bridge keeps of one EHR, composition or patient that was erased,
+    /// once the CDR or the patient index says that it is gone.
+    Forget {
+        /// What was erased.
+        #[command(subcommand)]
+        command: Forget,
+    },
+}
+
+/// What the bridge is to forget.
+#[derive(Debug, Clone, Subcommand, PartialEq, Eq)]
+pub enum Forget {
+    /// Forgets an EHR the CDR erased, with every composition in it.
+    Ehr {
+        /// The `ehr_id` of the EHR.
+        #[arg(value_name = "EHR_ID")]
+        ehr_id: String,
+        /// Who asks for it and why.
+        #[command(flatten)]
+        order: Order,
+    },
+    /// Forgets a composition the CDR erased, with every version of it.
+    Composition {
+        /// The uid of its versioned object, without `::` and what follows.
+        #[arg(value_name = "UID")]
+        uid: String,
+        /// Who asks for it and why.
+        #[command(flatten)]
+        order: Order,
+    },
+    /// Forgets the number, the death and the patient events of a patient the patient
+    /// index deleted.
+    Patient {
+        /// The identifier system of the number.
+        #[arg(long, value_name = "URI")]
+        system: String,
+        /// The file that holds the number and nothing else, `-` for standard input: a
+        /// number on the command line is seen by every user of the machine.
+        #[arg(long, value_name = "FILE")]
+        number_file: PathBuf,
+        /// Who asks for it and why.
+        #[command(flatten)]
+        order: Order,
+    },
+}
+
+/// Who asks the bridge to forget something, and why.
+#[derive(Debug, Clone, Args, PartialEq, Eq)]
+pub struct Order {
+    /// Who asks for it, as the record of the operators' steps names them.
+    #[arg(long, value_name = "NAME")]
+    pub operator: String,
+    /// Why, for the same record. Name no patient in it.
+    #[arg(long, value_name = "TEXT")]
+    pub reason: String,
+    /// Removes it. Without this the command says what it would remove, and changes
+    /// nothing.
+    #[arg(long)]
+    pub confirm: bool,
 }
 
 /// The `etl` jobs.
@@ -188,7 +247,7 @@ pub enum ReportFormat {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cdm, Cli, Command, Etl, Mapping, ReportFormat, Vocab};
+    use super::{Cdm, Cli, Command, Etl, Forget, Mapping, Order, ReportFormat, Vocab};
     use clap::Parser;
     use ferrohealth_server::cli::{Common, ConfigCommand};
     use std::path::PathBuf;
@@ -217,6 +276,52 @@ mod tests {
             },
             cli.command
         );
+    }
+
+    #[test]
+    fn a_patient_is_forgotten_by_a_file_and_never_by_a_number() {
+        let argv = [
+            "ferrobridge",
+            "forget",
+            "patient",
+            "--system",
+            "urn:oid:2.999.1",
+            "--operator",
+            "operator-1",
+            "--reason",
+            "request 12",
+        ];
+        assert!(Cli::try_parse_from(argv).is_err(), "no number is named");
+        let named = argv.into_iter().chain(["--number-file", "-", "--confirm"]);
+        let cli = Cli::try_parse_from(named).expect("the subcommand parses");
+        assert_eq!(
+            Command::Forget {
+                command: Forget::Patient {
+                    system: String::from("urn:oid:2.999.1"),
+                    number_file: PathBuf::from("-"),
+                    order: Order {
+                        operator: String::from("operator-1"),
+                        reason: String::from("request 12"),
+                        confirm: true,
+                    },
+                },
+            },
+            cli.command
+        );
+    }
+
+    #[test]
+    fn a_step_that_forgets_names_who_and_why() {
+        for left_out in ["--operator", "--reason"] {
+            let argv = ["--operator", "--reason"]
+                .into_iter()
+                .filter(|name| *name != left_out)
+                .flat_map(|name| [name, "said"]);
+            let argv = ["ferrobridge", "forget", "ehr", "e-1"]
+                .into_iter()
+                .chain(argv);
+            assert!(Cli::try_parse_from(argv).is_err(), "{left_out}");
+        }
     }
 
     #[test]

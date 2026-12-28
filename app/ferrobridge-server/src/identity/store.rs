@@ -368,7 +368,8 @@ pub trait Store: fmt::Debug + Send + Sync + Rows + Forgets {
         number: &SourceIdentifier,
     ) -> Result<(), StoreError>;
 
-    /// Returns at most `limit` compositions something is kept of, each as its EHR and its versioned object, ordered by versioned object after `after`.
+    /// Returns at most `limit` compositions something is kept of, each as its
+    /// EHR and its versioned object, ordered by versioned object after `after`.
     ///
     /// # Errors
     ///

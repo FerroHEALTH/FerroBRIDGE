@@ -13,15 +13,15 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 use secrecy::ExposeSecret as _;
 use sqlx::PgConnection;
 
+use super::rows::checked;
 use super::{StateStore, numbers};
 use crate::cdr::ids::EhrId;
 use crate::identity::allergy::Allergies;
 use crate::identity::death::DeathRecord;
 use crate::identity::erased::{Erased, Forgets, left};
-use crate::identity::placed::{Digest, Issuer, Key, Record as _};
+use crate::identity::placed::{Digest, Issuer, Key};
 use crate::identity::store::{NumbersOf, StoreError};
 use crate::identity::vaccination::Vaccinations;
-use crate::identity::visit::VisitRecord;
 use crate::store::listen::IDENTITY;
 
 /// What the rows that went leave to be found by.
@@ -31,8 +31,6 @@ struct Gone {
     containers: Vec<String>,
     /// The resources they were served as.
     resources: BTreeSet<String>,
-    /// The digests of the visits, as the row of a death names them.
-    visits: Vec<String>,
     /// What the failures queue knows each row and each message by.
     entries: Vec<String>,
 }
@@ -52,13 +50,10 @@ impl Forgets for StateStore {
                 numbers::forget(&self.pool, &self.numbers, NumbersOf::Composition(container)).await
             }
             Erased::Ehr(ehr) => {
-                let alone = self.numbers_alone_in(&mut transaction, ehr).await?;
                 resources(&mut transaction, erased, &mut gone).await?;
                 placed(&mut transaction, &mut gone).await?;
-                self.patient_of(&mut transaction, ehr, &mut gone).await?;
-                for number in &alone {
-                    self.patient(&mut transaction, number, &mut gone).await?;
-                }
+                self.kept_for_apps(&mut transaction, ehr).await?;
+                self.record_of(&mut transaction, ehr, &mut gone).await?;
                 failures(&mut transaction, &gone).await?;
                 IDENTITY.notify(&mut transaction, "erased").await?;
                 transaction.commit().await?;
@@ -69,6 +64,7 @@ impl Forgets for StateStore {
                     .bind(party)
                     .execute(&mut *transaction)
                     .await?;
+                self.addressed(&mut transaction, party).await?;
                 Ok(transaction.commit().await?)
             }
         }
@@ -171,7 +167,7 @@ async fn placed(connection: &mut PgConnection, gone: &mut Gone) -> Result<(), St
     let named: Vec<&str> = gone.resources.iter().map(String::as_str).collect();
     let rows: Vec<(String, Vec<u8>, String)> = sqlx::query_as(
         "SELECT kind, number_hmac, state::text FROM placed \
-         WHERE placed_names(kind, state) && $1::text[] AND kind NOT IN ('death', 'underway') \
+         WHERE placed_names(kind, state) && $1::text[] AND kind <> 'underway' \
          ORDER BY kind, number_hmac FOR UPDATE",
     )
     .bind(&named)
@@ -195,9 +191,6 @@ async fn placed(connection: &mut PgConnection, gone: &mut Gone) -> Result<(), St
             continue;
         }
         remove(connection, (kind.as_str(), digest.as_slice()), gone).await?;
-        if kind == VisitRecord::KIND {
-            gone.visits.push(Digest::of(&digest).to_string());
-        }
     }
     Ok(())
 }
@@ -237,42 +230,60 @@ async fn failures(connection: &mut PgConnection, gone: &Gone) -> Result<(), Stor
 }
 
 impl StateStore {
-    /// Returns the patient numbers that no composition outside the EHR `ehr` came in
-    /// under, and none in it that a person still has to place: such a number may be
-    /// another patient's.
-    async fn numbers_alone_in(
+    /// Forgets what the bridge keeps for apps and links under the address of the
+    /// patient whose EHR `ehr` is, where that address is their pseudonym.
+    async fn kept_for_apps(
         &self,
         connection: &mut PgConnection,
         ehr: &str,
-    ) -> Result<Vec<SourceIdentifier>, StoreError> {
-        let rows = sqlx::query(
-            "SELECT n.system, n.number_hmac, n.key_id, n.number_sealed FROM patient_number n \
-             WHERE EXISTS (SELECT 1 FROM composition_number c WHERE c.ehr_id = $1 \
-                 AND c.system = n.system AND c.number_hmac = n.number_hmac) \
-               AND NOT EXISTS (SELECT 1 FROM composition_number c \
-                 LEFT JOIN failure f ON f.lane = 'patient-record' \
-                   AND f.composition = c.versioned_object_uid \
-                   AND f.state NOT IN ('resolved', 'dismissed') \
-                 WHERE c.system = n.system AND c.number_hmac = n.number_hmac \
-                   AND (c.ehr_id <> $1 OR f.id IS NOT NULL))",
-        )
-        .bind(ehr)
-        .fetch_all(&mut *connection)
-        .await?;
-        rows.iter()
-            .map(|row| numbers::opened(&self.numbers, ehr, row))
-            .collect()
+    ) -> Result<(), StoreError> {
+        let row = sqlx::query("SELECT key_id, person_sealed FROM ehr_subject WHERE ehr_id = $1")
+            .bind(ehr)
+            .fetch_optional(&mut *connection)
+            .await?;
+        // NOTE: an EHR nobody was recorded for legitimately has no address here.
+        let Some(sealed) = Self::sealed_of_row(row, ehr)? else {
+            return Ok(());
+        };
+        let person = self.opened(&sealed, ehr, &Self::subject_context(ehr))?;
+        self.addressed(connection, person.id()).await
     }
 
-    /// Forgets whose EHR `ehr` is and what is known of the patient by it: the
-    /// vaccinations, the allergies, the deaths known from the visits that are `gone`,
-    /// and the messages that began to commit there.
-    async fn patient_of(
+    /// Forgets the App State, the launch `Task`s and the health links of the patient whose
+    /// address here is `Patient/<id>`; the files of a link go with it. A `Task` for a
+    /// patient of another server stays.
+    async fn addressed(&self, connection: &mut PgConnection, id: &str) -> Result<(), StoreError> {
+        let own = format!("Patient/{id}");
+        let absolute = self.base.as_ref().map(|base| format!("{base}/{own}"));
+        sqlx::query(
+            "DELETE FROM owned_resource WHERE body #>> '{subject,reference}' IN ($1, $2) \
+               OR body #>> '{for,reference}' IN ($1, $2)",
+        )
+        .bind(&own)
+        .bind(absolute)
+        .execute(&mut *connection)
+        .await?;
+        sqlx::query("DELETE FROM shl_link WHERE owner = $1")
+            .bind(id)
+            .execute(&mut *connection)
+            .await?;
+        Ok(())
+    }
+
+    /// Forgets whose EHR `ehr` is and what is known by it: the vaccinations, the
+    /// allergies, the messages that began to commit there, and what a person was asked
+    /// about it.
+    ///
+    /// What is known of a death stays: a patient has more than one EHR after a merge, and
+    /// a number goes to another patient, so only the patient index says when it goes
+    /// ([`Forgets::forget_patient`]).
+    async fn record_of(
         &self,
         connection: &mut PgConnection,
         ehr: &str,
         gone: &mut Gone,
     ) -> Result<(), StoreError> {
+        gone.entries.push(format!("{ehr}/"));
         for table in [
             "DELETE FROM person_ehr WHERE ehr_id = $1",
             "DELETE FROM ehr_subject WHERE ehr_id = $1",
@@ -292,19 +303,6 @@ impl StateStore {
             ] {
                 remove(connection, (key.kind(), key.digest()), gone).await?;
             }
-        }
-        let deaths: Vec<Vec<u8>> = sqlx::query_scalar(
-            "SELECT number_hmac FROM placed d WHERE kind = 'death' \
-               AND placed_names(kind, state) && $1::text[] \
-               AND NOT EXISTS (SELECT 1 FROM UNNEST(placed_names(d.kind, d.state)) AS visit \
-                 JOIN placed v ON v.kind = 'visit' AND v.number_hmac = decode(visit, 'hex')) \
-             FOR UPDATE",
-        )
-        .bind(&gone.visits)
-        .fetch_all(&mut *connection)
-        .await?;
-        for digest in deaths {
-            remove(connection, (DeathRecord::KIND, digest.as_slice()), gone).await?;
         }
         // A claim is emptied and keeps its revision, so a message that held it finds it gone.
         let claims: Vec<Vec<String>> = sqlx::query_scalar(
@@ -368,5 +366,60 @@ impl StateStore {
                 .await?;
         }
         Ok(())
+    }
+
+    /// Returns what a person still has to settle before what the bridge keeps of
+    /// `erased` can go, each by its name in the failures queue or by the composition
+    /// that is being moved.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    pub async fn unsettled_in(&self, erased: Erased<'_>) -> Result<Vec<String>, StoreError> {
+        let (statement, id) = match erased {
+            Erased::Composition(container) => (
+                "SELECT 'patient-record ' || record_key FROM failure \
+                 WHERE lane = 'patient-record' AND composition = $1 \
+                   AND state NOT IN ('resolved', 'dismissed') \
+                 UNION SELECT 'move of ' || versioned_object_uid FROM composition_move \
+                 WHERE versioned_object_uid = $1 ORDER BY 1",
+                container,
+            ),
+            Erased::Ehr(ehr) => (
+                "SELECT 'patient-record ' || record_key FROM failure \
+                 WHERE lane = 'patient-record' AND starts_with(record_key, $1 || '/') \
+                   AND state NOT IN ('resolved', 'dismissed') \
+                 UNION SELECT 'move of ' || versioned_object_uid FROM composition_move \
+                 WHERE from_ehr_id = $1 OR to_ehr_id = $1 ORDER BY 1",
+                ehr,
+            ),
+            Erased::Party(_) => return Ok(Vec::new()),
+        };
+        Ok(sqlx::query_scalar(statement)
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?)
+    }
+
+    /// Returns the EHRs the map holds something of the composition `container` in.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read or holds an id that is none.
+    pub async fn ehrs_holding(&self, container: &str) -> Result<Vec<EhrId>, StoreError> {
+        let found: Vec<String> = sqlx::query_scalar(
+            "SELECT binding ->> 'ehr_id' FROM composition_binding \
+               WHERE binding ->> 'versioned_object_uid' = $1 \
+             UNION SELECT ehr_id FROM consumed_source WHERE versioned_object_uid = $1 \
+             UNION SELECT ehr_id FROM composition_number WHERE versioned_object_uid = $1 \
+             ORDER BY 1",
+        )
+        .bind(container)
+        .fetch_all(&self.pool)
+        .await?;
+        found
+            .into_iter()
+            .map(|ehr| checked(container, "ehr_id", ehr, EhrId::new))
+            .collect()
     }
 }

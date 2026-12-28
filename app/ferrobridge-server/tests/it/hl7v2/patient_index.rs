@@ -510,7 +510,11 @@ async fn a_patient_another_replica_is_storing_is_not_stored_beside_it() -> Resul
     }));
     assert!(placed::write(store, &claim, &holder, None).await?);
     let ack = desk.send(UPDATE).await?;
-    assert!(!ack.contains("MSA|AA"), "it is sent again: {ack}");
+    assert!(ack.contains("MSA|AR"), "it is sent again: {ack}");
+    assert!(
+        ack.contains("another message about this patient is still being stored"),
+        "{ack}"
+    );
     assert!(desk.handed().await.is_err(), "nothing of it is stored");
 
     let free = Underway(json!({ "by": null, "let_go": [] }));

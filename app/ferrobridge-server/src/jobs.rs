@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The batch jobs beside `serve`: `cdm init`, `vocab load`, `etl run`,
-//! `mapping check` and `mapping logical-model`.
+//! `mapping check`, `mapping logical-model` and `forget`.
 //!
 //! Each runs on the run path's runtime, does its one job and prints what it
 //! did for the operator. No specification governs the job output: our own design.
@@ -44,6 +44,30 @@ pub(crate) async fn setup_check_command(
     } else {
         std::process::ExitCode::FAILURE
     }
+}
+
+/// Says what forgetting what `command` names removes, and removes it once the operator
+/// confirms; returns whether it did.
+#[expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "what the job removes is its output on stdout, and that it removed nothing goes to stderr"
+)]
+pub(crate) async fn forget_command(
+    settings: &Settings,
+    command: &crate::cli::Forget,
+) -> Result<bool, crate::erasure::ErasureError> {
+    let (named, order) = crate::erasure::Named::of(command)?;
+    let eraser = crate::erasure::Eraser::open(settings).await?;
+    eraser.check(&named).await?;
+    println!("{}\n\n{}", named.takes(), crate::erasure::NOT_REACHED);
+    if !order.confirm {
+        eprintln!("\nNothing was removed. Run the same command with --confirm to remove it.");
+        return Ok(false);
+    }
+    eraser.forget(&named, &order).await?;
+    println!("\nDone: the state store holds none of this any more.");
+    Ok(true)
 }
 
 /// Writes the logical model of the schema `schema` of the `OpenAPI` document

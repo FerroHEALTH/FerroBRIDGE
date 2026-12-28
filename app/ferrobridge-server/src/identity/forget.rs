@@ -15,7 +15,7 @@ use crate::change_feed::follow::{Consumer, ConsumerError, HELD_PAGE, HeldPage};
 use crate::change_feed::missed::Missed;
 use crate::change_feed::{Domain, Event, Ledger, Position};
 use crate::identity::erased::Erased;
-use crate::identity::store::Store;
+use crate::identity::store::{Store, StoreError};
 use crate::identity_source::IdentitySource;
 
 /// What a page of held compositions is asked for with once all the map holds was
@@ -30,6 +30,50 @@ const COMPOSITION: &str = "COMPOSITION";
 
 /// The RM type name of an erased EHR in an erasure.
 const EHR: &str = "EHR";
+
+/// Why what the bridge keeps of something erased did not go.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ForgetError {
+    /// The identity map refused or failed it.
+    #[error("the identity map could not forget it")]
+    Map(#[from] StoreError),
+    /// The other replicas could not be told.
+    #[error("the replicas could not be told to forget the pseudonyms they keep")]
+    Answers(#[from] sqlx::Error),
+}
+
+impl From<ForgetError> for ConsumerError {
+    fn from(error: ForgetError) -> Self {
+        match error {
+            // NOTE: no specification governs this: our own design; a row that cannot be read reads no
+            // better the next time, so its erasure is parked for a person and the feed goes on.
+            ForgetError::Map(
+                StoreError::Record { .. } | StoreError::Seal { .. } | StoreError::Identifier { .. },
+            ) => Self::poisoned(error),
+            ForgetError::Map(_) | ForgetError::Answers(_) => Self::transient(error),
+        }
+    }
+}
+
+/// Forgets in `map` what is kept of what was `erased`, and on every replica the
+/// pseudonyms `source` keeps once an EHR is.
+///
+/// # Errors
+///
+/// Returns [`ForgetError`] when the map or the other replicas cannot be reached, or the
+/// map holds a row this version cannot read. A repeat finishes it.
+pub async fn forget(
+    map: &dyn Store,
+    source: Option<&IdentitySource>,
+    erased: Erased<'_>,
+) -> Result<(), ForgetError> {
+    map.forget_erased(erased).await?;
+    if let (Erased::Ehr(_), Some(source)) = (erased, source) {
+        source.forget_answers().await?;
+    }
+    Ok(())
+}
 
 /// A change-feed consumer that forgets what the bridge keeps of what an erasure names
 /// before the consumer it wraps takes the event.
@@ -79,16 +123,7 @@ impl Forgetting {
                 (_, Some(party), _) if is_party => Erased::Party(party),
                 _ => continue,
             };
-            self.map
-                .forget_erased(erased)
-                .await
-                .map_err(ConsumerError::transient)?;
-            if let (Erased::Ehr(_), Some(source)) = (erased, &self.source) {
-                source
-                    .forget_answers()
-                    .await
-                    .map_err(ConsumerError::transient)?;
-            }
+            forget(self.map.as_ref(), self.source.as_ref(), erased).await?;
         }
         Ok(())
     }
@@ -160,11 +195,12 @@ impl Consumer for Forgetting {
 mod tests {
     use std::sync::Arc;
 
-    use super::{COMPOSITION, EHR, Forgetting};
+    use super::{COMPOSITION, EHR, ForgetError, Forgetting};
     use crate::change_feed::follow::{Consumer, ConsumerError};
     use crate::change_feed::{ChangedVersion, Domain, Event, Position, Seq};
     use crate::identity::record::CompositionBinding;
-    use crate::identity::store::{MemoryStore, Store};
+    use crate::identity::store::{MemoryStore, Store, StoreError};
+    use crate::retry::Failure;
     use ihe_iti::pixm::identifier::SourceIdentifier;
 
     /// The EHR of the cases.
@@ -269,6 +305,28 @@ mod tests {
         assert_eq!(CONTAINERS.map(|one| (one.to_owned(), true)).to_vec(), held);
         let inner = consumer.held(first.next.as_deref()).await.expect("a page");
         assert_eq!((0, None), (inner.compositions.len(), inner.next));
+    }
+
+    #[test]
+    fn a_row_that_cannot_be_read_is_set_aside_and_a_store_that_is_away_is_waited_for() {
+        let sealed = StoreError::Seal {
+            source: crate::store::seal::SealError::Cipher,
+        };
+        let row = StoreError::Record {
+            key: String::from("placed visit"),
+            source: Box::new(serde::de::Error::custom("of a newer release")),
+        };
+        for unread in [sealed, row] {
+            let error = ConsumerError::from(ForgetError::Map(unread));
+            assert_eq!(Failure::Poisoned, error.failure());
+        }
+        let away = StoreError::from(sqlx::Error::PoolTimedOut);
+        for waited in [
+            ForgetError::Map(away),
+            ForgetError::Answers(sqlx::Error::PoolTimedOut),
+        ] {
+            assert_eq!(Failure::Transient, ConsumerError::from(waited).failure());
+        }
     }
 
     #[tokio::test]

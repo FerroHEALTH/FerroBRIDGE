@@ -346,6 +346,27 @@ async fn a_write_to_the_address_of_a_merged_patient_goes_to_the_survivor()
 }
 
 #[tokio::test]
+async fn a_write_for_a_pseudonym_nobody_has_is_refused() -> Result<(), Box<dyn Error>> {
+    // PIXm 3.1.0 §2:3.83.4.2.2.2 and §2:3.83.4.2.2.5: how an index answers for a patient it
+    // does not know, and for one it merged or deleted.
+    let nobody = r#"{"resourceType":"Bundle","type":"searchset","total":0}"#;
+    for answer in [
+        refusal(404, "not-found"),
+        ResponseTemplate::new(200).set_body_raw(nobody, "application/fhir+json"),
+    ] {
+        let harness = harness().await;
+        mount_asked(&harness.cdr, PSEUDONYM, answer).await;
+        let client = harness.facade.client().clone();
+        let patients = harness.facade.patients(&client, &Access::Open);
+        let refused = patients.person_of_patient(PSEUDONYM).await;
+        let refused = refused.err().ok_or("nobody has a record to write to")?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, refused.status());
+        assert!(!format!("{refused:?}").contains(PSEUDONYM));
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_write_is_refused_where_the_index_does_not_say_who_survived() -> Result<(), Box<dyn Error>>
 {
     let harness = harness().await;

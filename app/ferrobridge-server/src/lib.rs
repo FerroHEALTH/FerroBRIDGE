@@ -26,6 +26,7 @@ pub mod config;
 pub mod connections;
 pub mod consent;
 pub mod credentials;
+pub mod erasure;
 pub mod etl;
 pub mod events;
 pub mod facade;
@@ -340,6 +341,7 @@ impl Job {
                 directory: directory.clone(),
                 names: names.clone(),
             },
+            cli::Command::Forget { command } => Job::Forget(command.clone()),
         }
     }
 
@@ -421,6 +423,20 @@ impl Job {
                     Err(error) => failed("etl fhir", &error),
                 }
             }
+            Job::Forget(command) => {
+                if let Some(missing) = erasure::missing_section(&settings, &command) {
+                    eprintln!("ferrobridge: cannot start: `forget` needs {missing}");
+                    return ExitCode::from(EXIT_CONFIG.get());
+                }
+                match Box::pin(jobs::forget_command(&settings, &command)).await {
+                    Ok(true) => ExitCode::SUCCESS,
+                    Ok(false) => ExitCode::FAILURE,
+                    Err(error) => {
+                        eprintln!("ferrobridge forget: {}", chain(&error));
+                        ExitCode::FAILURE
+                    }
+                }
+            }
             Job::MappingCheck { format, vocabulary } => {
                 match jobs::mapping_check_command(&settings, format, vocabulary).await {
                     Ok(true) => ExitCode::SUCCESS,
@@ -491,6 +507,8 @@ enum Job {
         /// Whether the OMOCL literals are checked against the vocabulary.
         vocabulary: bool,
     },
+    /// `forget`.
+    Forget(cli::Forget),
     /// `mapping templates`, which reads no configuration.
     MappingTemplates {
         /// The directory the templates are written into.

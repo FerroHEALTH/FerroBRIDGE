@@ -245,7 +245,7 @@ pub enum PseudonymError {
     /// The identity source names other pseudonyms of the patient beside the one they
     /// were named by, and marks none as old.
     #[error(
-        "the patient was merged, and the identity source does not say which of their identifiers in {domain} is current: name the patient by a number of theirs"
+        "the identity source names other identifiers of the patient in {domain} beside this one and does not say which is current, so sending this again changes nothing: the patient index has to mark the older ones with the use `old`, or say itself who survived the merge"
     )]
     Unmarked {
         /// The pseudonym domain.
@@ -536,17 +536,34 @@ impl IdentitySource {
         pseudonym: &PersonId,
         on_behalf: &OnBehalfOf,
     ) -> Result<Person, PseudonymError> {
-        let domain = self.pseudonym_domain.as_str();
-        let source = SourceIdentifier::new(domain, SecretString::from(pseudonym.id()))
-            .map_err(PseudonymError::Unaskable)?;
+        let source = self.source_of(pseudonym)?;
         if let Some(found) = self.cache.as_ref().and_then(|cache| cache.get(&source)) {
             return Ok(found);
         }
+        self.others_of(pseudonym, &source, on_behalf).await
+    }
+
+    /// Returns `pseudonym` as the identifier the identity source is asked with.
+    fn source_of(&self, pseudonym: &PersonId) -> Result<SourceIdentifier, PseudonymError> {
+        let domain = self.pseudonym_domain.as_str();
+        SourceIdentifier::new(domain, SecretString::from(pseudonym.id()))
+            .map_err(PseudonymError::Unaskable)
+    }
+
+    /// Asks the identity source for the person of `pseudonym`, which `source` names,
+    /// whatever the cache holds, and keeps the answer there.
+    async fn others_of(
+        &self,
+        pseudonym: &PersonId,
+        source: &SourceIdentifier,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<Person, PseudonymError> {
+        let domain = self.pseudonym_domain.as_str();
         let changes = self.cache.as_ref().map(PseudonymCache::changes);
         let targets = std::slice::from_ref(&self.pseudonym_domain);
         let answer = self
             .pixm
-            .cross_reference(&source, targets, on_behalf, self.timeout)
+            .cross_reference(source, targets, on_behalf, self.timeout)
             .await
             .map_err(|error| PseudonymError::Upstream(Box::new(error)))?;
         let CrossReference::Matched(found) = answer else {
@@ -564,7 +581,7 @@ impl IdentitySource {
             .collect::<Result<Vec<PersonId>, PseudonymError>>()?;
         let person = Person::new(current, others);
         if let (Some(cache), Some(changes)) = (&self.cache, changes) {
-            cache.put(changes, &source, &person);
+            cache.put(changes, source, &person);
         }
         Ok(person)
     }
@@ -576,23 +593,31 @@ impl IdentitySource {
     /// one whose others are all `old`. A read covers every record of the person and
     /// needs no such answer, and a write that guesses lands in the record of the
     /// wrong one (no specification says how the current one is told: our own
-    /// design). One the identity source does not know stands for itself.
+    /// design). The cache is not read, since it may be as old as `max_age` when the
+    /// feed of the identity source is late.
     ///
     /// # Errors
-    /// Returns the errors of [`IdentitySource::person_of`], and
+    /// Returns the errors of [`IdentitySource::person_of`],
+    /// [`PseudonymError::NotFound`] when the identity source knows nobody by the
+    /// pseudonym, which it says of a patient who was deleted, and
     /// [`PseudonymError::Unmarked`] when it names others and marks none as old.
     pub async fn written_under(
         &self,
         pseudonym: &PersonId,
         on_behalf: &OnBehalfOf,
     ) -> Result<Person, PseudonymError> {
-        let person = self.person_of(pseudonym, on_behalf).await?;
+        let source = self.source_of(pseudonym)?;
+        let person = self.others_of(pseudonym, &source, on_behalf).await?;
+        let domain = self.pseudonym_domain.as_str();
+        if !person.is_known() {
+            return Err(PseudonymError::NotFound {
+                system: domain.to_owned(),
+            });
+        }
         if person.merged().is_empty() {
             return Ok(person);
         }
-        let domain = self.pseudonym_domain.as_str();
-        let current = SourceIdentifier::new(domain, SecretString::from(person.current().id()))
-            .map_err(PseudonymError::Unaskable)?;
+        let current = self.source_of(person.current())?;
         let targets = std::slice::from_ref(&self.pseudonym_domain);
         let answer = self
             .pixm
