@@ -4,15 +4,14 @@
 //! Where the patient of a visit is, computed from what its messages said of places.
 //!
 //! - **An arrival, an admission, a transfer** and an A06 or A07 that states a place count
-//!   from when they happened ([`Times::settled`]), since each can be entered long after it
+//!   from when they happened ([`super::moments`]), since each can be entered long after it
 //!   took place.
 //! - **A message that only names a place,** such as an A08, says nothing of when the patient
 //!   came there, so it stands after the last of those recorded before it.
 //! - **A cancel** (A12) takes back the transfer it names by EVN-6, or else the newest one
 //!   recorded before it, with the places named during it. The place it names is the one from
 //!   before that transfer.
-//! - **An admission sent again** after the patient was moved moves nobody
-//!   ([`Places::repeats`]).
+//! - **An admission sent again** after the patient was moved moves nobody.
 //!
 //! The patient is at the last of what is left. The bridge keeps the times and a digest of
 //! each place, and the result is the same in every order of arrival. No specification
