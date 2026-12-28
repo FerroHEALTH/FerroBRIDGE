@@ -96,11 +96,13 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 This is about the mapping sets `laboratory` and `annex-x`. A report with panels can be read back
 over FHIR when this release or a later one stored it. One that an earlier release stored is still
 refused, and the answer names its id. To make it readable, send the whole report again with `PUT` to
-that id. A second `POST` stores another report and leaves the old one as it is.
+that id. A second `POST` stores another report and leaves the old one as it is. Until then, read the
+report in the CDR, in the composition the answer names.
 
 With `annex-x`, a search for `Observation` still gives an organism, and no longer gives its
 antibiotic results by themselves. The answer says how many it left out and names their
-`DiagnosticReport`. A client that reads antibiotic results that way has to read the report
+`DiagnosticReport`. An organism that has antibiotic results says so with the tag
+`SUBSETTED`. A client that reads antibiotic results that way has to read the report
 ([Laboratory reports](../evaluate/laboratory-mapping.md#a-panel-and-its-results)).
 
 This holds for the reports of an earlier release too, where an organism is found by its code. Any

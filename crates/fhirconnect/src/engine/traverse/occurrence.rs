@@ -54,6 +54,8 @@ pub struct StartOccurrence {
     admitted: bool,
     /// How it stands to the results beside it, as an analyte of a panel.
     standing: Option<Standing>,
+    /// The standing that makes its resource say less than the record.
+    beside: Option<Standing>,
 }
 
 impl StartOccurrence {
@@ -92,6 +94,14 @@ impl StartOccurrence {
     #[must_use]
     pub const fn standing(&self) -> Option<Standing> {
         self.standing
+    }
+
+    /// Returns the standing for which a resource of the occurrence says less than the
+    /// record, its own or that of a susceptibility it holds
+    /// ([`Standing::uncarried`]); `None` where it says all of it.
+    #[must_use]
+    pub const fn beside(&self) -> Option<Standing> {
+        self.beside
     }
 
     /// Returns the path of the occurrence in the composition
@@ -165,6 +175,7 @@ pub fn occurrences<T: Table + ?Sized>(
             positions: instance.iter().map(|position| position.get()).collect(),
             name: names.at(&pointer).map(Name::as_path),
             standing: standings.get(&pointer).copied(),
+            beside: groups::beside(&standings, &pointer),
             path,
             pointer,
             another: about_another(root, &others, &instance),

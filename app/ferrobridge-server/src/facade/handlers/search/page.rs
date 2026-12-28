@@ -190,9 +190,11 @@ async fn page(
                         groups.take((facade, client), plan, &read, &entry).await?;
                         continue;
                     }
-                    let mapped = render_entry(facade, client, plan, &read, &entry, &orders).await?;
+                    let mut mapped =
+                        render_entry(facade, client, plan, &read, &entry, &orders).await?;
                     if mapped.gives() {
-                        groups.take((facade, client), plan, &read, &entry).await?;
+                        let place = groups.take((facade, client), plan, &read, &entry).await?;
+                        mapped.mark(&entry, place);
                     }
                     if !tally.hold(mapped, &mut current) {
                         return Ok(Page {

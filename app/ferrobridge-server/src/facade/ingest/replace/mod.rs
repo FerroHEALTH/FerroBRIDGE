@@ -21,6 +21,7 @@
 //! No specification governs how one entry is put into a composition: our own
 //! design.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
@@ -28,6 +29,7 @@ use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::identity::ROOT_PATH;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::groups::holds_unnamed_panels;
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::audit::COMPOSER;
@@ -38,6 +40,7 @@ use openehr_rm::v1_2::composition::composition::Composition;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::engine::entry::EntryError;
+use crate::facade::handlers::laboratory_group::Place;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
@@ -279,8 +282,16 @@ impl Ingest<'_> {
         }
         if !target.is_admitted() {
             if target.standing().is_some() {
-                let report = "the DiagnosticReport of the same composition";
-                return Err(of_another_result("the resource to update", report));
+                let report = String::from("the DiagnosticReport of the same composition");
+                let place = if holds_unnamed_panels(standing.value()) {
+                    Place::Earlier {
+                        report,
+                        composition: revision.preceding.value().to_owned(),
+                    }
+                } else {
+                    Place::Report(report)
+                };
+                return Err(of_another_result("the resource to update", &place));
             }
             return Err(not_admitted("the resource to update"));
         }
@@ -317,7 +328,8 @@ impl Ingest<'_> {
                     .await?;
                 changed.extend(left_out);
                 if !changed.is_empty() {
-                    return Err(refused(changed, SHARED));
+                    let why = shared(&target, revision.preceding);
+                    return Err(refused(changed, &why));
                 }
             }
         }
@@ -428,6 +440,21 @@ fn stays_itself(program: &Loaded, next: &CanonicalComposition, path: &str) -> Re
 /// Why an update cannot change or leave out an element other content shares.
 const SHARED: &str = "belongs to the whole composition, and other content of it shares that, so an update of this resource alone cannot change it or take it away; send the value as the server gives it, or change it in the application that wrote the record";
 
+/// Returns why an update of `target` cannot change or leave out an element other
+/// content of the composition `version` shares.
+///
+/// A report whose panels the record does not tell apart is read by nobody, so the
+/// server gives no value to send again.
+fn shared(target: &Entry, version: &ObjectVersionId) -> Cow<'static, str> {
+    if !target.has_unnamed_panels() {
+        return Cow::Borrowed(SHARED);
+    }
+    Cow::Owned(format!(
+        "is not as the record has it, and other content of the composition shares it, so nothing is changed. This report was stored before release 0.0.47, and it cannot be made readable this way: read it in the CDR, in the composition {}, or have the application that wrote it change the record",
+        version.value()
+    ))
+}
+
 /// Why an update cannot leave out an element its composition states.
 const REQUIRED: &str = "is stated in the record and cannot be removed here, so nothing is changed; send the value as the server gives it, or another one";
 
@@ -467,7 +494,12 @@ pub(super) fn left_out(
         return None;
     }
     let own = alone(program, &standing, &target).ok()?;
-    Some(refused(elements, if own { REQUIRED } else { SHARED }))
+    let why = if own {
+        Cow::Borrowed(REQUIRED)
+    } else {
+        shared(&target, revision.preceding)
+    };
+    Some(refused(elements, &why))
 }
 
 /// Returns the refusal of an update for each element of `elements`, for the

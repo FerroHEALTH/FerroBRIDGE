@@ -4,10 +4,10 @@
 //! The laboratory results of a search that belong to another one, and what the
 //! searchset says of them.
 //!
-//! One that belongs to another result is left out, and one that may is given with
-//! a warning; both name the report. How a result stands to the others comes from
-//! the record ([`Standing`]). No specification says what such an answer holds: our
-//! own design.
+//! One that belongs to another result is left out, and one that others belong to, or
+//! that may belong to another, is given with a warning; each names the report. How a
+//! result stands to the others comes from the record ([`Standing`]). No specification
+//! says what such an answer holds: our own design.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -18,6 +18,8 @@ use crate::cdr::CdrClient;
 use crate::facade::Facade;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::laboratory_group::Held;
+use crate::facade::handlers::laboratory_group::Place;
+use crate::facade::handlers::laboratory_group::read_in;
 use crate::facade::handlers::laboratory_group::report_of;
 use crate::facade::handlers::search::Plan;
 use crate::facade::handlers::search::Row;
@@ -31,29 +33,32 @@ pub(super) struct Groups {
     /// How many matching results are left out.
     left_out: usize,
     /// The reports those are in.
-    left_out_of: BTreeSet<String>,
+    left_out_of: BTreeSet<Place>,
+    /// The reports of results that are given without those that belong to them.
+    unlisted: BTreeSet<Place>,
     /// Those of them that hold a group whose own result the record does not tell.
-    untold: BTreeSet<String>,
+    untold: BTreeSet<Place>,
     /// The reports of results that are given and may belong to another one.
-    unplaced: BTreeSet<String>,
-    /// The reports of results that are given and are in a panel without a value.
-    of_a_panel: BTreeSet<String>,
-    /// The name of each report met, by the version and the entry it is in.
-    named: BTreeMap<(String, String), String>,
+    unplaced: BTreeSet<Place>,
+    /// The reports of susceptibility results that are given, of which the record does
+    /// not name the organism.
+    susceptible: BTreeSet<Place>,
+    /// Each report met, by the version and the entry it is in.
+    named: BTreeMap<(String, String), Place>,
 }
 
 impl Groups {
     /// Notes `result`, which matches, where it stands to the others of its event so
-    /// that the answer has to say it, and names the report it is in.
+    /// that the answer has to say it, and returns the report it is in.
     pub(super) async fn take(
         &mut self,
         (facade, client): (&Facade, &CdrClient),
         plan: &Plan<'_>,
         read: &Row,
         result: &Entry,
-    ) -> Result<(), Refused> {
+    ) -> Result<Option<Place>, Refused> {
         let Some(standing) = standing_of(plan, result) else {
-            return Ok(());
+            return Ok(None);
         };
         let path = result.path();
         let entry = path.split_once("/data[").map_or(path, |(entry, _)| entry);
@@ -70,15 +75,18 @@ impl Groups {
             self.named.insert(key, named.clone());
             named
         };
-        self.note(standing, report);
-        Ok(())
+        self.note(standing, report.clone());
+        Ok(Some(report))
     }
 
     /// Notes a result of `report` that matches and stands so to the others of its
     /// event.
-    fn note(&mut self, standing: Standing, report: String) {
+    fn note(&mut self, standing: Standing, report: Place) {
         match standing {
-            Standing::Own => {}
+            Standing::Alone => {}
+            Standing::Own => {
+                self.unlisted.insert(report);
+            }
             Standing::Member | Standing::Untold => {
                 self.left_out = self.left_out.saturating_add(1);
                 if standing == Standing::Untold {
@@ -89,8 +97,8 @@ impl Groups {
             Standing::Unplaced => {
                 self.unplaced.insert(report);
             }
-            Standing::OfAPanel => {
-                self.of_a_panel.insert(report);
+            Standing::Susceptibility => {
+                self.susceptible.insert(report);
             }
         }
     }
@@ -99,15 +107,16 @@ impl Groups {
     pub(super) fn add(&mut self, other: Self) {
         self.left_out = self.left_out.saturating_add(other.left_out);
         self.left_out_of.extend(other.left_out_of);
+        self.unlisted.extend(other.unlisted);
         self.untold.extend(other.untold);
         self.unplaced.extend(other.unplaced);
-        self.of_a_panel.extend(other.of_a_panel);
+        self.susceptible.extend(other.susceptible);
     }
 
     /// Returns the warnings of a search that answers the page.
     pub(super) fn issues(&self) -> Vec<Issue> {
-        let list = |reports: &BTreeSet<String>| {
-            let named: Vec<&str> = reports.iter().map(String::as_str).collect();
+        let list = |reports: &BTreeSet<Place>| {
+            let named: Vec<String> = reports.iter().map(Place::name).collect();
             named.join(", ")
         };
         let told = [
@@ -115,9 +124,17 @@ impl Groups {
                 &self.left_out_of,
                 IssueType::Suppressed,
                 format!(
-                    "{} matching laboratory results are not given here: each belongs to another result, such as an antibiotic to the organism it was tested on, and alone it does not say to which. Read them in {}, where the result they belong to lists them in hasMember",
+                    "{} matching laboratory results are not given here: each belongs to another result, such as an antibiotic to the organism it was tested on, and alone it does not say to which. {}",
                     self.left_out,
-                    list(&self.left_out_of),
+                    read_in(&self.left_out_of),
+                ),
+            ),
+            (
+                &self.unlisted,
+                IssueType::Incomplete,
+                format!(
+                    "a laboratory result given here has results of its own, such as the susceptibility of an organism, that are not listed with it. {}",
+                    read_in(&self.unlisted),
                 ),
             ),
             (
@@ -132,16 +149,17 @@ impl Groups {
                 &self.unplaced,
                 IssueType::Incomplete,
                 format!(
-                    "laboratory results given here are of {}, where they may belong to another result, such as an antibiotic to an organism, and the record does not say so. A report with panels is like this when it was stored before release 0.0.47. To make it readable, send the whole report again with PUT to the id it has",
+                    "laboratory results given here are of {}, where they may belong to another result, such as an antibiotic to an organism, and the record does not say so. {}",
                     list(&self.unplaced),
+                    read_in(&self.unplaced),
                 ),
             ),
             (
-                &self.of_a_panel,
+                &self.susceptible,
                 IssueType::Incomplete,
                 format!(
-                    "laboratory results given here are of a panel without a value of its own in {}. When such a panel is about something else, such as the susceptibility of an organism, the record does not say with these results what it is about: read them in the report",
-                    list(&self.of_a_panel),
+                    "susceptibility results are given here, and the record does not name with them the organism they are of. {}",
+                    read_in(&self.susceptible),
                 ),
             ),
         ];
@@ -154,11 +172,10 @@ impl Groups {
 
 /// Returns how `entry` stands to the results beside it where that makes a
 /// difference to the answer: `plan` leaves out the results that belong to another
-/// one, and `entry` is not the one they belong to.
+/// one.
 fn standing_of(plan: &Plan<'_>, entry: &Entry) -> Option<Standing> {
     entry
         .standing()
-        .filter(|standing| *standing != Standing::Own)
         .filter(|_| plan.program.program().openehr_condition().is_some())
         .filter(|_| entry.is_about_patient())
 }

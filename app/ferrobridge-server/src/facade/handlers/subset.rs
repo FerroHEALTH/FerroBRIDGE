@@ -9,7 +9,7 @@
 //! `_elements`. A resource carries it here when the run left an element of its
 //! entry unread, or dropped an occurrence, that tells of the patient, and when a draft stands over the
 //! version it was read from. Extensions of our own on the tag say what, by
-//! openEHR path and never by value. No specification governs this use of the
+//! openEHR path or its name and never by value. No specification governs this use of the
 //! tag: our own design.
 //!
 //! A value of an element that takes a code of FHIR alone stands in the
@@ -31,6 +31,9 @@ const SUBSETTED: &str = "SUBSETTED";
 
 /// The extension that names one element the resource does not carry.
 const NOT_CARRIED: &str = "https://ferrobridge.eu/fhir/StructureDefinition/not-carried";
+
+/// The extension that says where what [`NOT_CARRIED`] names is read.
+const CARRIED_IN: &str = "https://ferrobridge.eu/fhir/StructureDefinition/carried-in";
 
 /// The extension that says that a draft stands over the version.
 const LATER_DRAFT: &str = "https://ferrobridge.eu/fhir/StructureDefinition/later-draft";
@@ -63,6 +66,19 @@ pub(super) fn mark(body: &mut Object, losses: &[Warning]) {
     if !missing.is_empty() {
         tag(body, missing);
     }
+}
+
+/// Tags `body` with `uncarried`, what the record holds of the laboratory results it
+/// belongs with ([`fhirconnect::engine::traverse::groups::Standing::uncarried`]), and
+/// with how to read them together, `place`, where that is known.
+pub(super) fn mark_beside(body: &mut Object, uncarried: &str, place: Option<String>) {
+    let mut told = vec![extension(
+        NOT_CARRIED,
+        "valueString",
+        Value::String(uncarried.to_owned()),
+    )];
+    told.extend(place.map(|place| extension(CARRIED_IN, "valueString", Value::String(place))));
+    tag(body, told);
 }
 
 /// Whether the element at the openEHR `path` tells how an entry came about, and

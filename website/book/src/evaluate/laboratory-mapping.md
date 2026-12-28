@@ -170,21 +170,36 @@ The event of a panel is told from the one of the report by its name, `Panel of r
 `Result with results of its own` where the panel has a value. A report with panels that was stored
 before v0.0.47 has no such names. A read refuses it, and the answer says why and names its id. To
 make it readable, send the whole report again with `PUT` to that id. A second `POST` stores another
-report and leaves the old one, with its results, as it is.
+report and leaves the old one, with its results, as it is. The `PUT` is refused when the composition holds
+other content too and the report as sent changes a value they share. The report cannot be made readable
+that way: read it in the CDR, or have the application that wrote it change the record.
 
 A search for `Observation` with the set `annex-x` gives an organism and leaves out its antibiotic
 results, since such a result alone does not say which organism it is about. The answer says how many
-it left out and names their `DiagnosticReport`. The organism found this way has no `hasMember`; the
-report lists its antibiotic results under it. A read of the id of an antibiotic result that an
+it left out and names their `DiagnosticReport`. A read of the id of an antibiotic result that an
 earlier release gave out answers `404` and names the report too.
 
-Two kinds of results are given with a warning that names their report:
+An organism found by a search or read by its id has no `hasMember`. When it has antibiotic results, it
+carries the tag `SUBSETTED`, whose extensions name `hasMember` and the report that lists them
+([when the record holds more](../integrate/fhir-facade.md#when-the-record-holds-more)). A search
+also warns of it.
+
+Two more kinds of results are given with the same tag, and with a warning in a search:
 
 - results of a report with panels that was stored before v0.0.47, where nothing shows that they
   belong to an organism. The organisms of such a report are known by their code too, so their
   antibiotic results are left out as above;
-- results of a panel without a value. When the panel is a susceptibility panel, the record does not
-  say with them which organism it is about.
+- susceptibility results of which the record does not name the organism: those of a panel without a
+  value, and those the report lists by themselves. The `DiagnosticReport` that holds them carries the tag
+  too, and `$tofhir` names them in its `OperationOutcome`.
+
+FerroBRIDGE knows a susceptibility result by its `interpretation`: a code of the HL7 value set
+[ObservationInterpretationSusceptibility](https://terminology.hl7.org/ValueSet-v3-ObservationInterpretationSusceptibility.html),
+such as `S`, `I`, `R`, `NS` or `SDD`. In a panel one such result is enough for all of them. A result without
+that code is missed, such as an MIC that has a value and no interpretation, or `resistant` as the value
+alone. Nothing warns of it then.
+
+Until a report from before v0.0.47 is sent again, each of these answers names the composition to read in the CDR.
 
 `_include=DiagnosticReport:result` gives the groups and not the results they list. Read those by the
 references in `hasMember`.

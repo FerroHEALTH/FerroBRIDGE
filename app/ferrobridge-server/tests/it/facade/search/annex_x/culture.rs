@@ -40,6 +40,8 @@ use super::entry_row;
 use super::groups::LAB;
 use super::groups::diagnostic_report;
 use super::groups::subject;
+use super::shared::Holds;
+use super::shared::stored;
 
 /// The archetype of an analyte, the node a search for results selects.
 const ANALYTE: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1";
@@ -120,6 +122,38 @@ fn rename(composition: &mut Value, name: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// The culture with each group as a panel without a value, whose antibiotic results
+/// have the interpretation `flag`.
+fn panels(harness: &Harness, flag: Option<&str>) -> Result<Value, Box<dyn Error>> {
+    let mut group = culture()?;
+    let results = group.resource["contained"]
+        .as_array_mut()
+        .ok_or("the results")?;
+    for one in results {
+        let is_antibiotic = one["id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("antibiotic"));
+        if let Some(flag) = flag.filter(|_| is_antibiotic) {
+            one["interpretation"] = json!([{ "coding": [{
+                "system": "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+                "code": flag,
+                "display": flag
+            }]}]);
+        }
+    }
+    let mut composition = composition_of(harness, &group);
+    rename(&mut composition, "Panel of results")?;
+    Ok(composition)
+}
+
+/// Whether `resource` says that the record names no organism with a susceptibility.
+fn names_no_organism(resource: &Value) -> bool {
+    untold(resource)
+        .0
+        .iter()
+        .any(|one| one.starts_with("the organism of a susceptibility result"))
+}
+
 /// The culture as a release before 0.0.47 stored it, with no name on a group.
 fn stored_before(harness: &Harness) -> Result<Value, Box<dyn Error>> {
     let mut composition = composition_of(harness, &culture()?);
@@ -144,11 +178,34 @@ fn analytes<'v>(value: &'v Value, found: &mut Vec<&'v Value>) {
 async fn results(harness: &Harness, composition: &Value) -> Result<Value, Box<dyn Error>> {
     let mut nodes = Vec::new();
     analytes(composition, &mut nodes);
+    assert_eq!(5, nodes.len(), "{composition}");
+    found(harness, composition, nodes).await
+}
+
+/// Searches `harness` for the results with the value `value` in `composition`, whose
+/// rows the CDR answers for it alone, as for a search by its own code.
+async fn results_of(
+    harness: &Harness,
+    composition: &Value,
+    value: &str,
+) -> Result<Value, Box<dyn Error>> {
+    let mut nodes = Vec::new();
+    analytes(composition, &mut nodes);
+    nodes.retain(|node| node.to_string().contains(&format!("\"{value}\"")));
+    assert_eq!(1, nodes.len(), "{value}: {composition}");
+    found(harness, composition, nodes).await
+}
+
+/// Searches `harness`, whose CDR answers a row for each of `nodes` in `composition`.
+async fn found(
+    harness: &Harness,
+    composition: &Value,
+    nodes: Vec<&Value>,
+) -> Result<Value, Box<dyn Error>> {
     let rows: Vec<Value> = nodes
         .into_iter()
         .map(|node| json!([EHR_ID, VERSION_ONE, composition, node, node, node]))
         .collect();
-    assert_eq!(5, rows.len(), "{composition}");
     mount_rows(&harness.cdr, &rows).await;
     let (status, body) = get(harness, &format!("{RESULTS}{SUBJECT}")).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
@@ -183,6 +240,32 @@ fn words(body: &Value) -> String {
     said.join("\n")
 }
 
+/// The resource of the match of `body` with the value `value`.
+fn match_of<'b>(body: &'b Value, value: &str) -> Result<&'b Value, Box<dyn Error>> {
+    matches(body)
+        .into_iter()
+        .map(|entry| &entry["resource"])
+        .find(|one| one["valueCodeableConcept"]["coding"][0]["code"] == value)
+        .ok_or_else(|| format!("no {value}: {body}").into())
+}
+
+/// What the tag `SUBSETTED` of `resource` says is not carried, and where it is read.
+fn untold(resource: &Value) -> (Vec<&str>, Vec<&str>) {
+    let of = |name: &str| {
+        resource["meta"]["tag"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|tag| tag["code"] == "SUBSETTED")
+            .filter_map(|tag| tag["extension"].as_array())
+            .flatten()
+            .filter(|one| one["url"].as_str().is_some_and(|url| url.ends_with(name)))
+            .filter_map(|one| one["valueString"].as_str())
+            .collect::<Vec<&str>>()
+    };
+    (of("/not-carried"), of("/carried-in"))
+}
+
 /// The first report `words` name.
 fn report_in(words: &str) -> Result<String, Box<dyn Error>> {
     let (_, named) = words
@@ -195,14 +278,23 @@ fn report_in(words: &str) -> Result<String, Box<dyn Error>> {
     Ok(format!("DiagnosticReport/{id}"))
 }
 
+/// Sends `resource` with `PUT` to the id of `named`.
+async fn put(
+    harness: &Harness,
+    named: &str,
+    mut resource: Value,
+) -> Result<(StatusCode, Value), Box<dyn Error>> {
+    resource["id"] = named.rsplit('/').next().into();
+    let request = Request::put(format!("/fhir/{named}"))
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(resource.to_string()))?;
+    call(harness.app(), request).await
+}
+
 /// The id of the match of `body` with the value `value`.
 fn id_of(body: &Value, value: &str) -> Result<String, Box<dyn Error>> {
-    let found = matches(body)
-        .into_iter()
-        .map(|entry| &entry["resource"])
-        .find(|one| one["valueCodeableConcept"]["coding"][0]["code"] == value)
-        .ok_or_else(|| format!("no {value}: {body}"))?;
-    Ok(found["id"].as_str().ok_or("an id")?.to_owned())
+    let id = match_of(body, value)?["id"].as_str();
+    Ok(id.ok_or("an id")?.to_owned())
 }
 
 #[tokio::test]
@@ -233,6 +325,65 @@ async fn an_organism_is_found_and_read_and_its_antibiotics_are_counted_with_thei
 }
 
 #[tokio::test]
+async fn an_organism_found_or_read_alone_says_that_its_antibiotics_are_in_its_report()
+-> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let composition = composition_of(&harness, &culture()?);
+    let body = results_of(&harness, &composition, "organism-a").await?;
+    assert_eq!(vec!["organism-a"], values(&body), "{body}");
+    let said = words(&body);
+    assert!(said.contains("has results of its own"), "{said}");
+    assert!(!said.contains("are not given here"), "{said}");
+    let report = report_in(&said)?;
+    let organism = match_of(&body, "organism-a")?;
+    let (missing, place) = untold(organism);
+    assert!(missing.contains(&"hasMember"), "{organism}");
+    assert_eq!(report, report_in(&place.join("\n"))?, "{organism}");
+
+    mount_read(&harness.cdr, VERSION_ONE, &composition).await;
+    let id = id_of(&body, "organism-a")?;
+    let (status, read) = get(&harness, &format!("Observation/{id}")).await?;
+    assert_eq!(StatusCode::OK, status, "{read}");
+    let (missing, place) = untold(&read);
+    assert!(missing.contains(&"hasMember"), "{read}");
+    assert_eq!(report, report_in(&place.join("\n"))?, "{read}");
+    let (status, given) = get(&harness, &report).await?;
+    assert_eq!(StatusCode::OK, status, "{given}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_organism_without_antibiotics_says_nothing_of_them() -> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let mut group = culture()?;
+    group.resource["contained"]
+        .as_array_mut()
+        .ok_or("the results")?
+        .iter_mut()
+        .filter(|one| one["id"] == "organism-a")
+        .filter_map(Value::as_object_mut)
+        .for_each(|organism| {
+            organism.remove("hasMember");
+        });
+    group.resource["contained"]
+        .as_array_mut()
+        .ok_or("the results")?
+        .retain(|one| one["id"] != "antibiotic-a");
+    let composition = composition_of(&harness, &group);
+    let body = results_of(&harness, &composition, "organism-a").await?;
+    assert_eq!(vec!["organism-a"], values(&body), "{body}");
+    assert!(!words(&body).contains("results of its own"), "{body}");
+    let organism = match_of(&body, "organism-a")?;
+    assert!(!untold(organism).0.contains(&"hasMember"), "{organism}");
+    mount_read(&harness.cdr, VERSION_ONE, &composition).await;
+    let id = id_of(&body, "organism-a")?;
+    let (status, read) = get(&harness, &format!("Observation/{id}")).await?;
+    assert_eq!(StatusCode::OK, status, "{read}");
+    assert!(!untold(&read).0.contains(&"hasMember"), "{read}");
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_record_from_before_the_names_gives_no_antibiotic_without_a_word()
 -> Result<(), Box<dyn Error>> {
     let harness = annex_x().await?;
@@ -247,25 +398,46 @@ async fn a_record_from_before_the_names_gives_no_antibiotic_without_a_word()
         "2 matching laboratory results are not given",
         "they may belong to another result",
         "stored before release 0.0.47",
+        "sent again with PUT",
+        &format!("read the composition {VERSION_ONE} in the CDR"),
     ] {
         assert!(said.contains(part), "{part}: {said}");
     }
+    assert!(
+        !said.contains("Read DiagnosticReport/"),
+        "no read gives it: {said}"
+    );
     Ok(())
 }
 
 #[tokio::test]
-async fn a_result_of_a_panel_without_a_value_is_given_with_a_warning() -> Result<(), Box<dyn Error>>
-{
-    let harness = annex_x().await?;
-    let mut composition = composition_of(&harness, &culture()?);
-    rename(&mut composition, "Panel of results")?;
-    let body = results(&harness, &composition).await?;
-    assert_eq!(5, matches(&body).len(), "{body}");
-    let said = words(&body);
-    assert!(
-        said.contains("of a panel without a value of its own in DiagnosticReport/"),
-        "{said}"
-    );
+async fn a_panel_without_a_value_warns_only_when_a_result_is_a_susceptibility()
+-> Result<(), Box<dyn Error>> {
+    for (flag, warned) in [(Some("R"), true), (Some("H"), false), (None, false)] {
+        let harness = annex_x().await?;
+        let composition = panels(&harness, flag)?;
+        let body = results(&harness, &composition).await?;
+        assert_eq!(5, matches(&body).len(), "{body}");
+        let said = words(&body);
+        assert_eq!(
+            warned,
+            said.contains("does not name with them the organism"),
+            "{flag:?}: {said}"
+        );
+        let antibiotic = match_of(&body, "resistant")?;
+        assert_eq!(warned, names_no_organism(antibiotic), "{antibiotic}");
+        mount_read(&harness.cdr, VERSION_ONE, &composition).await;
+        let id = id_of(&body, "resistant")?;
+        let (status, read) = get(&harness, &format!("Observation/{id}")).await?;
+        assert_eq!(StatusCode::OK, status, "{read}");
+        assert_eq!(warned, names_no_organism(&read), "{flag:?}: {read}");
+        if warned {
+            let report = report_in(&untold(&read).1.join("\n"))?;
+            let (status, given) = get(&harness, &report).await?;
+            assert_eq!(StatusCode::OK, status, "{given}");
+            assert!(names_no_organism(&given), "{given}");
+        }
+    }
     Ok(())
 }
 
@@ -289,6 +461,21 @@ async fn the_id_of_an_antibiotic_from_before_says_where_its_result_is() -> Resul
     assert!(!said.contains("FHIRconnect"), "{said}");
     let (status, report) = get(&harness, &report_in(said)?).await?;
     assert_eq!(StatusCode::OK, status, "{report}");
+
+    let harness = annex_x().await?;
+    let before = stored_before(&harness)?;
+    // The id is made of the result, so the panel gives it for the earlier record too.
+    let kept = id_of(&results(&harness, &alone).await?, "resistant")?;
+    mount_read(&harness.cdr, VERSION_ONE, &before).await;
+    let (status, body) = get(&harness, &format!("Observation/{kept}")).await?;
+    assert_eq!(StatusCode::NOT_FOUND, status, "{body}");
+    let said = body["issue"][0]["diagnostics"].as_str().ok_or("words")?;
+    for part in [
+        "sent again with PUT",
+        &format!("read the composition {VERSION_ONE} in the CDR"),
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
     Ok(())
 }
 
@@ -321,12 +508,7 @@ async fn a_report_from_before_the_names_is_readable_once_it_is_put_to_its_id()
     }
 
     let named = report_in(&said)?;
-    let mut report = group.resource.clone();
-    report["id"] = named.trim_start_matches("DiagnosticReport/").into();
-    let request = Request::put(format!("/fhir/{named}"))
-        .header(header::CONTENT_TYPE, "application/fhir+json")
-        .body(Body::from(report.to_string()))?;
-    let (status, body) = call(harness.app(), request).await?;
+    let (status, body) = put(&harness, &named, group.resource.clone()).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     let written = updated(&harness).await?;
 
@@ -343,5 +525,32 @@ async fn a_report_from_before_the_names_is_readable_once_it_is_put_to_its_id()
         one["resource"]["result"].as_array().map(Vec::len),
         "{body}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_earlier_report_that_its_put_cannot_change_says_where_to_read_it()
+-> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let group = culture()?;
+    let mut stood = stored(&harness, &group, Holds::Shared)?;
+    rename(&mut stood, "Any event")?;
+    mount_rows(&harness.cdr, &[entry_row(&stood, group.archetype)?]).await;
+    mount_read(&harness.cdr, VERSION_ONE, &stood).await;
+    let (status, body) = get(&harness, &format!("{REPORTS}{SUBJECT}")).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let named = report_in(&words(&body))?;
+    let mut report = group.resource.clone();
+    report["status"] = "amended".into();
+    let (status, body) = put(&harness, &named, report).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    let said = body["issue"][0]["diagnostics"].as_str().ok_or("words")?;
+    for part in [
+        "cannot be made readable this way",
+        &format!("in the composition {VERSION_ONE}"),
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    assert!(!said.contains("as the server gives it"), "{said}");
     Ok(())
 }

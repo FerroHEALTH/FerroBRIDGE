@@ -326,3 +326,50 @@ fn a_group_whose_own_result_is_not_told_says_so_and_stays_a_group() -> Result<()
     }
     Ok(())
 }
+
+/// What the outcome of the Bundle `answer` says.
+fn outcome(answer: &Value) -> Result<String, Box<dyn Error>> {
+    Ok(resources(answer)?
+        .iter()
+        .filter(|resource| resource["resourceType"] == "OperationOutcome")
+        .map(Value::to_string)
+        .collect())
+}
+
+#[test]
+fn a_susceptibility_of_a_panel_without_a_value_is_told_beside_the_report()
+-> Result<(), Box<dyn Error>> {
+    for (flag, told) in [("R", true), ("H", false)] {
+        let mut bundle = two_organisms()?;
+        for entry in bundle["entry"].as_array_mut().ok_or("the entries")? {
+            let result = &mut entry["resource"];
+            if result["valueCodeableConcept"]["coding"][0]["code"] == "resistant" {
+                result["interpretation"] = serde_json::json!([{ "coding": [{
+                    "system": "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+                    "code": flag,
+                    "display": flag
+                }]}]);
+            }
+        }
+        for (set, files, context) in SETS {
+            let mut stored = store(set, &bundle)?;
+            let grouped = outcome(&answered(files, context, &stored)?)?;
+            assert!(!grouped.contains("the organism of"), "{set}: {grouped}");
+            for event in stored["content"][0]["data"]["events"]
+                .as_array_mut()
+                .ok_or("the events")?
+            {
+                if event["name"]["value"] == "Result with results of its own" {
+                    event["name"]["value"] = Value::from("Panel of results");
+                }
+            }
+            let said = outcome(&answered(files, context, &stored)?)?;
+            assert_eq!(
+                told,
+                said.contains("the organism of a susceptibility result"),
+                "{set} {flag}: {said}"
+            );
+        }
+    }
+    Ok(())
+}

@@ -35,8 +35,9 @@ use crate::facade::draft;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::Body;
-use crate::facade::handlers::laboratory_group;
 use crate::facade::handlers::laboratory_group::Held;
+use crate::facade::handlers::laboratory_group::read_in;
+use crate::facade::handlers::laboratory_group::report_of;
 use crate::facade::handlers::not_given::NotGiven;
 use crate::facade::handlers::render;
 use crate::facade::handlers::subset;
@@ -216,6 +217,9 @@ pub(crate) async fn assemble(
     .await
     .or_else(|refused| not_given(refused, (COMPOSITION, id), (version, &*composition), &entry))?;
     render::log_outcome(&own);
+    if let Some(uncarried) = entry.uncarried() {
+        subset::mark_beside(&mut own.body, uncarried, None);
+    }
     if later_draft {
         subset::mark_later_draft(&mut own.body);
     }
@@ -444,15 +448,22 @@ impl Placed {
         read.goes_out(resource_type, id)?;
         let version = &read.version;
         let entry = entry_named(&self.program, &read.composition, binding, id)?;
-        if !entry.is_admitted() {
+        let told_apart = !entry.is_admitted() || entry.uncarried().is_some();
+        let place = if told_apart && entry.standing().is_some() {
             let held = Held {
                 ehr_id: &self.ehr_id,
                 version,
                 composition: &read.composition,
             };
+            Some(report_of(facade, client, held, &entry).await?)
+        } else {
+            None
+        };
+        if let Some(ref place) = place
+            && !entry.is_admitted()
+        {
             let named = format!("{resource_type}/{}", id.as_str());
-            let report = laboratory_group::report_of(facade, client, held, &entry).await?;
-            return Err(of_another_result(&named, &report).into());
+            return Err(of_another_result(&named, place).into());
         }
         let order = orders::standing_of(
             facade,
@@ -484,6 +495,10 @@ impl Placed {
                 &entry,
             )
         })?;
+        if let Some(uncarried) = entry.uncarried() {
+            let place = place.map(|place| read_in(&BTreeSet::from([place])));
+            subset::mark_beside(&mut rendered.body, uncarried, place);
+        }
         if read.later_draft {
             subset::mark_later_draft(&mut rendered.body);
         }

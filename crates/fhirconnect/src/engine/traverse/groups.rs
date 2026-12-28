@@ -10,7 +10,7 @@
 //! test name (at0005) of the event says. A mapping compares a path with fixed
 //! values only, so a run out to FHIR reads the composition with the answer in
 //! the `uid` of each analyte of such a panel, which no record is ever written
-//! with ([`told`]). No specification governs this: our own design.
+//! with. No specification governs this: our own design.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -32,6 +32,22 @@ const GROUP: &str = "Result with results of its own";
 /// The name of the event of a panel that has none.
 const PANEL: &str = "Panel of results";
 
+/// The element of a FHIR `Observation` that lists the results that belong to it.
+pub const HAS_MEMBER: &str = "hasMember";
+
+/// The code systems of a flag of a result whose codes [`SUSCEPTIBILITIES`] are.
+const FLAG_SYSTEMS: [&str; 2] = [
+    "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+    "http://terminology.hl7.org/CodeSystem/v2-0078",
+];
+
+/// The flags that judge the susceptibility of an organism.
+// NOTE: HL7 Terminology, ValueSet v3-ObservationInterpretationSusceptibility 3.0.0: every code
+// below `_ObservationInterpretationSusceptibility`. HL7 v2 table 0078 spells the same flags so.
+const SUSCEPTIBILITIES: [&str; 11] = [
+    "I", "IE", "MS", "NCL", "NS", "R", "S", "SDD", "SYN-R", "SYN-S", "VS",
+];
+
 /// What a mapping reads as the `uid` of the result a group is about.
 const OWN_MARK: &str = "ferrobridge:result-of-its-group";
 
@@ -43,6 +59,8 @@ const MEMBER_MARK: &str = "ferrobridge:belongs-to-another-result";
 pub enum Standing {
     /// It is the one the others of its event belong to, such as an organism.
     Own,
+    /// It is the one its event is about, and the event holds no other.
+    Alone,
     /// It belongs to that one.
     Member,
     /// It is in a group whose own result the record does not tell: none carries
@@ -51,8 +69,9 @@ pub enum Standing {
     /// It is in one of several events without a name, so it can belong to another
     /// result and the record does not say so.
     Unplaced,
-    /// It is in a panel that has no result of its own.
-    OfAPanel,
+    /// It is a susceptibility of an organism the record does not name with it: it
+    /// stands in the event of the report, or in a panel without a result of its own.
+    Susceptibility,
 }
 
 impl Standing {
@@ -60,16 +79,33 @@ impl Standing {
     /// that is mapped as any other.
     const fn mark(self) -> Option<&'static str> {
         match self {
-            Self::Own => Some(OWN_MARK),
+            Self::Own | Self::Alone => Some(OWN_MARK),
             Self::Member | Self::Untold => Some(MEMBER_MARK),
-            Self::Unplaced | Self::OfAPanel => None,
+            Self::Unplaced | Self::Susceptibility => None,
+        }
+    }
+
+    /// Returns what the record holds of the result, or of what it is about, that a
+    /// resource of it alone does not carry; `None` where that is nothing, or no
+    /// resource is given.
+    #[must_use]
+    pub const fn uncarried(self) -> Option<&'static str> {
+        match self {
+            Self::Own => Some(HAS_MEMBER),
+            Self::Unplaced => {
+                Some("the result this one may belong to, which the record does not name")
+            }
+            Self::Susceptibility => Some(
+                "the organism of a susceptibility result, which the record does not name with it",
+            ),
+            Self::Alone | Self::Member | Self::Untold => None,
         }
     }
 }
 
 /// Returns how each result of the laboratory reports in `composition` stands to
-/// the others of its event, by its JSON pointer. A result of the report itself,
-/// which is in no panel, is not among them.
+/// the others of its event, by its JSON pointer. One of which that says nothing, such
+/// as a potassium in the report itself or in a panel, is not among them.
 #[must_use]
 pub fn standings(composition: &Value) -> BTreeMap<String, Standing> {
     let mut found = BTreeMap::new();
@@ -80,7 +116,7 @@ pub fn standings(composition: &Value) -> BTreeMap<String, Standing> {
                 Some(GROUP) => Event::Group,
                 Some(PANEL) => Event::Panel,
                 _ if several => Event::Unnamed,
-                _ => continue,
+                _ => Event::Report,
             };
             let results: Vec<(usize, &Value)> = items(event)
                 .iter()
@@ -88,10 +124,13 @@ pub fn standings(composition: &Value) -> BTreeMap<String, Standing> {
                 .filter(|(_, item)| holds(item, ANALYTE))
                 .collect();
             let own = own_of(event, &results);
-            for (at, _) in &results {
+            for (at, result) in &results {
                 let standing = match (kind, own) {
-                    (Event::Panel, _) => Standing::OfAPanel,
+                    (Event::Panel, _) if judged(&results) => Standing::Susceptibility,
+                    (Event::Report, _) if judged(&[(*at, *result)]) => Standing::Susceptibility,
+                    (Event::Panel | Event::Report, _) => continue,
                     (Event::Unnamed, _) if results.len() == 1 => Standing::Unplaced,
+                    (_, Some(own)) if own == *at && results.len() == 1 => Standing::Alone,
                     (_, Some(own)) if own == *at => Standing::Own,
                     (_, Some(_)) => Standing::Member,
                     (Event::Group, None) => Standing::Untold,
@@ -103,6 +142,23 @@ pub fn standings(composition: &Value) -> BTreeMap<String, Standing> {
         }
     }
     found
+}
+
+/// Returns the standing at the JSON pointer `place`, or that of a susceptibility below
+/// it, that makes a resource of the place say less than the record
+/// ([`Standing::uncarried`]).
+pub(super) fn beside(standings: &BTreeMap<String, Standing>, place: &str) -> Option<Standing> {
+    let own = standings.get(place).copied();
+    let below = || {
+        standings.iter().any(|(pointer, standing)| {
+            *standing == Standing::Susceptibility
+                && pointer
+                    .strip_prefix(place)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
+    };
+    own.or_else(|| below().then_some(Standing::Susceptibility))
+        .filter(|standing| standing.uncarried().is_some())
 }
 
 /// Whether a laboratory report in `node` has several events that no name tells
@@ -161,6 +217,8 @@ enum Event {
     Panel,
     /// One of several that have no such name.
     Unnamed,
+    /// The report, the one event that has no such name.
+    Report,
 }
 
 /// Returns every laboratory result entry at `node` or below it, in the sections
@@ -195,6 +253,12 @@ fn items(event: &Value) -> &[Value] {
     items.map_or_default(Vec::as_slice)
 }
 
+/// Returns what the cluster `result` holds.
+fn items_of(result: &Value) -> &[Value] {
+    let items = result.get("items").and_then(Value::as_array);
+    items.map_or_default(Vec::as_slice)
+}
+
 /// Returns the name of `event`.
 fn name_of(event: &Value) -> Option<&str> {
     event.pointer("/name/value").and_then(Value::as_str)
@@ -214,12 +278,44 @@ fn own_of(event: &Value, results: &[(usize, &Value)]) -> Option<usize> {
     let test = code_in(items(event), "at0005")?;
     let mut alike = results
         .iter()
-        .filter(|(_, result)| {
-            let held = result.get("items").and_then(Value::as_array);
-            held.and_then(|held| code_in(held, "at0024")) == Some(test)
-        })
+        .filter(|(_, result)| code_in(items_of(result), "at0024") == Some(test))
         .map(|(at, _)| *at);
     alike.next().filter(|_| alike.next().is_none())
+}
+
+/// Whether one of `results` has a flag of [`SUSCEPTIBILITIES`].
+fn judged(results: &[(usize, &Value)]) -> bool {
+    results.iter().any(|(_, result)| {
+        // NOTE: CLUSTER.laboratory_test_analyte.v1: at0004 holds the flags, and several of them
+        // stand in the mappings of one text ([`crate::engine::library::flags`]).
+        let Some(value) = items_of(result)
+            .iter()
+            .find(|item| item.get("archetype_node_id").and_then(Value::as_str) == Some("at0004"))
+            .and_then(|item| item.get("value"))
+        else {
+            return false;
+        };
+        let mapped = value.get("mappings").and_then(Value::as_array);
+        let targets = mapped
+            .into_iter()
+            .flatten()
+            .filter_map(|one| one.get("target"));
+        targets
+            .chain(value.get("defining_code"))
+            .any(is_susceptibility)
+    })
+}
+
+/// Whether the `CODE_PHRASE` `flag` is one of [`SUSCEPTIBILITIES`].
+fn is_susceptibility(flag: &Value) -> bool {
+    let system = flag
+        .pointer("/terminology_id/value")
+        .and_then(Value::as_str);
+    let code = flag.get("code_string").and_then(Value::as_str);
+    system
+        .and_then(|system| system.split('(').next())
+        .is_some_and(|system| FLAG_SYSTEMS.contains(&system))
+        && code.is_some_and(|code| SUSCEPTIBILITIES.contains(&code))
 }
 
 /// Returns the code the element `node_id` among `items` states with its code
@@ -244,6 +340,7 @@ fn code_in<'v>(items: &'v [Value], node_id: &str) -> Option<(Option<&'v str>, &'
 
 #[cfg(test)]
 mod tests {
+    use super::FLAG_SYSTEMS;
     use super::GROUP;
     use super::PANEL;
     use super::Standing;
@@ -304,9 +401,61 @@ mod tests {
     }
 
     #[test]
-    fn a_panel_without_a_value_never_has_a_result_of_its_own() {
+    fn the_one_result_of_a_group_has_no_others() {
+        assert_eq!(
+            vec![Standing::Alone],
+            standing(&[event(GROUP, "culture", &["culture"])])
+        );
+    }
+
+    /// Gives the first result of `event` the flag `code` of `system`, as the one code of
+    /// its text or, `joined`, as one of several.
+    fn flag(event: &mut Value, (system, code): (&str, &str), joined: bool) {
+        let phrase = json!({ "terminology_id": { "value": system }, "code_string": code });
+        let value = if joined {
+            let high = json!({ "terminology_id": { "value": system }, "code_string": "H" });
+            json!({ "value": "Two flags", "mappings": [{ "target": high }, { "target": phrase }] })
+        } else {
+            json!({ "value": "One flag", "defining_code": phrase })
+        };
+        event["data"]["items"][1]["items"]
+            .as_array_mut()
+            .expect("the elements of the result")
+            .push(json!({ "archetype_node_id": "at0004", "value": value }));
+    }
+
+    #[test]
+    fn a_panel_without_a_value_says_something_only_with_a_susceptibility() {
         let panel = event(PANEL, "panel", &["panel", "other"]);
-        assert_eq!(vec![Standing::OfAPanel; 2], standing(&[panel]));
+        assert_eq!(
+            Vec::<Standing>::new(),
+            standing(std::slice::from_ref(&panel))
+        );
+        for joined in [false, true] {
+            for (code, expected) in [
+                ("R", vec![Standing::Susceptibility; 2]),
+                ("SYN-S", vec![Standing::Susceptibility; 2]),
+                ("H", vec![]),
+                ("POS", vec![]),
+            ] {
+                for system in FLAG_SYSTEMS {
+                    let mut panel = panel.clone();
+                    flag(&mut panel, (system, code), joined);
+                    assert_eq!(expected, standing(&[panel]), "{system} {code} {joined}");
+                }
+            }
+        }
+        let mut local = panel;
+        flag(&mut local, ("http://example.org/flags", "R"), false);
+        assert_eq!(Vec::<Standing>::new(), standing(&[local]));
+    }
+
+    #[test]
+    fn a_susceptibility_in_the_report_itself_names_no_organism_and_its_neighbour_is_no_part_of_it()
+    {
+        let mut report = event("Any event", "report", &["antibiotic", "potassium"]);
+        flag(&mut report, (FLAG_SYSTEMS[0], "S"), false);
+        assert_eq!(vec![Standing::Susceptibility], standing(&[report]));
     }
 
     #[test]

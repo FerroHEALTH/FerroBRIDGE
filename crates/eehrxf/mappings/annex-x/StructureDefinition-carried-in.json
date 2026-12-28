@@ -1,0 +1,59 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "carried-in",
+  "url": "https://ferrobridge.eu/fhir/StructureDefinition/carried-in",
+  "name": "CarriedIn",
+  "title": "Where the results a laboratory result belongs with are read",
+  "status": "active",
+  "experimental": false,
+  "date": "2026-12-28",
+  "publisher": "Cadasto B.V.",
+  "description": "Where to read a laboratory result together with the results it belongs with, such as the report of an organism and its susceptibility, in words that name the resource. It stands on the tag SUBSETTED of the resource, beside the extension not-carried.",
+  "copyright": "Cadasto B.V., under the Business Source License 1.1.",
+  "fhirVersion": "4.0.1",
+  "kind": "complex-type",
+  "abstract": false,
+  "context": [
+    {
+      "type": "element",
+      "expression": "Coding"
+    }
+  ],
+  "type": "Extension",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Extension",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "Extension",
+        "path": "Extension",
+        "short": "Where the results a laboratory result belongs with are read",
+        "definition": "Where to read a laboratory result together with the results it belongs with, such as the report of an organism and its susceptibility, in words that name the resource. It stands on the tag SUBSETTED of the resource, beside the extension not-carried.",
+        "min": 0,
+        "max": "*"
+      },
+      {
+        "id": "Extension.extension",
+        "path": "Extension.extension",
+        "max": "0"
+      },
+      {
+        "id": "Extension.url",
+        "path": "Extension.url",
+        "fixedUri": "https://ferrobridge.eu/fhir/StructureDefinition/carried-in"
+      },
+      {
+        "id": "Extension.value[x]",
+        "path": "Extension.value[x]",
+        "short": "Where the results a laboratory result belongs with are read",
+        "definition": "Where to read a laboratory result together with the results it belongs with, such as the report of an organism and its susceptibility, in words that name the resource. It stands on the tag SUBSETTED of the resource, beside the extension not-carried.",
+        "min": 1,
+        "type": [
+          {
+            "code": "string"
+          }
+        ]
+      }
+    ]
+  }
+}
