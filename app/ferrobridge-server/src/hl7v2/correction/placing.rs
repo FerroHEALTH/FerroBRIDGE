@@ -93,10 +93,7 @@ fn in_blocks(report: &Report) -> impl Iterator<Item = (&Stored, &Block)> {
 /// # Errors
 ///
 /// Returns the place among `planned` of a result that has none for certain, with why.
-pub(super) fn places(
-    report: &Report,
-    planned: &[Planned<'_, '_>],
-) -> Places {
+pub(super) fn places(report: &Report, planned: &[Planned<'_, '_>]) -> Places {
     let is_changed = planned.iter().any(alters);
     let each = planned.iter().enumerate();
     each.map(|(index, one)| {
