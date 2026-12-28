@@ -15,12 +15,14 @@
 //! bridge's credentials, or failing) is `AR`, so the sender resends it later.
 
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
+use ferrobridge_hl7v2::map::terminology::Contradicted;
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
 use crate::facade::status::is_no_answer;
+use crate::hl7v2::answer::authority::Unsettled;
 use crate::hl7v2::correction;
 use crate::hl7v2::document;
 use crate::hl7v2::intake::PID_30;
@@ -32,6 +34,7 @@ use crate::hl7v2::times;
 use crate::hl7v2::vaccination;
 use crate::hl7v2::visit::stored;
 
+pub mod authority;
 mod receiver;
 pub mod tally;
 pub(super) mod vaccinations;
@@ -107,6 +110,12 @@ pub enum Settled {
     /// terminology server's registry does not settle, so the patient carries
     /// an identifier with no system.
     Unregistered(Vec<Unsettled>),
+    /// A patient number names an authority by a name the registry holds for a domain of
+    /// the source, and by a universal id the registry does not hold for it.
+    Contradicted(Vec<(Location, Contradicted)>),
+    /// The patient numbers at these places name an authority by a name of one system, and
+    /// by a universal id that is a domain of the source and has another type.
+    Misnamed(Vec<Location>),
     /// A document message has this event (MSH-9.2), which brings no new
     /// document with its content.
     DocumentEvent(String),
@@ -143,45 +152,6 @@ pub enum Settled {
     Unidentified(crate::hl7v2::intake::Unidentified),
 }
 
-/// A PID-3 assigning authority the identifier registry did not settle.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Unsettled {
-    /// The assigning authority searched.
-    pub authority: String,
-    /// The `uri` of each registration: none, or more than one.
-    pub systems: Vec<String>,
-}
-
-/// Returns each PID-3 assigning authority the registry left unsettled in a
-/// run's `outcomes`, each once.
-///
-/// The patient's identifier is the source identifier the identity source is
-/// asked by, so one with no system refuses the message before the ingest.
-#[must_use]
-pub fn unsettled(outcomes: &[Outcome]) -> Vec<Unsettled> {
-    let mut found: Vec<Unsettled> = Vec::new();
-    for outcome in outcomes {
-        let (at, authority, systems) = match outcome {
-            Outcome::Unregistered { at, authority, .. } => (at, authority, Vec::new()),
-            Outcome::RegistryAmbiguous {
-                at,
-                authority,
-                systems,
-                ..
-            } => (at, authority, systems.clone()),
-            _ => continue,
-        };
-        let unsettled = Unsettled {
-            authority: authority.clone(),
-            systems,
-        };
-        if at.segment == "PID" && at.field == Some(3) && !found.contains(&unsettled) {
-            found.push(unsettled);
-        }
-    }
-    found
-}
-
 /// Returns where each result is whose value a run carried into no value, and
 /// each code without a translation that is needed, from its `outcomes`.
 #[must_use]
@@ -197,33 +167,6 @@ pub fn lost(outcomes: &[Outcome]) -> Vec<Location> {
             _ => None,
         })
         .collect()
-}
-
-impl Unsettled {
-    /// Returns the `ERR` of the authority, at PID-3.
-    fn error(&self) -> Error {
-        Error {
-            severity: Severity::Error,
-            locations: vec![Location::segment("PID", 1).with_field(3)],
-            code: ErrorCode::Application,
-            text: self.text(),
-        }
-    }
-
-    /// Returns what PID-3 lacks, for an `ERR` text.
-    fn text(&self) -> String {
-        if self.systems.is_empty() {
-            return format!(
-                "PID-3 names the assigning authority {}, which no identifier NamingSystem on the terminology server registers, so the patient identifier has no system",
-                self.authority
-            );
-        }
-        format!(
-            "PID-3 names the assigning authority {}, which more than one identifier NamingSystem on the terminology server registers ({}), so the patient identifier has no system",
-            self.authority,
-            self.systems.join(", ")
-        )
-    }
 }
 
 /// What the sender is told of results whose time nobody states.
@@ -290,10 +233,9 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         | Settled::Unrecorded
         | Settled::Unstored
         | Settled::PatientBusy => receiver::of_receiver(settled),
-        Settled::Unregistered(unsettled) => (
-            Code::Error,
-            unsettled.iter().map(Unsettled::error).collect(),
-        ),
+        Settled::Unregistered(unsettled) => authority::of_unregistered(unsettled),
+        Settled::Contradicted(contradicted) => authority::of_contradicted(contradicted),
+        Settled::Misnamed(places) => authority::of_misnamed(places),
         Settled::DocumentEvent(event) => other_event(event),
         Settled::Grouped(at) => (Code::Error, vec![grouped(at)]),
         Settled::Status(fault) => fault.answer(),
@@ -387,6 +329,8 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "patient-domains-missing",
             "the source names no patient_domains, so no patient of its sender can be taken",
         )),
+        Settled::Contradicted(_) => Some(("authority-without-universal-id", authority::WITHOUT_ID)),
+        Settled::Misnamed(_) => Some(("authority-id-of-wrong-type", authority::MISNAMED)),
         Settled::PatientNumber(refusal) => Some((
             match refusal.why {
                 Why::Missing => "patient-number-missing",
@@ -753,14 +697,28 @@ fn of_map_error(error: &MapError) -> (Code, Vec<Error>) {
         ),
         MapError::NoMessageHeader { .. } => (Code::Error, ErrorCode::Application, None),
     };
+    let text = match error {
+        // A sender takes an `AR` for a request to send again, which changes nothing here.
+        MapError::NoMessageMap { .. } => {
+            format!("{error}: this receiver does not take this message, so do not send it again")
+        }
+        _ => error.to_string(),
+    };
     (
         code,
         vec![Error {
             severity: Severity::Error,
             locations: at.into_iter().collect(),
             code: error_code,
-            text: error.to_string(),
+            text,
         }],
+    )
+}
+
+/// Returns what the sender is told when its message took `names` out of the record.
+fn taken_out(names: &str) -> String {
+    format!(
+        "the record held {names}, which another application can have written, with what this message replaces or takes out: it is no longer in the record, and the version before still holds it. Record it again if it is still true"
     )
 }
 

@@ -22,6 +22,8 @@ use fhirconnect::engine::arrival::Place;
 use fhirconnect::engine::kept::settled::agree;
 use fhirconnect::engine::kept::settled::member;
 use fhirconnect::engine::kept::settled::one_instant;
+use fhirconnect::engine::outcome::Loss;
+use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::seam::identity::DerivedIdentity;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::model::ast::keyword::Direction;
@@ -48,6 +50,7 @@ use crate::facade::programs::Loaded;
 use crate::terminology::failed_upstream;
 
 use super::Sent;
+use super::mapped::own_element;
 use super::merge::defaulted;
 
 impl Ingest<'_> {
@@ -72,9 +75,10 @@ impl Ingest<'_> {
             return Ok(Vec::new());
         }
         let after = self
-            .read_back(program, &target.isolate(next))
+            .read_out(program, &target.isolate(next))
             .await
-            .map_err(|error| engine_refusal(&error))?;
+            .map_err(|error| engine_refusal(&error))?
+            .into_value();
         let read = Read {
             sent: sent.document,
             before: self.readable(program, &target.isolate(standing)).await?,
@@ -112,16 +116,16 @@ impl Ingest<'_> {
         Ok(changed.into_iter().collect())
     }
 
-    /// Returns the resource `composition` reads as.
+    /// Runs `composition` out to FHIR.
     ///
     /// The status of an order is not in it, and was held against the record
     /// before ([`crate::facade::ingest::order`]), so each reads as an order no
     /// step names.
-    async fn read_back(
+    async fn read_out(
         &self,
         program: &Loaded,
         composition: &CanonicalComposition,
-    ) -> Result<Value, EngineError> {
+    ) -> Result<Outcome<Value>, EngineError> {
         self.translator
             .run(crate::terminology::Direction::ToFhir, |terminology| {
                 engine::outbound(
@@ -134,7 +138,6 @@ impl Ingest<'_> {
                 )
             })
             .await
-            .map(fhirconnect::engine::outcome::Outcome::into_value)
     }
 
     /// Returns the resource `composition` reads as, or nothing when it does not
@@ -148,13 +151,50 @@ impl Ingest<'_> {
         program: &Loaded,
         composition: &CanonicalComposition,
     ) -> Result<Option<Value>, Refused> {
-        match self.read_back(program, composition).await {
-            Ok(value) => Ok(Some(value)),
+        let shown = self.shown(program, composition).await?;
+        Ok(shown.map(Outcome::into_value))
+    }
+
+    /// Returns the run that reads `composition` out to FHIR, with what it left unread, or
+    /// nothing when it does not map back.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a terminology server that did not answer.
+    pub(super) async fn shown(
+        &self,
+        program: &Loaded,
+        composition: &CanonicalComposition,
+    ) -> Result<Option<Outcome<Value>>, Refused> {
+        match self.read_out(program, composition).await {
+            Ok(shown) => Ok(Some(shown)),
             Err(error) if failed_upstream(&error) => Err(engine_refusal(&error)),
             // NOTE: no specification governs this: our own design; the caller refuses what it
             // cannot show to stand, so a composition no reader can read is no error of its own.
             Err(_) => Ok(None),
         }
+    }
+
+    /// Returns the run that reads `built`, what an update maps to, out beside `standing`, to be
+    /// held against `shown`, that of the standing entry; `None` when that left nothing unread, so
+    /// that nothing asks what the update changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a terminology server that did not answer, and a `500` when the
+    /// entries of a composition cannot be named.
+    pub(super) async fn shown_after(
+        &self,
+        program: &Loaded,
+        shown: &Outcome<Value>,
+        (standing, built): (&CanonicalComposition, &CanonicalComposition),
+    ) -> Result<Option<Outcome<Value>>, Refused> {
+        let mut warnings = shown.warnings().iter();
+        if !warnings.any(|warning| matches!(*warning.loss(), Loss::Unread { .. })) {
+            return Ok(None);
+        }
+        let built = under_its_name(program, standing, alike(standing, built))?;
+        self.shown(program, &built).await
     }
 }
 
@@ -271,10 +311,7 @@ fn written(
         }
         let own = |target: &FhirTarget| {
             let path = locate(&Value::Null, target.resolved(), &Occurrence::default());
-            let own = path
-                .strip_prefix(kind)
-                .is_some_and(|rest| rest.starts_with('.'));
-            element_of(&path).filter(|_| own).map(String::from)
+            own_element(kind, &path).map(String::from)
         };
         let mut elements: Vec<String> = match within {
             Some(within) => vec![within.to_owned()],
@@ -319,8 +356,35 @@ fn written(
 
 /// Returns the element of a resource that `path`, a FHIRPath from the type of
 /// the resource on, stands in, without its index.
-fn element_of(path: &str) -> Option<&str> {
+pub(super) fn element_of(path: &str) -> Option<&str> {
     path.split('.').nth(1)?.split('[').next()
+}
+
+/// Returns `built` with its entry under the `uid` of that of `standing`, which it keeps
+/// ([`super::unread`]) and which goes out as an identifier where the entry has no number.
+///
+/// # Errors
+///
+/// Returns a `500` when the entries of a composition cannot be named.
+fn under_its_name(
+    program: &Loaded,
+    standing: &CanonicalComposition,
+    built: CanonicalComposition,
+) -> Result<CanonicalComposition, Refused> {
+    let entry_of = |composition: &CanonicalComposition| {
+        engine::entry::entry_of(program.program(), program.index(), composition)
+    };
+    let (Some(stood), Some(entry)) = (entry_of(standing)?, entry_of(&built)?) else {
+        return Ok(built);
+    };
+    let uid = stood.item(standing).and_then(|item| item.get("uid"));
+    let (Some(uid), Some(mut item)) = (uid, entry.item(&built).cloned()) else {
+        return Ok(built);
+    };
+    if let Some(members) = item.as_object_mut() {
+        members.insert(String::from("uid"), uid.clone());
+    }
+    Ok(entry.replaced(&built, item).unwrap_or(built))
 }
 
 /// Returns `built` as it is read beside `standing`: under the `uid` of that, and

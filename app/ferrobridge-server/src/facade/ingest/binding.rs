@@ -9,6 +9,8 @@
     reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
 )]
 
+use std::collections::BTreeSet;
+
 use fhirconnect::engine::arrival::{Arrival, Reached};
 use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::library::Library;
@@ -60,6 +62,9 @@ use super::refusal::engine_refusal;
 use super::refusal::store_refusal;
 use super::replace::Part;
 use super::several::Several;
+
+/// The resource whose results share one entry of the record.
+const REPORT: &str = "DiagnosticReport";
 
 /// Returns the consumed-source key of one resource: its `resourceType`, `id`
 /// and `meta.versionId`, or nothing when it has no `id`.
@@ -342,7 +347,8 @@ impl Ingest<'_> {
                 Some(part) => part.holding(program, built.value())?,
                 None => None,
             };
-            let consumed = self.consumed_by(program, &built);
+            let mut consumed = self.consumed_by(program, &built);
+            consumed.extend(self.entered_by(program, &built));
             let (missing, through) = super::meaning::not_kept(
                 (self.translator, self.demographics),
                 program,
@@ -354,7 +360,13 @@ impl Ingest<'_> {
             .await?;
             (missing, through, None)
         };
-        let consumed = built.consumed().to_vec();
+        let mut consumed = built.consumed().to_vec();
+        let entered = through.iter().map(|(literal, _)| literal);
+        consumed.extend(
+            entered
+                .filter(|literal| !built.consumed().contains(literal))
+                .cloned(),
+        );
         let subject = built.subject().to_vec();
         let arrived = built.arrived().to_vec();
         let reached = built.reached().to_vec();
@@ -391,6 +403,46 @@ impl Ingest<'_> {
         let consumed = built.consumed().iter();
         consumed
             .filter_map(|literal| Some((literal.clone(), fetch(literal)?)))
+            .collect()
+    }
+
+    /// Returns each resource that `built` holds with the one that refers to it, where no
+    /// mapping stores a resource of that type on its own, with the literal reference to it: the
+    /// `Device` of a `DeviceUseStatement`, or the `Medication` of a `MedicationStatement`.
+    ///
+    /// A `reference` mapping writes such a resource into the entry of the one that refers to it
+    /// (FHIRconnect v1.0.0 `types-of-mappings/concept-type/concept-mappings.adoc`). A contained
+    /// one is judged with the resource itself. A program that reads a report answers none: the
+    /// results and the specimens of a report stay entries that no mapping takes on its own, since
+    /// its results have a check of their own ([`fhirconnect::engine::kept::unfit`]) and a member of
+    /// a panel cannot be held against what is read back. No specification says what becomes of the
+    /// entry of a Bundle that holds one: our own design.
+    fn entered_by(
+        &self,
+        program: &Loaded,
+        built: &fhirconnect::engine::outcome::Outcome<CanonicalComposition>,
+    ) -> Vec<(String, fhir_types::codec::Value)> {
+        let mut types = fhirconnect::engine::kept::entered::entered(program.program());
+        let own = program.program().resource();
+        if own.as_str() == REPORT || types.iter().any(|kind| kind.as_str() == REPORT) {
+            return Vec::new();
+        }
+        types.retain(|kind| !self.programs.supports(kind.as_str()));
+        let arrived: BTreeSet<&str> = built
+            .arrived()
+            .iter()
+            .filter_map(Arrival::reference)
+            .filter(|literal| !literal.starts_with('#'))
+            .filter(|literal| !built.consumed().iter().any(|taken| taken == literal))
+            .collect();
+        arrived
+            .into_iter()
+            .filter_map(|literal| {
+                let found = types
+                    .iter()
+                    .find_map(|kind| self.references.fetch(literal, kind).ok().flatten())?;
+                Some((literal.to_owned(), found))
+            })
             .collect()
     }
 

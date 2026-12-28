@@ -32,8 +32,10 @@ use fhirconnect::engine::traverse::groups::unnamed_events;
 use fhirconnect::engine::traverse::occurrence::occurrences;
 use fhirconnect::resolve::program::Program;
 use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::index::ResolvedNode;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::template::PathError;
+use openehr_rm::v1_2::paths::RmPath;
 
 /// Where in a composition one entry a program maps sits.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,6 +200,13 @@ impl Entry {
         self.pointer.is_empty() || self.others.is_empty()
     }
 
+    /// Returns the JSON pointer of the entry in the composition it was named in, empty for
+    /// the composition itself.
+    #[must_use]
+    pub fn pointer(&self) -> &str {
+        &self.pointer
+    }
+
     /// Returns the entry's item in `composition`.
     #[must_use]
     pub fn item<'c>(&self, composition: &'c CanonicalComposition) -> Option<&'c serde_json::Value> {
@@ -269,13 +278,36 @@ pub(crate) fn contains(value: &serde_json::Value, node: &serde_json::Value) -> b
     }
 }
 
+/// Returns the template nodes at `path`, whose steps each name an attribute and a node id, an
+/// `ELEMENT` also as the node of its value.
+pub(crate) fn nodes_at<'i>(index: &'i WebTemplateIndex, path: &str) -> Vec<&'i ResolvedNode> {
+    let at = |path: &str| {
+        path.parse::<RmPath>()
+            .map_or_default(|path| index.all_at_rm_path(&path))
+    };
+    let own = at(path);
+    if own.is_empty() {
+        at(&format!("{path}/value"))
+    } else {
+        own
+    }
+}
+
+/// Returns the name the template gives the node at `path`, never the one the record gives
+/// it, which can hold what a person typed.
+pub(crate) fn name_at(index: &WebTemplateIndex, path: &str) -> Option<String> {
+    let node = *nodes_at(index, path).first()?;
+    let name = node.flat_id().as_str().rsplit('/').next()?;
+    Some(name.replace('_', " "))
+}
+
 /// Whether `one` and `other` are one node of a record, however each is written.
 ///
 /// A number is what it says: `140` and `140.0` are one `Real`. A `_type` or a
 /// `null` on one side alone says nothing of the node: canonical JSON names the type
 /// where it differs from the one the definition gives (ITS-REST 1.1.0 overview,
 /// `_type`), and a node selected on its own has no definition around it.
-fn same(one: &serde_json::Value, other: &serde_json::Value) -> bool {
+pub(crate) fn same(one: &serde_json::Value, other: &serde_json::Value) -> bool {
     use serde_json::Value;
     let silent = |name: &str, held: &Value| name == "_type" || held.is_null();
     match (one, other) {

@@ -52,7 +52,7 @@ const TRIPLE: [(&str, &str); 3] = [
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn order_at(value: &serde_json::Value) -> Option<String> {
+pub(super) fn order_at(value: &serde_json::Value) -> Option<String> {
     if value["_type"] == "INSTRUCTION" {
         return Some(String::new());
     }

@@ -20,7 +20,8 @@
 )]
 
 use ferrobridge_hl7v2::map::zone::Zones;
-use ferrobridge_hl7v2::parse::{Field, Message, Segment};
+use ferrobridge_hl7v2::parse::authority::Authority;
+use ferrobridge_hl7v2::parse::{Field, Location, Message, Repetition, Segment};
 use fhir_types::codec::{Object, Value};
 
 use crate::hl7v2::times;
@@ -164,12 +165,21 @@ impl PatientEvent {
 /// Why a patient trigger names no patient the intake can key, with the
 /// field at fault.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("{segment}-{field} names no identifier the patient event can be keyed by")]
+#[error("{segment}-{field} {}", lacks(.segment))]
 pub struct Unidentified {
     /// The segment.
     pub segment: &'static str,
     /// The field.
     pub field: usize,
+}
+
+/// Returns what the field of `segment` lacks.
+fn lacks(segment: &str) -> &'static str {
+    if segment == MRG_1.segment {
+        "names no prior number to merge, so nobody is merged: it has to be of the assigning authority of a number of PID-3 in the patient_domains of the source, written the same in each part (CX.4), and be another number than that one"
+    } else {
+        "names no identifier the patient event can be keyed by"
+    }
 }
 
 /// Returns what `message` asks of the intake, `None` for a message that is
@@ -199,10 +209,9 @@ pub fn trigger(message: &Message) -> Option<Trigger> {
 /// message itself says in which zone; the face adds the zone of its sender.
 ///
 /// # Errors
-/// Returns [`Unidentified`] when a patient has no identifier in `domains`,
-/// when a merge names its patient first in another domain, or when MRG-1
-/// names an assigning authority other than the PID-3 it is paired with, so
-/// its system is not known.
+/// Returns [`Unidentified`] when a patient has no identifier in `domains`, or
+/// when MRG-1 has no other number of the authority that gave PID-3 a number in one
+/// of them, so nothing says who ends.
 pub fn events(
     message: &Message,
     bundle: &Value,
@@ -248,34 +257,170 @@ pub fn events(
                 .enumerate()
                 .map(|(index, mrg)| {
                     let patient = patients.get(index).ok_or(PID_3)?;
-                    // NOTE: our own design; MRG-1 is paired with the first PID-3, so that one has to be
-                    // in the source's domains, whatever the other repetitions name.
-                    let (system, survivor) = identifier(patient)
-                        .filter(|(system, _)| domains.holds(system))
-                        .ok_or(PID_3)?;
-                    let prior = mrg.field(1).and_then(|field| field.repetitions().first());
-                    let value = prior
-                        .and_then(|cx| cx.component(1))
-                        .and_then(|component| component.subcomponent(1))
-                        .filter(|value| !value.is_empty())
-                        .ok_or(MRG_1)?;
-                    let authority = |cx: Option<&ferrobridge_hl7v2::parse::Repetition>| {
-                        cx.and_then(|cx| cx.component(4))
-                            .map(|component| component.subcomponents().join("&"))
-                    };
-                    let survivor_cx = pids
-                        .get(index)
-                        .and_then(|pid| pid.field(3))
-                        .and_then(|field| field.repetitions().first());
-                    if authority(prior) != authority(survivor_cx) {
-                        return Err(MRG_1);
-                    }
-                    let merged = merge_statement(&system, value, &survivor);
-                    Ok(event(index, system, value.to_owned(), merged))
+                    let pair = pair((patient, pids.get(index).copied()), mrg, domains)?;
+                    let merged = merge_statement(pair.system, pair.prior, pair.survivor);
+                    let (system, prior) = (pair.system.to_owned(), pair.prior.to_owned());
+                    Ok(event(index, system, prior, merged))
                 })
                 .collect()
         }
     }
+}
+
+/// The numbers one MRG merges, both of one authority.
+struct Pair<'a> {
+    /// The identifier system of both, one of the source's domains.
+    system: &'a str,
+    /// The number of PID-3 that goes on.
+    survivor: &'a str,
+    /// The number of MRG-1 that ends.
+    prior: &'a str,
+    /// The repetition of MRG-1 that holds it, from 1.
+    place: usize,
+}
+
+/// Returns the number a repetition of PID-3 or MRG-1 holds, without the trailing
+/// blanks an `ST` may have (HL7 v2.5.1 §2.A.1.74).
+fn number(cx: &Repetition) -> Option<&str> {
+    let number = cx.text()?.trim_end_matches(' ');
+    (!number.is_empty()).then_some(number)
+}
+
+/// Who gave a number, by what the maps read its system from.
+#[derive(Debug, PartialEq, Eq)]
+enum Issuer<'a> {
+    /// The URI of an ISO or UUID universal id.
+    Universal(String),
+    /// Every part of any other `HD`: the name alone decides its system, so two
+    /// authorities can share the universal id.
+    Parts([Option<&'a str>; 3]),
+}
+
+/// Returns the assigning authority (CX.4) `cx` names, `None` for none.
+fn issuer(cx: &Repetition) -> Option<Issuer<'_>> {
+    let hd = cx.component(4)?;
+    let authority = Authority::of(|place| hd.subcomponent(place))?;
+    Some(match authority.uri() {
+        Some(uri) => Issuer::Universal(uri),
+        None => Issuer::Parts([1, 2, 3].map(|place| hd.subcomponent(place))),
+    })
+}
+
+/// Returns the numbers `mrg` merges: of the first of `domains` that numbers
+/// `patient`, written from `pid`, and whose authority has a number in MRG-1 too.
+///
+/// MRG-1 is not mapped, so the system of a prior number is known by its authority
+/// alone. A number the PID has from two authorities tells neither apart, and merges
+/// nobody: PID-2 and PID-4 are identifiers of the patient too, so what they say of a
+/// number of PID-3 counts. A number is never merged into itself.
+fn pair<'a>(
+    (patient, pid): (&'a Value, Option<&Segment>),
+    mrg: &'a Segment,
+    domains: &'a Domains,
+) -> Result<Pair<'a>, Unidentified> {
+    let numbers = |field: usize| {
+        let field = pid.and_then(|pid| pid.field(field));
+        field.map_or_default(Field::repetitions)
+    };
+    let priors = mrg.field(1).map_or_default(Field::repetitions);
+    let identifiers = identifiers_of(patient);
+    let mut refused = PID_3;
+    for domain in domains.accepted() {
+        let own = identifiers
+            .iter()
+            .filter(|(system, _)| *system == Some(domain.as_str()));
+        for (_, survivor) in own {
+            let issuers = |field: usize| {
+                let numbers = numbers(field).iter();
+                let same = numbers.filter(|cx| number(cx) == Some(*survivor));
+                same.map(issuer)
+            };
+            let mut listed = issuers(3);
+            let Some(own) = listed.next() else {
+                continue;
+            };
+            // The source names a system for a bare number of PID-3 alone.
+            let mut beside = issuers(2).chain(issuers(4)).flatten();
+            if listed.any(|other| other != own) || beside.any(|other| Some(other) != own) {
+                continue;
+            }
+            refused = MRG_1;
+            let prior = (1_usize..)
+                .zip(priors)
+                .filter(|(_, cx)| issuer(cx) == own)
+                .filter_map(|(place, cx)| Some((place, number(cx)?)))
+                .find(|(_, prior)| prior != survivor);
+            if let Some((place, prior)) = prior {
+                return Ok(Pair {
+                    system: domain,
+                    survivor,
+                    prior,
+                    place,
+                });
+            }
+        }
+    }
+    Err(refused)
+}
+
+/// Returns the place of each prior number in MRG-1 of `message`, a merge whose
+/// maps wrote `bundle`, that [`events`] merges nobody by.
+#[must_use]
+pub fn unmerged(message: &Message, bundle: &Value, domains: &Domains) -> Vec<Location> {
+    let (patients, pids) = (patients(bundle), segments(message, "PID"));
+    let mut places = Vec::new();
+    for (index, mrg) in segments(message, "MRG").into_iter().enumerate() {
+        let Some(patient) = patients.get(index) else {
+            continue;
+        };
+        let Ok(pair) = pair((patient, pids.get(index).copied()), mrg, domains) else {
+            continue;
+        };
+        let priors = mrg.field(1).map_or_default(Field::repetitions);
+        let merged = priors.get(pair.place.saturating_sub(1)).map(issuer);
+        for (place, cx) in (1_usize..).zip(priors) {
+            let is_merged = number(cx) == Some(pair.prior) && Some(issuer(cx)) == merged;
+            if number(cx).is_some() && !is_merged {
+                let mut at = Location::segment("MRG", index.saturating_add(1)).with_field(1);
+                at.repetition = Some(place);
+                places.push(at);
+            }
+        }
+    }
+    places
+}
+
+/// Returns the place of each number in MRG-1 of `message`, an A06 or A07, that its PID
+/// does not have. Such a message changes a visit and merges nobody.
+#[must_use]
+pub fn prior_beside_a_visit(message: &Message) -> Vec<Location> {
+    let mut places = Vec::new();
+    if message.message_type(1) != Some("ADT")
+        || !matches!(message.message_type(2), Some("A06" | "A07"))
+    {
+        return places;
+    }
+    let pids = segments(message, "PID");
+    let fields = pids
+        .iter()
+        .flat_map(|pid| [2, 3, 4].map(|field| pid.field(field)));
+    let current: Vec<&Repetition> = fields.flatten().flat_map(Field::repetitions).collect();
+    for (index, mrg) in segments(message, "MRG").into_iter().enumerate() {
+        let priors = mrg.field(1).map_or_default(Field::repetitions);
+        for (place, cx) in (1_usize..).zip(priors) {
+            // A number without its authority is taken for the same one with it.
+            let is_same = |held: &&Repetition| {
+                let (one, other) = (issuer(held), issuer(cx));
+                number(held) == number(cx) && (one.is_none() || other.is_none() || one == other)
+            };
+            if number(cx).is_some() && !current.iter().any(is_same) {
+                let mut at = Location::segment("MRG", index.saturating_add(1)).with_field(1);
+                at.repetition = Some(place);
+                places.push(at);
+            }
+        }
+    }
+    places
 }
 
 /// Returns whether `message` says anything of the patient's death, a value or
@@ -379,19 +524,6 @@ fn chosen(patient: &Value, domains: &Domains) -> Option<(String, String)> {
             .iter()
             .find(|(system, value)| *system == Some(domain.as_str()) && !value.is_empty())
             .map(|(_, value)| (domain.clone(), (*value).to_owned()))
-    })
-}
-
-/// Returns the system and value of the first identifier of `patient` that
-/// names both.
-fn identifier(patient: &Value) -> Option<(String, String)> {
-    let Some(Value::Array(identifiers)) = patient.get("identifier") else {
-        return None;
-    };
-    identifiers.iter().find_map(|identifier| {
-        let system = identifier.get("system").and_then(Value::as_str)?;
-        let value = identifier.get("value").and_then(Value::as_str)?;
-        (!system.is_empty() && !value.is_empty()).then(|| (system.to_owned(), value.to_owned()))
     })
 }
 

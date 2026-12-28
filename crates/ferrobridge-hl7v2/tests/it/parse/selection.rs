@@ -111,6 +111,63 @@ fn a_message_definition_naming_a_variant_of_another_structure_is_refused() {
     ));
 }
 
+// NOTE: HL7 v2.4 §3.3.12 names ADT_A09 for an A12, and v2.5.1 §3.3.12 names ADT_A12.
+#[test]
+fn a_cancelled_transfer_is_read_under_the_name_any_version_gives_it() {
+    for (message_type, version, structure) in [
+        ("ADT^A12^ADT_A09", "2.4", "ADT_A09"),
+        ("ADT^A12^ADT_A12", "2.5", "ADT_A12"),
+        ("ADT^A12^ADT_A12", "2.5.1", "ADT_A12"),
+        ("ADT^A12^ADT_A12", "2.8.2", "ADT_A12"),
+        ("ADT^A12^ADT_A12", "2.9.1", "ADT_A12"),
+        ("ADT^A12", "2.3.1", "ADT_A12"),
+        ("ADT^A12^ADT_A12", "2.4", "ADT_A12"),
+        ("ADT^A12^ADT_A09", "2.5.1", "ADT_A09"),
+        ("ADT^A12^ADT_A09", "2.9.1", "ADT_A12"),
+    ] {
+        assert_eq!(
+            select(&with_type_at(message_type, version)),
+            Ok(structure),
+            "{message_type} at {version}"
+        );
+    }
+}
+
+#[test]
+fn each_event_is_read_under_the_structure_its_own_version_names() {
+    let tables = hl7v2_types::message::LEGACY.iter();
+    let entries = tables.chain(hl7v2_types::message::LEGACY_EVENTS.iter());
+    let entries = entries.filter(|entry| {
+        ["ADT", "MDM", "ORU", "VXU"].contains(&entry.code) && !entry.event.is_empty()
+    });
+    let mut read = 0_usize;
+    for entry in entries {
+        let name = entry.structure.id;
+        let message_type = format!("{}^{}^{name}", entry.code, entry.event);
+        let found = select(&with_type_at(&message_type, entry.version));
+        assert!(
+            found.is_ok(),
+            "{message_type} at {}: {found:?}",
+            entry.version
+        );
+        read = read.saturating_add(1);
+    }
+    assert!(read > 0, "the tables name the structures");
+}
+
+#[test]
+fn a_structure_no_version_gives_the_event_stays_refused() {
+    for message_type in ["ADT^A12^ADT_A01", "ADT^A12^ADT_A05", "ADT^A02^ADT_A09"] {
+        assert!(
+            matches!(
+                select(&with_type(message_type)),
+                Err(StructureError::Variant { .. })
+            ),
+            "{message_type}"
+        );
+    }
+}
+
 // NOTE: IHE ITI TF-2 §3.8.4.1.2.1 sends every ITI-8 add or revise with MSH-9.3 `ADT_A01`.
 #[test]
 fn a_declared_structure_selects_the_variant_its_code_and_event_name() {

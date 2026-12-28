@@ -158,6 +158,66 @@ async fn an_event_time_to_the_hour_that_starts_a_visit_is_told() -> Result<(), B
     hospital.serving.stop().await
 }
 
+/// A message that takes the death of a visit back takes the comment of another application on it
+/// out too, and says so (#3598).
+#[tokio::test]
+async fn what_a_message_takes_out_with_a_death_is_named_to_its_sender() -> Result<(), Box<dyn Error>>
+{
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    accepted(&hospital.send(ADMITTED).await?);
+    let died = Adt {
+        admitted: "",
+        died: "20260925115500+0200|Y",
+        ..named("A03", "ADT-2", ("1200", ""))
+    };
+    accepted(&hospital.send(died).await?);
+    let (_, mut composition) = hospital.visit().await?;
+    let content = composition["content"].as_array_mut().ok_or("the content")?;
+    let death = content
+        .iter_mut()
+        .find(|entry| entry["archetype_node_id"] == "openEHR-EHR-EVALUATION.death_summary.v1")
+        .ok_or("the death")?;
+    let items = death["data"]["items"].as_array_mut().ok_or("the items")?;
+    // CKM death_summary.v1 at0105 is "Comment".
+    items.push(json!({
+        "_type": "ELEMENT",
+        "archetype_node_id": "at0105",
+        "name": {"_type": "DV_TEXT", "value": "Comment"},
+        "value": {"_type": "DV_TEXT", "value": "The family was present."},
+    }));
+    hospital.rewrite(&composition).await?;
+
+    let is_told = |ack: &str| {
+        let mut errors = segments(ack, "ERR").into_iter();
+        errors.any(|err| {
+            err.contains("|W|") && err.contains("PV1^1") && err.contains("the record held comment")
+        })
+    };
+    let moved = Adt {
+        admitted: "",
+        ..named("A08", "ADT-3", ("1300", "WARD-2"))
+    };
+    let answer = hospital.send(moved).await?;
+    accepted(&answer);
+    assert!(!is_told(&answer.1), "{}", answer.1);
+    let (_, stays) = hospital.visit().await?;
+    assert!(stays.to_string().contains("The family was present."));
+
+    let back = Adt {
+        admitted: "",
+        ..named("A13", "ADT-4", ("1400", ""))
+    };
+    let answer = hospital.send(back).await?;
+    accepted(&answer);
+    assert!(is_told(&answer.1), "{}", answer.1);
+    assert!(!answer.1.contains("The family"), "no value: {}", answer.1);
+    let (_, gone) = hospital.visit().await?;
+    assert!(!gone.to_string().contains("The family was present."));
+    hospital.serving.stop().await
+}
+
 /// A discharge whose PV1-45 lies before the time the arrival was entered at: a downtime, or
 /// a mistyped year. The end of an earlier visit in an A08 is refused.
 #[tokio::test]
