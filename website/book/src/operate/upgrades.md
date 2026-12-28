@@ -102,6 +102,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   field the record does not hold, so expect new entries in the failures queue.
 - [Admissions under a new visit number](#admissions-under-a-new-visit-number-0048): 0.0.48 takes them,
   and lists the visit that has to be ended.
+- [Allergies in words](#allergies-in-words-0048): 0.0.48 asks for an answer to each allergy whose allergen
+  came in words, in the console.
 - [Stop every older replica](#stop-every-older-replica-0047): 0.0.47 is not rolled out one replica
   at a time either. Begin here.
 - [New ids of the medicines of one order](#new-ids-of-the-medicines-of-one-order-0047): 0.0.47
@@ -121,14 +123,12 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   its sender, and a query on `L` no longer finds new results.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
-- [Allergies in words](#allergies-in-words-0048): 0.0.48 is not rolled out one replica at a time, and asks
-  for an answer to each allergy whose allergen came in words.
 
 ### Allergies in words (0.0.48)
 
 This concerns every bridge that takes allergies over HL7 v2.
 
-1. Stop every older replica before you start the first one of 0.0.48, and back up the state store. The
+1. [Stop every older replica](#stop-every-older-replica-0048) before you start the first one of 0.0.48. The
    bridge keeps two more facts with each allergy, and an older replica cannot read a row that holds them.
 2. Upgrade the operator console with the bridge. The entries `allergy-stored-in-words` are now closed by
    an answer in the console. A dismissal, which their older text asks for, leaves them open and answers
@@ -139,8 +139,6 @@ This concerns every bridge that takes allergies over HL7 v2.
    One that stays open and lists nobody says what to look at before you dismiss it.
 4. Look at the dismissed ones too. When somebody dismissed "no known allergies" by mistake, the allergy
    still stands in the record of each patient the entry lists, and you can answer there.
-
-To go back, restore the backup.
 
 ### Stop every older replica (0.0.48)
 
@@ -154,7 +152,9 @@ This holds for all of 0.0.48, with one replica or several. In this order:
    that patient's next allergy message with `AR`. It does not find a laboratory report 0.0.48 stored.
    And it does not start again, since the store holds a migration it does not know. Senders keep their
    messages until a replica answers.
-3. Start 0.0.48. Its migration adds one column to the list of tests without a unit and takes no time.
+3. Start 0.0.48. Its migrations add one column to the list of tests without a unit, and an index on what the
+   bridge keeps of allergies, and rewrite the entries on [allergies in words](#allergies-in-words-0048). The
+   index takes longer the more patients with allergies the store has.
 
 To go back, stop every replica of 0.0.48 and restore the backup: 0.0.47 refuses the store. What 0.0.48
 stored in the CDR stays there ([what that means for reports](#a-new-laboratory-template-0048)).
