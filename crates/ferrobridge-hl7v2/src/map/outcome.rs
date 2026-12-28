@@ -51,6 +51,7 @@ impl Outcome {
             | Self::UnmappedSegment { at, .. }
             | Self::UnplacedInstance { at, .. }
             | Self::Unregistered { at, .. }
+            | Self::AuthorityContradicted { at, .. }
             | Self::UnresolvedTable { at, .. }
             | Self::UnsupportedAssignment { at, .. }
             | Self::UnsupportedCondition { at, .. }
@@ -90,6 +91,7 @@ impl Outcome {
                     | Unplaced::WithdrawnStructure { .. }
                     | Unplaced::UnreadPrecision { .. }
             ) | Self::Supplemented { .. }
+                | Self::AuthorityContradicted { .. }
                 | Self::DatatypeHalf { .. }
                 | Self::ReferenceRoot { .. }
                 | Self::ValueChild { .. }
@@ -163,6 +165,7 @@ impl Outcome {
             Self::EntryUnwritable { .. } => "entry-unwritable",
             Self::Unregistered { .. } => "unregistered",
             Self::RegistryAmbiguous { .. } => "registry-ambiguous",
+            Self::AuthorityContradicted { .. } => "authority-contradicted",
             Self::CodeSystemUnresolved { .. } => "code-system-unresolved",
         }
     }

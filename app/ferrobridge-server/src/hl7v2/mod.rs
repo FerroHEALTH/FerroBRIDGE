@@ -66,6 +66,7 @@ mod repeat;
 mod results;
 mod routing;
 pub mod said;
+mod spelled;
 mod stamped;
 pub mod status;
 pub mod tables;

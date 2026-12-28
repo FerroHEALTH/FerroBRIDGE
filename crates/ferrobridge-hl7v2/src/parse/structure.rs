@@ -65,6 +65,10 @@ pub enum StructureError {
 /// ([`hl7v2_types::message::legacy_events`]): `REF^I14^REF_I14` at 2.8 takes
 /// `REF_I12`, and [`group`] counts [`Unplaced::OtherStructure`].
 ///
+/// The versions do not all name one structure for an event: `ADT^A12` is an
+/// `ADT_A09` in 2.4 and an `ADT_A12` from 2.5 on. A name the tables of any
+/// version give the event is taken, whichever version MSH-12 declares.
+///
 /// A structure the definitions carry is then taken from the tables of the
 /// version MSH-12 declares ([`hl7v2_types::legacy::find`] by the id without
 /// its variant, `ORU_R01` at `2.5.1`), so its tree and its segments' field
@@ -196,11 +200,22 @@ fn definitions_structure(message: &Message) -> Result<&'static Structure, Struct
         };
         return legacy_tree(first.id, &trees, message.version());
     }
-    let named = indexed.filter(|structure| candidates.contains(&structure.id));
-    named.ok_or_else(|| StructureError::Variant {
-        name: String::from(name),
-        candidates,
-    })
+    if let Some(named) = indexed.filter(|structure| candidates.contains(&structure.id)) {
+        return Ok(named);
+    }
+    // NOTE: HL7 v2.4 §3.3.12 names ADT_A09 for an A12 and v2.5.1 §3.3.12 names ADT_A12; that a
+    // sender may use the name of another version than its own is our own design.
+    let is_published = code_event
+        .is_some_and(|(code, event)| event_trees(code, event).iter().any(|tree| tree.id == name));
+    let own = message
+        .version()
+        .and_then(|declared| hl7v2_types::legacy::find(name, declared));
+    own.or(indexed)
+        .filter(|_| is_published)
+        .ok_or_else(|| StructureError::Variant {
+            name: String::from(name),
+            candidates,
+        })
 }
 
 /// The legacy trees sent as `code^event`, from both legacy message indexes

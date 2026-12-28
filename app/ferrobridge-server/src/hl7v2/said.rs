@@ -5,6 +5,7 @@
 //! that names it, and a digest of its content.
 
 use ferrobridge_hl7v2::parse::Segment;
+use ferrobridge_hl7v2::parse::authority::Authority;
 
 use crate::identity::placed::{Digest, Issuer};
 use crate::identity::store::Store;
@@ -63,21 +64,9 @@ pub fn number<'a>(
 ) -> Option<(Issuer<'a>, &'a str)> {
     let part = |place| component(segment, position, place);
     let id = part(1)?;
-    let issuer = match (part(2), part(3)) {
-        (_, Some(universal)) => Issuer::Universal {
-            id: universal,
-            kind: part(4).unwrap_or_default(),
-        },
-        (Some(namespace), None) => Issuer::Namespace {
-            id: namespace,
-            facility,
-        },
-        (None, None) => Issuer::Sender {
-            application,
-            facility,
-        },
-    };
-    Some((issuer, id))
+    // EI.2 to EI.4 are the three components of an `HD`.
+    let authority = Authority::of(|place| part(place.saturating_add(1)));
+    Some((Issuer::of(authority, (application, facility)), id))
 }
 
 /// Returns the field of `segment` at `position` as written, `None` for an empty one.

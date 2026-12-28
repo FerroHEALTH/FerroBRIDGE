@@ -21,6 +21,7 @@ mod message_adt_a03_to_bundle;
 mod message_adt_a05_to_bundle;
 mod message_adt_a06_to_bundle;
 mod message_adt_a09_to_bundle;
+mod message_adt_a12_to_bundle;
 mod message_adt_a15_to_bundle;
 mod message_adt_a16_to_bundle;
 mod message_adt_a21_to_bundle;
@@ -52,7 +53,7 @@ mod segment_rxa_to_immunization;
 mod segment_sch_to_appointment;
 
 /// Every structure map of FerroBRIDGE's overrides, in id order.
-pub(crate) static MAPS: [&Declared; 44] = [
+pub(crate) static MAPS: [&Declared; 45] = [
     &datatype_ce_to_codeableconcept::MAP,
     &datatype_cf_to_codeableconcept::MAP,
     &datatype_cwe_to_codeableconcept::MAP,
@@ -68,6 +69,7 @@ pub(crate) static MAPS: [&Declared; 44] = [
     &message_adt_a05_to_bundle::MAP,
     &message_adt_a06_to_bundle::MAP,
     &message_adt_a09_to_bundle::MAP,
+    &message_adt_a12_to_bundle::MAP,
     &message_adt_a15_to_bundle::MAP,
     &message_adt_a16_to_bundle::MAP,
     &message_adt_a21_to_bundle::MAP,
