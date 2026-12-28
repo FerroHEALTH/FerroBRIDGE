@@ -135,6 +135,15 @@ fn overtaken(
     (marked, told)
 }
 
+/// Whether `after` has a result, or a file, that `before` does not. Another status alone makes
+/// none.
+pub(super) fn brings_a_value(before: &Value, after: &Value) -> bool {
+    let [before, after] = [before, after].map(Results::of);
+    let stood: BTreeSet<&str> = before.files.iter().map(|(data, _)| *data).collect();
+    after.values.iter().any(|one| !before.has(one))
+        || after.files.iter().any(|(data, _)| !stood.contains(data))
+}
+
 /// The results of a composition.
 #[derive(Default)]
 struct Results<'v> {

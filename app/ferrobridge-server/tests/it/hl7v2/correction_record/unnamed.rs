@@ -10,6 +10,7 @@
 use std::error::Error;
 
 use openehr_mapping_core::composition::filled::Stated;
+use serde_json::Value;
 
 use super::disputed::{disputed, settled};
 use super::pending::listing;
@@ -17,6 +18,12 @@ use super::{CHLORIDE, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, anal
 
 /// The ordering provider (OBR-16) of every message of these cases.
 const ORDERING: &str = "DR-1^Doctor^Dana^^^^^^NORTHLAB";
+
+/// [`PANEL`] with an observer (OBX-16), who is its stated author.
+const OBSERVED: Oru<'static> = Oru {
+    observer: "OBS-1^Observer^Olga^^^^^^NORTHLAB",
+    ..PANEL
+};
 
 impl Laboratory {
     /// Sends `oru` without its ordering provider, which is answered `AA`, and returns the
@@ -34,7 +41,7 @@ impl Laboratory {
         Ok(ack)
     }
 
-    /// Returns the name of the composer of the one report, and whether it is stated.
+    /// Returns the composer of the one report ([`composer`]).
     async fn author(&self) -> Result<(String, bool), Box<dyn Error>> {
         let rows = self
             .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
@@ -42,10 +49,36 @@ impl Laboratory {
         let [row] = rows.as_slice() else {
             return Err(format!("{} reports, not one", rows.len()).into());
         };
-        let name = row[0]["composer"]["name"].as_str().ok_or("a name")?;
-        let is_stated = Stated::of(&row[0]).value().get("composer").is_some();
-        Ok((name.to_owned(), is_stated))
+        composer(&row[0])
     }
+
+    /// Returns the composer of the first version of the one report ([`composer`]).
+    async fn first_author(&self) -> Result<(String, bool), Box<dyn Error>> {
+        let rows = self
+            .rows("SELECT e/ehr_id/value, c/uid/value FROM EHR e CONTAINS COMPOSITION c")
+            .await?;
+        let row = rows.first().ok_or("a report")?;
+        let ehr = row[0].as_str().ok_or("an EHR")?;
+        let version = row[1].as_str().ok_or("a version")?;
+        let (container, _) = version.rsplit_once("::").ok_or("a version tree")?;
+        let read = reqwest::Client::new()
+            .get(format!(
+                "{}/ehr/{ehr}/composition/{container}::1",
+                self.cdr.base_url()
+            ))
+            .header("Accept", "application/json")
+            .send()
+            .await?
+            .error_for_status()?;
+        composer(&read.json().await?)
+    }
+}
+
+/// Returns the name of the composer of `report`, and whether it is stated.
+fn composer(report: &Value) -> Result<(String, bool), Box<dyn Error>> {
+    let name = report["composer"]["name"].as_str().ok_or("a name")?;
+    let is_stated = Stated::of(report).value().get("composer").is_some();
+    Ok((name.to_owned(), is_stated))
 }
 
 /// Checks that `ack` has one warning, that nobody is named, and calls nothing stored.
@@ -87,39 +120,87 @@ async fn a_correction_finds_the_report_that_names_nobody() -> Result<(), Box<dyn
 }
 
 #[tokio::test]
-async fn a_correction_that_names_nobody_takes_no_clinician_away() -> Result<(), Box<dyn Error>> {
+async fn a_correction_that_names_nobody_does_not_stand_under_who_ordered_the_test()
+-> Result<(), Box<dyn Error>> {
     let Some(laboratory) = Laboratory::open().await? else {
         return Ok(());
     };
     laboratory.accepted(PANEL).await?;
     let ack = laboratory.takes_unnamed(CORRECTED).await?;
     assert_eq!((String::from("2"), corrected()), laboratory.report().await?);
+    assert_eq!((String::from("LAB"), false), laboratory.author().await?);
     assert_eq!(
         (String::from("Dana Doctor"), false),
-        laboratory.author().await?,
-        "who ordered it still stands in for the author"
+        laboratory.first_author().await?,
+        "the version before keeps its own"
     );
     only_told_that_nobody_is_named(&ack)
 }
 
 #[tokio::test]
-async fn an_observer_stays_the_author_of_what_a_correction_without_a_name_changed()
+async fn an_observer_is_not_the_author_of_what_a_correction_without_a_name_changed()
 -> Result<(), Box<dyn Error>> {
     let Some(laboratory) = Laboratory::open().await? else {
         return Ok(());
     };
-    laboratory
-        .accepted(Oru {
-            observer: "OBS-1^Observer^Olga^^^^^^NORTHLAB",
-            ..PANEL
-        })
-        .await?;
+    laboratory.accepted(OBSERVED).await?;
     let ack = laboratory.takes_unnamed(CORRECTED).await?;
     assert_eq!((String::from("2"), corrected()), laboratory.report().await?);
     assert_eq!(
+        (String::from("LAB"), false),
+        laboratory.author().await?,
+        "nobody stated the new value, and Olga did not report it"
+    );
+    assert_eq!(
+        (String::from("Olga Observer"), true),
+        laboratory.first_author().await?,
+        "the version before says who reported the value it has"
+    );
+    only_told_that_nobody_is_named(&ack)
+}
+
+#[tokio::test]
+async fn an_observer_is_not_the_author_of_what_a_correction_naming_who_ordered_it_changed()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(OBSERVED).await?;
+    laboratory.accepted(CORRECTED).await?;
+    assert_eq!((String::from("2"), corrected()), laboratory.report().await?);
+    assert_eq!(
+        (String::from("Dana Doctor"), false),
+        laboratory.author().await?,
+        "who ordered it stands in, and is no stated author"
+    );
+    assert_eq!(
+        (String::from("Olga Observer"), true),
+        laboratory.first_author().await?
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_observer_stays_the_author_when_a_message_without_a_name_brings_no_value()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(OBSERVED).await?;
+    let ack = laboratory
+        .takes_unnamed(Oru {
+            results: &[(POTASSIUM, "5.4", "D")],
+            ..CORRECTED
+        })
+        .await?;
+    assert_eq!(
+        vec![analyte(SODIUM, 140.0, "Final")],
+        laboratory.report().await?.1
+    );
+    assert_eq!(
         (String::from("Olga Observer"), true),
         laboratory.author().await?,
-        "the report keeps the author it has, also for the new value"
+        "she reported what is left"
     );
     only_told_that_nobody_is_named(&ack)
 }

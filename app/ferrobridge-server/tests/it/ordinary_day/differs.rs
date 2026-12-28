@@ -7,15 +7,13 @@ use super::Differs;
 
 /// The rows, each with its issue. Take a row out once its case goes right, and
 /// never add one to get a change through.
-pub(super) const DIFFERS: &[Differs] = &[
-    Differs {
-        name: "vaccination-one",
-        issue: 3648,
-        because: "",
-        answer: "AA",
-        record: &[
-            "2026-12-03 09:45 Dose administered: MMR 0.5 mL, lot LOT-A1, until 2027-06-30, Injection, subcutaneous, Linkerarm",
-        ],
-        person: "",
-    },
-];
+pub(super) const DIFFERS: &[Differs] = &[Differs {
+    name: "vaccination-one",
+    issue: 3648,
+    because: "",
+    answer: "AA",
+    record: &[
+        "2026-12-03 09:45 Dose administered: MMR 0.5 mL, lot LOT-A1, until 2027-06-30, Injection, subcutaneous, Linkerarm",
+    ],
+    person: "",
+}];

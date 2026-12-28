@@ -901,11 +901,17 @@ system and no person.
 
 - A correction, a repeat and a result in dispute find such a report by its order numbers, as they
   find any other.
-- A report keeps the composer it has. A correction that names nobody takes no clinician away, and
-  an ordering provider in a later message does not take the place of the system. An interpreter
-  (OBR-32) or a responsible observer (OBX-16) does, since the message then states who is responsible.
-- So a responsible observer stays the author of a report whose value a later message without a name
-  corrects, although they did not report the new value.
+- Nobody stands as the author of a value they did not report. When a later message changes or adds a
+  result and names nobody, the new version of the report has the system in the place of its composer
+  and shows no author. When it names only who ordered the test, that person fills the place of a
+  stated author, and FHIR shows no author either. The version before keeps its own composer, so the
+  history of the composition says who reported the earlier value.
+- That holds for the whole report, since a version has one composer: a result that did not change stands
+  under the system from then on too. A message that only takes a result back, or only changes a
+  status, leaves the composer as it is.
+- An ordering provider in a later message does not take the place of the system. An interpreter
+  (OBR-32) or a responsible observer (OBX-16) does when the message holds every result of the report,
+  since it then states who is responsible.
 - HL7 does not say whether a person wrote the text of a result. A conclusion of pathology or
   imaging sent as `ORU` without a name is stored under the system too, so let the sender fill OBR-32.
 

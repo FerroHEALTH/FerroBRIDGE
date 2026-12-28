@@ -124,7 +124,7 @@ pub(super) fn compared(
 
 /// Whether the composer of `said` is the system the message came from, which fills in for one
 /// that the message does not name, so it is nothing the message says.
-fn is_by_its_system(said: &Value) -> bool {
+pub(super) fn is_by_its_system(said: &Value) -> bool {
     let composer = said.pointer("/composer/name").and_then(Value::as_str);
     let system = said.pointer("/feeder_audit/originating_system_audit/system_id");
     composer.is_some() && composer == system.and_then(Value::as_str)

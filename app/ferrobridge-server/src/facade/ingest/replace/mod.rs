@@ -467,7 +467,8 @@ impl Ingest<'_> {
     /// HL7 v2 message can state the author itself, which is then none of the values
     /// filled in. Who sends a write over FHIR, and who a message names for another
     /// reason, such as who ordered a test, take the place only of the bridge itself
-    /// ([`unauthored`]), and the commit audit names who sent it. The place of care is the one an HL7 v2 message names;
+    /// ([`unauthored`]), and the commit audit names who sent it. A message that changes a
+    /// result is another matter ([`super::authored`]). The place of care is the one an HL7 v2 message names;
     /// who registers a write over FHIR is no place of care. Nor is
     /// the sender of a message, so where `place_filled` says that nothing else named
     /// one, the place the record states stays.

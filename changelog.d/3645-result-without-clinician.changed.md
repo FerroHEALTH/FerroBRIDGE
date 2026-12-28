@@ -3,6 +3,9 @@
   warning that says so. A CDR that asks for a professional, such as FerroEHR, needs a
   `commit_composition` grant with the origin `device`, and after it `device_identifier_issuer` in the
   source with the issuer of that grant. A letter or an order that names nobody is still refused.
+- **Nobody stays the author of a laboratory value they did not report.** A correction that names no
+  clinician, or only who ordered the test, no longer leaves the earlier observer as the author of the
+  new version. The version before keeps its own author.
 - **Who interpreted a report (OBR-32) is its author,** before the observer of a single result
   (OBX-16) and who ordered it. An observer who is another person is named in a warning.
 - **A result or a visit that names no clinician and that the CDR may not take (`403`) is answered

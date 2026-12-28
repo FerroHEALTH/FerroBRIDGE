@@ -17,6 +17,7 @@
 //! handler renders, left unrendered so the service carries no transport.
 
 pub mod arrived;
+mod authored;
 pub(crate) mod binding;
 pub(crate) mod claim;
 mod ehr_status;
