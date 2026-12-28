@@ -9,7 +9,9 @@
 //! - The value of a result goes alone, and `dataAbsentReason` says so in its place: "Provides a
 //!   reason why the expected value in the element `Observation.value[x]` is missing"
 //!   (<https://hl7.org/fhir/R4/observation-definitions.html#Observation.dataAbsentReason>).
-//! - A whole optional element of a resource goes alone when nothing else is read by it.
+//! - A whole optional element of a resource goes alone when nothing else is read by it and the
+//!   resource has a `note`, which tells a reader that the record holds it. A `DiagnosticReport` has
+//!   none, so one never goes out without its conclusion.
 //! - Everything else takes the resource with it: a modifier, which "cannot be safely ignored"
 //!   (<https://hl7.org/fhir/R4/conformance-rules.html#isModifier>), a required element, what the
 //!   resource is about and when, the end of what it says, and a part of a value, such as a unit,
@@ -61,14 +63,16 @@ pub(crate) fn without(path: &Resolved) -> Without {
     };
     let resource = path.resource();
     let about = ABOUT.iter().find(|(kind, _)| *kind == resource);
-    let schema = SCHEMAS
-        .type_named(resource)
+    let resource_schema = SCHEMAS.type_named(resource);
+    let schema = resource_schema
         .and_then(|schema| schema.fields.iter().find(|held| held.path == field.path()));
     let (Some((_, about)), Some(schema)) = (about, schema) else {
         return Without::Another;
     };
+    let has_note = resource_schema.is_some_and(|schema| schema.member("note").is_some());
     let name = field.path().rsplit('.').next().unwrap_or_default();
-    let is_needed = schema.is_modifier
+    let is_needed = !has_note
+        || schema.is_modifier
         || schema.min > 0
         || about.contains(&name)
         || OF_THE_REST.contains(&name)
@@ -125,6 +129,11 @@ mod tests {
             ("ServiceRequest", "$resource.asNeeded"),
             ("ServiceRequest", "$resource.quantity"),
             ("Consent", "$resource.dateTime"),
+            // A resource without a note, which would tell nobody that the element is missing.
+            ("DiagnosticReport", "$resource.conclusion"),
+            ("DiagnosticReport", "$resource.conclusionCode"),
+            ("Encounter", "$resource.length"),
+            ("Flag", "$resource.author"),
             // A resource nothing says the meaning of.
             ("Medication", "$resource.code"),
         ] {
@@ -138,6 +147,10 @@ mod tests {
             ("Condition", "$resource.onset"),
             ("Condition", "$resource.onset.as(String)"),
             ("Condition", "$resource.severity"),
+            ("AllergyIntolerance", "$resource.criticality"),
+            ("Observation", "$resource.interpretation"),
+            ("Procedure", "$resource.bodySite"),
+            ("Procedure", "$resource.outcome"),
             ("AllergyIntolerance", "$resource.onset"),
             ("Observation", "$resource.method"),
         ] {

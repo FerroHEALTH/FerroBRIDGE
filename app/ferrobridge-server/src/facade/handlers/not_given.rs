@@ -37,7 +37,10 @@ pub(crate) fn marked(refused: Refused, error: &EngineError) -> Refused {
         EngineError::SeveralForResource { node, .. } => {
             refused.with_cause(Cause::SeveralValues).at(node)
         }
-        EngineError::NoForm { node, .. } => refused.with_cause(Cause::NoForm).at(node),
+        EngineError::NoForm { node, .. }
+        | EngineError::Cell {
+            node: Some(node), ..
+        } => refused.with_cause(Cause::NoForm).at(node),
         _ => refused,
     }
 }
@@ -176,6 +179,7 @@ fn day_of(composition: &CanonicalComposition) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use fhirconnect::engine::lens::LensError;
     use fhirconnect::engine::traverse::error::EngineError;
     use http::StatusCode;
 
@@ -231,6 +235,16 @@ mod tests {
         let one = marked(refused(), &form);
         assert_eq!(Some(Cause::NoForm), one.cause());
         assert_eq!(["/content[at0001]"], one.issues()[0].locations());
+        let cell = |node: Option<&str>| EngineError::Cell {
+            mapping: String::from("range.low"),
+            element: String::from("low"),
+            source: Box::new(LensError::UnrepresentableProportion { kind: 0 }),
+            node: node.map(String::from),
+        };
+        let one = marked(refused(), &cell(Some("/content[at0001]")));
+        assert_eq!(Some(Cause::NoForm), one.cause());
+        assert_eq!(["/content[at0001]"], one.issues()[0].locations());
+        assert_eq!(None, marked(refused(), &cell(None)).cause());
         let other = EngineError::NotApplicable {
             context: String::from("synthetic.context"),
         };

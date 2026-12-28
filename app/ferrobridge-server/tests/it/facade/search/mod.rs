@@ -15,6 +15,7 @@ mod entry_update;
 mod included;
 mod laboratory_ids;
 mod load;
+mod no_form;
 mod not_given;
 mod paging;
 mod parameters;

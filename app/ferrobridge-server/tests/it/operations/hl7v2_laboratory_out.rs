@@ -561,9 +561,9 @@ fn several_answers_come_back_as_the_components_they_were() -> Result<(), Box<dyn
     Ok(())
 }
 
-/// Gives each quantity in `composition` the duration `held` as its value instead, as another
+/// Gives each result in `composition` that is a quantity the value `held` instead, as another
 /// application can store a bleeding time.
-pub(crate) fn as_duration(composition: &mut Value, held: &Value) {
+pub(crate) fn revalued(composition: &mut Value, held: &Value) {
     match composition {
         Value::Object(members) => {
             let is_quantity = members
@@ -575,9 +575,9 @@ pub(crate) fn as_duration(composition: &mut Value, held: &Value) {
             }
             members
                 .values_mut()
-                .for_each(|member| as_duration(member, held));
+                .for_each(|member| revalued(member, held));
         }
-        Value::Array(items) => items.iter_mut().for_each(|item| as_duration(item, held)),
+        Value::Array(items) => items.iter_mut().for_each(|item| revalued(item, held)),
         _ => {}
     }
 }
@@ -604,14 +604,14 @@ fn a_duration_goes_alone_with_its_reason_and_the_other_results_stay() -> Result<
                 result(
                     "",
                     "Bleeding time",
-                    json!({"valueQuantity": quantity(270.0, "s")}),
+                    json!({"valueQuantity": quantity(270.0, "s"), "referenceRange": [{"text": "2 to 9 min"}]}),
                 ),
                 result("", "Culture", json!({"valueString": "No growth"})),
             ],
             json!({}),
             &[],
         ))?;
-        as_duration(&mut composition, &minutes(status));
+        revalued(&mut composition, &minutes(status));
         let read = answered(&composition)?;
         let of = |name: &str| read.iter().find(|one| one["code"]["text"] == name);
         let bleeding = of("Bleeding time").ok_or("the result comes back")?;
@@ -622,6 +622,7 @@ fn a_duration_goes_alone_with_its_reason_and_the_other_results_stay() -> Result<
                 &[
                     ("/dataAbsentReason/coding/0/code", json!("unsupported")),
                     ("/dataAbsentReason/text", json!(text)),
+                    ("/referenceRange/0/text", json!("2 to 9 min")),
                     ("/status", json!("final")),
                 ]
             )
@@ -661,7 +662,7 @@ fn a_duration_among_several_answers_goes_alone_in_its_component() -> Result<(), 
         json!({}),
         &[],
     ))?;
-    as_duration(
+    revalued(
         &mut composition,
         &json!({"_type": "DV_DURATION", "value": "PT4M30S"}),
     );

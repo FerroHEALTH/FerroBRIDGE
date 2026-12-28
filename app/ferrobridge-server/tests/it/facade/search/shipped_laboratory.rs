@@ -34,7 +34,7 @@ use super::{
     stated_row,
 };
 use crate::operations::hl7v2_laboratory::{PROJECT, bundle, nodes, quantity, result, stored};
-use crate::operations::hl7v2_laboratory_out::as_duration;
+use crate::operations::hl7v2_laboratory_out::revalued;
 use crate::support::{PIX_PATH, pseudonym_answer};
 
 /// The pseudonym domain of the settings of the facade.
@@ -654,7 +654,7 @@ async fn a_report_with_a_value_fhir_has_no_form_for_is_found_and_says_so()
 -> Result<(), Box<dyn Error>> {
     let harness = laboratory().await?;
     let mut composition = potassium(270.0)?;
-    as_duration(
+    revalued(
         &mut composition,
         &json!({"_type": "DV_DURATION", "value": "PT4M30S"}),
     );

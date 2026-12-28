@@ -19,6 +19,10 @@
 //! - Words that a row writes by itself, such as that nobody stated a time, are the resource
 //!   that was sent before: what is sent now decides whether they stand ([`Mapped::words`]).
 //!
+//! A value that a read says it has no form for is known to the client by its place alone, so only
+//! another value takes that place. An element sent there without one, such as the reason a read
+//! gave or any other, says nothing of the value: it gives way, and the value stays ([`gives_way`]).
+//!
 //! The answer names each element that goes ([`Loss::Unseen`]), and in one line those that stay
 //! beside something the update changes ([`Loss::StillHeld`]). An element that is shown and that no
 //! row writes, such as the severity of a diagnosis, stays when the update sends it back
@@ -74,6 +78,7 @@ mod pairs;
 use nodes::alone;
 use nodes::bare;
 use nodes::class;
+use nodes::gives_way;
 use nodes::grouped;
 use nodes::rest_of;
 use nodes::says_something;
@@ -137,6 +142,8 @@ struct Unread {
     name: String,
     /// What it says.
     says: Says,
+    /// Whether a read says that it holds a value the resource has no form for.
+    is_told: bool,
 }
 
 /// An entry with what it holds and the resource does not say.
@@ -340,7 +347,7 @@ impl Merge<'_> {
     /// composition on. One that is not where the run named it cannot be kept, and is told.
     fn unread(&mut self, view: &CanonicalComposition, warnings: &[Warning]) -> Vec<Unread> {
         let (mut found, mut told) = (BTreeSet::new(), Vec::new());
-        let of = |way: Vec<String>, node: &str, says: Option<Says>| {
+        let of = |way: Vec<String>, node: &str, (says, is_told): (Option<Says>, bool)| {
             let path = spelled(view.value(), &way);
             let pointer: String = way.iter().flat_map(|step| ["/", step]).collect();
             let value = view
@@ -357,6 +364,7 @@ impl Merge<'_> {
                 says: says.unwrap_or(own),
                 way,
                 path,
+                is_told,
             }
         };
         for (path, element) in self.mapped.one_way(self.kind) {
@@ -364,7 +372,8 @@ impl Merge<'_> {
                 && agree(self.read, self.document, element);
             if is_back {
                 let ways = ways(self.index, view.value(), path.clone());
-                found.extend((ways.into_iter()).map(|way| of(way, element, Some(Says::AsSent))));
+                let as_sent = (Some(Says::AsSent), false);
+                found.extend((ways.into_iter()).map(|way| of(way, element, as_sent)));
             }
         }
         for warning in warnings {
@@ -382,7 +391,8 @@ impl Merge<'_> {
                 told.push(Warning::new(Loss::Unseen { about }, at));
             }
             ways.retain(|way| !self.is_own_words(view.value(), way));
-            found.extend(ways.into_iter().map(|way| of(way, node, None)));
+            let is_told = warning.location().fhir().is_some();
+            found.extend(ways.into_iter().map(|way| of(way, node, (None, is_told))));
         }
         self.told.extend(told);
         found.into_iter().collect()
@@ -441,7 +451,8 @@ impl Merge<'_> {
                 .map(|&(_, element)| element);
             let is_sent =
                 rest_of(&one.path, at).is_some_and(|rest| !nodes_below(item, rest).is_empty());
-            let concept = || self.said_as(&one.path).filter(|_| !is_sent);
+            // The reason in the place of a value is a code, and no part of what the value says.
+            let concept = || self.said_as(&one.path).filter(|_| !is_sent && !one.is_told);
             let again = again.or_else(concept);
             let element = match (one.says, &named, again) {
                 (Says::AsSent, _, _) => return true,
@@ -589,7 +600,13 @@ impl Merge<'_> {
             };
             let at = format!("{list}[{}]", step_id(stood));
             if below.iter().any(|one| one.way.len() == next) {
-                if self.takes(&all.sent, stood, &at) {
+                let giving = gives_way((stands, sent.as_slice()), stood, |one| {
+                    self.is_alike(one, stood, &at)
+                });
+                if let Some(there) = giving.and_then(|there| sent.get_mut(there)) {
+                    *there = stood.clone();
+                    self.stay(below);
+                } else if self.takes(&all.sent, stood, &at) {
                     added.push((place, stood.clone()));
                     self.stay(below);
                 } else if stood.get("value").is_some_and(|value| !value.is_null())
@@ -638,13 +655,16 @@ impl Merge<'_> {
     /// Whether there is room for the element `stood`, the node at `at`, beside `sent`: none of
     /// `sent` says the same, and none has the only place the template gives it.
     fn takes(&self, sent: &[Json], stood: &Json, at: &str) -> bool {
+        !sent
+            .iter()
+            .any(|one| same(one, stood) || (self.stands_once(at) && self.is_alike(one, stood, at)))
+    }
+
+    /// Whether `one` is of the same node of the template as `stood`, the node at `at`.
+    fn is_alike(&self, one: &Json, stood: &Json, at: &str) -> bool {
         let is_told_by_name = nodes_at(self.index, at).len() > 1;
-        !sent.iter().any(|one| {
-            same(one, stood)
-                || (self.stands_once(at)
-                    && node_id_matches(node_id(stood), node_id(one))
-                    && (!is_told_by_name || one.get("name") == stood.get("name")))
-        })
+        node_id_matches(node_id(stood), node_id(one))
+            && (!is_told_by_name || one.get("name") == stood.get("name"))
     }
 
     /// Whether the template lets one node stand at `at`, and no more.

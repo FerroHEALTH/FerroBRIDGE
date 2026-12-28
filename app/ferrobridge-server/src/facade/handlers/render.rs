@@ -606,6 +606,7 @@ fn decorate(
     }
     body.insert(String::from("meta"), Value::Object(meta));
     subset::quote(&mut body, resource_type);
+    subset::tell_left(&mut body, resource_type, &warnings);
     if origin.marked {
         subset::mark(&mut body, &warnings);
     }

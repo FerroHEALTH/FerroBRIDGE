@@ -203,6 +203,9 @@ pub enum EngineError {
         /// The refusal the cell returned.
         #[source]
         source: Box<LensError>,
+        /// The `aqlPath` of the node that holds the value, where the element has no form for it
+        /// and the resource would say something else than the record without it.
+        node: Option<String>,
     },
     /// An openEHR value could not be read or written.
     #[error("{mapping} could not carry the openEHR value at {node}")]
@@ -669,6 +672,7 @@ impl EngineError {
             mapping: String::from(mapping.name()),
             element: String::from(target.expression().as_str()),
             source: Box::new(source),
+            node: None,
         }
     }
 

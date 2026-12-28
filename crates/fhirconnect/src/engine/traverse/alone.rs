@@ -5,7 +5,8 @@
 //!
 //! An `ELEMENT` can hold a value of a class its mapping does not read, such as a duration where
 //! `Observation.value[x]` has none, or a proportion that is no percentage where the element is a
-//! `Quantity`. [`without`] says what the resource is without it. Where it says less, the value
+//! `Quantity`. One of the right class can say what the element cannot, such as `~` or a limit that is
+//! not in its range. [`without`] says what the resource is without it. Where it says less, the value
 //! goes alone: the run declares it as [`Loss::Unread`] at the element it belongs in, and the value
 //! of a result has a `dataAbsentReason` in its place. Where the resource would say something else,
 //! the run refuses it ([`EngineError::NoForm`]). No specification governs it: our own design.
@@ -29,8 +30,6 @@ use crate::engine::absent::REASON;
 use crate::engine::absent::is_for_no_form;
 use crate::engine::kept::alone::Without;
 use crate::engine::kept::alone::without;
-use crate::engine::library::onset;
-use crate::engine::rm::RmValue;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::target::FhirTarget;
 use crate::resolve::program::target::OpenehrTarget;
@@ -43,12 +42,10 @@ use crate::engine::traverse::Binding;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::error::EngineError;
 use crate::engine::traverse::unread;
+use crate::engine::traverse::words;
 
 /// The class that a `Quantity` holds as a percentage alone.
 const PROPORTION: &str = "DV_PROPORTION";
-
-/// The class of an amount of time.
-const DURATION: &str = "DV_DURATION";
 
 /// The code system of the reasons.
 const REASONS: &str = "http://terminology.hl7.org/CodeSystem/data-absent-reason";
@@ -122,8 +119,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Writes why the result at `binding` has no value, which `node` holds at `positions`.
     ///
-    /// The reason holds the value in words where these say all of it, for a reader of the
-    /// result: neither a log nor an error does.
+    /// The reason holds the value in words ([`words::said`]), for a reader of the result: neither a
+    /// log nor an error does.
     pub(super) fn give_reason(
         &mut self,
         mapping: &Mapping,
@@ -167,40 +164,23 @@ impl<T: Table + ?Sized> Run<'_, T> {
         Ok(())
     }
 
-    /// Returns the value `node` holds as a person reads it, `None` for a class whose words
-    /// would not say all of it.
+    /// Returns the value `node` holds as a person reads it, `None` for a class that has no words.
     fn in_words(
         &self,
         mapping: &Mapping,
         node: &OpenehrTarget,
         positions: &[RmPosition],
     ) -> Result<Option<String>, EngineError> {
-        let Some(held) = self.node_seen(mapping.name(), node, positions)? else {
-            return Ok(None);
-        };
-        let class = |of: &serde_json::Value| of.get("_type")?.as_str().map(String::from);
-        let value = match class(&held).as_deref() {
-            Some("ELEMENT") => held.get("value").unwrap_or(&serde_json::Value::Null),
-            _ => &held,
-        };
-        let Some(class) = class(value).filter(|class| [DURATION, PROPORTION].contains(&&**class))
-        else {
-            return Ok(None);
-        };
-        let path = node.node().aql_path().as_str();
-        let read = RmValue::from_canonical(&class, path, value)
-            .map_err(EngineError::rm(mapping, node.node()))?;
-        Ok(match read {
-            RmValue::Duration(held) => Some(onset::said(*held)),
-            RmValue::Proportion(held)
-                if ProportionKind::from_value(held.r#type) == ProportionKind::PkRatio =>
-            {
-                let status = held.magnitude_status.filter(|status| status != "=");
-                let status = status.map_or_else(String::new, |status| format!("{status} "));
-                Some(format!("{status}{}:{}", held.numerator, held.denominator))
-            }
-            _ => None,
-        })
+        let held = self.node_seen(mapping.name(), node, positions)?;
+        Ok(held.and_then(|held| {
+            let is_element =
+                held.get("_type").and_then(serde_json::Value::as_str) == Some("ELEMENT");
+            words::said(if is_element {
+                held.get("value")?
+            } else {
+                &held
+            })
+        }))
     }
 }
 

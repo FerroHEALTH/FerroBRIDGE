@@ -11,6 +11,7 @@ use serde_json::Value as Json;
 use super::super::merge::node_id;
 use super::Below;
 use super::Unread;
+use crate::facade::engine::entry::same;
 
 /// The members of a node that say nothing a read shows of what the node is about.
 const APART: [&str; 5] = ["uid", "links", "feeder_audit", "archetype_details", "name"];
@@ -161,4 +162,26 @@ pub(super) fn rest_of<'p>(path: &'p str, at: &str) -> Option<&'p str> {
         rest = below;
     }
     Some(rest)
+}
+
+/// Returns the place in `sent` of the element that gives way to `stood`, one of `stands` that holds
+/// a value: one that `is_alike` holds of and that has no value.
+///
+/// One that stood without a value already is the last to do so, since it is that one again.
+pub(super) fn gives_way(
+    (stands, sent): (&[Json], &[Json]),
+    stood: &Json,
+    is_alike: impl Fn(&Json) -> bool,
+) -> Option<usize> {
+    let has_value = |one: &Json| one.get("value").is_some_and(|value| !value.is_null());
+    if !has_value(stood) {
+        return None;
+    }
+    let empty = || {
+        let sent = sent.iter().enumerate();
+        sent.filter(|(_, one)| !has_value(one) && class(one) == "ELEMENT" && is_alike(one))
+    };
+    let is_new = |one: &Json| !stands.iter().any(|held| same(held, one));
+    let first = empty().find(|(_, one)| is_new(one));
+    first.or_else(|| empty().next()).map(|(place, _)| place)
 }

@@ -588,6 +588,18 @@ mappings:
       targetAttribute: "items[at0001 and name/value='Analyte result']"
       operator: "empty"
 
+  # A duration has no `Quantity` for its limits to stand beside, so its range is the words alone.
+  - name: "rangeOfDuration"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.referenceRange.text"
+      openehr: "$archetype/items[at0003 and name/value='Reference range']"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "items[at0001 and name/value='Analyte result']"
+      operator: "type"
+      criteria: "DV_DURATION"
+
   - name: "flag"
     with:
       fhir: "$resource.interpretation"

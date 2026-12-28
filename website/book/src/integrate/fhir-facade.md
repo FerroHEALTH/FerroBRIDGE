@@ -564,24 +564,29 @@ correct that one in the CDR.
 
 ### When FHIR has no form for a value
 
-A record can hold a value of a kind the element of FHIR does not take, such as a bleeding time as a
-duration, for which `Observation.value[x]` has no form. One such value does not make the rest
-unreadable:
+A record can hold a value that the element of FHIR cannot say. It can be of another kind, such as a
+bleeding time as a duration, or say more than FHIR has room for, such as "about 4.2 mmol/L" or a range
+without its lower limit. One such value does not make the rest unreadable:
 
 | The value belongs in | What you get |
 |---|---|
-| The value of a result, or of a component of one | The `Observation`, with the `dataAbsentReason` `unsupported`. Its text quotes a duration or a ratio of the record: "The record holds 4 minutes 30 seconds, which FHIR R4 has no form for here" |
-| Another optional element of the resource itself, such as the onset of a diagnosis | The resource without it, with the tag `SUBSETTED` that names the path |
+| The value of a result, or of a component of one | The `Observation`, with the `dataAbsentReason` `unsupported`. Its text quotes an amount of the record: "The record holds about 4.2 mmol/L, which FHIR R4 has no form for here" |
+| Another optional element of the resource itself, such as the severity of a diagnosis | The resource without it and with a `note`: "The record holds a value for severity that FHIR R4 has no form for here. Read it in the openEHR record." A read has the tag `SUBSETTED` that names the path as well |
 | Anything the rest would read differently without | No resource. A read answers `422`, and a search gives the others and names this one in its `OperationOutcome` |
 
 The last row holds for a modifier element (a status, a certainty, "do not perform"), a required
 element, what the resource is about, of whom and when, the end of an illness or a period, and a part
 of a value, such as a unit, a comparator or a limit. An order (`ServiceRequest`) and a `Consent` are
-given whole or not at all. The tag, an `OperationOutcome` and the log name the place and never the
-value.
+given whole or not at all, and so is a resource that has no `note`, such as a `DiagnosticReport`: one
+never goes out without its conclusion. The note, the tag, an `OperationOutcome` and the log name the
+place and never the value.
 
-An update that sends such a `dataAbsentReason` back is refused with `422`, because it would take the
-value out of the record. Change the result in the application that wrote it.
+A resource that FerroBRIDGE sends to another server has the note too. The note is taken out of a
+resource that comes back, so it is never stored as a comment.
+
+An update never takes such a value out of the record by what it leaves out. When it sends the
+`dataAbsentReason` back, another reason or none, the value stays. When it sends another value, that
+one takes its place.
 
 ### When a resource would need one of several values
 

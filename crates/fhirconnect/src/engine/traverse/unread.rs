@@ -60,6 +60,18 @@ pub(super) struct Read {
 }
 
 impl Read {
+    /// Returns the element whose value goes alone and that `held` is a part of, such as a limit of
+    /// its range, and `held` itself where there is none.
+    fn whole_of(&self, held: Instance) -> Instance {
+        let mut left = self.left.keys();
+        let whole = left.find(|(element, at)| {
+            let below = held.0.as_str().strip_prefix(element.as_str());
+            held.1.starts_with(at)
+                && below.is_some_and(|below| below.is_empty() || below.starts_with('/'))
+        });
+        whole.cloned().unwrap_or(held)
+    }
+
     /// Returns whether the run read `held`, on its own or in a cluster. A value that goes alone
     /// was not, though a row of an attribute of its element, such as its range, looked there.
     fn contains(&self, held: &Instance) -> bool {
@@ -133,6 +145,7 @@ pub(super) fn unread(
         let Some(held) = held_instance(key, root.as_deref(), &pinned) else {
             continue;
         };
+        let held = read.whole_of(held);
         if read.contains(&held) || !seen.insert(held.clone()) {
             continue;
         }
@@ -238,7 +251,9 @@ fn element_of<'index>(
 ) -> Option<(&'index ResolvedNode, &'index str, Option<&'static str>)> {
     if let Ok(node) = index.node_by_flat_id(&held.0) {
         if let Some(node_id) = archetyped(node) {
-            if model::is_a(base_name(node.rm_type()), derive::STRUCTURAL) {
+            if !read.left.contains_key(held)
+                && model::is_a(base_name(node.rm_type()), derive::STRUCTURAL)
+            {
                 return None;
             }
             return Some((node, node_id, None));

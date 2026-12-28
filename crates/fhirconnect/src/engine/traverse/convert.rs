@@ -399,7 +399,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// alternative that node's first pair names. A value no pair reads goes alone
     /// or refuses ([`Run::left_out`]): one of another class in a polymorphic
     /// `ELEMENT`, one of another alternative than that of a [`Derived::Value`]
-    /// mapping, and a proportion that is no percentage.
+    /// mapping, a proportion that is no percentage, and what the cell has no form for.
     fn output_source<'mapping>(
         &self,
         mapping: &'mapping Mapping,
@@ -428,7 +428,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 };
                 let written = pairing.alternative();
                 let kind = Self::written_kind(mapping, written)?;
-                return Ok(Source::Held((openehr, source, written.target(), kind)));
+                let held = (openehr, source, written.target(), kind);
+                return self.held_or_left(mapping, target, held, &positions);
             }
             if self.node_held(mapping.name(), first.target(), &positions)? {
                 return left(first.target(), &positions);
@@ -450,8 +451,51 @@ impl<T: Table + ?Sized> Run<'_, T> {
             }
             return Ok(Source::Empty);
         };
-        let (target, kind) = Self::output_target(mapping, target)?;
-        Ok(Source::Held((openehr, source, target, kind)))
+        let (written, kind) = Self::output_target(mapping, target)?;
+        let held = (openehr, source, written, kind);
+        self.held_or_left(mapping, target, held, &positions)
+    }
+
+    /// Returns `held`, which `mapping` reads for `target`, or how it goes alone when the element
+    /// has no form for what it says, such as `~` or a limit that is not in its range.
+    ///
+    /// A party and an order are read as references, which no cell writes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the cell, with the node, when the resource would say something else
+    /// without the value.
+    fn held_or_left<'mapping>(
+        &self,
+        mapping: &'mapping Mapping,
+        target: &'mapping FhirTarget,
+        held: OutSource<'mapping>,
+        positions: &[RmPosition],
+    ) -> Result<Source<'mapping>, EngineError> {
+        let (openehr, ref source, _, kind) = held;
+        let Leaf::Value(ref value) = *source else {
+            return Ok(Source::Held(held));
+        };
+        if matches!(**value, RmValue::PartyRef(_) | RmValue::LocatableRef(_)) {
+            return Ok(Source::Held(held));
+        }
+        let terminology = self.binding_of(openehr.node());
+        let source = match cell::get(value, kind, terminology.as_deref()) {
+            Err(source) if source.is_of_the_value() => source,
+            // Any other refusal is met again, and told, where the value is written.
+            Ok(_) | Err(_) => return Ok(Source::Held(held)),
+        };
+        let element = mapping.openehr().unwrap_or(openehr);
+        match self.left_out(mapping, target, (element, positions)) {
+            Ok(how) => Ok(Source::Left(element, how)),
+            Err(EngineError::NoForm { node, .. }) => Err(EngineError::Cell {
+                mapping: String::from(mapping.name()),
+                element: String::from(target.expression().as_str()),
+                source: Box::new(source),
+                node: Some(node),
+            }),
+            Err(other) => Err(other),
+        }
     }
 
     /// Reads the text a scalar leaf holds as the FHIR element `kind` names.
