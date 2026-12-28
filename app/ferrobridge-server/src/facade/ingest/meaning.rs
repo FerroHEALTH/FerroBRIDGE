@@ -366,7 +366,7 @@ mod tests {
                 ),
                 ("code", object(&code)),
             ]);
-            assert_eq!(told, in_words(&document).is_some(), "{code:?}");
+            assert_eq!(told, in_words(&document, &|_| None).is_some(), "{code:?}");
         }
     }
 }

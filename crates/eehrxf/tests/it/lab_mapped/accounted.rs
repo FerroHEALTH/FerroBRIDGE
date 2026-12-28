@@ -455,7 +455,7 @@ fn a_reference_range_text_is_named_in_the_comment_the_reader_sees_and_the_compos
 #[test]
 fn a_signer_of_a_received_document_is_named_and_none_names_nothing() -> Result<(), Box<dyn Error>> {
     for (attester, count) in [(Some("legal"), 1), (None, 0)] {
-        let mut document: serde_json::Value = serde_json::from_str(&received_text()?)?;
+        let mut document: Value = serde_json::from_str(&received_text()?)?;
         let composition = &mut document["entry"][0]["resource"];
         if let Some(members) = composition.as_object_mut() {
             members.remove("attester");
@@ -465,10 +465,7 @@ fn a_signer_of_a_received_document_is_named_and_none_names_nothing() -> Result<(
                 serde_json::json!([{"mode": mode, "time": "2026-05-01T09:00:00Z"}]);
         }
         let text = serde_json::to_string(&document)?;
-        let received = mapping()?.to_openehr(
-            &eehrxf::receive::ReceivedDocument::read(&text)?,
-            &settings(),
-        )?;
+        let received = mapping()?.to_openehr(&ReceivedDocument::read(&text)?, &settings())?;
         let named = (received.not_carried().iter())
             .filter(|path| path.starts_with("Composition.attester"))
             .count();
