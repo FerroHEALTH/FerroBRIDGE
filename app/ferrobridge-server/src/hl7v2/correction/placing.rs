@@ -51,6 +51,8 @@ pub enum Doubt {
     Twice,
     /// The message holds results of its report at another time as well.
     TwoTimes,
+    /// The organism of its sub-ID stands in another report than the message changes.
+    TwoReports,
     /// The record holds several results of the test, and the message has not as many.
     OneOfSeveral,
 }
@@ -70,6 +72,10 @@ impl Doubt {
             Self::TwoTimes => (
                 "organism-unclear",
                 "this result was not stored: its message brings results of one report with several times (OBX-14), and the bridge changes a report once for each message: let the laboratory send this result again in a message of its own",
+            ),
+            Self::TwoReports => (
+                "organism-unclear",
+                "this result was not stored: the organism of its sub-ID (OBX-4) stands in another report of this order than other results of its message, and the bridge changes one report for each message: let the laboratory send the results of each organism in a message of its own",
             ),
             Self::OneOfSeveral => (
                 "organism-unclear",

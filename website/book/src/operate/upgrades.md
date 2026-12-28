@@ -124,9 +124,16 @@ When such a culture is not finished at the upgrade, the bridge refuses a later m
 more antibiotics, or with another organism: `AE`, listed as `organism-unclear`. The old results stay
 as they were, so a preliminary one still stands in the record. This is so with one organism too.
 
-Ask the laboratory to take back the results of that culture (OBX-11 `D`) and to send the whole
-culture again, each organism and its antibiotics with a sub-ID of their own. Both can be in one
-message. Look at the failures queue for `organism-unclear` in the days after the upgrade, and read
+What to do depends on the sub-IDs (OBX-4) of the results that stand:
+
+- **They had sub-IDs:** ask the laboratory to send the whole culture again in one message, under the
+  same sub-IDs, with every result that stands and the new ones. Each result then moves into the
+  group of its organism.
+- **They had none:** ask the laboratory to take them back (OBX-11 `D`) and to send the whole culture
+  again, each organism and its antibiotics with a sub-ID of their own. Both can be in one message.
+- **The laboratory can do neither:** correct the record by hand.
+
+Look at the failures queue for `organism-unclear` in the days after the upgrade, and read
 those cultures at the laboratory until then.
 
 ### Stop every older replica (0.0.47)

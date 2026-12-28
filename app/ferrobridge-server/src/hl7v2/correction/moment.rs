@@ -12,6 +12,7 @@
 use std::collections::BTreeSet;
 
 use super::read::{Order, Unit};
+use super::sent::Sent;
 use crate::identity::block::Tie;
 use crate::identity::placed::Digest;
 use crate::identity::result::{Measured, Report, ResultRecord};
@@ -97,6 +98,35 @@ pub(super) fn join(order: &mut Order<'_>, record: &ResultRecord) -> BTreeSet<usi
     unstored
 }
 
+/// Returns the first of `sent`, the results one report of a message has, whose organism stands
+/// in one of `reports` of the ordered `test` at another time than the first of `sent` has.
+///
+/// A message changes one report that stands for each of its own, that of its first result.
+pub(super) fn of_another_report<'s, 'b>(
+    reports: &[Report],
+    test: &Digest,
+    sent: &'s [Sent<'b>],
+) -> Option<&'s Sent<'b>> {
+    let first = sent.first()?.unit.measured.as_ref();
+    let holds_group = |report: &Report, group: &Digest| {
+        let mut blocks = report
+            .results
+            .iter()
+            .filter_map(|stored| stored.block.as_ref());
+        blocks.any(|block| block.tie == Tie::Organism && block.group == *group)
+    };
+    let is_apart = |one: &&Sent<'_>| {
+        let (Some(own), Some(group)) = (&one.unit.measured, &one.unit.kin.group) else {
+            return false;
+        };
+        let is_at = |time: Option<&Measured>| time.is_some_and(|time| time.is(own));
+        let mut of_test = reports.iter().filter(|report| report.test == *test);
+        !is_at(first)
+            && of_test.any(|report| is_at(report.frame.time.as_ref()) && holds_group(report, group))
+    };
+    sent.iter().find(is_apart)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
@@ -106,8 +136,9 @@ mod tests {
     use ferrobridge_hl7v2::parse::lex::lex;
     use jiff::Timestamp;
 
-    use super::join;
+    use super::{join, of_another_report};
     use crate::hl7v2::correction::read::{Order, orders};
+    use crate::hl7v2::correction::sent::Sent;
     use crate::identity::dispute::Disputes;
     use crate::identity::placed::Digest;
     use crate::identity::result::{Finality, Frame, Mark, Report, ResultRecord, Stored};
@@ -253,6 +284,42 @@ mod tests {
                 });
             });
         }
+    }
+
+    #[test]
+    fn an_antibiotic_of_an_organism_in_another_report_is_told_apart() {
+        let culture = |id: &str, name: &str, time: &str| {
+            [
+                line("600-7", id, name, ("F", time)),
+                line("185-9", id, "S", ("F", time)),
+            ]
+        };
+        let late = |ids: [&str; 2]| {
+            let [one, other] = ids;
+            [
+                line("6932-8", one, "R", ("F", "20260923090000+0000")),
+                line("18998-5", other, "R", ("F", "20260923090000+0000")),
+            ]
+        };
+        with_order(SUNDAY, &culture("1", "E. coli", MONDAY), |first| {
+            with_order(SUNDAY, &culture("2", "S. aureus", TUESDAY), |second| {
+                let mut record = stored(&first);
+                record.reports.extend(stored(&second).reports);
+                for (ids, apart) in [(["1", "2"], Some(2)), (["2", "2"], None)] {
+                    with_order(SUNDAY, &late(ids), |mut order| {
+                        join(&mut order, &record);
+                        let units = order.units.iter().cloned();
+                        let alone = units.map(|unit| Sent {
+                            unit,
+                            entries: Vec::new(),
+                        });
+                        let sent: Vec<Sent<'_>> = alone.collect();
+                        let found = of_another_report(&record.reports, &order.test, &sent);
+                        assert_eq!(apart, found.map(Sent::sequence), "{ids:?}");
+                    });
+                }
+            });
+        });
     }
 
     #[test]

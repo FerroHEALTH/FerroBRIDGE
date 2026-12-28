@@ -460,6 +460,63 @@ async fn late_antibiotics_with_several_times_all_join_their_organisms() -> Resul
     Ok(())
 }
 
+#[tokio::test]
+async fn late_antibiotics_of_organisms_in_two_reports_are_told_to_come_apart()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let first = timed(&culture("ORU-1", 10, &TWO), &["12", "12", "13", "13"]);
+    laboratory.took(&first).await?;
+    assert_eq!(
+        2,
+        laboratory.blocks().await?.len(),
+        "a report for each time"
+    );
+    let late = [(OXA, "1", "R", "F"), ("18998-5", "2", "S", "F")];
+    let both = timed(&culture("ORU-2", 20, &late), &["13", "13"]);
+    let why = "send the results of each organism in a message of its own";
+    laboratory.refuses_culture(&both, why).await?;
+
+    for (control, minute, one) in [("ORU-3", 30, late[0]), ("ORU-4", 40, late[1])] {
+        let alone = timed(&culture(control, minute, &[one]), &["13"]);
+        laboratory.took(&alone).await?;
+    }
+    let mut stored = laboratory.blocks().await?.concat();
+    stored.sort();
+    assert_eq!(
+        vec![
+            block(OF_ONE, &["600-7 E. coli #2", "185-9 R", "18998-5 S"]),
+            block(OF_ONE, &["600-7 S. aureus #1", "185-9 S", "6932-8 R"]),
+        ],
+        stored
+    );
+    Ok(())
+}
+
+// An organism that came alone and an antibiotic after it stand in one list and in no block, as
+// an earlier release stored a culture with a sub-ID.
+#[tokio::test]
+async fn a_culture_in_one_list_moves_into_its_groups_when_all_of_it_comes_again()
+-> Result<(), Box<dyn Error>> {
+    let first = [(ORGANISM, "1", "S. aureus", "F")];
+    let Some(laboratory) = Laboratory::with_culture(&first).await? else {
+        return Ok(());
+    };
+    let its = culture("ORU-2", 20, &[(CIPRO, "1", "S", "F")]);
+    laboratory.took(&its).await?;
+    let list = ["600-7 S. aureus", "185-9 S"];
+    assert_eq!(vec![block(REPORT, &list)], laboratory.one_culture().await?);
+    let second = [(ORGANISM, "2", "E. coli", "F"), (CIPRO, "2", "R", "F")];
+    let second = culture("ORU-3", 30, &second);
+    let why = "could read as one of both";
+    laboratory.refuses_culture(&second, why).await?;
+
+    laboratory.took(&culture("ORU-4", 40, &TWO)).await?;
+    assert_eq!(two(), laboratory.one_culture().await?);
+    Ok(())
+}
+
 // HL7 v2.5.1 §7.4.1.26: the order of an antibiogram names its organism by the sub-ID.
 #[tokio::test]
 async fn a_second_isolate_that_comes_alone_has_the_number_its_antibiogram_names()

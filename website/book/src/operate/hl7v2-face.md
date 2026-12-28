@@ -1884,8 +1884,8 @@ A culture with two organisms has the results of each under its own sub-ID (OBX-4
 §7.5.5.1). The record has an event for each organism, named "Result with results of its own",
 with the organism first and its antibiotics below it. Results of no organism, such as a Gram
 stain without a sub-ID, stand in the event of the report itself. A FHIR client gets each
-organism as an `Observation` that lists its antibiotics in `hasMember`. The comment of each
-organism gives its number: "sent with the sub-ID 2".
+organism as an `Observation` that lists its antibiotics in `hasMember`. The comment of each of
+several organisms gives its number: "sent with the sub-ID 2".
 
 An antibiotic stands with an organism only when the whole order says so for certain:
 
@@ -1922,9 +1922,10 @@ Later messages about such a culture:
 | An antibiotic whose organism is not certain | It is not stored, and is listed as `organism-unclear` |
 | An antibiotic the organism has already, under a sub-ID written in another way (`1a` and then `1b`) or from another device | It is not stored, and is listed as `organism-unclear`: it can be of a second isolate |
 | A remark such as "ESBL positive" with the sub-ID of an organism | It joins that organism, with the antibiotics that come with it |
-| Antibiotics with a sub-ID in one message, with several times of their own (OBX-14) | Each joins its organism, with a warning (`W`) at each OBX-14 that is not stored. When the organisms stand in two reports, since they came with two times, or a number has no `S`, `I` or `R`, the message is stored in part or refused, and what is not stored is listed |
+| Antibiotics with a sub-ID in one message, with several times of their own (OBX-14) | Each joins its organism, with a warning (`W`) at each OBX-14 that is not stored. When the organisms stand in two reports, since they came with two times, or a number has no `S`, `I` or `R`, the message is stored in part or refused, and what is not stored is listed as `organism-unclear`: the laboratory sends the results of each organism in a message of its own |
 | Another organism, with or without antibiotics | It gets an event of its own |
-| Another organism, while an antibiotic stands in the report without a sub-ID, or was stored by a release before 0.0.48 | Refused (`AE`, `organism-unclear`): the antibiotic would read as one of both. The laboratory takes the old results back (`D`) and sends the culture with sub-IDs |
+| Another organism without antibiotics, after a first one that came alone, without antibiotics too | Both stand in the list of the report, and the second gives its number |
+| Another organism, while an antibiotic stands in the report without a sub-ID, or was stored by a release before 0.0.48 | Refused (`AE`, `organism-unclear`): the antibiotic would read as one of both. The laboratory sends the whole culture again under the same sub-IDs, or takes the old results back (`D`) when they had none and sends the culture with sub-IDs |
 | A corrected name (`C`) without the antibiotics | The name changes and the antibiotics stay. The event says that they were not sent again, and the queue lists it as `organism-renamed` |
 | An organism taken back (`D`) without its antibiotics | It goes. The antibiotics stay, and each says that nobody knows its organism. The queue lists it as `organism-taken-back`. When the sub-ID comes back, it opens a new event |
 | "No growth" without a sub-ID that was final, and then an organism | Both stand, and the queue lists it as `organism-beside-final`. One that was not final keeps the report partial until the laboratory takes it back |

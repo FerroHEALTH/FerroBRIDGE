@@ -293,8 +293,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_report_without_places_says_which_result_is_final_already() {
+    /// The report of `results` as an earlier release stored it, in no block.
+    fn standing(results: [Sent<'_>; 2]) -> Report {
         let stored = |one: Sent<'_>| Stored {
             what: one.unit.said.what,
             apart: one.unit.said.apart,
@@ -315,16 +315,31 @@ mod tests {
             own_time: None,
             nodes: Vec::new(),
         };
-        let report = Report {
+        Report {
             test: Digest::of(b"panel"),
             kind: String::from("DiagnosticReport"),
             id: String::from("one"),
             frame: Frame::default(),
             version: None,
             sign: None,
-            results: vec![stored(sent("K", "F")), stored(sent("Na", "R"))],
+            results: results.into_iter().map(stored).collect(),
             withdrawn_by: BTreeSet::new(),
-        };
+        }
+    }
+
+    // The event of each result is made anew then, so a culture that stood in one list has its groups.
+    #[test]
+    fn a_report_that_comes_again_with_a_new_result_takes_the_place_of_the_old_one() {
+        let report = standing([sent("E. coli", "F"), sent("ciprofloxacin", "F")]);
+        let again = ["E. coli", "ciprofloxacin", "S. aureus"].map(|test| sent(test, "F"));
+        let planned = planned(&report, &again).expect("no result is refused alone");
+        let done = taken((&report, &[]), &Frame::default(), true, (&planned, &[]));
+        assert!(matches!(done, Ok(Taken::Whole)));
+    }
+
+    #[test]
+    fn a_report_without_places_says_which_result_is_final_already() {
+        let report = standing([sent("K", "F"), sent("Na", "R")]);
         let judged = |potassium: &str| {
             let message = [sent("K", potassium), sent("Na", "F")];
             let planned = planned(&report, &message).expect("no result is refused alone");

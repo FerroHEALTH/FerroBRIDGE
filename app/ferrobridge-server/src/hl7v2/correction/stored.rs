@@ -33,6 +33,7 @@ use super::kin::Kin;
 use super::listed::Replaced;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::meant::{late, stands_beside_lost};
+use super::moment;
 use super::patient::{Patient, is_its_own, of_nobody_else};
 use super::placing::{Doubt, places, renew};
 use super::plan::Plan;
@@ -423,6 +424,9 @@ impl<'f> Settling<'f> {
             renew(facade.store(), (reports, &order.test), &kin);
         }
         let mut known = self.standing(row);
+        if let Some(one) = moment::of_another_report(&known, &order.test, &sent) {
+            return Err(one.refused(Why::Organism(Doubt::TwoReports)));
+        }
         known.retain(|report| !of_another(report));
         let mut others = patient.others(facade, (ingest, bundle), &mut known).await?;
         let (mut gone, mut lost) = self.rows.get(row).map_or_default(|row| {

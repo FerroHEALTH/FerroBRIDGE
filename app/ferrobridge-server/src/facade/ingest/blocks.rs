@@ -222,6 +222,16 @@ fn value_of<'v>(node: &'v Value, id: &str) -> Option<&'v Value> {
         .get("value")
 }
 
+/// Returns what tells the test of the result `node`: its code with the system of it, whatever the
+/// laboratory calls it, and its words only without one.
+fn test_of(node: &Value) -> Option<[&str; 2]> {
+    let test = value_of(node, NAME)?;
+    let text = |at: &str| test.pointer(at)?.as_str();
+    let code = text("/defining_code/terminology_id/value").zip(text("/defining_code/code_string"));
+    let words = || Some(["", text("/value")?]);
+    code.map(|(system, code)| [system, code]).or_else(words)
+}
+
 /// Returns whether one of the results of `event` has one of `uids`.
 pub(super) fn holds(event: &Value, uids: &[String]) -> bool {
     results(event).any(|item| uid(item).is_some_and(|uid| uids.iter().any(|one| one == uid)))
@@ -310,17 +320,17 @@ pub(super) fn keep_words(node: &mut Value, stood: &Value) {
 /// Has the new result `node` say its sub-ID `id` when `standing` holds another result of its
 /// test, such as a second organism, by which an antibiogram in an order of its own names it.
 pub(super) fn number(node: &mut Value, id: &str, standing: &Value) {
-    let test = value_of(node, NAME).cloned();
-    if test.is_some_and(|test| names(standing, &test)) && !comments(node).any(is_of_no_organism) {
+    let is_beside = test_of(node).is_some_and(|test| names(standing, test));
+    if is_beside && !comments(node).any(is_of_no_organism) {
         say(node, &words_of_number(id));
     }
 }
 
-/// Whether `value` holds a result of the test `test`.
-fn names(value: &Value, test: &Value) -> bool {
+/// Whether `value` holds a result of the test `test`, as [`test_of`] tells it.
+fn names(value: &Value, test: [&str; 2]) -> bool {
     match value {
         Value::Array(items) => items.iter().any(|item| names(item, test)),
-        Value::Object(_) if node_id(value) == Some(RESULT) => value_of(value, NAME) == Some(test),
+        Value::Object(_) if node_id(value) == Some(RESULT) => test_of(value) == Some(test),
         Value::Object(members) => members.values().any(|member| names(member, test)),
         _ => false,
     }
@@ -364,12 +374,7 @@ pub(super) fn misreads(composition: &mut Value, added: Added<'_>) -> bool {
     let mut tests = BTreeSet::new();
     let mut subjects = results(event)
         .filter(|node| is_subject(node) && uid(node).is_some_and(|uid| added.firsts.contains(uid)));
-    let mut is_twice = || {
-        subjects.any(|node| {
-            let test = value_of(node, NAME).map(ToString::to_string);
-            !tests.insert(test)
-        })
-    };
+    let mut is_twice = || subjects.any(|node| !tests.insert(test_of(node)));
     added.is_block || (added.is_own && is_twice())
 }
 
@@ -391,6 +396,15 @@ mod tests {
             {"_type": "ELEMENT", "archetype_node_id": "at0024", "value": {"value": test}},
             {"_type": "ELEMENT", "archetype_node_id": "at0001", "value": {"value": value}},
         ]})
+    }
+
+    /// The result `uid` with `value` of the test `code` of `system`, which the laboratory calls
+    /// `words`.
+    fn coded(uid: &str, [system, code, words]: [&str; 3], value: &str) -> Value {
+        let mut node = result(uid, words, value);
+        node["items"][0]["value"]["defining_code"] =
+            json!({"terminology_id": {"value": system}, "code_string": code});
+        node
     }
 
     /// The event `name` with `held`.
@@ -491,6 +505,38 @@ mod tests {
             number(&mut node, "2", &standing);
             assert_eq!(words, comments(&node).collect::<Vec<_>>(), "{test}");
         }
+    }
+
+    #[test]
+    fn a_test_is_told_by_its_code_and_not_by_what_the_laboratory_calls_it() {
+        let first = coded("a", ["LOINC", "600-7", "Organism"], "A");
+        let standing = composition(&[event("Any event", &[first])]);
+        let number_two = "FerroBRIDGE: sent with the sub-ID 2.";
+        for (test, words) in [
+            (["LOINC", "600-7", "Micro-organism"], vec![number_two]),
+            (["LOINC", "664-3", "Organism"], Vec::new()),
+            (["local", "600-7", "Organism"], Vec::new()),
+        ] {
+            let mut node = coded("b", test, "B");
+            number(&mut node, "2", &standing);
+            assert_eq!(words, comments(&node).collect::<Vec<_>>(), "{test:?}");
+        }
+    }
+
+    #[test]
+    fn a_second_organism_under_another_name_of_the_test_is_a_second_one() {
+        let held = [
+            coded("a", ["LOINC", "600-7", "Organism"], "A"),
+            result("b", "cip", "S"),
+            coded("c", ["LOINC", "600-7", "Micro-organism"], "B"),
+        ];
+        let added = Added {
+            is_block: false,
+            is_own: true,
+            firsts: &["a", "b", "c"].map(String::from).into(),
+        };
+        let mut culture = composition(&[event("Any event", &held)]);
+        assert!(misreads(&mut culture, added));
     }
 
     #[test]

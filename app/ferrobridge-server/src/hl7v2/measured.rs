@@ -294,6 +294,20 @@ mod tests {
         }
     }
 
+    // The record can hold the second one in a report of its own day, where a message with both
+    // has to find it again.
+    #[test]
+    fn organisms_of_two_times_each_keep_their_own() {
+        let both = [
+            ["600-7", "1", "ST", "A", "09"],
+            ["185-9", "1", "ST", "S", "09"],
+            ["600-7", "2", "ST", "B", "10"],
+            ["185-9", "2", "ST", "R", "11"],
+        ];
+        let each = ["09", "09", "10", "10"].map(String::from).to_vec();
+        assert_eq!((each, vec![4]), hours(&both));
+    }
+
     #[test]
     fn a_curve_and_a_flat_culture_keep_the_time_of_each_result() {
         let each = (vec![String::from("09"), String::from("10")], Vec::new());
