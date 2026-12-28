@@ -28,7 +28,7 @@ enum Spelling {
     Untyped,
     /// The whole URI of the domain, under any type.
     Whole,
-    /// The id under its own type, in letters of another case.
+    /// The id under its own type, in letters of another case or with blanks around it.
     Typed,
 }
 
@@ -126,10 +126,10 @@ pub(super) fn read(
 /// Returns the one of `domains` that the universal id of `number` spells, and how, when
 /// the maps do not read it as that domain by themselves.
 // NOTE: RFC 9562 §4: a UUID is written in lower case and read in either; RFC 8141 §3.1: so are
-// the `urn` scheme and the namespace id of a URN.
+// the `urn` scheme and the namespace id of a URN. HL7 v2.5.1 §2.A.1.74: blanks behind an `ST` are optional.
 fn spelled<'d>(number: &Repetition, domains: &'d Domains) -> Option<(&'d str, Spelling)> {
     let hd = number.component(4)?;
-    let id = hd.subcomponent(2)?;
+    let id = hd.subcomponent(2)?.trim_matches(' ');
     let uri = Authority::of(|part| hd.subcomponent(part))?.uri();
     let mut accepted = domains.accepted().iter().map(String::as_str);
     accepted.find_map(|domain| {
@@ -144,7 +144,9 @@ fn spelled<'d>(number: &Repetition, domains: &'d Domains) -> Option<(&'d str, Sp
         }
         match &uri {
             Some(uri) if uri == domain => None,
-            Some(uri) if uri.eq_ignore_ascii_case(domain) => Some((domain, Spelling::Typed)),
+            Some(uri) if uri.replace(' ', "").eq_ignore_ascii_case(domain) => {
+                Some((domain, Spelling::Typed))
+            }
             _ => Some((domain, Spelling::Untyped)),
         }
     })

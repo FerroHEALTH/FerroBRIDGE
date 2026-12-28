@@ -202,6 +202,10 @@ async fn a_name_never_decides_against_another_spelling_of_a_domain_of_the_source
         "urn:oid:2.999.77",
         "URN:OID:2.999.77&URI",
         "2.999.77&UUID",
+        // HL7 v2.5.1 §2.A.1.74: a string has "trailing blanks optional".
+        "2.999.77 &",
+        "2.999.77 &L",
+        "urn:oid:2.999.77 &URI",
         "urn:uuid:0b6a3f9e-0000-4000-8000-000000000001&URI",
         "urn:uuid:0B6A3F9E-0000-4000-8000-000000000001&UUID",
         "0B6A3F9E-0000-4000-8000-000000000001&GUID",
@@ -231,6 +235,8 @@ async fn an_id_that_spells_a_domain_of_the_source_is_read_as_that_domain()
     for (authority, domain, is_warned) in [
         ("&urn:oid:2.999.77&URI", REGISTER, false),
         ("&urn:oid:2.999.77&ISO", REGISTER, false),
+        ("&2.999.77 &ISO", REGISTER, false),
+        ("NORTH&2.999.77 &ISO", REGISTER, true),
         ("NOWHERE&urn:oid:2.999.77&URI", REGISTER, false),
         ("NORTH&urn:oid:2.999.1&URI", PATIENTS, false),
         ("NORTH&urn:oid:2.999.1&ISO", PATIENTS, false),

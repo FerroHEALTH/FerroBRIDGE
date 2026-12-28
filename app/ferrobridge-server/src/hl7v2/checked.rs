@@ -166,7 +166,8 @@ impl Authorities {
         asides.extend(number::told(beside.at, number::ASIDE));
         let contradicted = self.contradicted.into_iter().map(|(at, _)| at).collect();
         asides.extend(number::told(contradicted, number::CONTRADICTED));
-        let untyped = number::untyped(message);
+        let mut untyped = number::untyped(message);
+        untyped.retain(|place| !read.iter().any(|(at, _)| at == place));
         asides.extend(number::told(untyped, number::UNTYPED));
         let prior = intake::prior_beside_a_visit(message);
         asides.extend(number::told(prior, number::PRIOR));
