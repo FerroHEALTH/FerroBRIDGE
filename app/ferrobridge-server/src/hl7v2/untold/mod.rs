@@ -358,7 +358,7 @@ impl<'a> Asked<'a> {
             (id, field) != ("OBR", SOURCE)
                 && !is_passed_over(id, field)
                 && !is_ordinary(self.segment, field)
-                && !(self.is_judged() && field == FLAG)
+                && (field != FLAG || !self.is_judged())
         };
         valued(self.segment)
             .filter(|field| is_asked(*field) && !self.holds(*field))

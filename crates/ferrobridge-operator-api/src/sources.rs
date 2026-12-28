@@ -106,9 +106,10 @@ pub struct Versions {
     pub versions: Vec<SourceVersion>,
 }
 
-/// What `GET /operator/sources/{id}/tests-without-unit` answers with: the tests a source
-/// sent a number of without a unit, the one most messages brought so first. One the source
-/// names in `tests_without_unit` is there when messages bring it with a unit.
+/// What `GET /operator/sources/{id}/tests-without-unit` answers with.
+///
+/// These are the tests a source sent a number of without a unit, the one most messages
+/// brought so first. One the source names in `tests_without_unit` is there when messages bring it with a unit.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnitlessTests {
