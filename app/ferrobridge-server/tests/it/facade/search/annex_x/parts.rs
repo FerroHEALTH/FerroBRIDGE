@@ -654,7 +654,7 @@ async fn a_severity_that_comes_back_as_it_was_read_stays() -> Result<(), Box<dyn
 }
 
 /// Returns a stored medicine that another application gave directions for a machine, the
-/// amount of a day, a guidance and a number of its own.
+/// amount of a day, a guidance, a number of its own and more.
 async fn medicine() -> Result<(Harness, Value, Group), Box<dyn Error>> {
     let harness = annex_x_stored().await?;
     let group = group_named("EHDSMedicationUse")?;
@@ -678,6 +678,8 @@ async fn medicine() -> Result<(Harness, Value, Group), Box<dyn Error>> {
     let total = cluster("at0150", &element("at0151", &day));
     list(&mut stood, &format!("{at}/activities/0/description/items"))?.extend([
         element("at0047", &directions),
+        element("at0173", &text("Invented directions for a fever")),
+        element("at0174", &text("Halved for the kidneys")),
         element("at0179", &text("Invented guidance")),
         cluster("at0062", &total),
     ]);
@@ -693,20 +695,26 @@ async fn medicine() -> Result<(Harness, Value, Group), Box<dyn Error>> {
 
 #[tokio::test]
 async fn a_new_dosage_takes_the_old_amount_of_a_day_with_it() -> Result<(), Box<dyn Error>> {
-    // CKM medication_order.v3 at0151 is "Total daily amount", at0047 "Parsable directions" and
-    // at0179 "Clinician guidance".
+    // CKM medication_order.v3 at0151 is "Total daily amount", at0047 "Parsable directions",
+    // at0173 "Specific directions description", at0174 "Dosage justification" and at0179
+    // "Clinician guidance".
     let answered = sent(medicine().await?, |statement| {
         statement["dosage"][0]["text"] = json!("Half a tablet twice a day");
     })
     .await?;
     let committed = answered.committed().await?.to_string();
-    for gone in ["at0150", "at0047"] {
+    for gone in ["at0150", "at0047", "at0173", "at0174"] {
         assert!(!committed.contains(gone), "{gone}: {committed}");
     }
     for stays in ["Invented guidance", "SYN-ORDER"] {
         assert!(committed.contains(stays), "{stays}: {committed}");
     }
-    let names = ["total daily amount", "parsable directions"];
+    let names = [
+        "total daily amount",
+        "parsable directions",
+        "specific directions description",
+        "dosage justification",
+    ];
     tells_what_went(&answered, &names, "MedicationStatement.dosage");
     let held = told(&answered, "still holds clinician guidance");
     assert_eq!(1, held.len(), "{}", answered.body());
@@ -721,12 +729,21 @@ async fn another_medicine_keeps_nothing_that_was_said_of_the_first() -> Result<(
     .await?;
     let committed = answered.committed().await?.to_string();
     assert!(committed.contains("387207008"), "{committed}");
-    for gone in ["at0150", "at0047", "Invented guidance", "SYN-ORDER"] {
+    for gone in [
+        "at0150",
+        "at0047",
+        "at0173",
+        "at0174",
+        "Invented guidance",
+        "SYN-ORDER",
+    ] {
         assert!(!committed.contains(gone), "{gone}: {committed}");
     }
     let names = [
         "total daily amount",
         "parsable directions",
+        "specific directions description",
+        "dosage justification",
         "clinician guidance",
         "order identifier",
     ];

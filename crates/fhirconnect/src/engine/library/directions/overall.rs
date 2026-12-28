@@ -56,12 +56,13 @@ pub const REPEATING_PORTS: &[&str] = &[ORDER_ROUTES, ORDER_LIMITS];
 /// What an order can hold beside its narrative that says the same directions in another form.
 ///
 /// The function reads none of it: the directions for a machine, those for a purpose of their own,
-/// the structured dose and timing, and the dose of a whole day. Each is untrue once the narrative
-/// says something else (CKM `medication_order.v3` `at0047`, `at0173`, `at0177`, `at0150`).
+/// the reason a dose was calculated by, and the dose of a whole day. Each is untrue once the
+/// narrative says something else (CKM `medication_order.v3` `at0047`, `at0173`, `at0174`,
+/// `at0150`).
 pub const SAID_AGAIN: &[&str] = &[
     "items[at0047]",
     "items[at0173]",
-    "items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]",
+    "items[at0174]",
     "items[at0062]/items[at0150]",
 ];
 

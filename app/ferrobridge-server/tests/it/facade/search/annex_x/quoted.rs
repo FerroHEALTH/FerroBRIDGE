@@ -113,7 +113,7 @@ async fn an_update_that_brings_a_quote_back_keeps_what_it_quotes_and_stores_no_c
 }
 
 /// Returns `verificationStatus` with `code`.
-fn verification(code: &str) -> Value {
+pub(super) fn verification(code: &str) -> Value {
     json!({ "coding": [{
         "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
         "code": code

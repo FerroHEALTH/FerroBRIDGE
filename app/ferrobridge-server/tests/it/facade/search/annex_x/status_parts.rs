@@ -14,6 +14,7 @@ use std::error::Error;
 
 use serde_json::Value;
 
+use super::Group;
 use super::group_named;
 use super::parts::diagnosis_of;
 use super::parts::element;
@@ -24,6 +25,7 @@ use super::parts::tells_what_went;
 use super::parts::told;
 use super::quoted::clinical;
 use super::quoted::searched;
+use super::quoted::verification;
 
 /// An element of the qualifiers of a problem with a code of its own list.
 type Part = (&'static str, &'static str, &'static str);
@@ -37,6 +39,9 @@ const CURRENT: Part = ("at0060", "at0062", "Current");
 /// CKM `problem_qualifier.v2`: the episodicity of an illness that goes on.
 const ONGOING: Part = ("at0001", "at0035", "Ongoing");
 
+/// CKM `problem_qualifier.v2`: the resolution phase of an illness that is over.
+const RESOLVED: Part = ("at0083", "at0084", "Resolved");
+
 /// Returns the answer, and the composition it committed, to an update that sends the status
 /// `next`, or none, and another onset, over a problem with the status `stands` and `part`.
 async fn updated(
@@ -45,6 +50,27 @@ async fn updated(
 ) -> Result<(super::shared::Answered, Value), Box<dyn Error>> {
     let mut group = group_named("EHDSCondition")?;
     group.resource["clinicalStatus"] = clinical(stands);
+    updated_over(group, part, |condition| match next {
+        Some(code) => condition["clinicalStatus"] = clinical(code),
+        None => without_status(condition),
+    })
+    .await
+}
+
+/// Takes the `clinicalStatus` out of `condition`.
+fn without_status(condition: &mut Value) {
+    if let Some(condition) = condition.as_object_mut() {
+        condition.remove("clinicalStatus");
+    }
+}
+
+/// Returns the answer, and the composition it committed, to an update that makes `change` and
+/// sends another onset, over the problem of `group` with `part`.
+async fn updated_over(
+    group: Group,
+    part: Part,
+    change: impl FnOnce(&mut Value),
+) -> Result<(super::shared::Answered, Value), Box<dyn Error>> {
     let mut stored = diagnosis_of(group, &[], false).await?;
     let (node, code, words) = part;
     let qualifier = list(&mut stored.1, "/content/0/items/0/data/items")?
@@ -54,14 +80,7 @@ async fn updated(
     list(qualifier, "/items")?.push(element(node, &local(code, words)));
     let answered = sent(stored, |condition| {
         condition["onsetDateTime"] = "2026-01-12".into();
-        match next {
-            Some(code) => condition["clinicalStatus"] = clinical(code),
-            None => {
-                condition
-                    .as_object_mut()
-                    .map(|condition| condition.remove("clinicalStatus"));
-            }
-        }
+        change(condition);
     })
     .await?;
     let committed = answered.committed().await?;
@@ -114,5 +133,52 @@ async fn a_status_that_comes_back_as_it_was_read_keeps_its_parts() -> Result<(),
         let held = told(&answered, "still holds");
         assert_eq!(1, held.len(), "{stands}: {}", answered.body());
     }
+    Ok(())
+}
+
+/// Returns the problem that was refuted, which reads with no `clinicalStatus`.
+fn refuted() -> Result<Group, Box<dyn Error>> {
+    let mut group = group_named("EHDSCondition")?;
+    group.resource["verificationStatus"] = verification("refuted");
+    without_status(&mut group.resource);
+    Ok(group)
+}
+
+#[tokio::test]
+async fn an_illness_refuted_by_mistake_is_active_once_that_is_said() -> Result<(), Box<dyn Error>> {
+    for (part, gone) in [(RESOLVED, "resolution phase"), (PAST, "past")] {
+        let (answered, committed) = updated_over(refuted()?, part, |condition| {
+            condition["verificationStatus"] = verification("confirmed");
+            condition["clinicalStatus"] = clinical("active");
+        })
+        .await?;
+        assert!(
+            !committed.to_string().contains(part.1),
+            "{}: {committed}",
+            part.2
+        );
+        let read = searched(&committed).await?;
+        for (element, code) in [
+            ("verificationStatus", "confirmed"),
+            ("clinicalStatus", "active"),
+        ] {
+            assert_eq!(
+                read[element]["coding"][0]["code"], code,
+                "{}: {read}",
+                part.2
+            );
+        }
+        tells_what_went(&answered, &[gone], "Condition.clinicalStatus");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_refuted_illness_with_another_onset_keeps_its_parts() -> Result<(), Box<dyn Error>> {
+    let (answered, committed) = updated_over(refuted()?, PAST, |_| ()).await?;
+    assert!(committed.to_string().contains(PAST.1), "{committed}");
+    tells_what_went(&answered, &[], "");
+    let held = told(&answered, "still holds");
+    assert_eq!(1, held.len(), "{}", answered.body());
     Ok(())
 }

@@ -965,7 +965,7 @@ answer then says nothing of it.
 | changes something else in the entry | it stays, and one line of the answer names all of it, so that a person can check that it is still true |
 | takes a part out, such as a reaction | it goes with that part |
 | makes the entry about something else, such as another diagnosis or another medicine | it goes, with the number of the order: what was said of the one is not said of the other |
-| gives a new dosage | the old amount of a day, the directions for a machine and the specific directions go |
+| gives a new dosage | the old amount of a day, the directions for a machine, the specific directions and the reason for the dose go |
 | gives another status, or leaves it out | every part of the status that stood goes with it, such as "active" beside a recurrence |
 | changes anything | the day the entry was last updated goes. The day of its next review stays |
 
