@@ -13,6 +13,7 @@
 //! failures queue: our own design.
 
 pub mod queue;
+pub mod words;
 
 use std::collections::BTreeSet;
 
@@ -151,6 +152,8 @@ pub const fn kind_name(kind: EntryKind) -> &'static str {
         EntryKind::Dismissed => "dismissed",
         EntryKind::Noted => "noted",
         EntryKind::NotSeen => "not-seen",
+        EntryKind::NamesAnAllergen => "names-an-allergen",
+        EntryKind::SaysThereIsNone => "says-there-is-none",
     }
 }
 
@@ -165,6 +168,8 @@ pub fn kind_of(name: &str) -> Option<EntryKind> {
         EntryKind::Dismissed,
         EntryKind::Noted,
         EntryKind::NotSeen,
+        EntryKind::NamesAnAllergen,
+        EntryKind::SaysThereIsNone,
     ]
     .into_iter()
     .find(|kind| kind_name(*kind) == name)
@@ -597,6 +602,8 @@ mod tests {
             EntryKind::Dismissed,
             EntryKind::Noted,
             EntryKind::NotSeen,
+            EntryKind::NamesAnAllergen,
+            EntryKind::SaysThereIsNone,
         ] {
             assert_eq!(kind_of(kind_name(kind)), Some(kind));
             assert_eq!(

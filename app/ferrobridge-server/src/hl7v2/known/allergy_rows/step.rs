@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use ferrobridge_hl7v2::parse::Location;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 
+use crate::failures::words::in_words_key;
 use crate::hl7v2::known::Note;
 use crate::hl7v2::known::allergies::{Place, Said};
 use crate::hl7v2::known::allergy_words::Word;
@@ -76,10 +77,10 @@ impl Step {
         let allergen = allergen.as_ref().or(number.as_ref());
         let allergen = allergen.map_or_default(ToString::to_string);
         let unstored = format!("allergy/{}/{patient}/{allergen}", one.allergy.sender);
-        let in_words = (!place.is_known).then(|| {
-            let code = Word::InWords.told().0;
-            format!("allergy/{}/{allergen}/{code}", one.allergy.sender)
-        });
+        let words = one.allergy.words();
+        let in_words = words
+            .filter(|_| !place.names_an_allergen())
+            .map(|words| in_words_key(&words));
         let resource = known.as_ref();
         let resource = resource.and_then(|(known, _)| known.resource.as_deref());
         Self {

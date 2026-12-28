@@ -16,6 +16,7 @@ use ferrohealth_smart::guard::Render;
 use ferrohealth_smart::guard::Requirement;
 use ferrohealth_smart::refusal::Denied;
 use ferrohealth_smart::refusal::Refusal;
+use ferrohealth_smart::scope::Permission;
 use http::request::Parts;
 
 use crate::problem::{Kind, respond};
@@ -84,13 +85,26 @@ impl Render for Body {
 /// `smart` and the operator scope.
 #[must_use]
 pub fn layer(smart: &Smart) -> AuthLayer<Routed> {
+    requiring(Requirement::Scope(smart.operator_scope().to_owned()), smart)
+}
+
+/// Returns the layer that guards an operator route that shows patient data: it asks for the
+/// operator scope and for the one to read a FHIR `resource_type`.
+#[must_use]
+pub fn reading(resource_type: &str, smart: &Smart) -> AuthLayer<Routed> {
+    let read = Requirement::Fhir {
+        permission: Permission::Read,
+        resource_type: resource_type.to_owned(),
+    };
+    let operator = Requirement::Scope(smart.operator_scope().to_owned());
+    requiring(Requirement::All(vec![operator, read]), smart)
+}
+
+/// Returns the layer that guards with the gate of `smart` and `requirement`.
+fn requiring(requirement: Requirement, smart: &Smart) -> AuthLayer<Routed> {
     let gate = smart.gate().clone();
     let body = Body {
         realm: gate.realm().map(str::to_owned),
     };
-    let classifier = Routed::new(
-        OPERATOR,
-        Requirement::Scope(smart.operator_scope().to_owned()),
-    );
-    AuthLayer::new(gate, classifier).with_render(body)
+    AuthLayer::new(gate, Routed::new(OPERATOR, requirement)).with_render(body)
 }

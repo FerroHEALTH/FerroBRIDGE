@@ -16,6 +16,7 @@ use super::exchange::Answered;
 use super::known::open::Open;
 use super::{repeat, route_of};
 use crate::failures::queue::Queue;
+use crate::failures::words::IN_WORDS;
 use crate::identity::store::Store;
 
 /// What the queue shows for a message that has no number, or whose header does not
@@ -154,7 +155,14 @@ pub(super) async fn listed(queue: &Queue, header: Option<&Header>, open: &[Open]
     let message_type = header.and_then(Header::type_code);
     for one in open {
         let failed = brought(one, (control_id, message_type.as_deref()));
-        if let Err(error) = queue.brought_again(&failed).await {
+        let mut kept = queue.brought_again(&failed).await;
+        if one.code == IN_WORDS
+            && kept.is_ok()
+            && let Some(composition) = &one.composition
+        {
+            kept = queue.asks(&one.key, composition).await;
+        }
+        if let Err(error) = kept {
             // NOTE: no specification governs this: our own design; the sender holds the warning it
             // was answered with, so a queue that cannot keep it is logged.
             tracing::warn!(reason = %crate::indicators::reason(&error), "what a person has to look at could not be kept in the failures queue");

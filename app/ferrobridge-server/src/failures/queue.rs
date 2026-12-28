@@ -61,7 +61,7 @@ macro_rules! listed {
         "failure LEFT JOIN LATERAL (SELECT at, kind, actor, detail FROM failure_history \
          WHERE failure_id = failure.id \
          AND CASE WHEN failure.state IN ('resolved', 'dismissed') \
-           THEN kind IN ('resolved', 'dismissed') \
+           THEN kind IN ('resolved', 'dismissed', 'names-an-allergen', 'says-there-is-none') \
            ELSE kind IN ('refused', 'retry-requested', 'not-seen') END \
          ORDER BY seq DESC LIMIT 1) settled \
          ON settled.kind NOT IN ('refused', 'retry-requested')"

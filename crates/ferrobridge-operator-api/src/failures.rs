@@ -185,6 +185,10 @@ pub enum EntryKind {
     /// A later run that would have read the record did not, so nobody knows whether
     /// it maps.
     NotSeen,
+    /// An operator said that the words of an allergy name an allergen.
+    NamesAnAllergen,
+    /// An operator said that the words of an allergy say that there is none.
+    SaysThereIsNone,
 }
 
 /// The body of `POST /operator/failures/retry` and `/dismiss`: the failures
@@ -263,7 +267,8 @@ pub enum OutcomeKind {
     /// does not: the failure stays open until the report is corrected by hand.
     ReportChanged,
     /// A person has to decide it by a move or a dismissal, so there is nothing to
-    /// retry, or its move stopped half way, which a move alone ends; nothing changes.
+    /// retry, or its move stopped half way, which a move alone ends, or it asks about
+    /// words, which an answer alone closes; nothing changes.
     NeedsDecision,
 }
 

@@ -23,7 +23,7 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 
 use self::step::Step;
 use self::words::Written;
-use super::allergies::{ALLERGY, Act, Found, Place, Said, deleted, find, said};
+use super::allergies::{ALLERGY, Act, Found, Place, Said, as_settled, deleted, find, said};
 use super::allergy_apart;
 use super::allergy_held::{Against, Earlier, Patient};
 use super::allergy_latest::{Latest, latest};
@@ -38,7 +38,7 @@ use crate::facade::status::is_no_answer;
 use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::times;
-use crate::identity::allergy::{Allergies, Allergy};
+use crate::identity::allergy::{Allergies, Allergy, SettledWords};
 use crate::identity::placed::{self, Key};
 use crate::identity::store::StoreError;
 
@@ -244,13 +244,14 @@ impl Rows {
                 row.changed = true;
             }
         }
-        let held = self.ehrs.iter().flat_map(|row| &row.held.allergies);
-        let before = self.ehrs.iter().flat_map(|row| &row.before);
-        words::ask(
-            (&before.collect::<Vec<_>>(), &held.collect::<Vec<_>>()),
-            written,
-            look_at,
-        );
+        let held: Vec<&Allergy> = (self.ehrs.iter())
+            .flat_map(|row| &row.held.allergies)
+            .collect();
+        let before: Vec<&Allergy> = self.ehrs.iter().flat_map(|row| &row.before).collect();
+        let unknown = held.iter().chain(&before).filter(|one| !one.is_known);
+        let unknown = unknown.filter_map(|one| one.words()).collect();
+        let named = SettledWords::named(facade.store(), unknown).await?;
+        words::ask((&before, &held), &named, written, look_at);
         for row in self.ehrs.iter().filter(|row| row.changed) {
             if !placed::write(facade.store(), &row.key, &row.held, row.after).await? {
                 return Ok(false);
@@ -368,6 +369,11 @@ impl<'f> Settling<'f> {
                 let (code, reason) = word.told();
                 self.notes
                     .push((at.with_field(word.field()), Note::Allergy(word)));
+                // A person said that its words say that there is no allergy, and deleted it.
+                let is_over = (step.known.as_ref()).is_some_and(|(known, _)| known.says_none);
+                if word == Word::Touched && is_over {
+                    return;
+                }
                 self.open.push(Open {
                     key: step.listed_by(word),
                     code,
@@ -494,13 +500,14 @@ impl<'f> Settling<'f> {
             bundle,
             zones,
             sender,
-            allergies: places,
+            allergies,
             unmapped,
             provenance,
             underway,
             latest: until,
         } = about;
         let store = facade.store();
+        let places = as_settled(message, allergies, sender, store).await?;
         let at = times::recorded(message, zones);
         let told: Vec<(&Place, Said)> = places
             .iter()

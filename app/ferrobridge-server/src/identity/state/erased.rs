@@ -245,6 +245,16 @@ async fn failures(connection: &mut PgConnection, gone: &Gone) -> Result<(), Stor
     .bind(&gone.entries)
     .execute(&mut *connection)
     .await?;
+    // An entry on the words of a sender asks about several patients, and stays for the others.
+    sqlx::query(
+        "UPDATE failure SET asked = ARRAY( \
+           SELECT one FROM UNNEST(asked) WITH ORDINALITY AS asks(one, place) \
+           WHERE one <> ALL($1) ORDER BY place) \
+         WHERE asked && $1",
+    )
+    .bind(&gone.containers)
+    .execute(&mut *connection)
+    .await?;
     Ok(())
 }
 
@@ -448,19 +458,28 @@ impl StateStore {
     ///
     /// Returns [`StoreError`] when the store cannot be read or holds an id that is none.
     pub async fn ehrs_holding(&self, container: &str) -> Result<Vec<EhrId>, StoreError> {
-        let found: Vec<String> = sqlx::query_scalar(
-            "SELECT binding ->> 'ehr_id' FROM composition_binding \
-               WHERE binding ->> 'versioned_object_uid' = $1 \
-             UNION SELECT ehr_id FROM consumed_source WHERE versioned_object_uid = $1 \
-             UNION SELECT ehr_id FROM composition_number WHERE versioned_object_uid = $1 \
-             ORDER BY 1",
-        )
-        .bind(container)
-        .fetch_all(&self.pool)
-        .await?;
-        found
-            .into_iter()
-            .map(|ehr| checked(container, "ehr_id", ehr, EhrId::new))
-            .collect()
+        holding(&self.pool, container).await
     }
+}
+
+/// Returns the EHRs the map in `pool` holds something of the composition `container` in.
+///
+/// # Errors
+///
+/// Returns [`StoreError`] when the store cannot be read or holds an id that is none.
+pub async fn holding(pool: &sqlx::PgPool, container: &str) -> Result<Vec<EhrId>, StoreError> {
+    let found: Vec<String> = sqlx::query_scalar(
+        "SELECT binding ->> 'ehr_id' FROM composition_binding \
+           WHERE binding ->> 'versioned_object_uid' = $1 \
+         UNION SELECT ehr_id FROM consumed_source WHERE versioned_object_uid = $1 \
+         UNION SELECT ehr_id FROM composition_number WHERE versioned_object_uid = $1 \
+         ORDER BY 1",
+    )
+    .bind(container)
+    .fetch_all(pool)
+    .await?;
+    found
+        .into_iter()
+        .map(|ehr| checked(container, "ehr_id", ehr, EhrId::new))
+        .collect()
 }

@@ -17,7 +17,7 @@
 //! ([`crate::identity::cache`]). No specification governs the storage: our own
 //! design.
 
-mod erased;
+pub mod erased;
 pub mod misfiled;
 mod numbers;
 mod placed;

@@ -34,6 +34,7 @@ use super::guard::audited;
 use super::lane::{Lane, Optional};
 use super::refused::Refused;
 use super::save::{reasoned, subject_of};
+use super::words;
 use crate::change_feed::ReaderName;
 use crate::change_feed::dead_letter::DeadLetters;
 use crate::etl::launch::Launcher;
@@ -203,7 +204,7 @@ async fn retry(
 
 /// `POST /operator/failures/dismiss`: settles each selected failure without
 /// running it again, through its lane. One of a result in dispute stays open while its
-/// report still says so.
+/// report still says so, and one that asks about words until a person answers.
 async fn dismiss(
     Lane(queue): Lane<Queue>,
     State(facade): State<Option<Arc<Facade>>>,
@@ -563,6 +564,11 @@ async fn lane_settled(
             _,
             _,
         ) => {
+            if let (failures::Lane::Hl7v2, Some(facade)) = (target.lane, facade)
+                && words::still_asks(queue, facade, target.id).await?
+            {
+                return Ok(OutcomeKind::NeedsDecision);
+            }
             if let (failures::Lane::Hl7v2, Some(facade)) = (target.lane, facade)
                 && let Err(error) = Box::pin(signed::close(facade, &target.record_key)).await
             {

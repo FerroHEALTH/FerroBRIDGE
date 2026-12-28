@@ -10,10 +10,13 @@
 //! The record holds digests, and no number, patient or allergen. No
 //! specification governs how a receiver finds an allergy again: our own design.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
-use crate::identity::placed::{Digest, Record};
+use crate::identity::placed::{self, Digest, Key, Record};
 use crate::identity::recorded::Recorded;
+use crate::identity::store::{Store, StoreError};
 
 /// One allergy a sender stated.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,9 +49,31 @@ pub struct Allergy {
     /// can say that there is no allergy. An earlier release kept none, which reads as no.
     #[serde(default)]
     pub is_known: bool,
+    /// Whether a person said that its words say that there is no allergy, and it was gone from
+    /// the record then. Nothing is asked of it any more, and it is no other allergy of the
+    /// patient.
+    #[serde(default)]
+    pub says_none: bool,
 }
 
 impl Allergy {
+    /// Returns what a person settles its words by, the same for every patient of the sender,
+    /// `None` where nothing names its allergen.
+    #[must_use]
+    pub fn words(&self) -> Option<String> {
+        let allergen = self.allergen.as_ref().or(self.number.as_ref())?;
+        Some(words_of(&self.sender, allergen))
+    }
+
+    /// Whether nothing tells that its words name an allergen, and nobody said that they say
+    /// that there is none. `named` holds the words a person said name one.
+    #[must_use]
+    pub fn is_doubted(&self, named: &BTreeSet<String>) -> bool {
+        !self.is_known
+            && !self.says_none
+            && self.words().is_none_or(|words| !named.contains(&words))
+    }
+
     /// Whether `other` says all that this states in the fields both segments have.
     #[must_use]
     pub fn adds_nothing_to(&self, other: &Self) -> bool {
@@ -77,6 +102,48 @@ impl Allergy {
             is_known: self.is_known || again.is_known,
             ..self.clone()
         }
+    }
+}
+
+/// Returns what a person settles the words `allergen` of `sender` by.
+#[must_use]
+pub fn words_of(sender: &Digest, allergen: &Digest) -> String {
+    format!("{sender}/{allergen}")
+}
+
+/// What a person said of the words of one sender, whatever patient has them.
+///
+/// The record holds digests in its key and no word, and it belongs to no patient.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettledWords {
+    /// Whether they name an allergen.
+    pub names_an_allergen: bool,
+}
+
+impl Record for SettledWords {
+    const KIND: &'static str = "allergy-words";
+}
+
+impl SettledWords {
+    /// Returns those of `words` a person said name an allergen.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    pub async fn named(
+        store: &dyn Store,
+        words: BTreeSet<String>,
+    ) -> Result<BTreeSet<String>, StoreError> {
+        let mut named = BTreeSet::new();
+        for one in words {
+            let key = Key::of_name::<Self>(store, &one);
+            let held = placed::read::<Self>(store, &key).await?;
+            if held.is_some_and(|held| held.record.names_an_allergen) {
+                named.insert(one);
+            }
+        }
+        Ok(named)
     }
 }
 
@@ -111,6 +178,7 @@ mod tests {
             listed: true,
             by_change: false,
             is_known: true,
+            says_none: false,
         };
         let first = stated("2026-12-04T10:00:00Z/2026-12-04T10:00:05Z");
         let last = stated("2026-12-04T10:00:00Z/2026-12-04T10:00:40Z");
