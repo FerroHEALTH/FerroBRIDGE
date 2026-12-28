@@ -529,8 +529,8 @@ mod tests {
         assert_eq!(None, pairs(&["K"], &["Na"]), "a result of no segment");
     }
 
-    /// A terminology server that knows these codes in HL7 table 0487, by a name of its own, and
-    /// translates nothing else.
+    /// A terminology server that knows these codes in HL7 table 0487, by a name of its own, reads
+    /// each status of an order or a result as final, and translates nothing else.
     struct Knows(&'static [&'static str]);
 
     impl Respond for Knows {
@@ -542,12 +542,21 @@ mod tests {
                     return (404, absent);
                 }
                 let is_asked = |code: &&&str| asked.contains(&format!("\"{code}\""));
-                let is_table = asked.contains("table-hl70487-to-v2-0487");
-                let code = self.0.iter().find(is_asked).filter(|_| is_table);
-                let answer = if let Some(code) = code {
+                let known = if asked.contains("table-hl70487-to-v2-0487") {
                     let system = "http://terminology.hl7.org/CodeSystem/v2-0487";
-                    let known = ("equivalent", system, *code, "Name of the table");
-                    terminology::translate_body(&[known])
+                    let code = self.0.iter().find(is_asked);
+                    code.map(|code| (system, *code, "Name of the table"))
+                } else if asked.contains("table-hl70123-queries-to-diagnostic-report-status") {
+                    let system = "http://hl7.org/fhir/diagnostic-report-status";
+                    Some((system, "final", "Final"))
+                } else if asked.contains("table-hl70085-result-to-observation-status") {
+                    let system = "http://hl7.org/fhir/observation-status";
+                    Some((system, "final", "Final"))
+                } else {
+                    None
+                };
+                let answer = if let Some((system, code, display)) = known {
+                    terminology::translate_body(&[("equivalent", system, code, display)])
                 } else {
                     let mut none = terminology::translate_body(&[]);
                     none[0]["valueBoolean"] = false.into();
@@ -587,7 +596,7 @@ mod tests {
         let text = format!(
             "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ORU^R01^ORU_R01|M-1|P|2.5.1\r\
              PID|1||PAT-1^^^NORTHLAB^MR||Synthetic^Sam\r\
-             OBR|1|PLACED-1|FILLED-1|PANEL^Synthetic panel^L|||20260925120000+0200||||||||{source}|\r\
+             OBR|1|PLACED-1|FILLED-1|PANEL^Synthetic panel^L|||20260925120000+0200||||||||{source}||||||||||F\r\
              OBX|1|NM|2823-3^Potassium^LN||5.4|mmol/L|||||F\r{specimen}"
         );
         let lexed = lex(&text, Charset::Ascii).expect("it lexes");
