@@ -20,6 +20,7 @@ use super::beside::Beside;
 use super::open::Open;
 use super::underway::Held;
 use super::{Note, Settling};
+use crate::cdr::ids::ContributionUid;
 use crate::facade::ingest::finish::Earlier;
 use crate::facade::ingest::{Ingest, Ingested, Provenance, Refused, SkipReason};
 use crate::hl7v2::Face;
@@ -90,7 +91,9 @@ impl Settling<'_> {
     /// sender or a person has to know.
     pub(in crate::hl7v2) fn tell(&mut self, ingested: &Ingested) {
         let of_message = Location::segment("MSH", 1).with_field(10);
-        let uid = ingested.contribution().map_or_default(|uid| uid.as_str());
+        let uid = ingested
+            .contribution()
+            .map_or_default(ContributionUid::as_str);
         let left_out = (ingested.skipped()).filter(|one| one.reason == SkipReason::LeftOutBefore);
         for one in left_out {
             let (at, who) = self.shown(&one.full_url).unwrap_or_else(|| {
