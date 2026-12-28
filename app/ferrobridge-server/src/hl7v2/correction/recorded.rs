@@ -8,10 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 
+use super::kin::Kin;
 use super::plan::Said;
 use super::read::Unit;
 use super::stored::Settling;
-use super::withdrawn::is_own;
+use super::withdrawn::{TakenBack, is_own};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
@@ -96,6 +97,36 @@ fn restates(corrected: &BTreeMap<usize, (Update, Correction)>, entry: &Committed
     })
 }
 
+/// Returns the result that says `said` and `kin` as a row holds it, before it is known which
+/// nodes hold it. `corrected` is its status since a correction, and `pending` its texts that
+/// are no value yet.
+fn remembered(
+    said: &Said,
+    kin: Kin,
+    (corrected, pending): (Option<String>, BTreeMap<Digest, String>),
+) -> Stored {
+    Stored {
+        what: said.what.clone(),
+        apart: said.apart.clone(),
+        value: said.value.clone(),
+        number: said.number.clone(),
+        quantities: said.quantities.clone(),
+        content: said.content.clone(),
+        verified: said.verified.clone(),
+        pending,
+        disputed: Disputes::new(),
+        mark: said.mark.clone(),
+        finality: said.status.finality(),
+        corrected,
+        at: said.at,
+        told: None,
+        of_one_device: true,
+        block: kin.block,
+        own_time: kin.own_time,
+        nodes: Vec::new(),
+    }
+}
+
 /// Whether `entry`, which an earlier delivery of a message stored, holds `result` of it
 /// and `record` does not say so yet. A later message that set the result is not undone.
 fn is_unnoted(record: &ResultRecord, entry: &Committed, result: &Stored) -> bool {
@@ -174,6 +205,9 @@ fn place(
             } else {
                 disputed
             };
+            if !whole {
+                result.own_time = result.own_time.or(stood.own_time.take());
+            }
             *stood = result;
         }
         None => report.results.push(result),
@@ -215,6 +249,25 @@ async fn begins_own(
     }
 }
 
+/// The blocks a report loses the organism of: the place of its row, its type and its id.
+type Closed = (usize, (String, String), BTreeSet<Digest>);
+
+/// Returns the blocks that lose their organism with what is `taken` back.
+fn closed(taken: &[TakenBack]) -> Vec<Closed> {
+    let each = taken.iter().filter(|one| !one.closes.is_empty());
+    each.map(|one| (one.row, one.report.clone(), one.closes.clone()))
+        .collect()
+}
+
+/// Has the blocks `closed` of `rows` be without an organism.
+fn close(rows: &mut [Row], closed: Vec<Closed>) {
+    for (row, (kind, id), groups) in closed {
+        if let Some(row) = rows.get_mut(row) {
+            row.record.close_blocks((&kind, &id), &groups);
+        }
+    }
+}
+
 impl Settling<'_> {
     /// Records where `ingested` stored the results of the message, and which were taken
     /// back, asking `ingest` who wrote a composition that was moved. It is `None` when
@@ -235,6 +288,7 @@ impl Settling<'_> {
         let mut rows = self.rows;
         let mut changed = BTreeSet::new();
         // What is taken back goes first, since the message can bring the test anew.
+        let closed = closed(&self.taken);
         for taken in self.taken {
             if let Some(row) = rows.get_mut(taken.row) {
                 let (kind, id) = &taken.report;
@@ -250,24 +304,7 @@ impl Settling<'_> {
             let own = set.unit.pending.map(|(text, _)| text);
             let said = set.unit.said;
             let pending = self.listing.texts_of(set.unit.segments.first(), own);
-            let mut result = Stored {
-                what: said.what.clone(),
-                apart: said.apart.clone(),
-                value: said.value.clone(),
-                number: said.number.clone(),
-                quantities: said.quantities.clone(),
-                content: said.content.clone(),
-                verified: said.verified.clone(),
-                pending,
-                disputed: Disputes::new(),
-                mark: said.mark.clone(),
-                finality: said.status.finality(),
-                corrected: set.corrected,
-                at: said.at,
-                told: None,
-                of_one_device: true,
-                nodes: Vec::new(),
-            };
+            let mut result = remembered(&said, set.unit.kin, (set.corrected, pending));
             let Some((entry, nodes)) = found else {
                 if let Some(entry) = unfound(ingested, &set.urls) {
                     tracing::warn!(segments = ?set.unit.segments, "a stored result (OBX) is not found again in its composition, so no correction of it is taken");
@@ -289,6 +326,8 @@ impl Settling<'_> {
                 (result, &said),
             );
         }
+        // A result of the message that joined the block of such an organism has none either.
+        close(&mut rows, closed);
         for one in self.taken_again {
             if let Some(row) = rows.get_mut(one.row) {
                 let (kind, id) = &one.report;

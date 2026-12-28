@@ -53,7 +53,7 @@ fn remarked(oru: Oru<'_>, remark: &str) -> String {
 
 impl Laboratory {
     /// Sends `message`, which is accepted, and returns the answer.
-    async fn took(&self, message: &str) -> Result<String, Box<dyn Error>> {
+    pub(super) async fn took(&self, message: &str) -> Result<String, Box<dyn Error>> {
         let ack = self.serving.send(message.as_bytes()).await?;
         assert!(ack.contains("MSA|AA|"), "{ack}");
         Ok(ack)

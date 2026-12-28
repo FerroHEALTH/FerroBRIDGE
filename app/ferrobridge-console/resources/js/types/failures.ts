@@ -36,10 +36,25 @@ export type FailureSummary = {
 };
 
 /** What one step of a failure's history did (`ferrobridge_operator_api::failures::EntryKind`). */
-export type EntryKind = 'refused' | 'retry-requested' | 'resolved' | 'assigned' | 'dismissed' | 'noted' | 'not-seen';
+export type EntryKind =
+    | 'refused'
+    | 'retry-requested'
+    | 'resolved'
+    | 'assigned'
+    | 'dismissed'
+    | 'noted'
+    | 'not-seen'
+    | 'names-an-allergen'
+    | 'says-there-is-none';
 
 /** One step of a failure's history (`ferrobridge_operator_api::failures::Entry`). */
 export type Entry = { at: string; kind: EntryKind; by?: string | null; detail?: string | null };
+
+/** A composition with an allergy whose allergen came in words (`ferrobridge_operator_api::failures::Asked`). */
+export type Asked = { composition: string; ehr: string; says?: Says | null };
+
+/** What a person says of the words of an allergy (`ferrobridge_operator_api::failures::Says`). */
+export type Says = 'names-an-allergen' | 'says-there-is-none';
 
 /** One failure whole (`ferrobridge_operator_api::failures::Failure`). */
 export type Failure = FailureSummary & {
@@ -48,6 +63,8 @@ export type Failure = FailureSummary & {
     run?: string | null;
     history: Entry[];
     similar: number[];
+    asks?: Asked[];
+    waiting: number;
 };
 
 /** An operator a failure may be assigned to (`views::failures::Assignee`). */

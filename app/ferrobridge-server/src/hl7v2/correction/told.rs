@@ -14,7 +14,9 @@ use super::answer::{
 };
 use super::bundle::{corrected, listed, of_kind, open_results};
 use super::changes::Planned;
+use super::held::HeldBack;
 use super::listed::Replaced;
+use super::moment::TIME_UNSTORED;
 use super::plan::Plan;
 use super::recorded::unfound;
 use super::sent::Sent;
@@ -134,7 +136,27 @@ impl Settling<'_> {
         let outranked = self.outranked.iter().map(|one| one.told.clone());
         let told = self.told.iter().chain(&self.again).cloned();
         let gone = self.parts_gone.iter().map(Replaced::told);
-        told.chain(outranked).chain(gone).collect()
+        told.chain(outranked)
+            .chain(gone)
+            .chain(self.time_unstored())
+            .collect()
+    }
+
+    /// Returns what the sender is told of the times that the record does not hold, `None` when
+    /// it holds each. One of a result that is not stored is no time that is lost.
+    fn time_unstored(&self) -> Option<Aside> {
+        let held: BTreeSet<usize> = self
+            .held
+            .iter()
+            .flat_map(HeldBack::results)
+            .copied()
+            .collect();
+        let times = self.unstored_times.difference(&held);
+        let times = times.filter(|place| !self.dropped_results.contains(place));
+        let at: Vec<Location> = times
+            .map(|place| Location::segment("OBX", *place).with_field(14))
+            .collect();
+        (!at.is_empty()).then_some((at, TIME_UNSTORED))
     }
 
     /// Returns the `fullUrl` of each report of `bundle`, the message's, that changes which

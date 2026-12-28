@@ -31,6 +31,7 @@
 //! replica runs the running revision ([`watch`]). No specification governs
 //! the operator surface: our own design.
 
+mod answer;
 pub mod audit;
 mod connections;
 pub mod etl;

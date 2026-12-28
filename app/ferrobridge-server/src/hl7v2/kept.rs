@@ -434,11 +434,12 @@ impl Face {
         routed: &Routed,
     ) -> Result<Attempt<'_, 'i>, Settled> {
         let ready = of_ready.1;
-        let mut tried = self.attempt(made, of_ready, routed).await;
+        let attempt = || Box::pin(self.attempt(made, of_ready, routed));
+        let mut tried = attempt().await;
         if cause_of(&tried) == Some(Cause::TakenOver) {
             // Another message made the record of the patient meanwhile, so it is settled again.
             self.let_go(&mut tried, ready).await;
-            tried = self.attempt(made, of_ready, routed).await;
+            tried = attempt().await;
         }
         let unknown = cause_of(&tried) == Some(Cause::PatientUnknown);
         if unknown {
@@ -449,7 +450,7 @@ impl Face {
             .await
         {
             // Another message about the order may have come meanwhile, so it is settled again.
-            Ok(true) => tried = self.attempt(made, of_ready, routed).await,
+            Ok(true) => tried = attempt().await,
             Ok(false) => {}
             Err(settled) => return Err(settled),
         }

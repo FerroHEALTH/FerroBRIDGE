@@ -10,10 +10,13 @@
 //! one without its minute never takes the hour of another result.
 //! No specification governs how two precisions compare: our own design.
 
+use std::collections::BTreeMap;
+
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Message, Segment};
 use jiff::Timestamp;
 
+use crate::hl7v2::blocks::Blocks;
 use crate::hl7v2::layout::Layout;
 use crate::hl7v2::times;
 
@@ -90,9 +93,15 @@ struct Order<'a> {
     specimens: Vec<&'a Segment>,
 }
 
-/// Returns when each OBX of `message` was measured, in message order, `None`
-/// for one nobody states a time of.
-pub(super) fn stated(message: &Message, zones: &Zones<'_>) -> Vec<Option<Stated>> {
+/// Returns the time the OBR `request` states: OBR-7, and OBR-8 when it has an end.
+pub(super) fn ordered(request: &Segment, zones: &Zones<'_>) -> Option<Stated> {
+    let times = (request.text(7), request.text(8));
+    Stated::of(Source::Order, times, zones)
+}
+
+/// Returns when each OBX of `message` was measured, in message order, whatever stands in one
+/// event with it.
+fn of_each(message: &Message, zones: &Zones<'_>) -> Vec<Option<Stated>> {
     let mut orders: Vec<Order<'_>> = vec![Order::default()];
     let layout = Layout::of(message);
     let mut specimen: Option<&Segment> = None;
@@ -126,6 +135,37 @@ pub(super) fn stated(message: &Message, zones: &Zones<'_>) -> Vec<Option<Stated>
         .collect()
 }
 
+/// Returns when each OBX of `message` was measured, in message order, `None`
+/// for one nobody states a time of.
+pub(super) fn stated(message: &Message, zones: &Zones<'_>) -> Vec<Option<Stated>> {
+    let mut times = of_each(message, zones);
+    // The results of one block are one event of the record, at the time of its first result.
+    for (place, first) in Blocks::of(message).firsts() {
+        let time = first.checked_sub(1).and_then(|at| times.get(at).cloned());
+        let own = place.checked_sub(1).and_then(|at| times.get_mut(at));
+        if let (Some(time), Some(own)) = (time, own) {
+            *own = time;
+        }
+    }
+    times
+}
+
+/// Returns the own time (OBX-14) of each OBX of `message` by its place, from one, that is not
+/// the time of the event it is stored in.
+pub(super) fn unstored(message: &Message, zones: &Zones<'_>) -> BTreeMap<usize, Stated> {
+    let times = of_each(message, zones);
+    let at = |place: usize| times.get(place.checked_sub(1)?)?.as_ref();
+    let is_unstored = |(place, first): &(usize, usize)| {
+        let own = at(*place).filter(|own| matches!(own.source, Source::Result(_)));
+        own.is_some_and(|own| at(*first).is_none_or(|time| !(own.agrees(time) || time.agrees(own))))
+    };
+    let firsts = Blocks::of(message).firsts().into_iter();
+    firsts
+        .filter(is_unstored)
+        .filter_map(|(place, _)| Some((place, at(place)?.clone())))
+        .collect()
+}
+
 impl Order<'_> {
     /// Returns when each result of this order was measured.
     fn stated(&self, zones: &Zones<'_>) -> Vec<Option<Stated>> {
@@ -147,10 +187,7 @@ impl Order<'_> {
     /// Returns the time that holds for every result: the order's, or else that
     /// of its one specimen.
     fn shared(&self, zones: &Zones<'_>) -> Option<Stated> {
-        let ordered = self.request.and_then(|request| {
-            let times = (request.text(7), request.text(8));
-            Stated::of(Source::Order, times, zones)
-        });
+        let ordered = self.request.and_then(|request| ordered(request, zones));
         ordered.or_else(|| {
             let [specimen] = self.specimens.as_slice() else {
                 return None;
@@ -204,7 +241,87 @@ mod tests {
     use ferrobridge_hl7v2::map::zone::Zones;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::{Source, stated};
+    use super::{Source, stated, unstored};
+
+    /// The hour of OBX-14 that counts for each of `lines`, results of one order: a test, a
+    /// sub-ID, a type, a value and an hour; with the places of those that are not stored.
+    fn hours(lines: &[[&str; 5]]) -> (Vec<String>, Vec<usize>) {
+        let mut text = String::from(
+            "MSH|^~\\&|LAB|NORTHLAB|||20260925150000+0000||ORU^R01|1|P|2.5.1\rOBR|1||F-1|A^Panel^L|||20260925\r",
+        );
+        for [test, id, kind, value, hour] in lines {
+            text.extend([
+                "OBX|1|",
+                kind,
+                "|",
+                test,
+                "^Synthetic^LN|",
+                id,
+                "|",
+                value,
+                "||||||F|||20260925",
+                hour,
+                "00+0000\r",
+            ]);
+        }
+        let message = lex(&text, Charset::Ascii)
+            .expect("the message lexes")
+            .message;
+        let zones = Zones::of(&message, None);
+        let times = stated(&message, &zones).into_iter().flatten();
+        let at = |place: usize| lines.get(place - 1).map_or("", |line| line[4]).to_owned();
+        let hours = times.filter_map(|time| match time.source {
+            Source::Result(place) => Some(at(place)),
+            _ => None,
+        });
+        let hours = hours.collect();
+        (hours, unstored(&message, &zones).into_keys().collect())
+    }
+
+    #[test]
+    fn late_antibiotics_of_one_order_have_one_time() {
+        for ids in [["1", "1"], ["1", "2"]] {
+            let [one, other] = ids;
+            let late = [
+                ["185-9", one, "ST", "S", "09"],
+                ["6932-8", other, "ST", "R", "10"],
+            ];
+            assert_eq!(
+                (vec![String::from("09"); 2], vec![2]),
+                hours(&late),
+                "{ids:?}"
+            );
+        }
+    }
+
+    // The record can hold the second one in a report of its own day, where a message with both
+    // has to find it again.
+    #[test]
+    fn organisms_of_two_times_each_keep_their_own() {
+        let both = [
+            ["600-7", "1", "ST", "A", "09"],
+            ["185-9", "1", "ST", "S", "09"],
+            ["600-7", "2", "ST", "B", "10"],
+            ["185-9", "2", "ST", "R", "11"],
+        ];
+        let each = ["09", "09", "10", "10"].map(String::from).to_vec();
+        assert_eq!((each, vec![4]), hours(&both));
+    }
+
+    #[test]
+    fn a_curve_and_a_flat_culture_keep_the_time_of_each_result() {
+        let each = (vec![String::from("09"), String::from("10")], Vec::new());
+        let curve = [
+            ["GLU", "1", "NM", "5.4", "09"],
+            ["GLU", "2", "NM", "7.8", "10"],
+        ];
+        assert_eq!(each, hours(&curve));
+        let flat = [
+            ["600-7", "", "ST", "A", "09"],
+            ["185-9", "", "ST", "S", "10"],
+        ];
+        assert_eq!(each, hours(&flat));
+    }
 
     // The ORC of a report by specimen stands between the OBR and its results, and the specimen
     // before the orders made of it.

@@ -14,6 +14,7 @@ use fhir_types::codec::Value;
 use super::bundle::{Entry, of_kind, paired};
 use super::fault::Fault;
 use super::held::{self, Held};
+use super::moment;
 use super::patient::Patient;
 use super::read::{Order, STATUS_ALONE, Unit, orders};
 use super::refusal::{Reach, Refusal, Unsettled, Why};
@@ -24,7 +25,9 @@ use crate::facade::Facade;
 use crate::facade::ingest::Ingest;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::local_values::Types;
+use crate::hl7v2::measured::unstored;
 use crate::hl7v2::origin;
+use crate::hl7v2::panels::Panels;
 use crate::identity::message::MessageKey;
 use crate::identity::placed::Key;
 use crate::identity::result::ResultRecord;
@@ -64,6 +67,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
     (sender, key, run): ((&str, &str), Option<&MessageKey>, Run),
     (faults, is_parted): (&[held::Fault], bool),
 ) -> Result<Settling<'f>, Unsettled> {
+    let panels = Panels::of(message, bundle).unwrap_or_default();
     let found = orders(message, sender, facade.store(), zones);
     let results = of_kind(bundle, RESULT);
     let pairs = paired(message, &results);
@@ -83,7 +87,9 @@ pub(in crate::hl7v2) async fn settle<'f>(
     }
     all_ordered(message, &found)?;
     if found.is_empty() {
-        return Ok(Settling::new(bundle));
+        let mut settling = Settling::new(bundle);
+        settling.panels = panels;
+        return Ok(settling);
     }
     let (mut before, mut of_message) = (BTreeSet::new(), None);
     if let Some(key) = key.filter(|_| found.iter().any(|order| !order.withdrawn.is_empty())) {
@@ -111,6 +117,8 @@ pub(in crate::hl7v2) async fn settle<'f>(
         settling.message.clone_from(&of_message);
         settling.further.clone_from(&further);
         settling.types.clone_from(types);
+        settling.panels.clone_from(&panels);
+        settling.unstored_times = unstored(message, zones).into_keys().collect();
         settling.rows = std::mem::take(&mut rows);
         settling.hold(&held, (bundle, pairs.as_deref()))?;
         let asked = (ingest, bundle, &mut patient);
@@ -234,6 +242,18 @@ impl<'f> Settling<'f> {
     ) -> Result<(), Unsettled> {
         for mut order in orders {
             let key = key_of(facade, &order);
+            if let Some(key) = key.clone().filter(|_| order.child.is_some()) {
+                let row = self.row(facade, key).await?;
+                let row = self.rows.get(row);
+                order.test = order.test_in(row.map_or(&[], |row| &row.record.reports));
+            }
+            if let Some(key) = key.clone() {
+                let row = self.row(facade, key).await?;
+                if let Some(row) = self.rows.get(row) {
+                    let unstored = moment::join(&mut order, &row.record);
+                    self.unstored_times.extend(unstored);
+                }
+            }
             self.drop_entries(&order, pairs)?;
             let told = readable(&order, key.clone(), (pairs, &self.further))?;
             let withdrawal = if order.withdrawn.is_empty() {

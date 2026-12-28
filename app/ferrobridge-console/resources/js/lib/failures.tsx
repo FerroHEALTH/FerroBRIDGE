@@ -16,7 +16,7 @@ import { router } from '@inertiajs/react';
 import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
-import type { Assignee, FailureState } from '@/types/failures';
+import type { Assignee, FailureState, FailureSummary } from '@/types/failures';
 
 /** The tone each state of a failure takes: what needs a change, what waits, what is closed. */
 export const stateTones: Record<FailureState, Tone> = {
@@ -31,6 +31,22 @@ export const stateTones: Record<FailureState, Tone> = {
 /** Whether a failure in `state` is open, and so may be retried, assigned or dismissed. */
 export function isOpen(state: FailureState): boolean {
     return state !== 'resolved' && state !== 'dismissed';
+}
+
+/** The reason code of the entry on the words of one sender, whatever patient has them. */
+export const WORDS_OF_SENDER = 'allergy-stored-in-words';
+
+/** Whether the entry asks about allergies that came in words, also when it lists none any more. */
+export function isOnWords(failure: FailureSummary): boolean {
+    return [WORDS_OF_SENDER, 'allergy-in-words-beside-another'].includes(failure.reason_code);
+}
+
+/**
+ * Whether the bridge blanked the last message of such an entry, since a patient of its sender was
+ * erased (`failures` in `ferrobridge-server`).
+ */
+export function isMessageGone(failure: FailureSummary): boolean {
+    return isOnWords(failure) && failure.record === 'erased';
 }
 
 /** A failure's number as the console shows it. */

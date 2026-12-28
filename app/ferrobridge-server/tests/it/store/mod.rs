@@ -118,3 +118,26 @@ pub(crate) async fn sealed_store()
     let store = open_sealed(postgres.url(), KEY_B).await?;
     Ok(Some((postgres, store)))
 }
+
+/// Keeps an allergy whose allergen `bb` came in words from the sender `aa`, in the
+/// composition `uid` of the record `ehr`, as release 0.0.47 kept it. It is served as
+/// `allergy-<uid>`.
+async fn in_words(store: &Store, (uid, ehr): (&str, &str)) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "WITH bound AS ( \
+           INSERT INTO composition_binding (resource_type, internal_id, binding) \
+           VALUES ('AllergyIntolerance', 'allergy-' || $1::text, \
+             jsonb_build_object('versioned_object_uid', $1::text, 'ehr_id', $2::text))) \
+         INSERT INTO placed (kind, number_hmac, revision, state) \
+         VALUES ('allergies', sha256(convert_to($1, 'UTF8')), 1, jsonb_build_object('allergies', \
+           jsonb_build_array(jsonb_build_object('resource', 'allergy-' || $1::text, \
+             'version', $1::text || '::cdr::1', 'sender', 'aa', 'number', NULL, 'allergen', 'bb', \
+             'content', 'cc', 'shared', '[null, null, null, null]'::jsonb, 'at', NULL, \
+             'listed', true, 'by_change', false))))",
+    )
+    .bind(uid)
+    .bind(ehr)
+    .execute(store.pool())
+    .await?;
+    Ok(())
+}

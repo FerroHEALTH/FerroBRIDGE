@@ -7,7 +7,9 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 
+use ferrobridge_operator_api::failures::State;
 use ferrobridge_server::cdr::ids::EhrId;
+use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::identity::death::{DeathRecord, InVisit};
 use ferrobridge_server::identity::erased::{Erased, Forgets as _};
 use ferrobridge_server::identity::forget::forget;
@@ -581,5 +583,106 @@ async fn a_store_that_cannot_be_reached_fails_the_erasure() -> Result<(), Box<dy
         assert!(map.forget_erased(erased).await.is_err(), "{erased:?}");
     }
     assert!(map.forget_patient(&number(0)?).await.is_err());
+    Ok(())
+}
+
+/// The sender replaced the words of a patient, whose message the entry still names. The entry of
+/// another sender keeps its message.
+#[tokio::test]
+async fn the_message_of_an_erased_patient_is_named_no_more() -> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = super::sealed_store().await? else {
+        return Ok(());
+    };
+    let map = StateStore::open(&store).await?;
+    for (ehr, uid) in EHRS.into_iter().zip(["uid-a", "uid-b"]) {
+        super::in_words(&store, (uid, ehr)).await?;
+    }
+    sqlx::query(
+        "INSERT INTO failure (lane, record_key, record, reason_code, reason, state) \
+         SELECT 'hl7v2', 'allergy/' || words || '/allergy-stored-in-words', words, \
+           'allergy-stored-in-words', 'read it', 'dismissed' \
+         FROM UNNEST(ARRAY['aa/bb', 'aa/dd', 'ee/bb']) AS words",
+    )
+    .execute(store.pool())
+    .await?;
+    map.forget_erased(Erased::Ehr(EHRS[0])).await?;
+    let named: Vec<String> = sqlx::query_scalar("SELECT record FROM failure ORDER BY record_key")
+        .fetch_all(store.pool())
+        .await?;
+    assert_eq!(vec!["erased", "erased", "ee/bb"], named);
+    Ok(())
+}
+
+/// Entries that name nobody, which the upgrade leaves open for a person: the erasure of a patient
+/// with other words closes none of them.
+#[tokio::test]
+async fn an_erasure_closes_no_entry_on_the_words_of_others() -> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = super::sealed_store().await? else {
+        return Ok(());
+    };
+    let map = StateStore::open(&store).await?;
+    super::in_words(&store, ("uid-a", EHRS[0])).await?;
+    sqlx::query(
+        "INSERT INTO failure (lane, record_key, record, reason_code, reason, state) \
+         SELECT 'hl7v2', 'allergy/' || words || '/allergy-stored-in-words', 'M-1', \
+           'allergy-stored-in-words', 'read it', 'needs-decision' \
+         FROM UNNEST(ARRAY['aa/bb', 'aa/ff', 'ee/bb']) AS words",
+    )
+    .execute(store.pool())
+    .await?;
+    map.forget_erased(Erased::Ehr(EHRS[0])).await?;
+    let states: Vec<String> = sqlx::query_scalar("SELECT state FROM failure ORDER BY record_key")
+        .fetch_all(store.pool())
+        .await?;
+    assert_eq!(vec!["resolved", "needs-decision", "needs-decision"], states);
+    Ok(())
+}
+
+/// An entry on the words of a sender asks about two patients. The erasure of one leaves the
+/// question about the other and nothing of the one that is gone, and that of both ends it.
+#[tokio::test]
+async fn an_entry_on_words_stays_for_the_patient_who_is_left() -> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = super::sealed_store().await? else {
+        return Ok(());
+    };
+    let map = StateStore::open(&store).await?;
+    for (ehr, uid) in EHRS.into_iter().zip(["uid-a", "uid-b"]) {
+        super::in_words(&store, (uid, ehr)).await?;
+    }
+    sqlx::query(
+        "WITH words AS ( \
+           INSERT INTO failure (lane, record_key, record, reason_code, reason, state) \
+           VALUES ('hl7v2', 'allergy/aa/bb/allergy-stored-in-words', 'M-1', \
+             'allergy-stored-in-words', 'read it', 'needs-decision') RETURNING id) \
+         INSERT INTO failure_history (failure_id, kind, detail) \
+         SELECT id, 'refused', detail FROM words, \
+           UNNEST(ARRAY['it stands in uid-a', 'it stands in uid-b']) AS detail",
+    )
+    .execute(store.pool())
+    .await?;
+    let queue = Queue::new(store.pool().clone());
+    let id: i64 = sqlx::query_scalar("SELECT id FROM failure")
+        .fetch_one(store.pool())
+        .await?;
+    let id = u64::try_from(id)?;
+    for (erased, left, state) in [
+        (EHRS[0], vec!["uid-b"], State::NeedsDecision),
+        (EHRS[1], vec![], State::Resolved),
+    ] {
+        map.forget_erased(Erased::Ehr(erased)).await?;
+        let entry = queue.one(id).await?.ok_or("the entry stays")?;
+        // It may name the last message of the one that is gone.
+        assert_eq!("erased", entry.summary.record);
+        let asks: Vec<&str> = (entry.asks.iter())
+            .map(|one| one.composition.as_str())
+            .collect();
+        assert_eq!((left, state), (asks, entry.summary.state));
+        let mut history = entry.history.iter().filter_map(|one| one.detail.as_deref());
+        assert!(
+            !history.any(|one| one.contains(if erased == EHRS[0] { "uid-a" } else { "uid-b" })),
+            "{:?}",
+            entry.history
+        );
+    }
     Ok(())
 }

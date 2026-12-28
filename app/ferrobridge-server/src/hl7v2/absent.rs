@@ -121,7 +121,7 @@ pub(super) fn name_of(code: &Repetition) -> Option<String> {
 /// Whether the whole of `text` reads as a number: digits with or without what compares
 /// them, then one unit at most, attached or apart, and one of [`FLAGS`] at most. Digits and
 /// signs without a letter are one too, such as a range.
-pub(super) fn is_number(text: &str) -> bool {
+pub(crate) fn is_number(text: &str) -> bool {
     if !text.contains(char::is_alphabetic) {
         return text.contains(char::is_numeric);
     }
