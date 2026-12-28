@@ -421,7 +421,9 @@ pub async fn run<M: Mapper>(
     };
     let mut templates = Templates::new();
     let batch = Batch {
+        settings,
         query,
+        since: options.since.as_deref(),
         resume: options.resume,
         retry: options.retry.as_ref(),
         context,
@@ -431,12 +433,10 @@ pub async fn run<M: Mapper>(
             run_id,
         },
     };
-    let since = options.since.as_deref();
-    let reads = (settings, since);
-    pass(&batch, reads, &mut templates, &mut met, writer, &mut report).await?;
+    pass(&batch, &mut templates, &mut met, writer, &mut report).await?;
     if !met.ready.is_empty() {
         met.again = Some(std::mem::take(&mut met.ready));
-        pass(&batch, reads, &mut templates, &mut met, writer, &mut report).await?;
+        pass(&batch, &mut templates, &mut met, writer, &mut report).await?;
     }
     met.left_without_person(&mut report);
 
@@ -466,19 +466,18 @@ pub async fn run<M: Mapper>(
 /// each draft, or those [`Met::again`] names alone.
 async fn pass<M: Mapper>(
     batch: &Batch<'_, M>,
-    (settings, since): (&EtlSettings, Option<&str>),
     templates: &mut Templates,
     met: &mut Met,
     writer: &mut CdmWriter,
     report: &mut RunReport,
 ) -> Result<(), RunError> {
     let stream = batch.step.cdr.query_aql_keyset_rows(
-        request(batch.query, since),
+        request(batch.query, batch.since),
         batch.query.keyset(),
-        settings.page_size,
+        batch.settings.page_size,
     );
     let mut stream = std::pin::pin!(stream);
-    let size = usize::try_from(settings.page_size.get()).unwrap_or(usize::MAX);
+    let size = usize::try_from(batch.settings.page_size.get()).unwrap_or(usize::MAX);
     let mut page = Vec::new();
     loop {
         let (ended, failed) = fill(&mut stream, &mut page, size).await;
@@ -496,21 +495,21 @@ async fn pass<M: Mapper>(
             break;
         }
     }
-    Box::pin(below_drafts(
-        batch,
-        (settings, since),
-        templates,
-        met,
-        writer,
-        report,
-    ))
-    .await
+    let below = Box::pin(below_drafts(batch, std::mem::take(&mut met.drafts))).await?;
+    for page in below.rows.chunks(size.max(1)) {
+        Box::pin(compositions(batch, page, templates, met, writer, report)).await?;
+    }
+    drafts::leave_out(batch.settings.deletions, &below.alone, writer, report).await
 }
 
 /// What every page of a run's compositions is read with.
 struct Batch<'a, M> {
+    /// The settings of the run.
+    settings: &'a EtlSettings,
     /// The composition query.
     query: &'a CheckedQuery,
+    /// The instant an incremental run reads from.
+    since: Option<&'a str>,
     /// Whether a composition whose watermark names its version is skipped.
     resume: bool,
     /// The compositions a retry maps again, every other one skipped.
@@ -521,17 +520,14 @@ struct Batch<'a, M> {
     step: Step<'a, M>,
 }
 
-/// Commits the finished version below each draft the run met, and leaves out
-/// the drafts with none.
-async fn below_drafts<M: Mapper>(
+/// Reads the finished version below each of `met`, the drafts the run met, and
+/// which of them have none.
+async fn below_drafts<M>(
     batch: &Batch<'_, M>,
-    (settings, since): (&EtlSettings, Option<&str>),
-    templates: &mut Templates,
-    met: &mut Met,
-    writer: &mut CdmWriter,
-    report: &mut RunReport,
-) -> Result<(), RunError> {
-    let parameters = since
+    met: Vec<ObjectVersionId>,
+) -> Result<drafts::Below, RunError> {
+    let parameters = batch
+        .since
         .map(|since| {
             (
                 String::from(SINCE_PARAMETER),
@@ -540,20 +536,15 @@ async fn below_drafts<M: Mapper>(
         })
         .into_iter()
         .collect();
-    let below = drafts::below(
+    drafts::below(
         batch.step.cdr,
         batch.query,
-        std::mem::take(&mut met.drafts),
+        met,
         &parameters,
-        settings.page_size,
+        batch.settings.page_size,
     )
     .await
-    .map_err(|error| RunError::Drafts(Box::new(error)))?;
-    let size = usize::try_from(settings.page_size.get()).unwrap_or(usize::MAX);
-    for page in below.rows.chunks(size.max(1)) {
-        compositions(batch, page, templates, met, writer, report).await?;
-    }
-    drafts::leave_out(settings.deletions, &below.alone, writer, report).await
+    .map_err(|error| RunError::Drafts(Box::new(error)))
 }
 
 /// What a run met among the rows of its composition query.

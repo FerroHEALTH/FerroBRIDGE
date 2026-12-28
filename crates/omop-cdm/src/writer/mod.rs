@@ -680,13 +680,13 @@ impl CdmWriter {
     }
 }
 
-/// Returns the `visit_occurrence_id` of the visit `key` names, a new one from the
-/// sequence when it has none.
-async fn visit_id(
+/// Returns the `visit_occurrence_id` an earlier commit gave the visit `key` names,
+/// `None` when it has none.
+async fn known_visit(
     transaction: &Transaction<'_>,
     bridge: &SchemaName,
     key: &VisitKey,
-) -> Result<i32, WriteError> {
+) -> Result<Option<i32>, WriteError> {
     let found = transaction
         .query_opt(
             &format!(
@@ -697,8 +697,20 @@ async fn visit_id(
         )
         .await
         .map_err(database(Step::Read))?;
-    if let Some(row) = found {
-        return row.try_get(0).map_err(database(Step::Read));
+    found
+        .map(|row| row.try_get(0).map_err(database(Step::Read)))
+        .transpose()
+}
+
+/// Returns the `visit_occurrence_id` of the visit `key` names, a new one from the
+/// sequence when it has none.
+async fn visit_id(
+    transaction: &Transaction<'_>,
+    bridge: &SchemaName,
+    key: &VisitKey,
+) -> Result<i32, WriteError> {
+    if let Some(id) = known_visit(transaction, bridge, key).await? {
+        return Ok(id);
     }
     let id = allocate(transaction, bridge, "visit_occurrence").await?;
     transaction
@@ -772,24 +784,9 @@ impl Resolver<'_, '_> {
                 self.persons.insert(ehr_id.value().to_owned(), id);
                 Ok(id)
             }
-            Reference::Visit(key) => {
-                let found = self
-                    .transaction
-                    .query_opt(
-                        &format!(
-                            "SELECT visit_occurrence_id FROM {}.visit
-                             WHERE ehr_id = $1 AND visit_source = $2",
-                            self.bridge
-                        ),
-                        &[&key.ehr_id().value(), &key.source().as_str()],
-                    )
-                    .await
-                    .map_err(database(Step::Read))?;
-                match found {
-                    Some(row) => row.try_get(0).map_err(database(Step::Read)),
-                    None => Err(WriteError::UnknownVisit { key: key.clone() }),
-                }
-            }
+            Reference::Visit(key) => known_visit(self.transaction, self.bridge, key)
+                .await?
+                .ok_or_else(|| WriteError::UnknownVisit { key: key.clone() }),
             Reference::Provider(source) => {
                 // NOTE: no specification governs this: our own design; a PROVIDER no mapping writes
                 // is made by the writer from its source, with only its id and source value set.
