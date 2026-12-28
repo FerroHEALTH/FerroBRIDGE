@@ -78,7 +78,7 @@ impl Shielded {
         let harness = Harness {
             facade: facade_through(cdr, client, Some(search)).await?,
             cdr: MockServer::start().await,
-            store: std::sync::Arc::default(),
+            store: Arc::default(),
         };
         mount_rows(cdr, rows).await;
         mount_party(cdr, "person", &person(UID), UID).await;

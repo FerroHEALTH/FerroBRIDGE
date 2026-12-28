@@ -15,7 +15,7 @@ use http::StatusCode;
 use serde_json::Value;
 use serde_json::json;
 
-use super::super::super::SUBJECT;
+use super::super::SUBJECT;
 use super::Group;
 use super::VERSION_ONE;
 use super::annex_x;

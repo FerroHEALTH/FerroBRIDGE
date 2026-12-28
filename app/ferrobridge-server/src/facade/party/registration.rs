@@ -35,7 +35,7 @@ use crate::cdr::commit::CommitContext;
 use crate::facade::Facade;
 use crate::facade::handlers::search::party::conditional::{Known, known_by_number};
 use crate::facade::handlers::write::store_refusal;
-use crate::facade::ingest::{Cause, Refused};
+use crate::facade::ingest::Cause;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::party;
 use crate::facade::programs::Loaded;

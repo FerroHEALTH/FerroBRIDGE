@@ -136,7 +136,7 @@ pub(crate) async fn known_by_number(
     call: Call<'_>,
     client: &CdrClient,
     resource_type: &str,
-    document: &fhir_types::codec::Value,
+    document: &Value,
 ) -> Result<Known, Refusal> {
     let facade = call.cx.facade;
     let Some(queries) = facade
