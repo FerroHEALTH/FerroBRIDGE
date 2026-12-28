@@ -331,7 +331,8 @@ Coming in, a `MedicationStatement.basedOn` gives the order its number only when 
 `MedicationRequest`. One that names a care plan, or does not say what it names, is not stored, and the
 answer says so. An update that leaves `basedOn` out takes the number out of the record, and the answer names
 it ([What an update tells](#what-an-update-tells)): send `basedOn` back as you read it. When the update names another medicine, send
-the number of the order that one is of, or none. A `uid` that comes back is not stored as a number.
+the number of the order that one is of, or none. The old number with another medicine is stored, and the
+answer asks to check it. A `uid` that comes back is not stored as a number.
 
 A client that keeps medicines by id finds what became of one as follows. Search for the medicines of
 the patient again, and compare by `id`:
@@ -565,15 +566,19 @@ correct that one in the CDR.
 ### What an update tells
 
 An update can take something out of the record that you did not mean to remove, or leave something in
-it that you could not see. The answer names both, and never a value:
+it that you could not see. The answer names what no read shows, the number in `basedOn` and a status with
+its date, and never a value. It does not name every other element that you leave out, such as a reason or
+a route: an update replaces the resource, so send back what has to stay. The names stand here:
 
 | You ask for | Where the names stand |
 |---|---|
-| nothing, or `Prefer: return=representation` | in a `note` of the resource in the answer: "This update took out of the record: number of the order. The version before it still holds what went." |
+| nothing, or `Prefer: return=representation` | in a `note` of the resource in the answer: "FerroBRIDGE: this update took out of the record: number of the order. The version before it still holds what went." |
 | `Prefer: return=OperationOutcome`, or an entry of a `transaction` | an issue for each, with the element in `expression` |
 | `Prefer: return=minimal` | nowhere, since the answer has no body |
 
-A second note says what the record still holds and no read shows, so that a person can check it. These
+A second note says what the record still holds and a read does not show, or shows in words alone, so that
+a person can check it. A third one says that the update names another medicine and brings back the number
+of the order of the one before: it is stored as you sent it. Each has the time of the update. These
 notes stand in the answer to the update alone: no read gives them, and one that you send back is not
 stored as a comment. A resource without a `note`, such as a `DiagnosticReport`, tells it with
 `Prefer: return=OperationOutcome` alone, so ask for that when you update a report.
@@ -1080,8 +1085,8 @@ the answer then says nothing of it.
 |---|---|
 | changes something else in the entry | it stays, and one line of the answer names all of it, so that a person can check that it is still true |
 | takes a part out, such as a reaction | it goes with that part |
-| makes the entry about something else, such as another diagnosis or another medicine | it goes: what was said of the one is not said of the other |
-| gives a new dosage | the old amount of a day, the directions for a machine, the specific directions, the structured dose and timing (`therapeutic_direction.v1`) and the reason for the dose go |
+| makes the entry about something else, such as another diagnosis or another medicine | it goes, its links to other entries and its number in another system too: what was said of the one is not said of the other |
+| gives a new dosage | the old amount of a day, the directions for a machine, the specific directions, the structured dose and timing (`therapeutic_direction.v1` and what specialises it), the timing of the activity and the reason for the dose go |
 | gives another status, or leaves it out | every part of the status that stood goes with it, such as "active" beside a recurrence |
 | changes anything | the day the entry was last updated goes. The day of its next review stays |
 
