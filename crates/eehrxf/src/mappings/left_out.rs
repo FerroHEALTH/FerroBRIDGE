@@ -264,10 +264,6 @@ pub(super) const HDR_LEFT_OUT: &[LeftOut] = &[
     },
     LeftOut {
         archetype: HDR_ORDER,
-        path: "activities[at0001]/description[at0002]/items[at0113]/items[at0013]",
-    },
-    LeftOut {
-        archetype: HDR_ORDER,
         path: "activities[at0001]/description[at0002]/items[at0113]/items[at0011]",
     },
     LeftOut {
@@ -301,10 +297,6 @@ pub(super) const HDR_LEFT_OUT: &[LeftOut] = &[
     LeftOut {
         archetype: HDR_ORDER,
         path: "activities[at0001]/timing",
-    },
-    LeftOut {
-        archetype: HDR_ORDER,
-        path: "protocol[at0005]/items[at0004]",
     },
 ];
 

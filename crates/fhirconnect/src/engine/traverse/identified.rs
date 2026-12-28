@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! What names an analyte or a specimen of a laboratory report in an id.
+//! What names an analyte or a specimen of a laboratory report, or a medicine of
+//! an order, in an id.
 //!
 //! Both are clusters with no name of their own in openEHR but their place in
 //! the list, and a new version of the report may take one away or put one
@@ -30,6 +31,13 @@
 //! place of the one before, gives it the same id, since the record does not
 //! tell a corrected result from a replaced one.
 //!
+//! A medicine of an order that has several is an activity of
+//! `INSTRUCTION.medication_order`, and is named in the same way: by the item
+//! ordered, its code with its words, and the identifiers the order states, or
+//! else the `uid` of the order. Its id stays when its dose is changed or it is stopped, and goes with it when it is
+//! taken out. An order of one medicine is named by its entry, as any other part
+//! that stands alone ([`super::parts`]), and gives no name here.
+//!
 //! The names hold for the part of the composition that is read: one entry of
 //! it for what the mapping of a report creates, whose ids hold the path of the
 //! report too, and all of it for a context that starts at the cluster.
@@ -55,6 +63,9 @@ pub(super) const ANALYTE: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte";
 /// The archetype of a specimen, less its version.
 const SPECIMEN: &str = "openEHR-EHR-CLUSTER.specimen";
 
+/// The archetype of an order of medicines, less its version.
+const ORDER: &str = "openEHR-EHR-INSTRUCTION.medication_order";
+
 /// The archetype of a laboratory result, less its version.
 pub(super) const RESULT: &str = "openEHR-EHR-OBSERVATION.laboratory_test_result";
 
@@ -74,7 +85,7 @@ const STRUCTURE: [&str; 11] = [
     "item",
 ];
 
-/// What stands in an id for one analyte or specimen.
+/// What stands in an id for one analyte, specimen or medicine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Name {
     /// The digest of what identifies it, or of all it holds where another one is
@@ -94,19 +105,30 @@ impl Name {
     }
 }
 
-/// The names of the analytes, specimens and events of the reports of a composition,
-/// or of one entry of it, by the JSON pointer each is at.
+/// The names of the analytes, specimens, events of reports and medicines of a
+/// composition, or of one entry of it, by the JSON pointer each is at.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Names(BTreeMap<String, Name>);
 
 impl Names {
-    /// Names every analyte, specimen and event of a report `document` holds at
-    /// the JSON pointer `scope` or below it.
+    /// Names every analyte, specimen, event of a report and medicine `document`
+    /// holds at the JSON pointer `scope` or below it.
     pub(super) fn below(document: &Value, scope: &str) -> Self {
-        let mut found = Vec::new();
+        let mut held = Held::default();
         if let Some(value) = document.pointer(scope) {
-            walk(value, (&[], None), scope, &mut found);
+            walk(value, (&[], None), scope, &mut held);
         }
+        let mut names = Self::default();
+        names.add(held.clusters);
+        // A medicine is told from the others of its own order.
+        for order in held.orders {
+            names.add(order);
+        }
+        names
+    }
+
+    /// Names each of `found`, which are told from each other.
+    fn add(&mut self, found: Vec<Found<'_>>) {
         let mut alike: BTreeMap<String, u32> = BTreeMap::new();
         for one in &found {
             let count = alike.entry(one.identity.clone()).or_insert(0);
@@ -122,24 +144,20 @@ impl Names {
             *order = order.saturating_add(1);
             named.push((pointer, digest, *order));
         }
-        Self(
-            named
-                .into_iter()
-                .map(|(pointer, digest, order)| {
-                    let among = among.get(&digest).copied().unwrap_or(order);
-                    let name = Name {
-                        digest,
-                        order,
-                        among,
-                    };
-                    (pointer, name)
-                })
-                .collect(),
-        )
+        self.0
+            .extend(named.into_iter().map(|(pointer, digest, order)| {
+                let among = among.get(&digest).copied().unwrap_or(order);
+                let name = Name {
+                    digest,
+                    order,
+                    among,
+                };
+                (pointer, name)
+            }));
     }
 
     /// Returns the name of what is at the JSON pointer `pointer`, `None` where
-    /// that is none of these.
+    /// that is none of these, or the one medicine of its order.
     pub(super) fn at(&self, pointer: &str) -> Option<&Name> {
         self.0.get(pointer)
     }
@@ -147,12 +165,12 @@ impl Names {
 
 /// Whether a cluster of the archetype `node_id` is named by what identifies it.
 pub(super) fn is_identified(node_id: &str) -> bool {
-    is_of(node_id, ANALYTE) || is_of(node_id, SPECIMEN)
+    is_of(node_id, ANALYTE, "v1") || is_of(node_id, SPECIMEN, "v1")
 }
 
-/// Whether `node_id` is version 1 of `archetype` or of a specialisation of it,
-/// which keeps the codes of its parent.
-fn is_of(node_id: &str, archetype: &str) -> bool {
+/// Whether `node_id` is the version `major`, such as `v1`, of `archetype` or of a
+/// specialisation of it, which keeps the codes of its parent.
+fn is_of(node_id: &str, archetype: &str, major: &str) -> bool {
     let Some(rest) = node_id.strip_prefix(archetype) else {
         return false;
     };
@@ -160,16 +178,27 @@ fn is_of(node_id: &str, archetype: &str) -> bool {
         Some(specialised) => specialised.split_once('.').map(|(_, version)| version),
         None => rest.strip_prefix('.'),
     };
-    version.is_some_and(|version| version == "v1" || version.starts_with("v1."))
+    version
+        .and_then(|version| version.strip_prefix(major))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
-/// An analyte, a specimen or an event of a report in a composition.
+/// What a composition holds that is named.
+#[derive(Default)]
+struct Held<'v> {
+    /// The analytes, the specimens and the events of reports.
+    clusters: Vec<Found<'v>>,
+    /// The medicines of each order that has several.
+    orders: Vec<Vec<Found<'v>>>,
+}
+
+/// An analyte, a specimen, an event of a report or a medicine of a composition.
 struct Found<'v> {
     /// The JSON pointer it is at.
     pointer: String,
     /// The digest of what identifies it.
     identity: String,
-    /// The cluster or the event.
+    /// The cluster, the event, or the activity of a medicine.
     cluster: &'v Value,
     /// The time of the event it is in, or of the event itself.
     time: Option<&'v str>,
@@ -188,33 +217,36 @@ impl Found<'_> {
     }
 }
 
-/// Adds to `found` every analyte and specimen at `value`, which is at `pointer`
-/// beside `siblings` in an event of the time `time`, or below it.
+/// Adds to `found` every analyte, specimen and medicine at `value`, which is at
+/// `pointer` beside `siblings` in an event of the time `time`, or below it.
 fn walk<'v>(
     value: &'v Value,
     (siblings, time): (&[Value], Option<&'v str>),
     pointer: &str,
-    found: &mut Vec<Found<'v>>,
+    found: &mut Held<'v>,
 ) {
-    let identity = if holds(value, ANALYTE) {
+    if holds(value, ORDER, "v3") {
+        found.orders.extend(medicines(value, pointer));
+    }
+    let identity = if holds(value, ANALYTE, "v1") {
         Some(analyte(value, siblings))
-    } else if holds(value, SPECIMEN) {
+    } else if holds(value, SPECIMEN, "v1") {
         Some(specimen(value))
     } else {
         None
     };
     if let Some(identity) = identity {
-        found.push(Found {
+        found.clusters.push(Found {
             pointer: String::from(pointer),
             identity,
             cluster: value,
             time,
         });
     }
-    if holds(value, RESULT) {
+    if holds(value, RESULT, "v1") {
         let events = value.pointer("/data/events").and_then(Value::as_array);
         for (place, event) in events.into_iter().flatten().enumerate() {
-            found.push(Found {
+            found.clusters.push(Found {
                 pointer: format!("{pointer}/data/events/{place}"),
                 identity: panel(event),
                 cluster: event,
@@ -247,12 +279,59 @@ fn walk<'v>(
     }
 }
 
-/// Whether `value` is of `archetype`.
-pub(super) fn holds(value: &Value, archetype: &str) -> bool {
+/// Returns the medicines of `order`, which is at `pointer`, `None` where it has
+/// one alone.
+fn medicines<'v>(order: &'v Value, pointer: &str) -> Option<Vec<Found<'v>>> {
+    let activities = order.get("activities")?.as_array()?;
+    (activities.len() > 1).then(|| {
+        activities
+            .iter()
+            .enumerate()
+            .map(|(place, activity)| Found {
+                pointer: format!("{pointer}/activities/{place}"),
+                identity: medicine(activity, order),
+                cluster: activity,
+                time: None,
+            })
+            .collect()
+    })
+}
+
+/// Whether `value` is of the version `major` of `archetype`.
+pub(super) fn holds(value: &Value, archetype: &str, major: &str) -> bool {
     value
         .get("archetype_node_id")
         .and_then(Value::as_str)
-        .is_some_and(|node_id| is_of(node_id, archetype))
+        .is_some_and(|node_id| is_of(node_id, archetype, major))
+}
+
+/// Returns the digest of what identifies the medicine `activity` orders, of
+/// those `order` holds.
+fn medicine(activity: &Value, order: &Value) -> String {
+    let mut digest = FramedDigest::default();
+    digest.frame(ORDER.as_bytes());
+    // NOTE: INSTRUCTION.medication_order.v3: at0004 is "Order identifier", of the whole order, and
+    // at0070 "Medication item", the "Name of the medication ... being ordered".
+    let numbered = order
+        .get("protocol")
+        .is_some_and(|protocol| frame(&mut digest, protocol, "at0004"));
+    if !numbered && let Some(uid) = order.pointer("/uid/value").and_then(Value::as_str) {
+        digest.frame(b"uid");
+        digest.frame(uid.as_bytes());
+    }
+    let Some(description) = activity.get("description") else {
+        return whole(activity);
+    };
+    if !frame(&mut digest, description, "at0070") {
+        return whole(activity);
+    }
+    // One code can stand for each medicine that is in no list, and the words beside it then say
+    // which one is meant.
+    for value in values(description, "at0070") {
+        let words = value.get("value").and_then(Value::as_str);
+        digest.frame(words.unwrap_or_default().as_bytes());
+    }
+    base32(&digest.finish())
 }
 
 /// Returns the digest of what identifies the analyte `cluster`, which stands
@@ -266,7 +345,10 @@ fn analyte(cluster: &Value, siblings: &[Value]) -> String {
         return whole(cluster);
     }
     if !frame(&mut digest, cluster, "at0026") {
-        for beside in siblings.iter().filter(|beside| holds(beside, SPECIMEN)) {
+        for beside in siblings
+            .iter()
+            .filter(|beside| holds(beside, SPECIMEN, "v1"))
+        {
             digest.frame(specimen(beside).as_bytes());
         }
     }
@@ -286,7 +368,7 @@ fn panel(event: &Value) -> String {
     for beside in items
         .into_iter()
         .flatten()
-        .filter(|one| holds(one, SPECIMEN))
+        .filter(|one| holds(one, SPECIMEN, "v1"))
     {
         digest.frame(specimen(beside).as_bytes());
     }
@@ -331,6 +413,21 @@ fn said(cluster: &Value) -> String {
     said.to_string()
 }
 
+/// Returns the value of each element `code` of `cluster`.
+fn values<'v>(cluster: &'v Value, code: &str) -> impl Iterator<Item = &'v Value> {
+    let items = cluster.get("items").and_then(Value::as_array);
+    items
+        .into_iter()
+        .flatten()
+        .filter(move |item| {
+            item.get("archetype_node_id")
+                .and_then(Value::as_str)
+                .and_then(|node_id| node_id.strip_prefix(code))
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        })
+        .filter_map(|item| item.get("value"))
+}
+
 /// Adds to `digest` what each element `code` of `cluster` says, and returns
 /// whether one says anything.
 ///
@@ -338,18 +435,7 @@ fn said(cluster: &Value) -> String {
 /// still means the same.
 fn frame(digest: &mut FramedDigest, cluster: &Value, code: &str) -> bool {
     let mut said = false;
-    let items = cluster.get("items").and_then(Value::as_array);
-    for value in items
-        .into_iter()
-        .flatten()
-        .filter(|item| {
-            item.get("archetype_node_id")
-                .and_then(Value::as_str)
-                .and_then(|node_id| node_id.strip_prefix(code))
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-        })
-        .filter_map(|item| item.get("value"))
-    {
+    for value in values(cluster, code) {
         let text = |pointer: &str| value.pointer(pointer).and_then(Value::as_str);
         let coded = text("/defining_code/code_string");
         let fields = if coded.is_some() {
@@ -611,6 +697,98 @@ mod tests {
         other["items"][0]["value"]["magnitude"] = json!(9.9);
         assert_eq!(names(&[unnamed.clone()]), names(&[unnamed.clone()]));
         assert_ne!(names(&[unnamed]), names(&[other]));
+    }
+
+    /// The activity that orders the medicine `code` in the dose `dose`.
+    fn activity(code: &str, dose: &str) -> Value {
+        json!({
+            "archetype_node_id": "at0001",
+            "description": { "items": [
+                element("at0070", &coded(code, "Synthetic medicine")),
+                element("at0009", &json!({ "_type": "DV_TEXT", "value": dose })),
+            ] }
+        })
+    }
+
+    /// Returns the name of each of `activities` in one order with the number
+    /// `number`, in order.
+    fn medicines(number: &str, activities: &[Value]) -> Vec<Option<Name>> {
+        let identifier = json!({ "_type": "DV_IDENTIFIER", "id": number });
+        let composition = json!({ "content": [{
+            "archetype_node_id": "openEHR-EHR-INSTRUCTION.medication_order.v3",
+            "activities": activities,
+            "protocol": { "items": [element("at0004", &identifier)] }
+        }] });
+        let names = Names::below(&composition, "");
+        (0..activities.len())
+            .map(|place| names.at(&format!("/content/0/activities/{place}")).cloned())
+            .collect()
+    }
+
+    #[test]
+    fn a_medicine_keeps_its_name_when_its_dose_changes_or_another_is_removed() {
+        let of = |doses: &[(&str, &str)]| {
+            let activities: Vec<Value> = doses
+                .iter()
+                .map(|(code, dose)| activity(code, dose))
+                .collect();
+            medicines("O-1", &activities)
+        };
+        let before = of(&[("a", "1"), ("b", "1"), ("c", "1")]);
+        assert!(before.iter().all(Option::is_some), "{before:?}");
+        assert_eq!(before, of(&[("a", "1"), ("b", "2"), ("c", "1")]));
+        assert_eq!(before[1..], of(&[("b", "2"), ("c", "1")]));
+        assert_ne!(before[0], before[1]);
+    }
+
+    #[test]
+    fn a_medicine_ordered_twice_is_named_by_all_it_holds() {
+        let (first, second) = (activity("a", "1"), activity("a", "2"));
+        let other = activity("b", "1");
+        let both = medicines("O-1", &[first, second.clone(), other.clone()]);
+        assert_ne!(both[0], both[1]);
+        let left = medicines("O-1", &[second, other]);
+        assert!(!both[..2].contains(&left[0]), "{left:?} was in {both:?}");
+        assert_eq!(both[2], left[1]);
+    }
+
+    #[test]
+    fn one_code_with_other_words_is_another_medicine() {
+        let named = |words: &str| {
+            json!({
+                "archetype_node_id": "at0001",
+                "description": { "items": [element("at0070", &coded("not-in-list", words))] }
+            })
+        };
+        let other = activity("b", "1");
+        let before = medicines("O-1", &[named("Preparation A"), other.clone()]);
+        let after = medicines("O-1", &[named("Preparation B"), other]);
+        assert_ne!(before[0], after[0]);
+        assert_eq!(before[1], after[1]);
+    }
+
+    #[test]
+    fn an_order_without_a_number_is_told_from_another_by_its_uid() {
+        let named = |uid: &str| {
+            let composition = json!({ "content": [{
+                "archetype_node_id": "openEHR-EHR-INSTRUCTION.medication_order.v3",
+                "uid": { "_type": "HIER_OBJECT_ID", "value": uid },
+                "activities": [activity("a", "1"), activity("b", "1")]
+            }] });
+            Names::below(&composition, "")
+                .at("/content/0/activities/0")
+                .cloned()
+        };
+        assert!(named("synthetic-1").is_some());
+        assert_eq!(named("synthetic-1"), named("synthetic-1"));
+        assert_ne!(named("synthetic-1"), named("synthetic-2"));
+    }
+
+    #[test]
+    fn a_medicine_of_another_order_has_another_name_and_one_alone_has_none() {
+        let two = [activity("a", "1"), activity("b", "1")];
+        assert_ne!(medicines("O-1", &two), medicines("O-2", &two));
+        assert_eq!(vec![None], medicines("O-1", &two[..1]));
     }
 
     #[test]

@@ -1,0 +1,350 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Every official example document of the vendored HL7 Europe guides, into the
+//! record and back.
+//!
+//! `fixtures/official_documents.tsv` holds one line per document, stored or
+//! refused with its reason, and one per element that does not come back: its path
+//! without places, how many values are lost, and `told` when the answer names it or
+//! the issue that is open for it. The list only shrinks: a new line, a higher count
+//! and a line that no longer holds all fail, and the failure prints the list as it
+//! is. No specification governs the list: our own design.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::error::Error;
+use std::io::Read as _;
+use std::path::PathBuf;
+
+use eehrxf::mapping::Mapping;
+use eehrxf::receive::ReceivedDocument;
+use eehrxf::receive::openehr::ReceivedComposition;
+use fhir_types::r4::reference::Reference;
+use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::traverse::defaults::Defaults;
+use fhirconnect::operations::run::Settings;
+use flate2::read::GzDecoder;
+use serde_json::Value;
+
+use crate::support::{eps_package, hdr_package, imaging_package, lab_package};
+
+/// The list this case holds.
+const LIST: &str = include_str!("../fixtures/official_documents.tsv");
+
+/// What the Caesarean section of the discharge example states.
+const SECTIO: [&str; 3] = [
+    "11466000",
+    "2025-02-10T10:03:00+02:00",
+    "2025-02-10T11:48:00+02:00",
+];
+
+/// The time every run is stamped with.
+const NOW: &str = "2026-12-28T09:00:00Z";
+
+/// The members that name or describe a resource and say nothing of the patient's
+/// care: ids, references between entries, profiles and the narrative.
+const PASSED_OVER: [&str; 6] = ["id", "meta", "text", "reference", "resourceType", "fullUrl"];
+
+/// The resources the way back adds itself.
+const ADDED: [&str; 2] = ["Provenance", "OperationOutcome"];
+
+/// Every example document of the package at `package`, by its file name.
+pub(crate) fn documents(package: PathBuf) -> Result<Vec<(String, String)>, Box<dyn Error>> {
+    let mut archive = tar::Archive::new(GzDecoder::new(std::fs::File::open(package)?));
+    let mut found = Vec::new();
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        let path = entry.path()?.to_string_lossy().into_owned();
+        let name = ["package/example/", "package/examples/"]
+            .iter()
+            .find_map(|directory| path.strip_prefix(directory))
+            .filter(|name| name.starts_with("Bundle-"));
+        let Some(name) = name else {
+            continue;
+        };
+        let mut text = String::new();
+        entry.read_to_string(&mut text)?;
+        let bundle: Value = serde_json::from_str(&text)?;
+        if bundle["type"] == "document" {
+            found.push((String::from(name), text));
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// `path` without the places in its lists.
+fn plain(path: &str) -> String {
+    path.split('[')
+        .map(|part| part.split_once(']').map_or(part, |(_, rest)| rest))
+        .collect()
+}
+
+/// Counts each value below `value` under its path.
+fn leaves(value: &Value, path: &str, found: &mut BTreeMap<(String, String), usize>) {
+    match *value {
+        Value::Object(ref members) => {
+            for (name, member) in members {
+                if !PASSED_OVER.contains(&name.as_str()) || (name == "text" && member.is_string()) {
+                    leaves(member, &format!("{path}.{name}"), found);
+                }
+            }
+        }
+        Value::Array(ref entries) => {
+            for entry in entries {
+                leaves(entry, path, found);
+            }
+        }
+        ref leaf => {
+            let count = found
+                .entry((String::from(path), leaf.to_string()))
+                .or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+}
+
+/// The resources of `bundle` with their `fullUrl`.
+fn resources(bundle: &Value) -> Vec<(&str, &Value)> {
+    bundle["entry"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|entry| {
+            (
+                entry["fullUrl"].as_str().unwrap_or_default(),
+                &entry["resource"],
+            )
+        })
+        .filter(|(_, resource)| {
+            resource["resourceType"]
+                .as_str()
+                .is_some_and(|kind| !ADDED.contains(&kind))
+        })
+        .collect()
+}
+
+/// Adds to `named` every reference in a section below `holder`, which stands at
+/// `path`, that `told` names whole.
+fn told_entries(holder: &Value, path: &str, told: &[String], named: &mut BTreeSet<String>) {
+    for (place, section) in holder["section"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let path = format!("{path}.section[{place}]");
+        let whole = told
+            .iter()
+            .any(|one| path == *one || path.starts_with(&format!("{one}.")));
+        for entry in section["entry"].as_array().into_iter().flatten() {
+            if whole && let Some(reference) = entry["reference"].as_str() {
+                named.insert(String::from(reference));
+            }
+        }
+        told_entries(section, &path, told, named);
+    }
+}
+
+/// Why `failed`, with each cause.
+fn reason(failed: &dyn Error) -> String {
+    let mut reason = failed.to_string();
+    let mut cause = failed.source();
+    while let Some(error) = cause {
+        reason = format!("{reason}: {error}");
+        cause = error.source();
+    }
+    reason
+}
+
+/// Every path the answer names: what the record says it does not hold, and each element
+/// an issue of the outcome is about.
+fn told(received: &ReceivedComposition) -> Vec<String> {
+    let issues = received
+        .outcome()
+        .into_iter()
+        .flat_map(|outcome| &outcome.issue)
+        .flat_map(|issue| &issue.expression)
+        .filter_map(|path| path.value.clone());
+    let mut told: Vec<String> = received.not_carried().to_vec();
+    told.extend(issues);
+    told
+}
+
+/// What `document` loses on its way through `mapping`, one line each.
+fn lines(name: &str, text: &str, mapping: &Mapping) -> Result<Vec<String>, Box<dyn Error>> {
+    let settings = Settings::new("Device/ferrobridge-test", NOW)
+        .with_defaults(Defaults::at(NOW).with_language("en").with_territory("NL"));
+    let received = match mapping.to_openehr(&ReceivedDocument::read(text)?, &settings) {
+        Ok(received) => received,
+        Err(refused) => {
+            return Ok(vec![format!("{name}\t-\trefused\t{}", reason(&refused))]);
+        }
+    };
+    let mut lines = vec![format!("{name}\t-\tstored\t-")];
+    let mut composition: Value = serde_json::from_str(received.composition())?;
+    composition["uid"] = serde_json::json!({
+        "_type": "OBJECT_VERSION_ID",
+        "value": "5b0c3f7e-0000-4000-8000-000000000208::ferrobridge.example::1"
+    });
+    let sent: Value = serde_json::from_str(text)?;
+    let context = CallContext::new().with_patient(Reference {
+        reference: sent["entry"][0]["resource"]["subject"]["reference"]
+            .as_str()
+            .map(Into::into),
+        ..Reference::default()
+    });
+    let run = match mapping.to_fhir_with_warnings(&composition.to_string(), &settings, context) {
+        Ok((run, _)) => run,
+        Err(failed) => {
+            lines.push(format!("{name}\t-\tnot read back\t{}", reason(&failed)));
+            return Ok(lines);
+        }
+    };
+    let back: Value = serde_json::to_value(run.bundle())?;
+    let mut held = BTreeMap::new();
+    for (_, resource) in resources(&back) {
+        let kind = resource["resourceType"].as_str().unwrap_or_default();
+        leaves(resource, kind, &mut held);
+    }
+    let told = told(&received);
+    let plainly: Vec<String> = told.iter().map(|path| plain(path)).collect();
+    let mut named = BTreeSet::new();
+    for (_, resource) in resources(&sent) {
+        if resource["resourceType"] == "Composition" {
+            told_entries(resource, "Composition", &told, &mut named);
+        }
+    }
+    let mut lost: BTreeMap<(String, bool), usize> = BTreeMap::new();
+    for (full_url, resource) in resources(&sent) {
+        let kind = resource["resourceType"].as_str().unwrap_or_default();
+        let whole = named
+            .iter()
+            .any(|one| full_url == one || full_url.ends_with(&format!("/{one}")));
+        let mut found = BTreeMap::new();
+        leaves(resource, kind, &mut found);
+        for ((path, value), count) in found {
+            let kept = held.entry((path.clone(), value)).or_default();
+            let missing = count.saturating_sub(*kept);
+            *kept = kept.saturating_sub(count);
+            if missing > 0 {
+                let is_told = whole
+                    || plainly
+                        .iter()
+                        .any(|one| path == *one || path.starts_with(&format!("{one}.")));
+                let total = lost.entry((path, is_told)).or_default();
+                *total = total.saturating_add(missing);
+            }
+        }
+    }
+    for ((path, is_told), count) in lost {
+        let how = if is_told { "told" } else { "silent" };
+        lines.push(format!("{name}\t{path}\t{count}\t{how}"));
+    }
+    Ok(lines)
+}
+
+/// The list line `found` stands for when `listed` holds it: the same document, path
+/// and count, a silent loss under its issue.
+fn is_listed(found: &str, listed: &BTreeSet<&str>) -> bool {
+    match found.strip_suffix("\tsilent") {
+        Some(loss) => listed.iter().any(|line| {
+            line.strip_prefix(loss)
+                .and_then(|rest| rest.strip_prefix("\t#"))
+                .is_some_and(|issue| issue.chars().all(|digit| digit.is_ascii_digit()))
+        }),
+        None => listed.contains(found),
+    }
+}
+
+#[test]
+fn every_official_document_comes_back_or_its_loss_is_listed() -> Result<(), Box<dyn Error>> {
+    let mut found = Vec::new();
+    for (package, mapping) in [
+        (eps_package(), crate::eps_mapped::summary()?),
+        (hdr_package(), crate::discharge_mapped::mapping()?),
+        (lab_package(), crate::lab_mapped::document_mapping()?),
+        (imaging_package(), crate::imaging_mapped::mapping()?),
+    ] {
+        for (name, text) in documents(package)? {
+            found.extend(lines(&name, &text, &mapping)?);
+        }
+    }
+    let listed: BTreeSet<&str> = LIST
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+        .collect();
+    let new: Vec<&String> = found
+        .iter()
+        .filter(|line| !is_listed(line, &listed))
+        .collect();
+    if new.is_empty() && listed.len() == found.len() {
+        return Ok(());
+    }
+    Err(format!(
+        "{} lines are not in fixtures/official_documents.tsv, which holds {}; the list as it is:\n{}",
+        new.len(),
+        listed.len(),
+        found.join("\n")
+    )
+    .into())
+}
+
+/// The composition the document `name` of the package at `package` gives.
+fn stored(package: PathBuf, name: &str, mapping: &Mapping) -> Result<Value, Box<dyn Error>> {
+    let (_, text) = documents(package)?
+        .into_iter()
+        .find(|(file, _)| file == name)
+        .ok_or("the package carries the document")?;
+    let settings = Settings::new("Device/ferrobridge-test", NOW)
+        .with_defaults(Defaults::at(NOW).with_language("en").with_territory("NL"));
+    let received = mapping.to_openehr(&ReceivedDocument::read(&text)?, &settings)?;
+    Ok(serde_json::from_str(received.composition())?)
+}
+
+// NOTE: R4 Composition.section.section: the example holds "Significant procedures" in a section of
+// "Hx general Reported".
+#[test]
+fn a_procedure_in_a_section_inside_another_one_is_stored_with_its_period()
+-> Result<(), Box<dyn Error>> {
+    let composition = stored(
+        hdr_package(),
+        "Bundle-bundle-swart.json",
+        &crate::discharge_mapped::mapping()?,
+    )?;
+    // NOTE: AM Release-2.3.0, Archetype Identification: an ADL 2 archetype id carries its full version.
+    let is_procedure = |entry: &&Value| {
+        entry["archetype_node_id"]
+            .as_str()
+            .and_then(|node| node.strip_prefix("openEHR-EHR-ACTION.procedure.v1"))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    };
+    let procedures: Vec<&Value> = composition["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|section| section["items"].as_array().into_iter().flatten())
+        .filter(is_procedure)
+        .collect();
+    let [procedure] = procedures.as_slice() else {
+        return Err(format!(
+            "{} procedures are stored: {}",
+            procedures.len(),
+            composition["content"]
+        )
+        .into());
+    };
+    let written = procedure.to_string();
+    for stated in SECTIO {
+        if !written.contains(stated) {
+            return Err(format!("{stated} is not stored: {written}").into());
+        }
+    }
+    Ok(())
+}

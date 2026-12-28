@@ -133,7 +133,7 @@ fn template_of(source: &str) -> Result<TemplateSource, Box<dyn Error>> {
 }
 
 /// The HDR project compiled from its embedded files.
-fn mapping() -> Result<Mapping, Box<dyn Error>> {
+pub(crate) fn mapping() -> Result<Mapping, Box<dyn Error>> {
     Ok(Mapping::compile_project(&template()?, &HDR)?)
 }
 

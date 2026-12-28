@@ -74,19 +74,41 @@ impl Datum {
 /// declares it repeating ([`crate::model::semantic::MappingCodeRegistry::repeating`]),
 /// in instance order.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Ports(BTreeMap<String, Vec<Datum>>);
+pub struct Ports {
+    /// The values by port.
+    values: BTreeMap<String, Vec<Datum>>,
+    /// Whether the run makes a resource of one part of an entry that has several.
+    one_of_several: bool,
+}
 
 impl Ports {
     /// Creates a call with no value at any port.
     #[must_use]
     pub const fn new() -> Self {
-        Self(BTreeMap::new())
+        Self {
+            values: BTreeMap::new(),
+            one_of_several: false,
+        }
+    }
+
+    /// Returns these ports read for a resource that is `one` part of an entry
+    /// that has several, as one medicine of an order.
+    #[must_use]
+    pub const fn of_several(mut self, one: bool) -> Self {
+        self.one_of_several = one;
+        self
+    }
+
+    /// Returns whether the resource is one part of an entry that has several.
+    #[must_use]
+    pub const fn is_one_of_several(&self) -> bool {
+        self.one_of_several
     }
 
     /// Returns these ports with `datum` at `port`, replacing what it held.
     #[must_use]
     pub fn with(mut self, port: impl Into<String>, datum: Datum) -> Self {
-        self.0.insert(port.into(), vec![datum]);
+        self.values.insert(port.into(), vec![datum]);
         self
     }
 
@@ -96,9 +118,9 @@ impl Ports {
     pub fn with_each(mut self, port: impl Into<String>, data: Vec<Datum>) -> Self {
         let port = port.into();
         if data.is_empty() {
-            self.0.remove(&port);
+            self.values.remove(&port);
         } else {
-            self.0.insert(port, data);
+            self.values.insert(port, data);
         }
         self
     }
@@ -109,7 +131,7 @@ impl Ports {
     /// several elements share, it refuses beside an element that states one.
     #[must_use]
     pub fn with_none(mut self, port: impl Into<String>) -> Self {
-        self.0.insert(port.into(), Vec::new());
+        self.values.insert(port.into(), Vec::new());
         self
     }
 
@@ -117,33 +139,33 @@ impl Ports {
     /// none.
     #[must_use]
     pub fn get(&self, port: &str) -> Option<&Datum> {
-        self.0.get(port).and_then(|data| data.first())
+        self.values.get(port).and_then(|data| data.first())
     }
 
     /// Returns every value at `port`, in instance order, empty when the
     /// composition holds none.
     #[must_use]
     pub fn all(&self, port: &str) -> &[Datum] {
-        self.0.get(port).map_or(&[], Vec::as_slice)
+        self.values.get(port).map_or(&[], Vec::as_slice)
     }
 
     /// Returns whether no port holds a value.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.values().all(Vec::is_empty)
+        self.values.values().all(Vec::is_empty)
     }
 
     /// Returns every port and its value, in port order and each port's
     /// values in instance order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &Datum)> {
-        self.0
+        self.values
             .iter()
             .flat_map(|(port, data)| data.iter().map(move |datum| (port.as_str(), datum)))
     }
 
     /// Returns every port with its values in instance order, in port order.
     pub fn ports(&self) -> impl Iterator<Item = (&str, &[Datum])> {
-        self.0
+        self.values
             .iter()
             .map(|(port, data)| (port.as_str(), data.as_slice()))
     }
@@ -247,7 +269,8 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     /// Such a function converts nothing itself: the row converts what it chose
     /// as one with no `mappingCode` does, in both directions, and the other
     /// entries are left out by name. Of several references each states its
-    /// `type`, where the reference or the resource it names says one.
+    /// `type`, where the reference or the resource it names says one, and a patient
+    /// or a related person whom the record keeps by the name alone no `reference`.
     fn chosen(&self, code: &str, entries: &[Value], resource: &Value) -> Option<Vec<usize>>;
 
     /// Returns what the run tells of `entry`, which the function `code` names does not

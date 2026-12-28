@@ -147,6 +147,16 @@ mod metadata;
 #[cfg(all(feature = "openehr", feature = "discharge"))]
 mod myhealtheu_discharge;
 #[cfg(test)]
+#[cfg(all(
+    feature = "openehr",
+    feature = "fhir-r4",
+    feature = "patient-summary",
+    feature = "discharge",
+    feature = "laboratory",
+    feature = "imaging"
+))]
+mod official;
+#[cfg(test)]
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
 mod own;
 #[cfg(test)]
