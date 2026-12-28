@@ -9,6 +9,8 @@
 //! sent and never dropped. No system is written that the message does not
 //! name. No specification governs any of it: our own design.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::tree::element::{Location as Element, Resolved};
@@ -16,7 +18,8 @@ use fhirconnect::tree::element::{Location as Element, Resolved};
 use crate::map::maps::{Kind, MappedVia};
 use crate::map::run::datum::Datum;
 use crate::map::run::{Base, Kept, Part, Pending, Request, Run};
-use crate::map::{Outcome, RowRef};
+use crate::map::terminology::{Registry, Terminology};
+use crate::map::{MapError, Outcome, RowRef};
 use crate::parse::Location;
 
 /// HL7's extension that keeps a code beside an element bound to other codes.
@@ -67,6 +70,19 @@ impl Sent {
     fn words(&self) -> Option<&String> {
         self.text.as_ref().or(self.code.as_ref())
     }
+}
+
+/// One code of the message as one map reads it into one resource, whichever
+/// of its elements it goes to.
+///
+/// The location ends at the field, so the row's source names the component.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Reading<'r> {
+    resource: usize,
+    at: &'r Location,
+    map: &'static str,
+    source: &'static str,
+    code: &'r str,
 }
 
 impl<'a> Run<'a> {
@@ -185,16 +201,83 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Takes the maps from each request for a specimen type that names another coding system
+    /// than the one its map translates, so that the code stays as it was sent.
+    ///
+    /// `LIQ^Liquor^99LAB` is cerebrospinal fluid at its laboratory, and `LIQ` a liquid in HL7
+    /// table 0487. A name the message gives a system is asked of `terminology` when it is
+    /// neither the address of the table nor its name of HL7 table 0396. A code without a
+    /// system is read as one of the table.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MapError::Registry`] when the server refuses a search or cannot be reached.
+    // NOTE: HL7 v2.5.1 §2.A.1.13, `CWE`: a coding system that is not present means "HL7 coding
+    // system", and component 3 "identifies the coding scheme being used in the identifier".
+    // TODO(#3663): the other codes of a specimen, and those of other resources.
+    pub(super) async fn leave_other_systems(
+        &mut self,
+        terminology: &Terminology,
+    ) -> Result<(), MapError> {
+        for request in &mut self.requests {
+            let resource = self.resources.get(request.leaf.resource);
+            let is_type = resource.is_some_and(|one| one.type_name == "Specimen")
+                && matches!(request.leaf.slots.as_slice(), [slot] if &*slot.name == "type");
+            let Some(name) = request.sent.system.as_deref() else {
+                continue;
+            };
+            let is_table = |system: &str| request.groups.iter().any(|one| one.source == system);
+            let is_named = request
+                .groups
+                .iter()
+                .any(|one| is_name_of(name, &one.source));
+            if !is_type || request.kept != Kept::Concept || is_table(name) || is_named {
+                continue;
+            }
+            let oid = name.strip_prefix("urn:oid:").unwrap_or(name);
+            let (systems, _) = terminology
+                .systems(Registry::CodeSystem, oid)
+                .await
+                .map_err(|source| MapError::Registry {
+                    authority: name.to_owned(),
+                    source: Box::new(source),
+                })?;
+            if !systems.iter().any(|system| is_table(system)) {
+                request.groups.clear();
+            }
+        }
+        Ok(())
+    }
+
     /// Writes what the message wrote for each request the terminology server has
     /// no translation for.
+    ///
+    /// A map may read one code for two elements, as `datatype-xtn-to-contactpoint`
+    /// reads XTN.3 for `system` and `use`. The code is not noted beside an element
+    /// ([`Kept::Beside`]) when another target of the same reading has it, translated
+    /// or as sent, so one that nothing translates is noted once. A target that holds
+    /// the code itself, or needs it, never gives way to another.
     pub(super) fn keep_untranslated(&mut self) {
         let requests = core::mem::take(&mut self.requests);
+        let mut holders: BTreeMap<Reading<'_>, BTreeSet<&'static str>> = BTreeMap::new();
+        for request in &requests {
+            if request.answer.is_some() || matches!(request.kept, Kept::Concept | Kept::Coding) {
+                let targets = holders.entry(request.reading()).or_default();
+                targets.insert(request.row.target);
+            }
+        }
         for request in requests.iter().filter(|request| request.answer.is_none()) {
             let (at, row) = (&request.at, &request.row);
             match request.kept {
                 Kept::Concept => self.keep_concept(&request.leaf, &request.sent, at, row),
                 Kept::Coding => self.keep_coding(&request.leaf, &request.sent, true, at, row),
-                Kept::Beside => self.keep_beside(&request.leaf, &request.sent, at, row),
+                Kept::Beside => {
+                    let targets = holders.entry(request.reading()).or_default();
+                    if targets.iter().all(|target| *target == row.target) {
+                        targets.insert(row.target);
+                        self.keep_beside(&request.leaf, &request.sent, at, row);
+                    }
+                }
                 Kept::Named => self.outcomes.push(Outcome::CodeNeeded {
                     at: at.clone(),
                     row: row.clone(),
@@ -264,7 +347,25 @@ impl<'a> Run<'a> {
     }
 }
 
+/// Whether `name` is the one HL7 table 0396 gives the HL7 table at the address `system`, such
+/// as `HL70487` for `http://terminology.hl7.org/CodeSystem/v2-0487`.
+fn is_name_of(name: &str, system: &str) -> bool {
+    let number = system.rsplit_once("/v2-").map(|(_, number)| number);
+    number.is_some() && name.strip_prefix("HL7") == number
+}
+
 impl Request {
+    /// Returns what the request reads.
+    fn reading(&self) -> Reading<'_> {
+        Reading {
+            resource: self.leaf.resource,
+            at: &self.at,
+            map: self.row.map,
+            source: self.row.source,
+            code: &self.code,
+        }
+    }
+
     /// Returns `part` of the translation, `None` without one.
     pub(super) fn part(&self, part: Part) -> Option<Value> {
         let concept = self.answer.as_ref()?;

@@ -183,7 +183,10 @@ impl<'a> Run<'a> {
                     Pending::Registry { lookup } => (
                         None,
                         None,
-                        self.lookups.get(*lookup).map(|asked| asked.name.clone()),
+                        self.lookups.get(*lookup).map(|asked| {
+                            let universal = asked.universal.as_ref();
+                            universal.map_or(&asked.name, |(uri, _)| uri).clone()
+                        }),
                     ),
                     Pending::Sibling { .. } => (None, None, None),
                 };

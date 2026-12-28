@@ -1,0 +1,4 @@
+MSH|^~\&|LAB|EXAMPLE|EHR|EXAMPLE|20261201125000||ORU^R01^ORU_R01|OD-LAB-23|P|2.5.1
+PID|1||4711023^^^&2.999.1.1&ISO^PI||Testvrouw^Coba||19530418|F
+OBR|1|A100023|L100023|11526-1^Pathologieverslag^LN|||20261201090000|||||||||1001^Dokter^Dana^^^dr.^^^&2.999.8&ISO||||||20261201124500|||F
+OBX|1|FT|22637-3^Conclusie^LN||Huidbiopt onderarm.\.br\Geen maligniteit \T\ geen dysplasie.||||||F

@@ -59,7 +59,7 @@ use crate::map::convert::ConvertError;
 use crate::map::encapsulated::MediaTypes;
 use crate::map::maps::Maps;
 use crate::map::notation::NotationError;
-use crate::map::terminology::Terminology;
+use crate::map::terminology::{Contradicted, Terminology};
 use crate::map::zone::{ClockChange, Reading};
 use crate::parse::{Location, Unplaced};
 
@@ -606,6 +606,13 @@ pub enum Outcome {
         /// The assigning authority searched.
         authority: String,
     },
+    /// The registry holds an authority's name for another system than its universal id's.
+    AuthorityContradicted {
+        /// Where. The system of the universal id is written.
+        at: Location,
+        /// The name and the universal id.
+        names: Contradicted,
+    },
     /// A row gated by the identifier registry whose assigning authority more
     /// than one identifier `NamingSystem` registers, so the system stays
     /// unwritten.
@@ -667,7 +674,7 @@ pub enum MapError {
     /// `bdl-12`).
     #[error(
         "the message Bundle would carry no MessageHeader (FHIR R4 bdl-12){}",
-        lacking(dropped.as_deref())
+        constraint::lacking(dropped.as_deref())
     )]
     NoMessageHeader {
         /// The outcome that left the `MessageHeader` out, `None` when the run
@@ -684,16 +691,6 @@ pub enum MapError {
         #[source]
         source: Box<ferrobridge_term::error::Error>,
     },
-}
-
-/// The required element whose absence left the `MessageHeader` out, as a
-/// clause of [`MapError::NoMessageHeader`]'s message.
-fn lacking(dropped: Option<&Outcome>) -> String {
-    match dropped {
-        Some(Outcome::MissingRequired { required, .. }) => format!(": it lacks {required}"),
-        Some(Outcome::Undecodable { .. }) => String::from(": it does not decode as R4"),
-        _ => String::new(),
-    }
 }
 
 /// Why a target path names no element.
@@ -835,7 +832,7 @@ pub async fn map<'a>(
         .in_zones(message.zones())
         .with_media_types(types);
     run.message()?;
-    let translations = run.translate(terminology.map(Terminology::client)).await?;
+    let translations = run.translate(terminology).await?;
     run.register(terminology).await?;
     let applied = run.take_applied();
     let clock_changes = run.take_clock_changes();

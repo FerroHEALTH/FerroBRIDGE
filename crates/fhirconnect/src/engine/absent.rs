@@ -42,35 +42,6 @@ pub(crate) fn is_for_no_form(result: &Object) -> bool {
         .is_some_and(|text| text.ends_with(NO_FORM))
 }
 
-/// Returns the FHIRPath of each reason in `document` that stands in the place of a value of the
-/// record, in the resource, its components and the resources it contains.
-///
-/// A client that sends such a resource back never saw the value, so to store the reason in its
-/// place would take the value out of the record.
-#[must_use]
-pub fn in_place_of_a_value(document: &Value) -> Vec<String> {
-    let mut found = Vec::new();
-    let kind = document.get("resourceType").and_then(Value::as_str);
-    reasons(document, kind.unwrap_or("Resource"), &mut found);
-    found
-}
-
-/// Collects the reasons of `value`, the resource or component at `path`.
-fn reasons(value: &Value, path: &str, found: &mut Vec<String>) {
-    let Some(members) = value.as_object() else {
-        return;
-    };
-    if is_for_no_form(members) {
-        found.push(format!("{path}.{REASON}"));
-    }
-    for name in ["component", "contained"] {
-        let items = members.get(name).and_then(Value::as_array);
-        for (index, item) in items.into_iter().flatten().enumerate() {
-            reasons(item, &format!("{path}.{name}[{index}]"), found);
-        }
-    }
-}
-
 /// Returns the FHIRPath of the element whose extension the located `url`
 /// path `path` belongs to: `Observation.performer[0]` for
 /// `Observation.performer[0].extension[0].url`.
@@ -87,31 +58,7 @@ pub(crate) fn absent_element(path: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use fhir_types::codec::Value;
-
     use super::absent_element;
-    use super::in_place_of_a_value;
-
-    #[test]
-    fn a_reason_in_place_of_a_value_is_told_from_any_other() {
-        let of = |text: &str| {
-            let reason = format!(
-                r#"{{"dataAbsentReason":{{"coding":[{{"code":"unsupported"}}],"text":"{text}"}}}}"#
-            );
-            let document =
-                format!(r#"{{"resourceType":"Observation","component":[{{}},{reason}]}}"#);
-            serde_json::from_str::<Value>(&document).expect("the resource reads")
-        };
-        let ours = of("The record holds 4 minutes, which FHIR R4 has no form for here");
-        assert_eq!(
-            vec!["Observation.component[1].dataAbsentReason"],
-            in_place_of_a_value(&ours)
-        );
-        assert_eq!(
-            Vec::<String>::new(),
-            in_place_of_a_value(&of("The device failed"))
-        );
-    }
 
     #[test]
     fn the_absent_element_is_the_one_that_holds_the_extension() {

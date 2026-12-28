@@ -37,6 +37,7 @@ use super::compiled::operational;
 use super::compiled::published;
 use super::groups::subject;
 use super::mount_read;
+use super::parts::element;
 use super::served;
 use crate::facade::CONTAINER;
 use crate::facade::EHR_ID;
@@ -179,7 +180,8 @@ async fn requested_by(
 }
 
 /// The composition and the order name themselves by their `uid`, which goes out as
-/// an identifier where the order has no number (#3415).
+/// an identifier where the order has no number (#3415). Nor is it a change beside a guidance
+/// that no read shows (#3262).
 #[tokio::test]
 #[expect(
     clippy::disallowed_types,
@@ -194,6 +196,15 @@ async fn a_prescription_sent_back_as_read_leaves_its_order_the_same() -> Result<
     standing["content"][0]["uid"] = serde_json::json!({
         "_type": "HIER_OBJECT_ID", "value": "0b7d5c3e-0000-4000-8000-000000000002"
     });
+    // CKM medication_order.v3 at0179 is "Clinician guidance".
+    standing
+        .pointer_mut("/content/0/activities/0/description/items")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or("the description of the order")?
+        .push(element(
+            "at0179",
+            &serde_json::json!({ "_type": "DV_TEXT", "value": "Invented guidance" }),
+        ));
     mount_ehr(&harness.cdr).await;
     mount_create(&harness.cdr, VERSION_ONE, &standing).await;
     let post = Request::post("/fhir/MedicationRequest")
@@ -223,9 +234,11 @@ async fn a_prescription_sent_back_as_read_leaves_its_order_the_same() -> Result<
     );
     let put = Request::put(&path)
         .header(header::CONTENT_TYPE, "application/fhir+json")
+        .header("prefer", "return=OperationOutcome")
         .body(Body::from(read.to_string()))?;
     let (status, body) = call(harness.app(), put).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
+    assert!(!body.to_string().contains("still holds"), "{body}");
     let committed = updated(&harness).await?;
     for part in ["protocol", "activities"] {
         assert_eq!(

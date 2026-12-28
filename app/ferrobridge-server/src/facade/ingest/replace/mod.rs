@@ -18,6 +18,9 @@
 //!   change what the others share is refused by name ([`outside`]). A resource
 //!   that is a part of an entry, such as a specimen, always shares it.
 //!
+//! What the entry itself holds and no read shows stays in both while it is still true, and the
+//! answer names what goes ([`unread`]).
+//!
 //! No specification governs how one entry is put into a composition: our own
 //! design.
 
@@ -25,9 +28,9 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
-use fhirconnect::engine::absent::in_place_of_a_value;
 use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::identity::ROOT_PATH;
+use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::groups::unnamed_events;
@@ -58,22 +61,21 @@ use super::refusal::about_another;
 use super::refusal::not_admitted;
 use super::refusal::of_another_result;
 
+mod mapped;
 mod merge;
 mod named;
 mod outside;
 pub(super) mod quoted;
+pub(super) mod unread;
 
+use mapped::Mapped;
 use merge::ENTRIES;
-use merge::Mapped;
 use merge::around;
 use merge::beside;
 use merge::defaulted;
 use merge::framed;
 use merge::unstated;
 use merge::whole;
-
-/// Why an update is refused that sends back a reason in the place of a value.
-const UNSEEN: &str = "stands in the place of a value that the record holds and FHIR has no form for, so this update would take that value out of the record, and nothing is changed: change it in the application that wrote it";
 
 /// The path of the place of care of a composition.
 const FACILITY: &str = "/context/health_care_facility";
@@ -139,6 +141,32 @@ impl Part {
             .and_then(|entry| entry.item(built).cloned())
             .and_then(|item| self.entry.replaced(&self.standing, item))
             .map(|composition| self.entry.isolate(&composition)))
+    }
+}
+
+/// What an update of one entry commits, and what is said of it.
+pub(super) struct Replaced {
+    /// The composition, without its `uid`.
+    pub(super) composition: CanonicalComposition,
+    /// What is said of what the record held beside the resource.
+    told: Vec<Warning>,
+    /// The path of each element of the resource that stands though no row writes it.
+    stands: BTreeSet<String>,
+}
+
+impl Replaced {
+    /// Returns `losses`, those of the run that mapped the resource, without those of an element
+    /// that stands all the same, and with what is said of the record.
+    pub(super) fn beside(&self, losses: &[Warning]) -> Vec<Warning> {
+        let stands = |warning: &&Warning| {
+            let path = warning.location().fhir().unwrap_or_default();
+            self.stands.iter().any(|element| {
+                path.strip_prefix(element.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
+            })
+        };
+        let lost = losses.iter().filter(|warning| !stands(warning));
+        lost.chain(&self.told).cloned().collect()
     }
 }
 
@@ -241,10 +269,29 @@ fn next(
     Ok(Next::Shared(replaced))
 }
 
+/// Returns the refusal of an update of `target`, an entry of the version `standing` of
+/// `revision` that the program does not map: a result of a report names where it is read.
+fn unadmitted(target: &Entry, standing: &CanonicalComposition, revision: &Revision<'_>) -> Refused {
+    if target.standing().is_none() {
+        return not_admitted("the resource to update");
+    }
+    let report = String::from("the DiagnosticReport of the same composition");
+    let place = match unnamed_events(standing.value()) {
+        Some(unnamed) => Place::Unread {
+            report,
+            composition: revision.preceding.value().to_owned(),
+            unnamed,
+        },
+        None => Place::Report(report),
+    };
+    of_another_result("the resource to update", &place)
+}
+
 impl Ingest<'_> {
     /// Returns the composition an update of one entry commits: the standing one
     /// of `revision` with that entry replaced by the one of `sent`, and what is said of each
-    /// quote of the record that it replaces ([`quoted`]).
+    /// quote of the record that it replaces ([`quoted`]) and of each element no read shows
+    /// ([`unread`]).
     ///
     /// The standing `uid` names the version the update follows, so the new
     /// composition leaves it out, as a built one carries none (no specification
@@ -258,21 +305,16 @@ impl Ingest<'_> {
     /// no resource of the mapping ([`not_admitted`]); a `422` when the entry
     /// answers as more than one resource ([`super::several::refuse`]) or can hold
     /// another report than the one sent ([`super::several::refuse_left_out`]); the
-    /// refusal of [`next`]; that of [`stays_itself`]; a `422` naming each element the resource would
+    /// refusal of [`next`]; those of [`unread::kept`] and [`stays_itself`]; a `422` naming each element the resource would
     /// change outside its entry, where other content shares it; and one naming
     /// each it leaves out that the record states and that cannot be removed here
-    /// ([`unstated`]); and one naming each reason it sends back in the place of a value
-    /// ([`in_place_of_a_value`]).
+    /// ([`unstated`]).
     pub(super) async fn replaced(
         &self,
         program: &Loaded,
         revision: &Revision<'_>,
         sent: Sent<'_>,
-    ) -> Result<(CanonicalComposition, Vec<Warning>), Refused> {
-        let unseen = in_place_of_a_value(sent.document);
-        if !unseen.is_empty() {
-            return Err(refused(unseen, UNSEEN));
-        }
+    ) -> Result<Replaced, Refused> {
         let standing = canonical_of(revision.standing, sent.built)?;
         let target = engine::entry::entry_named(
             program.program(),
@@ -293,19 +335,7 @@ impl Ingest<'_> {
             return Err(about_another("the resource to update"));
         }
         if !target.is_admitted() {
-            if target.standing().is_some() {
-                let report = String::from("the DiagnosticReport of the same composition");
-                let place = match unnamed_events(standing.value()) {
-                    Some(unnamed) => Place::Unread {
-                        report,
-                        composition: revision.preceding.value().to_owned(),
-                        unnamed,
-                    },
-                    None => Place::Report(report),
-                };
-                return Err(of_another_result("the resource to update", &place));
-            }
-            return Err(not_admitted("the resource to update"));
+            return Err(unadmitted(&target, &standing, revision));
         }
         super::several::refuse(program, &target, &standing)?;
         super::several::refuse_left_out(
@@ -313,17 +343,40 @@ impl Ingest<'_> {
             (&standing, &target, revision.preceding),
             sent.built,
         )?;
-        let kept = self
-            .with_quoted(program, (&standing, &target), sent)
-            .await?;
+        let view = target.isolate(&standing);
+        let shown = self.shown(program, &view).await?;
+        let read = shown.as_ref().map(Outcome::value);
+        let kept = quoted::with_quoted(program, (&standing, &target), read, sent)?;
         let (kept, replaced) = kept.unzip();
-        let built = kept.as_ref().unwrap_or(sent.built);
+        let sent = Sent {
+            built: kept.as_ref().unwrap_or(sent.built),
+            ..sent
+        };
+        let mapped = Mapped::of(program.program());
+        let whole = match &shown {
+            Some(shown) => {
+                let compared = (&view, sent.built);
+                let back = self.shown_after(program, shown, compared).await?;
+                let read = (&view, shown, back.as_ref());
+                unread::kept(program, &mapped, (&standing, &target), read, sent)?
+            }
+            None => None,
+        };
+        let mut told = replaced.unwrap_or_default();
+        told.extend(named::left_out(program, (&standing, &target), read, sent));
+        let (whole, stands) = whole.map_or_default(|whole| {
+            told.extend(whole.told);
+            (Some(whole.built), whole.stands)
+        });
+        let built = whole.as_ref().unwrap_or(sent.built);
+        if shown.is_none() {
+            told.push(unread::unreadable());
+        }
         let named = identified(program, built, target.item(&standing))?;
         let sent = Sent {
             built: named.as_ref().unwrap_or(built),
             ..sent
         };
-        let mapped = Mapped::of(program.program());
         let unsaid = self.unsaid(&mapped, &standing, (sent.built, sent.place_filled));
         let next = next(
             program,
@@ -354,7 +407,12 @@ impl Ingest<'_> {
         if target.is_identified() {
             stays_itself(program, &next, revision.entry_path)?;
         }
-        Ok((without_uid(&next), replaced.unwrap_or_default()))
+        logged(revision, &told);
+        Ok(Replaced {
+            composition: without_uid(&next),
+            told,
+            stands,
+        })
     }
 
     /// Returns what an update of the entry `target` of `standing` by `sent`
@@ -431,6 +489,21 @@ impl Ingest<'_> {
             unsaid.insert(String::from(FACILITY));
         }
         unsaid
+    }
+}
+
+/// Logs what of `told` the next version of the composition `revision` names does not hold any
+/// more, by name and never by value: the answer says it only to a client that asks for it.
+fn logged(revision: &Revision<'_>, told: &[Warning]) {
+    let gone: Vec<&str> = (told.iter())
+        .filter_map(|warning| warning.loss().taken_out())
+        .collect();
+    if !gone.is_empty() {
+        tracing::warn!(
+            version = revision.preceding.value(),
+            gone = gone.join(", "),
+            "an update replaced this version, which holds more than the one after it"
+        );
     }
 }
 

@@ -1,0 +1,8 @@
+MSH|^~\&|LAB|EXAMPLE|EHR|EXAMPLE|20261201105000||ORU^R01^ORU_R01|OD-LAB-07|P|2.4
+PID|1||4711007^^^&2.999.1.1&ISO^PI||Testvrouw^Truus||19880211|F
+OBR|1|A100007|L100007|24357-6^Urinestrook^LN|||20261201093000|||||||||1001^Dokter^Dana^^^dr.^^^&2.999.8&ISO||||||20261201104500|||F
+OBX|1|ST|5792-7^Glucose^LN||neg||neg||||F
+OBX|2|ST|5804-0^Eiwit^LN||++||neg|A|||F
+OBX|3|ST|5802-4^Nitriet^LN||positief||neg|A|||F
+OBX|4|ST|5799-2^Leukocyten^LN||3+||neg|A|||F
+OBX|5|ST|5803-2^pH urine^LN||6.5||5.0-8.0||||F

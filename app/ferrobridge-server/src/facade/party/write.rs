@@ -290,18 +290,24 @@ async fn kept(
     let mut ended = party::ended::issues(sent, Some(given), now);
     let party::ended::TakenOut {
         refused: held,
-        stays,
+        mut stays,
     } = party::ended::taken_out(sent, given, now);
     ended.extend(held);
     if !ended.is_empty() {
         return Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, ended).into());
     }
     let base = sourced(loaded, base.value(), uid)?;
-    let merged = merged(
-        loaded.index(),
-        (&standing.value, base.value(), built.value()),
-    )
-    .map_err(|unclear| refused(unclear.to_string()))?;
+    let versions = (&standing.value, base.value(), built.value());
+    let death = party::death::settled(loaded, versions, (shown.value(), document));
+    let versions = match &death {
+        Some(death) => {
+            stays.extend(death.told.iter().cloned());
+            (&death.standing, &death.base, built.value())
+        }
+        None => versions,
+    };
+    let merged =
+        merged(loaded.index(), versions).map_err(|unclear| refused(unclear.to_string()))?;
     let merged = of_this_write(merged, built.value());
     loaded
         .index()
