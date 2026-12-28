@@ -962,6 +962,7 @@ mod known;
 mod laboratory;
 mod laboratory_places;
 mod local_codes;
+mod local_values;
 mod lost;
 mod number;
 mod own_parties;

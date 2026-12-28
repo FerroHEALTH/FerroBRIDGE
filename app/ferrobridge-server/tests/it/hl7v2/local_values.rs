@@ -1,0 +1,154 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A coded value (OBX-5) and a specimen type (SPM-4, OBR-15) whose code names no coding
+//! system are stored as their sender said them, under the sender, and refuse nothing
+//! (#3056).
+//!
+//! HL7 v2.5.1 §2.A.1.6 takes a coding system that is absent "to mean the locally-defined
+//! system"; the rest is our own design. Every person, code and result here is invented.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
+use std::error::Error;
+
+use serde_json::{Value, json};
+
+use super::reports::{answered, nodes, order};
+use super::segments;
+use crate::operations::hl7v2_laboratory_out::observations_of;
+
+/// The coding system of the sender `LAB` at `NORTHLAB` that names none.
+const OF_THE_SENDER: &str = "https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local/LAB/NORTHLAB";
+
+/// What the sender is told of a value without a coding system.
+const WITHOUT_SYSTEM: &str = "this value has a code and names no coding system";
+
+/// The text, the code and the code's system of each `ELEMENT` `id` of `node`.
+fn coded(node: &Value, id: &str) -> Vec<[Value; 3]> {
+    let mut found = Vec::new();
+    nodes(node, id, &mut found);
+    let of = |element: &Value| {
+        let code = &element["value"]["defining_code"];
+        [
+            element["value"]["value"].clone(),
+            code["code_string"].clone(),
+            code["terminology_id"]["value"].clone(),
+        ]
+    };
+    found.into_iter().map(of).collect()
+}
+
+/// The `text` with its `code` of the sender.
+fn own(text: &str, code: &str) -> [Value; 3] {
+    [json!(text), json!(code), json!(OF_THE_SENDER)]
+}
+
+/// The one warning of `ack` that says `why`.
+fn warned<'a>(ack: &'a str, why: &str) -> Result<&'a str, Box<dyn Error>> {
+    let told: Vec<&str> = segments(ack, "ERR")
+        .into_iter()
+        .filter(|one| one.contains(why))
+        .collect();
+    let [one] = told.as_slice() else {
+        return Err(format!("{why} is told {} times: {ack}", told.len()).into());
+    };
+    assert!(one.contains("|W|"), "a warning and no error: {one}");
+    Ok(one)
+}
+
+#[tokio::test]
+async fn a_coded_value_without_a_coding_system_is_stored_as_it_was_sent()
+-> Result<(), Box<dyn Error>> {
+    // An organism, a finding by its code alone, a susceptibility, a blood group, and a code
+    // that says that it is local.
+    let (ack, reports) = answered(&[
+        order("FILLED-1"),
+        String::from("OBX|1|CWE|600-7^Organism^LN||SA^S. aureus||||||F"),
+        String::from("OBX|2|CE|664-3^Gram stain^LN||POS||||||F"),
+        String::from("OBX|3|CWE|6932-8^Oxacillin^LN||S^Gevoelig||||||F"),
+        String::from("OBX|4|CWE|882-1^Blood group^LN||AP^A positief||||||F"),
+        String::from("OBX|5|CWE|600-7^Organism^LN|2|EC^E. coli^L||||||F"),
+        String::from("OBX|6|CWE|630-4^Culture^LN||^Geen groei||||||F"),
+    ])
+    .await?;
+    let report = reports.first().ok_or("a report")?;
+    assert_eq!(
+        vec![
+            own("S. aureus", "SA"),
+            own("POS", "POS"),
+            own("Gevoelig", "S"),
+            own("A positief", "AP"),
+            own("E. coli", "EC"),
+            [json!("Geen groei"), Value::Null, Value::Null],
+        ],
+        coded(report, "at0001")
+    );
+    let one = warned(&ack, WITHOUT_SYSTEM)?;
+    for place in ["OBX^1^5", "OBX^2^5", "OBX^3^5", "OBX^4^5"] {
+        assert!(one.contains(place), "{place}: {one}");
+    }
+    for place in ["OBX^5^", "OBX^6^"] {
+        assert!(!one.contains(place), "{place}: {one}");
+    }
+    assert!(!ack.contains("aureus"), "no word of the message: {ack}");
+
+    // Nothing is read into a word that decides something.
+    let read = observations_of(report)?;
+    let susceptibility = read.get(2).ok_or("the oxacillin")?;
+    assert_eq!("Gevoelig", susceptibility["valueCodeableConcept"]["text"]);
+    assert_eq!(Value::Null, susceptibility["interpretation"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn each_of_several_coded_values_is_stored_under_its_sender() -> Result<(), Box<dyn Error>> {
+    let (ack, reports) = answered(&[
+        order("FILLED-1"),
+        String::from("OBX|1|CWE|600-7^Organism^LN||SA^S. aureus~EC^E. coli||||||F"),
+    ])
+    .await?;
+    let report = reports.first().ok_or("a report")?;
+    assert_eq!(
+        vec![own("S. aureus", "SA"), own("E. coli", "EC")],
+        coded(report, "at0001")
+    );
+    assert!(warned(&ack, WITHOUT_SYSTEM)?.contains("OBX^1^5"), "{ack}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_specimen_type_without_a_coding_system_keeps_its_code_and_its_name()
+-> Result<(), Box<dyn Error>> {
+    let result = "OBX|1|NM|2823-3^Potassium^LN||5.4|mmol/L|||||F";
+    // SPM-4, and OBR-15 where no SPM comes.
+    let ordered = order("FILLED-1");
+    let mut fields: Vec<&str> = ordered.split('|').collect();
+    fields[15] = "WANG&Wangslijmvlies";
+    let in_the_order = fields.join("|");
+    for (report, place) in [
+        (
+            vec![
+                ordered.clone(),
+                String::from(result),
+                String::from("SPM|1|SPC-1||WANG^Wangslijmvlies|||||||P"),
+            ],
+            "SPM^1^4",
+        ),
+        (vec![in_the_order, String::from(result)], "OBR^1^15"),
+    ] {
+        let (ack, reports) = answered(&report).await?;
+        let report = reports.first().ok_or("a report")?;
+        assert_eq!(
+            vec![own("Wangslijmvlies", "WANG")],
+            coded(report, "at0029"),
+            "{place}"
+        );
+        let one = warned(&ack, WITHOUT_SYSTEM)?;
+        assert!(one.contains(place), "{place}: {one}");
+    }
+    Ok(())
+}
