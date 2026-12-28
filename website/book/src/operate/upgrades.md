@@ -38,7 +38,8 @@ specification governs upgrading: this page is FerroBRIDGE's own procedure.
 `serve` applies the state store migrations the binary carries when it
 starts, under a PostgreSQL advisory lock, so replicas that start together
 migrate once ([The state store and high
-availability](high-availability.md)). Replace the replicas one at a time:
+availability](high-availability.md)). Replace the replicas one at a time, unless
+[the notes of the release](#release-specific-notes) ask you to stop the old ones first:
 each new replica migrates or finds the store migrated, and joins the load
 balancer once its readiness answers `200`. When the new release adds a
 migration, a replica of the old release that restarts after the store was
@@ -75,6 +76,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   longer reads some documents that `$toopenehr` stored.
 - [Patients who have died](#patients-who-have-died-0044): after the upgrade to 0.0.44,
   HL7 v2 senders state each death once more.
+- [Results, allergies and the CDR timeout](#results-allergies-and-the-cdr-timeout-0045): what
+  0.0.45 asks of a site before and after the upgrade.
 - [New ids of laboratory results and specimens](#new-ids-of-laboratory-results-and-specimens-0045):
   0.0.45 makes their ids of what identifies them and no longer of their place, so an id from
   before answers `404`.
@@ -117,6 +120,35 @@ Earlier releases ignored the header and stored the person. From 0.0.46 the bridg
   the header out.
 - **A `name` in the header:** a `400`, since a name does not tell one person from another. Send
   `identifier=<system>|<value>`.
+
+### Results, allergies and the CDR timeout (0.0.45)
+
+Before the upgrade:
+
+1. Stop every old replica before the new one starts, and back up the state store. 0.0.45 adds
+   no migration, but a replica of 0.0.44 cannot read what the new one remembers of a visit, a
+   death or a result, so the two do not run side by side here. To go back, restore the backup.
+2. Set `[cdr.endpoint] timeout` to two minutes or less. With a longer one the server and
+   `etl run` do not start. Give a slow query of the OMOP load a smaller `[etl] page_size`.
+3. Give the bridge `system/composition-*.crud` when it stores laboratory results or allergies, so
+   that a report or an allergy can be taken back ([the rights in the CDR](cdr-rights.md)).
+4. When `[mappings] shipped` names the sets for HL7 v2 and not `annex-x`, add `hl7v2-allergy`.
+   Get `ferrobridge_patient_summary.v1.1.0` into the CDR, and RxNorm or SNOMED CT into the
+   terminology server ([allergies](hl7v2-face.md#allergies)).
+5. Look which of your senders fill MSH-15 or MSH-16. They get
+   [the acknowledgment they ask for](hl7v2-face.md#a-commit-acknowledgment), or none.
+6. Let each FHIR client that reads the element of a refusal read `issue.expression` of the
+   `OperationOutcome`. It stood in `issue.location`.
+
+After it:
+
+1. Run the whole `etl run` once, without `--resume` and `--since`. Rows of laboratory results
+   that nothing says are final are left in place otherwise.
+2. Look in the failures queue for `result-withdrawn`. Each names a result that a laboratory took
+   back under 0.0.44 and that still stands, unless somebody corrected it. Let the laboratory
+   send the withdrawal again.
+3. When a laboratory sends an alternate code alone in OBX-3, a correction of a result from
+   before the upgrade is stored beside it. Correct these by hand.
 
 ### New ids of laboratory results and specimens (0.0.45)
 

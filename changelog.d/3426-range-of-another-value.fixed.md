@@ -1,1 +1,0 @@
-- A laboratory result of another system that holds several values no longer goes out with the reference range or the flag of a value that is not given. FHIR has one value for a result, so the last one goes out with its own range and without a flag, and the answer names that others were left out.
