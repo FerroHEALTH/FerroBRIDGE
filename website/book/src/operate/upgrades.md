@@ -127,6 +127,7 @@ two laboratories was one code. A code without a system refused its report. From 
 - **What is stored stays as it is.** A correction or a withdrawal still finds a result under `L`, and
   the corrected result then stands under the new system.
 - **Set `test_code_system` before you upgrade,** so the series splits once.
+- **A coded value and a specimen type with `L`** (OBX-5, SPM-4) stand under the address of the sender too.
 
 ### Stop every old replica (0.0.46)
 

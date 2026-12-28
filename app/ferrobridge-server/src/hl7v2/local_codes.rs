@@ -33,7 +33,7 @@ use crate::hl7v2::edit::{entries_of, resource_of};
 use crate::hl7v2::kept::sender_of;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::said::component;
-use crate::hl7v2::{Face, Routed, origin};
+use crate::hl7v2::{Face, Routed, local_values, origin};
 use crate::inbound::resolve::encoded;
 use crate::sources::document::Mllp;
 use crate::terminology::{Direction, refused_question};
@@ -103,12 +103,16 @@ impl Face {
             return Ok(());
         }
         let mllp = routed.mllp();
-        let system = system_of(mllp, sender_of(routed));
+        let of_the_sender = sender_system(sender_of(routed));
+        let system = mllp.test_code_system.as_deref().unwrap_or(&of_the_sender);
         let tests = own(message);
         let codes = tests.keys().copied().collect();
-        let translated = self.translated(mllp, &system, codes).await?;
-        name(&mut checked.bundle, &system, &translated.found);
+        let translated = self.translated(mllp, system, codes).await?;
+        name(&mut checked.bundle, system, &translated.found);
+        let about = (message, tally.about.carried.as_slice());
+        let values = local_values::name(&mut checked.bundle, about, &of_the_sender);
         tally.asides.extend(told(tests, mllp, &translated));
+        tally.asides.extend(values);
         if !translated.refused.is_empty() {
             tally.open.push(Open {
                 key: format!("test-concept-map/{}", routed.source.id),
@@ -202,10 +206,7 @@ fn told(tests: BTreeMap<&str, Own>, mllp: &Mllp, translated: &Translated) -> Vec
 }
 
 /// Returns the coding system of the own codes of the sender `application` at `facility`.
-fn system_of(mllp: &Mllp, (application, facility): (&str, &str)) -> String {
-    if let Some(system) = &mllp.test_code_system {
-        return system.clone();
-    }
+fn sender_system((application, facility): (&str, &str)) -> String {
     let mut system = format!("{LOCAL_CODES}/{}", encoded(application));
     if !facility.trim_matches('^').is_empty() {
         system.push('/');
@@ -214,10 +215,9 @@ fn system_of(mllp: &Mllp, (application, facility): (&str, &str)) -> String {
     system
 }
 
-/// Returns the code `segment` has in `field` when none of its codes names a coding system
-/// but [`LOCAL`], and whether one names that.
-fn own_in(segment: &Segment, field: usize) -> Option<(&str, bool)> {
-    let part = |position| component(segment, field, position);
+/// Returns the code of a coded value when none of its codes names a coding system but
+/// [`LOCAL`], and whether one names that. `part` gives each component of the value.
+pub(super) fn own_code<'m>(part: impl Fn(usize) -> Option<&'m str>) -> Option<(&'m str, bool)> {
     let system_of = |code, system| part(code).and_then(|_| part(system));
     let code = part(1).or_else(|| part(4))?;
     let systems = [system_of(1, 3), system_of(4, 6)];
@@ -235,7 +235,7 @@ fn own(message: &Message) -> BTreeMap<&str, Own> {
     for (id, field) in TESTS {
         let segments = message.segments().iter().filter(|one| one.id() == id);
         for (sequence, segment) in (1_usize..).zip(segments) {
-            if let Some((code, is_local)) = own_in(segment, field) {
+            if let Some((code, is_local)) = own_code(|part| component(segment, field, part)) {
                 let own = found.entry(code).or_default();
                 let places = if is_local {
                     &mut own.local
@@ -276,7 +276,7 @@ fn name(bundle: &mut Value, system: &str, translated: &BTreeMap<String, Coding>)
 }
 
 /// Does what [`name`] says to `test`, the `CodeableConcept` of one test.
-fn complete(
+pub(super) fn complete(
     test: &mut BTreeMap<String, Value>,
     system: &str,
     translated: &BTreeMap<String, Coding>,
@@ -341,8 +341,7 @@ mod tests {
     use fhir_types::r4::coding::Coding;
     use fhir_types::r4::primitives::{Code, Uri};
 
-    use super::{Own, name, own, system_of};
-    use crate::sources::document::Mllp;
+    use super::{Own, name, own, sender_system};
 
     /// The Bundle of one result whose code is `code`.
     fn bundle(code: &str) -> Value {
@@ -354,7 +353,6 @@ mod tests {
 
     #[test]
     fn a_code_is_of_its_sender_and_of_no_other() {
-        let mllp = Mllp::default();
         let base = "https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local/";
         for (sender, system) in [
             (("LAB", "NORTH"), "LAB/NORTH"),
@@ -362,16 +360,8 @@ mod tests {
             (("LAB", "^^"), "LAB"),
             (("LAB (1)", "A/B"), "LAB%20%281%29/A%2FB"),
         ] {
-            assert_eq!(format!("{base}{system}"), system_of(&mllp, sender));
+            assert_eq!(format!("{base}{system}"), sender_system(sender));
         }
-        let named = Mllp {
-            test_code_system: Some(String::from("https://example.org/fhir/lab-tests")),
-            ..Mllp::default()
-        };
-        assert_eq!(
-            "https://example.org/fhir/lab-tests",
-            system_of(&named, ("LAB", "NORTH"))
-        );
     }
 
     #[test]
