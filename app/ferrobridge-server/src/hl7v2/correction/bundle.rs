@@ -458,9 +458,29 @@ fn elements(specimen: &Value) -> impl Iterator<Item = (String, &Value)> {
 
 #[cfg(test)]
 mod tests {
-    use fhir_types::codec::Value;
+    use std::collections::BTreeSet;
+    use std::time::Duration;
 
-    use super::{aligned, of_kind};
+    use ferrobridge_hl7v2::decode::Charset;
+    use ferrobridge_hl7v2::map::encapsulated::MediaTypes;
+    use ferrobridge_hl7v2::map::map;
+    use ferrobridge_hl7v2::map::maps::Maps;
+    use ferrobridge_hl7v2::map::terminology::Terminology;
+    use ferrobridge_hl7v2::parse::grouping::group;
+    use ferrobridge_hl7v2::parse::lex::lex;
+    use ferrobridge_hl7v2::parse::profile::Profile;
+    use ferrobridge_hl7v2::parse::structure::structure_for;
+    use ferrobridge_term::config::{Config, WireVersion};
+    use ferrobridge_testkit::stubs::terminology;
+    use fhir_types::codec::Value;
+    use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate, matchers};
+
+    use super::{adds_to_a_type, aligned, frame, of_kind, specimens_in};
+    use crate::hl7v2::answer::tally::Tally;
+    use crate::hl7v2::local_values::{Types, name};
+    use crate::identity::placed::Digest;
+    use crate::identity::result::{Frame, Report, ResultRecord};
+    use crate::identity::store::MemoryStore;
 
     /// Returns the place among `kept` of the entry each of `codes` is given,
     /// when `kept` are the tests the maps kept.
@@ -498,5 +518,197 @@ mod tests {
     fn two_ways_to_line_them_up_are_none() {
         assert_eq!(None, pairs(&["K", "K"], &["K"]), "which one was left out?");
         assert_eq!(None, pairs(&["K"], &["Na"]), "a result of no segment");
+    }
+
+    /// A terminology server that knows these codes in HL7 table 0487, by a name of its own, and
+    /// translates nothing else.
+    struct Knows(&'static [&'static str]);
+
+    impl Respond for Knows {
+        fn respond(&self, request: &Request) -> ResponseTemplate {
+            terminology::each_parameters(request, |asked| {
+                let asked = asked.to_string();
+                if !asked.contains("ConceptMap/") {
+                    let absent = terminology::outcome_body("not-found", None, "no such code");
+                    return (404, absent);
+                }
+                let is_asked = |code: &&&str| asked.contains(&format!("\"{code}\""));
+                let is_table = asked.contains("table-hl70487-to-v2-0487");
+                let code = self.0.iter().find(is_asked).filter(|_| is_table);
+                let answer = if let Some(code) = code {
+                    let system = "http://terminology.hl7.org/CodeSystem/v2-0487";
+                    let known = ("equivalent", system, *code, "Name of the table");
+                    terminology::translate_body(&[known])
+                } else {
+                    let mut none = terminology::translate_body(&[]);
+                    none[0]["valueBoolean"] = false.into();
+                    none
+                };
+                (200, terminology::parameters_resource(&answer))
+            })
+        }
+    }
+
+    /// Starts a terminology server that [`Knows`] `codes` and no name of a code system.
+    async fn knowing(codes: &'static [&'static str]) -> (MockServer, Terminology) {
+        let server = MockServer::start().await;
+        let answers = Mock::given(matchers::method("POST")).respond_with(Knows(codes));
+        answers.mount(&server).await;
+        for (path, answer) in [
+            ("/r4/ConceptMap", terminology::search_count(1)),
+            ("/r4/NamingSystem", terminology::code_system_names(&[])),
+        ] {
+            let asked = Mock::given(matchers::path(path));
+            asked.respond_with(answer).mount(&server).await;
+        }
+        let base = format!("{}/r4", server.uri()).parse().expect("a base URL");
+        let config = Config::new(base, WireVersion::R4).with_timeout(Duration::from_secs(5));
+        let client = ferrobridge_term::client::Client::new(config).expect("a client");
+        (server, Terminology::new(client))
+    }
+
+    /// What the maps make of a report on the specimen `source` in OBR-15, or on `kind` in
+    /// SPM-4, and the ways its type is known by.
+    async fn read(terminology: &Terminology, (source, kind): (&str, &str)) -> (Value, Types) {
+        let specimen = if kind.is_empty() {
+            String::new()
+        } else {
+            format!("SPM|1|||{kind}|||||||P\r")
+        };
+        let text = format!(
+            "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ORU^R01^ORU_R01|M-1|P|2.5.1\r\
+             PID|1||PAT-1^^^NORTHLAB^MR||Synthetic^Sam\r\
+             OBR|1|PLACED-1|FILLED-1|PANEL^Synthetic panel^L|||20260925120000+0200||||||||{source}|\r\
+             OBX|1|NM|2823-3^Potassium^LN||5.4|mmol/L|||||F\r{specimen}"
+        );
+        let lexed = lex(&text, Charset::Ascii).expect("it lexes");
+        let structure = structure_for(&lexed.message).expect("a structure");
+        let parsed = group(lexed, structure, &Profile::BASE);
+        let mapped = map(
+            &parsed,
+            Maps::corrected(),
+            Some(terminology),
+            &MediaTypes::default(),
+        );
+        let mapped = mapped.await.expect("it maps");
+        let mut tally = Tally::default();
+        tally.about.carried = mapped.carried().to_vec();
+        let mut bundle = mapped.into_bundle();
+        let message = (parsed.message(), &tally);
+        let named = name(&mut bundle, message, ("urn:of:the:sender", false));
+        (bundle, named.types)
+    }
+
+    /// What the report of `read` says of its specimen, where the reports of `record` stand.
+    fn said(store: &MemoryStore, (bundle, types): &(Value, Types), record: &ResultRecord) -> Frame {
+        let stood = specimens_in(record, None);
+        let reports = of_kind(bundle, "DiagnosticReport");
+        let (_, _, report) = reports.first().expect("a report");
+        let said = frame(store, (bundle, types, stood.as_slice()), report);
+        assert!(!said.specimens.is_empty(), "it names its specimen");
+        said
+    }
+
+    /// The record of an order whose one report is known by `frame`.
+    fn holding(frame: Frame) -> ResultRecord {
+        let report = Report {
+            test: Digest::of(b"panel"),
+            kind: String::from("DiagnosticReport"),
+            id: String::from("one"),
+            frame,
+            version: None,
+            sign: None,
+            results: Vec::new(),
+            withdrawn_by: BTreeSet::new(),
+        };
+        ResultRecord {
+            reports: vec![report],
+            ..ResultRecord::default()
+        }
+    }
+
+    /// Whether the report of `comes` is the one that stands by `stood`, and whether its sender is
+    /// told that what it adds is not stored.
+    fn is_one(store: &MemoryStore, stood: Frame, comes: &(Value, Types)) -> (bool, bool) {
+        let record = holding(stood.clone());
+        let said = said(store, comes, &record);
+        let is_one = stood.takes(&said);
+        (is_one, is_one && adds_to_a_type(store, &comes.1, &said))
+    }
+
+    // The maps write another type of one message where the terminology server knows the code in
+    // HL7 table 0487 and where it does not, so each row runs over both, and over both fields.
+    #[tokio::test]
+    async fn a_specimen_that_says_more_or_less_is_the_same_one_through_the_maps() {
+        let store = MemoryStore::default();
+        let mut wrong = Vec::new();
+        for codes in [&["BLD", "LIQ"][..], &[]] {
+            let (_server, terms) = knowing(codes).await;
+            for (stands, comes, same, is_told) in [
+                ("BLD", "BLD&Whole blood", true, true),
+                ("BLD", "BLD&Whole blood&L", true, true),
+                ("BLD", "BLD&Whole blood&HL70487", true, true),
+                (
+                    "BLD^Whole blood^HL70070",
+                    "BLD&Whole blood&HL70487",
+                    true,
+                    true,
+                ),
+                ("BLD&Whole blood", "BLD&Whole blood&HL70487", true, true),
+                ("BLD&Whole blood&L", "BLD&Whole blood&HL70487", true, true),
+                ("BLD&Whole blood", "BLD&Whole blood&L", true, false),
+                ("BLD&Whole blood&HL70487", "BLD&Whole blood", true, true),
+                ("BLD&Whole blood&HL70487", "BLD&Whole blood&L", true, true),
+                ("BLD&&HL70487", "BLD&Whole blood", true, true),
+                (
+                    "BLD&Whole blood&HL70487",
+                    "BLD&Whole blood&HL70487",
+                    true,
+                    false,
+                ),
+                ("WANG &Wangslijmvlies", "WANG&Wangslijmvlies", true, false),
+                ("LIQ&Liquor", "LIQ&Ascites", false, false),
+                ("LIQ&Liquor", "LIQ&Ascites&HL70487", false, false),
+                ("WND&Swab", "THR&Swab", false, false),
+                ("WND&Swab&HL70487", "THR&Swab", false, false),
+                ("BLD&Whole blood", "UR&Urine", false, false),
+                ("BLD&Whole blood&HL70487", "UR&Urine", false, false),
+            ] {
+                for is_of_the_order in [true, false] {
+                    if !is_of_the_order && stands.contains('^') {
+                        continue;
+                    }
+                    let (one, other) = (stands.replace('&', "^"), comes.replace('&', "^"));
+                    let place = |source, kind| {
+                        if is_of_the_order {
+                            (source, "")
+                        } else {
+                            ("", kind)
+                        }
+                    };
+                    let first = read(&terms, place(stands, one.as_str())).await;
+                    let next = read(&terms, place(comes, other.as_str())).await;
+                    let stood = said(&store, &first, &ResultRecord::default());
+                    let found = is_one(&store, stood, &next);
+                    if found != (same, is_told) {
+                        wrong.push((codes, stands, comes, is_of_the_order, found));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    // An earlier release knew a type in SPM-4 by what the maps wrote of it.
+    #[tokio::test]
+    async fn a_type_of_the_table_that_an_earlier_release_stored_is_found_without_a_word() {
+        let store = MemoryStore::default();
+        for codes in [&["BLD"][..], &[]] {
+            let (_server, terms) = knowing(codes).await;
+            let sent = read(&terms, ("", "BLD^Whole blood^HL70487")).await;
+            let earlier = (sent.0.clone(), Types::new());
+            let stood = said(&store, &earlier, &ResultRecord::default());
+            assert_eq!((true, false), is_one(&store, stood, &sent), "{codes:?}");
+        }
     }
 }
