@@ -47,7 +47,7 @@ pub(super) const CARE: [(&str, &[usize]); 5] = [
 /// field that is missing here is told and never lost without a word. The book has these rows.
 ///
 /// The positions are those of HL7 v2+, which keeps those of every release before it.
-pub(super) const PASSED_OVER: [(&str, &[usize], &str); 24] = [
+pub(super) const PASSED_OVER: [(&str, &[usize], &str); 29] = [
     (
         "OBX",
         &[2, 3, 5, 6, 11],
@@ -66,8 +66,13 @@ pub(super) const PASSED_OVER: [(&str, &[usize], &str); 24] = [
     ),
     (
         "OBX",
-        &[15, 16, 18, 23, 24, 25],
+        &[16, 18, 23],
         "Who and what made the result: one that differs from the one the report names is told by a check of its own",
+    ),
+    (
+        "OBX",
+        &[24, 25],
+        "The address and the medical director of the laboratory that OBX-23 names",
     ),
     ("OBX", &[21], "A number of the result at its sender"),
     (
@@ -87,8 +92,18 @@ pub(super) const PASSED_OVER: [(&str, &[usize], &str); 24] = [
     ),
     (
         "OBR",
-        &[7, 8, 14, 22],
-        "The times of the order and of the laboratory: one that cannot be read is refused, and SPM-18 is asked for",
+        &[7, 8],
+        "The times of the measurement: one that cannot be read is refused",
+    ),
+    (
+        "OBR",
+        &[14],
+        "When the laboratory received the specimen: SPM-18 says it too and is asked for, and without an SPM this time is not stored",
+    ),
+    (
+        "OBR",
+        &[22],
+        "When the report was issued: it is stored with the report, one without an hour is told by a check of its own, and one that is no date is left out",
     ),
     (
         "OBR",
@@ -98,7 +113,7 @@ pub(super) const PASSED_OVER: [(&str, &[usize], &str); 24] = [
     (
         "OBR",
         &[10, 16, 17, 28, 34, 35],
-        "Who drew the specimen, ordered, typed and gets a copy",
+        "Who drew the specimen, ordered, typed and gets a copy: they are stored only where one of them is the author of the report",
     ),
     (
         "SPM",
@@ -112,14 +127,14 @@ pub(super) const PASSED_OVER: [(&str, &[usize], &str); 24] = [
     ),
     (
         "SPM",
-        &[13, 25, 26],
-        "How many containers there are, and how much is left",
+        &[25, 26],
+        "What the containers are, and how many there are",
     ),
     (
         "ORC",
         &[
-            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 26,
-            27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
+            1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27,
+            28, 29, 30, 31, 32, 33, 34, 36, 37, 38,
         ],
         "The numbers of the order, which are in the `FEEDER_AUDIT`, how it was placed and by whom. Its confidentiality (ORC-28) is told by a check of its own",
     ),
@@ -145,13 +160,23 @@ pub(super) const PASSED_OVER: [(&str, &[usize], &str); 24] = [
     ),
     (
         "TXA",
-        &[2, 3, 4, 6, 7, 8, 17, 18, 19, 30],
+        &[2, 3, 4, 6, 17, 18, 19],
         "The kind, the times and the statuses of the document: checks of their own tell or refuse what is missing",
     ),
     (
         "TXA",
-        &[5, 9, 10, 11, 12, 13, 14, 15, 16, 22, 23, 26, 27, 31],
-        "Who wrote, signed and gets the document, and its numbers: a parent document is told by a check of its own",
+        &[7, 8, 30],
+        "When the document was typed and edited, and its events: they are not stored, and the time it was written (TXA-6) is",
+    ),
+    (
+        "TXA",
+        &[10, 22],
+        "Who is to sign and who signed: one who signed and is not the author is told by a check of its own",
+    ),
+    (
+        "TXA",
+        &[5, 9, 11, 12, 13, 14, 15, 16, 23, 26, 27, 31],
+        "Who did, wrote and typed it and gets a copy, and its numbers: a second author and a parent document are told by checks of their own",
     ),
     (
         "AL1",
@@ -189,8 +214,9 @@ pub(super) const IN_AN_SPM: [(usize, usize); 3] = [(1, 4), (3, 7), (4, 8)];
 /// are of: no additive, a specimen that is there, of excellent or good quality, that
 /// is preferred or appropriate, a generic normal range, an observation that was made,
 /// a contact whose role is unknown, a comment of the laboratory itself that is a
-/// remark, an observation that is a result, and a segment that adds something.
-const ORDINARY: [(&str, usize, &str, &[&str]); 13] = [
+/// remark, an observation that is a result, a segment that adds something, an order that
+/// is on its way or done, and a document that is in use.
+const ORDINARY: [(&str, usize, &str, &[&str]); 16] = [
     ("SPM", 6, "HL70371", &["NONE"]),
     ("SPM", 20, "HL70136", &["Y"]),
     ("SPM", 22, "HL70491", &["E", "G"]),
@@ -201,6 +227,9 @@ const ORDINARY: [(&str, usize, &str, &[&str]); 13] = [
     ("OBX", 31, "HL70206", &["A"]),
     ("OBR", 55, "HL70206", &["A"]),
     ("SPM", 35, "HL70206", &["A"]),
+    ("ORC", 5, "HL70038", &["A", "CM", "IP", "SC"]),
+    ("ORC", 35, "HL70206", &["A"]),
+    ("TXA", 20, "HL70275", &["AC", "AA"]),
     ("NK1", 7, "HL70131", &["U"]),
     ("NTE", 2, "HL70105", &["L"]),
     ("NTE", 4, "HL70364", &["RE"]),

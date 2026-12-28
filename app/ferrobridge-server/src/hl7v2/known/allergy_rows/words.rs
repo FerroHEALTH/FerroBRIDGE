@@ -4,19 +4,22 @@
 //! What a person is asked of an allergy whose allergen is in words, once it is stored.
 //!
 //! Words such as "no known allergies" beside another allergy of the patient contradict it.
-//! So that is asked for each patient, and the answer holds for that allergy of that patient
-//! alone. Where nothing else stands, the words are asked about once for their sender. No
-//! specification governs this: our own design.
+//! So that is asked for each patient, in one entry that names every such allergy. The entry
+//! is known by those allergies, so one more of them makes a new entry, whatever became of
+//! the one before. Where nothing else stands, the words are asked about once for their
+//! sender. No specification governs this: our own design.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::parse::Location;
 
 use crate::hl7v2::known::Note;
 use crate::hl7v2::known::allergy_words::Word;
-use crate::hl7v2::known::beside::LookAt;
+use crate::hl7v2::known::beside::{LookAt, Looked};
 use crate::hl7v2::known::open::Open;
 use crate::identity::allergy::Allergy;
+use crate::identity::placed::Digest;
 
 /// An allergy the message stored.
 pub(super) struct Written {
@@ -24,8 +27,6 @@ pub(super) struct Written {
     pub(super) resource: String,
     /// The field that names its allergen.
     pub(super) at: Location,
-    /// Its sender and the fields it states, as a person reads them.
-    pub(super) fields: String,
     /// What is asked of its words when nothing stands beside it.
     pub(super) asked: Option<LookAt>,
 }
@@ -35,53 +36,74 @@ fn is_another(one: &Allergy, other: &Allergy) -> bool {
     other.resource.is_some() && other.resource != one.resource && other.allergen != one.allergen
 }
 
-/// Returns what a person is asked of the `held` allergies of one patient, of which the message
-/// stored the `written` ones.
-pub(super) fn asked(held: &[&Allergy], written: Vec<Written>) -> Vec<LookAt> {
-    let Some(first) = written.first().map(|one| one.at.clone()) else {
-        return Vec::new();
-    };
-    let (code, reason) = Word::InWordsBeside.told();
-    let mut told = Vec::new();
-    let mut beside = Vec::new();
-    for one in held.iter().filter(|one| !one.is_known) {
-        let Some(resource) = one.resource.as_deref() else {
-            continue;
-        };
-        if !held.iter().any(|other| is_another(one, other)) {
-            continue;
-        }
-        beside.push(resource);
-        let own = written.iter().find(|own| own.resource == resource);
-        let who = own.map_or("an earlier message stated it", |own| own.fields.as_str());
-        let version = one.version.as_deref().unwrap_or_default();
-        let composition = version.split("::").next().unwrap_or_default();
+/// Returns those of the `held` allergies of one patient that stand beside another one and of
+/// which nothing tells whether they name an allergen, by the logical id of each.
+fn in_words<'a>(held: &[&'a Allergy]) -> BTreeMap<&'a str, &'a Allergy> {
+    let doubted = held.iter().filter(|one| !one.is_known);
+    doubted
+        .filter(|one| held.iter().any(|other| is_another(one, other)))
+        .filter_map(|one| Some((one.resource.as_deref()?, *one)))
+        .collect()
+}
+
+/// Returns what the failures queue knows the entry of `those` allergies by, `None` when there
+/// are none.
+fn key_of(those: &BTreeMap<&str, &Allergy>) -> Option<String> {
+    let named = those.iter().map(|(resource, one)| {
         let allergen = one.allergen.as_ref().or(one.number.as_ref());
-        let allergen = allergen.map_or_default(ToString::to_string);
-        told.push(LookAt {
-            at: own.map_or_else(|| first.clone(), |own| own.at.clone()),
-            note: Note::Allergy(Word::InWordsBeside),
-            open: Open {
-                key: format!("allergy/{resource}/{allergen}/{code}"),
-                code,
-                reason: Cow::Owned(format!(
-                    "{who}: {reason}. It stands in the composition {composition}"
-                )),
-                composition: Some(composition.to_owned()),
-            },
+        format!(
+            "{resource}/{}",
+            allergen.map_or_default(ToString::to_string)
+        )
+    });
+    let named: Vec<String> = named.collect();
+    let (code, _) = Word::InWordsBeside.told();
+    (!named.is_empty())
+        .then(|| format!("allergy/{}/{code}", Digest::of(named.join("\n").as_bytes())))
+}
+
+/// Tells in `looked` what a person is asked of the allergies `held` of one patient, of which
+/// the message stored the `written` ones, and closes what was asked of those there were
+/// `before` it.
+pub(super) fn ask(
+    (before, held): (&[&Allergy], &[&Allergy]),
+    written: Vec<Written>,
+    looked: &mut Looked,
+) {
+    let those = in_words(held);
+    let (was, is) = (key_of(&in_words(before)), key_of(&those));
+    looked.over.extend(was.clone().filter(|_| was != is));
+    if let Some(key) = is.clone().filter(|_| was != is || !written.is_empty()) {
+        let versions = those.values().filter_map(|one| one.version.as_deref());
+        let compositions = versions.filter_map(|version| version.split("::").next());
+        let compositions: Vec<&str> = compositions.collect();
+        let (code, reason) = Word::InWordsBeside.told();
+        looked.open.push(Open {
+            key,
+            code,
+            reason: Cow::Owned(format!(
+                "{reason}. This is asked of each of these compositions: {}",
+                compositions.join(", ")
+            )),
+            composition: compositions.first().map(|one| (*one).to_owned()),
         });
     }
-    let alone = written.into_iter();
-    let alone = alone.filter(|one| !beside.contains(&one.resource.as_str()));
-    told.extend(alone.filter_map(|one| one.asked));
-    told
+    for one in written {
+        if those.contains_key(one.resource.as_str()) {
+            let note = Note::Allergy(Word::InWordsBeside);
+            looked.notes.push((one.at, note));
+        } else if let Some(asked) = one.asked {
+            looked.push(asked);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use ferrobridge_hl7v2::parse::Location;
 
-    use super::{Written, asked};
+    use super::{Written, ask};
+    use crate::hl7v2::known::beside::Looked;
     use crate::identity::allergy::Allergy;
     use crate::identity::placed::Digest;
 
@@ -102,57 +124,126 @@ mod tests {
         }
     }
 
-    /// The message stored `resource` at the AL1 `sequence`.
-    fn written(resource: &str, sequence: usize) -> Written {
-        Written {
-            resource: resource.to_owned(),
+    /// Returns what is asked once the patient has the allergies `held` in place of `before`,
+    /// and the message stored each of `stored`, in the order of its AL1 segments.
+    fn of(before: &[Allergy], held: &[Allergy], stored: &[&str]) -> Looked {
+        let written = (1_usize..).zip(stored).map(|(sequence, resource)| Written {
+            resource: (*resource).to_owned(),
             at: Location::segment("AL1", sequence).with_field(3),
-            fields: String::from("LAB^NORTHLAB: AL1-3"),
             asked: None,
-        }
+        });
+        let (before, held): (Vec<_>, Vec<_>) = (before.iter().collect(), held.iter().collect());
+        let mut looked = Looked::default();
+        ask((&before, &held), written.collect(), &mut looked);
+        looked
     }
 
-    /// Returns the composition of each allergy that is asked about, with where the sender is
-    /// told of it.
-    fn of(held: &[Allergy], stored: Vec<Written>) -> Vec<(Option<String>, String)> {
-        let held: Vec<&Allergy> = held.iter().collect();
-        let told = asked(&held, stored).into_iter();
-        told.map(|one| (one.open.composition, one.at.erl('^')))
-            .collect()
+    /// Returns where the sender is told of an allergy.
+    fn told(looked: &Looked) -> Vec<String> {
+        looked.notes.iter().map(|(at, _)| at.erl('^')).collect()
+    }
+
+    /// Returns what the queue knows the one entry of `looked` by.
+    fn key(looked: &Looked) -> &str {
+        assert_eq!(1, looked.open.len(), "one entry for the patient");
+        looked.open.first().map_or_default(|one| one.key.as_str())
     }
 
     #[test]
-    fn words_are_asked_about_beside_another_allergy_whichever_came_first() {
+    fn a_coded_allergy_after_the_words_is_not_told_to_be_in_words() {
         let words = stands("a-1", "NKDA", false);
+        let both = [words.clone(), stands("a-2", "7980", true)];
+        let looked = of(&[words], &both, &["a-2"]);
+        assert_eq!(0, told(&looked).len(), "AL1-3 is a good code");
+        let entry = looked.open.first().expect("a person is asked");
+        assert_eq!(Some("composition-a-1"), entry.composition.as_deref());
+        assert!(
+            !entry.reason.contains("composition-a-2"),
+            "{}",
+            entry.reason
+        );
+    }
+
+    #[test]
+    fn words_beside_another_allergy_are_told_at_their_field() {
+        let both = [stands("a-1", "NKDA", false), stands("a-2", "7980", true)];
+        assert_eq!(vec!["AL1^2^3"], told(&of(&[], &both, &["a-2", "a-1"])));
+        assert_eq!(0, of(&both, &both, &[]).open.len(), "nothing is new");
+        let alone = of(&[], &both[..1], &["a-1"]);
+        assert_eq!((0, 0), (alone.open.len(), alone.notes.len()), "alone");
+    }
+
+    #[test]
+    fn a_patient_has_one_entry_for_all_its_allergies_in_words() {
+        let held = ["PEN", "ASP", "NUT"].map(|code| stands(code, code, false));
+        let looked = of(&[], &held, &["PEN", "ASP", "NUT"]);
+        assert_eq!(3, told(&looked).len());
+        let entry = looked.open.first().expect("one entry");
+        assert_eq!(1, looked.open.len());
+        for code in ["PEN", "ASP", "NUT"] {
+            assert!(
+                entry.reason.contains(&format!("composition-{code}")),
+                "{code}"
+            );
+        }
+    }
+
+    /// A person said of the first two that they name an allergen, and then NKDA comes.
+    #[test]
+    fn one_more_in_words_is_asked_about_in_a_new_entry_that_closes_the_last() {
+        let two = ["PEN", "ASP"].map(|code| stands(code, code, false));
+        let first = of(&[], &two, &["PEN", "ASP"]);
+        let three = [&two[..], &[stands("a-3", "NKDA", false)]].concat();
+        let second = of(&two, &three, &["a-3"]);
+        assert_ne!(key(&first), key(&second));
+        assert_eq!(vec![key(&first).to_owned()], second.over);
+        // Other words in the place of the old ones are another question too.
+        let mut changed = two.clone();
+        changed[0].allergen = Some(Digest::of(b"NKDA"));
+        assert_ne!(key(&first), key(&of(&two, &changed, &["PEN"])));
+    }
+
+    #[test]
+    fn a_coded_allergy_or_another_reaction_opens_no_other_entry() {
+        let two = ["PEN", "ASP"].map(|code| stands(code, code, false));
+        let first = of(&[], &two, &["PEN", "ASP"]);
+        let three = [&two[..], &[stands("a-3", "7980", true)]].concat();
+        let second = of(&two, &three, &["a-3"]);
+        assert_eq!(key(&first), key(&second));
+        assert_eq!(0, second.over.len());
+        let mut again = two.clone();
+        again[0].version = Some(String::from("composition-PEN::cdr::2"));
+        assert_eq!(key(&first), key(&of(&two, &again, &["PEN"])));
+    }
+
+    #[test]
+    fn an_allergen_that_became_known_closes_its_entry() {
         let real = stands("a-2", "7980", true);
-        let expected = |at: &str| vec![(Some(String::from("composition-a-1")), String::from(at))];
-        let both = [words.clone(), real];
-        assert_eq!(expected("AL1^2^3"), of(&both, vec![written("a-1", 2)]));
-        assert_eq!(expected("AL1^1^3"), of(&both, vec![written("a-2", 1)]));
-        assert_eq!(0, of(&both, Vec::new()).len(), "nothing is new");
-        assert_eq!(0, of(&[words], vec![written("a-1", 1)]).len(), "alone");
+        let before = [stands("a-1", "PEN", false), real.clone()];
+        let first = of(&[], &before, &["a-1"]);
+        let after = [stands("a-1", "PEN", true), real];
+        let looked = of(&before, &after, &[]);
+        assert_eq!(vec![key(&first).to_owned()], looked.over);
+        assert_eq!(0, looked.open.len());
     }
 
     #[test]
     fn what_was_deleted_and_the_same_words_twice_are_no_other_allergy() {
-        let words = stands("a-1", "NKDA", false);
         let deleted = Allergy {
             resource: None,
             ..stands("a-2", "7980", true)
         };
-        let twice = stands("a-3", "NKDA", false);
-        assert_eq!(
-            0,
-            of(&[words, deleted, twice], vec![written("a-1", 1)]).len()
-        );
+        let held = [
+            stands("a-1", "NKDA", false),
+            deleted,
+            stands("a-3", "NKDA", false),
+        ];
+        assert_eq!(0, of(&[], &held, &["a-1"]).open.len());
     }
 
     #[test]
     fn two_allergens_that_are_known_ask_nothing() {
         let held = [stands("a-1", "7980", true), stands("a-2", "91935009", true)];
-        assert_eq!(
-            0,
-            of(&held, vec![written("a-1", 1), written("a-2", 2)]).len()
-        );
+        assert_eq!(0, of(&[], &held, &["a-1", "a-2"]).open.len());
     }
 }

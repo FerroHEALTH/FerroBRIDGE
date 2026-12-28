@@ -610,8 +610,8 @@ async fn dismissed_words_are_asked_about_beside_a_real_allergy() -> Result<(), B
     let (code, errors) = send(&running, &admission("M-2", &[none, &real])).await?;
     assert_eq!("AA", code, "{errors:?}");
     assert!(
-        (errors.iter()).any(|one| one.contains("AL1^2^3") && one.contains("beside another one")),
-        "{errors:?}"
+        !(errors.iter()).any(|one| one.contains("AL1^2^3")),
+        "the penicillin has a good code: {errors:?}"
     );
     let one = entry(&queue, beside).await?;
     assert_eq!(State::NeedsDecision, one.state);
@@ -624,6 +624,57 @@ async fn dismissed_words_are_asked_about_beside_a_real_allergy() -> Result<(), B
     assert_eq!(1, entry(&queue, beside).await?.tries);
     let words = entry(&queue, "allergy-stored-in-words").await?;
     assert_eq!(State::Dismissed, words.state);
+    running.stop().await
+}
+
+/// Two local codes that a person looked at, and then NKDA in words beside them.
+#[tokio::test]
+async fn a_patient_has_one_open_entry_and_one_more_in_words_opens_a_new_one()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let (running, _names) = start_listing(held(None), Some(Arc::clone(&queue))).await?;
+    let local = [
+        "AL1|1|DA|LOC-1^Synthetic one^L|SV|Rash",
+        "AL1|2|DA|LOC-2^Synthetic two^L|SV|Rash",
+    ];
+    let states = async || -> Result<Vec<State>, Box<dyn Error>> {
+        let mut all = listed(&queue).await?;
+        all.sort_by_key(|one| one.id);
+        let asked = all.into_iter();
+        let asked = asked.filter(|one| one.reason_code == "allergy-in-words-beside-another");
+        Ok(asked.map(|one| one.state).collect())
+    };
+    let (code, errors) = send(&running, &admission("M-1", &local)).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    for place in ["AL1^1^3", "AL1^2^3"] {
+        assert!(errors.iter().any(|one| one.contains(place)), "{errors:?}");
+    }
+    assert_eq!(vec![State::NeedsDecision], states().await?);
+    sqlx::query("UPDATE failure SET state = 'dismissed'")
+        .execute(store.pool())
+        .await?;
+    let none = "AL1|3|DA|NKDA^No Known Drug Allergies^L|SV|Rash";
+    let more = [local[0], local[1], none];
+    let (code, errors) = send(&running, &admission("M-2", &more)).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(
+        vec![State::Dismissed, State::NeedsDecision],
+        states().await?
+    );
+    // The next one closes the entry that is still open, so one is left to work through.
+    let last = "AL1|4|DA|LOC-3^Synthetic three^L|SV|Rash";
+    let more = [local[0], local[1], none, last];
+    let (code, errors) = send(&running, &admission("M-3", &more)).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(
+        vec![State::Dismissed, State::Resolved, State::NeedsDecision],
+        states().await?
+    );
     running.stop().await
 }
 

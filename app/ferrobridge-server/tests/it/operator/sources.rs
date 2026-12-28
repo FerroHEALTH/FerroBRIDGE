@@ -852,3 +852,63 @@ async fn a_test_that_comes_with_a_unit_shows_both_counts_also_once_it_is_named()
     assert_eq!(vec![of("2823-3", 3, 4)], counts().await?);
     Ok(())
 }
+
+/// Two messages that count the same tests lock their rows in one order, so neither waits for
+/// a row the other has while it holds one the other needs. Here the last row is held: when the
+/// count waits for it, it has every other one.
+#[tokio::test]
+async fn the_tests_of_a_message_are_counted_in_one_order() -> Result<(), Box<dyn Error>> {
+    let Some(Sourced { case, store, _kept }) = sourced().await? else {
+        return Ok(());
+    };
+    let created = case
+        .write_source(
+            Method::POST,
+            "/operator/sources",
+            OPERATOR,
+            None,
+            Some(&mllp(&json!([]))),
+        )
+        .await?;
+    let (_, source) = read(created).await?;
+    let id: uuid::Uuid = source.id.parse()?;
+    let kept = SourceStore::new(store.pool().clone()).unitless_tests();
+    let mut tests: Vec<Seen> = (10..60)
+        .map(|number| Seen {
+            test: Test {
+                system: String::from("LN"),
+                code: format!("{number}-1"),
+            },
+            has_unit: false,
+            is_named: false,
+        })
+        .collect();
+    tests.reverse();
+    kept.seen(id, &tests).await?;
+    let mut last = store.pool().begin().await?;
+    sqlx::query("SELECT 1 FROM unitless_test WHERE code = '59-1' FOR UPDATE")
+        .execute(&mut *last)
+        .await?;
+    let looked = async {
+        while !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted)",
+        )
+        .fetch_one(store.pool())
+        .await?
+        {
+            tokio::task::yield_now().await;
+        }
+        let free: Vec<String> =
+            sqlx::query_scalar("SELECT code FROM unitless_test FOR UPDATE SKIP LOCKED")
+                .fetch_all(store.pool())
+                .await?;
+        last.commit().await?;
+        Ok::<_, sqlx::Error>(free)
+    };
+    let (counted, free) = tokio::join!(kept.seen(id, &tests), looked);
+    counted?;
+    assert_eq!(Vec::<String>::new(), free?, "rows not locked yet");
+    let counts = kept.of(id).await?;
+    assert!(counts.iter().all(|one| one.messages == 2), "{counts:?}");
+    Ok(())
+}

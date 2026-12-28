@@ -141,6 +141,32 @@ async fn each_report_of_a_device_sender_names_its_own_device() -> Result<(), Box
     Ok(())
 }
 
+/// The report stands under its device, so nothing else says who validated the result.
+#[tokio::test]
+async fn who_observed_a_result_of_a_device_is_told() -> Result<(), Box<dyn Error>> {
+    for (observer, expected) in [("OBS-1^Synthetic^Kim", true), ("", false)] {
+        let mut lane = face_settings(true);
+        lane.source()["origin"] = json!("device");
+        lane.source()["device_identifier_issuer"] = json!("urn:example:devices");
+        let (running, _) = started_as(lane).await?;
+        let orders = [
+            request("FILLED-1", ""),
+            format!("{}||ANALYSER-1", result("1111-1", "30000", observer)),
+        ];
+        let ack = running.send(&message("2.5.1", &orders)).await?;
+        assert_eq!(
+            vec![format!("MSA|AA|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{ack}"
+        );
+        let mut errors = segments(&ack, "ERR").into_iter();
+        let is_told = errors.any(|one| one.starts_with("ERR||OBX^1^16|"));
+        assert_eq!(expected, is_told, "{ack}");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn an_ordering_facility_of_a_later_order_is_held_to_the_routes_too()
 -> Result<(), Box<dyn Error>> {

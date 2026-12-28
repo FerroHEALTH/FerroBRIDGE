@@ -38,6 +38,9 @@ impl UnitlessTests {
     /// last. A test that came with its unit is counted when the list has it or the source names
     /// it, and a named one that came without is counted when the list has it.
     ///
+    /// The rows are locked in the order of system and code, and one another message is
+    /// counting is not deleted, so two messages with the same tests never wait for each other.
+    ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the store refuses a write, also for a source that is
     /// deleted.
@@ -53,7 +56,7 @@ impl UnitlessTests {
              AS seen (system, code, has_unit, is_named) \
              WHERE has_unit = is_named OR EXISTS (SELECT FROM unitless_test AS kept \
              WHERE (kept.source_id, kept.system, kept.code) = ($1, seen.system, seen.code)) \
-             GROUP BY system, code \
+             GROUP BY system, code ORDER BY system, code \
              ON CONFLICT (source_id, system, code) DO UPDATE \
              SET messages = unitless_test.messages + EXCLUDED.messages, \
              with_unit = unitless_test.with_unit + EXCLUDED.with_unit, last_seen = now()",
@@ -69,9 +72,13 @@ impl UnitlessTests {
             return Ok(());
         }
         sqlx::query(
-            "DELETE FROM unitless_test WHERE source_id = $1 AND (system, code) IN ( \
-             SELECT system, code FROM unitless_test WHERE source_id = $1 \
-             ORDER BY last_seen DESC, system, code OFFSET $2)",
+            "WITH old AS (SELECT system, code FROM unitless_test WHERE source_id = $1 \
+             ORDER BY last_seen DESC, system, code OFFSET $2), \
+             free AS (SELECT system, code FROM unitless_test \
+             WHERE source_id = $1 AND (system, code) IN (SELECT system, code FROM old) \
+             FOR UPDATE SKIP LOCKED) \
+             DELETE FROM unitless_test AS kept USING free WHERE kept.source_id = $1 \
+             AND (kept.system, kept.code) = (free.system, free.code)",
         )
         .bind(id)
         .bind(KEPT)

@@ -177,6 +177,9 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
         Note::AnotherWriter => {
             "this document names more than one person who wrote it (TXA-9): the first is stored as its author, and this name is not stored"
         }
+        Note::AnotherSigner => {
+            "another person signed this document than the one who wrote it (TXA-9): the record has the author and the status, and who signed it is not stored"
+        }
         Note::Unnumbered => {
             "this document has no number (TXA-12), so it could not be compared with the ones stored before: sent again, it is stored again"
         }

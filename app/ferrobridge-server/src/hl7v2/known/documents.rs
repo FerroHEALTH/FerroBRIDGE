@@ -50,6 +50,16 @@ const ACTIVITY: usize = 4;
 /// Who wrote it.
 const WRITER: usize = 9;
 
+/// Who is asked to sign it.
+const SIGNER: usize = 10;
+
+/// Who signed it, and when.
+const SIGNED: usize = 22;
+
+/// The codes of HL7 table 0271 for a document that is signed: authenticated and legally
+/// authenticated.
+const IS_SIGNED: [&str; 2] = ["AU", "LA"];
+
 /// The number of its parent document.
 const PARENT: usize = 13;
 
@@ -157,6 +167,36 @@ fn other_writers(header: &Segment) -> impl Iterator<Item = Location> + '_ {
         })
 }
 
+/// Returns the place of each person `header` names as one who signed the document and who is
+/// not its author: in TXA-22, and in TXA-10 of a signed one that leaves TXA-22 empty.
+// NOTE: HL7 v2.5.1 §9.6.1.22 requires TXA-22 of a document that is AU or LA, and §9.6.1.10 has
+// TXA-10 name who is to sign: taking the second for the first is our own design.
+fn other_signers(header: &Segment) -> impl Iterator<Item = Location> + '_ {
+    let named = |field: usize| {
+        let people = header.field(field).map(Field::repetitions);
+        (1_usize..)
+            .zip(people.unwrap_or_default())
+            .filter_map(|(repetition, one)| Some((repetition, person(one)?)))
+    };
+    let author = named(WRITER).find(|(repetition, _)| *repetition == 1);
+    let is_signed = component(header, COMPLETION, 1).is_some_and(|code| IS_SIGNED.contains(&code));
+    let field = if named(SIGNED).next().is_none() && is_signed {
+        SIGNER
+    } else {
+        SIGNED
+    };
+    named(field)
+        .filter(move |(_, one)| {
+            !author
+                .as_ref()
+                .is_some_and(|(_, author)| is_same(author, one))
+        })
+        .map(move |(repetition, _)| Location {
+            repetition: Some(repetition).filter(|repetition| *repetition > 1),
+            ..Location::segment(TXA, 1).with_field(field)
+        })
+}
+
 impl<'f> Settling<'f> {
     /// Holds the document of the message against the one stored under its
     /// number for the same patient.
@@ -192,7 +232,8 @@ impl<'f> Settling<'f> {
             (at, Note::UndatedDocument)
         });
         let writers = other_writers(header).map(|at| (at, Note::AnotherWriter));
-        let told = writers.chain(undated);
+        let signers = other_signers(header).map(|at| (at, Note::AnotherSigner));
+        let told = writers.chain(signers).chain(undated);
         let at = Location::segment(TXA, 1).with_field(NUMBER);
         let Some((issuer, number)) = number(header, NUMBER, sender) else {
             self.notes.push((at, Note::Unnumbered));
@@ -264,7 +305,10 @@ impl<'f> Settling<'f> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Plan, decide};
+    use ferrobridge_hl7v2::decode::Charset;
+    use ferrobridge_hl7v2::parse::lex::lex;
+
+    use super::{Plan, decide, other_signers};
     use crate::identity::document::{Completion, Document};
     use crate::identity::placed::Digest;
 
@@ -276,6 +320,37 @@ mod tests {
             completion: Completion::of(code),
             at: format!("2026-12-04T09:{minute:02}:00Z").parse().ok(),
             before: Vec::new(),
+        }
+    }
+
+    /// Returns where a letter names another signer than its author, by its TXA-9, TXA-10,
+    /// TXA-17 and TXA-22.
+    fn signers([writer, asked, status, signed]: [&str; 4]) -> Vec<String> {
+        let text = format!(
+            "MSH|^~\\&|DOC|NORTH|||20260925||MDM^T02|M-1|P|2.5.1\rTXA|1|DS|||||||{writer}|{asked}|||||||{status}|||||{signed}\r"
+        );
+        let message = lex(&text, Charset::Ascii).expect("it lexes").message;
+        let header = message.segments().iter().find(|one| one.id() == "TXA");
+        let found = other_signers(header.expect("a TXA"));
+        found.map(|at| at.erl('^')).collect()
+    }
+
+    #[test]
+    fn who_signed_a_letter_is_told_when_it_is_not_its_author() {
+        let (writer, other) = ("R-1^Resident^Sam", "S-1^Specialist^Kim");
+        let time = "^^^^^^^^^^^^20260925100000";
+        let signed = |by: &str| format!("{by}{time}");
+        for (letter, expected) in [
+            ([writer, "", "LA", &signed(other)], vec!["TXA^1^22"]),
+            ([writer, other, "LA", &signed(other)], vec!["TXA^1^22"]),
+            ([writer, other, "AU", ""], vec!["TXA^1^10"]),
+            (["", "", "LA", &signed(other)], vec!["TXA^1^22"]),
+            ([writer, "", "LA", &signed(writer)], vec![]),
+            ([writer, writer, "LA", ""], vec![]),
+            // Nobody signed it yet.
+            ([writer, other, "DO", ""], vec![]),
+        ] {
+            assert_eq!(expected, signers(letter), "{letter:?}");
         }
     }
 

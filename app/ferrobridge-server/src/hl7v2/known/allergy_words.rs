@@ -103,7 +103,7 @@ impl Word {
             ),
             Self::InWordsBeside => (
                 "allergy-in-words-beside-another",
-                "the record of this patient holds this allergy beside another one, and its allergen is in words, or in a code the terminology server of this receiver does not know: look whether it names an allergen. If it says that there is no allergy, such as 'no known allergies', it contradicts the other one: delete it from the record by hand, and have the sender leave the severity and the reaction out. If it names one, dismiss the entry: this allergy of this patient is asked about no more, and that of another patient is",
+                "the record of this patient holds this allergy beside another one, and its allergen is in words, or in a code the terminology server of this receiver does not know: look whether it names an allergen. If it says that there is no allergy, such as 'no known allergies', it contradicts the other one: delete it from the record by hand, and have the sender leave the severity and the reaction out. The patient has one entry in the failures queue for all such allergies: dismiss it once you looked at each and deleted what says that there is none. It comes back when the patient gets another one",
             ),
             Self::NotTaken => (
                 "allergy-not-taken",

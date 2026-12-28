@@ -42,7 +42,7 @@ use tokio::time::Instant;
 use self::allergies::Place;
 use self::allergy_rows::Rows;
 use self::allergy_words::Word;
-use self::beside::{Beside, LookAt};
+use self::beside::{Beside, Looked};
 use self::doses::{Doubt, Known, Said, Sign, judge};
 use self::numbers::Numbers;
 use self::open::{Changed, Open};
@@ -163,6 +163,8 @@ pub enum Note {
     Undated,
     /// The document names several people who wrote it, and has one author.
     AnotherWriter,
+    /// Another person than the author signed the document.
+    AnotherSigner,
     /// The document names a parent, which stays as it is.
     Parent,
     /// The number of the document names one of another patient too.
@@ -221,18 +223,15 @@ struct New<R> {
 
 impl<R> New<R> {
     /// Returns where `ingested` stored it, and tells in `look_at` when it may stand twice.
-    fn stored<'i>(
-        &self,
-        ingested: &'i Ingested,
-        look_at: &mut Vec<LookAt>,
-    ) -> Option<&'i Committed> {
+    fn stored<'i>(&self, ingested: &'i Ingested, look_at: &mut Looked) -> Option<&'i Committed> {
         let one = ingested
             .committed()
             .find(|entry| entry.full_url == self.url)
             // The row says what stands, which is no longer this one.
             .filter(|entry| !ingested.is_written_since(entry))?;
-        let beside = self.beside.as_ref();
-        look_at.extend(beside.map(|beside| beside.told(self.at.clone(), "", &one.version)));
+        if let Some(beside) = &self.beside {
+            look_at.push(beside.told(self.at.clone(), "", &one.version));
+        }
         Some(one)
     }
 }
@@ -617,16 +616,21 @@ impl<'f> Settling<'f> {
     }
 
     /// Remembers what a message that stores nothing changes: an allergy it deletes,
-    /// and one of which the record says the same again.
+    /// and one of which the record says the same again. Tells in `look_at` what of it a
+    /// person has to look at.
     ///
     /// Answers `false` when another replica changed one of the rows meanwhile.
     ///
     /// # Errors
     ///
     /// Returns [`StoreError`] when a row cannot be written.
-    pub async fn record_alone(&mut self, facade: &Facade) -> Result<bool, StoreError> {
+    pub(in crate::hl7v2) async fn record_alone(
+        &mut self,
+        facade: &Facade,
+        look_at: &mut Looked,
+    ) -> Result<bool, StoreError> {
         std::mem::take(&mut self.allergies)
-            .record(facade, None, &mut Vec::new())
+            .record(facade, None, look_at)
             .await
     }
 
@@ -643,7 +647,7 @@ impl<'f> Settling<'f> {
         self,
         facade: &Facade,
         ingested: &Ingested,
-        look_at: &mut Vec<LookAt>,
+        look_at: &mut Looked,
     ) -> Result<bool, StoreError> {
         if !self.number(facade).await? {
             return Ok(false);

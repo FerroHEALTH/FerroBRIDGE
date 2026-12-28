@@ -22,6 +22,7 @@ use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::death::Outcome;
 use crate::hl7v2::exchange::{Ready, Run, alone, local, references_of, registered};
 use crate::hl7v2::known;
+use crate::hl7v2::known::beside::Looked;
 use crate::hl7v2::known::underway::Ended;
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, origin, parties, sending_facility};
@@ -379,7 +380,7 @@ impl Face {
                     Box::pin(self.look_again(results)).await;
                 }
                 tally.compare(message, &arrived);
-                match Box::pin(self.allergies_alone(&mut known, &ingest)).await {
+                match Box::pin(self.allergies_alone(&mut known, &ingest, tally)).await {
                     Ok(is_gone) => is_part |= is_gone,
                     Err(settled) => return told_after(is_part, settled),
                 }
@@ -686,7 +687,7 @@ impl Face {
         }
         let settled = known.settled(Some(&ingested));
         let disputes = results.in_dispute();
-        let mut look_at = Vec::new();
+        let mut look_at = Looked::default();
         let recorded = match results
             .record((&self.facade, ingest), Some(&ingested))
             .await
@@ -709,8 +710,8 @@ impl Face {
     }
 
     /// Deletes through `ingest` the allergies the message deletes, for one that
-    /// stores nothing else, and remembers what became of those of its patient. Answers
-    /// whether one was deleted.
+    /// stores nothing else, and remembers what became of those of its patient. Notes in
+    /// `tally` what of them a person has to look at. Answers whether one was deleted.
     ///
     /// # Errors
     ///
@@ -720,10 +721,14 @@ impl Face {
         &self,
         known: &mut known::Settling<'_>,
         ingest: &Ingest<'_>,
+        tally: &mut Tally,
     ) -> Result<bool, Settled> {
         let is_gone = known.delete(ingest).await.map_err(Settled::Refused)?;
         let settled = known.settled(None);
-        match known.record_alone(&self.facade).await {
+        let mut look_at = Looked::default();
+        let recorded = known.record_alone(&self.facade, &mut look_at).await;
+        tally.look_at(look_at);
+        match recorded {
             Ok(true) => {
                 Box::pin(self.close(&settled, STORED)).await;
                 Ok(is_gone)

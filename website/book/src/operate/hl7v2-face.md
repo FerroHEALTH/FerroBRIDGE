@@ -953,8 +953,12 @@ a terminology server no code is known, so then each allergen of each sender come
 
 Beside another allergy of the same patient such words can contradict it, so then the queue asks for
 each patient, as `allergy-in-words-beside-another`, whatever became of the entry on the words. It asks
-whichever of the two came first, and names the composition of the one in words. **Dismissing it covers
-that allergy of that patient alone.** It compares the allergies that HL7 v2 messages brought, and not one
+whichever of the two came first. **A patient has one open entry for all such allergies**, which names the
+composition of each. Look at each one, delete from the record by hand what says that there is no allergy,
+and dismiss the entry then. Dismissing it covers those allergies of that patient alone. When the patient
+gets another allergen in words, or the sender takes one of them back, a new entry names all that are left and
+the one before closes. It also closes once the terminology server knows the allergen and the sender states
+the allergy again. It compares the allergies that HL7 v2 messages brought, and not one
 that an application wrote to the record itself. Load the codes your senders use for allergens on the
 terminology server: an allergen in a code it knows is never asked about.
 
@@ -1474,30 +1478,36 @@ These are not named, so that a sender does not get a warning for each message:
 | PD1-12 and PV2-22 with the value `N` | HL7 table 0136 reads it there as normal access |
 | SPM-20 with the value `Y` | The specimen is there |
 | SPM-6 `NONE`, SPM-22 `E` or `G`, SPM-23 `A` or `P`, OBX-10 `N`, and OBX-22 `EVN`, alone or as a code of their HL7 table | There is no additive, the specimen is of excellent or good quality and is appropriate or preferred, the normal range is the generic one, and the observation was made. The same code of another coding system is named |
+| ORC-5 `A`, `CM`, `IP` or `SC`, ORC-35 `A`, and TXA-20 `AC` or `AA`, alone or as a code of their HL7 table | The order is on its way or done, the segment adds something, and the document is in use. Any other status is named, such as `CA`, a cancelled order |
 | The set id of a segment, its first field, such as OBX-1 | It numbers the segment. A first field that is no set id, such as PD1-1, is compared as any other |
 | An `OBR` with result lines, as a whole | Its numbers are in the `FEEDER_AUDIT`, and each line is named by itself |
 | OBX-2, OBX-3, OBX-5, OBX-6, OBX-11 | The test, its value, its unit and its status: a result without one of them is told or refused by a check of its own |
 | OBX-4 | It ties results together: a message whose groups would be lost is refused |
 | OBX-7 | The reference range is compared by itself |
 | OBX-14, OBX-19 | The times of the result: one that cannot be read is told or refused by a check of its own |
-| OBX-15, OBX-16, OBX-18, OBX-23, OBX-24, OBX-25 | Who and what made the result: one that differs from the one the report names is told by a check of its own |
+| OBX-16, OBX-18, OBX-23 | Who and what made the result: one that differs from the one the report names is told by a check of its own |
+| OBX-24, OBX-25 | The address and the medical director of the laboratory that OBX-23 names |
 | OBX-21 | A number of the result at its sender |
 | OBR-2, OBR-3, OBR-51, OBR-52, OBR-53 | The numbers of the order: the `FEEDER_AUDIT` holds the ones that name it |
 | OBR-4, OBR-25 | The test and the status of the report: checks of their own refuse or tell what is missing |
 | OBR-26 | It ties the order to a result: a message whose groups would be lost is refused |
-| OBR-7, OBR-8, OBR-14, OBR-22 | The times of the order and of the laboratory: one that cannot be read is refused, and SPM-18 is asked for |
+| OBR-7, OBR-8 | The times of the measurement: one that cannot be read is refused |
+| OBR-14 | When the laboratory received the specimen: SPM-18 says it too and is asked for, and without an SPM this time is not stored |
+| OBR-22 | When the report was issued: it is stored with the report, one without an hour is told by a check of its own, and one that is no date is left out |
 | OBR-5, OBR-6, OBR-11, OBR-23, OBR-24, OBR-27, OBR-30, OBR-36, OBR-37, OBR-38, OBR-40, OBR-41, OBR-42, OBR-43, OBR-48 | How the order was placed, planned, transported and paid |
-| OBR-10, OBR-16, OBR-17, OBR-28, OBR-34, OBR-35 | Who drew the specimen, ordered, typed and gets a copy |
+| OBR-10, OBR-16, OBR-17, OBR-28, OBR-34, OBR-35 | Who drew the specimen, ordered, typed and gets a copy: they are stored only where one of them is the author of the report |
 | SPM-2, SPM-30, SPM-31, SPM-32 | The numbers of the specimen: the `FEEDER_AUDIT` holds the ones that name it |
 | SPM-11, SPM-17 | The role and the time of the specimen: checks of their own refuse what does not hold |
-| SPM-13, SPM-25, SPM-26 | How many containers there are, and how much is left |
-| ORC-1, ORC-2, ORC-3, ORC-4, ORC-5, ORC-6, ORC-7, ORC-8, ORC-9, ORC-10, ORC-11, ORC-12, ORC-13, ORC-14, ORC-15, ORC-17, ORC-18, ORC-19, ORC-20, ORC-21, ORC-22, ORC-23, ORC-24, ORC-26, ORC-27, ORC-28, ORC-29, ORC-30, ORC-31, ORC-32, ORC-33, ORC-34, ORC-35, ORC-36, ORC-37, ORC-38 | The numbers of the order, which are in the `FEEDER_AUDIT`, how it was placed and by whom. Its confidentiality (ORC-28) is told by a check of its own |
+| SPM-25, SPM-26 | What the containers are, and how many there are |
+| ORC-1, ORC-2, ORC-3, ORC-4, ORC-6, ORC-7, ORC-8, ORC-9, ORC-10, ORC-11, ORC-12, ORC-13, ORC-14, ORC-15, ORC-17, ORC-18, ORC-19, ORC-20, ORC-21, ORC-22, ORC-23, ORC-24, ORC-26, ORC-27, ORC-28, ORC-29, ORC-30, ORC-31, ORC-32, ORC-33, ORC-34, ORC-36, ORC-37, ORC-38 | The numbers of the order, which are in the `FEEDER_AUDIT`, how it was placed and by whom. Its confidentiality (ORC-28) is told by a check of its own |
 | NTE-3 | The comment: a note that is not stored is told as a whole |
 | RXA-1, RXA-2, RXA-21, RXA-25, RXA-26, RXA-29 | They number the dose, or say what is done with an earlier one, which is refused |
 | RXA-3, RXA-5, RXA-6, RXA-7, RXA-9, RXA-20 | The vaccine, its time, its amount, its source and its status: checks of their own tell or refuse what is missing |
 | RXA-10, RXA-11, RXA-17, RXA-22, RXA-27, RXA-28 | Who gave, made and typed it, and where: a place that is not stored is told by a check of its own |
-| TXA-2, TXA-3, TXA-4, TXA-6, TXA-7, TXA-8, TXA-17, TXA-18, TXA-19, TXA-30 | The kind, the times and the statuses of the document: checks of their own tell or refuse what is missing |
-| TXA-5, TXA-9, TXA-10, TXA-11, TXA-12, TXA-13, TXA-14, TXA-15, TXA-16, TXA-22, TXA-23, TXA-26, TXA-27, TXA-31 | Who wrote, signed and gets the document, and its numbers: a parent document is told by a check of its own |
+| TXA-2, TXA-3, TXA-4, TXA-6, TXA-17, TXA-18, TXA-19 | The kind, the times and the statuses of the document: checks of their own tell or refuse what is missing |
+| TXA-7, TXA-8, TXA-30 | When the document was typed and edited, and its events: they are not stored, and the time it was written (TXA-6) is |
+| TXA-10, TXA-22 | Who is to sign and who signed: one who signed and is not the author is told by a check of its own |
+| TXA-5, TXA-9, TXA-11, TXA-12, TXA-13, TXA-14, TXA-15, TXA-16, TXA-23, TXA-26, TXA-27, TXA-31 | Who did, wrote and typed it and gets a copy, and its numbers: a second author and a parent document are told by checks of their own |
 | AL1-3 | The allergen: an allergy without one is told by a check of its own |
 | IAM-3, IAM-6 | The allergen and the action: checks of their own tell what is missing |
 
