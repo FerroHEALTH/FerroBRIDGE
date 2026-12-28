@@ -22,6 +22,8 @@
 //! A value that a read says it has no form for is known to the client by its place alone, so only
 //! another value takes that place. An element sent there without one, such as the reason a read
 //! gave or any other, says nothing of the value: it gives way, and the value stays ([`gives_way`]).
+//! A node that can stand several times is filled once as many values are sent as stood there
+//! ([`is_filled`]): one no read shows goes then, whatever the names of the elements.
 //!
 //! The answer names each element that goes ([`Loss::Unseen`]), and in one line those that stay
 //! beside something the update changes ([`Loss::StillHeld`]). An element that is shown and that no
@@ -80,10 +82,13 @@ use nodes::bare;
 use nodes::class;
 use nodes::gives_way;
 use nodes::grouped;
+use nodes::is_filled;
+use nodes::own_place;
 use nodes::rest_of;
 use nodes::says_something;
 use nodes::spelled;
 use nodes::step_id;
+use nodes::ways;
 use pairs::Found;
 
 /// The members of an entry that say something of it and are no part of its content (openEHR
@@ -256,36 +261,6 @@ impl Unread {
         let at = Location::default().with_fhir(element);
         Warning::new(loss, at.with_openehr(self.path.clone()))
     }
-}
-
-/// Returns the way to the element `path` names in `composition`: one, or that of each
-/// element there without a value, whose null flavour the path of the value does not reach.
-fn ways(index: &WebTemplateIndex, composition: &Json, mut path: RmPath) -> Vec<Vec<String>> {
-    let split =
-        |pointer: &str| -> Vec<String> { pointer.split('/').skip(1).map(str::to_owned).collect() };
-    let is_value = |path: &RmPath| {
-        path.segments
-            .last()
-            .is_some_and(|last| last.attribute == "value")
-    };
-    if let Some(one) = index.navigator().instances(composition, &path).first() {
-        let mut way = split(&one.pointer());
-        if is_value(&path) {
-            way.pop();
-        }
-        return vec![way];
-    }
-    if !is_value(&path) {
-        return Vec::new();
-    }
-    path.segments.pop();
-    index
-        .navigator()
-        .instances(composition, &path)
-        .iter()
-        .filter(|element| element.value().get("value").is_none_or(Json::is_null))
-        .map(|element| split(&element.pointer()))
-        .collect()
 }
 
 /// Whether the element at `path` is one of [`LAST_UPDATED`]. An archetype can be specialised, as
@@ -594,19 +569,32 @@ impl Merge<'_> {
             sent: sent.clone(),
         };
         let mut added = Vec::new();
-        for (&place, below) in &held {
+        // One whose own place was sent without a value takes it before another one can.
+        let mut in_turn: Vec<(usize, &Vec<&Unread>)> =
+            held.iter().map(|(&place, below)| (place, below)).collect();
+        in_turn.sort_by_cached_key(|&(place, _)| {
+            stands.get(place).is_none_or(|stood| {
+                let at = format!("{list}[{}]", step_id(stood));
+                let is_alike = |one: &Json| self.is_alike(one, stood, &at);
+                own_place((stands, sent.as_slice()), place, is_alike).is_none()
+            })
+        });
+        for (place, below) in in_turn {
             let Some(stood) = stands.get(place) else {
                 continue;
             };
             let at = format!("{list}[{}]", step_id(stood));
             if below.iter().any(|one| one.way.len() == next) {
-                let giving = gives_way((stands, sent.as_slice()), stood, |one| {
+                let giving = gives_way((stands, sent.as_slice()), place, |one| {
                     self.is_alike(one, stood, &at)
                 });
+                let is_told = below.iter().any(|one| one.is_told);
                 if let Some(there) = giving.and_then(|there| sent.get_mut(there)) {
                     *there = stood.clone();
                     self.stay(below);
-                } else if self.takes(&all.sent, stood, &at) {
+                } else if !(is_told && is_filled((stands, sent.as_slice()), stood))
+                    && self.takes(&all.sent, stood, &at)
+                {
                     added.push((place, stood.clone()));
                     self.stay(below);
                 } else if stood.get("value").is_some_and(|value| !value.is_null())
@@ -635,6 +623,7 @@ impl Merge<'_> {
                 }
             }
         }
+        added.sort_by_key(|&(place, _)| place);
         for (place, node) in added {
             sent.insert(place.min(sent.len()), node);
         }

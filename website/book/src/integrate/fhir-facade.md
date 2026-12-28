@@ -586,7 +586,9 @@ resource that comes back, so it is never stored as a comment.
 
 An update never takes such a value out of the record by what it leaves out. When it sends the
 `dataAbsentReason` back, another reason or none, the value stays. When it sends another value, that
-one takes its place.
+one takes its place. Of a result with several values, one that no read shows goes once the update sends
+as many values as the result had. With fewer it stays, since nobody can tell which one was meant. The
+answer names what went and what stays when the client asks for it with `Prefer: return=OperationOutcome`.
 
 ### When a resource would need one of several values
 

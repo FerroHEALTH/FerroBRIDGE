@@ -7,4 +7,5 @@
   value, such as a status, the end of an illness or the conclusion of a report, the resource is still
   refused, now with a `422` that names the place, and a search gives the other hits.
 - **An update over FHIR no longer takes such a value out of the record.** Whatever a client sends in
-  its place, the value stays until the client sends another one.
+  its place, the value stays until the client sends another one. A corrected value of a result with
+  several no longer stands beside the old one.

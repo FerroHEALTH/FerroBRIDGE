@@ -95,7 +95,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         target: &FhirTarget,
         (node, positions): (&OpenehrTarget, &[RmPosition]),
     ) -> Result<LeftOut, EngineError> {
-        let is_own = target.level() == 0 && self.frames.is_empty() && self.part.is_none();
+        let is_own = target.level() == 0 && self.frames.is_empty() && self.is_at_start();
         let is_named = node.node().node_id().is_some()
             && self
                 .root

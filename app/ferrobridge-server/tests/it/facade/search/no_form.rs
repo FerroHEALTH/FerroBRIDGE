@@ -146,8 +146,11 @@ fn containing(results: &[Value], id: &str) -> Result<Value, Box<dyn Error>> {
 }
 
 /// Updates the report of `composition` with one that contains `results`, and returns what is
-/// committed.
-async fn updated_with(composition: &Value, results: &[Value]) -> Result<Value, Box<dyn Error>> {
+/// committed and what the client is told.
+async fn updated_with(
+    composition: &Value,
+    results: &[Value],
+) -> Result<(Value, Value), Box<dyn Error>> {
     let (harness, id) = standing(composition).await?;
     let path = format!("/ehr/{EHR_ID}/composition/{CONTAINER}");
     wiremock::Mock::given(wiremock::matchers::method("PUT"))
@@ -157,11 +160,12 @@ async fn updated_with(composition: &Value, results: &[Value]) -> Result<Value, B
         .await;
     let report = containing(results, &id)?;
     let request = Request::put(format!("/fhir/DiagnosticReport/{id}"))
+        .header("prefer", "return=OperationOutcome")
         .header(header::CONTENT_TYPE, "application/fhir+json")
         .body(Body::from(report.to_string()))?;
     let (status, body) = call(harness.app(), request).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
-    updated(&harness).await
+    Ok((updated(&harness).await?, body))
 }
 
 /// Updates the report of `composition` in a transaction with one that contains `results`, and
@@ -298,7 +302,7 @@ async fn a_value_no_read_shows_stays_whatever_a_client_sends_in_its_place()
         for more in &sent {
             let results = [potassium(more.clone())];
             for committed in [
-                updated_with(&composition, &results).await?,
+                updated_with(&composition, &results).await?.0,
                 updated_in_a_transaction(&composition, &results).await?,
             ] {
                 let found = values(&committed);
@@ -311,6 +315,175 @@ async fn a_value_no_read_shows_stays_whatever_a_client_sends_in_its_place()
         }
     }
     Ok(())
+}
+
+/// The bleeding times of one test: a component for each of `answers`, or the value of the result
+/// when it is one.
+fn times(answers: &[Value]) -> Value {
+    if let [one] = answers {
+        return result("", "Times", one.clone());
+    }
+    let components: Vec<Value> = answers
+        .iter()
+        .map(|answer| {
+            let mut component = answer.clone();
+            component["code"] = json!({"text": "Times"});
+            component
+        })
+        .collect();
+    result("", "Times", json!({ "component": components }))
+}
+
+/// Puts each of `held` in the next element of `node` that holds the value of a result.
+fn fill(node: &mut Value, held: &mut std::slice::Iter<'_, Value>) {
+    match node {
+        Value::Object(members) => {
+            let is_value = members.get("archetype_node_id") == Some(&json!("at0001"))
+                && members.get("_type") == Some(&json!("ELEMENT"));
+            if is_value && let Some(value) = held.next() {
+                members.insert(String::from("value"), value.clone());
+                return;
+            }
+            members.values_mut().for_each(|member| fill(member, held));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| fill(item, held)),
+        _ => {}
+    }
+}
+
+/// An update of the times of a test.
+struct Correction {
+    /// What stands.
+    stood: Vec<Value>,
+    /// The answers the client sends.
+    sent: Vec<Value>,
+    /// What the record holds after it.
+    held: Value,
+    /// Whether the client is told that a value is no longer in the record.
+    is_gone_told: bool,
+    /// Whether the client is told that the record still holds one.
+    is_held_told: bool,
+}
+
+/// Holds the update `one` to what the record holds and what the client is told after it.
+async fn corrects(one: &Correction) -> Result<(), Box<dyn Error>> {
+    let placeholder = json!({"valueQuantity": quantity(1.0, "s")});
+    let measured = times(&vec![placeholder; one.stood.len()]);
+    let mut composition = stored(&bundle(&[measured], json!({}), &[]))?;
+    assert_eq!(one.stood.len(), values(&composition).len(), "{composition}");
+    fill(&mut composition, &mut one.stood.iter());
+    let (committed, told) = updated_with(&composition, &[times(&one.sent)]).await?;
+    let held: Value = values(&committed)
+        .iter()
+        .map(|element| {
+            let value = &element["value"];
+            let amount = value.get("magnitude").or_else(|| value.get("value"));
+            amount.cloned().unwrap_or(Value::Null)
+        })
+        .collect();
+    assert_eq!(one.held, held, "{:?}: {committed}", one.sent);
+    let told = told.to_string();
+    for (words, is_said) in [
+        ("it is no longer in the record", one.is_gone_told),
+        ("the record still holds", one.is_held_told),
+    ] {
+        assert_eq!(is_said, told.contains(words), "{:?}: {told}", one.sent);
+    }
+    assert!(!told.contains("PT4M30S"), "no value is told: {told}");
+    Ok(())
+}
+
+/// A text as the record holds it.
+fn clotted() -> Value {
+    json!({"_type": "DV_TEXT", "value": "Clotted"})
+}
+
+/// Another bleeding time that FHIR has no form for.
+fn five_minutes() -> Value {
+    json!({"_type": "DV_DURATION", "value": "PT5M"})
+}
+
+/// The answer "Clotted" as a client sends it.
+fn said_clotted() -> Value {
+    json!({"valueString": "Clotted"})
+}
+
+/// The answer of 270 seconds as a client sends it.
+fn seconds() -> Value {
+    json!({"valueQuantity": quantity(270.0, "s")})
+}
+
+#[tokio::test]
+async fn fewer_values_than_stood_there_take_out_none_that_no_read_shows()
+-> Result<(), Box<dyn Error>> {
+    corrects(&Correction {
+        stood: vec![clotted(), minutes(), five_minutes()],
+        sent: vec![said_clotted(), seconds()],
+        held: json!(["Clotted", "PT4M30S", "PT5M", 270.0]),
+        is_gone_told: false,
+        is_held_told: true,
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_new_value_beside_the_reason_for_one_does_not_take_its_place()
+-> Result<(), Box<dyn Error>> {
+    corrects(&Correction {
+        stood: vec![clotted(), minutes()],
+        sent: vec![said_clotted(), absent("unsupported", None), seconds()],
+        held: json!(["Clotted", "PT4M30S", 270.0]),
+        is_gone_told: false,
+        is_held_told: true,
+    })
+    .await
+}
+
+#[tokio::test]
+async fn the_same_values_again_change_nothing() -> Result<(), Box<dyn Error>> {
+    let measured =
+        json!({"_type": "DV_QUANTITY", "magnitude": 270.0, "units": "s", "precision": 0});
+    corrects(&Correction {
+        stood: vec![clotted(), measured],
+        sent: vec![said_clotted(), seconds()],
+        held: json!(["Clotted", 270.0]),
+        is_gone_told: false,
+        is_held_told: false,
+    })
+    .await
+}
+
+#[tokio::test]
+async fn as_many_values_as_stood_there_take_the_place_of_one_no_read_shows()
+-> Result<(), Box<dyn Error>> {
+    for stood in [
+        vec![clotted(), minutes()],
+        vec![minutes(), clotted()],
+        // Several for one, which the template gives another name.
+        vec![minutes()],
+    ] {
+        corrects(&Correction {
+            stood,
+            sent: vec![said_clotted(), seconds()],
+            held: json!(["Clotted", 270.0]),
+            is_gone_told: true,
+            is_held_told: false,
+        })
+        .await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn of_two_values_no_read_shows_the_corrected_one_goes() -> Result<(), Box<dyn Error>> {
+    corrects(&Correction {
+        stood: vec![clotted(), minutes(), five_minutes()],
+        sent: vec![said_clotted(), seconds(), absent("unsupported", None)],
+        held: json!(["Clotted", 270.0, "PT5M"]),
+        is_gone_told: true,
+        is_held_told: true,
+    })
+    .await
 }
 
 #[tokio::test]
@@ -326,7 +499,7 @@ async fn one_of_several_values_stays_in_the_place_of_the_reason_for_it()
     let mut composition = stored(&bundle(&[measured], json!({}), &[]))?;
     revalued(&mut composition, &minutes());
     let results = [several(absent("unsupported", None))];
-    let committed = updated_with(&composition, &results).await?;
+    let (committed, _) = updated_with(&composition, &results).await?;
     let held: Vec<&Value> = values(&committed)
         .iter()
         .map(|one| &one["value"]["value"])
@@ -339,7 +512,7 @@ async fn one_of_several_values_stays_in_the_place_of_the_reason_for_it()
 async fn another_value_takes_the_place_of_one_no_read_shows() -> Result<(), Box<dyn Error>> {
     let composition = holding(&minutes())?;
     let results = [potassium(json!({"valueQuantity": quantity(5.1, "mmol/L")}))];
-    let committed = updated_with(&composition, &results).await?;
+    let (committed, _) = updated_with(&composition, &results).await?;
     let found = values(&committed);
     let [one] = found.as_slice() else {
         return Err(format!("{} values: {committed}", found.len()).into());
@@ -350,9 +523,9 @@ async fn another_value_takes_the_place_of_one_no_read_shows() -> Result<(), Box<
 }
 
 #[tokio::test]
-async fn a_day_in_the_place_of_an_instant_ends_no_search_and_is_named() -> Result<(), Box<dyn Error>>
-{
-    // R4 `Observation.issued` is an instant, and the record holds the day alone (#3703).
+async fn a_day_in_the_place_of_an_instant_goes_alone_and_a_note_says_so()
+-> Result<(), Box<dyn Error>> {
+    // R4 `Observation.issued` is an instant, and the record holds the day alone.
     let issued = potassium(json!({"valueQuantity": quantity(7.77, "mmol/L"),
         "issued": "2026-09-30T09:00:00+02:00"}));
     let composition = stored(&bundle(&[issued], json!({}), &[]))?.to_string();
@@ -366,11 +539,21 @@ async fn a_day_in_the_place_of_an_instant_ends_no_search_and_is_named() -> Resul
     mount_rows(&harness.cdr, &rows).await;
     let (status, body) = get(&harness, &format!("Observation?patient={SUBJECT}")).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
-    assert_eq!(1, matches(&body).len(), "{body}");
+    let found = matches(&body);
+    assert_eq!(2, found.len(), "{body}");
+    let one = found
+        .iter()
+        .map(|one| &one["resource"])
+        .find(|one| one["valueQuantity"]["value"] == json!(7.77))
+        .ok_or_else(|| format!("the result with the day: {body}"))?;
+    assert!(one["issued"].is_null(), "{one}");
+    let told = "The record holds a value for issued that FHIR R4 has no form for here. Read it in the openEHR record.";
+    let notes = one["note"].as_array().into_iter().flatten();
+    let notes = notes.filter(|note| note["text"] == told);
+    assert_eq!(1, notes.count(), "{one}");
+    let tag = one["meta"]["tag"].to_string();
+    assert!(tag.contains("at0006"), "{tag}");
     let text = body.to_string();
-    assert!(text.contains("items[at0006]"), "{text}");
-    for value in ["7.77", "2026-09-29"] {
-        assert!(!text.contains(value), "what is told holds no value: {text}");
-    }
+    assert!(!text.contains("2026-09-29"), "no value is told: {text}");
     Ok(())
 }
