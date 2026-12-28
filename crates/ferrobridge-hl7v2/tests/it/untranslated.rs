@@ -270,13 +270,14 @@ fn beside(element: &str, code: &str) -> String {
     )
 }
 
-/// XTN.3 is read for `system`, and for `use` where XTN.2 is empty.
+/// XTN.3 is read for `system`, and for `use` where XTN.2 is empty. The guide
+/// writes `home` for PID-13 where neither gives a use.
 #[tokio::test]
 async fn an_equipment_type_neither_the_system_nor_the_use_took_is_kept_once() {
     let system = beside("system", "ZZ");
-    for (kind, home) in [("^ZZ", ""), ("PRN^ZZ", r#""use":"home","#)] {
+    for kind in ["^ZZ", "PRN^ZZ"] {
         assert_eq!(
-            format!(r#"[{{{system},{home}"value":"+31200000003"}}]"#),
+            format!(r#"[{{{system},"use":"home","value":"+31200000003"}}]"#),
             telecom(kind).await,
             "{kind}"
         );
@@ -300,9 +301,9 @@ async fn a_use_without_a_translation_is_kept_whatever_the_system_took() {
 #[tokio::test]
 async fn an_equipment_type_the_system_took_is_not_noted_on_the_use() {
     for (kind, elements) in [
-        ("^PH", r#""system":"phone","#),
-        ("^FX", r#""system":"fax","#),
-        ("^BP", r#""system":"pager","#),
+        ("^PH", r#""system":"phone","use":"home","#),
+        ("^FX", r#""system":"fax","use":"home","#),
+        ("^BP", r#""system":"pager","use":"home","#),
         ("^CP", r#""system":"phone","use":"mobile","#),
         ("PRN^PH", r#""system":"phone","use":"home","#),
         ("PRN^FX", r#""system":"fax","use":"home","#),
