@@ -108,7 +108,7 @@ impl Mapped {
 
     /// Marks each resource it answers with the results it belongs with and does not
     /// carry, as `entry` stands to them, and with the `place` that gives them together.
-    pub(super) fn mark(&mut self, entry: &Entry, place: Option<Place>) {
+    pub(super) fn mark(&mut self, entry: &Entry, place: Option<&Place>) {
         let Self::Given(matches) = self else {
             return;
         };
@@ -116,7 +116,7 @@ impl Mapped {
             return;
         };
         for found in matches {
-            subset::mark_beside(&mut found.resource, uncarried, place.as_ref());
+            subset::mark_beside(&mut found.resource, uncarried, place);
         }
     }
 }
