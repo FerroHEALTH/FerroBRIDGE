@@ -40,8 +40,10 @@
       such as
       <code>https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local/LAB/NORTHLAB</code>.
       The codes are the sender's own, and the sender says what they mean.</p>
-    <p>HL7 v2.5.1 (2.A.1.6) takes a coding system that is absent "to mean the
-      locally-defined system" and gives it no address, so this family is FerroBRIDGE's
+    <p>A code means something only with its field and its test: <code>K</code> can be
+      potassium as a test and Klebsiella as a value. So this is no list to load into a
+      terminology server, or to look a name up in by system and code.</p>
+    <p>HL7 gives the local codes of a sender no address, so this family is FerroBRIDGE's
       own. The same code of two senders is two concepts under two systems. A site that
       has an address for the codes of its laboratory names it in the source, and that
       one is written.</p>

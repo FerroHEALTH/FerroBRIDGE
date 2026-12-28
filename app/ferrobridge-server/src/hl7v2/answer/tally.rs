@@ -16,7 +16,19 @@ use crate::hl7v2::correction::held::HeldBack;
 use crate::hl7v2::known::beside::LookAt;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
-use crate::hl7v2::{absent, collection, correction, known, remarks, times, units, untold};
+use crate::hl7v2::{
+    absent, collection, correction, known, local_values, remarks, times, units, untold,
+};
+
+/// What a sender is told of a value or a specimen type that is stored, which is not said of
+/// one that is not.
+const OF_WHAT_IS_STORED: [&str; 5] = [
+    absent::WORDS,
+    units::NO_UNIT,
+    local_values::WITHOUT_SYSTEM,
+    local_values::WITHOUT_NAME,
+    local_values::NO_CODE,
+];
 
 /// What one settled message produced, for the log.
 #[derive(Debug, Default)]
@@ -141,9 +153,15 @@ impl Tally {
         // A result that a newer message set, or that is held back, is not stored at all.
         let passed = results.passed_over();
         (self.about.valueless).retain(|sequence, _| !passed.contains(sequence));
+        // What stands of a specimen is told by `specimen_unkept` alone when nothing changes it.
+        let stores_specimen = self.specimen_unkept.is_none();
         for (places, why) in &mut self.asides {
-            if [absent::WORDS, units::NO_UNIT].contains(why) {
-                places.retain(|at| !passed.contains(&at.sequence));
+            if OF_WHAT_IS_STORED.contains(why) {
+                places.retain(|at| match &*at.segment {
+                    "OBX" => !passed.contains(&at.sequence),
+                    "SPM" => stores_specimen,
+                    _ => true,
+                });
             }
         }
         self.asides.retain(|(places, _)| !places.is_empty());

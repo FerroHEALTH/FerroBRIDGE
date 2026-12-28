@@ -4,8 +4,9 @@
 //! A coded value (OBX-5) and a specimen type (SPM-4) whose code names no coding system are
 //! stored as their sender said them, under the sender, and refuse nothing (#3659).
 //!
-//! HL7 v2.5.1 §2.A.1.6 takes a coding system that is absent "to mean the locally-defined
-//! system"; the rest is our own design. Every person, code and result here is invented.
+//! HL7 v2.5.1 §2.A.1.13 (`CWE`) reads a code without a coding system as one of HL7, which a
+//! laboratory that leaves it out for its own codes does not mean: our own design. Every
+//! person, code and result here is invented.
 
 #![expect(
     clippy::disallowed_types,
@@ -158,5 +159,125 @@ async fn a_source_that_names_the_system_of_its_tests_is_not_warned_of_values()
         vec![own("Wangslijmvlies", "WANG")],
         coded(&composition, "at0029")
     );
+    Ok(())
+}
+
+/// The names HL7 table 0487 has for the code `LIQ` and its system.
+const LIQUID: [&str; 2] = [
+    "Liquid, Unspecified",
+    "http://terminology.hl7.org/CodeSystem/v2-0487",
+];
+
+/// `LIQ^Liquor` is cerebrospinal fluid to its laboratory, and another specimen in the table.
+#[tokio::test]
+async fn a_specimen_type_is_read_as_a_code_of_the_table_only_when_it_names_the_table()
+-> Result<(), Box<dyn Error>> {
+    let potassium = "OBX|1|NM|2823-3^Potassium^LN||5.4|mmol/L|||||F";
+    for (sent, expected, is_warned) in [
+        ("LIQ^Liquor", own("Liquor", "LIQ"), true),
+        ("LIQ^Liquor^L", own("Liquor", "LIQ"), false),
+        ("LIQ", own("LIQ", "LIQ"), true),
+        (
+            "LIQ^Liquid^HL70487",
+            [json!(LIQUID[0]), json!("LIQ"), json!(LIQUID[1])],
+            false,
+        ),
+    ] {
+        let report = [
+            order("FILLED-1"),
+            String::from(potassium),
+            format!("SPM|1|SPC-1||{sent}|||||||P"),
+        ];
+        let (ack, composition) = answered_to(face_settings(true), &report).await?;
+        assert_eq!(vec![expected], coded(&composition, "at0029"), "{sent}");
+        assert_eq!(is_warned, ack.contains("SPM^1^4"), "{sent}: {ack}");
+        assert!(!ack.contains("Liquor"), "no word of the message: {ack}");
+    }
+    Ok(())
+}
+
+/// A system of fixed width fills a code up with spaces, which no code of FHIR may have.
+#[tokio::test]
+async fn a_specimen_code_with_spaces_refuses_no_report() -> Result<(), Box<dyn Error>> {
+    for code in ["WANG ", "WA  NG"] {
+        let (ack, reports) = answered(&[
+            order("FILLED-1"),
+            String::from("OBX|1|NM|2823-3^Potassium^LN||5.4|mmol/L|||||F"),
+            format!("SPM|1|SPC-1||{code}^Wangslijmvlies|||||||P"),
+        ])
+        .await?;
+        let report = reports.first().ok_or("a report")?;
+        assert_eq!(
+            vec![[json!("Wangslijmvlies"), Value::Null, Value::Null]],
+            coded(report, "at0029"),
+            "{code:?}"
+        );
+        let read = observations_of(report)?;
+        let potassium = read.first().ok_or("the potassium")?;
+        assert_eq!(json!(5.4), potassium["valueQuantity"]["value"], "{code:?}");
+        let one = warned(&ack, "the code is not stored")?;
+        assert!(one.contains("SPM^1^4"), "{one}");
+        assert!(!ack.contains(WITHOUT_SYSTEM), "it is not stored: {ack}");
+    }
+    Ok(())
+}
+
+/// HL7 v2.5.1 chapter 2A (`CWE`): the two codes of a value "should be exact synonyms".
+#[tokio::test]
+async fn a_value_without_a_name_has_the_name_of_its_second_code() -> Result<(), Box<dyn Error>> {
+    let (_, reports) = answered(&[
+        order("FILLED-1"),
+        String::from("OBX|1|CWE|5196-1^HBsAg^LN||1^^^260385009^Negative^SCT||||||F"),
+        String::from("OBX|2|CWE|5195-3^HBsAg^LN||1^^^N^Negatief||||||F"),
+        String::from("OBX|3|NM|K^^^2823-3^Potassium^LN||5.4|mmol/L|||||F"),
+    ])
+    .await?;
+    let report = reports.first().ok_or("a report")?;
+    let read = observations_of(report)?;
+    let text = |place: usize, element: &str| read.get(place).map(|one| &one[element]["text"]);
+    assert_eq!(Some(&json!("Negative")), text(0, "valueCodeableConcept"));
+    assert_eq!(Some(&json!("Negatief")), text(1, "valueCodeableConcept"));
+    assert_eq!(Some(&json!("Potassium")), text(2, "code"));
+    let values = coded(report, "at0001");
+    assert_eq!(Some(&own("Negative", "1")), values.first(), "{values:?}");
+    assert_eq!(Some(&own("Negatief", "1")), values.get(1), "{values:?}");
+    Ok(())
+}
+
+/// The words of a test that gives no result are a comment, and their code is not stored.
+#[tokio::test]
+async fn the_code_of_a_test_that_gives_no_result_is_never_called_stored()
+-> Result<(), Box<dyn Error>> {
+    let (ack, _) = answered(&[
+        order("FILLED-1"),
+        String::from("OBX|1|NM|2823-3^Potassium^LN||5.4|mmol/L|||||F"),
+        String::from("OBX|2|CWE|2951-2^Sodium^LN||HEM^Haemolysed||||||X"),
+    ])
+    .await?;
+    let errors = segments(&ack, "ERR");
+    let of_it = errors.iter().filter(|error| error.contains("OBX^2^5"));
+    assert_eq!(1, of_it.count(), "one thing is said of it: {ack}");
+    assert!(ack.contains("a code beside them is not stored"), "{ack}");
+    assert!(!ack.contains(WITHOUT_SYSTEM), "{ack}");
+    Ok(())
+}
+
+/// A site can name a coding system, and only the laboratory can send a name.
+#[tokio::test]
+async fn a_value_without_a_name_is_told_when_the_system_is_known() -> Result<(), Box<dyn Error>> {
+    let why = "without a name, so a reader sees the code alone";
+    let mut lane = face_settings(true);
+    lane.source()["test_code_system"] = json!("https://example.org/fhir/CodeSystem/lab-tests");
+    let results = [
+        order("FILLED-1"),
+        String::from("OBX|1|CWE|5196-1^HBsAg^LN||ND||||||F"),
+        String::from("OBX|2|CWE|600-7^Organism^LN||SA^S. aureus||||||F"),
+        String::from("OBX|3|CWE|664-3^Gram stain^LN||POS^^L||||||F"),
+    ];
+    let (ack, _) = answered_to(lane, &results).await?;
+    let one = warned(&ack, why)?;
+    assert!(one.contains("OBX^1^5") && one.contains("OBX^3^5"), "{one}");
+    assert!(!one.contains("OBX^2^"), "{one}");
+    assert!(!ack.contains(WITHOUT_SYSTEM), "{ack}");
     Ok(())
 }

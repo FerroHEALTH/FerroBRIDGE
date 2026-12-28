@@ -109,13 +109,14 @@ impl Face {
         let codes = tests.keys().copied().collect();
         let translated = self.translated(mllp, system, codes).await?;
         name(&mut checked.bundle, system, &translated.found);
-        let about = (message, tally.about.carried.as_slice());
-        let values = local_values::name(&mut checked.bundle, about, &of_the_sender);
+        let named = local_values::name(
+            &mut checked.bundle,
+            (message, &*tally),
+            (of_the_sender.as_str(), mllp.test_code_system.is_some()),
+        );
+        checked.types = named.types;
         tally.asides.extend(told(tests, mllp, &translated));
-        // A site that named the system of this sender's tests knows that its codes are its own.
-        tally
-            .asides
-            .extend(values.filter(|_| mllp.test_code_system.is_none()));
+        tally.asides.extend(named.told);
         if !translated.refused.is_empty() {
             tally.open.push(Open {
                 key: format!("test-concept-map/{}", routed.source.id),
@@ -279,6 +280,11 @@ fn name(bundle: &mut Value, system: &str, translated: &BTreeMap<String, Coding>)
 }
 
 /// Does what [`name`] says to `test`, the `CodeableConcept` of one test.
+///
+/// Its text is the first name its codes have, when the first code has none or all are of the
+/// sender: a reader sees the text, and a code alone says nothing.
+// NOTE: HL7 v2.5.1 chapter 2A, `CWE`: the codes of components 1 and 4 "should be exact
+// synonyms", so the name of the second one is the name of both.
 pub(super) fn complete(
     test: &mut BTreeMap<String, Value>,
     system: &str,
@@ -291,29 +297,37 @@ pub(super) fn complete(
         let system = coding.get("system");
         system.is_none_or(|system| system.as_str() == Some(LOCAL))
     };
+    let name_of = |coding: &Value| {
+        let name = coding.get("display").and_then(Value::as_str);
+        name.map(str::to_owned)
+    };
     let is_named = !codings.iter().all(is_own);
-    let mut first: Option<(String, String)> = None;
+    let is_first_named = codings.first().and_then(name_of).is_some();
+    let name = codings.iter().find_map(name_of);
+    let mut first: Option<String> = None;
     for coding in codings.iter_mut().filter(|coding| is_own(coding)) {
         let Value::Object(coding) = coding else {
             continue;
         };
-        let member = |name: &str| coding.get(name).and_then(Value::as_str).map(str::to_owned);
-        let Some(code) = member("code") else {
+        let Some(code) = coding.get("code").and_then(Value::as_str) else {
             continue;
         };
-        let name = member("display").unwrap_or_else(|| code.clone());
+        first.get_or_insert_with(|| code.to_owned());
         coding.insert(String::from("system"), Value::String(system.to_owned()));
-        first.get_or_insert((code, name));
     }
-    let Some((code, name)) = first.filter(|_| !is_named) else {
-        return;
+    let text = if is_named {
+        name.filter(|_| !is_first_named)
+    } else {
+        if let Some(found) = first.as_ref().and_then(|code| translated.get(code)) {
+            codings.insert(0, written(found));
+        }
+        // The name of the sender is what a reader sees, whatever the code of the map is called.
+        first.map(|code| name.unwrap_or(code))
     };
-    if let Some(found) = translated.get(&code) {
-        codings.insert(0, written(found));
+    if let Some(text) = text {
+        test.entry(String::from("text"))
+            .or_insert(Value::String(text));
     }
-    // The name of the sender is what a reader sees, whatever the code of the map is called.
-    test.entry(String::from("text"))
-        .or_insert(Value::String(name));
 }
 
 /// Returns `coding` as the Bundle holds it.
@@ -427,6 +441,18 @@ mod tests {
             (
                 r#"{"coding":[{"code":"K"},{"code":"2823-3","system":"http://loinc.org"}]}"#,
                 format!(r#"{{"coding":[{{"code":"K","system":"urn:s"}},{loinc}]}}"#),
+            ),
+            (
+                r#"{"coding":[{"code":"K"},{"code":"2823-3","system":"http://loinc.org","display":"Potassium"}]}"#,
+                String::from(
+                    r#"{"coding":[{"code":"K","system":"urn:s"},{"code":"2823-3","system":"http://loinc.org","display":"Potassium"}],"text":"Potassium"}"#,
+                ),
+            ),
+            (
+                r#"{"coding":[{"code":"1"},{"code":"N","display":"Negatief"}]}"#,
+                String::from(
+                    r#"{"coding":[{"code":"1","system":"urn:s"},{"code":"N","display":"Negatief","system":"urn:s"}],"text":"Negatief"}"#,
+                ),
             ),
             (
                 r#"{"coding":[{"display":"Kalium"}]}"#,

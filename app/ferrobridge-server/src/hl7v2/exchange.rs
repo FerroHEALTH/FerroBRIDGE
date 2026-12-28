@@ -42,8 +42,8 @@ use crate::hl7v2::visit::{encounter, stored};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, administered, answer, beside, control, correction, disposition, document, edit,
-    failed, groups, intake, known, origin, parties, pending, repeat, status, uncoded, undated,
-    unitless, untold, vaccination, wait,
+    failed, groups, intake, known, local_values, origin, parties, pending, repeat, status, uncoded,
+    undated, unitless, untold, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -91,6 +91,7 @@ pub(super) enum Run {
 
 /// A mapped message ready for the ingest service, under the settings of its
 /// source.
+#[derive(Clone)]
 pub(super) struct Ready {
     /// The message Bundle, edited as its source says.
     pub(super) bundle: Value,
@@ -107,6 +108,8 @@ pub(super) struct Ready {
     /// What the message alone shows to be wrong with some of its results, while it has
     /// others.
     pub(super) faults: Vec<Fault>,
+    /// The types of its specimens as the maps wrote them.
+    pub(super) types: local_values::Types,
     /// The allergies it brings that a mapping takes.
     pub(super) allergies: Vec<known::allergies::Place>,
     /// The identifier of the message in the bridge.
@@ -119,20 +122,10 @@ impl Ready {
     /// Returns this message with the results `faults` name as their lines alone
     /// ([`marker::state`]).
     pub(super) fn without(&self, read: (&Message, &Zones<'_>), faults: Vec<Fault>) -> Self {
-        let mut bundle = self.bundle.clone();
-        marker::state(&mut bundle, read, &faults);
-        Self {
-            bundle,
-            provenance: self.provenance.clone(),
-            event: self.event,
-            settings: self.settings.clone(),
-            responsible: self.responsible.clone(),
-            beside: self.beside.clone(),
-            faults,
-            allergies: self.allergies.clone(),
-            control: self.control.clone(),
-            underway: Arc::clone(&self.underway),
-        }
+        let mut parted = self.clone();
+        marker::state(&mut parted.bundle, read, &faults);
+        parted.faults = faults;
+        parted
     }
 
     /// Returns whether the intake stores a patient event of the message.
@@ -725,6 +718,7 @@ impl Face {
             message_type,
             mut bundle,
             faults,
+            types,
             ..
         } = checked;
         let visit = self
@@ -788,6 +782,7 @@ impl Face {
             responsible,
             beside,
             faults,
+            types,
             allergies,
             control: control_item,
         };

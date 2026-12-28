@@ -298,15 +298,37 @@ system is another than `L` is stored as sent, also beside one that has none
 A coded value (OBX-5 of the types `CE`, `CWE`, `CNE` and `CF`) and a specimen type (SPM-4) can
 come without a coding system too, such as `SA^S. aureus`. The report is stored: the name is the
 text, or the code when there is no name, and the code stands under the address of the sender,
-also when the source names a `test_code_system`, which is of tests.
-The `AA` has a warning at each such field, until the source names a `test_code_system`. A value
-with the system `L` stands there as well, without a warning.
+also when the source names a `test_code_system`, which is of tests. A code with the system `L`
+stands there as well. `SA^S. aureus` and `SA^S. aureus^L` are one value and one specimen type, so
+a laboratory that begins to send `L` changes no result.
 
-The specimen type in the order itself (OBR-15) is not stored, with or without a coding system.
+**What the sender is told,** one thing at most for each field:
+
+- A code that names no coding system has a warning, until the source names a `test_code_system`.
+  Set that once and the warning ends.
+- A code without a name (`ND`, `1`) has one after that too, also with `L`, because a doctor sees
+  the code alone. The laboratory ends it by sending the name.
+- A specimen code that begins or ends with a space or has two in a row (`WANG ^Wangslijmvlies`)
+  is not stored, and its name is.
 
 **Nothing is read from such a code.** An `S`, a `POS` or a blood group stays the word that was
 sent, no concept map translates it, and no flag is made of it. A doctor reads the name, so let
-the laboratory send one. A specimen type with a code of HL7 table 0487 is that code.
+the laboratory send one.
+
+**A specimen type is a code of HL7 table 0487 only when the laboratory says so** (`HL70487` in
+the third component). `LIQ^Liquor` is cerebrospinal fluid to a Dutch laboratory and "Liquid,
+Unspecified" in that table, so without a system, or with `L`, the name of the laboratory is shown
+and the code is its own.
+
+- **A second code with a coding system** (`SA^S. aureus^^3092008^Staphylococcus aureus^SCT`) has
+  no warning. The laboratory's own code is the `defining_code` and the other stands in
+  `mappings`, so an AQL query has to ask both. When the first code has no name, the name of the
+  second is the text.
+- **A sender that gets another name** (MSH-3, MSH-4) gets another address for its values and its
+  specimen types, also when `test_code_system` keeps the one of its tests: ask for both.
+- **A code means something only with its field and its test.** `K` can be potassium as a test and
+  Klebsiella as a value.
+- The specimen type in the order itself (OBR-15) is not stored, with or without a coding system.
 
 ## Try a message before a sender goes live
 

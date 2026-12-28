@@ -23,7 +23,7 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use super::answer::{Aside, BESIDE_UNFOUND, NOT_FOUND_AGAIN, TAKEN_AS_EARLIER};
 use super::bundle::{
     Entry, corrected, frame, is_called_final, is_open, listed, of_kind, report_of, restated,
-    status_of_correction, unfinished, with_partial, without,
+    status_of_correction, types_in, unfinished, with_partial, without,
 };
 use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, restates, taken};
 use super::disputed::InDispute;
@@ -49,6 +49,7 @@ use crate::facade::ingest::whose::Touch;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, UnmappedEntries, Update};
 use crate::hl7v2::collection;
 use crate::hl7v2::known::open::Open;
+use crate::hl7v2::local_values::Types;
 use crate::hl7v2::pending::Listing;
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
@@ -130,8 +131,8 @@ pub struct Settling<'f> {
     pub(super) dropped_results: BTreeSet<usize>,
     /// What tells the message from every other, when it takes results back.
     pub(super) message: Option<Digest>,
-    /// The codes the message gives a specimen type as local ones.
-    pub(super) local_types: BTreeSet<String>,
+    /// The types of the specimens of the message as the maps wrote them.
+    pub(super) types: Types,
     /// The containers an earlier delivery of the same message changed.
     pub(super) changed_before: BTreeSet<String>,
     /// The entries of the reports that only carry a version without a result that is
@@ -382,13 +383,17 @@ impl<'f> Settling<'f> {
         let mut groups: BTreeMap<Option<usize>, Vec<Sent<'_>>> = BTreeMap::new();
         let reports = of_kind(bundle, REPORT);
         let measured = sent.first().and_then(|one| one.unit.measured.clone());
-        let local_types = self.local_types.clone();
+        let types = self.types.clone();
+        let stood = self
+            .rows
+            .get(row)
+            .map_or_default(|row| types_in(&row.record));
         let frame_of = |one: Option<&Sent<'_>>| {
             let entry = reports
                 .iter()
                 .find(|(place, _, _)| Some(*place) == of_report);
             let entry = entry.or_else(|| one.and_then(|one| one.entries.first()));
-            let read = (bundle, &local_types);
+            let read = (bundle, &types, &stood);
             let said = entry.map_or_default(|entry| frame(facade.store(), read, entry.2));
             let own = one.map(|one| one.unit.measured.clone());
             Frame {

@@ -11,9 +11,9 @@ use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
 
 use super::read::{codes, withdrawn_without_value};
-use crate::hl7v2::local_values::as_sent;
+use crate::hl7v2::local_values::Types;
 use crate::identity::placed::Digest;
-use crate::identity::result::Frame;
+use crate::identity::result::{Frame, ResultRecord};
 use crate::identity::store::Store;
 
 /// The R4 type a specimen is mapped as.
@@ -123,11 +123,12 @@ fn matched<'c, 'b: 'c>(
 ///
 /// A specimen is known by its identifiers, or by all it says when it has none,
 /// and is told of element by element, so that one left empty says nothing. Its type is
-/// digested as it was sent, with the `local_types` of the message: the system the bridge
-/// gives its code says nothing more of the specimen.
+/// digested as the maps wrote it, which `types` holds: the system the bridge gives its code
+/// says nothing more of the specimen. A code with `L` and one without a system are one type,
+/// so of the ways to write it the one is taken that is among those that `stood`.
 pub(super) fn frame(
     store: &dyn Store,
-    (bundle, local_types): (&Value, &BTreeSet<String>),
+    (bundle, types, stood): (&Value, &Types, &BTreeSet<Digest>),
     resource: &Value,
 ) -> Frame {
     let digest = |value: &Value| {
@@ -151,10 +152,16 @@ pub(super) fn frame(
         };
         let told: BTreeMap<String, Digest> = elements(specimen)
             .filter_map(|(name, value)| {
-                let told = if name == "type" {
-                    digest(&as_sent(value, local_types))?
+                let written = url.and_then(|url| types.get(url));
+                let Some(written) = written.filter(|_| name == TYPE) else {
+                    return Some((name, digest(value)?));
+                };
+                let mut ways = written.iter().filter_map(digest);
+                let first = ways.next()?;
+                let told = if stood.contains(&first) {
+                    first
                 } else {
-                    digest(value)?
+                    ways.find(|way| stood.contains(way)).unwrap_or(first)
                 };
                 Some((name, told))
             })
@@ -196,6 +203,21 @@ pub(super) fn frame(
         numbers,
         corrected: corrected(resource),
     }
+}
+
+/// The element of a specimen that is its type.
+const TYPE: &str = "type";
+
+/// Returns the digest of each specimen type the reports of `record` hold, as [`frame`] took
+/// it.
+pub(super) fn types_in(record: &ResultRecord) -> BTreeSet<Digest> {
+    let reports = [&record.reports, &record.withdrawn, &record.unfound];
+    let specimens = reports
+        .into_iter()
+        .flatten()
+        .flat_map(|report| report.frame.specimens.values());
+    let types = specimens.filter_map(|told| told.get(TYPE));
+    types.cloned().collect()
 }
 
 /// Returns the status of `resource` when it says that it was corrected.

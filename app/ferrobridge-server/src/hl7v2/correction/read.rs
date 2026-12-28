@@ -10,6 +10,7 @@
 //! time (OBX-14) is another result. In a report by specimen the OBX segments
 //! between a specimen and its first OBR are of the specimen, and of no order.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::map::zone::Zones;
@@ -18,7 +19,9 @@ use jiff::Timestamp;
 
 use super::plan::Said;
 use super::plan::status::Status;
-use super::quantity::{OF_THE_VALUE, both, fills, joined, number_of, quantity_of, value_of};
+use super::quantity::{
+    OF_THE_VALUE, both, fills, joined, number_of, quantity_of, value_of, value_with_system,
+};
 use crate::hl7v2::absent;
 use crate::hl7v2::layout::Layout;
 use crate::hl7v2::measured::{Stated, stated};
@@ -214,10 +217,16 @@ pub fn orders<'a>(
                     .checked_sub(1)
                     .and_then(|place| measured.get(place)?.as_ref());
                 let device = results.checked_sub(1).and_then(|place| devices.get(place));
+                let has_words = words.contains_key(&results);
                 let line = Read {
                     segment,
+                    value: if has_words {
+                        Cow::Borrowed(written(segment, 5))
+                    } else {
+                        value_with_system(segment, message.delimiters())
+                    },
                     device: device.map_or("", String::as_str),
-                    has_words: words.contains_key(&results),
+                    has_words,
                 };
                 let of_message = (at, control_id);
                 add(order, store, (&line, comments), (results, time, of_message));
@@ -249,6 +258,8 @@ pub fn orders<'a>(
 struct Read<'m> {
     /// The segment.
     segment: &'m Segment,
+    /// Its value (OBX-5) as [`value_with_system`] has it.
+    value: Cow<'m, str>,
     /// The device that measured it ([`Line::device`]).
     device: &'m str,
     /// Whether its value is the words of a test that gives none ([`absent::words`]).
@@ -284,7 +295,7 @@ fn add<'a>(
     let measured = time.map(|time| measured_at(store, time));
     let what = digest(store, WHAT, test_of(segment));
     let valued = segment.field(5).is_some_and(Field::is_valued) && !line.has_words;
-    let value = valued.then(|| value_of(store, segment));
+    let value = valued.then(|| value_of(store, segment, &line.value));
     let (number, how) = number_of(store, segment);
     let number = number.filter(|_| valued);
     let fills = (value.as_ref()).map_or_else(Vec::new, |_| fills(store, segment));
@@ -296,7 +307,10 @@ fn add<'a>(
     let taken = |part: usize, wanted: &dyn Fn(usize) -> bool| -> BTreeSet<Digest> {
         named(segment)
             .filter(|(position, _)| wanted(*position))
-            .map(|(_, text)| text)
+            .map(|(position, text)| match position {
+                5 => format!("OBX-5={}", line.value),
+                _ => text,
+            })
             .chain(comments.iter().cloned())
             .map(|text| digest(store, CONTENT, [part.to_string(), text]))
             .collect()
@@ -607,7 +621,7 @@ pub(in crate::hl7v2) fn identifier(segment: &Segment, field: usize) -> String {
 }
 
 /// The coding system of a sender's own codes (HL7 table 0396).
-const LOCAL: &str = "L";
+pub(super) const LOCAL: &str = "L";
 
 /// What opens the identifier of a test that has a name and no code.
 const NAMED: &str = "name:";
