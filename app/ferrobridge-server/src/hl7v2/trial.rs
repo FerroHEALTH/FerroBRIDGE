@@ -323,6 +323,12 @@ fn untaken(skipped: &Skipped) -> Loss {
                     skipped.resource_type
                 )
             }
+            SkipReason::StoredApart | SkipReason::LeftOutBefore => {
+                format!(
+                    "an earlier delivery was stored without this {}",
+                    skipped.resource_type
+                )
+            }
         },
     }
 }
