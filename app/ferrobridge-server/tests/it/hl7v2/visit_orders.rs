@@ -253,7 +253,6 @@ fn said(
         number: "V-1",
         admitted: &admitted,
         discharged: &discharged,
-        ..Adt::default()
     }
     .said(event)
 }
