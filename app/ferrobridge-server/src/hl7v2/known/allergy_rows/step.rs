@@ -9,14 +9,14 @@ use std::borrow::Cow;
 use ferrobridge_hl7v2::parse::Location;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 
-use crate::failures::words::in_words_key;
+use crate::failures::words::IN_WORDS;
 use crate::hl7v2::known::Note;
 use crate::hl7v2::known::allergies::{Place, Said};
 use crate::hl7v2::known::allergy_words::Word;
 use crate::hl7v2::known::answer::OF_FIRST_DELIVERY;
 use crate::hl7v2::known::beside::{Beside, LookAt};
 use crate::hl7v2::known::open::Open;
-use crate::identity::allergy::Allergy;
+use crate::identity::allergy::{Allergy, Settled};
 use crate::identity::placed::Digest;
 
 /// The words that tell of an allergy kept out of the record for a reason that passes.
@@ -77,10 +77,12 @@ impl Step {
         let allergen = allergen.as_ref().or(number.as_ref());
         let allergen = allergen.map_or_default(ToString::to_string);
         let unstored = format!("allergy/{}/{patient}/{allergen}", one.allergy.sender);
-        let words = one.allergy.words();
-        let in_words = words
-            .filter(|_| !place.names_an_allergen())
-            .map(|words| in_words_key(&words));
+        // An answer holds for this patient and these words, also in a later version.
+        let is_answered = (known.as_ref()).is_some_and(|(known, _)| {
+            known.answered.is_some() && known.allergen == one.allergy.allergen
+        });
+        let in_words = (!place.is_known && !is_answered)
+            .then(|| format!("allergy/{}/{allergen}/{IN_WORDS}", one.allergy.sender));
         let resource = known.as_ref();
         let resource = resource.and_then(|(known, _)| known.resource.as_deref());
         Self {
@@ -120,7 +122,8 @@ impl Step {
                     "{}: {reason}. It stands in the composition {composition}",
                     self.fields
                 )),
-                composition: Some(composition),
+                composition: Some(composition.clone()),
+                asks: vec![composition],
             },
         })
     }
@@ -163,11 +166,14 @@ impl Step {
         // A server that gives no answer now takes back nothing it said of the same allergen.
         let was_known =
             known.is_some_and(|known| known.is_known && known.allergen == self.allergy.allergen);
+        let answered = known.filter(|known| known.allergen == self.allergy.allergen);
+        let answered = answered.and_then(|known| known.answered);
         Allergy {
             resource: resource.filter(|_| version.is_some()),
             version,
             number: self.allergy.number.clone().or(number),
             is_known: self.allergy.is_known || was_known,
+            answered: answered.filter(|one| *one == Settled::Allergen),
             ..self.allergy.clone()
         }
     }

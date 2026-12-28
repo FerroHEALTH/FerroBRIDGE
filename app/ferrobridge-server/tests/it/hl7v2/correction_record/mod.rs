@@ -18,7 +18,7 @@ mod another;
 mod apart;
 mod beside;
 mod devices;
-mod disputed;
+pub(super) mod disputed;
 mod doctors;
 mod ended;
 mod ids;

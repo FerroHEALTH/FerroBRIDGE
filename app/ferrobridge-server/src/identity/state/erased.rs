@@ -16,6 +16,7 @@ use sqlx::PgConnection;
 use super::rows::checked;
 use super::{StateStore, numbers};
 use crate::cdr::ids::EhrId;
+use crate::failures::words::IN_WORDS;
 use crate::identity::allergy::Allergies;
 use crate::identity::death::DeathRecord;
 use crate::identity::erased::{Erased, Forgets, left};
@@ -233,6 +234,32 @@ async fn remove(
 /// Removes what the failures queue lists of what is `gone`. Who decided what stays in
 /// the record of the operators' actions, which names no patient.
 async fn failures(connection: &mut PgConnection, gone: &Gone) -> Result<(), StoreError> {
+    // An entry on the words of a sender asks about several patients, and stays for the others.
+    sqlx::query(
+        "WITH stay AS ( \
+           SELECT id, ARRAY(SELECT one FROM UNNEST(asked) WITH ORDINALITY AS asks(one, place) \
+             WHERE one <> ALL($1) ORDER BY place) AS asked \
+           FROM failure WHERE reason_code = $2 AND asked && $1), \
+         kept AS ( \
+           UPDATE failure SET asked = stay.asked, \
+             answered = ARRAY(SELECT one FROM UNNEST(answered) AS one WHERE one <> ALL($1)), \
+             reason = CASE WHEN composition = ANY($1) \
+               THEN replace(reason, composition, stay.asked[cardinality(stay.asked)]) \
+               ELSE reason END, \
+             composition = CASE WHEN composition = ANY($1) \
+               THEN stay.asked[cardinality(stay.asked)] ELSE composition END, \
+             state = CASE WHEN state NOT IN ('resolved', 'dismissed') \
+               AND stay.asked <@ answered THEN 'resolved' ELSE state END \
+           FROM stay WHERE stay.id = failure.id AND cardinality(stay.asked) > 0 \
+           RETURNING failure.id) \
+         DELETE FROM failure_history USING kept WHERE failure_id = kept.id \
+           AND EXISTS (SELECT 1 FROM UNNEST($1) AS gone(one) WHERE strpos(detail, gone.one) > 0) \
+           AND kind = 'refused'",
+    )
+    .bind(&gone.containers)
+    .bind(IN_WORDS)
+    .execute(&mut *connection)
+    .await?;
     // NOTE: no specification governs this: our own design; the failures of the change feed and
     // of the intake go with the event and the work item they belong to.
     sqlx::query(
@@ -243,16 +270,6 @@ async fn failures(connection: &mut PgConnection, gone: &Gone) -> Result<(), Stor
     )
     .bind(&gone.containers)
     .bind(&gone.entries)
-    .execute(&mut *connection)
-    .await?;
-    // An entry on the words of a sender asks about several patients, and stays for the others.
-    sqlx::query(
-        "UPDATE failure SET asked = ARRAY( \
-           SELECT one FROM UNNEST(asked) WITH ORDINALITY AS asks(one, place) \
-           WHERE one <> ALL($1) ORDER BY place) \
-         WHERE asked && $1",
-    )
-    .bind(&gone.containers)
     .execute(&mut *connection)
     .await?;
     Ok(())

@@ -322,6 +322,7 @@ impl Queue {
                 })
                 .collect::<Result<_, sqlx::Error>>()?,
             similar: similar.into_iter().map(i64::cast_unsigned).collect(),
+            asks: self.asked(id).await?,
         }))
     }
 

@@ -189,6 +189,7 @@ impl Due {
                 code: plan::BEGINS_AT_ITS_END,
                 reason: why.into(),
                 composition: None,
+                asks: Vec::new(),
             });
         }
         if self.keeps_start {
@@ -206,6 +207,7 @@ impl Due {
                 code: places::DIFFERS,
                 reason: differs.why().into(),
                 composition: None,
+                asks: Vec::new(),
             });
         }
         self.death.tell(Some(&key), tally);

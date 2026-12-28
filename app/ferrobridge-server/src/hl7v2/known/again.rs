@@ -139,6 +139,7 @@ impl Settling<'_> {
                 code,
                 reason: Cow::Borrowed(reason),
                 composition: Some(visit.clone()),
+                asks: Vec::new(),
             });
         }
         self.turn_away_changes(Word::NotChanged, |_, container| {
@@ -197,6 +198,7 @@ impl Settling<'_> {
                 code,
                 reason: Cow::Owned(format!("{who}{reason}")),
                 composition: None,
+                asks: Vec::new(),
             });
             let segment = (at.segment.to_string(), at.sequence);
             self.allergies.handled.push(segment);

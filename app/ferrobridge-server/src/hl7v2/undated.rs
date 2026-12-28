@@ -100,6 +100,7 @@ pub(super) fn listed(
         code: "vaccination-date-left-out",
         reason: Cow::Owned(format!("{}: {NO_DATE}. {COMPARE}", places.join(", "))),
         composition: None,
+        asks: Vec::new(),
     })
 }
 

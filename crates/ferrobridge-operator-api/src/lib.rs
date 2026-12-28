@@ -59,4 +59,3 @@ pub mod sources;
 pub mod templates;
 pub mod test_cases;
 pub mod trial;
-pub mod words;

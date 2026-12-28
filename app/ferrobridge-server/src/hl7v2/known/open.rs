@@ -35,6 +35,8 @@ pub struct Open {
     pub reason: Cow<'static, str>,
     /// The composition it is about, when it is about one.
     pub composition: Option<String>,
+    /// The compositions a person answers about one by one, for an entry on allergies in words.
+    pub asks: Vec<String>,
 }
 
 /// A vaccination or an allergy of the message that stands with other content.
@@ -153,6 +155,7 @@ impl Settling<'_> {
                 code,
                 reason: changed.reason,
                 composition: Some(changed.composition),
+                asks: Vec::new(),
             });
             let at = changed.at.clone();
             self.notes.push((at, Note::Changed(changed.why)));

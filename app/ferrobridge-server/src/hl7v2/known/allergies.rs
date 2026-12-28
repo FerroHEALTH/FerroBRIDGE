@@ -26,9 +26,9 @@ use crate::hl7v2::answer::Settled;
 use crate::hl7v2::beside::{FORMALISM, written};
 use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::said::{component, digest, named, number, valued};
-use crate::identity::allergy::{Allergies, Allergy, SettledWords};
+use crate::identity::allergy::{Allergies, Allergy};
 use crate::identity::placed::{Digest, Key};
-use crate::identity::store::{Store, StoreError};
+use crate::identity::store::Store;
 use crate::terminology::Translator;
 
 /// The R4 type an allergy is mapped as.
@@ -80,39 +80,6 @@ pub(in crate::hl7v2) struct Place {
     /// Whether the terminology server knows its allergen. Where it does not, or did not say,
     /// nothing tells whether the allergen is one, whatever stands beside it.
     pub(super) is_known: bool,
-    /// Whether a person said that these words of the sender name an allergen.
-    pub(super) is_settled: bool,
-}
-
-impl Place {
-    /// Whether its allergen is one: the terminology server knows it, or a person said so.
-    pub(super) const fn names_an_allergen(&self) -> bool {
-        self.is_known || self.is_settled
-    }
-}
-
-/// Returns `places` as a person settled the words of each, which `sender` sends in
-/// `message`.
-///
-/// # Errors
-///
-/// Returns [`StoreError`] when the store cannot be read.
-pub(super) async fn as_settled(
-    message: &Message,
-    places: &[Place],
-    sender: (&str, &str),
-    store: &dyn Store,
-) -> Result<Vec<Place>, StoreError> {
-    let words = |place: &Place| {
-        let said = said(message, place, sender, store)?;
-        said.allergy.words().filter(|_| !place.is_known)
-    };
-    let named = SettledWords::named(store, places.iter().filter_map(words).collect()).await?;
-    let settled = places.iter().map(|place| Place {
-        is_settled: words(place).is_some_and(|words| named.contains(&words)),
-        ..place.clone()
-    });
-    Ok(settled.collect())
 }
 
 /// Returns the allergies of `message` that a mapping takes, by the elements its
@@ -167,7 +134,6 @@ pub(in crate::hl7v2) async fn brought(
             url: url.clone(),
             text: written(sent, separator),
             is_known,
-            is_settled: false,
         });
     }
     Ok(found)
@@ -318,7 +284,7 @@ pub(super) fn said(
                 Err(Word::Erroneous)
             } else if is_called_erroneous(message, (place, segment)) {
                 Err(Word::CalledErroneous)
-            } else if place.names_an_allergen() || is_stated(segment) {
+            } else if place.is_known || is_stated(segment) {
                 Ok(act)
             } else {
                 Err(Word::Undecided)
@@ -598,7 +564,6 @@ mod tests {
             url: String::new(),
             text: String::new(),
             is_known,
-            is_settled: false,
         };
         let store = MemoryStore::default();
         said(&message, &place, ("ADT", "NORTHLAB"), &store).expect("an allergy")

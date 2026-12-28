@@ -123,6 +123,7 @@ impl Face {
                 code: "test-map-unanswered",
                 reason: Cow::Borrowed(LOOK_AT_THE_MAP),
                 composition: None,
+                asks: Vec::new(),
             });
         }
         Ok(())

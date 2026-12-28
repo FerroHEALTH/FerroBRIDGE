@@ -254,6 +254,7 @@ impl HeldBack {
                 self.reason
             )),
             composition: None,
+            asks: Vec::new(),
         })
     }
 }

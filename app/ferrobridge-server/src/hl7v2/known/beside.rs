@@ -127,6 +127,7 @@ impl Beside {
                 code: CODE,
                 reason: Cow::Owned(format!("{who}{}", self.reason())),
                 composition: Some(composition),
+                asks: Vec::new(),
             },
         }
     }

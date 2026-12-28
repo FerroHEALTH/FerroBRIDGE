@@ -31,6 +31,7 @@
 //! replica runs the running revision ([`watch`]). No specification governs
 //! the operator surface: our own design.
 
+mod answer;
 pub mod audit;
 mod connections;
 pub mod etl;
@@ -58,7 +59,6 @@ pub mod templates;
 pub mod test_cases;
 mod trial;
 pub mod watch;
-mod words;
 
 use std::sync::Arc;
 
@@ -570,15 +570,6 @@ pub(crate) fn mounted(
     .merge(sources::routes(state.sources().cloned(), smart))
     .merge(trial::routes(
         (state.sources().cloned(), state.hl7v2_face().cloned()),
-        smart,
-    ))
-    .merge(words::routes(
-        (
-            state
-                .store()
-                .map(|store| Arc::new(crate::failures::queue::Queue::new(store.pool().clone()))),
-            state.facade().cloned(),
-        ),
         smart,
     ))
     .merge(inbound::routes(state.intake().cloned(), smart))

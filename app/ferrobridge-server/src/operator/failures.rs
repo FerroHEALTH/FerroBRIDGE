@@ -30,11 +30,11 @@ use ferrohealth_smart::resource::Access;
 use http::StatusCode;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 
+use super::answer::answer;
 use super::guard::audited;
 use super::lane::{Lane, Optional};
 use super::refused::Refused;
 use super::save::{reasoned, subject_of};
-use super::words;
 use crate::change_feed::ReaderName;
 use crate::change_feed::dead_letter::DeadLetters;
 use crate::etl::launch::Launcher;
@@ -105,6 +105,7 @@ pub(super) fn routes(failures: Failures) -> Router {
         .route("/operator/failures/{id}", get(one))
         .route("/operator/failures/{id}/notes", post(note))
         .route("/operator/failures/{id}/move", post(carry))
+        .route("/operator/failures/{id}/answer", post(answer))
         .route("/operator/failures/patient-records/check", post(check))
         .with_state(failures)
 }
@@ -564,9 +565,8 @@ async fn lane_settled(
             _,
             _,
         ) => {
-            if let (failures::Lane::Hl7v2, Some(facade)) = (target.lane, facade)
-                && words::still_asks(queue, facade, target.id).await?
-            {
+            let question = queue.question(target.id).await;
+            if question.map_err(|error| unavailable(&error))?.is_some() {
                 return Ok(OutcomeKind::NeedsDecision);
             }
             if let (failures::Lane::Hl7v2, Some(facade)) = (target.lane, facade)
