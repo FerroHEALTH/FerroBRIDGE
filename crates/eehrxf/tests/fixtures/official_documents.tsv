@@ -376,8 +376,6 @@ Bundle-HDR-Luigi-De-Luca-Example.json	Composition.section.code.coding.display	11
 Bundle-HDR-Luigi-De-Luca-Example.json	Composition.section.code.coding.system	10	told
 Bundle-HDR-Luigi-De-Luca-Example.json	Composition.section.title	10	told
 Bundle-HDR-Luigi-De-Luca-Example.json	Composition.title	1	told
-Bundle-HDR-Luigi-De-Luca-Example.json	Condition.clinicalStatus.coding.code	1	told
-Bundle-HDR-Luigi-De-Luca-Example.json	Condition.clinicalStatus.coding.system	1	told
 Bundle-HDR-Luigi-De-Luca-Example.json	Encounter.reasonCode.coding.code	1	told
 Bundle-HDR-Luigi-De-Luca-Example.json	Encounter.reasonCode.coding.display	1	told
 Bundle-HDR-Luigi-De-Luca-Example.json	Encounter.reasonCode.coding.system	1	told
@@ -463,8 +461,6 @@ Bundle-HDR-Paolo-Marcheschi-Example.json	Composition.section.code.coding.display
 Bundle-HDR-Paolo-Marcheschi-Example.json	Composition.section.code.coding.system	8	told
 Bundle-HDR-Paolo-Marcheschi-Example.json	Composition.section.title	9	told
 Bundle-HDR-Paolo-Marcheschi-Example.json	Composition.title	1	told
-Bundle-HDR-Paolo-Marcheschi-Example.json	Condition.clinicalStatus.coding.code	1	told
-Bundle-HDR-Paolo-Marcheschi-Example.json	Condition.clinicalStatus.coding.system	1	told
 Bundle-HDR-Paolo-Marcheschi-Example.json	Condition.language	1	told
 Bundle-HDR-Paolo-Marcheschi-Example.json	Organization.address.city	1	#3634
 Bundle-HDR-Paolo-Marcheschi-Example.json	Organization.address.line	1	#3634
