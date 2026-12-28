@@ -12,6 +12,7 @@ use fhir_types::codec::Value;
 use crate::facade::ingest::Ingested;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::trial::Trial;
+use crate::hl7v2::known::beside::Twice;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
 use crate::hl7v2::{collection, correction, known, times, untold};
@@ -90,6 +91,14 @@ pub struct Tally {
 }
 
 impl Tally {
+    /// Notes what the message stored although it may stand in the record twice.
+    pub(in crate::hl7v2) fn twice(&mut self, twice: Vec<Twice>) {
+        for one in twice {
+            self.notes.push((one.at, known::Note::Beside));
+            self.open.push(one.open);
+        }
+    }
+
     /// Notes what the sender is told of what the record held before: of its
     /// `results`, of which the maps wrote `bundle`, and of its documents and
     /// vaccinations.

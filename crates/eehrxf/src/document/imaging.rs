@@ -148,20 +148,27 @@ const WORDED: [&str; 6] = [
     "history",
     "procedure",
     "comparison",
-    "findings",
-    "impression",
+    FINDINGS,
+    IMPRESSION,
     "recommendation",
 ];
+
+/// The section of [`WORDED`] that holds the findings, with what qualifies them.
+const FINDINGS: &str = "findings";
 
 /// The section of [`WORDED`] that holds the conclusion of the report.
 const IMPRESSION: &str = "impression";
 
 /// The section and the text of each kind of note the value set has no code for.
 /// Its text stands before the words, so a possible diagnosis is not read as the
-/// conclusion.
-const NAMED: [(&str, &str); 3] = [
+/// conclusion, and what limits the findings stands with them under its own name.
+const NAMED: [(&str, &str); 7] = [
     ("history", "Clinical indication"),
     ("procedure", "Procedure summary"),
+    (FINDINGS, "Comment"),
+    (FINDINGS, "Confounding factors"),
+    (FINDINGS, "Imaging quality"),
+    (FINDINGS, "Imaging quality description"),
     (IMPRESSION, "Imaging differential diagnosis"),
 ];
 
@@ -200,20 +207,29 @@ pub(super) fn worded(form: &Form, report: &DiagnosticReport) -> Vec<Section> {
                 );
                 words.extend(report.conclusion_code.iter().filter_map(words_of));
             }
-            for (_, name) in NAMED.iter().filter(|(slice, _)| *slice == slot.slice) {
-                let named = notes_of(report, |kind| is_named(kind, name));
-                words.extend(named.iter().map(|text| format!("{name}: {text}")));
+            let kinds = NAMED.iter().filter(|(slice, _)| *slice == slot.slice);
+            let marked = kinds.flat_map(|(_, name)| {
+                let texts = notes_of(report, |kind| is_named(kind, name));
+                texts.into_iter().map(move |text| format!("{name}: {text}"))
+            });
+            let marked: Vec<String> = marked.collect();
+            if words.is_empty() && marked.is_empty() && !required(slot.slice) {
+                return None;
             }
-            if words.is_empty() {
-                return required(slot.slice).then(|| {
-                    Section::new(slot, vec![String::from(NOT_RECORDED)])
-                        .empty_because(EmptyReason::Unavailable)
-                });
-            }
+            // What qualifies the findings does not stand in for them. In the other sections
+            // a note that is marked by its text is the content.
+            let is_content = slot.slice != FINDINGS && !marked.is_empty();
+            let section = if words.is_empty() && !is_content {
+                Section::new(slot, vec![String::from(NOT_RECORDED)])
+                    .empty_because(EmptyReason::Unavailable)
+            } else {
+                Section::new(slot, Vec::new())
+            };
             Some(
                 words
                     .into_iter()
-                    .fold(Section::new(slot, Vec::new()), Section::with_note),
+                    .chain(marked)
+                    .fold(section, Section::with_note),
             )
         })
         .collect()

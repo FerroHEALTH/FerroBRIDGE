@@ -47,6 +47,9 @@ const FINAL: &str = "at0018";
 /// Why a result of a report that was entered in error writes no row.
 const REPORT_IN_ERROR: &str = "the laboratory report was entered in error";
 
+/// Why a result of a test that was cancelled writes no row.
+const TEST_CANCELLED: &str = "the laboratory test was cancelled";
+
 /// Returns why a value below `nodes`, itself among them, writes no row; `None`
 /// when it says something that happened to the person.
 pub(crate) fn left_out<'a>(
@@ -61,7 +64,7 @@ pub(crate) fn left_out<'a>(
             another(class, node).or_else(|| match class {
                 "ACTION" => unperformed(node),
                 "CLUSTER" => unfinished(node, &nodes),
-                "OBSERVATION" => taken_back(node),
+                "OBSERVATION" => taken_back(node).or_else(|| cancelled(&nodes)),
                 "INTERVAL_EVENT" => summary(node, zone),
                 _ => None,
             })
@@ -115,6 +118,16 @@ fn taken_back(observation: &Value) -> Option<&'static str> {
         .then_some(REPORT_IN_ERROR)
 }
 
+/// Returns the reason a value below `nodes` writes no row when the test of its event was
+/// cancelled, whatever the status of the result itself is.
+// NOTE: openEHR CKM, laboratory_test_result.v1 at0073, at0074: a test that was cancelled gave no
+// result, so a result that says it is final contradicts it.
+fn cancelled(nodes: &[&Value]) -> Option<&'static str> {
+    of_its_test(nodes)
+        .any(|status| code_of(LOCAL, Some(status)) == Some("at0074"))
+        .then_some(TEST_CANCELLED)
+}
+
 /// What one status says of a laboratory result.
 enum Stage {
     /// It is complete and verified.
@@ -128,7 +141,8 @@ enum Stage {
 /// Returns the reason a laboratory result in `cluster`, which stands below `nodes`,
 /// writes no row: the row reads as final, so a status has to say so.
 ///
-/// Its own status counts, and that of its test where it states none. Several can
+/// Its own status counts, and that of its test where it states none; a test that was
+/// [`cancelled`] is asked before. Several can
 /// stand beside each other: one finished status is enough, one that is open
 /// decides against it, and words decide nothing. The FHIR route takes the same
 /// statuses (`final`, `amended`, `corrected`).
@@ -169,7 +183,7 @@ fn of_the_result(status: &Value) -> Stage {
         Some("at0015") => Stage::Open("the laboratory result is still to come"),
         Some("at0016" | "at0017") => Stage::Open("the laboratory result is not final"),
         Some("at0022") => Stage::Open("the laboratory result was entered in error"),
-        Some("at0023") => Stage::Open("the laboratory test was cancelled"),
+        Some("at0023") => Stage::Open(TEST_CANCELLED),
         _ => Stage::Unknown,
     }
 }
@@ -182,7 +196,7 @@ fn of_the_test(status: &Value) -> Stage {
         Some("at0038" | "at0040" | "at0115" | "at0119") => Stage::Finished,
         Some("at0107") => Stage::Open("the laboratory result is still to come"),
         Some("at0037" | "at0120") => Stage::Open("the laboratory result is not final"),
-        Some("at0074") => Stage::Open("the laboratory test was cancelled"),
+        Some("at0074") => Stage::Open(TEST_CANCELLED),
         Some("at0116") => Stage::Open(REPORT_IN_ERROR),
         _ => Stage::Unknown,
     }
@@ -398,6 +412,10 @@ mod tests {
         );
         assert!(result_of(&[of("at0016")], &[of("at0038")]).is_some());
         assert_eq!(None, result_of(&[of("at0018")], &[of("at0037")]));
+        assert!(
+            result_of(&[of("at0018")], &[of("at0074")]).is_some(),
+            "a cancelled test has no result"
+        );
     }
 
     #[test]

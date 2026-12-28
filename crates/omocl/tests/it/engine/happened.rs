@@ -181,9 +181,35 @@ async fn a_result_without_a_status_is_as_final_as_its_test() -> Result<(), Box<d
     for last in ["at0038", "at0040", "at0115", "at0119"] {
         assert_eq!(all, rows_of(last).await?, "{last}");
     }
-    for open in ["at0107", "at0037", "at0120", "at0074"] {
+    for open in ["at0107", "at0037", "at0120"] {
         assert_eq!(all - 1, rows_of(open).await?, "{open}");
     }
+    assert_eq!(0, rows_of("at0074").await?, "the test was cancelled");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_final_result_of_a_cancelled_test_writes_no_row_and_is_counted()
+-> Result<(), Box<dyn Error>> {
+    let index = template()?;
+    let built = composition(&index, &flat(&[], &[])?)?;
+    let stub = StubSource::laboratory()?;
+    let cancelled = edited(&built, |composition| {
+        let event = &mut composition["content"][0]["data"]["events"][0];
+        let items = event["data"]["items"].as_array_mut().expect("the items");
+        items.push(json!({"_type": "ELEMENT", "archetype_node_id": "at0073",
+            "name": {"_type": "DV_TEXT", "value": "Overall test status"},
+            "value": coded("local", "at0074")}));
+    });
+    let (graph, refusals) = outcome(&[], &index, &cancelled, &stub).await?;
+    assert!(refusals.is_empty(), "left out is no refusal: {refusals:?}");
+    assert_eq!(0, rows(&graph, "measurement").len());
+    let left_out = graph.report().left_out();
+    let reasons: BTreeSet<&str> = (left_out.keys())
+        .map(|(_mapping, reason)| reason.as_str())
+        .collect();
+    let reason = "the laboratory test was cancelled";
+    assert_eq!(BTreeSet::from([reason]), reasons);
     Ok(())
 }
 

@@ -80,6 +80,9 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   before answers `404`.
 - [The patient definition](#the-patient-definition-0045): 0.0.45 writes patients under the
   definition FerroEHR uses.
+- During a rolling upgrade to 0.0.46, a replica of an earlier version cannot read what a newer one
+  claims for a letter, vaccinations or an allergy, and answers `AR` to HL7 v2 messages about them
+  until it is replaced; their senders send them again.
 - [Your own ADL 1.4 files](#your-own-adl-14-files-0046): 0.0.46 does not start the operations with
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or

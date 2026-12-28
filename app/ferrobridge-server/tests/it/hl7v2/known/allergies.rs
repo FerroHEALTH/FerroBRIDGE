@@ -8,6 +8,7 @@
 
 mod apart;
 mod kept_out;
+mod replicas;
 
 use std::error::Error;
 use std::sync::Arc;

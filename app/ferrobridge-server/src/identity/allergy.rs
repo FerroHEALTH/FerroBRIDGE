@@ -51,6 +51,17 @@ impl Allergy {
         (self.shared.iter().zip(&other.shared)).all(|(own, other)| own.is_none() || own == other)
     }
 
+    /// Whether `other` can be this allergy: the same sender states the same number, or
+    /// the same allergen and no two numbers that tell them apart.
+    #[must_use]
+    pub fn may_be(&self, other: &Self) -> bool {
+        let is_one = |own: &Option<Digest>, other: &Option<Digest>| own.is_some() && own == other;
+        let is_apart = self.number.is_some() && other.number.is_some();
+        self.sender == other.sender
+            && (is_one(&self.number, &other.number)
+                || (is_one(&self.allergen, &other.allergen) && !is_apart))
+    }
+
     /// Returns this allergy once its sender stated it `again` with nothing to write:
     /// the later time counts, so an older message no longer changes it.
     #[must_use]

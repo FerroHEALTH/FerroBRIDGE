@@ -150,8 +150,12 @@ and the answer names the others.
 
 A panel is an event of its own, named by its code, with its members as analytes. An organism
 with its antibiotic results listed under it is one event, which holds the organism and its
-results. A panel with no value of its own has no place for its status, its interpretation and
-its notes, and the answer names each.
+results. A panel with no value of its own has no place for its status, its interpretation, its
+notes, its method and its time of issue, and the answer names each.
+
+Of every result, listed by the report or by a panel, the answer names the `performer`, the
+`specimen`, each `component` and the `dataAbsentReason` as not stored. The specimens the report
+itself lists are stored.
 
 A panel that is `entered-in-error` or `cancelled` is refused unless each of its members is one
 of the two as well, with a value of its own or without. A member that is `final` would read as a

@@ -96,6 +96,7 @@ pub(super) fn taken_over() -> Refused {
             "another delivery about the same thing is in flight, so nothing is committed; retry once it settles",
         ),
     )
+    .with_cause(Cause::TakenOver)
 }
 
 /// Returns the refusal of a delivery that commits a source its claim does
