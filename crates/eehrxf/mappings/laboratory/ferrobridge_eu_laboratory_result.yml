@@ -632,8 +632,8 @@ mappings:
                   openehr: "$openehrRoot"
                   type: "NONE"
                 openehrCondition:
-                  targetRoot: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
-                  targetAttribute: "uid/value"
+                  targetRoot: "$openehrRoot"
+                  targetAttribute: "data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/uid/value"
                   operator: "not of"
                   criteria: "ferrobridge:result-of-its-group"
                 followedBy:
