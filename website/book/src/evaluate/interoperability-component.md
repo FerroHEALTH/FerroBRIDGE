@@ -290,8 +290,17 @@ an R4 `DiagnosticReport` that claims no profile, since no HL7 Europe guide
 profiles one. It is `final` only when the record holds a person's judgement:
 an electrocardiogram that only the device has read is `partial`, with the
 device's words as a result that says so, and one nobody has read is
-`unknown`. The report does not carry the measurements yet and says so in its
-text. The imaging report is
+`unknown`. Each global value of the electrocardiogram and each volume, flow, pressure
+and ratio of the spirometry is a result of the report with its unit, its code
+and the time of its event; a predicted value and the kind of test stand
+beside the value as components, and the technical quality, the remark and the
+name of the event in its `note`. The report's text names what it does not
+show, such as the values per lead. Coming in, a measurement that was withdrawn,
+that is of another time than its report, or that is `preliminary` in a report a
+person concluded is left out, and the answer names it. What its `note` says is
+stored in the comment of the event, and goes out again with each measurement. An
+app that draws a measurement over time reads the `note` too: a value after a
+bronchodilator has the same code as one before it. The imaging report is
 [mapped from and into openEHR](imaging-mapping.md) through the shipped
 imaging project, over FerroBRIDGE's template of published CKM archetypes,
 and received as a `BundleReportEuImaging`. The discharge report is
