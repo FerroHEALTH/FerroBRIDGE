@@ -602,7 +602,7 @@ async fn lane_settled(
 async fn unasked(queue: &Queue, target: &Target) -> Result<OutcomeKind, Refused> {
     let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
     let key = std::slice::from_ref(&target.record_key);
-    let closed = close_unasked(&mut tx, Some(key), "no patient has these words any more").await;
+    let closed = close_unasked(&mut tx, key, "no patient has these words any more").await;
     let is_closed = closed.map_err(|error| unavailable(&error))?;
     tx.commit().await.map_err(|error| unavailable(&error))?;
     Ok(if is_closed {

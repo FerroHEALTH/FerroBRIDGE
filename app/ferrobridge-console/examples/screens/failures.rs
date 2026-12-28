@@ -299,8 +299,9 @@ fn misfiled() -> Failure {
     }
 }
 
-/// The words of one sender with three patients, and an allergy in words beside another one.
-const IN_WORDS: [Fixture; 2] = [
+/// The words of one sender with three patients, an allergy in words beside another one, and words
+/// nobody has any more, whose last message was blanked.
+const IN_WORDS: [Fixture; 3] = [
     (
         3112,
         failures::Lane::Hl7v2,
@@ -323,6 +324,19 @@ const IN_WORDS: [Fixture; 2] = [
         "the record of this patient holds this allergy beside another one, and its allergen is in words: open the composition in the application that shows the record, look whether it names an allergen, and answer that in the entry of the failures queue",
         "2026-12-18T09:30:00Z",
         "2026-12-18T09:30:00Z",
+        1,
+        failures::State::NeedsDecision,
+        None,
+    ),
+    (
+        3114,
+        failures::Lane::Hl7v2,
+        "erased",
+        Some("ADT^A08"),
+        "allergy-stored-in-words",
+        "ADT^SYNTHETIC-GENERAL-HOSPITAL-NORTH: AL1-3: this is stored as an allergy, and its allergen is in words: read it in the application that shows the record, and answer in the console what it says",
+        "2026-12-18T07:00:00Z",
+        "2026-12-18T07:00:00Z",
         1,
         failures::State::NeedsDecision,
         None,
@@ -551,6 +565,7 @@ pub(super) async fn mount(bridge: &MockServer) {
             &IN_WORDS[1],
             &[("e8cb05d4-6f71-4092-83a4-b5c6d7e8f90a", ehrs[0], None)],
         ),
+        in_words(&IN_WORDS[2], &[]),
     ] {
         Mock::given(method("GET"))
             .and(path(format!("/operator/failures/{}", failure.summary.id)))

@@ -369,7 +369,7 @@ async fn an_allergen_that_is_gone_is_said_to_be_gone() -> Result<(), Box<dyn Err
 /// The number (IAM-7) of words that a person said to be none comes back with an allergen.
 #[tokio::test]
 async fn an_allergen_under_the_number_of_answered_words_is_stored() -> Result<(), Box<dyn Error>> {
-    for action in ["A", "U"] {
+    for action in ["A", "U", "X"] {
         let Some(ward) = Ward::open().await? else {
             return Ok(());
         };

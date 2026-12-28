@@ -126,6 +126,7 @@ This concerns every bridge that takes allergies over HL7 v2.
 3. Open each entry `allergy-stored-in-words` after the upgrade. An open one lists every patient who
    has these words, also those from before. Answer for each one:
    [allergies in words](hl7v2-face.md) says how. An entry nobody has the words of any more is closed.
+   One that stays open and lists nobody says what to look at before you dismiss it.
 4. Look at the dismissed ones too. When somebody dismissed "no known allergies" by mistake, the allergy
    still stands in the record of each patient the entry lists, and you can answer there.
 

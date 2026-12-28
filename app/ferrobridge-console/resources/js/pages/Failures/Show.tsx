@@ -28,7 +28,16 @@ import { useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
 import { AllergyQuestions } from '@/lib/allergy';
-import { AssignDialog, SettleDialog, assigneeName, failureLabel, isOpen, stateTones } from '@/lib/failures';
+import {
+    AssignDialog,
+    SettleDialog,
+    assigneeName,
+    failureLabel,
+    isMessageGone,
+    isOnWords,
+    isOpen,
+    stateTones,
+} from '@/lib/failures';
 import { shortId } from '@/lib/runs';
 import type { Assignee, Failure } from '@/types/failures';
 
@@ -97,7 +106,9 @@ export default function FailuresShow({
     const decided = failure.lane === 'patient-record';
     const movable = failure.reason_code === 'another-persons-record';
     // An answer alone closes an entry on allergies in words.
-    const asks = (failure.asks ?? []).length > 0;
+    const asks = isOnWords(failure);
+    // Nobody has the words any more, as far as the bridge finds: there is nothing to answer.
+    const unasked = asks && (failure.asks ?? []).length === 0;
     const title = asks ? t.allergy.title : failure.reason;
     const name = (subject: string) => assigneeName(subject, assignees);
     const column = [failure.place.table, failure.place.column].filter(Boolean).join('.');
@@ -109,7 +120,9 @@ export default function FailuresShow({
             : []),
     ];
     const record: Definition[] = [
-        { id: 'record', label: t.record, value: <code className="break-all">{failure.record}</code> },
+        isMessageGone(failure)
+            ? { id: 'record', label: t.lastMessage, value: t.notKept }
+            : { id: 'record', label: t.record, value: <code className="break-all">{failure.record}</code> },
         // The record of a decision, and the question on an allergy, name the composition already.
         ...(failure.composition && !decided && !asks
             ? [
@@ -167,7 +180,7 @@ export default function FailuresShow({
                     live
                         ? [
                               { id: 'assign', label: `${f.assign}…`, onSelect: () => setOpen('assign') },
-                              ...(asks
+                              ...(asks && !unasked
                                   ? []
                                   : [
                                         {
@@ -203,7 +216,13 @@ export default function FailuresShow({
                 <CircleAlertIcon aria-hidden="true" />
                 <AlertTitle>{f.states[failure.state]}</AlertTitle>
                 <AlertDescription>
-                    {live && asks ? t.allergy.fix : live && unreadable ? unreadable : t.fix[failure.state]}
+                    {live && asks
+                        ? unasked
+                            ? t.allergy.nobody
+                            : t.allergy.fix
+                        : live && unreadable
+                          ? unreadable
+                          : t.fix[failure.state]}
                 </AlertDescription>
             </Alert>
             {failure.not_seen ? (
@@ -213,7 +232,7 @@ export default function FailuresShow({
                     <AlertDescription>{t.notSeenLine}</AlertDescription>
                 </Alert>
             ) : null}
-            {asks ? <AllergyQuestions failure={failure} /> : null}
+            {asks && !unasked ? <AllergyQuestions failure={failure} /> : null}
             <div className={decided || asks ? 'grid gap-4' : 'grid gap-4 lg:grid-cols-2'}>
                 {decided || asks ? null : (
                     <Card>

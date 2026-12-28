@@ -106,8 +106,7 @@ fn after(state: State, said: Said<'_>, is_waiting: bool) -> State {
 }
 
 /// Resolves each open entry on allergies in words that waits for no answer any more, saying
-/// `how`: those among `record_keys`, or without them every one of a sender. Answers whether
-/// there was one.
+/// `how`, of those among `record_keys`. Answers whether there was one.
 ///
 /// `connection` is in a transaction: the entries are locked before the allergies are read, so
 /// a patient who comes meanwhile is either seen here or opens the entry again.
@@ -116,13 +115,12 @@ fn after(state: State, said: Said<'_>, is_waiting: bool) -> State {
 /// Returns [`sqlx::Error`] when a statement fails.
 pub(crate) async fn close_unasked(
     connection: &mut PgConnection,
-    record_keys: Option<&[String]>,
+    record_keys: &[String],
     how: &str,
 ) -> Result<bool, sqlx::Error> {
     let open: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM failure WHERE lane = $1 AND state NOT IN ('resolved', 'dismissed') \
-           AND CASE WHEN $2::text[] IS NULL THEN reason_code = $3 \
-             ELSE record_key = ANY($2) AND reason_code IN ($3, $4) END \
+           AND record_key = ANY($2) AND reason_code IN ($3, $4) \
          ORDER BY id FOR UPDATE",
     )
     .bind(lane_name(Lane::Hl7v2))

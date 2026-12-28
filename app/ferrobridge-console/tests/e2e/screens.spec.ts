@@ -182,6 +182,16 @@ test('an allergy in words beside another one', async ({ page }) => {
     await capture(page, 'failure-allergy-beside');
 });
 
+test('words that no patient has any more', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3114');
+    await expect(page.getByText(/^The bridge finds no patient with these words now/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    await expect(page.getByText('No longer kept')).toBeVisible();
+    await expect(page.getByText('erased')).toHaveCount(0);
+    await capture(page, 'failure-allergy-nobody');
+});
+
 test('what a person says of an allergy that came in words, in Dutch', async ({ page }) => {
     await signIn(page);
     await inDutch(page);

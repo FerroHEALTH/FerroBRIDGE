@@ -492,7 +492,7 @@ impl Queue {
             (record_keys.iter().cloned()).partition(|key| lane == Lane::Hl7v2 && is_on_words(key));
         let mut transaction = self.begin().await?;
         if !words.is_empty() {
-            close_unasked(&mut transaction, Some(&words), how).await?;
+            close_unasked(&mut transaction, &words, how).await?;
         }
         super::resolved(&mut transaction, lane, &others, how).await?;
         transaction.commit().await

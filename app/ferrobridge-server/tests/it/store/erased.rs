@@ -613,6 +613,31 @@ async fn the_message_of_an_erased_patient_is_named_no_more() -> Result<(), Box<d
     Ok(())
 }
 
+/// Entries that name nobody, which the upgrade leaves open for a person: the erasure of a patient
+/// with other words closes none of them.
+#[tokio::test]
+async fn an_erasure_closes_no_entry_on_the_words_of_others() -> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = super::sealed_store().await? else {
+        return Ok(());
+    };
+    let map = StateStore::open(&store).await?;
+    super::in_words(&store, ("uid-a", EHRS[0])).await?;
+    sqlx::query(
+        "INSERT INTO failure (lane, record_key, record, reason_code, reason, state) \
+         SELECT 'hl7v2', 'allergy/' || words || '/allergy-stored-in-words', 'M-1', \
+           'allergy-stored-in-words', 'read it', 'needs-decision' \
+         FROM UNNEST(ARRAY['aa/bb', 'aa/ff', 'ee/bb']) AS words",
+    )
+    .execute(store.pool())
+    .await?;
+    map.forget_erased(Erased::Ehr(EHRS[0])).await?;
+    let states: Vec<String> = sqlx::query_scalar("SELECT state FROM failure ORDER BY record_key")
+        .fetch_all(store.pool())
+        .await?;
+    assert_eq!(vec!["resolved", "needs-decision", "needs-decision"], states);
+    Ok(())
+}
+
 /// An entry on the words of a sender asks about two patients. The erasure of one leaves the
 /// question about the other and nothing of the one that is gone, and that of both ends it.
 #[tokio::test]

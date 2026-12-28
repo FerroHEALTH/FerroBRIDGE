@@ -17,11 +17,8 @@ import { router } from '@inertiajs/react';
 import { useId, useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
-import { isOpen } from '@/lib/failures';
+import { WORDS_OF_SENDER, isOpen } from '@/lib/failures';
 import type { Asked, Failure, Says } from '@/types/failures';
-
-/** The reason code of the entry on the words of one sender, whatever patient has them. */
-const OF_SENDER = 'allergy-stored-in-words';
 
 /** The two answers, in the order the page shows them. */
 const ANSWERS: readonly Says[] = ['names-an-allergen', 'says-there-is-none'];
@@ -139,7 +136,7 @@ export function AllergyQuestions({ failure }: Readonly<{ failure: Failure }>) {
     const asks = failure.asks ?? [];
     const names = t.answers['names-an-allergen'];
     const lines: Record<Says, string> = {
-        'names-an-allergen': failure.reason_code === OF_SENDER ? names.ofSender : names.line,
+        'names-an-allergen': failure.reason_code === WORDS_OF_SENDER ? names.ofSender : names.line,
         'says-there-is-none': t.answers['says-there-is-none'].line,
     };
     const more = failure.waiting - asks.filter((one) => !one.says).length;

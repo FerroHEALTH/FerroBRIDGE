@@ -963,8 +963,11 @@ answers, and an entry on words is closed by them and never by a dismissal:
 
 An answer is about one allergy of one patient. When a sender writes that there is no allergy, have it
 leave the severity and the reaction out. A patient whose allergy the sender changed or deleted meanwhile
-leaves the list, and an entry with nobody left closes by itself. When a sender uses the number (IAM-7) of
-such words for a real allergen later, that allergy is stored.
+leaves the list, and an entry with nobody left closes by itself. One that stays open and lists nobody says
+so, and you dismiss it once none of the compositions in its history still has the allergy. When a sender
+uses the number (IAM-7) of such words for a real allergen later, that allergy is stored, or it is the one
+the patient has already from that sender. One that a person deleted by hand does not come back: the queue
+lists it as `allergy-changed-in-record`.
 
 If you answered wrongly, open the closed entry and give the other answer for that composition:
 
