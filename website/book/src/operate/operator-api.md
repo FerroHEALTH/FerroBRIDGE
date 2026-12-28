@@ -965,6 +965,14 @@ Every version of one source, oldest first, a deleted source included, each
 with its `committer`, `committed_at` and `reason`. A version written before a
 reason was asked for has no `reason`.
 
+### `GET /operator/sources/{id}/tests-without-unit`
+
+The tests an MLLP source sent a number of without a unit (OBX-6) and does not name in
+[`tests_without_unit`](hl7v2-face.md#tests-without-a-unit), the one most messages brought
+first: `system` and `code` as OBX-3 has them, the accepted `messages`, `first_seen` and
+`last_seen`. It names no value and no patient. The bridge keeps the 500 tests of a source
+it saw last.
+
 ### `POST /operator/sources`
 
 Creates a source from `{"name", "kind", "enabled", "document"}` as version 1;

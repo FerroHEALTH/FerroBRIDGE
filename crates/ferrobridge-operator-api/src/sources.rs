@@ -106,6 +106,32 @@ pub struct Versions {
     pub versions: Vec<SourceVersion>,
 }
 
+/// What `GET /operator/sources/{id}/tests-without-unit` answers with: the tests a source
+/// sent a number of without a unit and does not name in `tests_without_unit`, the one
+/// most messages brought first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnitlessTests {
+    /// The tests, 500 at most.
+    pub tests: Vec<UnitlessTest>,
+}
+
+/// A test that came without a unit, by its code. It names no value and no patient.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnitlessTest {
+    /// The coding system (OBX-3.3), empty when the sender writes none.
+    pub system: String,
+    /// The code (OBX-3.1).
+    pub code: String,
+    /// The accepted messages that brought it.
+    pub messages: u64,
+    /// When the first one came, RFC 3339 UTC.
+    pub first_seen: String,
+    /// When the last one came, RFC 3339 UTC.
+    pub last_seen: String,
+}
+
 /// The body of `POST /operator/sources` and `PUT /operator/sources/{id}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -8,9 +8,11 @@ use std::collections::BTreeSet;
 use ferrobridge_hl7v2::parse::Location;
 use fhir_types::codec::Value;
 
-use super::answer::{Aside, DEVICE_LEFT_OUT, NOT_FOUND_AGAIN};
+use super::answer::{Aside, DEVICE_LEFT_OUT, NOT_FOUND_AGAIN, UNIT_STAYS};
 use super::bundle::{corrected, listed, of_kind, open_results};
+use super::changes::Planned;
 use super::listed::Replaced;
+use super::plan::Plan;
 use super::recorded::unfound;
 use super::sent::Sent;
 use super::stored::{REPORT, RESULT, Settling};
@@ -52,6 +54,26 @@ impl Settling<'_> {
         }
     }
 
+    /// Notes for the sender each of `planned` that leaves the unit out of a number that stands
+    /// with one and stays as it is.
+    pub(super) fn note_units(&mut self, planned: &[Planned<'_, '_>]) {
+        let stays = planned.iter().filter(|(one, stood, plan)| {
+            matches!(plan, Some(Plan::Same | Plan::Kept))
+                && stood.is_some_and(|stored| one.unit.said.leaves_unit_out(stored))
+        });
+        let places: Vec<usize> = stays
+            .flat_map(|(one, _, _)| one.unit.segments.iter().copied())
+            .collect();
+        if places.is_empty() {
+            return;
+        }
+        let at = |sequence: &usize| Location::segment("OBX", *sequence).with_field(6);
+        self.again
+            .push((places.iter().map(at).collect(), UNIT_STAYS));
+        // It is not told as a number that is stored as a text.
+        self.listing.past.extend(places);
+    }
+
     /// Returns what the sender is told of the results `ingested` holds and that are not
     /// found again in their composition.
     #[must_use]
@@ -68,7 +90,7 @@ impl Settling<'_> {
     }
 
     /// Returns the place of each OBX of a result that a newer message set, or that is held
-    /// back, so nothing of it is stored.
+    /// back, or whose number stands already with its unit, so nothing of it is stored.
     #[must_use]
     pub const fn passed_over(&self) -> &BTreeSet<usize> {
         &self.listing.past

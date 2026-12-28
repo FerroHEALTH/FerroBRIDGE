@@ -8,8 +8,8 @@
 //! "measured on a continuous scale" alone. openEHR's `DV_QUANTITY.units` is mandatory, so a
 //! quantity would state a unit nobody sent, and a count or a proportion would say what kind
 //! of number it is. So it is stored as a text that says that no unit was given. Its range
-//! stands beside it in words, and its flag as it was sent. No specification governs this:
-//! our own design.
+//! stands beside it in words, and its flag as it was sent. A test that has no unit can be
+//! named in the source ([`super::unitless`]). No specification governs this: our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,7 +29,7 @@ const UNIT: usize = 6;
 const NOT_GIVEN: &str = "(no unit given)";
 
 /// What the sender is told of such a number.
-pub(super) const NO_UNIT: &str = "this number has no unit (OBX-6 is empty), so it is stored as a text that says so and not as a quantity. When the test has a unit, send the result again as a correction (OBX-11 `C`) with it. When it has none, such as an INR or a pH, nothing is wrong";
+pub(super) const NO_UNIT: &str = "this number has no unit (OBX-6 is empty), so it is stored as a text that says so and not as a quantity. When the test has a unit, send the result again as a correction (OBX-11 `C`) with it. When it has none, such as an INR or a pH, nothing is wrong, and the source of the receiver can name the test in `tests_without_unit`";
 
 /// The components of OBX-6 that say a unit: its identifier and its text, the alternate ones
 /// and the original text. A coding system alone names none.
@@ -40,25 +40,58 @@ const OF_THE_FIELD: [usize; 5] = [1, 2, 4, 5, 9];
 /// The elements of a quantity that say its unit.
 const OF_A_UNIT: [&str; 3] = ["unit", "system", "code"];
 
-/// Whether `result`, an OBX, says a unit.
-pub(super) fn is_given(result: &Segment) -> bool {
+/// Who gives the unit of a result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Given {
+    /// Its sender (OBX-6).
+    Sent,
+    /// The source, which names its test as one without a unit ([`super::unitless`]).
+    Named,
+    /// Nobody.
+    No,
+}
+
+/// Returns who gives the unit of `result`, an OBX.
+pub(super) fn given(result: &Segment) -> Given {
     let mut parts = OF_THE_FIELD.iter();
-    parts.any(|part| component(result, UNIT, *part).is_some())
+    let is_written = result
+        .field(UNIT)
+        .is_some_and(|unit| !unit.written().is_empty());
+    match parts.any(|part| component(result, UNIT, *part).is_some()) {
+        true if is_written => Given::Sent,
+        true => Given::Named,
+        false => Given::No,
+    }
+}
+
+/// Whether the value of `result`, an OBX, is a number or an interval of numbers, which has a
+/// unit in the record.
+// NOTE: the v2-to-FHIR guide makes a quantity or a range of an `SN` without a separator or
+// with `-`, a ratio of one with `:` or `/`, and a text of one with `+` or `<>`.
+pub(super) fn is_measured(result: &Segment) -> bool {
+    let of_value = |part| component(result, 5, part);
+    match result.text(2) {
+        Some("NM") => true,
+        Some("SN") => of_value(1) != Some("<>") && matches!(of_value(3), None | Some("-")),
+        _ => false,
+    }
+}
+
+/// Returns each result of `message` with its place among the OBX, from one.
+///
+/// The OBX of a document hold its content and are no results.
+pub(super) fn results(message: &Message) -> impl Iterator<Item = (usize, &Segment)> {
+    let is_document = message.segments().iter().any(|one| one.id() == "TXA");
+    let has_results = !is_document && origin::carries_results(message);
+    let results = message.segments().iter();
+    (1_usize..).zip(results.filter(move |one| has_results && one.id() == "OBX"))
 }
 
 /// Returns the place of the OBX, from one, of each resource of `carried` that comes from a
 /// result of `message` without a unit, by its `fullUrl`.
-///
-/// The OBX of a document hold its content and are no results.
 pub(super) fn not_given(message: &Message, carried: &[Carried]) -> BTreeMap<String, usize> {
-    let is_document = message.segments().iter().any(|one| one.id() == "TXA");
-    if is_document || !origin::carries_results(message) {
-        return BTreeMap::new();
-    }
-    let results = message.segments().iter().filter(|one| one.id() == "OBX");
-    let bare: BTreeSet<usize> = (1_usize..)
-        .zip(results)
-        .filter(|(_, result)| !is_given(result))
+    let bare: BTreeSet<usize> = results(message)
+        .filter(|(_, result)| given(result) == Given::No)
         .map(|(sequence, _)| sequence)
         .collect();
     absent::resources(|sequence| bare.contains(sequence), carried)

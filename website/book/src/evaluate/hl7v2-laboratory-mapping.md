@@ -45,7 +45,9 @@ Knowledge Manager.
 A bound such as "< 5" stays a bound. A titre such as "1:80" keeps both numbers and
 its sign. A ratio of two units, such as 5 mg to 100 mL, has no class in openEHR that
 holds both units, so the bridge refuses it and drops no unit. A number
-without a unit, such as an INR, is stored as a text that says so. A result with no
+without a unit, such as an INR, is stored as a text that says so, or as a quantity with the
+unit `1` when the source names its test as one
+[without a unit](../operate/hl7v2-face.md#tests-without-a-unit). A result with no
 value keeps its name and gets the reason as a null flavour, so it is never a missing
 line.
 
@@ -95,7 +97,8 @@ WHERE e/ehr_id/value = $ehr_id
 
 Three things to know when you write your own query:
 
-- **A row with a text and no number is a result.** An INR that came without a unit reads
+- **A row with a text and no number is a result.** An INR that came without a unit, and that
+  its source does not name as a test without one, reads
   `8.0 (no unit given)`, and `value`, `unit`, `low`, `high` and `normal_status` are empty.
   Show the text, and read the flag in `flag`: only a quantity has a `normal_status`. A
   condition on `magnitude` does not find such a row. Never take a number out of the text:

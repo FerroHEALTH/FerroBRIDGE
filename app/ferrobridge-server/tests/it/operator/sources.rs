@@ -15,10 +15,12 @@ use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ferrobridge_operator_api::sources::{Source, Sources as Listing, Versions};
+use ferrobridge_operator_api::sources::{Source, Sources as Listing, UnitlessTests, Versions};
+use ferrobridge_server::hl7v2::unitless::Test;
 use ferrobridge_server::inbound::intake::{Intake, routes};
 use ferrobridge_server::inbound::store::InboxStore;
 use ferrobridge_server::sources::Sources;
+use ferrobridge_server::sources::store::SourceStore;
 use ferrobridge_server::store::Store;
 use ferrobridge_testkit::containers;
 use http::{Method, StatusCode};
@@ -651,5 +653,117 @@ async fn the_nedap_ons_template_creates_a_working_source_once_its_map_runs()
         .await?;
     assert_eq!(StatusCode::OK, sample.status());
     assert_eq!(1, inbox.pending(id).await?, "the client CREATE is stored");
+    Ok(())
+}
+
+/// An MLLP source that names `tests` as ones without a unit.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn mllp(tests: &serde_json::Value) -> serde_json::Value {
+    json!({
+        "name": "northlab",
+        "kind": "mllp",
+        "enabled": true,
+        "document": {
+            "routes": [{"sending_application": "LAB", "source_cidrs": ["192.0.2.1/32"]}],
+            "patient_domains": ["urn:oid:2.999.1"],
+            "tests_without_unit": tests,
+        }
+    })
+}
+
+#[tokio::test]
+async fn a_list_of_tests_without_a_unit_names_code_and_system_once() -> Result<(), Box<dyn Error>> {
+    let Some(Sourced { case, _kept, .. }) = sourced().await? else {
+        return Ok(());
+    };
+    let inr = json!({"code": "34714-6", "system": "LN"});
+    for broken in [
+        json!([{"code": "34714-6"}]),
+        json!([{"code": "", "system": "LN"}]),
+        json!([{"code": "34714-6", "system": "LN", "name": "INR"}]),
+        json!([inr, inr]),
+    ] {
+        let refused = case
+            .write_source(
+                Method::POST,
+                "/operator/sources",
+                OPERATOR,
+                None,
+                Some(&mllp(&broken)),
+            )
+            .await?;
+        assert_eq!(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            refused.status(),
+            "{broken}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_source_shows_the_tests_that_came_without_a_unit_until_they_are_named()
+-> Result<(), Box<dyn Error>> {
+    let Some(Sourced { case, store, _kept }) = sourced().await? else {
+        return Ok(());
+    };
+    let nobody = "/operator/sources/00000000-0000-4000-8000-000000000001/tests-without-unit";
+    let unknown = case.get(nobody, Some(OPERATOR)).await?;
+    assert_eq!(StatusCode::NOT_FOUND, unknown.status());
+
+    let document = mllp(&json!([]));
+    let created = case
+        .write_source(
+            Method::POST,
+            "/operator/sources",
+            OPERATOR,
+            None,
+            Some(&document),
+        )
+        .await?;
+    let (tag, source) = read(created).await?;
+    let path = format!("/operator/sources/{}", source.id);
+    let listed = format!("{path}/tests-without-unit");
+    let unread = case.get(&listed, None).await?;
+    assert_eq!(StatusCode::UNAUTHORIZED, unread.status());
+
+    let kept = SourceStore::new(store.pool().clone()).unitless_tests();
+    let id: uuid::Uuid = source.id.parse()?;
+    let test = |code: String| Test {
+        system: String::from("LN"),
+        code,
+    };
+    let (inr, ph) = (test("34714-6".into()), test("2744-1".into()));
+    kept.seen(id, &[ph, inr.clone()]).await?;
+    kept.seen(id, std::slice::from_ref(&inr)).await?;
+    let read_tests = async || -> Result<Vec<(String, u64)>, Box<dyn Error>> {
+        let answer = case.get(&listed, Some(OPERATOR)).await?;
+        assert_eq!(StatusCode::OK, answer.status());
+        let tests: UnitlessTests = serde_json::from_slice(&bytes(answer).await?)?;
+        let tests = tests.tests.into_iter();
+        Ok(tests.map(|one| (one.code, one.messages)).collect())
+    };
+    let both = [("34714-6", 2), ("2744-1", 1)].map(|(code, times)| (code.to_owned(), times));
+    assert_eq!(both.to_vec(), read_tests().await?);
+
+    let named = mllp(&json!([{"code": "34714-6", "system": "LN"}]));
+    let changed = case
+        .write_source(Method::PUT, &path, OPERATOR, Some(&tag), Some(&named))
+        .await?;
+    assert_eq!(StatusCode::OK, changed.status());
+    assert_eq!(vec![(String::from("2744-1"), 1)], read_tests().await?);
+
+    // Those seen last stay, 500 at most.
+    let many: Vec<Test> = (0..510).map(|one| test(format!("9{one:04}-0"))).collect();
+    kept.seen(id, &many).await?;
+    let left = read_tests().await?;
+    assert_eq!(500, left.len());
+    assert!(
+        !left.iter().any(|(code, _)| code == "2744-1"),
+        "the oldest goes"
+    );
     Ok(())
 }

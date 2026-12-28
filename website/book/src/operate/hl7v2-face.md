@@ -93,6 +93,7 @@ read and committed. Its document:
 | `patient_number_system` | none | The identifier system of a patient number that names no assigning authority, one more domain of this source alone ([patient numbers without an authority](#patient-numbers-without-an-authority)); unset, a message with one is refused |
 | `time_zone` | none | The time zone of the senders, a name of the IANA database such as `Europe/Amsterdam`, never an offset ([times without a time zone](#times-without-a-time-zone)); unset, a message with a time that names no zone is refused and can be sent again |
 | `control_marks` | `[]` | The places this sender marks a quality control in, beside the standard's: each a `segment`, a `field`, a `component` (the first unless named) and the `value` that marks a control ([production messages alone](#production-messages-alone)) |
+| `tests_without_unit` | `[]` | The tests that have no unit, such as an INR, each by the `code` and the coding `system` of OBX-3 ([tests without a unit](#tests-without-a-unit)) |
 | `log_outcomes` | `false` | Whether an `AE` or `AR` also logs the counted outcomes of the run, by kind, at debug level |
 
 ```json
@@ -1474,6 +1475,7 @@ controls.
 |---|---|
 | A number with a unit (`NM`, OBX-6) | A quantity |
 | A number without a unit (`NM`, `SN`), such as an INR or a pH. A coding system alone, `^^UCUM`, is no unit | A text that says so, such as `2.4 (no unit given)`, with its range in words and its flag. The `AA` carries a warning at its OBX-6 |
+| The same of a test the source names as one [without a unit](#tests-without-a-unit) | A quantity with the unit `1` |
 | A number in a text (`ST`) without a unit | The text as it is, `5.4`. Nothing says that the unit is missing (#3055) |
 | A bound in a numeric field, such as `<5` | A quantity with the bound |
 | A text (`ST`, `TX`, `FT`) with a unit | The text with the unit after it, such as `4.85 mmol/L`: the unit's text (OBX-6.2) or else its code, and once when the text has it already |
@@ -1483,9 +1485,56 @@ A message does not say whether a value has no unit or somebody forgot it, and HL
 v2.5.1 §7.4.2.6 asks one only of a value on a continuous scale. An openEHR quantity
 cannot leave its unit out, so the number is stored as a text and no unit is made up.
 A query on numbers, such as a trend, does not find it, and a FHIR reader gets it as
-`valueString`. A number with its unit and the same number without one are two values:
-the laboratory corrects one into the other with OBX-11 `C`. A withdrawal finds the
-number either way.
+`valueString`.
+
+An empty field says nothing of what stands (§2.5.3). So for one result that stands as
+final:
+
+| Stands | Comes as `F` | The record |
+|---|---|---|
+| The number without a unit | The same number with one | Holds it with its unit, in a new version, without `C` |
+| The number with a unit | The same number without one | Keeps it as it stands. The `AA` says so at OBX-6 |
+| Either | Another number, or another range, flag or method beside it | Keeps what it holds, until the laboratory sends a `C` |
+
+A withdrawal finds the number either way.
+
+### Tests without a unit
+
+A person at the laboratory knows which tests have no unit. Name them in the source, by
+the code and the coding system the sender writes in OBX-3:
+
+```json
+{
+  "tests_without_unit": [
+    { "code": "34714-6", "system": "LN" },
+    { "code": "2744-1", "system": "LN" },
+    { "code": "1759-0", "system": "LN" }
+  ]
+}
+```
+
+These three are LOINC codes: the
+[INR in blood by coagulation assay](https://loinc.org/34714-6), the
+[pH of arterial blood](https://loinc.org/2744-1) and the
+[albumin/globulin mass ratio in serum or plasma](https://loinc.org/1759-0). FerroBRIDGE
+names no test of its own.
+
+- An empty OBX-6 of such a test gives a quantity with the unit `1`, the unity of
+  [UCUM](https://ucum.org/ucum) (§18), without a warning. Its reference range gets limits,
+  and a FHIR reader a `valueQuantity`.
+- **A unit the sender does give stands.** A graph of the INR can then hold `1` and
+  `{INR}`, which are two units to a program that compares them.
+- `system` is empty (`""`) for a sender that writes no coding system. The code can also be
+  the alternate one (OBX-3.4 and OBX-3.6). A name never counts.
+- Leave out what has a unit that somebody can forget: a ratio of two amounts such as
+  albumin/creatinine (mg/g or mg/mmol), a per cent, a count.
+- A setting changes nothing in the record. A result that was stored as a text becomes a
+  quantity when a new message brings the same number. Until then a graph starts on the day
+  the test was named, so show the texts beside it.
+
+To see what to name, ask the operator API for the tests of the source that came without a
+unit, each by its code with the number of messages:
+[`GET /operator/sources/{id}/tests-without-unit`](operator-api.md#get-operatorsourcesidtests-without-unit).
 
 ### Results that belong together
 

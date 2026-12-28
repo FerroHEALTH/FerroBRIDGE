@@ -53,7 +53,6 @@ pub(super) fn of(unit: &Unit, key: Option<&str>) -> Unit {
         timed: unit.timed,
         noted: true,
         written: Written::Whole,
-        bare: None,
         said: Said {
             status: Status::Open,
             what: said.what.clone(),
@@ -62,6 +61,8 @@ pub(super) fn of(unit: &Unit, key: Option<&str>) -> Unit {
             values: BTreeSet::new(),
             verified: BTreeMap::new(),
             number: None,
+            is_bare: false,
+            fills: Vec::new(),
             clears: false,
             content: BTreeSet::from([comment.clone()]),
             mark: Mark {

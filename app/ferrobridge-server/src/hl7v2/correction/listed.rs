@@ -84,6 +84,7 @@ impl Settling<'_> {
         let leaving = self.leaving_of(report).to_vec();
         note(&mut self.listing, &leaving, planned);
         self.parts_gone.extend(replaced(planned));
+        self.note_units(planned);
     }
 }
 

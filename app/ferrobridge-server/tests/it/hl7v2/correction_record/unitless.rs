@@ -3,16 +3,22 @@
 
 //! A later message about a number that one of them gives no unit (#3055).
 //!
-//! 5.4 without a unit is another value than 5.4 mmol/L until the laboratory corrects it
-//! (OBX-11 `C`). A withdrawal takes nothing in its place, so the number alone says which
-//! result it means.
+//! An empty OBX-6 says nothing of what stands (HL7 v2.5.1 §2.5.3). So the same number with
+//! its unit takes the place of the one without, and never the other way round, unless the
+//! laboratory corrects it (OBX-11 `C`). A withdrawal takes nothing in its place, so the
+//! number alone says which result it means.
 
 use std::error::Error;
+use std::sync::Arc;
 
-use super::{Laboratory, Oru, PANEL, POTASSIUM, nodes, segments};
+use super::{Laboratory, Oru, PANEL, POTASSIUM, PROFILE, nodes, segments};
+use crate::hl7v2::{Serving, face_settings};
 
 /// The value of a potassium without a unit in the record.
 const BARE: &str = "5.4 (no unit given)";
+
+/// The same with its unit.
+const WITH_UNIT: &str = "5.4 \"mmol/L\"";
 
 /// The message `control` of `minute` with one potassium of 5.4 and its `status`, which names
 /// its unit when it `has_unit`.
@@ -77,23 +83,112 @@ async fn the_same_number_without_a_unit_is_the_same_value() -> Result<(), Box<dy
 }
 
 #[tokio::test]
-async fn a_number_with_and_without_its_unit_are_two_values_until_it_is_corrected()
--> Result<(), Box<dyn Error>> {
-    let with_unit = "5.4 \"mmol/L\"";
-    for (is_first, stands, corrected) in [(true, with_unit, BARE), (false, BARE, with_unit)] {
+async fn another_number_or_another_range_needs_a_correction() -> Result<(), Box<dyn Error>> {
+    let other_number = |message: String| message.replace("|5.4|", "|4.5|");
+    let other_range = |message: String| message.replace("|mmol/L|", "|mmol/L|3.5-5.6");
+    let first_range = |message: String| message.replace("||||||F|", "||3.5-5.0||||F|");
+    for is_first in [true, false] {
         let Some(laboratory) = Laboratory::open().await? else {
             return Ok(());
         };
         let first = potassium("ORU-1", 10, "F", is_first);
-        assert_eq!("AA", laboratory.code_of(&first).await?, "{stands}");
-        assert_eq!(vec![stands], laboratory.held_values().await?);
-        let other = potassium("ORU-2", 20, "F", !is_first);
-        assert_eq!("AE", laboratory.code_of(&other).await?, "{stands}");
-        assert_eq!(vec![stands], laboratory.held_values().await?, "it stands");
-        let correction = potassium("ORU-3", 30, "C", !is_first);
-        assert_eq!("AA", laboratory.code_of(&correction).await?, "{stands}");
-        assert_eq!(vec![corrected], laboratory.held_values().await?);
+        assert_eq!("AA", laboratory.code_of(&first).await?);
+        let stands = laboratory.held_values().await?;
+        let other = other_number(potassium("ORU-2", 20, "F", !is_first));
+        assert_eq!("AE", laboratory.code_of(&other).await?, "{stands:?}");
+        assert_eq!(stands, laboratory.held_values().await?, "it stands");
+        let correction = other_number(potassium("ORU-3", 30, "C", !is_first));
+        assert_eq!("AA", laboratory.code_of(&correction).await?);
+        assert_ne!(stands, laboratory.held_values().await?);
     }
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let first = first_range(potassium("ORU-1", 10, "F", false));
+    assert!(first.contains("3.5-5.0"), "{first}");
+    assert_eq!("AA", laboratory.code_of(&first).await?);
+    let other = other_range(potassium("ORU-2", 20, "F", true));
+    assert!(other.contains("3.5-5.6"), "{other}");
+    assert_eq!("AE", laboratory.code_of(&other).await?);
+    assert_eq!(vec![BARE], laboratory.held_values().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_unit_that_comes_later_completes_the_same_number() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let first = potassium("ORU-1", 10, "F", false);
+    assert_eq!("AA", laboratory.code_of(&first).await?);
+    assert_eq!(vec![BARE], laboratory.held_values().await?);
+    let with_unit = potassium("ORU-2", 20, "F", true);
+    for _ in 0..2 {
+        assert_eq!("AA", laboratory.code_of(&with_unit).await?);
+        assert_eq!(vec![WITH_UNIT], laboratory.held_values().await?);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_unit_that_is_missing_later_takes_none_away() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let first = potassium("ORU-1", 10, "F", true);
+    assert_eq!("AA", laboratory.code_of(&first).await?);
+    let without = potassium("ORU-2", 20, "F", false);
+    let ack = laboratory.serving.send(without.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    assert!(ack.contains("the record keeps that as it stands"), "{ack}");
+    assert!(!ack.contains("stored as a text"), "it is not: {ack}");
+    assert_eq!(vec![WITH_UNIT], laboratory.held_values().await?);
+    // A correction does what it says.
+    let correction = potassium("ORU-3", 30, "C", false);
+    assert_eq!("AA", laboratory.code_of(&correction).await?);
+    assert_eq!(vec![BARE], laboratory.held_values().await?);
+    Ok(())
+}
+
+impl Laboratory {
+    /// Has the source of this laboratory name the potassium as a test without a unit from now
+    /// on.
+    async fn name_the_potassium(&mut self) -> Result<(), Box<dyn Error>> {
+        let mut lane = face_settings(false);
+        lane.source()["profiles"] = serde_json::json!({ "DiagnosticReport": PROFILE });
+        lane.source()["tests_without_unit"] =
+            serde_json::json!([{ "code": POTASSIUM, "system": "LN" }]);
+        let facade = Arc::clone(&self.facade);
+        self.serving = Serving::start(facade, lane, None).await?;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_text_becomes_a_quantity_with_a_new_message_once_its_test_is_named()
+-> Result<(), Box<dyn Error>> {
+    let Some(mut laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let first = potassium("ORU-1", 10, "F", false);
+    assert_eq!("AA", laboratory.code_of(&first).await?);
+    laboratory.name_the_potassium().await?;
+    assert_eq!(vec![BARE], laboratory.held_values().await?, "by no setting");
+    let other = potassium("ORU-2", 20, "F", false).replace("|5.4|", "|4.5|");
+    assert_eq!("AE", laboratory.code_of(&other).await?, "another number");
+    assert_eq!(vec![BARE], laboratory.held_values().await?);
+    let again = potassium("ORU-3", 30, "F", false);
+    let ack = laboratory.serving.send(again.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    assert!(!ack.contains("no unit"), "no warning: {ack}");
+    assert_eq!(vec!["5.4 \"1\""], laboratory.held_values().await?);
+    // The unit of the sender takes the place of the one the source gave.
+    let with_unit = potassium("ORU-4", 40, "F", true);
+    assert_eq!("AA", laboratory.code_of(&with_unit).await?);
+    assert_eq!(vec![WITH_UNIT], laboratory.held_values().await?);
+    let without = potassium("ORU-5", 50, "F", false);
+    assert_eq!("AA", laboratory.code_of(&without).await?);
+    assert_eq!(vec![WITH_UNIT], laboratory.held_values().await?);
     Ok(())
 }
 

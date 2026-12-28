@@ -42,8 +42,8 @@ use crate::hl7v2::visit::{encounter, stored};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, administered, answer, beside, control, correction, disposition, document, edit,
-    failed, groups, intake, known, origin, parties, pending, repeat, status, undated, untold,
-    vaccination, wait,
+    failed, groups, intake, known, origin, parties, pending, repeat, status, undated, unitless,
+    untold, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -318,13 +318,31 @@ impl Face {
         } else {
             (Settled::TableMaps, Tally::default())
         };
-        Self::acknowledge(
+        let answered = Self::acknowledge(
             inbound,
             &settled,
             &tally,
             stamped,
             routed.mllp().log_outcomes,
-        )
+        )?;
+        if answered.code == Code::Accept {
+            let tests = unitless::seen(inbound.parsed().message(), &tally);
+            self.saw(routed, &tests).await;
+        }
+        Some(answered)
+    }
+
+    /// Keeps `tests`, of which a message from the source of `routed` has a number without a
+    /// unit, for the person who names those that have none.
+    async fn saw(&self, routed: &Routed, tests: &[unitless::Test]) {
+        let Some(kept) = self.unitless.as_ref().filter(|_| !tests.is_empty()) else {
+            return;
+        };
+        if let Err(error) = kept.seen(routed.source.id, tests).await {
+            // NOTE: no specification governs this: our own design; the message is stored and its
+            // sender is told, so the next one with these tests brings them again.
+            tracing::warn!(reason = %crate::indicators::reason(&error), "the tests that came without a unit could not be kept");
+        }
     }
 
     /// Returns whether the terminology server holds the table maps a message
@@ -566,7 +584,7 @@ impl Face {
     ) -> (Settled, Tally) {
         let mllp = routed.mllp();
         let mut tally = Tally::default();
-        let inbound = &*undated::read(inbound, mllp, &mut tally);
+        let inbound = &*unitless::read(undated::read(inbound, mllp, &mut tally), mllp);
         let message = inbound.parsed().message();
         let guided = match self.guided(inbound, mllp).await {
             Ok(guided) => guided,

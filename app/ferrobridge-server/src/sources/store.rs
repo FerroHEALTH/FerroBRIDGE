@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use super::Source;
 use super::document::{Document, Invalid};
+use super::unitless::UnitlessTests;
 use crate::store::listen::SOURCES;
 
 /// The columns a source is read with.
@@ -108,6 +109,12 @@ impl SourceStore {
     #[must_use]
     pub const fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    /// Returns the tests the sources sent a number of without a unit.
+    #[must_use]
+    pub fn unitless_tests(&self) -> UnitlessTests {
+        UnitlessTests::new(self.pool.clone())
     }
 
     /// Returns every source, by name.

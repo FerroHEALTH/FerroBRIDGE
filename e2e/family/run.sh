@@ -655,13 +655,14 @@ new_person() {
 }
 has_a_new_person() { new_person >/dev/null; }
 
-# A panel of three results and the correction of one of them, for a person of
+# A panel of four results and the correction of one of them, for a person of
 # their own: one report, the corrected value and the others as they were, for an
 # application that asks FerroEHR and for one that asks FerroBRIDGE as FHIR. It
 # runs last, since the lanes before it count the records there are.
 lane_laboratory_corrected() {
-  local person ehr want='[["2823-3", 4.6], ["2951-2", 140], ["34714-6", null]]'
-  # An INR has no unit, so the record holds its number as a text that says so.
+  local person ehr want='[["2823-3", 4.6], ["2951-2", 140], ["34714-6", 2.4], ["6301-6", null]]'
+  # The source names one INR as a test without a unit (source.json), so it is a number with the
+  # unit 1. It does not name the other, whose number is a text that says so.
   local inr="2.4 (no unit given)"
   subjects && jq '[.rows[][1]]' "$WORK/answer" >"$WORK/known.persons" || return 1
   send registration-third
@@ -675,9 +676,12 @@ lane_laboratory_corrected() {
   aql "$RESULTS_QUERY WHERE e/ehr_id/value = '$ehr'" || return 1
   say "  the record holds $(jq -c '[.rows[] | [.[1], .[3]]] | sort' "$WORK/answer")"
   WANT="$want" jq -e '[.rows[] | [.[1], .[3]]] | sort == (env.WANT | fromjson)' "$WORK/answer" >/dev/null || return 1
-  aql "SELECT a/items[at0001]/value/value AS text FROM EHR e CONTAINS CLUSTER a[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] WHERE e/ehr_id/value = '$ehr' AND a/items[at0024]/value/defining_code/code_string = '34714-6'" || return 1
-  say "  the INR without a unit reads $(jq -c .rows "$WORK/answer")"
+  aql "SELECT a/items[at0001]/value/value AS text FROM EHR e CONTAINS CLUSTER a[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] WHERE e/ehr_id/value = '$ehr' AND a/items[at0024]/value/defining_code/code_string = '6301-6'" || return 1
+  say "  the INR the source does not name reads $(jq -c .rows "$WORK/answer")"
   WANT="$inr" jq -e '.rows == [[env.WANT]]' "$WORK/answer" >/dev/null || return 1
+  aql "SELECT a/items[at0001]/value/magnitude AS value, a/items[at0001]/value/units AS unit FROM EHR e CONTAINS CLUSTER a[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] WHERE e/ehr_id/value = '$ehr' AND a/items[at0024]/value/defining_code/code_string = '34714-6'" || return 1
+  say "  the INR the source names reads $(jq -c .rows "$WORK/answer")"
+  jq -e '.rows == [[2.4, "1"]]' "$WORK/answer" >/dev/null || return 1
   [[ "$(bridge_fhir GET "DiagnosticReport?patient=$person&_include=DiagnosticReport:result" \
     "system/DiagnosticReport.rs system/Observation.rs")" == 200 ]] || return 1
   INR="$inr" WANT="$want" jq -e '([.entry[]?.resource | select(.resourceType == "DiagnosticReport")] | length == 1) and

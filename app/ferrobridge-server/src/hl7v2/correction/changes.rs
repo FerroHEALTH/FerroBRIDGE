@@ -242,7 +242,6 @@ mod tests {
                 timed: false,
                 noted: false,
                 written: Written::Whole,
-                bare: None,
                 said: Said {
                     status: Status::of(Some(status)),
                     what: Digest::of(test.as_bytes()),
@@ -251,6 +250,8 @@ mod tests {
                     values: BTreeSet::from([value.clone()]),
                     verified: BTreeMap::new(),
                     number: None,
+                    is_bare: false,
+                    fills: Vec::new(),
                     clears: false,
                     content: BTreeSet::from([value]),
                     mark: Mark::default(),
