@@ -357,6 +357,9 @@ impl<'f> Settling<'f> {
             .filter_map(|one| one.unit.measured.clone())
             .collect();
         for (place, sent) in told {
+            if let Some(one) = moment::of_another_report(&self.standing(row), &order.test, &sent) {
+                return Err(one.refused(Why::Organism(Doubt::TwoReports)));
+            }
             // One that is of its report leaves none of these.
             let segments: Vec<usize> = (sent.iter())
                 .flat_map(|one| one.unit.segments.clone())
@@ -424,9 +427,6 @@ impl<'f> Settling<'f> {
             renew(facade.store(), (reports, &order.test), &kin);
         }
         let mut known = self.standing(row);
-        if let Some(one) = moment::of_another_report(&known, &order.test, &sent) {
-            return Err(one.refused(Why::Organism(Doubt::TwoReports)));
-        }
         known.retain(|report| !of_another(report));
         let mut others = patient.others(facade, (ingest, bundle), &mut known).await?;
         let (mut gone, mut lost) = self.rows.get(row).map_or_default(|row| {

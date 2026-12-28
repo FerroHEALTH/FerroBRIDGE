@@ -226,9 +226,9 @@ fn value_of<'v>(node: &'v Value, id: &str) -> Option<&'v Value> {
 /// laboratory calls it, and its words only without one.
 fn test_of(node: &Value) -> Option<[&str; 2]> {
     let test = value_of(node, NAME)?;
-    let text = |at: &str| test.pointer(at)?.as_str();
-    let code = text("/defining_code/terminology_id/value").zip(text("/defining_code/code_string"));
-    let words = || Some(["", text("/value")?]);
+    let said = |at: &str| test.pointer(at)?.as_str();
+    let code = said("/defining_code/terminology_id/value").zip(said("/defining_code/code_string"));
+    let words = || Some(["", said("/value")?]);
     code.map(|(system, code)| [system, code]).or_else(words)
 }
 
