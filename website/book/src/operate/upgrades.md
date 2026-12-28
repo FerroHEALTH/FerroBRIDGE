@@ -85,6 +85,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   before answers `404`.
 - [The patient definition](#the-patient-definition-0045): 0.0.45 writes patients under the
   definition FerroEHR uses.
+- [An authority with a name and an OID](#an-authority-with-a-name-and-an-oid-0047): 0.0.47 reads the
+  OID, so add it to your `NamingSystem`s before the upgrade, or senders have to wait.
 - [Stop every old replica](#stop-every-old-replica-0046): 0.0.46 is not rolled out one replica at a time.
 - [Your own ADL 1.4 files](#your-own-adl-14-files-0046): 0.0.46 does not start the operations with
   a file that does not convert to ADL 2.
@@ -194,6 +196,65 @@ and stays. Every id from before answers `404`.
   nobody by the pseudonym, and when it names several and marks none as `old` ([After a
   merge](configuration.md#after-a-merge)).
 
+### An authority with a name and an OID (0.0.47)
+
+This concerns you when a sender writes both in PID-3, as `123^^^HOSPITAL&2.999.1.1&ISO`, and your
+terminology server has a `NamingSystem` for the name.
+
+Until 0.0.46 the name decided the identifier system, and the OID was not read. From 0.0.47 the OID
+decides. When the `NamingSystem` of the name has another `uri` and does not hold the OID, the bridge
+cannot tell whether both are of one authority. Each message of that sender is answered `AR`, so the
+sender keeps it and its messages wait until the OID is there.
+
+**Add the OID to that `NamingSystem` before you upgrade, while 0.0.46 runs.** 0.0.46 searches by the
+name alone, so the entry changes nothing there, and with 0.0.47 the number keeps the system it has:
+
+```json
+{
+  "resourceType": "NamingSystem",
+  "name": "HospitalPatientNumbers",
+  "status": "active",
+  "kind": "identifier",
+  "date": "2026-12-28",
+  "uniqueId": [
+    { "type": "uri", "value": "https://example.org/fhir/sid/mrn", "preferred": true },
+    { "type": "other", "value": "HOSPITAL" },
+    { "type": "oid", "value": "2.999.1.1" }
+  ]
+}
+```
+
+- The last line is the one to add. Its value is the OID as the sender writes it, without `urn:oid:`.
+- When another `NamingSystem` holds nothing but the OID, take the OID out of it.
+- Do not add `urn:oid:2.999.1.1` to the `patient_domains` of the source. The messages would be taken,
+  and every patient would be registered a second time, with a second record.
+- Nothing needs to change when the name is not registered, or is registered with the `uri`
+  `urn:oid:2.999.1.1` itself. When 0.0.46 refused such messages, read
+  [more than one number of a patient](hl7v2-face.md#more-than-one-number-of-a-patient).
+
+**Which senders need it.** 0.0.46 keeps neither the PID of a message nor its authority, in its log or
+its store, so look at one message of each sender. In PID-3, read what stands between the third and
+the fourth `^`. `HOSPITAL` alone needs nothing. `HOSPITAL&2.999.1.1&ISO` does, when this search finds a
+`NamingSystem` without the OID:
+
+```bash
+curl "https://terminology.example.org/fhir/NamingSystem?kind=identifier&value=HOSPITAL"
+```
+
+After the upgrade, the failures queue lists each message of a sender you missed as
+`authority-without-universal-id`, and the answer to the sender names the entry to add.
+
+**A merge (A40, A47) is stricter.** Two authorities without an ISO or UUID universal id are one only
+when the name, the id and its type are all the same in PID-3 and MRG-1. Any other merge is answered
+`AE`, and nobody is merged.
+
+**An OID needs its type.** `10^^^HOSPITAL&2.999.1.1`, without `ISO`, is answered `AE` when
+`patient_domains` lists `urn:oid:2.999.1.1` and the name is registered for another system. 0.0.46 let the
+name decide.
+
+A clinician with such an authority (XCN.9) is stored with the OID as the issuer of their number, and
+no longer with the name. What stands in the record keeps the name.
+
 ### A patient who is stored already (0.0.47)
 
 This concerns a client that sends `POST Patient`.
@@ -290,6 +351,26 @@ two laboratories was one code. A code without a system refused its report. From 
   systems to have the whole series, or for the code with the name of the test.
 - **What is stored stays as it is.** A correction or a withdrawal still finds a result under `L`, and
   the corrected result then stands under the new system.
+- **Set `test_code_system` before you upgrade,** so the series splits once.
+- **A coded value and a specimen type with `L`** (OBX-5, SPM-4) stand under the address of the sender too.
+- **A specimen type without a coding system, or with `L`, is the sender's own code,** also when HL7
+  table 0487 has the same letters. One with another system (`99LAB`) keeps that system and its name.
+  Until now `SPT^Sputum` was stored as the code of the table, with the name of the table. A
+  laboratory that means the table sends `HL70487` in SPM-4.3. A query on the code of the table finds
+  the specimens of before the upgrade, so ask for both systems to have all.
+- **Reports that are stored keep what they have,** and one that is sent again is known again. When your
+  terminology server is not FerroTERM and gives the name of a code with its translation, a report whose
+  specimen type has a code of the table and was sent with `L` or another system can be stored twice.
+- **The specimen that an order names itself (OBR-15) gets its type, method and body site.** Reports
+  that are stored have none, and one that is sent again [is the one that
+  stands](hl7v2-face.md#the-specimen-in-the-order-itself-obr-15). To see on a stored report whether
+  it was blood or urine, let the laboratory send it as a correction that holds the whole report.
+- **A report without a specimen type says nothing about the specimen.** Do not read it as blood.
+- **A correction marks the report as corrected although no value changed.** Ask for it only where the
+  specimen matters, and not for the whole archive.
+- **A laboratory can improve its specimen types at any time** (OBR-15, SPM-4). `BLD`, then
+  `BLD&Whole blood&HL70487`, is one specimen, so an order that is sent again gives no second report.
+  The report keeps the type it has, and the `AA` says so.
 
 ### Laboratory reports with panels (0.0.47)
 

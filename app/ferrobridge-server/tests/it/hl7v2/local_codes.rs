@@ -54,7 +54,10 @@ async fn answered(lane: Lane) -> Result<(String, Value), Box<dyn Error>> {
 }
 
 /// The same of `orders`, over a facade that asks a terminology server.
-async fn answered_to(mut lane: Lane, orders: &[String]) -> Result<(String, Value), Box<dyn Error>> {
+pub(super) async fn answered_to(
+    mut lane: Lane,
+    orders: &[String],
+) -> Result<(String, Value), Box<dyn Error>> {
     reporting(&mut lane);
     let (running, _) = started().await?;
     let (facade, _names) = translating(&running).await?;

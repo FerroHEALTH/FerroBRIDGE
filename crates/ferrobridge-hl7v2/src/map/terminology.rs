@@ -31,6 +31,22 @@ pub(super) enum Registry {
     CodeSystem,
 }
 
+/// An assigning authority whose name the registry holds for another system than its
+/// universal id names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Contradicted {
+    /// The name (HD.1).
+    pub name: String,
+    /// The system the registry holds for the name.
+    pub registered: String,
+    /// The universal id (HD.2), of the type `ISO` or `UUID`.
+    pub id: String,
+    /// The system the universal id names, which is the one written.
+    pub uri: String,
+    /// The systems the registry holds for the universal id: none, or others.
+    pub systems: Vec<String>,
+}
+
 /// A terminology client with the assigning authorities it resolved.
 ///
 /// The cache is keyed by the authority and belongs to this one client, so it

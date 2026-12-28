@@ -1,0 +1,13 @@
+{
+  "resourceType": "NamingSystem",
+  "id": "example-hospital-patients",
+  "name": "ExampleHospitalPatients",
+  "status": "active",
+  "kind": "identifier",
+  "date": "2026-12-01",
+  "description": "The patient numbers of an invented hospital, which its messages name EXAMPLE.",
+  "uniqueId": [
+    { "type": "uri", "value": "urn:oid:2.999.1.1", "preferred": true },
+    { "type": "other", "value": "EXAMPLE" }
+  ]
+}

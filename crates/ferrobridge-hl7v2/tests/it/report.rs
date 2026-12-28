@@ -423,3 +423,28 @@ async fn an_older_order_names_its_specimen_in_the_obr() {
         .collect();
     assert_eq!(referred, [1, 0], "{:?}", mapped.outcomes());
 }
+
+// NOTE: HL7 v2.5.1 §7.4.3: the SPM describes the specimen, so OBR-15 says nothing beside one.
+#[tokio::test]
+async fn a_specimen_has_what_its_order_says_of_it_when_no_spm_does() {
+    let order = "OBR|1|PLC-1|FIL-1|A^Panel^L|||20260925120000+0200||||||||ZZT&Scrapings&L^ADD^By brush^ZZS&Left cheek&L||||||||||F";
+    let result = "OBX|1|NM|A1^One^L||1|mmol/L|||||F";
+    for (segments, expected) in [
+        (vec![order, result], [true, true, true]),
+        (vec![order, result, "SPM|1|SPC-1||ZZU^Urine^L"], [false; 3]),
+        (
+            vec![
+                "OBR|1|PLC-1|FIL-1|A^Panel^L|||||||||||ZZT^Scrapings^HL70070||||||||||F",
+                result,
+            ],
+            [false; 3],
+        ),
+    ] {
+        let mapped = run("ORU^R01^ORU_R01", "2.5.1", &segments).await;
+        let specimens = resources(mapped.bundle(), "Specimen");
+        let written = serde_json::to_string(&specimens).expect("JSON");
+        let words = ["Scrapings", "By brush", "Left cheek"].map(|one| written.contains(one));
+        assert_eq!(words, expected, "{written}");
+        assert!(!written.contains("HL70070"), "no method: {written}");
+    }
+}

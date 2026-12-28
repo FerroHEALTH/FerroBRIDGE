@@ -195,6 +195,48 @@ async fn a_culture_whose_groups_would_be_lost_is_refused_by_name() -> Result<(),
     running.stop().await
 }
 
+// HL7 v2.5.1 §7.4.2.4 and §7.5.5.1: nothing but the sub-ID ties a result to its organism (#3228).
+#[tokio::test]
+async fn a_culture_that_does_not_tie_its_results_to_an_organism_is_stored_with_a_warning()
+-> Result<(), Box<dyn Error>> {
+    const UNSAID: &str = "nothing in the message ties a result to its organism";
+    for (second, is_told) in [
+        ("600-7^Organism^LN||Synthetic organism B", true),
+        ("6932-8^Oxacillin^LN||R", false),
+    ] {
+        let running = Running::start(true, Duration::ZERO).await?;
+        let mut message = oru_r01(CONTROL_ID);
+        let mut results = vec![
+            "600-7^Organism^LN||Synthetic organism A",
+            "185-9^Ciprofloxacin^LN||S",
+            second,
+        ];
+        results.extend(is_told.then_some("185-9^Ciprofloxacin^LN||R"));
+        for (number, result) in (2..).zip(results) {
+            let line = format!("OBX|{number}|ST|{result}||||||F|||20260925130000+0200\r");
+            message.extend_from_slice(line.as_bytes());
+        }
+        let ack = running.send(&message).await?;
+        assert_eq!(
+            vec![format!("MSA|AA|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{ack}"
+        );
+        let warned: Vec<_> = segments(&ack, "ERR")
+            .into_iter()
+            .filter(|error| error.contains(UNSAID))
+            .collect();
+        assert_eq!(usize::from(is_told), warned.len(), "{ack}");
+        for error in warned {
+            assert!(error.contains("|W|"), "{error}");
+            assert!(error.contains("OBR^1"), "{error}");
+        }
+        assert_eq!(1, running.contributions().await, "it is stored");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
 // A result without a value is stored as one whether its unit stands beside it or not, and its
 // sender is told, since a reader of the record cannot tell whether the laboratory left it out.
 // It is another test than the first line, which would else be the same result with a value.

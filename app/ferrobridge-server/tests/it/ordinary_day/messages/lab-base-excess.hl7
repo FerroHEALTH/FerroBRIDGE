@@ -1,0 +1,6 @@
+MSH|^~\&|LAB|EXAMPLE|EHR|EXAMPLE|20261201104100||ORU^R01^ORU_R01|OD-LAB-06|P|2.5.1
+PID|1||4711006^^^&2.999.1.1&ISO^PI||Testman^Bert||19520412|M
+OBR|1|A100006|L100006|24336-0^Bloedgas arterieel^LN|||20261201102500|||||||||1001^Dokter^Dana^^^dr.^^^&2.999.8&ISO||||||20261201103500|||F
+OBX|1|NM|2744-1^pH arterieel^LN||7.31|[pH]|7.35-7.45|L|||F
+OBX|2|NM|1925-7^Base excess^LN||-2.5|mmol/L|-3.0 - 3.0|N|||F
+OBX|3|NM|2708-6^Zuurstofsaturatie^LN||93|%|95-99|L|||F

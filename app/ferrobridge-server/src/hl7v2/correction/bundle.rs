@@ -12,8 +12,9 @@ use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
 
 use super::read::{codes, withdrawn_without_value};
+use crate::hl7v2::local_values::{Types, spelled};
 use crate::identity::placed::Digest;
-use crate::identity::result::Frame;
+use crate::identity::result::{Frame, Measured, ResultRecord};
 use crate::identity::store::Store;
 
 /// The R4 type a specimen is mapped as.
@@ -130,12 +131,21 @@ fn matched<'c, 'b: 'c>(
 /// results together but their time, digested by `store`.
 ///
 /// A specimen is known by its identifiers, or by all it says when it has none,
-/// and is told of element by element, so that one left empty says nothing.
-pub(super) fn frame(store: &dyn Store, bundle: &Value, resource: &Value) -> Frame {
-    let digest = |value: &Value| {
-        let text = serde_json::to_string(value).ok()?;
-        Some(Digest::of(&store.digest(FRAME, &text)))
-    };
+/// and is told of element by element, so that one left empty says nothing. Its type is
+/// digested as `types` holds it: the system the bridge gives its code
+/// says nothing more of the specimen. A code with `L` and one without a system are one type,
+/// so of the ways to write it the one is taken that is among those that `stood`: first in the
+/// reports of the same time, then in any ([`specimens_in`]).
+///
+/// The specimen an order names itself (OBR-15) was stored by an earlier release without what
+/// that field says of it ([`OF_A_SOURCE`]), and `types` says so by a way that is `null`. When
+/// that one `stood` and the whole one did not, it is the same specimen, which now says more.
+pub(super) fn frame(
+    store: &dyn Store,
+    (bundle, types, stood): (&Value, &Types, &[BTreeSet<Digest>]),
+    resource: &Value,
+) -> Frame {
+    let digest = |value: &Value| of_a_part(store, value);
     let specimens = of_kind(bundle, SPECIMEN);
     let referred = match resource.get("specimen") {
         Some(Value::Array(references)) => references.iter().collect(),
@@ -152,7 +162,25 @@ pub(super) fn frame(store: &dyn Store, bundle: &Value, resource: &Value) -> Fram
             return Some((digest(reference)?, BTreeMap::new()));
         };
         let told: BTreeMap<String, Digest> = elements(specimen)
-            .filter_map(|(name, value)| Some((name, digest(value)?)))
+            .filter_map(|(name, value)| {
+                let written = url.and_then(|url| types.get(url));
+                let is_of_an_order = written.is_some_and(|ways| ways.contains(&Value::Null));
+                let of_the_source = is_of_an_order && OF_A_SOURCE.contains(&name.as_str());
+                let written = written.filter(|_| name == TYPE).into_iter().flatten();
+                let ways = written.filter(|way| **way != Value::Null);
+                let ways: Vec<Digest> = ways.filter_map(digest).collect();
+                let mut stood = stood.iter();
+                let known = stood.find_map(|held| ways.iter().find(|way| held.contains(way)));
+                let told = known.or(ways.first()).cloned();
+                let told = told.or_else(|| {
+                    if of_the_source {
+                        digest(&spelled(value))
+                    } else {
+                        digest(value)
+                    }
+                });
+                told.map(|told| (name, told))
+            })
             .collect();
         let named = ["identifier", "accessionIdentifier"]
             .iter()
@@ -160,8 +188,23 @@ pub(super) fn frame(store: &dyn Store, bundle: &Value, resource: &Value) -> Fram
         let id = if let Some(identifier) = named {
             digest(identifier)?
         } else {
-            let all: Vec<String> = told.values().map(Digest::to_string).collect();
-            Digest::of(&store.digest(FRAME, &all.join(":")))
+            let by_all_but = |left_out: &[&str]| {
+                let told = told
+                    .iter()
+                    .filter(|(name, _)| !left_out.contains(&name.as_str()));
+                let all: Vec<String> = told.map(|(_, one)| one.to_string()).collect();
+                Digest::of(&store.digest(FRAME, &all.join(":")))
+            };
+            let whole = by_all_but(&[]);
+            let written = url.and_then(|url| types.get(url));
+            let was_bare = written.is_some_and(|ways| ways.contains(&Value::Null));
+            let bare = was_bare.then(|| by_all_but(&OF_A_SOURCE));
+            let mut stood = stood.iter();
+            let held = stood.find(|held| {
+                held.contains(&whole) || bare.as_ref().is_some_and(|bare| held.contains(bare))
+            });
+            let bare = bare.filter(|_| held.is_some_and(|held| !held.contains(&whole)));
+            bare.unwrap_or(whole)
         };
         Some((id, told))
     };
@@ -191,6 +234,68 @@ pub(super) fn frame(store: &dyn Store, bundle: &Value, resource: &Value) -> Fram
         numbers,
         corrected: corrected(resource),
     }
+}
+
+/// Returns the digest by `store` of `value`, a part of what a message says.
+fn of_a_part(store: &dyn Store, value: &Value) -> Option<Digest> {
+    let text = serde_json::to_string(value).ok()?;
+    Some(Digest::of(&store.digest(FRAME, &text)))
+}
+
+/// Whether a message with the specimen `types` says more of one, its name or that its code is
+/// of a table, than the report it was found by, which `said` has as [`frame`] took it.
+pub(super) fn adds_to_a_type(store: &dyn Store, types: &Types, said: &Frame) -> bool {
+    let types = types.values().map(|ways| {
+        let ways = ways.iter().filter(|way| **way != Value::Null);
+        ways.collect::<Vec<_>>()
+    });
+    let types: Vec<Vec<&Value>> = types.collect();
+    let whole: BTreeSet<Digest> = types
+        .iter()
+        .filter_map(|ways| of_a_part(store, ways.first()?))
+        .collect();
+    let mut told = said.specimens.values().filter_map(|told| told.get(TYPE));
+    told.any(|told| {
+        let is_less = |way: &&Value, first: &Value| {
+            spelled(way) != *first && of_a_part(store, way).as_ref() == Some(told)
+        };
+        let mut of_it = types.iter().filter_map(|ways| Some((ways.first()?, ways)));
+        !whole.contains(told)
+            && of_it.any(|(first, ways)| ways.iter().any(|way| is_less(way, first)))
+    })
+}
+
+/// The element of a specimen that is its type.
+const TYPE: &str = "type";
+
+/// The elements of a specimen that the maps write from the specimen source of an order
+/// (OBR-15), as [`elements`] names them.
+const OF_A_SOURCE: [&str; 3] = [TYPE, "collection.method", "collection.bodySite"];
+
+/// Returns the digest of each specimen the reports of `record` hold and of its type, as
+/// [`frame`] took them: of those that were `measured` at that time, and of all.
+pub(super) fn specimens_in(
+    record: &ResultRecord,
+    measured: Option<&Measured>,
+) -> [BTreeSet<Digest>; 2] {
+    let mut found = [BTreeSet::new(), BTreeSet::new()];
+    let [of_the_time, of_any] = &mut found;
+    let reports = [&record.reports, &record.withdrawn, &record.unfound];
+    for report in reports.into_iter().flatten() {
+        let is_of_the_time = match (measured, &report.frame.time) {
+            (Some(time), Some(own)) => own.is(time),
+            (time, own) => time.is_none() && own.is_none(),
+        };
+        let specimens = report.frame.specimens.iter();
+        let digests = specimens.flat_map(|(id, told)| [Some(id), told.get(TYPE)]);
+        for digest in digests.flatten() {
+            if is_of_the_time {
+                of_the_time.insert(digest.clone());
+            }
+            of_any.insert(digest.clone());
+        }
+    }
+    found
 }
 
 /// Returns the status of `resource` when it says that it was corrected.
