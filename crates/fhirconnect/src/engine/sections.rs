@@ -184,13 +184,13 @@ mod tests {
     }
 
     #[test]
-    fn each_inner_section_stands_once_after_the_outermost_ones() -> Result<(), &'static str> {
-        let lifted = Lifted::of(&document()).ok_or("the document nests sections")?;
+    fn each_inner_section_stands_once_after_the_outermost_ones() {
+        let lifted = Lifted::of(&document()).expect("the document nests sections");
         let sections = lifted
             .document()
             .get("section")
             .and_then(Value::as_array)
-            .ok_or("the copy has sections")?;
+            .expect("the copy has sections");
         let titles: Vec<&str> = sections
             .iter()
             .filter_map(|section| section.get("title").and_then(Value::as_str))
@@ -203,12 +203,11 @@ mod tests {
                 .all(|section| section.get("section").is_none()),
             "a lifted section holds no section of its own, so none is read twice"
         );
-        Ok(())
     }
 
     #[test]
-    fn a_loss_is_told_at_the_path_of_the_document_that_was_sent() -> Result<(), &'static str> {
-        let lifted = Lifted::of(&document()).ok_or("the document nests sections")?;
+    fn a_loss_is_told_at_the_path_of_the_document_that_was_sent() {
+        let lifted = Lifted::of(&document()).expect("the document nests sections");
         let told = |path: &str| {
             lifted
                 .warnings(vec![Warning::new(
@@ -235,7 +234,6 @@ mod tests {
         ] {
             assert_eq!(told(read).as_deref(), Some(sent));
         }
-        Ok(())
     }
 
     #[test]

@@ -273,6 +273,10 @@ fn composer_beside(referrer: &str, full_url: &str) -> Result<serde_json::Value, 
 // NOTE: R4 bundle.html §2.36.4.1: a relative reference is read against the `fullUrl` of the entry
 // that holds it, so this person travels with the request and is not on the bridge's server.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_relative_reference_to_a_resource_of_the_bundle_names_the_person_and_not_this_server()
 -> Result<(), Box<dyn Error>> {
     let composer = composer_beside(
@@ -290,6 +294,10 @@ fn a_relative_reference_to_a_resource_of_the_bundle_names_the_person_and_not_thi
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_person_of_the_bundle_who_is_on_this_server_keeps_the_address() -> Result<(), Box<dyn Error>> {
     let composer = composer_beside(
         &format!("{BASE}/Composition/1"),
@@ -305,6 +313,10 @@ fn a_person_of_the_bundle_who_is_on_this_server_keeps_the_address() -> Result<()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_relative_reference_no_entry_answers_is_not_put_on_this_server() -> Result<(), Box<dyn Error>> {
     let composer = composer_beside(
         "http://example.org/fhir/Composition/1",
