@@ -18,6 +18,7 @@ use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused};
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::correction;
+use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::death::Outcome;
 use crate::hl7v2::exchange::{Ready, Run, alone, local, references_of, registered};
 use crate::hl7v2::known;
@@ -235,6 +236,9 @@ impl Face {
                 let judged = ingest.unused_number(key).await;
                 judged.map_err(Settled::Refused)?;
             }
+        }
+        if !repeated {
+            self.visit_waits(&ingest, &ready.bundle, key).await?;
         }
         let mut known = known.map_err(|unsettled| match unsettled {
             known::Unsettled::Refused(refusal) => Settled::Known(refusal),
@@ -517,6 +521,34 @@ impl Face {
         let at = Location::segment("MSH", 1).with_field(10);
         let refusal = known::Refusal::new(known::Why::InPart, at);
         Err(Settled::Known(Box::new(refusal)))
+    }
+
+    /// Refuses the change or the withdrawal of a visit by `ingest` while a person has to
+    /// decide in whose record it belongs, but for a message `key` names that was stored
+    /// before. `bundle` is what its maps wrote.
+    ///
+    /// # Errors
+    ///
+    /// Returns that refusal, and those of a store or an identity source that does not answer.
+    async fn visit_waits(
+        &self,
+        ingest: &Ingest<'_>,
+        bundle: &Value,
+        key: Option<&MessageKey>,
+    ) -> Result<(), Settled> {
+        let patients = of_kind(bundle, "Patient");
+        let Some((_, _, patient)) = patients.first() else {
+            return Ok(());
+        };
+        let Err(refused) = ingest.touches_only_its_own(patient).await else {
+            return Ok(());
+        };
+        if let Some(key) = key
+            && self.stored_before(bundle, key).await?
+        {
+            return Ok(());
+        }
+        Err(Settled::Refused(refused))
     }
 
     /// Whether an earlier delivery of the message `key` names, whose maps wrote

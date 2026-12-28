@@ -137,6 +137,32 @@ it that the CDR and any proxy before it end a request within five minutes.
   nobody by the pseudonym, and when it names several and marks none as `old` ([After a
   merge](configuration.md#after-a-merge)).
 
+### Visits from HL7 v2 (0.0.47)
+
+- **The author of a visit that names no operator is the system that sent it** (MSH-3), and no
+  longer FerroBRIDGE. A visit that is stored keeps the author it has. For a FerroEHR that
+  refused such visits, see
+  [a visit that names no clinician](hl7v2-face.md#a-visit-that-names-no-clinician): it needs
+  `device_identifier_issuer` in the source and a `device` grant.
+- **A06 and A07 change the visit.** Until now they changed no visit. A visit whose A06 was
+  not taken keeps the class it has until the next message that names one, such as an A08. The visit
+  begins at the arrival, so a length of stay counted from its start has the hours in the emergency
+  department in it.
+- **A PV1-44 of 00:00 in an A01 or A06 can keep the place in the emergency department.** The message is
+  then listed as `visit-place-differs`: send an A02. Ask your sender to leave PV1-44 empty when it does
+  not know the hour.
+- **Correct the class of a visit with an A08.** An A01 or A04 sent again with its old PV1-44 does not
+  correct it.
+- **An A06 that gives the visit a new number (MRG-5) is refused:** ask your sender whether it does
+  that. An A06 under a new number without MRG opens a visit of its own, and the one before it stays
+  open until its A03.
+- **An A11 after an A06 is refused,** since it would withdraw the arrival too. Send an A07 for an
+  admission that did not take place.
+- **An `AA` can have new warnings:** a further doctor in one field of PV1, an event that changes
+  no visit, and an order without a readable status.
+- **Stop every replica of 0.0.46 first,** as [for 0.0.46](#stop-every-old-replica-0046): it cannot read
+  what 0.0.47 keeps of a visit.
+
 ### Stop every old replica (0.0.46)
 
 Stop all replicas of the earlier release, back up the state store, and then start the first of

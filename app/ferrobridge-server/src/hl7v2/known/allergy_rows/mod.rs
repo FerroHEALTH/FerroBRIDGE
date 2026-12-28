@@ -33,6 +33,7 @@ use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::{Cause, Committed, Ingest, Ingested, Refused, Update};
 use crate::facade::status::is_no_answer;
+use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::times;
 use crate::identity::allergy::{Allergies, Allergy};
@@ -530,6 +531,8 @@ impl<'f> Settling<'f> {
             Vec::new()
         };
         let away = find(&left, &named);
+        let patients = of_kind(bundle, "Patient");
+        let asked = (ingest, patients.first().map(|(_, _, patient)| *patient));
         for (index, (((place, one), found), away)) in
             (told.iter().zip(&found).zip(&away)).enumerate()
         {
@@ -550,7 +553,7 @@ impl<'f> Settling<'f> {
             let mut step = Step::of((place, one), said_of, (known, composition));
             let fate = decide(&step, (one.act, *found), latest)?;
             let is_away = *found == Found::New && *away != Found::New;
-            let fate = allergy_apart::unless_undecided(ingest, &step, (fate, is_away)).await?;
+            let fate = allergy_apart::unless_undecided(asked, &step, (fate, is_away)).await?;
             let fate = match (fate, earlier) {
                 (Fate::Stored(None), Some(Earlier::Unfinished)) => Fate::Told(Word::Unfinished),
                 (Fate::Stored(None), Some(Earlier::Beside(beside))) => {

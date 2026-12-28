@@ -159,18 +159,23 @@ async fn an_allergy_goes_with_its_patient_after_an_undone_merge() -> Result<(), 
     drop(merge);
 
     let misfiled = Misfiled::open(Arc::clone(&record.facade), &store).await?;
-    let checked = misfiled.check(Scope::Reached(&[])).await?;
-    assert_eq!(1, checked.misfiled, "{checked:?}");
     let hives = PENICILLIN.replace("Rash", "Hives");
-    for (hour, patient, allergies) in [
-        (12, OTHER, &[PEANUT, PENICILLIN][..]),
-        (13, PATIENT, &[PENICILLIN]),
-        (14, PATIENT, &[&hives]),
-        (15, OTHER, &[PEANUT, &hives]),
-    ] {
-        let told = sent(hour, patient, allergies).await?;
-        assert!(told.contains(WAITS), "{hour}: {told}");
-        assert_eq!(vec![2], record.held().await?, "{hour}: nothing is stored");
+    // It waits before the check has listed it as well as after (#3391).
+    for first in [12, 16] {
+        if first == 16 {
+            let checked = misfiled.check(Scope::Reached(&[])).await?;
+            assert_eq!(1, checked.misfiled, "{checked:?}");
+        }
+        for (hour, patient, allergies) in [
+            (first, OTHER, &[PEANUT, PENICILLIN][..]),
+            (first + 1, PATIENT, &[PENICILLIN]),
+            (first + 2, PATIENT, &[&hives]),
+            (first + 3, OTHER, &[PEANUT, &hives]),
+        ] {
+            let told = sent(hour, patient, allergies).await?;
+            assert!(told.contains(WAITS), "{hour}: {told}");
+            assert_eq!(vec![2], record.held().await?, "{hour}: nothing is stored");
+        }
     }
 
     let page = queue
@@ -189,10 +194,10 @@ async fn an_allergy_goes_with_its_patient_after_an_undone_merge() -> Result<(), 
     misfiled.carry(&target.record_key, decided).await?;
     assert_eq!(vec![1, 1], record.held().await?, "each has one");
 
-    let told = sent(16, PATIENT, &[PENICILLIN]).await?;
+    let told = sent(20, PATIENT, &[PENICILLIN]).await?;
     assert!(!told.contains(WAITS), "{told}");
     assert_eq!(vec![1, 1], record.held().await?, "it is not stored again");
-    let told = sent(17, OTHER, &[PEANUT, PENICILLIN]).await?;
+    let told = sent(21, OTHER, &[PEANUT, PENICILLIN]).await?;
     assert!(!told.contains(WAITS), "{told}");
     assert_eq!(vec![2, 1], record.held().await?, "the other one has it too");
     let mut waited = listed(&queue).await?;
@@ -203,14 +208,14 @@ async fn an_allergy_goes_with_its_patient_after_an_undone_merge() -> Result<(), 
         "{waited:?}"
     );
 
-    sent(18, PATIENT, &[&hives]).await?;
+    sent(22, PATIENT, &[&hives]).await?;
     let stands = held(&record).await?;
     assert!(
         (stands.iter()).any(|(at, of)| at.ends_with("::2") && of.contains("Hives")),
         "the copy is the bridge's own to change: {stands:?}"
     );
     let delete = "IAM|1|DA|7980^Penicillin^RXNORM|||D";
-    sent(19, PATIENT, &[delete]).await?;
+    sent(23, PATIENT, &[delete]).await?;
     assert_eq!(vec![2], record.held().await?, "the other one keeps theirs");
     Ok(())
 }

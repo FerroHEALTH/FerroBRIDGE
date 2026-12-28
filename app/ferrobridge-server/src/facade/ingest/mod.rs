@@ -39,7 +39,7 @@ pub(crate) mod single;
 pub mod standing;
 mod transaction;
 pub mod trial;
-mod whose;
+pub mod whose;
 pub mod withdrawal;
 
 use plan::{Mapped, Mapping, Partition, Pending, Placed, Recorded, Scope, Standing};
@@ -600,6 +600,8 @@ pub struct Ingest<'a> {
     attributions: BTreeMap<String, Attribution>,
     /// Whom the identity source is asked for on behalf of.
     on_behalf: ihe_atna::user::OnBehalfOf,
+    /// Whether each change is made under a number of the person whose record it is in.
+    changes_its_own: bool,
     /// The positions of the Bundle entries a conditional create already
     /// answered, which the Bundle path neither maps nor commits.
     matched: BTreeSet<usize>,
@@ -662,6 +664,7 @@ impl<'a> Ingest<'a> {
             composer: None,
             attributions: BTreeMap::new(),
             on_behalf: ihe_atna::user::OnBehalfOf::System,
+            changes_its_own: false,
             matched: BTreeSet::new(),
             updates: BTreeMap::new(),
             corrections: BTreeMap::new(),
@@ -678,6 +681,15 @@ impl<'a> Ingest<'a> {
     #[must_use]
     pub fn with_on_behalf(mut self, on_behalf: ihe_atna::user::OnBehalfOf) -> Self {
         self.on_behalf = on_behalf;
+        self
+    }
+
+    /// Returns this ingest making each change under a number of the person whose record it
+    /// is in, so one of a composition that belongs to two persons waits for nobody
+    /// ([`Ingest::changeable`]).
+    #[must_use]
+    pub const fn changing_its_own(mut self) -> Self {
+        self.changes_its_own = true;
         self
     }
 

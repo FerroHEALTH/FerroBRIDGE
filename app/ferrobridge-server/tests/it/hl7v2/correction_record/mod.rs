@@ -22,7 +22,7 @@ mod doctors;
 mod ids;
 mod kept;
 mod merged;
-mod moved;
+pub(super) mod moved;
 mod none;
 mod pending;
 mod resent;

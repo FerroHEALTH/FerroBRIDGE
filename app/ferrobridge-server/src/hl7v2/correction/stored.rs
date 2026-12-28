@@ -31,7 +31,7 @@ use super::fault::Fault;
 use super::listed::Replaced;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::meant::{is_lost, late, stands_beside_lost};
-use super::patient::{Patient, of_nobody_else};
+use super::patient::{Patient, is_its_own, of_nobody_else};
 use super::plan::Plan;
 use super::read::{Order, STATUS_ALONE, Unit, orders};
 use super::recorded::{Row, Set};
@@ -42,6 +42,7 @@ use super::withdrawn::{Emptied, TakenAgain, TakenBack, all_ordered, changed_befo
 use crate::facade::Facade;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::nodes::Correction;
+use crate::facade::ingest::whose::Touch;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, UnmappedEntries, Update};
 use crate::hl7v2::collection;
 use crate::hl7v2::exchange::Run;
@@ -260,7 +261,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
         }
         if let Some(withdrawal) = withdrawal {
             let reports = of_kind(bundle, REPORT);
-            Box::pin(settling.take_back(facade, ingest, withdrawal, &reports)).await?;
+            Box::pin(settling.take_back(facade, (ingest, bundle), withdrawal, &reports)).await?;
         }
     }
     settling.results = results.iter().map(|(place, _, _)| *place).collect();
@@ -313,6 +314,19 @@ fn readable<'b>(
         }
     }
     Ok((!sent.is_empty()).then_some((sent, key)))
+}
+
+/// Returns the place among the entries of the message of the one that changes `report`: its
+/// report among `reports` that lists the results `sent`, or the one result that stands alone.
+fn entry_of(report: &Report, reports: &[Entry<'_>], sent: &[Sent<'_>]) -> Option<usize> {
+    if report.kind == REPORT {
+        let urls: Vec<String> = sent.iter().flat_map(Sent::urls).collect();
+        return report_of(reports, &urls);
+    }
+    match sent.first()?.entries.as_slice() {
+        [(place, _, _)] => Some(*place),
+        _ => None,
+    }
 }
 
 impl<'f> Settling<'f> {
@@ -499,7 +513,8 @@ impl<'f> Settling<'f> {
                 late(&gone, (&order.test, &said), &one)?;
             }
             if report.is_none() {
-                of_nobody_else(ingest, &others, (&order.test, &one)).await?;
+                let asked = (ingest, bundle);
+                of_nobody_else(asked, &others, (&order.test, &one)).await?;
             }
             groups.entry(report).or_default().push(one);
         }
@@ -533,7 +548,7 @@ impl<'f> Settling<'f> {
                 continue;
             };
             let (recorded, whole) = self
-                .change(facade, (report, &reports, &said), &sent)
+                .change(facade, (ingest, bundle), (report, &reports, &said), &sent)
                 .await?;
             if several
                 && self.corrected.len() > settled
@@ -624,6 +639,7 @@ impl<'f> Settling<'f> {
     async fn change(
         &mut self,
         facade: &'f Facade,
+        asked: (&Ingest<'_>, &Value),
         (report, reports, said): (&Report, &[Entry<'_>], &Frame),
         sent: &[Sent<'_>],
     ) -> Result<(Vec<Digest>, bool), Unsettled> {
@@ -666,16 +682,8 @@ impl<'f> Settling<'f> {
             }
             return Ok(all());
         }
-        let place = if report.kind == REPORT {
-            let urls: Vec<String> = sent.iter().flat_map(Sent::urls).collect();
-            report_of(reports, &urls)
-        } else {
-            match first.entries.as_slice() {
-                [(place, _, _)] => Some(*place),
-                _ => None,
-            }
-        };
-        let Some(place) = place else {
+        is_its_own(asked, (&binding.container(&id)?, Touch::Change)).await?;
+        let Some(place) = entry_of(report, reports, sent) else {
             return Err(correction.unwrap_or(first).refused(Why::Unpaired));
         };
         let planned = planned(report, sent)?;

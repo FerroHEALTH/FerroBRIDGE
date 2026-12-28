@@ -39,8 +39,8 @@ use crate::hl7v2::visit::{encounter, stored};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, administered, answer, beside, control, correction, disposition, document, edit,
-    failed, groups, intake, known, origin, parties, pending, repeat, status, undated, untold,
-    vaccination, wait,
+    failed, groups, intake, known, origin, parties, pending, repeat, status, uncoded, undated,
+    untold, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -126,13 +126,17 @@ impl Ready {
     ) -> Ingest<'a> {
         let mut contents = self.beside.contents();
         contents.extend(known::allergies::contents(&self.allergies));
-        if let Some(position) = visit.and_then(stored::Due::position) {
-            contents.extend(untold::as_sent(message).map(|sent| (position, sent)));
+        if let Some(visit) = visit
+            && let Some(position) = visit.position()
+        {
+            let sent = untold::as_sent(message, visit.states_admission());
+            contents.extend(sent.map(|sent| (position, sent)));
         }
         let ingest = facade
             .ingest_under(client, &self.settings)
             .with_references(references)
             .with_hold(&self.underway)
+            .changing_its_own()
             .with_original_contents(contents);
         let responsible = self.responsible.clone();
         attributed(ingest, message, responsible, (self.control.clone(), visit))
@@ -420,8 +424,9 @@ impl Face {
         {
             return Err(Settled::Status(fault));
         }
+        // A source that stores results alone needs no status of their report.
         if let Some(fault) = status::reports_unstated(message)
-            && self.takes_reports(mllp)
+            && self.takes(mllp, "DiagnosticReport")
         {
             return Err(Settled::Status(fault));
         }
@@ -445,14 +450,13 @@ impl Face {
         Ok((control, mapped))
     }
 
-    /// Whether a mapping stores the reports of a sender whose source says `mllp`. One
-    /// that stores results alone needs no status of their report.
-    fn takes_reports(&self, mllp: &Mllp) -> bool {
-        let report = "DiagnosticReport";
+    /// Whether a mapping stores what a message of a sender whose source says `mllp` has
+    /// of the type `resource`.
+    fn takes(&self, mllp: &Mllp, resource: &str) -> bool {
         if mllp.profiles.is_empty() {
-            messages::profiles(&self.facade.programs()).contains_key(report)
+            messages::profiles(&self.facade.programs()).contains_key(resource)
         } else {
-            mllp.profiles.contains_key(report)
+            mllp.profiles.contains_key(resource)
         }
     }
 
@@ -579,6 +583,29 @@ impl Face {
         }
     }
 
+    /// Returns what the maps made of a message, as [`checked`] does, and notes in `tally`
+    /// where each field went and what is left out for want of its status. What the message
+    /// was sent for is among the values that are lost then.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`checked`].
+    fn held(
+        &self,
+        inbound: &Inbound,
+        mapped: Mapped,
+        mllp: &Mllp,
+        tally: &mut Tally,
+    ) -> Result<Checked, Settled> {
+        tally.about.carried = mapped.carried().to_vec();
+        let message = inbound.parsed().message();
+        let uncoded = uncoded::of(message, mapped.outcomes(), |kind| self.takes(mllp, kind));
+        let mut checked = checked(inbound, mapped, mllp, tally)?;
+        checked.lost.extend(uncoded.refused);
+        tally.about.uncoded = uncoded.told;
+        Ok(checked)
+    }
+
     /// Makes the mapped message ready for the ingest service, as `routed`'s
     /// source says, its patient events stored in a [`Run::Delivery`], and
     /// reads through `client` what it does to its visit.
@@ -596,8 +623,7 @@ impl Face {
     ) -> Result<(Ready, Option<stored::Due>), Settled> {
         let mllp = routed.mllp();
         let message = inbound.parsed().message();
-        tally.about.carried = mapped.carried().to_vec();
-        let mut checked = checked(inbound, mapped, mllp, tally)?;
+        let mut checked = self.held(inbound, mapped, mllp, tally)?;
         let (key, patient) = self
             .admitted(
                 message,
