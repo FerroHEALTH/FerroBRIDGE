@@ -91,6 +91,10 @@ pub enum Forget {
         /// Who asks for it and why.
         #[command(flatten)]
         order: Order,
+        /// An EHR the CDR does hold, which shows that this is the right CDR. Needed when
+        /// the bridge keeps no other EHR that the CDR still holds.
+        #[arg(long, value_name = "EHR_ID")]
+        control_ehr: Option<String>,
     },
     /// Forgets a composition the CDR erased, with every version of it.
     Composition {
@@ -100,6 +104,10 @@ pub enum Forget {
         /// Who asks for it and why.
         #[command(flatten)]
         order: Order,
+        /// An EHR the CDR does hold, which shows that this is the right CDR. Needed when
+        /// the bridge keeps no EHR that the CDR still holds.
+        #[arg(long, value_name = "EHR_ID")]
+        control_ehr: Option<String>,
     },
     /// Forgets the number, the death and the patient events of a patient the patient
     /// index deleted.

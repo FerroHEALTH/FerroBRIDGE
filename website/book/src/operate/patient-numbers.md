@@ -66,7 +66,8 @@ A number that no composition refers to any more is deleted with the last one.
 Before you erase an EHR, empty the **Patient record** lane of the failures queue for it,
 and finish the moves out of it and into it. A composition listed there may be another
 patient's ([After an undone merge](undone-merge.md)). The CDR erases it with the EHR, and
-nothing brings it back.
+nothing brings it back. End a move that stopped half way with **Move**, never with **Leave
+it here**.
 
 Then erase in this order:
 
@@ -90,12 +91,16 @@ It then removes from its state store:
 - An erased EHR leaves what is known of a death. The patient may have a second EHR, and a
   number may be another patient's by now. It goes when the index has deleted the patient.
   Until then an update that leaves the death out does not make the patient alive again.
-- A health link that is removed answers its receivers no more. The audit records of its
-  creation and use stay, and none is written for its end.
+- The old EHR of a merged patient takes along the App State, the launch Tasks and the health
+  links that were made under the old address, also when the person lives on under the other
+  one. The bridge cannot tell such an erasure from one the person asked for. Tell the person
+  to share the links again.
+- A health link that ends this way answers its receivers no more. With `[audit]` on, its end
+  is recorded like every other one, with `erased` as the reason.
 - A message that is sent again after the erasure is new to the bridge and is stored again
   when the CDR and the patient index take it. Stop the sender first.
 - When a row cannot be read, because a newer release wrote it or its key is no longer in the
-  configuration, nothing of that erasure is removed. The change feed parks it, the failures
+  configuration, only the health links end and nothing else of that erasure is removed. The change feed parks it, the failures
   queue lists it, and the feed goes on. Repair the cause and choose **Retry**.
 
 ### Without the change feed
@@ -122,10 +127,19 @@ ferrobridge forget patient --system urn:oid:2.999.1 --number-file number.txt \
 - It asks first. The CDR has to answer that it does not hold the EHR or the composition,
   and the patient index that it knows nobody by the number. It erases nothing there. While
   one of them still holds it, or does not answer, the command stops.
+- It prints the address of the CDR and the id before it asks. Compare both.
+- A wrong CDR or a wrong path knows no EHR at all. So the CDR also has to hold one other EHR
+  that the bridge keeps. When it holds none of those the command asks for, or the bridge keeps
+  no other, the command stops. Check the address, then name an EHR that you know the CDR holds
+  with `--control-ehr <ehr_id>`.
+- White space and a byte order mark around the number are left out. An empty file, or one with
+  more than one line, is refused.
 - The CDR answers the same for a record that the bridge's client may not read. Make sure
   that the record was erased.
 - It stops while a composition of it waits in the **Patient record** lane or is being moved,
-  and names it.
+  and names it. For `move of <uid>`, choose **Move** on its entry again: that ends the move,
+  also when the CDR no longer holds one of the two EHRs. Up to 0.0.46 such an entry could be
+  dismissed. The command then stops for both EHRs and no button ends the move: report it.
 - It says what it removes. It removes it when you add `--confirm`.
 - It keeps who asked, when and why in the record of the operators' actions. Name no
   patient in the reason. When this cannot be kept, nothing is removed.

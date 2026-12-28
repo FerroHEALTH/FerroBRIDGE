@@ -3527,7 +3527,7 @@ draft upstream change.
   ids each kind of `placed` names. A row that cannot be read parks its erasure. Audit
   records stay whole. `ferrobridge forget` (`erasure`) runs the same for one erased EHR,
   composition or number where no feed does, after the CDR or the identity source said that
-  it holds nothing (GDPR Art 17; how is our own design).
+  it holds nothing, and the CDR that it holds another EHR of the bridge (GDPR Art 17; how is our own design).
 
   **After an undone merge.** What came in under the number of the merged patient
   while the merge stood is in the survivor's record. `misfiled` asks the identity

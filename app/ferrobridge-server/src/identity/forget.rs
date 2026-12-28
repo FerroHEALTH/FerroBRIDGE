@@ -11,6 +11,7 @@
 
 use std::sync::Arc;
 
+use crate::audit::AccessLog;
 use crate::change_feed::follow::{Consumer, ConsumerError, HELD_PAGE, HeldPage};
 use crate::change_feed::missed::Missed;
 use crate::change_feed::{Domain, Event, Ledger, Position};
@@ -57,7 +58,10 @@ impl From<ForgetError> for ConsumerError {
 }
 
 /// Forgets in `map` what is kept of what was `erased`, and on every replica the
-/// pseudonyms `source` keeps once an EHR is.
+/// pseudonyms `source` keeps once an EHR is. `log` records each health link that ends.
+///
+/// The links end first, so none gives out an erased record while a row that cannot be
+/// read holds up the rest.
 ///
 /// # Errors
 ///
@@ -65,9 +69,15 @@ impl From<ForgetError> for ConsumerError {
 /// map holds a row this version cannot read. A repeat finishes it.
 pub async fn forget(
     map: &dyn Store,
-    source: Option<&IdentitySource>,
+    (source, log): (Option<&IdentitySource>, Option<&AccessLog>),
     erased: Erased<'_>,
 ) -> Result<(), ForgetError> {
+    let ended = map.end_links(erased).await?;
+    if let Some(log) = log {
+        for link in &ended {
+            crate::shl::record_end(log, link).await;
+        }
+    }
     map.forget_erased(erased).await?;
     if let (Erased::Ehr(_), Some(source)) = (erased, source) {
         source.forget_answers().await?;
@@ -85,6 +95,8 @@ pub struct Forgetting {
     map: Arc<dyn Store>,
     /// The identity source, whose answers a replica may keep.
     source: Option<IdentitySource>,
+    /// The access-record lane, when it is on.
+    log: Option<Arc<AccessLog>>,
 }
 
 impl Forgetting {
@@ -95,6 +107,7 @@ impl Forgetting {
             inner,
             map,
             source: None,
+            log: None,
         }
     }
 
@@ -103,6 +116,12 @@ impl Forgetting {
     #[must_use]
     pub fn with_source(self, source: Option<IdentitySource>) -> Self {
         Self { source, ..self }
+    }
+
+    /// Returns this consumer recording in `log` each health link an erasure ends.
+    #[must_use]
+    pub fn with_log(self, log: Option<Arc<AccessLog>>) -> Self {
+        Self { log, ..self }
     }
 
     /// Forgets each composition and each party the erasure `event` names, or the whole
@@ -123,7 +142,8 @@ impl Forgetting {
                 (_, Some(party), _) if is_party => Erased::Party(party),
                 _ => continue,
             };
-            forget(self.map.as_ref(), self.source.as_ref(), erased).await?;
+            let kept = (self.source.as_ref(), self.log.as_deref());
+            forget(self.map.as_ref(), kept, erased).await?;
         }
         Ok(())
     }

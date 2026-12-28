@@ -100,6 +100,9 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   done. An older replica cannot write meanwhile: it answers messages with `AR` and requests
   with a `5xx`, and their senders have to send them again. A second new replica waits for
   the first.
+- On Kubernetes, give the pod a [`startupProbe`](container.md#the-health-probe) that allows for this, or
+  take its `livenessProbe` out for the first start. The port opens after the migration, so a
+  liveness probe kills the pod while the indexes are built, and the next one begins again.
 - Erase nobody in the CDR until every replica runs 0.0.47. An older one that follows the
   change feed forgets the patient numbers alone, and the feed does not name the erasure
   again. Two messages about one patient at one moment are also kept apart only once the last

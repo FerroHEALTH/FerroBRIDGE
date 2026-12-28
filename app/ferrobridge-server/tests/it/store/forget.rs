@@ -89,6 +89,16 @@ impl Desk {
             .await;
     }
 
+    /// Has the CDR hold the EHR `ehr`.
+    async fn holds(&self, ehr: &str) {
+        let body = crate::facade::ehr_body();
+        self.answers(
+            &format!("/ehr/{ehr}"),
+            ResponseTemplate::new(200).set_body_raw(body, "application/json"),
+        )
+        .await;
+    }
+
     /// Has the patient index answer every question with `answer`.
     async fn index_answers(&self, answer: ResponseTemplate) {
         Mock::given(matchers::method("POST"))
@@ -122,6 +132,16 @@ fn ehr(ehr: &str) -> Forget {
     Forget::Ehr {
         ehr_id: ehr.to_owned(),
         order: order(),
+        control_ehr: None,
+    }
+}
+
+/// The command for the EHR `ehr`, naming `control` as one the CDR holds.
+fn ehr_beside(ehr: &str, control: &str) -> Forget {
+    Forget::Ehr {
+        ehr_id: ehr.to_owned(),
+        order: order(),
+        control_ehr: Some(control.to_owned()),
     }
 }
 
@@ -130,6 +150,7 @@ fn composition(uid: &str) -> Forget {
     Forget::Composition {
         uid: uid.to_owned(),
         order: order(),
+        control_ehr: None,
     }
 }
 
@@ -151,8 +172,12 @@ async fn an_ehr_the_cdr_does_not_hold_is_forgotten_and_recorded() -> Result<(), 
     let Some(desk) = Desk::open().await? else {
         return Ok(());
     };
+    desk.holds(EHRS[1]).await;
     let before = held(&desk.store).await?;
     let (named, _) = Named::of(&ehr(EHRS[0]))?;
+    let asked = desk.eraser.asks(&named)?;
+    assert!(asked.contains(&desk.server.uri()), "{asked}");
+    assert!(asked.contains(EHRS[0]), "{asked}");
     desk.eraser.check(&named).await?;
     assert_eq!(before, held(&desk.store).await?, "asking changes nothing");
     assert_eq!(Vec::<Step>::new(), desk.steps().await?);
@@ -179,13 +204,8 @@ async fn what_the_cdr_still_holds_is_kept() -> Result<(), Box<dyn Error>> {
         return Ok(());
     };
     let before = held(&desk.store).await?;
-    let body = crate::facade::ehr_body();
     let (id, [other, gone]) = (EHRS[0], [EHRS[1], "uid-b"]);
-    desk.answers(
-        &format!("/ehr/{id}"),
-        ResponseTemplate::new(200).set_body_raw(body, "application/json"),
-    )
-    .await;
+    desk.holds(id).await;
     desk.answers(&format!("/ehr/{other}"), ResponseTemplate::new(503))
         .await;
     // A deleted composition is read again in an earlier version, so it is not erased.
@@ -257,7 +277,75 @@ async fn what_waits_for_a_person_is_named_and_kept() -> Result<(), Box<dyn Error
     sqlx::query("UPDATE failure SET state = 'dismissed' WHERE lane = 'patient-record'")
         .execute(desk.store.pool())
         .await?;
+    desk.holds(EHRS[1]).await;
     desk.run(&composition("uid-a")).await?;
+    Ok(())
+}
+
+/// Another CDR, and a path that leads nowhere, answer `404` for every EHR.
+#[tokio::test]
+async fn a_404_of_a_cdr_that_knows_no_ehr_of_the_bridge_removes_nothing()
+-> Result<(), Box<dyn Error>> {
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    let before = held(&desk.store).await?;
+    let another = "bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f33";
+    let refused = desk.run(&ehr(EHRS[0])).await;
+    assert!(
+        matches!(refused, Err(ErasureError::Unproven(1))),
+        "{refused:?}"
+    );
+    let refused = desk.run(&composition("uid-a")).await;
+    assert!(
+        matches!(refused, Err(ErasureError::Unproven(2))),
+        "{refused:?}"
+    );
+    let refused = desk.run(&ehr_beside(EHRS[0], another)).await;
+    assert!(
+        matches!(refused, Err(ErasureError::Unproven(1))),
+        "{refused:?}"
+    );
+
+    // The CDR holds the other EHR, below a path the configuration does not name.
+    let body = crate::facade::ehr_body();
+    desk.answers(
+        &format!("/rest/openehr/v1/ehr/{}", EHRS[1]),
+        ResponseTemplate::new(200).set_body_raw(body, "application/json"),
+    )
+    .await;
+    let refused = desk.run(&ehr(EHRS[0])).await;
+    assert!(
+        matches!(refused, Err(ErasureError::Unproven(1))),
+        "{refused:?}"
+    );
+    assert_eq!(before, held(&desk.store).await?);
+    assert!(desk.steps().await?.is_empty(), "no step was taken");
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_last_ehr_goes_once_the_operator_names_one_the_cdr_holds() -> Result<(), Box<dyn Error>>
+{
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    let control = "bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f33";
+    desk.holds(control).await;
+    desk.run(&ehr_beside(EHRS[1], control)).await?;
+    let before = held(&desk.store).await?;
+    let refused = desk.run(&ehr(EHRS[0])).await;
+    assert!(
+        matches!(refused, Err(ErasureError::NoControl)),
+        "{refused:?}"
+    );
+    assert_eq!(before, held(&desk.store).await?);
+
+    desk.run(&ehr_beside(EHRS[0], control)).await?;
+    assert_eq!(
+        Some(&0),
+        held(&desk.store).await?.get("composition_binding")
+    );
     Ok(())
 }
 
@@ -267,7 +355,7 @@ async fn a_number_goes_once_the_index_knows_nobody_by_it() -> Result<(), Box<dyn
         return Ok(());
     };
     let file = tempfile::NamedTempFile::new()?;
-    std::fs::write(file.path(), "synthetic-number-0\n")?;
+    std::fs::write(file.path(), "synthetic-number-0 \n")?;
     let command = Forget::Patient {
         system: String::from(SYSTEM),
         number_file: file.path().to_owned(),

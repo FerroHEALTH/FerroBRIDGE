@@ -516,6 +516,9 @@ Options:
       --confirm
           Removes it. Without this the command says what it would remove, and changes nothing
 
+      --control-ehr <EHR_ID>
+          An EHR the CDR does hold, which shows that this is the right CDR. Needed when the bridge keeps no other EHR that the CDR still holds
+
   -h, --help
           Print help
 ```
@@ -546,6 +549,9 @@ Options:
 
       --confirm
           Removes it. Without this the command says what it would remove, and changes nothing
+
+      --control-ehr <EHR_ID>
+          An EHR the CDR does hold, which shows that this is the right CDR. Needed when the bridge keeps no EHR that the CDR still holds
 
   -h, --help
           Print help

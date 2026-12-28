@@ -59,6 +59,7 @@ pub(crate) async fn forget_command(
 ) -> Result<bool, crate::erasure::ErasureError> {
     let (named, order) = crate::erasure::Named::of(command)?;
     let eraser = crate::erasure::Eraser::open(settings).await?;
+    println!("{}\n", eraser.asks(&named)?);
     eraser.check(&named).await?;
     println!("{}\n\n{}", named.takes(), crate::erasure::NOT_REACHED);
     if !order.confirm {
@@ -66,7 +67,9 @@ pub(crate) async fn forget_command(
         return Ok(false);
     }
     eraser.forget(&named, &order).await?;
-    println!("\nDone: the state store holds none of this any more.");
+    println!(
+        "\nDone: the state store holds none of this any more. The answer is the same for what the bridge never knew, so compare what was asked above with what you meant."
+    );
     Ok(true)
 }
 

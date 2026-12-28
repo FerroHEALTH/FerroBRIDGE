@@ -10,6 +10,7 @@ use std::error::Error;
 use ferrobridge_server::cdr::ids::EhrId;
 use ferrobridge_server::identity::death::{DeathRecord, InVisit};
 use ferrobridge_server::identity::erased::{Erased, Forgets as _};
+use ferrobridge_server::identity::forget::forget;
 use ferrobridge_server::identity::placed::{self, Digest, Issuer, Key};
 use ferrobridge_server::identity::record::{
     CommittedSource, CompositionBinding, Identifier, SourceVersion,
@@ -19,6 +20,7 @@ use ferrobridge_server::identity::store::{EntryWrite, Store as _, StoreError};
 use ferrobridge_server::identity::vaccination::{Dose, Vaccinations};
 use ferrobridge_server::identity::visit::VisitRecord;
 use ferrobridge_server::identity::{ExternalResourceId, FhirResourceId, PersonId};
+use ferrobridge_server::shl::store::{Link, LinkStore, Resolution};
 use ferrobridge_server::store::Store;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 
@@ -441,12 +443,12 @@ async fn what_apps_and_links_hold_goes_with_the_patient_and_no_other_one()
         share(&store, owner).await?;
     }
 
-    map.forget_erased(Erased::Composition("uid-a")).await?;
+    forget(&map, (None, None), Erased::Composition("uid-a")).await?;
     assert_eq!((7, 3), {
         let (resources, links) = kept_for_apps(&store).await?;
         (resources.len(), links.len())
     });
-    map.forget_erased(Erased::Ehr(EHRS[0])).await?;
+    forget(&map, (None, None), Erased::Ehr(EHRS[0])).await?;
     let (resources, links) = kept_for_apps(&store).await?;
     assert_eq!(
         vec!["clinician", "elsewhere", "longer", "other", "party"],
@@ -457,12 +459,57 @@ async fn what_apps_and_links_hold_goes_with_the_patient_and_no_other_one()
     let other = PersonId::new("urn:oid:2.999.30", "pseudonym-1")?;
     map.record_party("party-a", &person).await?;
     map.record_party("party-b", &other).await?;
-    map.forget_erased(Erased::Party("party-a")).await?;
+    forget(&map, (None, None), Erased::Party("party-a")).await?;
     assert_eq!(None, map.person_of_party("party-a").await?);
     assert_eq!(Some(other), map.person_of_party("party-b").await?);
     let (resources, links) = kept_for_apps(&store).await?;
     assert_eq!(vec!["clinician", "elsewhere", "longer", "other"], resources);
     assert_eq!(vec!["pseudonym-1"], links);
+    Ok(())
+}
+
+/// The trail of a link says how it ended, as it does for an expiry or a revocation.
+#[tokio::test]
+async fn a_link_that_ends_with_an_erased_record_is_in_the_audit_trail() -> Result<(), Box<dyn Error>>
+{
+    let Some((_postgres, store)) = super::sealed_store().await? else {
+        return Ok(());
+    };
+    let map = StateStore::open(&store).await?;
+    stored((&store, &map), 0, "a").await?;
+    let links = LinkStore::open(&store)?;
+    for (id, handle, owner) in [
+        ("manifest-0", "handle-0", "pseudonym-0"),
+        ("manifest-1", "handle-1", "pseudonym-1"),
+    ] {
+        let link = Link {
+            handle: handle.to_owned(),
+            owner: owner.to_owned(),
+            created: 0,
+            expires: 1_000_000,
+            label: None,
+            resolution: Resolution::Direct,
+            passcode: None,
+            attempts_left: 1,
+            answers_left: 1,
+            files: Vec::new(),
+            outstanding: 0,
+        };
+        links.create(id, &link, &[]).await?;
+    }
+    let arr = crate::audit::repository().await;
+    let cdr = "http://cdr.invalid/".parse()?;
+    let log = crate::audit::access_log(&arr, &store, &cdr, None).await?;
+    for _repeat in 0..2 {
+        forget(&map, (None, Some(log.as_ref())), Erased::Ehr(EHRS[0])).await?;
+    }
+    let records = crate::audit::records(&arr, 1).await?;
+    assert_eq!(1, records.len(), "a repeat ends nothing");
+    let record = records[0].to_string();
+    for named in ["handle-0", "pseudonym-0", "erased"] {
+        assert!(record.contains(named), "{named}: {record}");
+    }
+    assert_eq!(1, links.list("pseudonym-1", 0).await?.len());
     Ok(())
 }
 

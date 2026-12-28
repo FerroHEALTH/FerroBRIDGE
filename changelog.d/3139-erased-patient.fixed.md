@@ -9,4 +9,5 @@
 - **`ferrobridge forget` removes what the bridge holds of one erased EHR, composition or patient.** It
   is for a deployment that does not follow the change feed, for a restored backup, and for what was
   erased before this release. It asks the CDR or the patient index first and stops while they still
-  hold the record, says what it removes, removes it with `--confirm`, and records who asked and why.
+  hold the record. It also stops when the CDR holds no other EHR of the bridge, since it may then
+  be the wrong CDR. It says what it removes, removes it with `--confirm`, and records who asked and why.

@@ -292,7 +292,8 @@ async fn start_change_feed(
         let started_consumer: Arc<dyn change_feed::follow::Consumer> = match &map {
             Some(map) => Arc::new(
                 crate::identity::forget::Forgetting::new(started_consumer, Arc::clone(map))
-                    .with_source(source.clone()),
+                    .with_source(source.clone())
+                    .with_log(state.access_log().cloned()),
             ),
             None => started_consumer,
         };

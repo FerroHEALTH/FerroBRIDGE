@@ -18,6 +18,7 @@ use crate::identity::result::ResultRecord;
 use crate::identity::store::{MemoryStore, NumbersOf, Store as _, StoreError};
 use crate::identity::vaccination::Vaccinations;
 use crate::identity::visit::VisitRecord;
+use crate::shl::store::Gone;
 
 /// What the CDR erased.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +34,15 @@ pub enum Erased<'a> {
 /// The part of the identity map that forgets.
 #[async_trait::async_trait]
 pub trait Forgets: Send + Sync {
+    /// Ends every health link to the record of the patient whose EHR or party was
+    /// `erased`, and returns those that ended, each for its audit record. It comes before
+    /// [`Forgets::forget_erased`], which forgets whose EHR it was.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read or written.
+    async fn end_links(&self, erased: Erased<'_>) -> Result<Vec<Gone>, StoreError>;
+
     /// Forgets everything the map holds of what was `erased`, on every replica. What
     /// is not held changes nothing and is no error.
     ///
@@ -55,6 +65,11 @@ pub trait Forgets: Send + Sync {
 
 #[async_trait::async_trait]
 impl Forgets for MemoryStore {
+    // NOTE: the memory store legitimately holds no link.
+    async fn end_links(&self, _erased: Erased<'_>) -> Result<Vec<Gone>, StoreError> {
+        Ok(Vec::new())
+    }
+
     // NOTE: the memory store goes with its test, which reads the numbers alone.
     async fn forget_erased(&self, erased: Erased<'_>) -> Result<(), StoreError> {
         match erased {

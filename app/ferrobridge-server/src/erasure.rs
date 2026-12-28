@@ -13,6 +13,7 @@
 
 use std::io::Read as _;
 use std::path::Path;
+use std::sync::Arc;
 
 use http::StatusCode;
 use ihe_atna::user::OnBehalfOf;
@@ -22,6 +23,7 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_its::rest::generated::ehr::client::EhrGetByIdOutcome;
 use secrecy::{ExposeSecret as _, SecretString};
 
+use crate::audit::AccessLog;
 use crate::cdr::CdrClient;
 use crate::cdr::error::CdrError;
 use crate::cdr::ids::{EhrId, IdError};
@@ -35,6 +37,7 @@ use crate::identity::state::StateStore;
 use crate::identity::store::StoreError;
 use crate::identity_source::{IdentitySource, PseudonymError, Running, StartError};
 use crate::operator::journal::{Journal, Noted};
+use crate::settings::{FileOwned, Registers};
 use crate::store::Store;
 
 /// What the command never reaches, for the operator to see to.
@@ -67,6 +70,12 @@ pub enum ErasureError {
     /// The patient number could not be read.
     #[error("the patient number could not be read")]
     NumberFile(#[source] std::io::Error),
+    /// The file holds nothing but white space.
+    #[error("the file holds no patient number")]
+    NoNumber,
+    /// The file holds more than one line.
+    #[error("the file holds more than one line: it takes one patient number and nothing else")]
+    ManyLines,
     /// The number and its system cannot be an identifier.
     #[error("the system or the number cannot be those of a patient")]
     Number(#[source] InvalidInput),
@@ -93,6 +102,19 @@ pub enum ErasureError {
         "the CDR still holds this, or a deleted version of it: erase it there first, then run this again"
     )]
     Held,
+    /// Nothing shows that this is the CDR the bridge writes to.
+    #[error(
+        "the bridge keeps no other EHR, so nothing shows that this is the right CDR: name an EHR it does hold with --control-ehr"
+    )]
+    NoControl,
+    /// The CDR holds no EHR that would show it is the right one.
+    #[error(
+        "the CDR holds none of the other EHRs it was asked for ({0}), so it may be the wrong CDR or the wrong path: compare the address above, and when it is right name an EHR it does hold with --control-ehr"
+    )]
+    Unproven(usize),
+    /// The access-record lane did not open.
+    #[error("the audit records of the health links that end cannot be kept")]
+    Audit(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// The patient index did not answer.
     #[error("the patient index did not say whether it knows a patient by this number")]
     Index(#[source] Box<PseudonymError>),
@@ -116,9 +138,19 @@ pub enum ErasureError {
 #[derive(Debug, Clone)]
 pub enum Named {
     /// An EHR.
-    Ehr(EhrId),
+    Ehr {
+        /// The EHR.
+        ehr: EhrId,
+        /// An EHR the operator says the CDR holds.
+        control: Option<EhrId>,
+    },
     /// A composition, with every version of it.
-    Composition(HierObjectId),
+    Composition {
+        /// Its version container.
+        container: HierObjectId,
+        /// An EHR the operator says the CDR holds.
+        control: Option<EhrId>,
+    },
     /// A patient, by a number of theirs.
     Patient(SourceIdentifier),
 }
@@ -131,8 +163,13 @@ fn as_stored(text: &str) -> String {
         .map_or_else(|_other| text.to_owned(), |uuid| uuid.to_string())
 }
 
-/// Returns the number in the file `path`, or on standard input for `-`, without the end
-/// of its line.
+/// Returns the EHR `text` names.
+fn ehr_named(text: &str) -> Result<EhrId, ErasureError> {
+    EhrId::new(&as_stored(text)).map_err(ErasureError::EhrId)
+}
+
+/// Returns the number in the file `path`, or on standard input for `-`, without the white
+/// space and the byte order mark around it: with them it is a number nobody has.
 fn number_in(path: &Path) -> Result<SecretString, ErasureError> {
     let read = if path == Path::new("-") {
         let mut text = String::new();
@@ -143,7 +180,14 @@ fn number_in(path: &Path) -> Result<SecretString, ErasureError> {
         std::fs::read_to_string(path)
     };
     let text = read.map_err(ErasureError::NumberFile)?;
-    Ok(SecretString::from(text.trim_end_matches(['\r', '\n'])))
+    let number = text.trim_matches(|one: char| one.is_whitespace() || one == '\u{feff}');
+    if number.is_empty() {
+        return Err(ErasureError::NoNumber);
+    }
+    if number.contains(['\r', '\n']) {
+        return Err(ErasureError::ManyLines);
+    }
+    Ok(SecretString::from(number))
 }
 
 impl Named {
@@ -156,18 +200,28 @@ impl Named {
     /// number.
     pub fn of(command: &Forget) -> Result<(Self, Order), ErasureError> {
         let (named, order) = match command {
-            Forget::Ehr { ehr_id, order } => {
-                let ehr = EhrId::new(&as_stored(ehr_id)).map_err(ErasureError::EhrId)?;
-                (Self::Ehr(ehr), order)
+            Forget::Ehr {
+                ehr_id,
+                order,
+                control_ehr,
+            } => {
+                let ehr = ehr_named(ehr_id)?;
+                let control = control_ehr.as_deref().map(ehr_named).transpose()?;
+                (Self::Ehr { ehr, control }, order)
             }
-            Forget::Composition { uid, order } => {
+            Forget::Composition {
+                uid,
+                order,
+                control_ehr,
+            } => {
                 let container = as_stored(uid);
                 if container.contains("::") {
                     return Err(ErasureError::Composition);
                 }
                 let container =
                     HierObjectId::new(container).map_err(|_refused| ErasureError::Composition)?;
-                (Self::Composition(container), order)
+                let control = control_ehr.as_deref().map(ehr_named).transpose()?;
+                (Self::Composition { container, control }, order)
             }
             Forget::Patient {
                 system,
@@ -175,9 +229,7 @@ impl Named {
                 order,
             } => {
                 let number = number_in(number_file)?;
-                if order.reason.contains(number.expose_secret())
-                    && !number.expose_secret().is_empty()
-                {
+                if order.reason.contains(number.expose_secret()) {
                     return Err(ErasureError::NumberInReason);
                 }
                 let number =
@@ -198,7 +250,7 @@ impl Named {
     #[must_use]
     pub const fn takes(&self) -> &'static str {
         match self {
-            Self::Ehr(_) => {
+            Self::Ehr { .. } => {
                 "The CDR answers that it does not hold this EHR. It answers the same for a record this client may not read, so make sure that it was erased.\n\n\
                  This removes from the state store, for the EHR and each composition in it:\n\
                  - the ids and identifiers of its resources, where each came from, and whose EHR it was;\n\
@@ -208,7 +260,7 @@ impl Named {
                  - the App State, the launch Tasks and the health links under the pseudonym of its patient.\n\
                  What is known of a death stays until the number of the patient is forgotten."
             }
-            Self::Composition(_) => {
+            Self::Composition { .. } => {
                 "The CDR answers that it does not hold this composition. It answers the same for a record this client may not read, so make sure that it was erased.\n\n\
                  This removes from the state store:\n\
                  - the ids and identifiers of its resources, and where each came from;\n\
@@ -231,8 +283,8 @@ impl Named {
     fn noted(&self, order: &Order, status: StatusCode) -> Noted {
         let noted = |action| Noted::new(order.operator.trim(), action, status);
         match self {
-            Self::Ehr(ehr) => noted("forget-ehr").with("ehr_id", &ehr.as_str()),
-            Self::Composition(container) => {
+            Self::Ehr { ehr, .. } => noted("forget-ehr").with("ehr_id", &ehr.as_str()),
+            Self::Composition { container, .. } => {
                 noted("forget-composition").with("composition", &container.value())
             }
             Self::Patient(number) => noted("forget-patient").with("system", &number.system()),
@@ -252,6 +304,9 @@ pub struct Eraser {
     map: StateStore,
     /// The record of the operators' steps.
     journal: Journal,
+    /// The access-record lane, when it is on. A replica of the server delivers what it
+    /// stores.
+    log: Option<Arc<AccessLog>>,
 }
 
 /// Returns the section of `settings` that forgetting what `command` names needs and that
@@ -272,13 +327,31 @@ pub const fn missing_section(settings: &Settings, command: &Forget) -> Option<&'
     }
 }
 
+/// Opens the access-record lane `settings` name over `store`, `None` when it is off.
+async fn access_log(
+    settings: &Settings,
+    store: &Store,
+) -> Result<Option<Arc<AccessLog>>, ErasureError> {
+    let (Some(audit), Some(facade), Some(cdr)) = (&settings.audit, &settings.facade, &settings.cdr)
+    else {
+        return Ok(None);
+    };
+    let base = url::Url::parse(&facade.settings.base_url)
+        .map_err(|source| ErasureError::Audit(Box::new(source)))?;
+    let registers = Arc::new(Registers::new(store).with_file(FileOwned::of(settings)));
+    let log = AccessLog::open(audit, (&base, &cdr.base_url), store, registers)
+        .await
+        .map_err(|source| ErasureError::Audit(Box::new(source)))?;
+    Ok(Some(Arc::new(log)))
+}
+
 impl Eraser {
     /// Opens what `settings` name.
     ///
     /// # Errors
     ///
     /// Returns [`ErasureError`] when the state store or the identity map in it does not
-    /// open, or a client cannot be built.
+    /// open, a client cannot be built, or the access-record lane does not open.
     pub async fn open(settings: &Settings) -> Result<Self, ErasureError> {
         let state = settings
             .state
@@ -314,26 +387,59 @@ impl Eraser {
             index,
             map,
             journal: Journal::new(&store),
+            log: access_log(settings, &store).await?,
         })
     }
 
-    /// Checks that `named` is gone where it was kept, and that nothing of it waits for a
-    /// person.
+    /// Returns what is asked where before anything of `named` goes, for the operator to
+    /// compare.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErasureError::Missing`] without the section that names where.
+    pub fn asks(&self, named: &Named) -> Result<String, ErasureError> {
+        let (kind, id) = match named {
+            Named::Ehr { ehr, .. } => ("EHR", ehr.as_str()),
+            Named::Composition { container, .. } => ("composition", container.value()),
+            Named::Patient(number) => {
+                return Ok(format!(
+                    "This asks the patient index whether it knows a patient by the number in the file, of the system {}.",
+                    number.system()
+                ));
+            }
+        };
+        let address = self.cdr()?.base_url();
+        let host = crate::startup::host_of(address).unwrap_or_default();
+        Ok(format!(
+            "This asks the CDR at {}://{host}{} whether it holds the {kind} {id}.",
+            address.scheme(),
+            address.path()
+        ))
+    }
+
+    /// Checks that `named` is gone where it was kept, that nothing of it waits for a
+    /// person, and that the CDR that was asked is the right one.
     ///
     /// # Errors
     ///
     /// Returns [`ErasureError::Held`] and [`ErasureError::Known`] while the CDR or the
     /// patient index holds it, [`ErasureError::Unsettled`] while a composition of it is
-    /// being moved or judged, and the other errors when nobody can say.
+    /// being moved or judged, [`ErasureError::NoControl`] and [`ErasureError::Unproven`]
+    /// while nothing shows that the CDR is the right one, and the other errors when nobody
+    /// can say.
     pub async fn check(&self, named: &Named) -> Result<(), ErasureError> {
         match named {
-            Named::Ehr(ehr) => {
-                self.gone_ehr(ehr).await?;
-                self.settled(Erased::Ehr(ehr.as_str())).await
+            Named::Ehr { ehr, control } => {
+                if self.holds(ehr).await? {
+                    return Err(ErasureError::Held);
+                }
+                self.settled(Erased::Ehr(ehr.as_str())).await?;
+                self.is_right_cdr(Some(ehr), control.as_ref()).await
             }
-            Named::Composition(container) => {
+            Named::Composition { container, control } => {
                 self.gone_composition(container).await?;
-                self.settled(Erased::Composition(container.value())).await
+                self.settled(Erased::Composition(container.value())).await?;
+                self.is_right_cdr(None, control.as_ref()).await
             }
             Named::Patient(number) => self.unknown_patient(number).await,
         }
@@ -370,10 +476,13 @@ impl Eraser {
     /// Forgets `named` as the change feed or the feed of the patient index would.
     async fn forgotten(&self, named: &Named) -> Result<(), ForgetError> {
         let index = self.index.as_ref();
+        let kept = (index, self.log.as_deref());
         match named {
-            Named::Ehr(ehr) => forget::forget(&self.map, index, Erased::Ehr(ehr.as_str())).await,
-            Named::Composition(container) => {
-                forget::forget(&self.map, index, Erased::Composition(container.value())).await
+            Named::Ehr { ehr, .. } => {
+                forget::forget(&self.map, kept, Erased::Ehr(ehr.as_str())).await
+            }
+            Named::Composition { container, .. } => {
+                forget::forget(&self.map, kept, Erased::Composition(container.value())).await
             }
             Named::Patient(number) => {
                 self.map.forget_patient(number).await?;
@@ -406,16 +515,43 @@ impl Eraser {
         }
     }
 
-    /// Checks that the CDR does not hold `ehr`.
-    async fn gone_ehr(&self, ehr: &EhrId) -> Result<(), ErasureError> {
+    /// Checks that the CDR is the one the bridge writes to: it holds `control`, or without
+    /// one an EHR the bridge keeps beside the `erased` one. A wrong path and another CDR
+    /// answer `404` for all of them.
+    async fn is_right_cdr(
+        &self,
+        erased: Option<&EhrId>,
+        control: Option<&EhrId>,
+    ) -> Result<(), ErasureError> {
+        let known = match control {
+            Some(control) => vec![control.clone()],
+            None => self
+                .map
+                .some_ehrs(erased)
+                .await
+                .map_err(ErasureError::Map)?,
+        };
+        if known.is_empty() {
+            return Err(ErasureError::NoControl);
+        }
+        for ehr in &known {
+            if self.holds(ehr).await? {
+                return Ok(());
+            }
+        }
+        Err(ErasureError::Unproven(known.len()))
+    }
+
+    /// Returns whether the CDR holds `ehr`.
+    async fn holds(&self, ehr: &EhrId) -> Result<bool, ErasureError> {
         let answered = self
             .cdr()?
             .ehr(ehr)
             .await
             .map_err(|source| ErasureError::Cdr(Box::new(source)))?;
         match answered.outcome {
-            EhrGetByIdOutcome::NotFound { .. } => Ok(()),
-            EhrGetByIdOutcome::Ok { .. } => Err(ErasureError::Held),
+            EhrGetByIdOutcome::NotFound { .. } => Ok(false),
+            EhrGetByIdOutcome::Ok { .. } => Ok(true),
         }
     }
 
@@ -470,6 +606,7 @@ mod tests {
     use std::io::Write as _;
 
     use http::StatusCode;
+    use secrecy::ExposeSecret as _;
 
     use super::{ErasureError, Named};
     use crate::cli::{Forget, Order};
@@ -497,11 +634,12 @@ mod tests {
         let (named, _) = Named::of(&Forget::Ehr {
             ehr_id: String::from("BD6B1E5A-3B9B-4A4A-9E0B-9F4B3A0C9F11"),
             order: order("operator-1", "request 12"),
+            control_ehr: None,
         })
         .expect("an EHR");
         assert!(matches!(
             named,
-            Named::Ehr(ref ehr) if ehr.as_str() == "bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f11"
+            Named::Ehr { ref ehr, .. } if ehr.as_str() == "bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f11"
         ));
     }
 
@@ -511,6 +649,7 @@ mod tests {
         let refused = Named::of(&Forget::Composition {
             uid: String::from(version),
             order: order("operator-1", "request 12"),
+            control_ehr: None,
         });
         assert!(matches!(refused, Err(ErasureError::Composition)));
     }
@@ -521,8 +660,41 @@ mod tests {
             let refused = Named::of(&Forget::Ehr {
                 ehr_id: String::from("e-1"),
                 order: order(operator, reason),
+                control_ehr: None,
             });
             assert!(matches!(refused, Err(ErasureError::Unsaid(_))));
+        }
+    }
+
+    #[test]
+    fn a_number_is_read_without_what_stands_around_it() {
+        for text in [
+            "synthetic-77 ",
+            "\t synthetic-77\r\n",
+            "\u{feff}synthetic-77\n\n",
+        ] {
+            let (named, _) = patient(text, "request 12").expect("a patient");
+            assert!(
+                matches!(named, Named::Patient(ref number)
+                    if number.value().expose_secret() == "synthetic-77"),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_of_no_number_or_of_more_than_one_is_refused() {
+        for text in ["", " \r\n", "\u{feff}"] {
+            assert!(matches!(
+                patient(text, "request 12"),
+                Err(ErasureError::NoNumber)
+            ));
+        }
+        for text in ["synthetic-77\nsynthetic-78\n", "synthetic-77\rsynthetic-78"] {
+            assert!(matches!(
+                patient(text, "request 12"),
+                Err(ErasureError::ManyLines)
+            ));
         }
     }
 

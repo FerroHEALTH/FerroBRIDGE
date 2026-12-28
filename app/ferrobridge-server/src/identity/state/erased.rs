@@ -22,6 +22,7 @@ use crate::identity::erased::{Erased, Forgets, left};
 use crate::identity::placed::{Digest, Issuer, Key};
 use crate::identity::store::{NumbersOf, StoreError};
 use crate::identity::vaccination::Vaccinations;
+use crate::shl::store::{Gone as EndedLink, LinkStore};
 use crate::store::listen::IDENTITY;
 
 /// What the rows that went leave to be found by.
@@ -37,6 +38,22 @@ struct Gone {
 
 #[async_trait::async_trait]
 impl Forgets for StateStore {
+    async fn end_links(&self, erased: Erased<'_>) -> Result<Vec<EndedLink>, StoreError> {
+        let owner = match erased {
+            Erased::Composition(_) => None,
+            Erased::Ehr(ehr) => {
+                let mut connection = self.pool.acquire().await?;
+                self.address_of(&mut connection, ehr).await?
+            }
+            Erased::Party(party) => Some(party.to_owned()),
+        };
+        let Some(owner) = owner else {
+            return Ok(Vec::new());
+        };
+        let links = LinkStore::over(self.pool.clone(), self.keys.clone());
+        Ok(links.erase(&owner).await?)
+    }
+
     async fn forget_erased(&self, erased: Erased<'_>) -> Result<(), StoreError> {
         let mut transaction = self.pool.begin().await?;
         let mut gone = Gone::default();
@@ -52,7 +69,9 @@ impl Forgets for StateStore {
             Erased::Ehr(ehr) => {
                 resources(&mut transaction, erased, &mut gone).await?;
                 placed(&mut transaction, &mut gone).await?;
-                self.kept_for_apps(&mut transaction, ehr).await?;
+                if let Some(id) = self.address_of(&mut transaction, ehr).await? {
+                    self.addressed(&mut transaction, &id).await?;
+                }
                 self.record_of(&mut transaction, ehr, &mut gone).await?;
                 failures(&mut transaction, &gone).await?;
                 IDENTITY.notify(&mut transaction, "erased").await?;
@@ -230,28 +249,28 @@ async fn failures(connection: &mut PgConnection, gone: &Gone) -> Result<(), Stor
 }
 
 impl StateStore {
-    /// Forgets what the bridge keeps for apps and links under the address of the
-    /// patient whose EHR `ehr` is, where that address is their pseudonym.
-    async fn kept_for_apps(
+    /// Returns the id of the patient whose EHR `ehr` is, under which the bridge keeps
+    /// things for apps and links where that address is their pseudonym.
+    async fn address_of(
         &self,
         connection: &mut PgConnection,
         ehr: &str,
-    ) -> Result<(), StoreError> {
+    ) -> Result<Option<String>, StoreError> {
         let row = sqlx::query("SELECT key_id, person_sealed FROM ehr_subject WHERE ehr_id = $1")
             .bind(ehr)
             .fetch_optional(&mut *connection)
             .await?;
         // NOTE: an EHR nobody was recorded for legitimately has no address here.
         let Some(sealed) = Self::sealed_of_row(row, ehr)? else {
-            return Ok(());
+            return Ok(None);
         };
         let person = self.opened(&sealed, ehr, &Self::subject_context(ehr))?;
-        self.addressed(connection, person.id()).await
+        Ok(Some(person.id().to_owned()))
     }
 
-    /// Forgets the App State, the launch `Task`s and the health links of the patient whose
-    /// address here is `Patient/<id>`; the files of a link go with it. A `Task` for a
-    /// patient of another server stays.
+    /// Forgets the App State and the launch `Task`s of the patient whose address here is
+    /// `Patient/<id>`. A `Task` for a patient of another server stays. The health links
+    /// ended before ([`Forgets::end_links`]).
     async fn addressed(&self, connection: &mut PgConnection, id: &str) -> Result<(), StoreError> {
         let own = format!("Patient/{id}");
         let absolute = self.base.as_ref().map(|base| format!("{base}/{own}"));
@@ -263,10 +282,6 @@ impl StateStore {
         .bind(absolute)
         .execute(&mut *connection)
         .await?;
-        sqlx::query("DELETE FROM shl_link WHERE owner = $1")
-            .bind(id)
-            .execute(&mut *connection)
-            .await?;
         Ok(())
     }
 
@@ -399,6 +414,32 @@ impl StateStore {
             .bind(id)
             .fetch_all(&self.pool)
             .await?)
+    }
+
+    /// Returns some of the EHRs the map keeps, `but` one: enough to find out whether a CDR
+    /// is the one they stand in.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read or holds an id that is none.
+    pub async fn some_ehrs(&self, but: Option<&EhrId>) -> Result<Vec<EhrId>, StoreError> {
+        let found: Vec<String> = sqlx::query_scalar(
+            "(SELECT ehr_id FROM person_ehr WHERE ehr_id IS DISTINCT FROM $1::text \
+               ORDER BY ehr_id LIMIT 10) \
+             UNION (SELECT ehr_id FROM ehr_subject WHERE ehr_id IS DISTINCT FROM $1::text \
+               ORDER BY ehr_id LIMIT 10) \
+             UNION (SELECT binding ->> 'ehr_id' FROM composition_binding \
+               WHERE binding ->> 'ehr_id' <> COALESCE($1::text, '') \
+               ORDER BY binding ->> 'ehr_id' LIMIT 10) \
+             ORDER BY 1",
+        )
+        .bind(but.map(EhrId::as_str))
+        .fetch_all(&self.pool)
+        .await?;
+        found
+            .into_iter()
+            .map(|ehr| checked("some_ehrs", "ehr_id", ehr, EhrId::new))
+            .collect()
     }
 
     /// Returns the EHRs the map holds something of the composition `container` in.
