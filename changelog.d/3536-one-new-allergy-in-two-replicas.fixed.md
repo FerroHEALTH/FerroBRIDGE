@@ -5,3 +5,4 @@
   is warned, and the failures queue lists its composition as `may-stand-twice`. When the CDR holds
   the earlier message, the visit is stored and the allergy is not, and the queue lists it as
   `allergy-awaits-earlier-message` until the record says what the message says.
+  This is a known problem of v0.0.45, solved.

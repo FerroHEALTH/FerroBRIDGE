@@ -1,1 +1,0 @@
-- With the sets `annex-x` and `laboratory`, a result of a laboratory report that is entered in error is read, found and sent as `entered-in-error`, and one of a cancelled report as `cancelled`. It was answered as `final` when its own status in the record said so, and a reader could take a withdrawn value for a valid one (#3400).

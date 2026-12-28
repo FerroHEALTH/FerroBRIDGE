@@ -460,7 +460,8 @@ async fn run(
 ///
 /// "The URL for this entry, relative to the root (the address to which the
 /// request is posted)" (<https://hl7.org/fhir/R4/bundle-definitions.html#Bundle.entry.request.url>);
-/// an absolute URL under this server's base reads as the same relative one.
+/// an absolute URL under this server's base reads as the same relative one. A URL behind
+/// the `?` is the value of a search parameter, such as the system of a code.
 pub(super) fn relative<'a>(url: &'a str, base_url: &str) -> Result<&'a str, Refusal> {
     let base = base_url.trim_end_matches('/');
     if let Some(rest) = url.strip_prefix(base)
@@ -468,7 +469,8 @@ pub(super) fn relative<'a>(url: &'a str, base_url: &str) -> Result<&'a str, Refu
     {
         return Ok(rest.trim_start_matches('/'));
     }
-    if url.contains("://") {
+    let path = url.split_once('?').map_or(url, |(path, _)| path);
+    if path.contains("://") {
         return Err(reply::refusal(
             StatusCode::BAD_REQUEST,
             Issue::error(IssueType::NotSupported)
@@ -739,7 +741,12 @@ mod tests {
             "Condition?code=x",
             relative("Condition?code=x", base).expect("relative")
         );
+        assert_eq!(
+            "Basic?code=https://myapp.example.org%7Ckeys",
+            relative("Basic?code=https://myapp.example.org%7Ckeys", base).expect("relative")
+        );
         assert!(relative("http://elsewhere.invalid/fhir/Condition/c-1", base).is_err());
+        assert!(relative("http://elsewhere.invalid/fhir/Condition?code=x", base).is_err());
         assert!(relative("http://ferrobridge.invalid/fhirx/Condition", base).is_err());
     }
 
