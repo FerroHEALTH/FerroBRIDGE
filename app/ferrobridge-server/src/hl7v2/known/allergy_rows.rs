@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ferrobridge_hl7v2::parse::Location;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 
 use super::allergies::{ALLERGY, Act, Found, Place, Said, deleted, find, said};
 use super::allergy_apart;
@@ -24,7 +25,7 @@ use super::allergy_held::{Against, Earlier, Patient};
 use super::allergy_latest::{Latest, latest};
 use super::allergy_words::Word;
 use super::answer::OF_FIRST_DELIVERY;
-use super::beside::{Beside, Twice};
+use super::beside::{Beside, LookAt};
 use super::open::{Changed, Open};
 use super::{About, Note, Settling, Stands, Unsettled, digest, ehrs_of, first, row, stands};
 use crate::cdr::ids::EhrId;
@@ -91,6 +92,9 @@ pub(super) struct Step {
     said: String,
     /// Why it may stand in the record twice, when it may.
     beside: Option<Beside>,
+    /// What the queue knows its words by, the same for every patient of the sender, where
+    /// they, or the code beside them, may say that there is no allergy.
+    in_words: Option<String>,
 }
 
 impl Step {
@@ -109,6 +113,10 @@ impl Step {
         let allergen = allergen.as_ref().or(number.as_ref());
         let allergen = allergen.map_or_default(ToString::to_string);
         let unstored = format!("allergy/{}/{patient}/{allergen}", one.allergy.sender);
+        let in_words = (!place.is_known).then(|| {
+            let code = Word::InWords.told().0;
+            format!("allergy/{}/{allergen}/{code}", one.allergy.sender)
+        });
         let resource = known.as_ref();
         let resource = resource.and_then(|(known, _)| known.resource.as_deref());
         Self {
@@ -126,7 +134,31 @@ impl Step {
             known,
             composition,
             beside: None,
+            in_words,
         }
+    }
+
+    /// Returns what a person is asked of it once it is stored as `version`: whether its
+    /// words name an allergen. The queue lists them once for the sender, since a site whose
+    /// codes the terminology server does not know would fill it with every patient else, and
+    /// the history of the entry names the composition of each.
+    fn asked_of(&self, version: &ObjectVersionId) -> Option<LookAt> {
+        let key = self.in_words.clone()?;
+        let (code, reason) = Word::InWords.told();
+        let composition = version.versioned_object_id().value().to_owned();
+        Some(LookAt {
+            at: Location::segment(self.segment.0, self.segment.1).with_field(3),
+            note: Note::Allergy(Word::InWords),
+            open: Open {
+                key,
+                code,
+                reason: Cow::Owned(format!(
+                    "{}: {reason}. It stands in the composition {composition}",
+                    self.fields
+                )),
+                composition: Some(composition),
+            },
+        })
     }
 
     /// Returns the field that shows the allergy of the entry `url`, what a person finds
@@ -277,14 +309,14 @@ impl Rows {
     }
 
     /// Writes the rows as the message leaves them, `ingested` being what it stored, and
-    /// tells in `twice` which of its new ones may stand twice.
+    /// tells in `look_at` what a person has to look at of those.
     ///
     /// Answers `false` when another replica changed one of them meanwhile.
     pub(super) async fn record(
         mut self,
         facade: &Facade,
         ingested: Option<&Ingested>,
-        twice: &mut Vec<Twice>,
+        look_at: &mut Vec<LookAt>,
     ) -> Result<bool, StoreError> {
         // Those the message was held against.
         let met: BTreeSet<String> = (self.ehrs.iter())
@@ -299,6 +331,7 @@ impl Rows {
             let Some(committed) = committed else {
                 continue;
             };
+            look_at.extend(pending.asked_of(&committed.version));
             let allergy = Allergy {
                 resource: Some(committed.id.as_str().to_owned()),
                 ..pending.next(Some(committed.version.value().to_owned()))
@@ -340,7 +373,7 @@ impl Rows {
                     if let Some(beside) = step.beside.clone().or(another) {
                         let at = Location::segment(step.segment.0, step.segment.1);
                         let who = format!("{}: ", step.fields);
-                        twice.push(beside.told(at.with_field(3), &who, &committed.version));
+                        look_at.push(beside.told(at.with_field(3), &who, &committed.version));
                     }
                 }
                 let fresh = fresh.into_iter().map(|(new, _, _)| new);

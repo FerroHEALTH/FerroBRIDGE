@@ -12,7 +12,7 @@ use fhir_types::codec::Value;
 use crate::facade::ingest::Ingested;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::trial::Trial;
-use crate::hl7v2::known::beside::Twice;
+use crate::hl7v2::known::beside::LookAt;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
 use crate::hl7v2::{absent, collection, correction, known, times, untold};
@@ -91,10 +91,10 @@ pub struct Tally {
 }
 
 impl Tally {
-    /// Notes what the message stored although it may stand in the record twice.
-    pub(in crate::hl7v2) fn twice(&mut self, twice: Vec<Twice>) {
-        for one in twice {
-            self.notes.push((one.at, known::Note::Beside));
+    /// Notes what the message stored and a person has to look at.
+    pub(in crate::hl7v2) fn look_at(&mut self, stored: Vec<LookAt>) {
+        for one in stored {
+            self.notes.push((one.at, one.note));
             self.open.push(one.open);
         }
     }

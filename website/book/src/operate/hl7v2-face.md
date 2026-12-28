@@ -652,9 +652,16 @@ words or in a code nobody knows, since that resource states an allergy by itself
 also where senders write that there is none. A code that says "no known allergy" is refused in
 both. This difference is FerroBRIDGE's own design.
 
-"No known allergies" with a severity or a reaction beside it contradicts itself. In words or an
-unknown code it is stored as an allergy, with both parts to be read
-([#3509](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3509)).
+"No known allergies" with a severity or a reaction beside it contradicts itself. In words, or in a
+code the terminology server does not know, nothing tells it from an allergy such as
+`PEN^Penicillin^L`. So every such allergy with a severity or a reaction is stored, since a missing one
+does more harm. The sender is told each time one is stored, and the failures queue lists it as
+`allergy-stored-in-words`. The queue has one entry for each sender and allergen as it was sent,
+whatever the number of patients. The entry names the composition of the last patient, and its history
+that of each. When the words name an allergen, dismiss the entry: it stays closed for those words of
+that sender. When they say that there is none, delete each of those allergies from the record by hand,
+and have the sender leave the severity and the reaction out. Without a terminology server no code
+is known, so then each allergen of each sender comes up once.
 
 A message without any `AL1` says nothing of the allergies sent before, so nothing is told
 of them. Two senders that state one allergy give two

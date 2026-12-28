@@ -493,6 +493,91 @@ async fn a_code_for_none_known_beside_a_reaction_goes_to_a_person() -> Result<()
     running.stop().await
 }
 
+/// `AL1|1|DA|NKDA^No Known Drug Allergies^L|SV|Rash` contradicts itself, and nothing but a
+/// list of words would tell it from `PEN^Penicillin^L|SV|Rash` (#3509).
+#[tokio::test]
+async fn an_allergy_stored_in_words_is_told_to_its_sender() -> Result<(), Box<dyn Error>> {
+    for (allergen, is_asked) in [
+        ("NKDA^No Known Drug Allergies^L", true),
+        ("NKDA^No Known Drug Allergies^RXNORM", true),
+        ("^No known allergies", true),
+        ("PEN^Penicillin^L", true),
+        ("7980^Penicillin^RXNORM", false),
+        ("PEN^Penicillin^L^7980^Penicillin^RXNORM", false),
+    ] {
+        let (running, _names) = start(None).await?;
+        let list = format!("AL1|1|DA|{allergen}|SV|Rash");
+        let (code, errors) = send(&running, &admission("M-1", &[&list])).await?;
+        assert_eq!("AA", code, "{allergen}: {errors:?}");
+        assert_eq!(vec![2], stored(&running).await?, "{allergen} is stored");
+        assert!(last(&running).await?.to_string().contains("Rash"));
+        let is_told = |errors: &[String]| {
+            (errors.iter()).any(|one| {
+                one.contains("AL1^1^3") && one.contains("look whether it names an allergen")
+            })
+        };
+        assert_eq!(is_asked, is_told(&errors), "{allergen}: {errors:?}");
+        // It stands, so the next list that holds it asks nothing.
+        let (code, errors) = send(&running, &admission("M-2", &[&list])).await?;
+        assert_eq!("AA", code, "{allergen}: {errors:?}");
+        assert!(!is_told(&errors), "{allergen}: {errors:?}");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+/// A server that does not answer keeps no allergy with a severity out, and says no more
+/// than one that does not know the code.
+#[tokio::test]
+async fn an_allergy_with_a_severity_waits_for_no_terminology_server() -> Result<(), Box<dyn Error>>
+{
+    let (running, names) = start(None).await?;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/r4/CodeSystem/$lookup"))
+        .and(matchers::body_string_contains("7980"))
+        .respond_with(ResponseTemplate::new(503))
+        .with_priority(1)
+        .mount(&names)
+        .await;
+    let (code, errors) = send(&running, &admission("M-1", &[PENICILLIN])).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(vec![2], stored(&running).await?);
+    assert!(
+        (errors.iter()).any(|one| one.contains("look whether it names an allergen")),
+        "{errors:?}"
+    );
+    running.stop().await
+}
+
+#[tokio::test]
+async fn an_allergy_stored_in_words_is_listed_once_for_a_person() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let (running, _names) = start_listing(held(None), Some(Arc::clone(&queue))).await?;
+    let none = "AL1|1|DA|NKDA^No Known Drug Allergies^L|SV|Rash";
+    for control in ["M-1", "M-2"] {
+        let (code, errors) = send(&running, &admission(control, &[none])).await?;
+        assert_eq!("AA", code, "{errors:?}");
+    }
+    let one = entry(&queue, "allergy-stored-in-words").await?;
+    assert_eq!((State::NeedsDecision, 1), (one.state, one.tries));
+    assert_eq!("M-1", one.record);
+    let named = "LAB^NORTHLAB: AL1-2, AL1-3, AL1-4, AL1-5: ";
+    assert!(one.reason.starts_with(named), "{}", one.reason);
+    assert!(!one.reason.contains("NKDA"), "a value: {}", one.reason);
+    // Another reaction is another version of the allergy, and the same words.
+    let changed = none.replace("Rash", "Hives");
+    let (code, errors) = send(&running, &admission("M-3", &[&changed])).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let one = entry(&queue, "allergy-stored-in-words").await?;
+    assert_eq!((State::NeedsDecision, 2), (one.state, one.tries));
+    running.stop().await
+}
+
 /// Somebody writes the allergy between the reading of it and the commit.
 #[tokio::test]
 async fn a_change_the_cdr_refuses_leaves_the_rest_stored() -> Result<(), Box<dyn Error>> {
