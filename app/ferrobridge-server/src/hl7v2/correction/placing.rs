@@ -1,0 +1,281 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Where the results of a message go in a report that stands: an antibiotic beside its own
+//! organism, or nowhere.
+//!
+//! The row says which block each result of the report stands in, and the message which
+//! ones it puts together. HL7 v2.5.1 §7.5.5.1: the sub-ID of an organism "never changes".
+//! A result whose place these do not say for certain is refused, and never put beside the
+//! organism that happens to come first. No specification governs it: our own design
+//! (#3228).
+
+use std::collections::BTreeSet;
+
+use ferrobridge_hl7v2::parse::Location;
+
+use super::answer::Aside;
+use super::changes::{Planned, alters};
+use super::kin::Kin;
+use super::plan::Plan;
+use super::refusal::{Unsettled, Why};
+use super::stored::Settling;
+use crate::facade::ingest::blocks::Place;
+use crate::facade::ingest::nodes::Part;
+use crate::hl7v2::known::open::Open;
+use crate::hl7v2::said::digest;
+use crate::identity::block::{Block, Tie};
+use crate::identity::placed::Digest;
+use crate::identity::result::{Finality, Report, Stored};
+use crate::identity::store::Store;
+
+/// What the digest of a block or a result is taken for whose sub-ID opens another block.
+const CLOSED: &str = "placed.result.closed";
+
+/// What the sender and the failures queue are told of an organism with another name.
+const RENAMED: &str = "the name of this organism is corrected, and results that stand with it in the record were not sent again: they stay beside the new name, and the record says so: ask the laboratory whether they hold for the organism that is named now";
+
+/// What the sender is told of a result without a sub-ID that keeps a report open.
+const STILL_OPEN: &str = "the record holds an earlier result of this test without a sub-ID (OBX-4) that is not final, such as \"no growth so far\": it stays beside this organism with its own date and keeps the report partial: take it back with OBX-11 D when it no longer holds";
+
+/// What the sender and the failures queue are told of a final result beside an organism.
+const STILL_STANDS: &str = "the record holds an earlier final result of this test without a sub-ID (OBX-4), such as \"no growth\", and this message brings an organism: both stand: ask the laboratory whether the earlier one holds, and let it take that back with OBX-11 D when it does not";
+
+/// Where one result goes, and the block it stands in then.
+pub(super) type Placed = (Place, Option<Block>);
+
+/// The results of `report` that stand in the block `group` with an organism.
+fn of_organism<'r>(
+    report: &'r Report,
+    group: Option<&'r Digest>,
+) -> impl Iterator<Item = (&'r Stored, &'r Block)> {
+    in_blocks(report)
+        .filter(move |(_, block)| block.tie == Tie::Organism && Some(&block.group) == group)
+}
+
+/// The results of `report` that stand in a block, with it.
+fn in_blocks(report: &Report) -> impl Iterator<Item = (&Stored, &Block)> {
+    let results = report.results.iter();
+    results.filter_map(|stored| Some((stored, stored.block.as_ref()?)))
+}
+
+/// Returns where each of `planned` goes in `report`.
+///
+/// # Errors
+///
+/// Returns the place among `planned` of a result that has none for certain, with why.
+pub(super) fn places(
+    report: &Report,
+    planned: &[Planned<'_, '_>],
+) -> Result<Vec<Placed>, (usize, Why)> {
+    let is_changed = planned.iter().any(alters);
+    let each = planned.iter().enumerate();
+    each.map(|(index, one)| {
+        let stands = one.1.map(|stored| (Place::Stays, stored.block.clone()));
+        match stands {
+            // A message that changes nothing moves nothing.
+            Some(stands) if !is_changed => Ok(stands),
+            _ => place(report, planned, one).ok_or((index, Why::Unplaced)),
+        }
+    })
+    .collect()
+}
+
+/// Returns where `one` of `planned` goes in `report`, `None` when nothing says it.
+fn place(report: &Report, planned: &[Planned<'_, '_>], one: &Planned<'_, '_>) -> Option<Placed> {
+    let (sent, stood, plan) = one;
+    let kin = &sent.unit.kin;
+    let told = kin.block.as_ref();
+    let is_of_one = told.is_some_and(|block| block.tie == Tie::Organism);
+    let near: Vec<String> = of_organism(report, kin.group.as_ref())
+        .flat_map(|(stored, _)| stored.nodes.clone())
+        .collect();
+    if let Some(stored) = stood {
+        let moves = match &stored.block {
+            _ if !is_of_one => false,
+            None => true,
+            Some(block) if block.tie == Tie::Unsaid => {
+                let mut all = in_blocks(report).filter(|(_, other)| other.group == block.group);
+                let is_sent = |stored: &Stored| {
+                    let mut sent = planned.iter();
+                    sent.any(|(one, _, _)| one.unit.said.what == stored.what)
+                };
+                // The rest would lose the one they may be about.
+                if !all.all(|(stored, _)| is_sent(stored)) {
+                    return None;
+                }
+                true
+            }
+            Some(_) => false,
+        };
+        if !moves {
+            return Some((Place::Stays, stored.block.clone()));
+        }
+        if matches!(plan, Some(Plan::Kept | Plan::Older)) || stored.nodes.is_empty() {
+            return None;
+        }
+        let place = if near.is_empty() {
+            Place::Block
+        } else {
+            Place::Beside(near)
+        };
+        return Some((place, told.cloned()));
+    }
+    if let Some((_, block)) = of_organism(report, kin.group.as_ref()).next() {
+        // Another test as the organism of a block that has one.
+        if told.is_some_and(|block| block.is_head) || kin.plain == block.test {
+            return None;
+        }
+        let block = Block {
+            is_head: false,
+            ..block.clone()
+        };
+        return Some((Place::Beside(near), Some(block)));
+    }
+    if let Some(block) = told {
+        return Some((Place::Block, Some(block.clone())));
+    }
+    alone(report, one)
+}
+
+/// Returns where a new result goes that its message puts beside no other: an organism in a
+/// block of its own, and any other beside the results of no organism, unless it can be about
+/// one.
+fn alone(report: &Report, (sent, _, _): &Planned<'_, '_>) -> Option<Placed> {
+    let kin = &sent.unit.kin;
+    let is_organism = |block: &Block| block.test.is_some() && block.test == kin.plain;
+    if let Some(group) = &kin.group
+        && let Some((_, block)) = in_blocks(report).find(|(_, block)| is_organism(block))
+    {
+        let block = Block {
+            group: group.clone(),
+            tie: Tie::Organism,
+            is_head: true,
+            ..block.clone()
+        };
+        return Some((Place::Block, Some(block)));
+    }
+    let blocks: BTreeSet<&Digest> = in_blocks(report).map(|(_, block)| &block.group).collect();
+    let is_of_one = in_blocks(report).all(|(_, block)| block.tie == Tie::Organism);
+    // Beside one organism a remark without a sub-ID is one on the report.
+    let is_remark = blocks.len() == 1 && is_of_one && !kin.is_measure && kin.group.is_none();
+    (blocks.is_empty() || is_remark).then_some((Place::Stays, None))
+}
+
+/// Whether a result that takes the place of `stood`, or takes it back, is one of several
+/// that `stood` holds and does not say which: it has `lines` lines.
+///
+/// A text can come again in another number of lines (HL7 v2.5.1 §7.4.2.11), and a code or an
+/// answer to an antibiotic cannot: these were results of two organisms.
+pub(super) fn is_one_of_several(stood: &Stored, lines: usize, is_one_line: bool) -> bool {
+    let is_open = match &stood.block {
+        Some(block) => block.tie != Tie::Organism,
+        None => is_one_line,
+    };
+    is_open && stood.nodes.len() > lines
+}
+
+/// Refuses one of `planned` that changes one of several results of its test and does not say
+/// which ([`is_one_of_several`]).
+pub(super) fn is_told_apart(planned: &[Planned<'_, '_>]) -> Result<(), Unsettled> {
+    for (one, stood, plan) in planned {
+        let lines = one.unit.segments.len();
+        if let (Some(stored), Some(Plan::Replace { .. })) = (stood, plan)
+            && is_one_of_several(stored, lines, one.unit.kin.is_one_line)
+        {
+            return Err(one.refused(Why::OneOfSeveral));
+        }
+    }
+    Ok(())
+}
+
+/// Gives the results of `reports` of the ordered `test` whose block is closed names of their
+/// own once the sub-ID of it comes back with an organism, as one of `planned` says, so that
+/// what comes with that organism is never taken for them.
+pub(super) fn renew(store: &dyn Store, (reports, test): (&mut [Report], &Digest), sent: &[&Kin]) {
+    let of_test = reports.iter_mut().filter(|report| report.test == *test);
+    for stored in of_test.flat_map(|report| &mut report.results) {
+        let Some(block) = stored.block.as_mut() else {
+            continue;
+        };
+        let opens = |kin: &&Kin| {
+            let is_head = kin.block.as_ref().is_some_and(|one| one.is_head);
+            kin.group.as_ref() == Some(&block.group) && (is_head || kin.plain == block.test)
+        };
+        if block.tie == Tie::Closed && sent.iter().any(opens) {
+            let of = |what: &Digest| {
+                let node = stored.nodes.first().map_or("", String::as_str);
+                digest(store, CLOSED, [&what.to_string(), node])
+            };
+            let (what, group) = (of(&stored.what), of(&block.group));
+            (stored.what, block.group) = (what, group);
+            stored.apart = None;
+        }
+    }
+}
+
+impl Settling<'_> {
+    /// Takes in the `placed` of each of `planned`, which change `report` as `part` says.
+    pub(super) fn place(
+        &mut self,
+        report: &Report,
+        planned: &[Planned<'_, '_>],
+        (placed, part): (Vec<Placed>, &mut Part),
+    ) {
+        for ((one, _, _), (_, block)) in planned.iter().zip(placed) {
+            let is_told = |block: &Block| block.tie == Tie::Organism;
+            if block.as_ref().is_some_and(is_told) {
+                self.panels.forget(&one.urls());
+            }
+            self.blocks.insert(one.sequence(), block);
+        }
+        for (one, stood, plan) in planned {
+            let at = || vec![Location::segment("OBX", one.sequence()).with_field(5)];
+            let is_sent = |stored: &&Stored| {
+                let mut sent = planned.iter();
+                sent.any(|(one, _, _)| one.unit.said.what == stored.what)
+            };
+            if let (Some(stood), Some(Plan::Replace { corrects: true })) = (stood, plan) {
+                let head = stood.block.as_ref().filter(|block| block.is_head);
+                let group = head.map(|block| &block.group);
+                let is_other = !one.unit.said.wording().is_one_value(stood.wording());
+                let mut others = of_organism(report, group).map(|(stored, _)| stored);
+                if head.is_some() && is_other && others.any(|stored| !is_sent(&stored)) {
+                    part.renamed.extend(stood.nodes.iter().cloned());
+                    self.ask(report, (at(), RENAMED), "organism-renamed");
+                }
+            }
+            let block = self.blocks.get(&one.sequence()).and_then(Option::as_ref);
+            if stood.is_none() && block.is_some_and(|block| block.is_head) {
+                let mut results = report.results.iter();
+                let plain = results.find(|stored| {
+                    Some(&stored.what) == one.unit.kin.plain.as_ref()
+                        && (stored.block.as_ref()).is_none_or(|block| block.tie == Tie::Unsaid)
+                        && !is_sent(stored)
+                });
+                match plain.map(|stored| stored.finality) {
+                    Some(Finality::Final) => {
+                        self.ask(report, (at(), STILL_STANDS), "organism-beside-final");
+                    }
+                    Some(_) => self.told.push((at(), STILL_OPEN)),
+                    None => {}
+                }
+            }
+        }
+    }
+
+    /// Tells the sender and a person of `aside`, which is about `report`.
+    pub(super) fn ask(&mut self, report: &Report, aside: Aside, code: &'static str) {
+        let at = report.version.as_deref().unwrap_or(&report.id);
+        let places: Vec<String> = (aside.0.iter())
+            .map(|at| format!("OBX {}", at.sequence))
+            .collect();
+        self.open.push(Open {
+            key: format!("{code}/{at}/{}", places.join(",")),
+            code,
+            reason: format!("{}: {}", places.join(", "), aside.1).into(),
+            composition: report.version.clone(),
+        });
+        self.told.push(aside);
+    }
+}

@@ -18,6 +18,7 @@
 
 pub mod arrived;
 pub(crate) mod binding;
+pub mod blocks;
 pub(crate) mod claim;
 mod ehr_status;
 mod entries;
@@ -166,6 +167,8 @@ pub enum Cause {
     NothingMapped,
     /// The composition does not hold a result where the bridge left it.
     ResultUnclear,
+    /// An antibiotic that stands beside one organism would read as one of another as well.
+    OrganismUnclear,
     /// Somebody else wrote a version of the composition since it was checked.
     WrittenSince,
     /// The same, after another part of the message was withdrawn already.

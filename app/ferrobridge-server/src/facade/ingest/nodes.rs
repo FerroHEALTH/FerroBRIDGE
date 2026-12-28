@@ -25,6 +25,7 @@ use openehr_mapping_core::composition::filled::keep_filled_times;
 use serde_json::Value;
 
 use super::binding::strict_read;
+use super::blocks::{self, Added, Place, Shell};
 use super::plan::Mapped;
 use super::remarks::{archetype_of, is_remark, stands};
 use super::standing::additions;
@@ -59,13 +60,18 @@ pub struct Correction {
 /// The part of a composition a message changes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Part {
-    /// The `uid` of each node that holds a result as it stands.
-    pub nodes: Vec<String>,
+    /// The `uid` of each node that holds a result as it stands, by result.
+    pub nodes: Vec<Vec<String>>,
     /// The results of the message that change it.
     pub changes: Vec<Change>,
     /// Whether what the message says of the report itself takes the place of
     /// what stands, as a correction does. It only adds to it otherwise.
     pub restates: bool,
+    /// The `uid` of each result that stays while its organism is taken back.
+    pub closing: Vec<String>,
+    /// The `uid` of each organism that has another name now, while its results were not sent
+    /// again.
+    pub renamed: Vec<String>,
 }
 
 /// One result of a message and the one it takes the place of.
@@ -78,6 +84,8 @@ pub struct Change {
     /// Whether it keeps the texts that stand beside the value of that result, such
     /// as a comment.
     pub keeps_beside: bool,
+    /// Where it goes.
+    pub place: Place,
 }
 
 /// Gives the node of each result in each of `mapped` a `uid` ([`mark`]).
@@ -183,7 +191,7 @@ fn uid_of(store: &dyn Store, key: &MessageKey, position: usize) -> String {
 }
 
 /// Returns `standing` with what `mapped` says in it: each change of `part` in
-/// the place of the result it names, a new one after the last, and what the
+/// the place of the result it names, a new one where its [`Place`] says, and what the
 /// message says of the report itself ([`overlaid`]). Its `FEEDER_AUDIT` names the
 /// message that changed it.
 ///
@@ -191,7 +199,8 @@ fn uid_of(store: &dyn Store, key: &MessageKey, position: usize) -> String {
 ///
 /// Returns a `409` with [`Cause::ResultUnclear`] when `standing` does not hold
 /// a result where the bridge left it, or the message's own is in no node of its
-/// own.
+/// own, and one with [`Cause::OrganismUnclear`] when an antibiotic would read as one of an
+/// organism it was not tested for.
 pub(super) fn corrected(
     standing: &CanonicalComposition,
     mapped: &Mapped,
@@ -200,49 +209,23 @@ pub(super) fn corrected(
     let sent: BTreeSet<&str> = mapped.nodes.iter().map(|(_, uid)| uid.as_str()).collect();
     let mut said = mapped.built.value().clone();
     let mut nodes = BTreeMap::new();
+    // Each event but that of the report stands apart, so what the message says of the report
+    // meets that one alone.
+    let shells = blocks::emptied(blocks::lift(&mut said), &sent, &mut nodes);
     take(&mut said, &sent, &mut nodes);
-    let mut edits = Edits {
-        nodes: part.nodes.iter().cloned().collect(),
-        ..Edits::default()
-    };
-    let keeping = part.changes.iter().filter(|change| change.keeps_beside);
-    let wanted: BTreeSet<&str> = keeping
-        .flat_map(|change| change.standing.iter().map(String::as_str))
-        .collect();
-    let mut stood = BTreeMap::new();
-    take(&mut standing.value().clone(), &wanted, &mut stood);
-    for change in &part.changes {
-        let taken: Option<Vec<Value>> = change
-            .sent
-            .iter()
-            .map(|url| {
-                let (_, uid) = mapped.nodes.iter().find(|(from, _)| from == url)?;
-                nodes.remove(uid)
-            })
-            .collect();
-        let mut taken = taken.ok_or_else(|| unclear(&mapped.full_url))?;
-        if let Some(node) = taken.first_mut() {
-            for old in change.standing.iter().filter_map(|uid| stood.get(uid)) {
-                keep_texts(node, old);
-            }
-        }
-        match change.standing.split_first() {
-            None => edits.added.extend(taken),
-            Some((first, others)) => {
-                edits.replaced.insert(first.clone(), taken);
-                for other in others {
-                    edits.replaced.insert(other.clone(), Vec::new());
-                }
-            }
-        }
-    }
+    let mut stands = standing.value().clone();
+    let events = blocks::lift(&mut stands);
+    let goes = Goes::of(standing.value(), (mapped, part), nodes);
+    let goes = goes.ok_or_else(|| unclear(&mapped.full_url))?;
     if !part.restates {
-        said = additions(standing.value(), &said, "");
+        said = additions(&stands, &said, "");
     }
-    let mut merged = overlaid(standing.value(), &said, "");
-    let places = edits.replaced.len();
-    if edits.apply(&mut merged) != places || !edits.added.is_empty() {
-        return Err(unclear(&mapped.full_url));
+    let mut merged = overlaid(&stands, &said, "");
+    let firsts = firsts(mapped, part);
+    match goes.done(&mut merged, (events, &shells), (part, &firsts)) {
+        Done::Whole => {}
+        Done::Unplaced => return Err(unclear(&mapped.full_url)),
+        Done::Misread => return Err(of_another_organism(&mapped.full_url)),
     }
     if let Some(members) = merged.as_object_mut() {
         members.remove("uid");
@@ -261,6 +244,159 @@ pub(super) fn corrected(
                 .at(mapped.full_url.clone()),
         )
     })
+}
+
+/// Where each result of a message goes.
+#[derive(Debug, Default)]
+struct Goes<'p> {
+    /// What takes the place of a result, and what joins the event of the report.
+    edits: Edits,
+    /// What stands behind other results, with the `uid`s of those.
+    beside: Vec<(&'p [String], Vec<Value>)>,
+    /// What stands in an event of its own, each with its `uid`.
+    apart: Vec<(String, Value)>,
+}
+
+/// What became of the results of a message.
+enum Done {
+    /// Each is in its place.
+    Whole,
+    /// The composition does not hold a result where the bridge left it.
+    Unplaced,
+    /// An antibiotic would read as one of an organism it was not tested for.
+    Misread,
+}
+
+impl<'p> Goes<'p> {
+    /// Returns where each result of `part` goes, whose `nodes` the message `mapped` brings
+    /// to `standing`; `None` when it does not bring one.
+    fn of(
+        standing: &Value,
+        (mapped, part): (&Mapped, &'p Part),
+        mut nodes: BTreeMap<String, Value>,
+    ) -> Option<Self> {
+        let mut goes = Self::default();
+        goes.edits.nodes = part.nodes.iter().flatten().cloned().collect();
+        let changed = part.changes.iter();
+        let wanted: BTreeSet<&str> = changed
+            .flat_map(|change| change.standing.iter().map(String::as_str))
+            .collect();
+        let mut stood = BTreeMap::new();
+        take(&mut standing.clone(), &wanted, &mut stood);
+        for change in &part.changes {
+            let taken: Option<Vec<(String, Value)>> = change
+                .sent
+                .iter()
+                .map(|url| {
+                    let (_, uid) = mapped.nodes.iter().find(|(from, _)| from == url)?;
+                    nodes.remove(uid).map(|node| (uid.clone(), node))
+                })
+                .collect();
+            let mut taken = taken?;
+            if let Some((_, node)) = taken.first_mut() {
+                for old in change.standing.iter().filter_map(|uid| stood.get(uid)) {
+                    if change.keeps_beside {
+                        keep_texts(node, old);
+                    }
+                    if change.place == Place::Stays {
+                        blocks::keep_words(node, old);
+                    }
+                }
+            }
+            goes.put(change, taken);
+        }
+        Some(goes)
+    }
+
+    /// Takes in where the results `taken` of `change` go.
+    fn put(&mut self, change: &'p Change, taken: Vec<(String, Value)>) {
+        let replaced = &mut self.edits.replaced;
+        replaced.extend(change.standing.iter().map(|uid| (uid.clone(), Vec::new())));
+        if change.place == Place::Block {
+            self.apart.extend(taken);
+            return;
+        }
+        let taken = taken.into_iter().map(|(_, node)| node).collect();
+        match (&change.place, change.standing.first()) {
+            (Place::Beside(near), _) => self.beside.push((near, taken)),
+            (_, Some(first)) => {
+                replaced.insert(first.clone(), taken);
+            }
+            (_, None) => self.edits.added.extend(taken),
+        }
+    }
+
+    /// Puts each result in its place: in the event of the report in `merged`, in one of the
+    /// `events` that stand beside it, or in one of the `shells` of the message. `firsts` are
+    /// the first lines of the results the report has then.
+    fn done(
+        mut self,
+        merged: &mut Value,
+        (mut events, shells): (Vec<Value>, &[Shell]),
+        (part, firsts): (&Part, &BTreeSet<String>),
+    ) -> Done {
+        let (is_block, is_own) = (!self.apart.is_empty(), !self.edits.added.is_empty());
+        let Some(made) = blocks::made(shells, self.apart, &events) else {
+            return Done::Unplaced;
+        };
+        let of = |uids: &[String]| {
+            let events = events.iter();
+            events
+                .map(|event| blocks::holds(event, uids))
+                .collect::<Vec<_>>()
+        };
+        let (closing, renamed) = (of(&part.closing), of(&part.renamed));
+        let mut beside = self.beside.into_iter();
+        let mut is_placed =
+            beside.all(|(near, added)| blocks::add_beside(&mut events, near, added));
+        let mut edits = self.edits;
+        let places = edits.replaced.len();
+        let mut found = edits.apply(merged);
+        // A report whose results all stand in events of their own has none to stand behind.
+        let added = std::mem::take(&mut edits.added);
+        if !added.is_empty() {
+            is_placed &= !events.is_empty() && blocks::add_to_report(merged, added);
+        }
+        found += events
+            .iter_mut()
+            .map(|event| edits.apply(event))
+            .sum::<usize>();
+        // What came to one of them says the same as what stood there.
+        let changed = events.iter_mut().zip(closing.into_iter().zip(renamed));
+        for (event, (is_closing, is_renamed)) in changed {
+            if is_closing {
+                blocks::close(event, merged);
+            }
+            if is_renamed {
+                blocks::note_renamed(event);
+            }
+        }
+        let added = Added {
+            is_block,
+            is_own,
+            firsts,
+        };
+        if blocks::misreads(merged, added) {
+            return Done::Misread;
+        }
+        events.extend(made);
+        if found == places && blocks::put_back(merged, events) && is_placed {
+            Done::Whole
+        } else {
+            Done::Unplaced
+        }
+    }
+}
+
+/// Returns the `uid` of the first line of each result of the report once `part` is done to it.
+fn firsts(mapped: &Mapped, part: &Part) -> BTreeSet<String> {
+    let sent = |change: &Change| {
+        let url = change.sent.first()?;
+        let (_, uid) = mapped.nodes.iter().find(|(from, _)| from == url)?;
+        Some(uid.clone())
+    };
+    let stood = part.nodes.iter().filter_map(|nodes| nodes.first().cloned());
+    stood.chain(part.changes.iter().filter_map(sent)).collect()
 }
 
 /// Adds to `node`, a result, each plain text of `stood`, the one it takes the place
@@ -316,14 +452,30 @@ fn unclear(full_url: &str) -> Refused {
     .with_cause(Cause::ResultUnclear)
 }
 
+/// The refusal of a result after which an antibiotic of one organism would read as one of
+/// another as well.
+fn of_another_organism(full_url: &str) -> Refused {
+    Refused::new(
+        StatusCode::CONFLICT,
+        Issue::error(IssueType::Conflict)
+            .diagnosing("an antibiotic result of the report would read as one of another organism")
+            .at(full_url),
+    )
+    .with_cause(Cause::OrganismUnclear)
+}
+
 /// Returns the `uid` of the node `value`.
-fn uid(value: &Value) -> Option<&str> {
+pub(super) fn uid(value: &Value) -> Option<&str> {
     value.get("uid")?.get("value")?.as_str()
 }
 
 /// Takes each node of `wanted` out of the lists below `value` into `taken`, by
 /// its `uid`.
-fn take(value: &mut Value, wanted: &BTreeSet<&str>, taken: &mut BTreeMap<String, Value>) {
+pub(super) fn take(
+    value: &mut Value,
+    wanted: &BTreeSet<&str>,
+    taken: &mut BTreeMap<String, Value>,
+) {
     match value {
         Value::Array(items) => {
             let mut kept = Vec::with_capacity(items.len());

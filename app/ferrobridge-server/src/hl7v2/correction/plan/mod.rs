@@ -301,6 +301,7 @@ mod tests {
             at: said.at,
             told: None,
             of_one_device: true,
+            block: None,
             nodes: Vec::new(),
         }
     }

@@ -235,12 +235,14 @@ impl Settling<'_> {
         let mut rows = self.rows;
         let mut changed = BTreeSet::new();
         // What is taken back goes first, since the message can bring the test anew.
+        let mut closed = Vec::new();
         for taken in self.taken {
             if let Some(row) = rows.get_mut(taken.row) {
                 let (kind, id) = &taken.report;
                 row.record.take_out((kind, id), &taken.results);
                 changed.insert(taken.row);
             }
+            closed.push((taken.row, taken.report, taken.closes));
         }
         for set in self.set {
             let (Some(ingested), Some(row)) = (ingested, rows.get_mut(set.row)) else {
@@ -266,6 +268,7 @@ impl Settling<'_> {
                 at: said.at,
                 told: None,
                 of_one_device: true,
+                block: set.unit.kin.block,
                 nodes: Vec::new(),
             };
             let Some((entry, nodes)) = found else {
@@ -288,6 +291,12 @@ impl Settling<'_> {
                 (set.frame, set.whole),
                 (result, &said),
             );
+        }
+        // A result of the message that joined the block of such an organism has none either.
+        for (row, (kind, id), groups) in closed {
+            if let Some(row) = rows.get_mut(row) {
+                row.record.close((&kind, &id), &groups);
+            }
         }
         for one in self.taken_again {
             if let Some(row) = rows.get_mut(one.row) {

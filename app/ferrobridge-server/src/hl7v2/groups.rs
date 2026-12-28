@@ -174,7 +174,7 @@ const ANSWERS: [&str; 12] = [
 ];
 
 /// Whether `value` is one of [`ANSWERS`].
-pub(super) fn is_answer(value: &str) -> bool {
+pub(crate) fn is_answer(value: &str) -> bool {
     let value = value.trim();
     ANSWERS.iter().any(|one| one.eq_ignore_ascii_case(value))
 }

@@ -15,6 +15,10 @@ use super::refusal::{Refusal, Why};
 /// the bridge left it.
 pub(in crate::hl7v2) const RESULT_UNCLEAR: &str = "this correction was not made; the old value still stands: its composition was changed in the CDR, so the bridge cannot tell which result it replaces: correct the record by hand";
 
+/// What a person has to do about a message after which an antibiotic would read as one of an
+/// organism it was not tested for.
+pub(in crate::hl7v2) const ORGANISM_UNCLEAR: &str = "nothing of this message is stored: the report in the record has an antibiotic result and does not say which organism it is of, and this message brings another organism, so the result would read as one of both: let the laboratory take back the results that stand (OBX-11 D) and send the whole culture again, each organism and its antibiotics with a sub-ID of their own (OBX-4)";
+
 /// What the sender is told of results of its message, with the places of them.
 pub(in crate::hl7v2) type Aside = (Vec<Location>, &'static str);
 
@@ -174,6 +178,14 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
         Why::Unfound => (
             "correction-original-unfound",
             "this change was not made; the old value still stands: the bridge stored the result, and the mapping of this source puts it where the bridge does not find it again: correct the record by hand",
+        ),
+        Why::Unplaced => (
+            "organism-unclear",
+            "this result was not stored: the report in the record holds an organism with its own results, and nothing says for certain which organism this one is of: let the laboratory send it with the sub-ID (OBX-4) of its organism, or the whole culture again",
+        ),
+        Why::OneOfSeveral => (
+            "organism-unclear",
+            "this change was not made; the old results still stand: the report holds more than one result of this test, which can be of more than one organism, and the message does not say which of them it changes: let the laboratory take back every result of the culture (OBX-11 D) and send the whole culture again, each organism and its antibiotics with a sub-ID of their own (OBX-4)",
         ),
         Why::InPart => (
             "correction-in-part",

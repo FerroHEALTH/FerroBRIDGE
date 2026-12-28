@@ -11,11 +11,14 @@
 use std::collections::BTreeSet;
 
 use super::matching::why;
+use super::placing::Placed;
 use super::plan::{Plan, decide};
 use super::refusal::{Unsettled, Why};
 use super::sent::Sent;
 use super::standing::{gives_none, is_outranked};
+use crate::facade::ingest::blocks::Place;
 use crate::facade::ingest::nodes::{Change, Part};
+use crate::identity::block::Tie;
 use crate::identity::placed::Digest;
 use crate::identity::result::{Finality, Frame, Report, Stored};
 
@@ -36,7 +39,8 @@ pub(super) enum Taken {
 /// without the results `leaving` that the same message takes back. `said` is what it
 /// says of all its results, which the report `takes` or not.
 ///
-/// A report that a result leaves is changed in a part, which takes that one out.
+/// A report that a result leaves is changed in a part, which takes that one out. `placed`
+/// says where each of `planned` goes when it is.
 ///
 /// # Errors
 ///
@@ -45,16 +49,17 @@ pub(super) fn taken(
     (report, leaving): (&Report, &[Stored]),
     said: &Frame,
     takes: bool,
-    planned: &[Planned<'_, '_>],
+    (planned, placed): (&[Planned<'_, '_>], &[Placed]),
 ) -> Result<Taken, Why> {
     let older = planned
         .iter()
         .any(|(_, _, plan)| *plan == Some(Plan::Older));
     let altered = planned.iter().any(alters);
+    let part_of = |report| part_of(report, (planned, placed));
     if older && !altered {
         // An older correction that names another time or specimen says something else.
         return if takes || !planned.iter().any(|(one, _, _)| one.corrects()) {
-            Ok(Taken::Nothing(part_of(report, planned).0))
+            Ok(Taken::Nothing(part_of(report).0))
         } else {
             Err(Why::OlderCorrection)
         };
@@ -65,7 +70,13 @@ pub(super) fn taken(
     {
         return Err(Why::OtherMeasurement);
     }
+    // What stands without its organism is in no message, and would read as any other result.
+    let is_closed = |stored: &Stored| {
+        let block = stored.block.as_ref();
+        block.is_some_and(|block| block.tie == Tie::Closed)
+    };
     let covered = leaving.is_empty()
+        && !report.results.iter().any(is_closed)
         && report.results.iter().all(|stored| {
             planned
                 .iter()
@@ -105,7 +116,7 @@ pub(super) fn taken(
             Err(Why::InPart)
         };
     }
-    let (part, recorded) = part_of(report, planned);
+    let (part, recorded) = part_of(report);
     Ok(Taken::Part(part, recorded))
 }
 
@@ -192,26 +203,37 @@ pub(super) fn left_out(planned: &[Planned<'_, '_>]) -> BTreeSet<String> {
 }
 
 /// Returns the part of `report` that `planned` changes, and the test of each
-/// result that is changed or new.
-fn part_of(report: &Report, planned: &[Planned<'_, '_>]) -> (Part, Vec<Digest>) {
-    let altered = || planned.iter().filter(|one| alters(one));
+/// result that is changed, that moves as `placed` says, or that is new.
+fn part_of(
+    report: &Report,
+    (planned, placed): (&[Planned<'_, '_>], &[Placed]),
+) -> (Part, Vec<Digest>) {
+    let place = |index: usize| placed.get(index).map_or(Place::Stays, |one| one.0.clone());
+    let each = || {
+        let planned = planned.iter().enumerate();
+        planned.map(|(index, one)| (one, place(index)))
+    };
+    let altered = || each().filter(|(one, place)| alters(one) || *place != Place::Stays);
     let part = Part {
         nodes: report
             .results
             .iter()
-            .flat_map(|stored| stored.nodes.iter().cloned())
+            .map(|stored| stored.nodes.clone())
             .collect(),
         changes: altered()
-            .map(|planned @ (one, stood, _)| Change {
+            .map(|(planned @ (one, stood, _), place)| Change {
                 standing: stood.map_or_default(|stored| stored.nodes.clone()),
                 sent: one.urls(),
-                keeps_beside: gives_none(planned),
+                keeps_beside: gives_none(planned) || !alters(planned),
+                place,
             })
             .collect(),
         restates: planned.iter().any(restates),
+        closing: Vec::new(),
+        renamed: Vec::new(),
     };
     let recorded = altered()
-        .map(|(one, _, _)| one.unit.said.what.clone())
+        .map(|((one, _, _), _)| one.unit.said.what.clone())
         .collect();
     (part, recorded)
 }
@@ -221,6 +243,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::{Taken, planned, taken};
+    use crate::hl7v2::correction::kin::Kin;
     use crate::hl7v2::correction::plan::Said;
     use crate::hl7v2::correction::plan::status::Status;
     use crate::hl7v2::correction::read::{Unit, Written};
@@ -243,6 +266,7 @@ mod tests {
                 timed: false,
                 noted: false,
                 written: Written::Whole,
+                kin: Kin::default(),
                 said: Said {
                     status: Status::of(Some(status)),
                     what: Digest::of(test.as_bytes()),
@@ -282,6 +306,7 @@ mod tests {
             at: None,
             told: None,
             of_one_device: true,
+            block: None,
             nodes: Vec::new(),
         };
         let report = Report {
@@ -297,7 +322,7 @@ mod tests {
         let judged = |potassium: &str| {
             let message = [sent("K", potassium), sent("Na", "F")];
             let planned = planned(&report, &message).expect("no result is refused alone");
-            taken((&report, &[]), &Frame::default(), true, &planned)
+            taken((&report, &[]), &Frame::default(), true, (&planned, &[]))
         };
         assert!(matches!(judged("R"), Err(Why::StillFinal)));
         assert!(matches!(judged("F"), Ok(Taken::Whole)));

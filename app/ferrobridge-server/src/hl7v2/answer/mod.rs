@@ -387,6 +387,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         }
         Cause::TwoRecords => Some(("patient-with-two-records", TWO_RECORDS)),
         Cause::ResultUnclear => Some(("correction-unclear", correction::answer::RESULT_UNCLEAR)),
+        Cause::OrganismUnclear => Some(("organism-unclear", correction::answer::ORGANISM_UNCLEAR)),
         Cause::WrittenSince => Some(("withdrawal-changed-since", CHANGED_MEANWHILE)),
         Cause::WrittenSinceInPart => Some(("withdrawal-changed-since", CHANGED_AFTER_A_PART)),
         Cause::BeingWritten => Some(("draft-open", DRAFT_OPEN)),

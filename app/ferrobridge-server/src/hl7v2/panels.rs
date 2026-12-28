@@ -112,6 +112,12 @@ impl Panels {
         }
     }
 
+    /// Leaves out what a reader is told of the results at `urls`, whose organism the record
+    /// knows.
+    pub(in crate::hl7v2) fn forget(&mut self, urls: &[String]) {
+        self.words.retain(|url, _| !urls.contains(url));
+    }
+
     /// Whether every result stands in the report itself, and nothing is said of one.
     pub(in crate::hl7v2) fn is_empty(&self) -> bool {
         self.panels.is_empty() && self.words.is_empty()

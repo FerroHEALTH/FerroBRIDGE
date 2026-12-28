@@ -220,6 +220,7 @@ mod tests {
     use super::{ended, kept_beside, outranked};
     use crate::hl7v2::correction::answer;
     use crate::hl7v2::correction::changes::{Planned, left_out};
+    use crate::hl7v2::correction::kin::Kin;
     use crate::hl7v2::correction::listed::{note, replaced};
     use crate::hl7v2::correction::matching::why;
     use crate::hl7v2::correction::plan::status::Status;
@@ -306,6 +307,7 @@ mod tests {
                 timed: false,
                 noted: false,
                 written: Written::Whole,
+                kin: Kin::default(),
                 said: Said {
                     status: statuses.fold(first, Status::with),
                     what: digest("potassium"),
@@ -351,6 +353,7 @@ mod tests {
             at: said.at,
             told: None,
             of_one_device: true,
+            block: None,
             nodes: Vec::new(),
         }
     }

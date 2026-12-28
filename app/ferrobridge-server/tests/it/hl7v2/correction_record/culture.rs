@@ -18,30 +18,30 @@ use crate::operations::hl7v2_laboratory::nodes;
 use crate::operations::hl7v2_laboratory_out::answered;
 
 /// The test of an organism.
-const ORGANISM: &str = "600-7";
+pub(super) const ORGANISM: &str = "600-7";
 /// Ciprofloxacin.
-const CIPRO: &str = "185-9";
+pub(super) const CIPRO: &str = "185-9";
 /// Oxacillin.
-const OXA: &str = "6932-8";
+pub(super) const OXA: &str = "6932-8";
 
 /// The event of the report itself.
-const REPORT: &str = "report";
+pub(super) const REPORT: &str = "report";
 /// The event of one organism.
-const OF_ONE: &str = "organism";
+pub(super) const OF_ONE: &str = "organism";
 /// The event of results whose organism nobody named.
-const OPEN: &str = "open";
+pub(super) const OPEN: &str = "open";
 
 /// The kind of an event with its results: the code, the value and, as `?`, whether it says
 /// that its organism is not known.
-type Block = (&'static str, Vec<String>);
+pub(super) type Block = (&'static str, Vec<String>);
 
 /// Returns the block `kind` with `results`.
-fn block(kind: &'static str, results: &[&str]) -> Block {
+pub(super) fn block(kind: &'static str, results: &[&str]) -> Block {
     (kind, results.iter().map(|one| (*one).to_owned()).collect())
 }
 
 /// The culture `control` of `minute` with `results`: each its test, sub-ID, value and status.
-fn culture(control: &str, minute: u8, results: &[(&str, &str, &str, &str)]) -> String {
+pub(super) fn culture(control: &str, minute: u8, results: &[(&str, &str, &str, &str)]) -> String {
     let head = Oru {
         control,
         minute,
@@ -57,7 +57,7 @@ fn culture(control: &str, minute: u8, results: &[(&str, &str, &str, &str)]) -> S
 }
 
 /// An order of its own, the `place`th, about the parent result `parent` (OBR-26 and on).
-fn child(place: usize, filler: &str, parent: &str) -> String {
+pub(super) fn child(place: usize, filler: &str, parent: &str) -> String {
     format!(
         "OBR|{place}|PLACED-{place}|{filler}|18769-0^Synthetic antibiogram^LN|||20260925120000+0200|||||||||DR-1^Doctor^Dana^^^^^^NORTHLAB|||||||||F|{parent}\r"
     )
@@ -102,7 +102,7 @@ fn blocks_of(report: &Value) -> Vec<Block> {
 
 impl Laboratory {
     /// Returns the blocks of each standing report that hold a result, the reports sorted.
-    async fn blocks(&self) -> Result<Vec<Vec<Block>>, Box<dyn Error>> {
+    pub(super) async fn blocks(&self) -> Result<Vec<Vec<Block>>, Box<dyn Error>> {
         let rows = self
             .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
             .await?;

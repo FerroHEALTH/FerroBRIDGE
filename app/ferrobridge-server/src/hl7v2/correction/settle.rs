@@ -231,6 +231,11 @@ impl<'f> Settling<'f> {
     ) -> Result<(), Unsettled> {
         for mut order in orders {
             let key = key_of(facade, &order);
+            if let Some(key) = key.clone().filter(|_| order.child.is_some()) {
+                let row = self.row(facade, key).await?;
+                let row = self.rows.get(row);
+                order.test = order.test_in(row.map_or(&[], |row| &row.record.reports));
+            }
             self.drop_entries(&order, pairs)?;
             let told = readable(&order, key.clone(), pairs)?;
             let withdrawal = if order.withdrawn.is_empty() {

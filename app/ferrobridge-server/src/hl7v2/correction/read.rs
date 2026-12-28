@@ -17,12 +17,14 @@ use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use jiff::Timestamp;
 
+use super::kin::{self, Kin};
 use super::plan::Said;
 use super::plan::status::Status;
 use super::quantity::{
     OF_THE_VALUE, both, fills, joined, number_of, quantity_of, value_of, value_with_system,
 };
 use crate::hl7v2::absent;
+use crate::hl7v2::blocks::Blocks;
 use crate::hl7v2::layout::Layout;
 use crate::hl7v2::measured::{Stated, stated};
 use crate::hl7v2::origin;
@@ -32,14 +34,14 @@ use crate::hl7v2::status::NULL;
 use crate::hl7v2::times;
 use crate::hl7v2::units::{self, Given};
 use crate::identity::placed::{Digest, Issuer};
-use crate::identity::result::{Apart, Mark, Measured, Stored};
+use crate::identity::result::{Apart, Mark, Measured, Report, Stored};
 use crate::identity::store::Store;
 
 /// What the digest of an ordered test is taken for.
 const TEST: &str = "placed.result.test";
 
 /// What the digest of a test and its sub-ID is taken for.
-const WHAT: &str = "placed.result.what";
+pub(super) const WHAT: &str = "placed.result.what";
 
 /// What the digest of the device that measured a result is taken for.
 const DEVICE: &str = "placed.result.device";
@@ -87,6 +89,8 @@ pub struct Unit {
     pub noted: bool,
     /// How its value is written.
     pub written: Written,
+    /// What it says of the others it belongs to.
+    pub kin: Kin,
     /// What it says.
     pub said: Said,
 }
@@ -138,6 +142,8 @@ pub struct Order<'a> {
     pub number: Option<(Issuer<'a>, &'a str)>,
     /// The test that was ordered (OBR-4).
     pub test: Digest,
+    /// What its report is known by when it is about a parent result (OBR-26).
+    pub child: Option<Child>,
     /// Its results, in message order.
     pub units: Vec<Unit>,
     /// The results the message takes back (OBX-11 `D`, `W`).
@@ -145,6 +151,57 @@ pub struct Order<'a> {
     /// The place of each OBX that takes back a result the same message brings anew,
     /// which corrects it then.
     pub replaced: Vec<usize>,
+}
+
+/// An order about a parent result: the antibiotics of one organism of a culture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Child {
+    /// The test that was ordered (OBR-4) with the parent result it names.
+    pub test: Digest,
+    /// Whether it answers an antibiotic.
+    pub is_antibiogram: bool,
+}
+
+/// Returns the parent result `order` names with the test that was ordered, `None` for none.
+///
+/// The words with it (OBR-26.3) are left out: the name of an organism changes.
+// NOTE: HL7 v2.5.1 §7.4.1.26: OBR-26 and OBR-29 together identify the parent result, so two
+// orders under one filler number that name two of them are two orders.
+fn of_a_parent(store: &dyn Store, order: &Segment) -> Option<Digest> {
+    let [test, sub] = [1, 2].map(|part| component(order, 26, part).unwrap_or_default());
+    let is_named = !(test.is_empty() && sub.is_empty());
+    let ordered = identifier(order, 4);
+    is_named.then(|| digest(store, TEST, [&ordered, test, sub, written(order, 29)]))
+}
+
+impl Order<'_> {
+    /// Returns what the report of the order is known by among `reports`, those of its number.
+    ///
+    /// One with antibiotics is known by its parent result as well, so that two orders under
+    /// one number stay apart. An earlier release stored it without that: a report that holds
+    /// each of its results is that one.
+    pub(super) fn test_in(&self, reports: &[Report]) -> Digest {
+        let Some(child) = &self.child else {
+            return self.test.clone();
+        };
+        let mut known = reports.iter();
+        if known.any(|report| report.test == child.test) {
+            return child.test.clone();
+        }
+        let mut units = self.units.iter().chain(&self.withdrawn);
+        let is_stored = units.all(|unit| {
+            let mut own = reports.iter().filter(|report| report.test == self.test);
+            own.any(|report| {
+                let mut results = report.results.iter();
+                results.any(|stored| stored.test() == unit.said.test())
+            })
+        });
+        if child.is_antibiogram && !is_stored {
+            child.test.clone()
+        } else {
+            self.test.clone()
+        }
+    }
 }
 
 /// Returns each OBR of `message` that has a result, in message order.
@@ -173,6 +230,7 @@ pub fn orders<'a>(
         .collect();
     let words = absent::words(message, zones);
     let layout = Layout::of(message);
+    let children = Blocks::of(message).children;
     let (mut requests, mut results) = (0_usize, 0_usize);
     let mut open = false;
     for (index, segment) in segments.iter().enumerate() {
@@ -196,6 +254,10 @@ pub fn orders<'a>(
                     sequence: requests,
                     number,
                     test: digest(store, TEST, [identifier(segment, 4)]),
+                    child: of_a_parent(store, segment).map(|test| Child {
+                        test,
+                        is_antibiogram: children.contains(&requests),
+                    }),
                     units: Vec::new(),
                     withdrawn: Vec::new(),
                     replaced: Vec::new(),
@@ -232,6 +294,19 @@ pub fn orders<'a>(
                 add(order, store, (&line, comments), (results, time, of_message));
             }
             _ => {}
+        }
+    }
+    let each = kin::each(message, store);
+    for unit in orders.iter_mut().flat_map(|order| &mut order.units) {
+        let places = unit.segments.iter();
+        let lines: Vec<&Kin> = places
+            .filter_map(|place| each.get(place.checked_sub(1)?))
+            .collect();
+        if let Some(first) = lines.first() {
+            unit.kin = Kin {
+                is_one_line: lines.iter().all(|line| line.is_one_line),
+                ..(*first).clone()
+            };
         }
     }
     // The text of a pending result is no value of it.
@@ -352,6 +427,7 @@ fn add<'a>(
             timed: segment.field(14).is_some_and(Field::is_valued),
             noted,
             written: how,
+            kin: Kin::default(),
             said: Said {
                 status,
                 what,

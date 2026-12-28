@@ -20,6 +20,20 @@ use super::correction::read::{identifier, written};
 use super::groups::{group_of, has_code, has_words, is_repeated};
 use super::{origin, unsaid};
 
+/// What opens the words beside a result that can be of several organisms.
+const SEVERAL: &str = "FerroBRIDGE: this report may hold results of more than one organism";
+
+/// What opens the words beside a result of an order about a parent result.
+const OF_A_PARENT: &str = "FerroBRIDGE: result for ";
+
+/// The words beside a result whose organism the laboratory took back.
+pub(crate) const TAKEN_BACK: &str = "FerroBRIDGE: the laboratory took back the organism that this result was reported with, so nobody says which organism it is of. Ask the laboratory before you choose an antibiotic.";
+
+/// Whether `line`, of the comment of a result, says that its organism is not known.
+pub(crate) fn is_of_no_organism(line: &str) -> bool {
+    line.starts_with(SEVERAL) || line.starts_with(OF_A_PARENT) || line == TAKEN_BACK
+}
+
 /// Where a result stands in the report of its order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Placed {
@@ -220,7 +234,7 @@ pub(super) fn words_of(id: &str) -> String {
         format!("with the sub-ID {id}")
     };
     format!(
-        "FerroBRIDGE: this report may hold results of more than one organism, and the laboratory did not say which one this result is of (sent {sub}). Ask the laboratory before you choose an antibiotic."
+        "{SEVERAL}, and the laboratory did not say which one this result is of (sent {sub}). Ask the laboratory before you choose an antibiotic."
     )
 }
 
@@ -244,7 +258,7 @@ fn words_of_child(order: &Segment) -> String {
         || String::from("The message does not name the organism."),
         |name| format!("The laboratory wrote with it: {name}."),
     );
-    format!("FerroBRIDGE: result for {isolate} of {of}. {name}")
+    format!("{OF_A_PARENT}{isolate} of {of}. {name}")
 }
 
 impl Blocks {

@@ -1,0 +1,89 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What a result says of the others it belongs to: an organism and its antibiotics.
+
+use std::collections::BTreeMap;
+
+use ferrobridge_hl7v2::parse::{Message, Segment};
+
+use super::read::{WHAT, identifier};
+use crate::hl7v2::blocks::Blocks;
+use crate::hl7v2::groups::{group_of, has_code};
+use crate::hl7v2::said::digest;
+use crate::hl7v2::unsaid;
+use crate::identity::block::{Block, Tie};
+use crate::identity::placed::Digest;
+use crate::identity::store::Store;
+
+/// What the digest of a sub-ID is taken for.
+const GROUP: &str = "placed.result.group";
+
+/// What a result says of the others it belongs to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Kin {
+    /// The block its message puts it in.
+    pub block: Option<Block>,
+    /// The group its sub-ID (OBX-4) is of, `None` without one.
+    pub group: Option<Digest>,
+    /// What its test is known by in a result without a sub-ID.
+    pub plain: Option<Digest>,
+    /// Whether it answers an antibiotic or is a number, which can be about an organism.
+    pub is_measure: bool,
+    /// Whether each line of it is a result by itself: a code or an answer to an antibiotic,
+    /// and no text a laboratory writes in several lines.
+    pub is_one_line: bool,
+}
+
+/// Returns what tells the test of `result` without a sub-ID.
+fn plain(store: &dyn Store, result: &Segment) -> Digest {
+    digest(store, WHAT, [identifier(result, 3), String::new()])
+}
+
+/// Returns what each OBX of `message` says of the others, in message order.
+pub(super) fn each(message: &Message, store: &dyn Store) -> Vec<Kin> {
+    let blocks = Blocks::of(message);
+    let results: Vec<&Segment> = message
+        .segments()
+        .iter()
+        .filter(|segment| segment.id() == "OBX")
+        .collect();
+    // The test of the organism of each block, by its order and its sub-ID.
+    let mut organisms: BTreeMap<(Option<&usize>, &str), Digest> = BTreeMap::new();
+    for (place, placed) in blocks.placed.iter().filter(|(_, placed)| placed.is_head) {
+        if let Some(result) = place.checked_sub(1).and_then(|at| results.get(at)) {
+            let key = (blocks.orders.get(place), placed.group.as_str());
+            organisms.insert(key, plain(store, result));
+        }
+    }
+    (1_usize..)
+        .zip(&results)
+        .map(|(place, result)| {
+            let answers = unsaid::answers(result);
+            let block = blocks.placed.get(&place).map(|placed| Block {
+                group: digest(store, GROUP, [&placed.group]),
+                test: placed
+                    .is_sure
+                    .then(|| {
+                        organisms
+                            .get(&(blocks.orders.get(&place), placed.group.as_str()))
+                            .cloned()
+                    })
+                    .flatten(),
+                tie: if placed.is_sure {
+                    Tie::Organism
+                } else {
+                    Tie::Unsaid
+                },
+                is_head: placed.is_head,
+            });
+            Kin {
+                block,
+                group: (result.text(4)).map(|id| digest(store, GROUP, [group_of(id)])),
+                plain: Some(plain(store, result)),
+                is_measure: answers || matches!(result.text(2), Some("NM" | "SN")),
+                is_one_line: answers || has_code(result),
+            }
+        })
+        .collect()
+}

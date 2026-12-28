@@ -329,6 +329,7 @@ mod tests {
 
     use super::{About, about, is_carried_out, is_lost, late, means_lost};
     use crate::hl7v2::correction::fault::Fault;
+    use crate::hl7v2::correction::kin::Kin;
     use crate::hl7v2::correction::plan::Said;
     use crate::hl7v2::correction::plan::status::Status;
     use crate::hl7v2::correction::read::{Unit, Written};
@@ -383,6 +384,7 @@ mod tests {
                 at: at(minute),
                 told: None,
                 of_one_device: true,
+                block: None,
                 nodes: Vec::new(),
             }],
         }
@@ -406,6 +408,7 @@ mod tests {
             timed,
             noted: false,
             written: Written::Whole,
+            kin: Kin::default(),
             said: Said {
                 status: Status::Final,
                 what: Digest::of(b"potassium"),

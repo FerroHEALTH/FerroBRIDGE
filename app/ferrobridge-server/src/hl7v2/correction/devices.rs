@@ -303,6 +303,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::{find, is_apart};
+    use crate::hl7v2::correction::kin::Kin;
     use crate::hl7v2::correction::plan::status::Status;
     use crate::hl7v2::correction::plan::{self, Said};
     use crate::hl7v2::correction::read::{Unit, Written};
@@ -336,6 +337,7 @@ mod tests {
             timed: false,
             noted: false,
             written: Written::Whole,
+            kin: Kin::default(),
             said: Said {
                 status: Status::of(Some(status)),
                 what: if is_beside { named } else { test },
@@ -381,6 +383,7 @@ mod tests {
             at: None,
             told: None,
             of_one_device: is_new,
+            block: None,
             nodes: vec![String::from("node"); unit.segments.len()],
         };
         Report {

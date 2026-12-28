@@ -69,6 +69,11 @@ pub enum Why {
     /// The mapping gives the results of a report no place of their own, so one
     /// of them cannot be replaced.
     InPart,
+    /// Nothing says which organism of the report it is of.
+    Unplaced,
+    /// The record holds several results of the test and the message has not as many, so
+    /// nothing says which organism it is of.
+    OneOfSeveral,
     /// A result that is taken back, or one that was.
     Withdrawal(Fault),
     /// Another message about the same order was still being stored when
@@ -144,6 +149,7 @@ impl Why {
                 | Self::OlderThanAbsent
                 | Self::OlderCorrection
                 | Self::InPart
+                | Self::OneOfSeveral
                 | Self::Withdrawal(Fault::Older | Fault::Shared | Fault::InPart)
         )
     }
