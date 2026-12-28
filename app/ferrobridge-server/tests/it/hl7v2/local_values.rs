@@ -3,7 +3,7 @@
 
 //! A coded value (OBX-5) and a specimen type (SPM-4, OBR-15) whose code names no coding
 //! system are stored as their sender said them, under the sender, and refuse nothing
-//! (#3056).
+//! (#3659).
 //!
 //! HL7 v2.5.1 §2.A.1.6 takes a coding system that is absent "to mean the locally-defined
 //! system"; the rest is our own design. Every person, code and result here is invented.
