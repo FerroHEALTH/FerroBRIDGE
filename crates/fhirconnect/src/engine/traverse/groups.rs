@@ -55,7 +55,7 @@ const OWN_MARK: &str = "ferrobridge:result-of-its-group";
 const MEMBER_MARK: &str = "ferrobridge:belongs-to-another-result";
 
 /// How a result of a laboratory report stands to the others of its event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Standing {
     /// It is the one the others of its event belong to, such as an organism.
     Own,
