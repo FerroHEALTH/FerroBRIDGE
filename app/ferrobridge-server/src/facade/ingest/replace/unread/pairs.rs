@@ -108,7 +108,7 @@ impl Named {
                 let words = ["text", "display", "description"];
                 self.words
                     .extend(words.into_iter().filter_map(text).map(plain));
-                for (_, member) in members.iter() {
+                for member in members.values() {
                     self.take_element(member);
                 }
             }
