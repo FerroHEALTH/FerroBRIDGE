@@ -560,7 +560,7 @@ pub enum Loss {
     /// What the record holds and no read shows, and what stays in it beside something an
     /// update changed.
     StillHeld {
-        /// The name of the element.
+        /// The names of the elements.
         about: String,
     },
     /// The day an illness ended, which the record holds beside words, stays beside a new status
@@ -589,6 +589,18 @@ pub enum Loss {
         /// Every `warning` the server returned, in its order.
         warnings: Vec<String>,
     },
+}
+
+impl Loss {
+    /// Returns the name of what an update took out of the record and no read showed, `None` for
+    /// any other loss.
+    #[must_use]
+    pub fn taken_out(&self) -> Option<&str> {
+        match *self {
+            Self::Unseen { ref about } => Some(about),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for Loss {
@@ -664,7 +676,7 @@ impl fmt::Display for Loss {
             ),
             Self::StillHeld { ref about } => write!(
                 f,
-                "the record still holds {about}, which a read does not show, beside what this update changes: check in the application that wrote it that it is still true"
+                "the record still holds {about}, which a read does not show, beside what this update changes: check in the application that wrote this that it is still true"
             ),
             Self::DayKept => f.write_str(
                 "the date of resolution that the record holds stays: when this illness ended on another day, send that day in abatementDateTime",

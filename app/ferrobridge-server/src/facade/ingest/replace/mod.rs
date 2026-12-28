@@ -29,7 +29,6 @@ use std::collections::BTreeSet;
 use fhir_types::codec::Value;
 use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::identity::ROOT_PATH;
-use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::traverse::error::EngineError;
@@ -326,8 +325,10 @@ impl Ingest<'_> {
         let mapped = Mapped::of(program.program());
         let whole = match &shown {
             Some(shown) => {
-                let view = (&view, shown);
-                unread::kept(program, &mapped, (&standing, &target), view, sent)?
+                let compared = (&view, sent.built);
+                let back = self.shown_after(program, shown, compared).await?;
+                let read = (&view, shown, back.as_ref());
+                unread::kept(program, &mapped, (&standing, &target), read, sent)?
             }
             None => None,
         };
@@ -462,12 +463,8 @@ impl Ingest<'_> {
 /// Logs what of `told` the next version of the composition `revision` names does not hold any
 /// more, by name and never by value: the answer says it only to a client that asks for it.
 fn logged(revision: &Revision<'_>, told: &[Warning]) {
-    let gone: Vec<&str> = told
-        .iter()
-        .filter_map(|warning| match *warning.loss() {
-            Loss::Unseen { ref about } => Some(about.as_str()),
-            _ => None,
-        })
+    let gone: Vec<&str> = (told.iter())
+        .filter_map(|warning| warning.loss().taken_out())
         .collect();
     if !gone.is_empty() {
         tracing::warn!(

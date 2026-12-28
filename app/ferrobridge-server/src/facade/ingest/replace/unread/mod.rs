@@ -14,10 +14,10 @@
 //!   about something else after the update, all that no read shows of it goes, and so it does
 //!   when the update takes the node out. Nothing of it stays behind as a node of its own.
 //! - What a new value makes untrue goes with the old value: what says a dosage again in
-//!   another form ([`Mapped::outdated`]), and the day somebody last looked at the entry.
+//!   another form ([`Mapped::outdated`]), and the day of the last update ([`LAST_UPDATED`]).
 //!
-//! The answer names each element that goes ([`Loss::Unseen`]), and each that stays beside
-//! something the update changes ([`Loss::StillHeld`]). An element that is shown and that no
+//! The answer names each element that goes ([`Loss::Unseen`]), and in one line those that stay
+//! beside something the update changes ([`Loss::StillHeld`]). An element that is shown and that no
 //! row writes, such as the severity of a diagnosis, stays when the update sends it back
 //! ([`Mapped::one_way`]).
 //!
@@ -36,6 +36,7 @@ use std::collections::BTreeSet;
 use fhir_types::codec::Value;
 use fhirconnect::engine::identity::ROOT_PATH;
 use fhirconnect::engine::kept::settled::agree;
+use fhirconnect::engine::kept::settled::alike;
 use fhirconnect::engine::kept::settled::member;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
@@ -59,7 +60,6 @@ use crate::facade::engine::entry::Entry;
 use crate::facade::engine::entry::name_at;
 use crate::facade::engine::entry::nodes_at;
 use crate::facade::engine::entry::same;
-use crate::facade::handlers::subset::tells_of_the_method;
 use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -101,18 +101,23 @@ const TIME: &str = "/time";
 /// The classes of an event (openEHR RM Data Structures IM, `HISTORY.events`).
 const EVENTS: [&str; 3] = ["EVENT", "POINT_EVENT", "INTERVAL_EVENT"];
 
-/// The classes of a day (openEHR RM Data Types IM).
-const DAYS: [&str; 2] = ["DV_DATE", "DV_DATE_TIME"];
+/// The element "Last updated" in the protocol of each archetype that has it, by the concept of
+/// the archetype: a change of the entry makes it untrue. Another day there, such as that of the
+/// next review, stays true (CKM `precaution.v1` `at0009`, `advance_care_directive.v2` `at0056`).
+const LAST_UPDATED: [(&str, &str); 4] = [
+    ("problem_diagnosis", "at0070"),
+    ("adverse_reaction_risk", "at0062"),
+    ("device_summary", "at0017"),
+    ("precaution", "at0004"),
+];
 
 /// What an element that no read shows says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Says {
-    /// Something of the patient.
+    /// A value.
     Content,
-    /// Nothing of the patient: how the entry came about, or that a value is not known.
+    /// That a value is not known.
     Nothing,
-    /// On which day somebody last looked at the entry.
-    Reviewed,
     /// What the update says as well, in an element that a read shows and no row writes.
     AsSent,
 }
@@ -154,7 +159,7 @@ pub(super) struct Kept {
 
 /// Returns the composition of `sent` with each element of the entry `target` of
 /// `standing` that `read`, the run over that entry alone in `view`, left unread and that is
-/// still true, and what is said of the others.
+/// still true, and what is said of the others. `back` is the run over what `sent` maps to.
 ///
 /// `None` when the resource maps to no entry.
 ///
@@ -166,7 +171,11 @@ pub(super) fn kept(
     program: &Loaded,
     mapped: &Mapped,
     (standing, target): (&CanonicalComposition, &Entry),
-    (view, read): (&CanonicalComposition, &Outcome<Value>),
+    (view, read, back): (
+        &CanonicalComposition,
+        &Outcome<Value>,
+        Option<&Outcome<Value>>,
+    ),
     sent: Sent<'_>,
 ) -> Result<Option<Kept>, Refused> {
     let index = program.index();
@@ -194,6 +203,8 @@ pub(super) fn kept(
         index,
         mapped,
         read: read.value(),
+        created: read.created(),
+        back,
         document: sent.document,
         kind: program.program().resource().as_str(),
         told: Vec::new(),
@@ -300,6 +311,22 @@ fn ways(index: &WebTemplateIndex, composition: &Json, mut path: RmPath) -> Vec<V
         .collect()
 }
 
+/// Whether the element at `path` is one of [`LAST_UPDATED`]. An archetype can be specialised, as
+/// `device_summary-ferrobridge.v0` is.
+fn is_last_updated(path: &str) -> bool {
+    let entry = path.rsplit_once("[openEHR-EHR-EVALUATION.");
+    entry
+        .and_then(|(_, own)| own.split_once(']'))
+        .is_some_and(|(id, below)| {
+            let concept = id.split(['.', '-']).next().unwrap_or_default();
+            LAST_UPDATED.iter().any(|&(of, element)| {
+                of == concept
+                    && below.starts_with("/protocol[")
+                    && below.ends_with(&format!("/items[{element}]"))
+            })
+        })
+}
+
 /// Whether `way` leads into an entry of the composition `whole` that the program maps.
 /// Every other entry stays by itself ([`super::merge::around`]).
 fn is_mapped(mapped: &Mapped, whole: &Json, way: &[String]) -> bool {
@@ -330,6 +357,10 @@ struct Merge<'a> {
     mapped: &'a Mapped,
     /// What the standing entry reads as.
     read: &'a Value,
+    /// The resources that run created beside it, such as the medicine of an order.
+    created: &'a [Value],
+    /// What the composition that was sent reads as, when it can be read.
+    back: Option<&'a Outcome<Value>>,
     /// The resource that was sent.
     document: &'a Value,
     /// The type of the resource.
@@ -353,11 +384,9 @@ impl Merge<'_> {
                 .value()
                 .pointer(&pointer)
                 .and_then(|one| one.get("value"));
-            let is_day = value.is_some_and(|value| DAYS.contains(&class(value)));
-            let own = match (value, tells_of_the_method(&path)) {
-                (Some(_), true) if is_day => Says::Reviewed,
-                (None | Some(Json::Null), _) | (_, true) => Says::Nothing,
-                (Some(_), false) => Says::Content,
+            let own = match value {
+                None | Some(Json::Null) => Says::Nothing,
+                Some(_) => Says::Content,
             };
             let name = name_at(self.index, &path).filter(|_| says.is_none());
             Unread {
@@ -399,8 +428,7 @@ impl Merge<'_> {
     /// when the entry at `another` is about something else now, and else what the changed
     /// elements make untrue.
     fn leave_out(&mut self, unread: &mut Vec<Unread>, another: Option<&str>) {
-        let is_changed = |element: &str| !agree(self.read, self.document, element);
-        let outdated = self.mapped.outdated(self.kind, is_changed);
+        let outdated = (self.mapped).outdated(self.kind, |element| self.changes(element));
         let is_changed = self.is_changed();
         let name = another.map(|at| format!("{at}{}", self.naming(at).unwrap_or_default()));
         let named = name.map(|name| self.place_of(&name));
@@ -413,7 +441,7 @@ impl Merge<'_> {
                 (Says::AsSent, _, _) => return true,
                 (_, Some(named), _) => named.clone(),
                 (_, None, Some((_, element))) => format!("{}.{element}", self.kind),
-                (Says::Reviewed, None, None) if is_changed => self.kind.to_owned(),
+                _ if is_changed && is_last_updated(&one.path) => self.kind.to_owned(),
                 _ => return true,
             };
             let about = one.name.clone();
@@ -423,23 +451,36 @@ impl Merge<'_> {
         self.told.append(&mut told);
     }
 
-    /// Whether the update says something else than a read of the standing entry.
-    fn is_changed(&self) -> bool {
-        let elements = self.mapped.elements(self.kind);
-        let mut elements = elements.into_iter();
-        elements.any(|element| !agree(self.read, self.document, element))
+    /// Whether the update says something else in `element` than a read of the standing entry:
+    /// neither the resource nor what it maps to says the same. The second knows a quote of the
+    /// record, which is out of the notes by now, and a resource the client names by its id.
+    fn changes(&self, element: &str) -> bool {
+        !agree(self.read, self.document, element)
+            && !(self.back).is_some_and(|back| agree(self.read, back.value(), element))
     }
 
-    /// Tells of each element that stays beside something the update changes, and returns the
-    /// path of each element of the resource that stands though no row writes it.
+    /// Whether the update says something else than a read of the standing entry.
+    fn is_changed(&self) -> bool {
+        let is_created_anew = self.back.is_some_and(|back| {
+            let (stood, sent) = (self.created, back.created());
+            stood.len() != sent.len()
+                || !stood.iter().zip(sent).all(|(one, other)| alike(one, other))
+        });
+        let mut elements = self.mapped.elements(self.kind).into_iter();
+        is_created_anew || elements.any(|element| self.changes(element))
+    }
+
+    /// Tells in one line which elements stay beside something the update changes, and returns
+    /// the path of each element of the resource that stands though no row writes it.
     fn settle(&mut self) -> BTreeSet<String> {
         if self.is_changed() {
             let stays = self.stays.iter().filter(|one| one.says == Says::Content);
-            let told = stays.map(|one| {
-                let about = one.name.clone();
-                one.told(Loss::StillHeld { about }, self.kind.to_owned())
-            });
-            self.told.extend(told);
+            let names: BTreeSet<&str> = stays.map(|one| one.name.as_str()).collect();
+            if !names.is_empty() {
+                let about = Vec::from_iter(names).join(", ");
+                let at = Location::default().with_fhir(self.kind);
+                self.told.push(Warning::new(Loss::StillHeld { about }, at));
+            }
         }
         let back = self.stays.iter().filter(|one| one.says == Says::AsSent);
         back.map(|one| format!("{}.{}", self.kind, one.name))

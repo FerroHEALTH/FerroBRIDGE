@@ -328,6 +328,76 @@ async fn a_reaction_that_becomes_another_one_loses_what_was_said_of_the_first()
     Ok(())
 }
 
+/// What two reactions can share: the intravenous route, and the specific substance.
+const SHARED: [(&str, &str); 2] = [("exposureRoute", "47625008"), ("substance", "764146007")];
+
+#[tokio::test]
+async fn what_two_reactions_share_makes_them_no_one_reaction() -> Result<(), Box<dyn Error>> {
+    let [urticaria, anaphylaxis, _] = CODES;
+    for (member, code) in SHARED {
+        let by = |manifestation: &str, severity: &str| {
+            let mut one = reaction(manifestation, severity);
+            one[member] = concept(code);
+            one
+        };
+        // The one reaction is replaced by another one.
+        let answered = sent(
+            allergy(&[(by(urticaria, "mild"), true)]).await?,
+            |allergy| allergy["reaction"] = json!([by(anaphylaxis, "mild")]),
+        )
+        .await?;
+        let mut committed = answered.committed().await?;
+        assert_eq!(
+            vec![(anaphylaxis.to_owned(), false)],
+            reactions(&mut committed, &CODES)?,
+            "{member}: {committed}"
+        );
+        tells_what_went(&answered, &["certainty"], "AllergyIntolerance.reaction");
+
+        // Two of them are changed at once, and each keeps its own.
+        let held = [
+            (by(urticaria, "mild"), true),
+            (by(anaphylaxis, "severe"), false),
+        ];
+        let answered = sent(allergy(&held).await?, |allergy| {
+            allergy["reaction"] = json!([by(anaphylaxis, "moderate"), by(urticaria, "severe")]);
+        })
+        .await?;
+        let mut committed = answered.committed().await?;
+        assert_eq!(
+            vec![
+                (anaphylaxis.to_owned(), false),
+                (urticaria.to_owned(), true)
+            ],
+            reactions(&mut committed, &CODES)?,
+            "{member}: {committed}"
+        );
+        tells_what_went(&answered, &[], "");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_reaction_by_another_route_is_another_one() -> Result<(), Box<dyn Error>> {
+    let by = |route: &str| {
+        let mut one = reaction(CODES[0], "mild");
+        one["exposureRoute"] = concept(route);
+        one
+    };
+    let answered = sent(allergy(&[(by("47625008"), true)]).await?, |allergy| {
+        allergy["reaction"] = json!([by("26643006")]);
+    })
+    .await?;
+    let mut committed = answered.committed().await?;
+    assert_eq!(
+        vec![(CODES[0].to_owned(), false)],
+        reactions(&mut committed, &CODES)?,
+        "{committed}"
+    );
+    tells_what_went(&answered, &["certainty"], "AllergyIntolerance.reaction");
+    Ok(())
+}
+
 #[tokio::test]
 async fn two_reactions_that_may_each_be_the_changed_one_are_refused() -> Result<(), Box<dyn Error>>
 {
@@ -360,8 +430,16 @@ async fn diagnosis(
     items: &[Value],
     is_dated: bool,
 ) -> Result<(Harness, Value, Group), Box<dyn Error>> {
+    diagnosis_of(group_named("EHDSCondition")?, items, is_dated).await
+}
+
+/// Returns the diagnosis of `group` as [`diagnosis`] does.
+async fn diagnosis_of(
+    group: Group,
+    items: &[Value],
+    is_dated: bool,
+) -> Result<(Harness, Value, Group), Box<dyn Error>> {
     let harness = annex_x().await?;
-    let group = group_named("EHDSCondition")?;
     let mut stood = stored(&harness, &group, Holds::Alone)?;
     list(&mut stood, ITEMS)?.extend_from_slice(items);
     if is_dated {
@@ -421,12 +499,119 @@ async fn a_diagnosis_with_a_code_more_or_another_onset_is_the_same_one()
         }
         assert!(!committed.contains("at0070"), "{committed}");
         tells_what_went(&answered, &["last updated"], "Condition");
+        // One line names what stays, however many there are of it.
         assert_eq!(
-            2,
-            told(&answered, "still holds cause").len(),
+            1,
+            told(&answered, "still holds cause,").len(),
             "{}",
             answered.body()
         );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_diagnosis_in_words_is_the_same_one_in_other_capitals_and_punctuation()
+-> Result<(), Box<dyn Error>> {
+    let cause = [element("at0078", &text("Invented cause"))];
+    for (words, is_same) in [("asthma  Mild.", true), ("Asthma, severe", false)] {
+        let mut group = group_named("EHDSCondition")?;
+        group.resource["code"] = json!({ "text": "Asthma, mild" });
+        let answered = sent(diagnosis_of(group, &cause, false).await?, |condition| {
+            condition["code"] = json!({ "text": words });
+        })
+        .await?;
+        let committed = answered.committed().await?.to_string();
+        assert!(committed.contains(words), "{committed}");
+        assert_eq!(is_same, committed.contains("Invented cause"), "{committed}");
+        let gone: &[&str] = if is_same { &[] } else { &["cause"] };
+        tells_what_went(&answered, gone, "Condition.code");
+    }
+    Ok(())
+}
+
+/// Returns the resource a search gives of `stood`, with what it was found by.
+async fn as_read(
+    (harness, stood, group): (Harness, Value, Group),
+) -> Result<((Harness, Value, Group), Value), Box<dyn Error>> {
+    mount_rows(&harness.cdr, &[entry_row(&stood, group.archetype)?]).await;
+    let search = group.searches.first().ok_or("a search")?;
+    let (status, body) = get(&harness, &format!("{}?{search}", group.resource_type)).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let read = matches(&body).first().ok_or("the resource")?["resource"].clone();
+    Ok(((harness, stood, group), read))
+}
+
+#[tokio::test]
+async fn a_resource_that_is_sent_back_as_it_was_read_changes_nothing_and_says_nothing()
+-> Result<(), Box<dyn Error>> {
+    // CKM problem_diagnosis.v1 at0073 is "Diagnostic certainty", which goes out in a note.
+    let in_words = [
+        element("at0073", &text("Certain")),
+        element("at0078", &text("Invented cause")),
+    ];
+    let problem = ["Certain", "Invented cause", "at0070"];
+    let order = ["at0150", "at0047", "Invented guidance", "SYN-ORDER"];
+    for (stood, stays) in [
+        (diagnosis(&in_words, true).await?, problem.as_slice()),
+        (medicine().await?, order.as_slice()),
+    ] {
+        let (stood, read) = as_read(stood).await?;
+        let answered = sent(stood, |resource| *resource = read).await?;
+        let committed = answered.committed().await?.to_string();
+        for stays in stays {
+            assert!(committed.contains(stays), "{stays}: {committed}");
+        }
+        assert!(!committed.contains("in the record"), "{committed}");
+        for words in ["still holds", "no longer in the record"] {
+            let told = told(&answered, words);
+            assert!(told.is_empty(), "{words}: {told:?}");
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_day_of_the_next_review_stays_beside_a_change() -> Result<(), Box<dyn Error>> {
+    // CKM precaution.v1 at0009 is "Review date" and at0004 "Last updated";
+    // advance_care_directive.v2 at0056 is "Review due date".
+    let ends = |flag: &mut Value| flag["period"]["end"] = json!("2027-06-01T00:00:00Z");
+    let noted = |consent: &mut Value| {
+        consent["extension"][2]["valueAnnotation"]["text"] = json!("Another invented comment");
+    };
+    let cases: [(&str, &[&str], &str, &[&str], &dyn Fn(&mut Value)); 2] = [
+        (
+            "EHDSAlert",
+            &["at0009", "at0004"],
+            "review date",
+            &["last updated"],
+            &ends,
+        ),
+        (
+            "EHDSAdvanceDirective",
+            &["at0056"],
+            "review due date",
+            &[],
+            &noted,
+        ),
+    ];
+    for (name, codes, review, gone, change) in cases {
+        let harness = annex_x().await?;
+        let group = group_named(name)?;
+        let mut stood = stored(&harness, &group, Holds::Alone)?;
+        for code in codes {
+            let day = json!({ "_type": "DV_DATE_TIME", "value": "2026-12-01T00:00:00Z" });
+            list(&mut stood, "/content/0/protocol/items")?.push(element(code, &day));
+        }
+        let answered = sent((harness, stood, group), change).await?;
+        let committed = answered.committed().await?.to_string();
+        let stays: Vec<&str> = (codes.iter().copied())
+            .filter(|code| committed.contains(&format!("\"{code}\"")))
+            .collect();
+        assert_eq!(codes[..1], stays[..], "{name}: {committed}");
+        tells_what_went(&answered, gone, "Flag");
+        let held = told(&answered, &format!("still holds {review},"));
+        assert_eq!(1, held.len(), "{name}: {}", answered.body());
     }
     Ok(())
 }
@@ -436,14 +621,11 @@ async fn a_severity_that_comes_back_as_it_was_read_stays() -> Result<(), Box<dyn
     // CKM problem_diagnosis.v1 at0005 is "Severity" and at0049 "Severe" (#3609).
     let severity = element("at0005", &local("at0049", "Severe"));
     for (is_back, code) in [(true, "38341003"), (true, "73211009"), (false, "38341003")] {
-        let (harness, stood, group) = diagnosis(std::slice::from_ref(&severity), false).await?;
-        mount_rows(&harness.cdr, &[entry_row(&stood, group.archetype)?]).await;
-        let search = group.searches.first().ok_or("a search")?;
-        let (status, body) = get(&harness, &format!("Condition?{search}")).await?;
-        assert_eq!(StatusCode::OK, status, "{body}");
-        let read = matches(&body).first().ok_or("the diagnosis")?["resource"]["severity"].clone();
-        assert!(read.is_object(), "the severity is read: {body}");
-        let answered = sent((harness, stood, group), |condition| {
+        let stood = diagnosis(std::slice::from_ref(&severity), false).await?;
+        let (stood, read) = as_read(stood).await?;
+        let read = &read["severity"];
+        assert!(read.is_object(), "the severity is read: {read}");
+        let answered = sent(stood, |condition| {
             condition["code"] = concept(code);
             condition["onsetDateTime"] = json!("2026-01-12");
             if is_back {

@@ -22,6 +22,7 @@ use fhirconnect::engine::arrival::Place;
 use fhirconnect::engine::kept::settled::agree;
 use fhirconnect::engine::kept::settled::member;
 use fhirconnect::engine::kept::settled::one_instant;
+use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::seam::identity::DerivedIdentity;
 use fhirconnect::engine::traverse::error::EngineError;
@@ -172,6 +173,26 @@ impl Ingest<'_> {
             // cannot show to stand, so a composition no reader can read is no error of its own.
             Err(_) => Ok(None),
         }
+    }
+
+    /// Returns the run that reads `built`, what an update maps to, out beside `standing`, to be
+    /// held against `shown`, that of the standing entry; `None` when that left nothing unread, so
+    /// that nothing asks what the update changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a terminology server that did not answer.
+    pub(super) async fn shown_after(
+        &self,
+        program: &Loaded,
+        shown: &Outcome<Value>,
+        (standing, built): (&CanonicalComposition, &CanonicalComposition),
+    ) -> Result<Option<Outcome<Value>>, Refused> {
+        let mut warnings = shown.warnings().iter();
+        if !warnings.any(|warning| matches!(*warning.loss(), Loss::Unread { .. })) {
+            return Ok(None);
+        }
+        self.shown(program, &alike(standing, built)).await
     }
 }
 

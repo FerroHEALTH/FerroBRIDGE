@@ -8,6 +8,7 @@
 //! against the items that were sent. A node with no such item is held by what it says
 //! itself. No specification governs it: our own design.
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
@@ -26,6 +27,7 @@ use super::TEXTS;
 use super::TIME;
 use super::Unclear;
 use super::nodes::bare;
+use super::nodes::class;
 use super::nodes::nodes_below;
 use super::nodes::rest_of;
 use crate::facade::engine::entry::name_at;
@@ -117,40 +119,16 @@ impl Named {
         }
     }
 
-    /// Returns what `node` names at `path`, or anywhere when there is none: an answer from the
-    /// list of the archetype, such as a severity, then names nothing.
+    /// Returns what `node` names at `path`.
     ///
     /// A code counts without its terminology, which records spell in more than one way.
-    fn of_node(node: &Json, path: Option<&str>) -> Self {
+    fn of_node(node: &Json, path: &str) -> Self {
         let mut named = Self::default();
-        let Some(path) = path else {
-            named.take_texts(&bare(node));
-            return named;
-        };
         for node in nodes_below(node, path) {
             let value = node.get("value").filter(|value| value.is_object());
             named.take_text(value.unwrap_or(node));
         }
         named
-    }
-
-    /// Adds each text in `node` that is no answer from a list of the archetype.
-    fn take_texts(&mut self, node: &Json) {
-        match node {
-            Json::Object(members) => {
-                let class = node.get("_type").and_then(Json::as_str);
-                let terminology = node.pointer("/defining_code/terminology_id/value");
-                if class.is_some_and(|class| TEXTS.contains(&class)) {
-                    if terminology.and_then(Json::as_str) != Some(LOCAL) {
-                        self.take_text(node);
-                    }
-                    return;
-                }
-                members.values().for_each(|member| self.take_texts(member));
-            }
-            Json::Array(items) => items.iter().for_each(|item| self.take_texts(item)),
-            _ => {}
-        }
     }
 
     /// Adds the code of `text`, those of its term mappings, and its words.
@@ -166,9 +144,80 @@ impl Named {
     }
 }
 
-/// Returns `words` without the space around them.
+/// What each member of a thing names, by the name of the member or the id of the element.
+type Members = BTreeMap<String, Named>;
+
+/// Returns what each member of `item`, an item of a resource, names. A note is what somebody
+/// says of the item, and names nothing.
+fn members_of(item: &Value) -> Members {
+    let members = item.as_object().into_iter().flat_map(|item| item.iter());
+    members
+        .filter(|(name, _)| *name != "note")
+        .map(|(name, member)| (name.to_owned(), Named::of_element(member)))
+        .collect()
+}
+
+/// Adds to `found` each text in `node`, which stands in the element `id`. An answer from a list
+/// of the archetype, such as a severity, names nothing.
+fn take_texts(node: &Json, id: &str, found: &mut Members) {
+    match node {
+        Json::Object(members) => {
+            if TEXTS.contains(&class(node)) {
+                let terminology = node.pointer("/defining_code/terminology_id/value");
+                if terminology.and_then(Json::as_str) != Some(LOCAL) {
+                    found.entry(id.to_owned()).or_default().take_text(node);
+                }
+                return;
+            }
+            let own = node_id(node);
+            let id = if own.is_empty() { id } else { own };
+            for member in members.values() {
+                take_texts(member, id, found);
+            }
+        }
+        Json::Array(items) => items.iter().for_each(|item| take_texts(item, id, found)),
+        _ => {}
+    }
+}
+
+/// Whether `sent` names the same thing as `stood`: each member that names something in `stood`
+/// and that `sent` still has names it there too, so a route that two reactions share makes them
+/// no one reaction. `None` when there is no such member.
+fn stand_in(stood: &Members, sent: &Members) -> Option<bool> {
+    let mut same = stood
+        .iter()
+        .filter_map(|(name, one)| one.stands_in(sent.get(name)?))
+        .peekable();
+    same.peek()?;
+    Some(same.all(|is_same| is_same))
+}
+
+/// Returns the letters, the digits and the signs of `words`, all in lower case. Two numbers
+/// stay apart, and so does a minus that is no hyphen or dash, as in `HIV -`.
 fn plain(words: &str) -> String {
-    words.trim().to_owned()
+    let words: Vec<char> = words.trim().to_lowercase().chars().collect();
+    let mut plain = String::new();
+    let mut is_apart = false;
+    for (at, &one) in words.iter().enumerate() {
+        let beside = |is: fn(char) -> bool| {
+            let before = at.checked_sub(1).and_then(|at| words.get(at));
+            let after = words.get(at.saturating_add(1));
+            before
+                .zip(after)
+                .is_some_and(|(&before, &after)| is(before) && is(after))
+        };
+        let is_minus = one == '-' && !beside(char::is_alphanumeric) && !beside(char::is_whitespace);
+        if !(one.is_alphanumeric() || is_minus || "+<>=".contains(one)) {
+            is_apart = true;
+            continue;
+        }
+        if is_apart && one.is_numeric() && plain.ends_with(char::is_numeric) {
+            plain.push(' ');
+        }
+        plain.push(one);
+        is_apart = false;
+    }
+    plain
 }
 
 impl<'a> Merge<'a> {
@@ -284,7 +333,21 @@ impl<'a> Merge<'a> {
             return false;
         }
         let items = stood.item.zip(sent.item);
-        is_another((&stood.node, &sent.node), name.as_deref(), items)
+        let is_same = items
+            .and_then(|(read, sent)| stand_in(&members_of(read), &members_of(sent)))
+            .or_else(|| {
+                let (stood, sent) = (&stood.node, &sent.node);
+                if let Some(name) = name.as_deref() {
+                    return Named::of_node(stood, name).stands_in(&Named::of_node(sent, name));
+                }
+                let [stood, sent] = [stood, sent].map(|node| {
+                    let mut found = Members::new();
+                    take_texts(&bare(node), "", &mut found);
+                    found
+                });
+                stand_in(&stood, &sent)
+            });
+        is_same == Some(false)
     }
 
     /// Whether the entry `item` at `at` is about something else than `stood`: no code by which a
@@ -298,7 +361,10 @@ impl<'a> Merge<'a> {
             let said = |resource: &'a Value| member(resource, element).map(|(_, value)| value);
             said(self.read).zip(said(self.document))
         });
-        is_another((stood, item), Some(&name), items)
+        let is_same = items
+            .and_then(|(read, sent)| Named::of_element(read).stands_in(&Named::of_element(sent)))
+            .or_else(|| Named::of_node(stood, &name).stands_in(&Named::of_node(item, &name)));
+        is_same == Some(false)
     }
 
     /// Returns the element of the resource that alone stands for the node at `at` with all
@@ -344,19 +410,6 @@ impl<'a> Merge<'a> {
     }
 }
 
-/// Whether `sent` is another thing than `stood`, which the text at `name` names, or any text
-/// when there is none. What a read gave of the two, `items`, decides where it names one.
-fn is_another(
-    (stood, sent): (&Json, &Json),
-    name: Option<&str>,
-    items: Option<(&Value, &Value)>,
-) -> bool {
-    let is_same = items
-        .and_then(|(read, sent)| Named::of_element(read).stands_in(&Named::of_element(sent)))
-        .or_else(|| Named::of_node(stood, name).stands_in(&Named::of_node(sent, name)));
-    is_same == Some(false)
-}
-
 /// Returns the items of the list `element` of `resource`, none for one that is not there, and
 /// `None` for an element that is no list.
 fn items<'v>(resource: &'v Value, element: &str) -> Option<&'v [Value]> {
@@ -395,4 +448,33 @@ fn given<'v>(parts: &mut [Part<'v>], items: Option<&'v [Value]>) -> bool {
         part.item = Some(item);
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plain;
+
+    #[test]
+    fn capitals_spaces_and_punctuation_tell_no_two_things_apart() {
+        for (one, other) in [
+            ("Asthma, mild", " asthma  MILD."),
+            ("Non-Hodgkin lymphoma", "non Hodgkin lymphoma"),
+            ("Hepatitis B - chronic", "Hepatitis B, chronic"),
+        ] {
+            assert_eq!(plain(one), plain(other), "{one}");
+        }
+    }
+
+    #[test]
+    fn a_sign_and_another_number_tell_two_things_apart() {
+        for (one, other) in [
+            ("HIV +", "HIV -"),
+            ("HIV", "HIV -"),
+            ("Ferritin < 15", "Ferritin > 15"),
+            ("HbA1c 1.5", "HbA1c 15"),
+            ("Diabetes type 1", "Diabetes type 2"),
+        ] {
+            assert_ne!(plain(one), plain(other), "{one}");
+        }
+    }
 }

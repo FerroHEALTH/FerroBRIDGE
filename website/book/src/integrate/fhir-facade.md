@@ -954,19 +954,22 @@ that names one does. Who made the update is in the commit audit.
 What the entry itself holds and no read shows stays where it stood while it is still true, such as
 the cause of a diagnosis that another application stored. Each element that goes is named in the
 answer with `Prefer: return=OperationOutcome`, and by name and version in the log at `warn`. The
-version before still holds it.
+version before still holds it. A resource that is sent back as it was read changes none of it, and the
+answer then says nothing of it.
 
 | The update | What happens to what a read does not show |
 |---|---|
-| changes something else in the entry | it stays, and the answer names it, so that a person can check that it is still true |
+| changes something else in the entry | it stays, and one line of the answer names all of it, so that a person can check that it is still true |
 | takes a part out, such as a reaction | it goes with that part |
 | makes the entry about something else, such as another diagnosis or another medicine | it goes, with the number of the order: what was said of the one is not said of the other |
 | gives a new dosage | the old amount of a day, the directions for a machine and the specific directions go |
-| changes anything | the day on which somebody last looked at the entry goes |
+| changes anything | the day the entry was last updated goes. The day of its next review stays |
 
 An entry is about something else when none of the codes a read gave for it is still sent, or, where it
-has no code, when its words differ. Another display or one more code changes nothing. A correction of a
-typing error in a diagnosis without a code therefore takes out what was said of it, by name.
+has no code, when its words differ. Another display, one more code, or other capitals, spaces and
+punctuation change nothing. A correction of a typing error in a diagnosis without a code therefore takes
+out what was said of it, by name. A part, such as a reaction, is held member by member: the same route
+does not make two reactions one, and a reaction by another route is another one.
 
 An update of one of several parts, such as one of two reactions, is about the part it still names. When
 it may be about two of them and the record holds more about one than a read shows, the answer is `422`
