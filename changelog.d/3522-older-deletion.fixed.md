@@ -1,1 +1,0 @@
-- A final result that deletes its value (`""` in OBX-5) and is dated (MSH-7) before a preliminary value no longer takes that newer value away.

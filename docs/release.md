@@ -192,7 +192,7 @@ Every name below is prefixed `ferrobridge-vX.Y.Z-<target>`.
 
 | Asset | What it is |
 |---|---|
-| `.tar.gz` | the stripped binary with `LICENSE`, `NOTICE` and `README.md` |
+| `.tar.gz` | the stripped binary with `LICENSE`, `NOTICE` and `README.md`, the `eehrxf` projects with their templates, and the OMOCL files |
 | `.tar.gz.sha256sum` | corruption detection, and not a signature |
 | `.cdx.json` | the CycloneDX SBOM of the source dependency graph, spec version 1.5 |
 | `.spdx.json` | the syft SBOM of the shipped binary, read from its `.dep-v0` section |
