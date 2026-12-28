@@ -189,9 +189,9 @@ impl<'f> Settling<'f> {
         let is_all = found.len() == all;
         if refusal.why == Why::InPart {
             // It names every result of its report, also those that say what stands.
-            by_row
-                .values_mut()
-                .for_each(|of_row| of_row.retain(|one| one.dispute.shows));
+            for of_row in by_row.values_mut() {
+                of_row.retain(|one| one.dispute.shows);
+            }
         }
         by_row.retain(|_, of_row| !of_row.is_empty());
         let listed = entries_of(&by_row);
