@@ -60,6 +60,7 @@ use crate::engine::lens::LensError;
 use crate::engine::lens::quantity::QuantityLens;
 use crate::engine::lens::quantity::UCUM;
 use crate::engine::lens::range::QuantityIntervalLens;
+use crate::engine::outcome::Loss;
 use crate::engine::subject::SubjectIdentifier;
 use crate::engine::traverse::functions::Datum;
 use crate::engine::traverse::functions::MappingCodeError;
@@ -533,11 +534,15 @@ impl MappingFunctions for Library {
         function(code).is_ok_and(|function| function.whole_list)
     }
 
-    fn chosen(&self, code: &str, entries: &[Value]) -> Option<Vec<usize>> {
+    fn chosen(&self, code: &str, entries: &[Value], resource: &Value) -> Option<Vec<usize>> {
         choice::CHOICES
             .iter()
             .find(|(name, _)| *name == code)
-            .map(|(_, choose)| choose(entries))
+            .map(|(_, choose)| choose(entries, resource))
+    }
+
+    fn aside(&self, code: &str, entry: &Value) -> Option<Loss> {
+        choice::aside(code, entry)
     }
 
     fn admits(&self, code: &str, ports: &Ports) -> Result<Option<bool>, MappingCodeError> {
