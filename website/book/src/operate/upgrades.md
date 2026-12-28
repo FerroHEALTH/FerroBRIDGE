@@ -94,6 +94,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   refuses it.
 - [A new laboratory template](#a-new-laboratory-template-0048): 0.0.48 needs it in the CDR before
   it stores a result from HL7 v2 or gives one over FHIR.
+- [More warnings and entries from HL7 v2](#more-warnings-and-entries-from-hl7-v2-0048): 0.0.48 names each
+  field the record does not hold, so expect new entries in the failures queue.
 - [Stop every older replica](#stop-every-older-replica-0047): 0.0.47 is not rolled out one replica
   at a time either. Begin here.
 - [New ids of the medicines of one order](#new-ids-of-the-medicines-of-one-order-0047): 0.0.47
@@ -163,6 +165,21 @@ A set you copied from `hl7v2-laboratory` keeps working over `v1.0.0` and stores 
 Between 0.0.44 and 0.0.47 a letter sent as text (OBX-2 `ED`, encoding `A`) was cut at its first
 unescaped `&` or `^`, without a warning. If a sender of yours uses that encoding, compare its
 letters with the source, and let it send the ones that end too early again.
+
+### More warnings and entries from HL7 v2 (0.0.48)
+
+The answer names each filled-in field of a stored segment that the record does not hold, unless
+[the book lists it with a reason](hl7v2-face.md#what-the-record-does-not-hold). Nothing less is stored
+than before: you hear of what was left out all along. So in the first days:
+
+- **Expect new entries in the failures queue**, one for each sender and field (`field-not-in-record`).
+  Dismiss one when nobody at your site needs the field: later messages then only count in it.
+- **Tell your senders** that an `AA` can have more warnings (`ERR` with severity `W`), also for a
+  cancelled order (ORC-5) and for a laboratory that OBX-15 names.
+- **Look at each `allergy-in-words-beside-another`.** A patient whose allergy is in words, such as "NKDA"
+  with a reaction, and who has another allergy, gets an entry of their own. Allergies that an earlier
+  release stored count as not known until the sender states them again. Load the codes your senders
+  use for allergens on the terminology server, and fewer entries open.
 
 ### Stop every older replica (0.0.47)
 

@@ -261,3 +261,34 @@ async fn a_full_result_that_is_stored_whole_brings_no_warning() -> Result<(), Bo
     assert_eq!(0, named.len(), "{ack}");
     Ok(())
 }
+
+/// A file and each line of a text are asked for like any other result: who may see it
+/// (OBX-13) has no place, and the method (OBX-17) stands with the text of all lines.
+#[tokio::test]
+async fn a_field_beside_a_file_and_at_each_line_of_a_text_is_told() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let file = "OBX|3|ED|11502-2^Laboratory report^LN||^application^pdf^Base64^JVBERi0xLjcKJSVFT0Y=||||||F||SYNTHETIC-TEXT";
+    let line = |place: usize, words: &str| {
+        format!(
+            "OBX|{place}|TX|30746-2^Report^LN||{words}||||||F||SYNTHETIC-TEXT||||^Synthetic method"
+        )
+    };
+    let message = format!(
+        "{}{file}\r{}\r{}\r",
+        PANEL.message(),
+        line(4, "Heart not enlarged."),
+        line(5, "No infiltrate.")
+    );
+    let ack = laboratory.serving.send(message.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|ORU-1"), "{ack}");
+    for place in ["OBX^3^13", "OBX^4^13", "OBX^5^13"] {
+        assert_eq!(1, told(&ack, place).len(), "{place}: {ack}");
+    }
+    for place in ["OBX^3^5", "OBX^4^17", "OBX^5", "OBX^5^5", "OBX^5^17"] {
+        assert_eq!(0, told(&ack, place).len(), "{place} is stored: {ack}");
+    }
+    assert!(!ack.contains("SYNTHETIC-TEXT"), "no value: {ack}");
+    Ok(())
+}
