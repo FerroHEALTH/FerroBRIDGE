@@ -16,6 +16,7 @@
 
 use std::collections::BTreeSet;
 
+use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 
 use super::Walk;
@@ -24,30 +25,47 @@ use super::contained;
 use super::excluded::Excluded;
 use super::local;
 use super::paths_of;
+use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::arrival::Arrival;
 
 /// The codes a reader takes a medicine to have when the record states none; any
 /// other one turns it.
 ///
-/// `unknown` is one only where openEHR stores an order or a statement: an
-/// administration and a dispense are stored as a step that was carried out.
-const ASSUMED: [(&str, &[&str]); 5] = [
+/// A result that was changed after it was final stands too, and its sender is told what
+/// the record does not say of it ([`super::corrected`]). `unknown` is one only where openEHR stores an order or a statement: an
+/// administration and a dispense are stored as a step that was carried out, and an
+/// observation as one that was made. A panel is judged by its results
+/// (`is_panel`).
+const ASSUMED: [(&str, &[&str]); 9] = [
+    ("Consent.status", &["active"]),
+    ("DeviceUseStatement.status", &["active"]),
+    ("Flag.status", &["active"]),
     ("MedicationAdministration.status", &["completed"]),
     ("MedicationDispense.status", &["completed"]),
     ("MedicationRequest.intent", &["order", "original-order"]),
     ("MedicationRequest.status", &["active", "unknown"]),
     ("MedicationStatement.status", &["active", "unknown"]),
+    ("Observation.status", &["final", "amended", "corrected"]),
 ];
 
 /// The codes that turn a resource of another kind. Its other codes say less or
 /// more of the same, which the loss of the element names.
 ///
 /// A diagnosis with no status reads as an established one, so each code of
-/// `condition-ver-status` but `confirmed` turns it.
-const NEGATED: [(&str, &[&str]); 5] = [
+/// `condition-ver-status` but `confirmed` turns it. An illness or an allergy with no
+/// clinical status reads as one that is there now, so each code that ends it does too.
+const NEGATED: [(&str, &[&str]); 7] = [
+    (
+        "AllergyIntolerance.clinicalStatus",
+        &["inactive", "resolved"],
+    ),
     (
         "AllergyIntolerance.verificationStatus",
         &["refuted", "entered-in-error"],
+    ),
+    (
+        "Condition.clinicalStatus",
+        &["inactive", "remission", "resolved"],
     ),
     (
         "Condition.verificationStatus",
@@ -66,6 +84,26 @@ const NEGATED: [(&str, &[&str]); 5] = [
     ),
     ("ServiceRequest.status", &["revoked", "entered-in-error"]),
 ];
+
+/// The codes of FHIR for a status in a `CodeableConcept` that turn nothing: an illness or
+/// an allergy that is there, and one that was not denied.
+///
+/// An allergy that is not confirmed is still one to act on, where a diagnosis is not.
+const STANDING: [(&str, &[&str]); 4] = [
+    ("AllergyIntolerance.clinicalStatus", &["active"]),
+    (
+        "AllergyIntolerance.verificationStatus",
+        &["confirmed", "unconfirmed"],
+    ),
+    (
+        "Condition.clinicalStatus",
+        &["active", "recurrence", "relapse"],
+    ),
+    ("Condition.verificationStatus", &["confirmed"]),
+];
+
+/// Where HL7 publishes the code systems R4 binds each of these to.
+const PUBLISHED: &str = "http://terminology.hl7.org/CodeSystem/";
 
 /// The element of a request that says "do not give this" or "do not do this".
 const NOT_TO_BE_DONE: &str = "doNotPerform";
@@ -105,29 +143,62 @@ impl Turned {
 /// its place, for a literal reference.
 #[must_use]
 pub fn turned<'a>(
-    document: &Value,
+    document: &'a Value,
     entry: &dyn Fn(&str) -> Option<(usize, &'a Value)>,
     (arrived, displaced): (&[Arrival], &[Arrival]),
 ) -> Vec<Turned> {
-    let mut found = Vec::new();
-    let mut hold = |resource: &Value, reference: Option<&str>, place: Option<usize>| {
-        found.extend(
-            of_resource(resource, reference, (arrived, displaced))
-                .into_iter()
-                .map(|path| Turned { entry: place, path }),
-        );
-    };
-    hold(document, None, None);
+    taken(document, entry, arrived)
+        .iter()
+        .flat_map(|one| {
+            let paths = of_resource(one.resource, one.reference.as_deref(), (arrived, displaced));
+            paths.into_iter().map(|path| Turned {
+                entry: one.entry,
+                path,
+            })
+        })
+        .collect()
+}
+
+/// A resource a run took into the composition.
+pub(super) struct Taken<'a> {
+    /// The resource.
+    pub(super) resource: &'a Value,
+    /// The literal reference the run took it through, `None` for the one it mapped.
+    pub(super) reference: Option<String>,
+    /// Its place in the Bundle, when it is an entry the run reached.
+    entry: Option<usize>,
+}
+
+/// Returns `document`, the resource a run mapped, and each one the run reached: those
+/// that `document` contains and the entries `entry` answers.
+pub(super) fn taken<'a>(
+    document: &'a Value,
+    entry: &dyn Fn(&str) -> Option<(usize, &'a Value)>,
+    arrived: &[Arrival],
+) -> Vec<Taken<'a>> {
+    let mut found = vec![Taken {
+        resource: document,
+        reference: None,
+        entry: None,
+    }];
     let reached: BTreeSet<&str> = arrived.iter().filter_map(Arrival::reference).collect();
     for resource in contained(document) {
-        let reference = local(resource);
-        if let Some(literal) = reference.as_deref().filter(|one| reached.contains(one)) {
-            hold(resource, Some(literal), None);
+        let reference = local(resource).filter(|one| reached.contains(one.as_str()));
+        if reference.is_some() {
+            found.push(Taken {
+                resource,
+                reference,
+                entry: None,
+            });
         }
     }
     for literal in reached.iter().filter(|literal| !literal.starts_with('#')) {
         if let Some((place, resource)) = entry(literal) {
-            hold(resource, Some(literal), Some(place));
+            found.push(Taken {
+                resource,
+                reference: Some((*literal).to_owned()),
+                entry: Some(place),
+            });
         }
     }
     found
@@ -151,7 +222,7 @@ fn of_resource(
         .iter()
         .chain(&NEGATED)
         .any(|(path, _)| path.split('.').next() == Some(kind));
-    if !known {
+    if !known || is_panel(members) {
         return Vec::new();
     }
     let mut missing = Vec::new();
@@ -179,18 +250,44 @@ fn of_resource(
                 || name
                     .split(['.', '['])
                     .any(|step| step == MODIFIER_EXTENSION)
-                || members
-                    .get(name)
-                    .is_some_and(|value| turns(missing.path(), value))
+                || members.get(name).map_or_else(
+                    || says_in_an_extension(members, name),
+                    |value| turns(missing.path(), value),
+                )
         })
         .map(|missing| missing.path().to_owned())
         .collect()
 }
 
-/// Whether the codes `value` holds, the element at `path`, turn its resource.
+/// Whether `members` are those of a panel, an `Observation` that lists results and has
+/// no value of its own.
 ///
-/// A sender that says why it knows no status says no more than `unknown`, so
-/// only a stated code counts. Of several codings, one that turns is enough.
+/// Its status is of the group. The run holds it against the results it lists, each of
+/// which has a status itself, and tells of it where the record has no place for it.
+pub(super) fn is_panel(members: &Object) -> bool {
+    members.get("resourceType").and_then(Value::as_str) == Some("Observation")
+        && members.get("hasMember").is_some()
+        && !members.keys().any(|name| name.starts_with("value"))
+}
+
+/// Whether the element `name` of `members`, which has no value, says in an extension
+/// what it is: the words of a record that no code of FHIR says.
+///
+/// A sender that says why it knows no status says no more than `unknown`.
+fn says_in_an_extension(members: &Object, name: &str) -> bool {
+    members
+        .get(&format!("_{name}"))
+        .and_then(|sibling| sibling.get("extension")?.as_array())
+        .into_iter()
+        .flatten()
+        .any(|extension| extension.get("url").and_then(Value::as_str) != Some(DATA_ABSENT_REASON))
+}
+
+/// Whether what `value` holds, the element at `path`, turns its resource.
+///
+/// Of several codings, one that turns is enough. Words may say "refuted" as well as
+/// anything else, and so may a code of another system, which R4 does not let a sender put in
+/// place of its own. So one of its own codes has to say that the resource stands ([`STANDING`]).
 fn turns(path: &str, value: &Value) -> bool {
     let codes = value.as_str().into_iter().chain(
         value
@@ -208,9 +305,36 @@ fn turns(path: &str, value: &Value) -> bool {
     };
     match (of(&ASSUMED), of(&NEGATED)) {
         (Some(assumed), _) => codes.into_iter().any(|code| !assumed.contains(&code)),
-        (None, Some(negated)) => codes.into_iter().any(|code| negated.contains(&code)),
+        (None, Some(negated)) => {
+            is_unsettled(path, value) || codes.into_iter().any(|code| negated.contains(&code))
+        }
         (None, None) => false,
     }
+}
+
+/// Whether `value`, a `CodeableConcept` at `path`, says something and none of the codes
+/// that [`STANDING`] names for it.
+fn is_unsettled(path: &str, value: &Value) -> bool {
+    let codings = value.get("coding").and_then(Value::as_array);
+    let codings = codings.unwrap_or_default();
+    let says_something = value.get("text").is_some()
+        || (codings.iter()).any(|one| one.get("code").or_else(|| one.get("display")).is_some());
+    let stands = STANDING
+        .iter()
+        .find(|(held, _)| *held == path)
+        .is_none_or(|(_, standing)| {
+            codings.iter().any(|coding| {
+                coding
+                    .get("code")
+                    .and_then(Value::as_str)
+                    .is_some_and(|code| standing.contains(&code))
+                    && coding
+                        .get("system")
+                        .and_then(Value::as_str)
+                        .is_none_or(|system| system.starts_with(PUBLISHED))
+            })
+        });
+    says_something && !stands
 }
 
 #[cfg(test)]
@@ -442,5 +566,180 @@ mod tests {
             turns(&resource, &stored).is_empty(),
             "the record holds the status"
         );
+    }
+
+    #[test]
+    fn an_observation_that_was_not_made_or_not_verified_is_named() {
+        let stored = ["Observation.code", "Observation.value"];
+        for (status, value, named) in [
+            ("final", r#""valueString":"a""#, false),
+            ("entered-in-error", r#""valueString":"a""#, true),
+            ("cancelled", r#""valueString":"a""#, true),
+            ("preliminary", r#""valueString":"a""#, true),
+            ("registered", r#""valueString":"a""#, true),
+            ("unknown", r#""valueString":"a""#, true),
+            ("amended", r#""valueString":"a""#, false),
+            ("corrected", r#""valueString":"a""#, false),
+            // The results of a panel say themselves what they are.
+            (
+                "preliminary",
+                r#""hasMember":[{"reference":"Observation/a"}]"#,
+                false,
+            ),
+            (
+                "entered-in-error",
+                r#""hasMember":[{"reference":"Observation/a"}],"valueString":"a""#,
+                true,
+            ),
+        ] {
+            let text = format!(
+                r#"{{"resourceType":"Observation","status":"{status}",
+                    "code":{{"text":"invented"}},{value}}}"#
+            );
+            let turned = turns_of(&text, &stored);
+            assert_eq!(
+                turned == ["Observation.status"],
+                named,
+                "{text}: {turned:?}"
+            );
+            assert_eq!(turned.is_empty(), !named, "{text}: {turned:?}");
+            assert!(
+                turns_of(&text, &["Observation.value", "Observation.status"]).is_empty(),
+                "the record holds the status: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_alert_a_device_and_a_directive_that_do_not_stand_are_named() {
+        for (kind, status, named) in [
+            ("Flag", "active", false),
+            ("Flag", "inactive", true),
+            ("Flag", "entered-in-error", true),
+            ("DeviceUseStatement", "active", false),
+            ("DeviceUseStatement", "completed", true),
+            ("DeviceUseStatement", "entered-in-error", true),
+            ("DeviceUseStatement", "intended", true),
+            ("DeviceUseStatement", "stopped", true),
+            ("DeviceUseStatement", "on-hold", true),
+            ("Consent", "active", false),
+            ("Consent", "rejected", true),
+            ("Consent", "entered-in-error", true),
+        ] {
+            let path = format!("{kind}.status");
+            let resource = medicine(kind, &[("status", code(status))]);
+            let turned = turns(&resource, &[]);
+            assert_eq!(turned.contains(&path), named, "{kind} {status}: {turned:?}");
+            assert!(
+                !turns(&resource, &[&path]).contains(&path),
+                "the record holds it: {kind} {status}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_status_in_words_is_named_and_a_reason_for_none_is_not() {
+        for (extension, named) in [
+            (
+                r#"{"url":"https://ferrobridge.eu/fhir/StructureDefinition/recorded-value",
+                    "valueCodeableConcept":{"text":"Over"}}"#,
+                true,
+            ),
+            (
+                r#"{"url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+                    "valueCode":"unknown"}"#,
+                false,
+            ),
+        ] {
+            let text = format!(
+                r#"{{"resourceType":"Flag","_status":{{"extension":[{extension}]}},
+                    "code":{{"text":"invented"}}}}"#
+            );
+            let turned = turns_of(&text, &["Flag.code"]);
+            assert_eq!(turned == ["Flag.status"], named, "{text}: {turned:?}");
+        }
+    }
+
+    #[test]
+    fn an_illness_that_ended_is_named() {
+        for (kind, status, named) in [
+            ("Condition", r#""coding":[{"code":"resolved"}]"#, true),
+            ("Condition", r#""coding":[{"code":"inactive"}]"#, true),
+            ("Condition", r#""coding":[{"code":"remission"}]"#, true),
+            ("Condition", r#""coding":[{"code":"active"}]"#, false),
+            ("Condition", r#""coding":[{"code":"relapse"}]"#, false),
+            ("Condition", r#""text":"Over""#, true),
+            (
+                "AllergyIntolerance",
+                r#""coding":[{"code":"resolved"}]"#,
+                true,
+            ),
+            (
+                "AllergyIntolerance",
+                r#""coding":[{"code":"active"}]"#,
+                false,
+            ),
+        ] {
+            let text = format!(
+                r#"{{"resourceType":"{kind}","code":{{"text":"invented"}},
+                    "clinicalStatus":{{{status}}}}}"#
+            );
+            let turned = turns_of(&text, &[&format!("{kind}.code")]);
+            let path = format!("{kind}.clinicalStatus");
+            assert_eq!(turned == [path], named, "{text}: {turned:?}");
+        }
+    }
+
+    #[test]
+    fn a_code_of_another_system_never_says_that_an_entry_stands() {
+        let ours = "http://terminology.hl7.org/CodeSystem/condition-clinical";
+        let foreign = r#"{"system":"urn:local","code":"R"}"#;
+        for (status, named) in [
+            (format!(r#""coding":[{foreign}],"text":"Resolved""#), true),
+            (format!(r#""coding":[{foreign}]"#), true),
+            (r#""coding":[{"display":"Resolved"}]"#.to_owned(), true),
+            (
+                r#""coding":[{"system":"urn:local","code":"active"}],"text":"Over""#.to_owned(),
+                true,
+            ),
+            (
+                format!(r#""coding":[{foreign},{{"system":"{ours}","code":"active"}}]"#),
+                false,
+            ),
+            (
+                format!(r#""coding":[{{"system":"{ours}","code":"recurrence"}}],"text":"Back""#),
+                false,
+            ),
+            (
+                format!(r#""coding":[{foreign},{{"system":"{ours}","code":"resolved"}}]"#),
+                true,
+            ),
+        ] {
+            let text = format!(
+                r#"{{"resourceType":"Condition","code":{{"text":"invented"}},
+                    "clinicalStatus":{{{status}}}}}"#
+            );
+            let turned = turns_of(&text, &["Condition.code"]);
+            assert_eq!(
+                turned == ["Condition.clinicalStatus"],
+                named,
+                "{text}: {turned:?}"
+            );
+        }
+        for (kind, status, named) in [
+            ("Condition", "confirmed", false),
+            ("Condition", "unconfirmed", true),
+            ("AllergyIntolerance", "confirmed", false),
+            ("AllergyIntolerance", "unconfirmed", false),
+            ("AllergyIntolerance", "SYNTHETIC-7", true),
+        ] {
+            let text = format!(
+                r#"{{"resourceType":"{kind}","code":{{"text":"invented"}},
+                    "verificationStatus":{{"coding":[{{"code":"{status}"}}]}}}}"#
+            );
+            let turned = turns_of(&text, &[&format!("{kind}.code")]);
+            let path = format!("{kind}.verificationStatus");
+            assert_eq!(turned == [path], named, "{text}: {turned:?}");
+        }
     }
 }

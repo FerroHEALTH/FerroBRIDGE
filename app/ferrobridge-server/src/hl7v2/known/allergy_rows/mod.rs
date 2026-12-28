@@ -11,6 +11,8 @@
 //! is the one the bridge wrote, so what a clinician corrected stays as it is. No
 //! specification governs this: our own design.
 
+pub(super) mod step;
+
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,13 +20,13 @@ use ferrobridge_hl7v2::parse::Location;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
+use self::step::Step;
 use super::allergies::{ALLERGY, Act, Found, Place, Said, deleted, find, said};
 use super::allergy_apart;
 use super::allergy_held::{Against, Earlier, Patient};
 use super::allergy_latest::{Latest, latest};
 use super::allergy_words::Word;
-use super::answer::OF_FIRST_DELIVERY;
-use super::beside::{Beside, Twice};
+use super::beside::{Beside, LookAt};
 use super::open::{Changed, Open};
 use super::{About, Note, Settling, Stands, Unsettled, digest, ehrs_of, first, row, stands};
 use crate::cdr::ids::EhrId;
@@ -34,19 +36,12 @@ use crate::facade::status::is_no_answer;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::times;
 use crate::identity::allergy::{Allergies, Allergy};
-use crate::identity::placed::{self, Digest, Key};
+use crate::identity::placed::{self, Key};
 use crate::identity::store::StoreError;
 
 /// What the digest of a patient's numbers is taken for, by which a message claims
 /// the allergies of a patient the bridge may not know yet.
 const PATIENT: &str = "placed.allergies.patient";
-
-/// The words that tell of an allergy kept out of the record for a reason that passes.
-const UNSTORED: [Word; 3] = [Word::NoTemplate, Word::Refused, Word::Awaits];
-
-/// The words that tell of a change that was not made to one that stands, each until the
-/// record says what the message says.
-const UNCHANGED: [Word; 2] = [Word::OtherRecord, Word::NotChanged];
 
 /// The allergies of one EHR of the patient, as the message leaves them.
 #[derive(Debug)]
@@ -59,118 +54,6 @@ struct Kept {
     held: Allergies,
     /// Whether the message changes the row.
     changed: bool,
-}
-
-/// An allergy of a row, with its row and its place there.
-type InRow = (Allergy, (usize, usize));
-
-/// An allergy of the message, held against the record.
-#[derive(Debug, Clone)]
-pub(super) struct Step {
-    /// Its segment and the place of that among those of its id.
-    segment: (&'static str, usize),
-    /// The place of its entry.
-    position: usize,
-    /// The `fullUrl` of its entry.
-    url: String,
-    /// Its sender and the fields it states, as a person reads them.
-    fields: String,
-    /// What the message says of it.
-    allergy: Allergy,
-    /// The one of the row that it is, with its place: the one that stands, or the
-    /// one its sender deleted.
-    known: Option<InRow>,
-    /// The composition of the one that stands.
-    pub(super) composition: Option<String>,
-    /// What the queue knows a thing about it by.
-    key: String,
-    /// What the queue knows it by while it is not stored, whatever stands of it.
-    unstored: String,
-    /// The same of what the message says of it alone. An earlier message that is not
-    /// finished says something older, so its allergy closes no entry of another content.
-    said: String,
-    /// Why it may stand in the record twice, when it may.
-    beside: Option<Beside>,
-}
-
-impl Step {
-    /// Returns the allergy that `one` states at `place`, of the `patient` of `sender`, with
-    /// the one of the row that it is and the composition of that one.
-    fn of(
-        (place, one): (&Place, &Said),
-        (sender, patient): ((&str, &str), &Digest),
-        (known, composition): (Option<InRow>, Option<String>),
-    ) -> Self {
-        let Allergy {
-            allergen, number, ..
-        } = &one.allergy;
-        let fields = (one.fields.iter()).map(|field| format!("{}-{field}", place.segment));
-        let fields = fields.collect::<Vec<_>>().join(", ");
-        let allergen = allergen.as_ref().or(number.as_ref());
-        let allergen = allergen.map_or_default(ToString::to_string);
-        let unstored = format!("allergy/{}/{patient}/{allergen}", one.allergy.sender);
-        let resource = known.as_ref();
-        let resource = resource.and_then(|(known, _)| known.resource.as_deref());
-        Self {
-            segment: (place.segment, place.sequence),
-            position: place.position,
-            url: place.url.clone(),
-            fields: format!("{}^{}: {fields}", sender.0, sender.1),
-            key: resource.map_or_else(
-                || unstored.clone(),
-                |resource| format!("allergy/{resource}/{}", one.allergy.content),
-            ),
-            said: format!("{unstored}/{}", one.allergy.content),
-            unstored,
-            allergy: one.allergy.clone(),
-            known,
-            composition,
-            beside: None,
-        }
-    }
-
-    /// Returns the field that shows the allergy of the entry `url`, what a person finds
-    /// it at its sender by, and what the queue knows it by while it is not stored, when
-    /// this is that one.
-    pub(super) fn shown_for(&self, url: &str) -> Option<(Location, &str, &str)> {
-        let at = Location::segment(self.segment.0, self.segment.1).with_field(3);
-        (self.url == url).then_some((at, self.fields.as_str(), self.unstored.as_str()))
-    }
-
-    /// Returns what the queue lists it under for `word`.
-    fn listed_by(&self, word: Word) -> String {
-        let key = match word {
-            Word::Unfinished => &self.said,
-            word if UNSTORED.contains(&word) => &self.unstored,
-            _ => &self.key,
-        };
-        format!("{key}/{}", word.told().0)
-    }
-
-    /// Returns what the queue lists it under for each word that no longer holds once the
-    /// record says what the message says.
-    fn settled(&self) -> impl Iterator<Item = String> + '_ {
-        let words = UNSTORED.into_iter().chain(UNCHANGED);
-        let keys = [&self.unstored, &self.key];
-        words
-            .flat_map(move |word| keys.map(|key| format!("{key}/{}", word.told().0)))
-            .chain([self.listed_by(Word::Unfinished)])
-            .chain(OF_FIRST_DELIVERY.map(|(code, _)| format!("{}/{code}", self.unstored)))
-    }
-
-    /// Returns what the row remembers once the record says what the message says,
-    /// at `version`, `None` for one that is deleted.
-    fn next(&self, version: Option<String>) -> Allergy {
-        let known = self.known.as_ref().map(|(known, _)| known);
-        let resource = known.and_then(|known| known.resource.clone());
-        let number = known.and_then(|known| known.number.clone());
-        Allergy {
-            resource: resource.filter(|_| version.is_some()),
-            version,
-            number: self.allergy.number.clone().or(number),
-            ..self.allergy.clone()
-        }
-    }
 }
 
 /// What becomes of an allergy of the message.
@@ -277,14 +160,14 @@ impl Rows {
     }
 
     /// Writes the rows as the message leaves them, `ingested` being what it stored, and
-    /// tells in `twice` which of its new ones may stand twice.
+    /// tells in `look_at` what a person has to look at of those.
     ///
     /// Answers `false` when another replica changed one of them meanwhile.
     pub(super) async fn record(
         mut self,
         facade: &Facade,
         ingested: Option<&Ingested>,
-        twice: &mut Vec<Twice>,
+        look_at: &mut Vec<LookAt>,
     ) -> Result<bool, StoreError> {
         // Those the message was held against.
         let met: BTreeSet<String> = (self.ehrs.iter())
@@ -299,6 +182,7 @@ impl Rows {
             let Some(committed) = committed else {
                 continue;
             };
+            look_at.extend(pending.asked_of(&committed.version));
             let allergy = Allergy {
                 resource: Some(committed.id.as_str().to_owned()),
                 ..pending.next(Some(committed.version.value().to_owned()))
@@ -340,7 +224,7 @@ impl Rows {
                     if let Some(beside) = step.beside.clone().or(another) {
                         let at = Location::segment(step.segment.0, step.segment.1);
                         let who = format!("{}: ", step.fields);
-                        twice.push(beside.told(at.with_field(3), &who, &committed.version));
+                        look_at.push(beside.told(at.with_field(3), &who, &committed.version));
                     }
                 }
                 let fresh = fresh.into_iter().map(|(new, _, _)| new);

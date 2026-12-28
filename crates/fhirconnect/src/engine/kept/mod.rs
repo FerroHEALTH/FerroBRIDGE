@@ -18,6 +18,7 @@
 //! which [`settled::settled`] tells. No specification governs it: our own
 //! design.
 
+pub mod corrected;
 pub mod entered;
 mod excluded;
 pub mod labels;
@@ -433,6 +434,7 @@ impl Walk<'_> {
         let excluded = self.excluded.holds(value);
         if (weighs(member, path) || limits_substitution(value, path) || excluded)
             && !as_missing(owner, member, value)
+            && !corrected::is_status(owner, member, value)
             && (!reached || half_a_quantity(value, member.kind, path, &arrived))
         {
             found.push(Missing {
@@ -476,7 +478,7 @@ impl Walk<'_> {
                 Weight::Detail
             },
             path: path.to_owned(),
-            code: None,
+            code: member.field.is_modifier.then(|| code_of(value)).flatten(),
             excluded: false,
         });
     }

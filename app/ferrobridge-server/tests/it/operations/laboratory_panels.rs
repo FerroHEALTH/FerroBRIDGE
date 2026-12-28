@@ -420,3 +420,16 @@ fn a_panel_of_another_status_keeps_its_results() -> Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
+
+/// The archetype of a result has no status for `unknown`, so nobody could tell the
+/// result from a final one.
+#[test]
+fn a_result_of_an_unknown_status_refuses_its_report() -> Result<(), Box<dyn Error>> {
+    let one = |place: usize| if place == 0 { "unknown" } else { "final" };
+    for (lane, mapped) in each_way(&withdrawn(false, "final", one)?)? {
+        let error = mapped.err().ok_or(format!("{lane}: refused"))?;
+        let told = ferrohealth_server::run::chain(&error);
+        assert!(told.contains("`Observation.status`"), "{lane}: {told}");
+    }
+    Ok(())
+}

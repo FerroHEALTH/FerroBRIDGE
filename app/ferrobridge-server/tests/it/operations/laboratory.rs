@@ -573,13 +573,13 @@ fn a_quantity_with_only_other_ranges_maps_back_without_a_gap() -> Result<(), Box
 }
 
 /// The shipped `annex-x` project and the templates the crate ships for it.
-const ANNEX_X: &str = concat!(
+pub(super) const ANNEX_X: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../crates/eehrxf/mappings/annex-x"
 );
 
 /// The templates the `eehrxf` crate ships.
-const EEHRXF_TEMPLATES: &str =
+pub(super) const EEHRXF_TEMPLATES: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/eehrxf/templates");
 
 #[test]
