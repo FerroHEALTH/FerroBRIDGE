@@ -10,13 +10,16 @@
 //! [`unfit`] names each one. A result whose status the composition holds, as a
 //! laboratory result does, stands for itself and is never named. Neither is a value
 //! stored without the note that came with it, which may say that a drug was given
-//! before or that two leads were exchanged. No specification governs this: our own
-//! design.
+//! before or that two leads were exchanged. Nor are two numbers of one code whose notes
+//! differ: the event has one comment, so a volume before a drug would read as one after
+//! it. No specification governs this: our own design.
 
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
 
+use super::Missing;
+use super::Weight;
 use super::contained;
 use super::covers;
 use super::local;
@@ -26,6 +29,8 @@ use super::settled::member;
 use super::turned::Turned;
 use crate::engine::arrival::Arrival;
 use crate::engine::outcome::Location;
+use crate::engine::seam::ReferenceSource;
+use crate::resolve::program::binding::ResourceType;
 
 /// The resource whose results share one event.
 const REPORT: &str = "DiagnosticReport";
@@ -80,6 +85,14 @@ impl Judged {
         }
         turned
     }
+
+    /// Names the element at `path` of the result at `place`, once.
+    fn name(&mut self, place: Option<usize>, path: String) {
+        let one = Turned::new(place, path);
+        if !self.unfit.contains(&one) {
+            self.unfit.push(one);
+        }
+    }
 }
 
 /// Returns the element that makes each such result unfit for the event of its report.
@@ -111,12 +124,8 @@ pub fn unfit<'a>(
         let concluded = paths_of(arrived, reference)
             .iter()
             .any(|path| path.starts_with(CONCLUSION));
-        let results = report.get("result").and_then(Value::as_array);
-        for literal in results
-            .into_iter()
-            .flatten()
-            .filter_map(|result| text(result, "reference"))
-        {
+        let mut standing: Vec<(Option<usize>, &Value)> = Vec::new();
+        for literal in results_of(report) {
             let held = paths_of(arrived, Some(literal));
             if held.is_empty() || held.contains(&STATUS) {
                 continue;
@@ -138,11 +147,17 @@ pub fn unfit<'a>(
             let verified_alone = concluded && !gives_back(result, literal, reads);
             let path = against(result, report, verified_alone)
                 .or_else(|| is_bare(result, &held).then(|| String::from(NOTE)));
-            if let Some(path) = path {
-                let one = Turned::new(place, path);
-                if !found.unfit.contains(&one) {
-                    found.unfit.push(one);
-                }
+            match path {
+                Some(path) => found.name(place, path),
+                None => standing.push((place, result)),
+            }
+        }
+        for &(place, result) in &standing {
+            if standing
+                .iter()
+                .any(|&(_, other)| differ_in_notes(result, other))
+            {
+                found.name(place, String::from(NOTE));
             }
         }
     }
@@ -154,6 +169,100 @@ pub fn unfit<'a>(
         })
     });
     found
+}
+
+/// Returns what [`unfit`] names of `document`, a resource that is written by itself, each
+/// as an element whose loss changes what the resource says.
+///
+/// `references` answers a result that `document` does not contain. The status of the
+/// report, and the status and the time of a result it contains, are left to
+/// [`super::missing`], which weighs them already.
+#[must_use]
+pub fn unfit_alone(
+    document: &Value,
+    references: &dyn ReferenceSource,
+    taken: (&[Arrival], &[Location]),
+) -> Vec<Missing> {
+    let kind = ResourceType::new("Observation");
+    let results: Vec<(&str, Value)> = results_of(document)
+        .filter(|literal| !literal.starts_with('#'))
+        // NOTE: no specification governs this: our own design; the run read each result it stored from this
+        // source, so one it does not answer left nothing in the composition.
+        .filter_map(|literal| Some((literal, references.fetch(literal, &kind).ok().flatten()?)))
+        .collect();
+    let entry = |literal: &str| {
+        results
+            .iter()
+            .enumerate()
+            .find(|(_, (held, _))| *held == literal)
+            .map(|(place, (_, result))| (place, result))
+    };
+    let mut found: Vec<Missing> = unfit(document, &entry, taken)
+        .unfit
+        .into_iter()
+        .filter(|one| {
+            one.path() == NOTE || one.entry().is_some() && !one.path().starts_with(REPORT)
+        })
+        .map(|one| Missing {
+            weight: Weight::Meaning,
+            path: one.path().to_owned(),
+            code: None,
+            excluded: false,
+        })
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// Returns the literal reference to each result `report` lists.
+fn results_of(report: &Value) -> impl Iterator<Item = &str> {
+    let results = report.get("result").and_then(Value::as_array);
+    results
+        .into_iter()
+        .flatten()
+        .filter_map(|result| text(result, "reference"))
+}
+
+/// Whether `result` and `other` have a code in common and different notes, as a volume
+/// before a drug and one after it do.
+///
+/// A result in words, such as a finding, says itself what it is, so it is never one of
+/// the two.
+fn differ_in_notes(result: &Value, other: &Value) -> bool {
+    let in_words = |one: &Value| {
+        member(one, "value")
+            .is_some_and(|(key, _)| ["valueString", "valueCodeableConcept"].contains(&key))
+    };
+    !in_words(result)
+        && !in_words(other)
+        && !names_of(result).is_disjoint(&names_of(other))
+        && remarks_of(result) != remarks_of(other)
+}
+
+/// Returns each code of `result` and the text of its code, by one of which a mapping
+/// tells what was measured.
+fn names_of(result: &Value) -> BTreeSet<&str> {
+    let Some(code) = result.get("code") else {
+        return BTreeSet::new();
+    };
+    let codings = code.get("coding").and_then(Value::as_array);
+    codings
+        .into_iter()
+        .flatten()
+        .filter_map(|coding| text(coding, "code"))
+        .chain(text(code, "text"))
+        .collect()
+}
+
+/// Returns the words of each note of `result`, `None` for a note that has none.
+fn remarks_of(result: &Value) -> BTreeSet<Option<&str>> {
+    let notes = result.get("note").and_then(Value::as_array);
+    notes
+        .into_iter()
+        .flatten()
+        .map(|note| text(note, "text").map(str::trim))
+        .collect()
 }
 
 /// Whether `result` says something in a note of which `held`, the elements of it that
@@ -205,6 +314,7 @@ mod tests {
     use super::Judged;
     use super::Turned;
     use super::against;
+    use super::differ_in_notes;
     use super::is_bare;
 
     fn read(text: &str) -> Value {
@@ -277,6 +387,51 @@ mod tests {
         ));
         let plain = read(r#"{"resourceType":"Observation"}"#);
         assert!(!is_bare(&plain, &["Observation.value"]));
+    }
+
+    #[test]
+    fn two_numbers_of_one_code_are_told_apart_by_their_notes_alone() {
+        let result = |code: &str, value: &str, note: &str| {
+            read(&format!(
+                r#"{{"resourceType":"Observation","code":{{{code}}},{value}{note}}}"#
+            ))
+        };
+        let loinc = r#""coding":[{"system":"http://loinc.org","code":"20150-9"}]"#;
+        let named = r#""coding":[{"code":"20150-9"}],"text":"FEV1""#;
+        let number = r#""valueQuantity":{"value":2.1,"unit":"L"}"#;
+        let words = r#""valueCodeableConcept":{"text":"synthetic finding"}"#;
+        let after = r#","note":[{"text":"Post bronchodilator"}]"#;
+        let before = r#","note":[{"text":"Baseline"}]"#;
+        let plain = result(loinc, number, "");
+        for other in [after, before] {
+            let other = result(named, number, other);
+            assert!(differ_in_notes(&plain, &other), "{other:?}");
+            assert!(differ_in_notes(&other, &plain), "{other:?}");
+        }
+        assert!(differ_in_notes(
+            &result(loinc, number, before),
+            &result(loinc, number, after)
+        ));
+        for (why, one, other) in [
+            ("no note at all", plain.clone(), plain.clone()),
+            (
+                "the same note",
+                result(loinc, number, after),
+                result(named, number, after),
+            ),
+            (
+                "another code",
+                plain.clone(),
+                result(r#""text":"FVC""#, number, after),
+            ),
+            (
+                "findings",
+                result(loinc, words, ""),
+                result(loinc, words, after),
+            ),
+        ] {
+            assert!(!differ_in_notes(&one, &other), "{why}");
+        }
     }
 
     // A judge of one resource alone names each early result, since the record holds no

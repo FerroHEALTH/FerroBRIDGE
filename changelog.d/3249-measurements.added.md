@@ -10,3 +10,7 @@
 - What a received ECG or spirometry says in the `note` of a measurement, such as reversed leads or a drug that was given
   before, is stored in the comment of the event, each text once, and goes out again with every measurement of it. A
   measurement whose note has no words to store is left out and named (#3249).
+- Two numbers of one code in one received ECG or spirometry report whose notes differ, such as an FEV1 before and one
+  after a bronchodilator, are both left out and named, since the record has one comment for all of them. A write of
+  such a report through the FHIR API is refused by name, as is one whose note has no words. Send a report for each
+  moment (#3249).

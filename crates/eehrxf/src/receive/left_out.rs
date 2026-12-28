@@ -259,7 +259,8 @@ fn state(path: &str, resource: &Object) -> String {
             String::from("its report was taken back")
         }
         ("effective", _) => String::from("of another time than its report"),
-        ("note", _) => String::from("with a note the record has no place for"),
+        ("note", Some(_)) => String::from("with a note the record has no place for"),
+        ("note", None) => String::from("another result of its code has a note, and it has none"),
         ("doNotPerform", Some(_)) => {
             let medicine = path.starts_with("Medication");
             String::from(if medicine {

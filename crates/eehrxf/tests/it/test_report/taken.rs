@@ -15,7 +15,7 @@ use eehrxf::receive::ReceivedDocument;
 use eehrxf::receive::openehr::ReceivedComposition;
 use serde_json::Value;
 
-use super::blown::{fev1, spirometry_of};
+use super::blown::{fev1, fvc, spirometry_of};
 use super::judged::{electrocardiogram_of, quantity};
 use super::{BASE, ECG_CONTEXT, SPIROMETRY_CONTEXT, document_of, mapping, receive_settings, text};
 
@@ -191,20 +191,23 @@ fn no_measurement_of_a_withdrawn_report_is_stored() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
-// NOTE: openEHR-EHR-OBSERVATION.spirometry_result.v2 at0002: one event has one time, so a value before a
-// drug and one after it are never two values of it.
-#[test]
-fn of_two_volumes_the_one_of_another_time_is_left_out() -> Result<(), Box<dyn Error>> {
+/// A spirometry with an FVC of 4.2 L and two FEV1, the one of 2.1 L and a second of
+/// 2.9 L, as `change` leaves the two.
+pub(super) fn two_volumes(
+    identifier: &str,
+    change: impl Fn(&mut Value, &mut Value) -> Result<(), Box<dyn Error>>,
+) -> Result<Value, Box<dyn Error>> {
     let mut bundle = document_of(
         SPIROMETRY_CONTEXT,
-        &spirometry_of(&[fev1()], None)?,
-        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e227",
+        &spirometry_of(&[fev1(), fvc()], None)?,
+        identifier,
     )?;
     let address = format!("{BASE}/Observation/synthetic-second");
-    let mut second = named(&mut bundle, "FEV1")?.clone();
+    let first = named(&mut bundle, "FEV1")?;
+    let mut second = first.clone();
     second["id"] = Value::from("synthetic-second");
-    second["effectiveDateTime"] = Value::from("2026-11-20T08:50:00Z");
     second["valueQuantity"]["value"] = serde_json::json!(2.9);
+    change(first, &mut second)?;
     bundle["entry"]
         .as_array_mut()
         .ok_or("the entries")?
@@ -215,6 +218,20 @@ fn of_two_volumes_the_one_of_another_time_is_left_out() -> Result<(), Box<dyn Er
         .as_array_mut()
         .ok_or("the results")?
         .push(serde_json::json!({ "reference": address }));
+    Ok(bundle)
+}
+
+// NOTE: openEHR-EHR-OBSERVATION.spirometry_result.v2 at0002: one event has one time, so a value before a
+// drug and one after it are never two values of it.
+#[test]
+fn of_two_volumes_the_one_of_another_time_is_left_out() -> Result<(), Box<dyn Error>> {
+    let bundle = two_volumes(
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e227",
+        |_, second| {
+            second["effectiveDateTime"] = Value::from("2026-11-20T08:50:00Z");
+            Ok(())
+        },
+    )?;
     let kept = taken(SPIROMETRY_CONTEXT, &bundle)?;
     let held = event_of(&kept)?;
     assert!(held.contains(r#""magnitude":2.1"#), "{held}");

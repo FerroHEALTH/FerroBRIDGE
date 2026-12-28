@@ -17,7 +17,7 @@ use serde_json::Value;
 use super::blown::{fev1, fvc, spirometry_of};
 use super::judged::{electrocardiogram_of, quantity};
 use super::measured::result;
-use super::taken::{event_of, named, taken};
+use super::taken::{event_of, named, taken, two_volumes};
 use super::{BASE, ECG_CONTEXT, SPIROMETRY_CONTEXT, document_of, text};
 
 /// An electrocardiogram of two values whose leads were reversed, with a remark.
@@ -158,6 +158,78 @@ fn a_value_whose_note_has_no_place_is_left_out_and_named() -> Result<(), Box<dyn
         "{:?}",
         kept.not_carried()
     );
+    Ok(())
+}
+
+/// The FEV1 `resource` with the words `note`, where there are any, and with its time or
+/// without one as `timed` says.
+fn remarked(resource: &mut Value, note: Option<&str>, timed: bool) -> Result<(), Box<dyn Error>> {
+    let members = resource.as_object_mut().ok_or("the resource")?;
+    if let Some(note) = note {
+        members.insert(String::from("note"), serde_json::json!([{ "text": note }]));
+    }
+    if !timed {
+        members.remove("effectiveDateTime").ok_or("its time")?;
+    }
+    Ok(())
+}
+
+// NOTE: openEHR-EHR-OBSERVATION.spirometry_result.v2 at0101 is one comment of the whole event, so a volume
+// before a drug and one after it would both stand under the words of the one.
+#[test]
+fn two_volumes_whose_notes_differ_are_left_out_and_named() -> Result<(), Box<dyn Error>> {
+    for (first, second, timed) in [
+        (None, Some("Post bronchodilator"), true),
+        (None, Some("Post bronchodilator"), false),
+        (Some("Baseline"), Some("Post bronchodilator"), true),
+        (Some("Post bronchodilator"), None, true),
+    ] {
+        let bundle = two_volumes(
+            "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e237",
+            |one, other| {
+                remarked(one, first, timed)?;
+                remarked(other, second, timed)
+            },
+        )?;
+        let kept = taken(SPIROMETRY_CONTEXT, &bundle)?;
+        let held = event_of(&kept)?;
+        assert!(held.contains(r#""magnitude":4.2"#), "the FVC: {held}");
+        for gone in [
+            r#""magnitude":2.1"#,
+            r#""magnitude":2.9"#,
+            "Baseline",
+            "Post bronchodilator",
+        ] {
+            assert!(!held.contains(gone), "{first:?}, {second:?}: {held}");
+        }
+        let named = kept.not_carried().iter();
+        assert_eq!(
+            named
+                .filter(|path| path.starts_with("Bundle.entry["))
+                .count(),
+            2,
+            "{first:?}, {second:?}: {:?}",
+            kept.not_carried()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn two_volumes_that_say_the_same_are_both_stored() -> Result<(), Box<dyn Error>> {
+    for note in [None, Some("Post bronchodilator")] {
+        let bundle = two_volumes(
+            "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e238",
+            |one, other| {
+                remarked(one, note, true)?;
+                remarked(other, note, true)
+            },
+        )?;
+        let held = event_of(&taken(SPIROMETRY_CONTEXT, &bundle)?)?;
+        for volume in [r#""magnitude":2.1"#, r#""magnitude":2.9"#] {
+            assert!(held.contains(volume), "{note:?}: {held}");
+        }
+    }
     Ok(())
 }
 

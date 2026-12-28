@@ -56,6 +56,7 @@ mod mapping_check;
 mod mapping_claims;
 mod mapping_walk;
 mod misfiled;
+mod noted_measurements;
 mod older_pseudonyms;
 mod omop;
 mod one_place;
