@@ -451,7 +451,7 @@ impl fmt::Display for Warning {
 }
 
 /// What [`Loss::Contradicted`] says.
-const CONTRADICTED: &str = "the status of the document and the one of its report contradict each other: the record holds the one that claims less, and does not hold this one";
+const CONTRADICTED: &str = "the status of the document and the one of its report contradict each other: the record holds the one that claims less or says that the report was changed, and does not hold this one";
 
 /// What one declared loss was.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
