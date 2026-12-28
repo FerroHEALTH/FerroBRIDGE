@@ -179,7 +179,7 @@ async fn a_visit_that_ends_before_its_arrival_was_entered_is_told_and_listed()
     assert_eq!("AE", code, "{ack}");
     assert_eq!(stands, hospital.visit().await?, "the patient stays");
     assert_eq!(1, hospital.listed("visit-ends-before-start").await?.len());
-    assert!(hospital.listed(CODE).await?.is_empty());
+    assert_eq!(0, hospital.listed(CODE).await?.len());
 
     let discharge = ending(sent("A03", "ADT-3", "1700"));
     let answer = hospital.answered(discharge.as_bytes(), "ADT-3").await?;
