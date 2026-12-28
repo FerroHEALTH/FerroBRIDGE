@@ -31,8 +31,11 @@ use super::laboratory_panels::two_organisms;
 /// The template of the set `annex-x`, below [`EEHRXF_TEMPLATES`].
 const KDS: &str = "kds-laborbericht/KDS_Laborbericht.opt";
 
+/// The name of a set and the resources it reads a report back as.
+type Read = (&'static str, Vec<Value>);
+
 /// The resources each set reads the report of `bundle` back as, once stored.
-fn read_back(bundle: &Value) -> Result<Vec<(&'static str, Vec<Value>)>, Box<dyn Error>> {
+fn read_back(bundle: &Value) -> Result<Vec<Read>, Box<dyn Error>> {
     let sets = [
         (
             "laboratory",
