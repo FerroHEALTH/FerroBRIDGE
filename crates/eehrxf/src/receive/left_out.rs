@@ -193,7 +193,8 @@ impl Standing {
         Ok(())
     }
 
-    /// Takes the entry at `at` out of the sections that list it.
+    /// Takes the entry at `at` out of the sections, the reports and the panels that list
+    /// it.
     ///
     /// Any other reference to it stays, so a resource that needs it is not
     /// stored as if it had never named it.
@@ -212,6 +213,15 @@ impl Standing {
                 for section in &mut composition.section {
                     unlisted(section, &url);
                 }
+            }
+            match entry.resource {
+                Some(Resource::DiagnosticReport(ref mut report)) => {
+                    report.result.retain(|result| !names(result, &url));
+                }
+                Some(Resource::Observation(ref mut panel)) => {
+                    panel.has_member.retain(|member| !names(member, &url));
+                }
+                _ => {}
             }
         }
     }
