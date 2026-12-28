@@ -57,8 +57,8 @@ pub struct Entry {
     admitted: bool,
     /// How the entry stands to the results beside it, as a result of a panel.
     standing: Option<Standing>,
-    /// What the record holds beside it that its resource does not say.
-    uncarried: Option<&'static str>,
+    /// The standing that makes its resource say less than the record.
+    beside: Option<Standing>,
     /// Whether it is a laboratory report whose panels the record does not tell
     /// from the report.
     unnamed_panels: bool,
@@ -115,8 +115,8 @@ impl Entry {
     /// Returns what the record holds of the laboratory results beside the entry, or in
     /// it, that a resource of it does not say ([`Standing::uncarried`]).
     #[must_use]
-    pub const fn uncarried(&self) -> Option<&'static str> {
-        self.uncarried
+    pub fn uncarried(&self) -> Option<&'static str> {
+        self.beside.and_then(Standing::uncarried)
     }
 
     /// Whether the entry is a laboratory report of several events that no name
@@ -350,7 +350,7 @@ pub fn entries_of(
             about_patient: occurrence.is_about_patient(),
             admitted: occurrence.is_admitted(),
             standing: occurrence.standing(),
-            uncarried: occurrence.beside().and_then(Standing::uncarried),
+            beside: occurrence.beside(),
             unnamed_panels: composition
                 .value()
                 .pointer(occurrence.pointer())
@@ -448,7 +448,7 @@ mod tests {
             about_patient: true,
             admitted: true,
             standing: None,
-            uncarried: None,
+            beside: None,
             unnamed_panels: false,
         }
     }
@@ -608,7 +608,7 @@ mod tests {
             about_patient: true,
             admitted: true,
             standing: None,
-            uncarried: None,
+            beside: None,
             unnamed_panels: false,
         };
         assert_eq!("/", root.identity_path());
