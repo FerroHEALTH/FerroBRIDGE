@@ -16,7 +16,20 @@ use crate::hl7v2::correction::held::HeldBack;
 use crate::hl7v2::known::beside::LookAt;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
-use crate::hl7v2::{absent, collection, correction, known, remarks, times, units, untold};
+use crate::hl7v2::untold::fields::SOURCE;
+use crate::hl7v2::{
+    absent, answer, collection, correction, known, local_values, remarks, times, units, untold,
+};
+
+/// What a sender is told of a value or a specimen type that is stored, which is not said of
+/// one that is not.
+const OF_WHAT_IS_STORED: [&str; 5] = [
+    absent::WORDS,
+    units::NO_UNIT,
+    local_values::WITHOUT_SYSTEM,
+    local_values::WITHOUT_NAME,
+    local_values::NO_CODE,
+];
 
 /// What one settled message produced, for the log.
 #[derive(Debug, Default)]
@@ -49,7 +62,7 @@ pub struct Tally {
     /// each with its place.
     pub notices: Vec<(Location, &'static str)>,
     /// Why something the message says of a specimen is not kept, when it is not.
-    pub specimen_unkept: Option<&'static str>,
+    pub specimen_unkept: Option<(Location, &'static str)>,
     /// Whether a report has results whose time nobody states.
     pub untimed: bool,
     /// Each responsible observer who is another person than the author of a report,
@@ -92,6 +105,9 @@ pub struct Tally {
     /// What a person has to know of the patient, which stands when the rest of the
     /// message is refused too.
     pub patient: Vec<Open>,
+    /// What an update took out of the record that no read shows, by name, with the segment
+    /// of the message that made it.
+    pub gone: Vec<(Vec<Location>, String)>,
     /// What the answer needs to tell what of the message is not in the record.
     pub about: untold::About,
     /// What of the message is not in the record.
@@ -118,7 +134,7 @@ impl Tally {
     ) {
         self.listing = results.listing().clone();
         self.parts_gone = results.parts_gone().to_vec();
-        self.specimen_unkept = results.unkept();
+        self.specimen_unkept = results.unkept().map(|why| (self.of_a_specimen(), why));
         self.left_out = correction::answer::left_out(results.left_out());
         self.again = results.again();
         let remarked = self.remarked_of(results, bundle);
@@ -144,9 +160,16 @@ impl Tally {
         // A result that a newer message set, or that is held back, is not stored at all.
         let passed = results.passed_over();
         (self.about.valueless).retain(|sequence, _| !passed.contains(sequence));
+        // What stands of a specimen is told by `specimen_unkept` alone when nothing changes it.
+        let stores_specimen = self.specimen_unkept.is_none();
         for (places, why) in &mut self.asides {
-            if [absent::WORDS, units::NO_UNIT].contains(why) {
-                places.retain(|at| !passed.contains(&at.sequence));
+            if OF_WHAT_IS_STORED.contains(why) {
+                places.retain(|at| match &*at.segment {
+                    "OBX" => !passed.contains(&at.sequence),
+                    "SPM" => stores_specimen,
+                    "OBR" if at.field == Some(SOURCE) => stores_specimen,
+                    _ => true,
+                });
             }
         }
         self.asides.retain(|(places, _)| !places.is_empty());
@@ -155,6 +178,16 @@ impl Tally {
         let undated = &self.undated;
         (self.notes).retain(|(at, note)| *note != known::Note::Undated || !undated.contains(at));
         self.open.extend(known.open().iter().cloned());
+    }
+
+    /// Returns where the message names its specimen: in the first SPM, or in the first order
+    /// when it has none.
+    fn of_a_specimen(&self) -> Location {
+        if self.about.carried.iter().any(|one| &*one.segment == "SPM") {
+            Location::segment("SPM", 1)
+        } else {
+            Location::segment("OBR", 1).with_field(SOURCE)
+        }
     }
 
     /// Returns what the sender is told of the remarks on its orders that change which ones
@@ -212,6 +245,21 @@ impl Tally {
         self.composition = stored
             .next()
             .map(|stored| stored.version.value().to_owned());
+        for stored in ingested.committed() {
+            let names = stored.taken_out();
+            if names.is_empty() {
+                continue;
+            }
+            let mut carried = self.about.carried.iter();
+            let at = carried.find(|one| {
+                // The patient and the event are of the whole message.
+                *one.full_url == *stored.full_url && !["MSH", "EVN", "PID"].contains(&&*one.segment)
+            });
+            let at = at.map(|one| Location::segment(&one.segment, one.sequence));
+            let names = Vec::from_iter(names).join(", ");
+            self.gone
+                .push((at.into_iter().collect(), answer::taken_out(&names)));
+        }
         if ingested
             .committed()
             .any(|stored| stored.resource_type == "Encounter")

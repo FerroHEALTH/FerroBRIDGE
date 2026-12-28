@@ -8,8 +8,8 @@
 /// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 and
 /// OBR-25, each `F`, `P` or `C`, OBX-11 also `R`, `S`, `I`, `V`, `A`, `B` and `X`, the visit PV1-2 `I`
 /// and PV1-4 `R`, a vaccination RXA-20 `CP` or, refused, `RE`, and a death PID-30 `Y` or `N`.
-/// The map of a site's own tests knows its code `K`.
-pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 22] = [
+/// The map of a site's own tests knows its code `K`, and the one of specimen types the code `LIQ`.
+pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 23] = [
     (
         "/local-tests",
         "K",
@@ -186,6 +186,15 @@ pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 22] = [
             "http://terminology.hl7.org/CodeSystem/v2-0007",
             "R",
             "Routine",
+        ],
+    ),
+    (
+        "/table-hl70487-to-v2-0487",
+        "LIQ",
+        [
+            "http://terminology.hl7.org/CodeSystem/v2-0487",
+            "LIQ",
+            "Liquid, Unspecified",
         ],
     ),
 ];

@@ -113,7 +113,7 @@ async fn an_update_that_brings_a_quote_back_keeps_what_it_quotes_and_stores_no_c
 }
 
 /// Returns `verificationStatus` with `code`.
-fn verification(code: &str) -> Value {
+pub(super) fn verification(code: &str) -> Value {
     json!({ "coding": [{
         "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
         "code": code
@@ -541,7 +541,7 @@ async fn an_onset_held_as_a_duration_stays_one_until_another_onset_is_stated()
 }
 
 /// Returns `clinicalStatus` with `code`.
-fn clinical(code: &str) -> Value {
+pub(super) fn clinical(code: &str) -> Value {
     json!({ "coding": [{
         "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
         "code": code
@@ -686,7 +686,7 @@ async fn a_status_sent_back_as_it_was_read_keeps_the_words_beside_it() -> Result
 }
 
 /// Returns the problem `stood` as a search gives it.
-async fn searched(stood: &Value) -> Result<Value, Box<dyn Error>> {
+pub(super) async fn searched(stood: &Value) -> Result<Value, Box<dyn Error>> {
     let harness = annex_x().await?;
     let group = group_named("EHDSCondition")?;
     mount_rows(&harness.cdr, &[entry_row(stood, group.archetype)?]).await;

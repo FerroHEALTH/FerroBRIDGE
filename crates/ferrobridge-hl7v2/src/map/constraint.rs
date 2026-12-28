@@ -20,6 +20,18 @@ use fhir_types::r4::primitives::check_value;
 use fhir_types::r4::schema::SCHEMAS;
 use fhir_types::schema::{FieldSchema, Kind, TypeSchema};
 
+use crate::map::Outcome;
+
+/// The required element whose absence left the `MessageHeader` out, as a
+/// clause of the message of [`crate::map::MapError::NoMessageHeader`].
+pub(super) fn lacking(dropped: Option<&Outcome>) -> String {
+    match dropped {
+        Some(Outcome::MissingRequired { required, .. }) => format!(": it lacks {required}"),
+        Some(Outcome::Undecodable { .. }) => String::from(": it does not decode as R4"),
+        _ => String::new(),
+    }
+}
+
 /// Checks `value` against the lexical form of the FHIR primitive `code`.
 ///
 /// # Errors
