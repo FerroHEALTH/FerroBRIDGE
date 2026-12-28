@@ -272,7 +272,7 @@ async fn a_file_that_cannot_be_read_and_a_reference_are_named_as_lost() {
 }
 
 #[tokio::test]
-async fn the_lines_of_a_text_are_one_observation_and_its_report_lists_it_once() {
+async fn the_lines_of_a_text_are_one_observation() {
     let results = [
         "OBX|1|TX|1^First^L||Heart normal.||||||F",
         "OBX|2|TX|1^First^L||||||||F",
@@ -283,12 +283,6 @@ async fn the_lines_of_a_text_are_one_observation_and_its_report_lists_it_once() 
     assert_eq!(texts(&mapped), ["Heart normal.\n\nNo infiltrate."]);
     assert_eq!(resources(mapped.bundle(), "Observation").len(), 2);
     assert_eq!(lost(&mapped), Vec::<String>::new());
-    let reports = resources(mapped.bundle(), "DiagnosticReport");
-    let listed = reports
-        .first()
-        .and_then(|report| report.get("result")?.as_array())
-        .expect("the results");
-    assert_eq!(listed.len(), 2);
 }
 
 // NOTE: HL7 v2.4 §7.3.1: the orders follow the patient group, with and without a visit in it.

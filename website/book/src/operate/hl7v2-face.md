@@ -1760,7 +1760,8 @@ A file (`ED`) among the results, such as the report as a PDF, is stored with the
 result it stands in, byte for byte. As FHIR it is the `presentedForm` of the
 report, and the value of its Observation in the extension FHIR names for
 `Observation.value` of R5. A file whose type, encoding or data cannot be read is
-named at its OBX-5 and the other results are stored. ED.2 and ED.3 have to name a
+named at its OBX-5 and the other results are stored. Without `[state]` there is no failures
+queue to list it, and the whole message is refused with `AE`. ED.2 and ED.3 have to name a
 media type, or `media_types` in the source does it for them. The whole message has
 to fit in `frame_limit`, and Base64 adds a third to the size of a file: the default of 1 MiB
 holds a PDF of about 750 kB, and a larger message is answered `AR`. For scanned reports,

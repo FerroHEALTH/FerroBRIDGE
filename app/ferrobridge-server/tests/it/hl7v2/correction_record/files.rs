@@ -12,6 +12,7 @@ use std::sync::Arc;
 use ferrobridge_server::terminology::Translator;
 use serde_json::json;
 
+use super::pending::listing;
 use super::statuses::told;
 use super::{Laboratory, MAPPING, Oru, PANEL, TEMPLATE};
 use crate::operations::hl7v2_laboratory::{nodes, text};
@@ -108,7 +109,7 @@ async fn a_file_that_cannot_be_read_is_named_and_holds_back_no_result() -> Resul
         ("application^pdf^Zip", FIRST, "ED.4"),
         ("application^pdf^Base64", "not base64!", "ED.5"),
     ] {
-        let Some(laboratory) = Laboratory::open().await? else {
+        let Some((laboratory, _queue, _state)) = listing().await? else {
             return Ok(());
         };
         let message = with("ORU-1", 10, &[file(written, data, "F")]);
@@ -118,19 +119,16 @@ async fn a_file_that_cannot_be_read_is_named_and_holds_back_no_result() -> Resul
         assert!(!ack.contains(data), "the answer holds no part of a file");
         let (_, _, files) = laboratory.with_files().await?;
         assert!(files.is_empty(), "{files:?}");
-        let (_, results) = laboratory.report().await?;
-        assert!(
-            results
-                .iter()
-                .any(|(_, value, _)| (value - 5.4).abs() < 1e-9),
-            "{results:?}"
-        );
+        let stored = laboratory.compositions().await?.concat();
+        for value in [r#""magnitude":5.4"#, r#""magnitude":140"#] {
+            assert!(stored.contains(value), "{value}: {stored}");
+        }
     }
     Ok(())
 }
 
 #[tokio::test]
-async fn a_text_with_an_obx_for_each_line_is_one_result_that_a_correction_replaces()
+async fn a_text_with_an_obx_for_each_line_is_one_result_to_correct_and_to_take_back()
 -> Result<(), Box<dyn Error>> {
     let Some(laboratory) = Laboratory::open().await? else {
         return Ok(());
@@ -175,6 +173,15 @@ async fn a_text_with_an_obx_for_each_line_is_one_result_that_a_correction_replac
         "{stored}"
     );
     assert!(!stored.contains("not enlarged"), "{stored}");
+
+    laboratory
+        .taken(&with("ORU-3", 30, &lines(&words, "D")))
+        .await?;
+    assert_eq!(
+        (String::from("3"), 2, vec![]),
+        laboratory.with_files().await?,
+        "the whole text is taken back, and the two results beside it stand"
+    );
     Ok(())
 }
 

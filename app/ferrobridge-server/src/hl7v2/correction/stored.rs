@@ -81,6 +81,9 @@ pub(in crate::hl7v2) const ORDER_WAIT: Duration = Duration::from_secs(10);
 /// What a message does to the results the bridge knows.
 #[derive(Debug, Default)]
 pub struct Settling<'f> {
+    /// The place of each OBX that is a further line of a text, which has no entry of its
+    /// own: that of the first line holds the whole.
+    pub(super) further: BTreeSet<usize>,
     /// The entries the record holds already.
     pub(super) passed: BTreeSet<usize>,
     /// The entries that change a composition.
