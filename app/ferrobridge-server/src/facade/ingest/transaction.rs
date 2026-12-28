@@ -16,7 +16,6 @@ use openehr_its::rest::generated::ehr::NewContribution;
 use openehr_its::rest::generated::ehr::Versionable;
 use openehr_its::rest::generated::ehr::client::ContributionCreateOutcome;
 use openehr_rm::v1_2::common::change_control::contribution::Contribution;
-use openehr_rm::v1_2::composition::composition::Composition;
 use openehr_term::codes::VersionLifecycleState;
 
 use crate::cdr::Prefer;

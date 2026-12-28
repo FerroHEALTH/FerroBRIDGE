@@ -46,7 +46,7 @@ fn apart(message: &str) -> String {
 
 impl Laboratory {
     /// Sends `message`, which is accepted, and returns the answer.
-    async fn taken(&self, message: &str) -> Result<String, Box<dyn Error>> {
+    pub(super) async fn taken(&self, message: &str) -> Result<String, Box<dyn Error>> {
         let ack = self.serving.send(message.as_bytes()).await?;
         assert!(ack.contains("MSA|AA|"), "{ack}");
         Ok(ack)

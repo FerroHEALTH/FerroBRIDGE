@@ -56,13 +56,6 @@ fn file(written: &str, data: &str, status: &str) -> String {
 }
 
 impl Laboratory {
-    /// Sends `message`, which is accepted, and returns the answer.
-    async fn taken(&self, message: &str) -> Result<String, Box<dyn Error>> {
-        let ack = self.serving.send(message.as_bytes()).await?;
-        assert!(ack.contains("MSA|AA|"), "{ack}");
-        Ok(ack)
-    }
-
     /// Returns the title of the one file of the one report: in the record, and as a client
     /// reads it in the report and in the result.
     async fn titles(&self) -> Result<[String; 3], Box<dyn Error>> {
