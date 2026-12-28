@@ -109,7 +109,7 @@ pub(super) fn text_of(text: &Repetition) -> Option<String> {
 /// Returns the name of a code: its original text, its name, its alternate name, or the code.
 // NOTE: HL7 v2.5.1 chapter 2A, `CWE`: component 9 is the original text, 2 and 5 are the names, 1
 // and 4 the codes.
-fn name_of(code: &Repetition) -> Option<String> {
+pub(super) fn name_of(code: &Repetition) -> Option<String> {
     let part = |position: usize| code.component(position)?.subcomponent(1);
     [9, 2, 5, 1, 4]
         .into_iter()

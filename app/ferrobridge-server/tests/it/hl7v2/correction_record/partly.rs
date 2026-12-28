@@ -214,10 +214,10 @@ fn order(place: usize, filler: &str, parent: &str) -> String {
 }
 
 /// The ways a message ties an oxacillin to the organism it is about ([`culture`]).
-const SHAPES: [&str; 5] = ["group", "parent", "child", "loose", "neither"];
+const SHAPES: [&str; 6] = ["group", "behind", "parent", "child", "loose", "neither"];
 
 /// The culture `control` of `minute` with `organism`, a line from its type to its status
-/// whose sub-ID is `ID`: with the oxacillin in the same group, in an order about the
+/// whose sub-ID is `ID`: with the oxacillin in the same group, which can have a stain before it, in an order about the
 /// organism (OBR-26) or about its order (OBR-29), in one order with it without a sub-ID of
 /// its own, or in one order and no sub-ID at all. A count beside them is of neither.
 fn culture(control: &str, minute: u8, organism: &str, shape: &str) -> String {
@@ -228,6 +228,10 @@ fn culture(control: &str, minute: u8, organism: &str, shape: &str) -> String {
     let count = |id: &str| format!("OBX|1|NM|{COUNT}^Leucocytes^LN|{id}|9||||||F\r");
     match shape {
         "group" => format!("{head}{organism}{}{}", oxacillin("1"), count("2")),
+        "behind" => {
+            let stain = "OBX|1|ST|664-3^Gram stain^LN|1|cocci||||||F\r";
+            format!("{head}{stain}{organism}{}{}", oxacillin("1"), count("2"))
+        }
         "loose" => format!("{head}{organism}{}{}", oxacillin(""), count("2")),
         "parent" | "child" => {
             let parent = if shape == "parent" {

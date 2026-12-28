@@ -1696,12 +1696,12 @@ hospital.
   closes the entry. Any other entry stays open until a person closes it.
 - **What is about the held result** is held back with it, so an antibiogram does not stand
   beside another organism of the record than the one its message names:
-  - each order whose parent result (OBR-26) it is. When the order also names its parent order
-    (OBR-29), that has to be the order of the held result;
-  - its group (OBX-4), when it is the first OBX of that group and a code or a text that is no
-    number. Any other result of a group is held back alone, so a faulty potassium holds back
-    no sodium when a laboratory writes the same OBX-4 on every result, and an antibiotic that
-    cannot be read holds back neither its organism nor the other antibiotics;
+  - each order whose parent result (OBR-26) it is. An order that names another order of the
+    message as its parent (OBR-29) is not about it;
+  - the results that come after it in its group (OBX-4), when it is a code or a text. A number,
+    and an answer to an antibiotic such as `S`, `I` or `R`, holds back nobody of its group. So a
+    faulty potassium holds back no sodium when a laboratory writes the same OBX-4 on every
+    result, and an antibiotic holds back no organism that comes before it;
   - when it is a code, or a text and the record holds something else of its test: the results
     of its order without an OBX-4, the whole order when it has no OBX-4 itself, and each order
     that names its order in OBR-29 and no parent result in OBR-26.
