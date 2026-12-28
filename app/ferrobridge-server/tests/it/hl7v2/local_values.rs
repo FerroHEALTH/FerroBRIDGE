@@ -196,6 +196,42 @@ async fn a_specimen_type_is_read_as_a_code_of_the_table_only_when_it_names_the_t
     Ok(())
 }
 
+/// The table is named by its name of HL7 table 0396, by its address, or by an OID the
+/// terminology server knows, and any other system is another list.
+#[tokio::test]
+async fn a_specimen_code_of_another_system_keeps_its_name_and_its_system()
+-> Result<(), Box<dyn Error>> {
+    let table = || [json!(LIQUID[0]), json!("LIQ"), json!(LIQUID[1])];
+    let named = |text: &str, code: &str, system: &str| [json!(text), json!(code), json!(system)];
+    for (sent, expected) in [
+        ("LIQ^Liquor^99LAB", named("Liquor", "LIQ", "99LAB")),
+        (
+            "LIQ^Liquor^SCT",
+            named("Liquor", "LIQ", "http://snomed.info/sct"),
+        ),
+        ("LIQ^Liquid^HL70487", table()),
+        (
+            "LIQ^Liquid^http://terminology.hl7.org/CodeSystem/v2-0487",
+            table(),
+        ),
+        ("LIQ^Liquid^2.16.840.1.113883.18.311", table()),
+        (
+            "WANG^Wangslijmvlies^99LAB^LIQ^Liquid^HL70487",
+            named("Wangslijmvlies", "WANG", "99LAB"),
+        ),
+        ("LIQ^Liquor^^LIQ^Liquid^HL70487", own("Liquor", "LIQ")),
+    ] {
+        let report = [
+            order("FILLED-1"),
+            String::from("OBX|1|NM|2823-3^Potassium^LN||5.4|mmol/L|||||F"),
+            format!("SPM|1|SPC-1||{sent}|||||||P"),
+        ];
+        let (_, composition) = answered_to(face_settings(true), &report).await?;
+        assert_eq!(vec![expected], coded(&composition, "at0029"), "{sent}");
+    }
+    Ok(())
+}
+
 /// A system of fixed width fills a code up with spaces, which no code of FHIR may have.
 #[tokio::test]
 async fn a_specimen_code_with_spaces_refuses_no_report() -> Result<(), Box<dyn Error>> {

@@ -272,7 +272,8 @@ two laboratories was one code. A code without a system refused its report. From 
 - **Set `test_code_system` before you upgrade,** so the series splits once.
 - **A coded value and a specimen type with `L`** (OBX-5, SPM-4) stand under the address of the sender too.
 - **A specimen type without a coding system, or with `L`, is the sender's own code,** also when HL7
-  table 0487 has the same letters. Until now `SPU^Sputum` was stored as the code of the table, with
+  table 0487 has the same letters. One with another system (`99LAB`) keeps that system and its name, and
+  so does the collection method (SPM-7). Until now `SPU^Sputum` was stored as the code of the table, with
   the name of the table. A laboratory that means the table sends `HL70487` in SPM-4.3. Reports that
   are stored keep what they have, and one that is sent again is known again.
 - **The specimen that an order names itself (OBR-15) gets its type, method and body site.** Reports

@@ -177,9 +177,13 @@ const COMPLETIONS: [(&str, &str); 7] = [
 ];
 
 /// The names of code systems (HL7 table 0396) the registry of the stub settles.
-const NAMED_SYSTEMS: [(&str, &str); 2] = [
+const NAMED_SYSTEMS: [(&str, &str); 3] = [
     ("RXNORM", "http://www.nlm.nih.gov/research/umls/rxnorm"),
     ("SCT", "http://snomed.info/sct"),
+    (
+        "2.16.840.1.113883.18.311",
+        "http://terminology.hl7.org/CodeSystem/v2-0487",
+    ),
 ];
 
 /// The codes of an allergy the stub holds: a medicine of `RxNorm`, two of SNOMED CT, and of

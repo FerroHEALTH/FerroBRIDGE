@@ -44,6 +44,9 @@ const SITE: usize = 4;
 /// The types of a coded value (OBX-2).
 pub(super) const CODED: [&str; 4] = ["CE", "CF", "CNE", "CWE"];
 
+/// The coding system of HL7 table 0487, the specimen types.
+const TABLE: &str = "http://terminology.hl7.org/CodeSystem/v2-0487";
+
 /// The components of a coded value that hold a name.
 // NOTE: HL7 v2.5.1 chapter 2A, `CWE`: component 9 is the original text, 2 and 5 are the names.
 const NAMES: [usize; 3] = [9, 2, 5];
@@ -60,10 +63,11 @@ pub(super) const WITHOUT_NAME: &str = "this value is a code of this sender's own
 // space in a row.
 pub(super) const NO_CODE: &str = "the code of this specimen type or body site begins or ends with a space or has two in a row, so the code is not stored. The type or the site is stored with its name, or with the code as a text when it has no name: send the code without these spaces";
 
-/// The type of each specimen the bridge changed as the maps wrote it, by the `fullUrl` of the
-/// specimen. When its code is in no HL7 table, the way the maps write it with `L` in place of
-/// no system follows, or without a system in place of `L`: the two are one type. A `null` says
-/// that the order names the specimen itself (OBR-15): an earlier release stored no type of it.
+/// The type of each specimen as the maps wrote it, by the `fullUrl` of the specimen. The other
+/// ways follow that they write it or an earlier release did: a code with `L` and one without a
+/// system are one type, and each was a code of [`TABLE`] when that has the same letters. A
+/// `null` says that the order names the specimen itself (OBR-15), of which an earlier release
+/// stored no type.
 pub(super) type Types = BTreeMap<String, Vec<Value>>;
 
 /// What the bridge did to the values and the specimen types of a message.
@@ -82,8 +86,15 @@ struct Type<'m> {
     code: &'m str,
     /// Its name.
     name: Option<&'m str>,
-    /// Whether it says that it is a local one ([`LOCAL`]).
-    is_local: bool,
+    /// The coding system it names.
+    system: Option<&'m str>,
+}
+
+impl Type<'_> {
+    /// Whether its code is one of the sender alone.
+    fn is_own(&self) -> bool {
+        self.system.is_none_or(|system| system == LOCAL)
+    }
 }
 
 /// Gives each coded value and specimen type of `bundle` that has a code of the sender alone
@@ -135,7 +146,7 @@ pub(super) fn name(
                     })
                 };
                 let site = |one: &&Type<'_>| is_from(one, "Specimen.collection.bodySite");
-                if let Some(sent) = sites.iter().find(site)
+                if let Some(sent) = sites.iter().filter(|one| one.is_own()).find(site)
                     && let Some(Value::Object(collection)) = resource.get_mut("collection")
                     && let Some(Value::Object(kind)) = collection.get_mut("bodySite")
                 {
@@ -149,7 +160,9 @@ pub(super) fn name(
                     continue;
                 };
                 found.entry(url).or_default().extend(ways(kind, sent));
-                keep(kind, sent, system, (&mut places, &mut no_code));
+                if sent.is_own() {
+                    keep(kind, sent, system, (&mut places, &mut no_code));
+                }
             }
             _ => {}
         }
@@ -215,7 +228,7 @@ fn keep(
     if told.iter().all(|one| one.at != sent.at) {
         told.push(Place {
             at: sent.at.clone(),
-            names_no_system: !sent.is_local,
+            names_no_system: sent.system.is_none(),
             has_a_name: sent.name.is_some(),
         });
     }
@@ -249,25 +262,31 @@ fn coding(sent: &Type<'_>, system: &str) -> Value {
     Value::Array(vec![Value::Object(members.collect())])
 }
 
-/// Returns `mapped`, the type the maps wrote of the one that was `sent`, and the other way to
+/// Returns `mapped`, the type the maps wrote of the one that was `sent`, and the other ways to
 /// write it ([`Types`]).
 fn ways(mapped: &BTreeMap<String, Value>, sent: &Type<'_>) -> Vec<Value> {
     let mut ways = vec![Value::Object(mapped.clone())];
-    let codings = mapped.get("coding").and_then(Value::as_array);
-    let is_local = |coding: &Value| coding.get("system").and_then(Value::as_str) == Some(LOCAL);
-    let mut other = mapped.clone();
-    match codings {
-        None => {
-            other.insert(String::from("coding"), coding(sent, LOCAL));
-        }
-        Some(codings) if codings.iter().all(is_local) => {
-            other.remove("coding");
-        }
-        // The maps read it as a code of an HL7 table, with and without `L`.
-        Some(_) => return ways,
+    if sent.is_own() {
+        let words = sent.name.unwrap_or(sent.code);
+        let text = (String::from("text"), Value::String(words.to_owned()));
+        let local = (String::from("coding"), coding(sent, LOCAL));
+        ways.push(Value::Object(BTreeMap::from([text.clone(), local])));
+        ways.push(Value::Object(BTreeMap::from([text])));
     }
-    ways.push(Value::Object(other));
-    ways
+    let bare = Type {
+        at: sent.at.clone(),
+        name: None,
+        ..*sent
+    };
+    let tabled = (String::from("coding"), coding(&bare, TABLE));
+    ways.push(Value::Object(BTreeMap::from([tabled])));
+    let mut each: Vec<Value> = Vec::new();
+    for way in ways {
+        if !each.contains(&way) {
+            each.push(way);
+        }
+    }
+    each
 }
 
 /// Returns the place of each coded value of `message` that is stored and has a code of the
@@ -309,19 +328,18 @@ fn values(message: &Message, tally: &Tally) -> Vec<Place> {
     found
 }
 
-/// Returns each specimen type of `message` that has a code of the sender alone.
+/// Returns each specimen type of `message` that has a code.
 fn types(message: &Message) -> Vec<Type<'_>> {
     let specimens = message.segments().iter().filter(|one| one.id() == "SPM");
     let mut found = Vec::new();
     for (sequence, specimen) in (1_usize..).zip(specimens) {
         let part = |position| component(specimen, TYPE, position);
-        let system = part(3);
-        if let Some(code) = part(1).filter(|_| system.is_none_or(|system| system == LOCAL)) {
+        if let Some(code) = part(1) {
             found.push(Type {
                 at: Location::segment("SPM", sequence).with_field(TYPE),
                 code,
                 name: part(2),
-                is_local: system.is_some(),
+                system: part(3),
             });
         }
     }
@@ -330,7 +348,7 @@ fn types(message: &Message) -> Vec<Type<'_>> {
 }
 
 /// Returns what each order of `message` says of its specimen in the component `component` of
-/// [`SOURCE`], a type or a body site, that has a code of the sender alone.
+/// [`SOURCE`], a type or a body site, that has a code.
 fn of_orders(message: &Message, component: usize) -> Vec<Type<'_>> {
     let mut found = Vec::new();
     let orders = message.segments().iter().filter(|one| one.id() == "OBR");
@@ -342,15 +360,14 @@ fn of_orders(message: &Message, component: usize) -> Vec<Type<'_>> {
         // parts are subcomponents.
         let source = source.and_then(|source| source.component(component));
         let part = |position| source?.subcomponent(position);
-        let system = part(3);
-        if let Some(code) = part(1).filter(|_| system.is_none_or(|system| system == LOCAL)) {
+        if let Some(code) = part(1) {
             let mut at = Location::segment("OBR", sequence).with_field(SOURCE);
             (at.repetition, at.component) = (Some(1), Some(component));
             found.push(Type {
                 at,
                 code,
                 name: part(2),
-                is_local: system.is_some(),
+                system: part(3),
             });
         }
     }
@@ -372,6 +389,10 @@ mod tests {
 
     /// The coding system of the sender.
     const SYSTEM: &str = "https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local/LAB/NORTHLAB";
+
+    /// The type an earlier release stored for each code `LIQ`.
+    const TABLED: &str =
+        r#"{"coding":[{"code":"LIQ","system":"http://terminology.hl7.org/CodeSystem/v2-0487"}]}"#;
 
     /// The type of the first specimen of `bundle`.
     fn type_of(bundle: &Value) -> &Value {
@@ -421,25 +442,38 @@ mod tests {
             let (kind, named) = named(sent, mapped, false);
             assert_eq!(json(&stored), kind, "{sent}");
             let ways = named.types.get("urn:s").expect("its ways");
-            assert_eq!(&vec![json(mapped), json(other)], ways, "{sent}");
+            let table = json(&TABLED.replace("LIQ", "WANG"));
+            assert_eq!(&vec![json(mapped), json(other), table], ways, "{sent}");
         }
     }
 
     #[test]
     fn a_code_of_the_table_is_the_one_of_the_sender_unless_it_names_the_table() {
-        let table = r#"{"coding":[{"code":"LIQ","system":"http://terminology.hl7.org/CodeSystem/v2-0487"}]}"#;
-        let stored = format!(
-            r#"{{"coding":[{{"code":"LIQ","display":"Liquor","system":"{SYSTEM}"}}],"text":"Liquor"}}"#
-        );
-        for sent in ["LIQ^Liquor", "LIQ^Liquor^L"] {
-            let (kind, named) = named(sent, table, false);
+        let local =
+            r#"{"coding":[{"code":"LIQ","display":"Liquor","system":"L"}],"text":"Liquor"}"#;
+        let bare = r#"{"text":"Liquor"}"#;
+        let stored = local.replace(r#""L""#, &format!(r#""{SYSTEM}""#));
+        for (sent, mapped, others) in [
+            ("LIQ^Liquor", TABLED, [local, bare]),
+            ("LIQ^Liquor^L", local, [bare, TABLED]),
+        ] {
+            let (kind, named) = named(sent, mapped, false);
             assert_eq!(json(&stored), kind, "{sent}");
             let ways = named.types.get("urn:s").expect("its ways");
-            assert_eq!(&vec![json(table)], ways, "{sent}");
+            let expected: Vec<Value> = [mapped, others[0], others[1]].map(json).into();
+            assert_eq!(&expected, ways, "{sent}");
         }
-        let (kind, named) = named("LIQ^Liquor^HL70487", table, false);
-        assert_eq!(json(table), kind);
-        assert!(named.told.is_empty() && named.types.is_empty());
+        let own = local.replace(r#""L""#, r#""99LAB""#);
+        for (sent, mapped, expected) in [
+            ("LIQ^Liquor^HL70487", TABLED, vec![TABLED]),
+            ("LIQ^Liquor^99LAB", &*own, vec![&*own, TABLED]),
+        ] {
+            let (kind, named) = named(sent, mapped, false);
+            assert_eq!(json(mapped), kind, "{sent}");
+            assert!(named.told.is_empty(), "{sent}");
+            let expected: Vec<Value> = expected.into_iter().map(json).collect();
+            assert_eq!(Some(&expected), named.types.get("urn:s"), "{sent}");
+        }
     }
 
     #[test]
