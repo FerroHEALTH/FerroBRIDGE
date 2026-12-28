@@ -279,8 +279,7 @@ fn number(cx: &Repetition) -> Option<&str> {
 /// Returns the assigning authority (CX.4) `cx` names, empty for none.
 fn authority(cx: &Repetition) -> String {
     cx.component(4)
-        .map(|component| component.subcomponents().join("&"))
-        .unwrap_or_default()
+        .map_or_default(|component| component.subcomponents().join("&"))
 }
 
 /// Returns the numbers `mrg` merges: of the first of `domains` that numbers
@@ -323,7 +322,7 @@ fn pair<'a>(
             if let Some((place, prior)) = prior {
                 return Ok(Pair {
                     system: domain,
-                    survivor: *survivor,
+                    survivor,
                     prior,
                     place,
                 });

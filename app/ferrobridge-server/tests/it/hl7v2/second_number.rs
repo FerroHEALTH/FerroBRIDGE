@@ -41,18 +41,18 @@ async fn sent(numbers: &str, is_named: bool) -> Result<(String, String, usize), 
 async fn numbers_of_unknown_authorities_alone_are_refused_and_nobody_is_asked()
 -> Result<(), Box<dyn Error>> {
     for (numbers, named) in [
-        ("X-7^^^INSURER^HC", vec!["INSURER"]),
+        ("X-7^^^INSURER^HC", ["INSURER"].as_slice()),
         (
             "X-7^^^INSURER^HC~N-8^^^REGISTER^NI",
-            vec!["INSURER", "REGISTER"],
+            ["INSURER", "REGISTER"].as_slice(),
         ),
-        ("X-7^^^INSURER^HC~X-8", vec!["INSURER"]),
+        ("X-7^^^INSURER^HC~X-8", ["INSURER"].as_slice()),
     ] {
         let (ack, asked, committed) = sent(numbers, false).await?;
         let refused = vec![format!("MSA|AE|{CONTROL_ID}")];
         assert_eq!(refused, segments(&ack, "MSA"), "{numbers}: {ack}");
         for authority in named {
-            assert!(ack.contains(authority), "{authority} is named: {ack}");
+            assert!(ack.contains(*authority), "{authority} is named: {ack}");
         }
         assert!(ack.contains("patient_domains"), "what to set: {ack}");
         assert!(!ack.contains("X-7"), "no number is repeated: {ack}");

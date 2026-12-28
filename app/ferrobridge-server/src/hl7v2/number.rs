@@ -72,8 +72,10 @@ pub(super) fn told(places: Vec<Location>, why: &'static str) -> Option<Aside> {
 }
 
 /// Writes `system` into each patient identifier of `bundle` that PID-3 of
-/// `message` gives without an authority, unless the same PID has a number that
-/// names an authority of that system: the sender says whose that one is.
+/// `message` gives without an authority.
+///
+/// A PID that also has a number of that system with its authority keeps the bare one
+/// without: the sender says whose the other is.
 ///
 /// A number that names an authority is left as the maps wrote it. Trailing
 /// blanks are no part of a bare one, since `CX.1` is an `ST`, "left justified
