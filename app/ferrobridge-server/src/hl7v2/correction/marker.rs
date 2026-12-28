@@ -91,14 +91,14 @@ pub(in crate::hl7v2) fn state(
             .filter(|other| line.is_some_and(|line| line.is_of_one_result(other)));
         others.map(|other| other.sequence).collect()
     };
-    let mut faulty = BTreeSet::new();
+    let mut refused = BTreeSet::new();
     for at in faults.iter().flat_map(Fault::places) {
         let own = of_one(at.sequence);
         let is_code = groups::is_code(message, &own);
-        faulty.extend(groups::with(message, &own, is_code));
-        faulty.extend(own);
+        refused.extend(groups::with(message, &own, is_code));
+        refused.extend(own);
     }
-    let firsts: BTreeSet<usize> = (faulty.into_iter())
+    let firsts: BTreeSet<usize> = (refused.into_iter())
         .filter_map(|place| of_one(place).first().copied())
         .collect();
     let places: BTreeSet<usize> = {

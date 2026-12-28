@@ -309,6 +309,17 @@ impl<'f> Settling<'f> {
         Ok(())
     }
 
+    /// Returns the reports of the row at `row` without the results the message takes back.
+    fn standing(&self, row: usize) -> Vec<Report> {
+        let row = self.rows.get(row);
+        let mut known = row.map_or_default(|row| row.record.reports.clone());
+        for report in &mut known {
+            let leaving = self.leaving_of(report);
+            (report.results).retain(|stored| leaving.iter().all(|one| one.what != stored.what));
+        }
+        known
+    }
+
     /// Takes in what the results `sent` of the message's report at `of_report` do
     /// to the row at `row`. The `times` are those of each report of `order`, and
     /// one that is of another time of them is not the one these are about.
@@ -338,15 +349,8 @@ impl<'f> Settling<'f> {
             let is = |time: &Measured| report.frame.time.as_ref().is_some_and(|mine| mine.is(time));
             !measured.as_ref().is_some_and(is) && times.iter().any(is)
         };
-        let mut known = self
-            .rows
-            .get(row)
-            .map_or_default(|row| row.record.reports.clone());
+        let mut known = self.standing(row);
         known.retain(|report| !of_another(report));
-        for report in &mut known {
-            let leaving = self.leaving_of(report);
-            (report.results).retain(|stored| leaving.iter().all(|one| one.what != stored.what));
-        }
         let mut others = patient.others(facade, (ingest, bundle), &mut known).await?;
         let (mut gone, mut lost) = self.rows.get(row).map_or_default(|row| {
             let record = &row.record;
