@@ -31,7 +31,8 @@ fn holds(report: &Report, unit: &Unit, ordered: Option<&Measured>) -> bool {
     report.results.iter().any(|stored| {
         let is_same = told.is_none() && stored.what == unit.said.what;
         let sent = stored.own_time.as_ref().zip(own_time);
-        let is_sent_before = is_same && sent.is_some_and(|(sent, own)| sent.is(own));
+        let is_alone = is_same && stored.block.is_none();
+        let is_sent_before = is_alone && sent.is_some_and(|(sent, own)| sent.is(own));
         let is_in_block = stored.block.as_ref().is_some_and(|block| {
             let is_its_own = match block.tie {
                 Tie::Unsaid => is_same,
