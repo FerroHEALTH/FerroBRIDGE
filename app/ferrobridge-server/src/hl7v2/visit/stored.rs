@@ -306,12 +306,12 @@ impl Due {
     /// remembered since this one was read, and [`Fault::State`] when it cannot
     /// be written. The message is to be sent again then.
     pub async fn remember(self, facade: &Facade, ingested: Option<&Ingested>) -> Result<(), Fault> {
-        let Some(next) = self.next else {
-            return Ok(());
-        };
         if ingested.is_some_and(|ingested| self.is_apart_from(ingested)) {
             return Ok(());
         }
+        let Some(next) = self.next else {
+            return Ok(());
+        };
         let next = match self.opened {
             None => match self.update.as_ref() {
                 Some((position, _)) => {

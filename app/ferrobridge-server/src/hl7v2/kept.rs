@@ -441,16 +441,17 @@ impl Face {
             outcome = commit(known.apply_to(results.apply_to(made()))).await;
         }
         if finishes && let Err(refused) = &outcome {
-            let earlier = Box::pin(self.earlier_of(refused, &made(), (&known, ready, visited)));
-            match earlier.await? {
+            let asked = made();
+            let earlier = self.earlier_of(refused, &asked, (&known, ready, visited));
+            match Box::pin(earlier).await? {
                 Ok(None) => {}
                 Ok(Some(earlier)) => {
                     known.take_back(&ready.underway).await?;
                     let ingest = known.apply_to(results.apply_to(made()));
                     let ingest = ingest.with_references(&references);
                     let (key, earlier) = (&ready.provenance, earlier.as_ref());
-                    let finished = ingest.finish_bundle(&stated, unmapped, key, earlier);
-                    outcome = Box::pin(finished).await;
+                    let bound = ingest.finish_bundle(&stated, unmapped, key, earlier);
+                    outcome = Box::pin(bound).await;
                     if let Ok(ingested) = &outcome {
                         known.tell(ingested);
                     }
