@@ -43,19 +43,20 @@ pub(super) const CASES: &[Case] = &[
         ],
         person: "",
     },
-    // NOTE: HL7 v2.5 §7.4.1, the OBX table: OBX-6 is optional, and an INR has no unit.
+    // NOTE: HL7 v2.5 §7.4.1, the OBX table: OBX-6 is optional, and an INR has no unit. This source
+    // names no `tests_without_unit`, so the record and the sender are told that none was given.
     Case {
         name: "lab-inr",
-        answer: "AA",
-        record: &["2026-12-01 09:00 INR 2.5 (2.0-3.0) N Final"],
+        answer: "AA W@OBX-6",
+        record: &["2026-12-01 09:00 INR 2.5 (no unit given) (2.0-3.0) N Final"],
         person: "",
     },
     // NOTE: HL7 v2.5.1 §7.4.2.6: a pH is a number whose unit laboratories leave empty.
     Case {
         name: "lab-blood-gas-ph",
-        answer: "AA",
+        answer: "AA W@OBX-6",
         record: &[
-            "2026-12-01 10:25 pH arterieel 7.31 (7.35-7.45) L Final",
+            "2026-12-01 10:25 pH arterieel 7.31 (no unit given) (7.35-7.45) L Final",
             "2026-12-01 10:25 pCO2 arterieel 6.8 kPa (4.6-6.0) H Final",
         ],
         person: "",
@@ -182,9 +183,11 @@ pub(super) const CASES: &[Case] = &[
         record: &["2026-12-01 10:00 Kalium 4.9 mmol/L (3.5-5.0) Final"],
         person: "",
     },
+    // NOTE: HL7 v2.5.1 chapter 2A, CE: the coding system (CE.3) is optional, so a test without
+    // one is the sender's own. The sender is told where it names none: not of `L`, which is a name.
     Case {
         name: "lab-local-codes",
-        answer: "AA",
+        answer: "AA W@OBR-4 W@OBX[2]-3 W@OBX[3]-3",
         record: &[
             "2026-12-01 10:10 Natrium 141 mmol/L (135-145) Final",
             "2026-12-01 10:10 Kalium 3.9 mmol/L (3.5-5.0) Final",
@@ -408,9 +411,11 @@ pub(super) const CASES: &[Case] = &[
         record: &[],
         person: "Amir Proefpersoon 1950 male",
     },
+    // NOTE: HL7 v2.5.1 §3.4.2.3: PID-3 repeats, and the number of the hospital says who it is. The
+    // sender is told that the number of an authority nobody registered is not kept.
     Case {
         name: "patient-two-numbers",
-        answer: "AA",
+        answer: "AA W@PID-3",
         record: &[],
         person: "Rob Proefpersoon 1957-08-23 male",
     },
