@@ -344,7 +344,8 @@ impl Settling<'_> {
                 reports.iter().find(|(at, _, _)| Some(*at) == place)
             };
             let said = own.or(entries.first());
-            let said = said.map_or_default(|entry| frame(facade.store(), bundle, entry.2));
+            let read = (bundle, &self.local_types);
+            let said = said.map_or_default(|entry| frame(facade.store(), read, entry.2));
             let said = Frame {
                 time: unit.measured.clone(),
                 ..said

@@ -41,10 +41,10 @@ use crate::terminology::{Direction, refused_question};
 /// The base of the coding systems of the senders' own codes, described at this address on
 /// the site. The sending application (MSH-3) follows, and the facility (MSH-4) when the
 /// sender names one.
-const LOCAL_CODES: &str = "https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local";
+pub(super) const LOCAL_CODES: &str = "https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local";
 
 /// The coding system that names a local code (HL7 table 0396).
-const LOCAL: &str = "L";
+pub(super) const LOCAL: &str = "L";
 
 /// The fields that name a test: that of a result and that of an order.
 const TESTS: [(&str, usize); 2] = [("OBX", 3), ("OBR", 4)];
@@ -112,7 +112,10 @@ impl Face {
         let about = (message, tally.about.carried.as_slice());
         let values = local_values::name(&mut checked.bundle, about, &of_the_sender);
         tally.asides.extend(told(tests, mllp, &translated));
-        tally.asides.extend(values);
+        // A site that named the system of this sender's tests knows that its codes are its own.
+        tally
+            .asides
+            .extend(values.filter(|_| mllp.test_code_system.is_none()));
         if !translated.refused.is_empty() {
             tally.open.push(Open {
                 key: format!("test-concept-map/{}", routed.source.id),

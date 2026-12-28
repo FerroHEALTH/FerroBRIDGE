@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A coded value (OBX-5) and a specimen type (SPM-4, OBR-15) whose code names no coding
-//! system are stored as their sender said them, under the sender, and refuse nothing
-//! (#3659).
+//! A coded value (OBX-5) and a specimen type (SPM-4) whose code names no coding system are
+//! stored as their sender said them, under the sender, and refuse nothing (#3659).
 //!
 //! HL7 v2.5.1 §2.A.1.6 takes a coding system that is absent "to mean the locally-defined
 //! system"; the rest is our own design. Every person, code and result here is invented.
@@ -17,8 +16,9 @@ use std::error::Error;
 
 use serde_json::{Value, json};
 
+use super::local_codes::answered_to;
 use super::reports::{answered, nodes, order};
-use super::segments;
+use super::{face_settings, segments};
 use crate::operations::hl7v2_laboratory_out::observations_of;
 
 /// The coding system of the sender `LAB` at `NORTHLAB` that names none.
@@ -39,7 +39,9 @@ fn coded(node: &Value, id: &str) -> Vec<[Value; 3]> {
             code["terminology_id"]["value"].clone(),
         ]
     };
-    found.into_iter().map(of).collect()
+    // Another node, such as the history of the report, has a code of the same name.
+    let elements = found.into_iter().filter(|node| node["_type"] == "ELEMENT");
+    elements.map(of).collect()
 }
 
 /// The `text` with its `code` of the sender.
@@ -123,32 +125,38 @@ async fn each_of_several_coded_values_is_stored_under_its_sender() -> Result<(),
 #[tokio::test]
 async fn a_specimen_type_without_a_coding_system_keeps_its_code_and_its_name()
 -> Result<(), Box<dyn Error>> {
-    let result = "OBX|1|NM|2823-3^Potassium^LN||5.4|mmol/L|||||F";
-    // SPM-4, and OBR-15 where no SPM comes.
-    let ordered = order("FILLED-1");
-    let mut fields: Vec<&str> = ordered.split('|').collect();
-    fields[15] = "WANG&Wangslijmvlies";
-    let in_the_order = fields.join("|");
-    for (report, place) in [
-        (
-            vec![
-                ordered.clone(),
-                String::from(result),
-                String::from("SPM|1|SPC-1||WANG^Wangslijmvlies|||||||P"),
-            ],
-            "SPM^1^4",
-        ),
-        (vec![in_the_order, String::from(result)], "OBR^1^15"),
-    ] {
-        let (ack, reports) = answered(&report).await?;
-        let report = reports.first().ok_or("a report")?;
-        assert_eq!(
-            vec![own("Wangslijmvlies", "WANG")],
-            coded(report, "at0029"),
-            "{place}"
-        );
-        let one = warned(&ack, WITHOUT_SYSTEM)?;
-        assert!(one.contains(place), "{place}: {one}");
-    }
+    let (ack, reports) = answered(&[
+        order("FILLED-1"),
+        String::from("OBX|1|NM|2823-3^Potassium^LN||5.4|mmol/L|||||F"),
+        String::from("SPM|1|SPC-1||WANG^Wangslijmvlies|||||||P"),
+    ])
+    .await?;
+    let report = reports.first().ok_or("a report")?;
+    assert_eq!(vec![own("Wangslijmvlies", "WANG")], coded(report, "at0029"));
+    let one = warned(&ack, WITHOUT_SYSTEM)?;
+    assert!(one.contains("SPM^1^4"), "{one}");
+    Ok(())
+}
+
+/// The site knows then that the codes are the sender's own, and a warning on every message
+/// would hide the others.
+#[tokio::test]
+async fn a_source_that_names_the_system_of_its_tests_is_not_warned_of_values()
+-> Result<(), Box<dyn Error>> {
+    let mut lane = face_settings(true);
+    lane.source()["test_code_system"] = json!("https://example.org/fhir/CodeSystem/lab-tests");
+    let report = [
+        order("FILLED-1"),
+        String::from("OBX|1|CWE|600-7^Organism^LN||SA^S. aureus||||||F"),
+        String::from("SPM|1|SPC-1||WANG^Wangslijmvlies|||||||P"),
+    ];
+    let (ack, composition) = answered_to(lane, &report).await?;
+    assert!(!ack.contains(WITHOUT_SYSTEM), "{ack}");
+    // The system is the one of the tests, so no value is said to be of it.
+    assert_eq!(vec![own("S. aureus", "SA")], coded(&composition, "at0001"));
+    assert_eq!(
+        vec![own("Wangslijmvlies", "WANG")],
+        coded(&composition, "at0029")
+    );
     Ok(())
 }

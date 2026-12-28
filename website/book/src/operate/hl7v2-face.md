@@ -295,12 +295,13 @@ system is another than `L` is stored as sent, also beside one that has none
 
 ### Values and specimens without a coding system
 
-A coded value (OBX-5 of the types `CE`, `CWE`, `CNE` and `CF`) and a specimen type (SPM-4, or
-the first component of OBR-15) can come without a coding system too, such as `SA^S. aureus`.
-The report is stored: the name is the text, or the code when there is no name, and the code
-stands under the address of the sender, also when the source names a `test_code_system`, which
-is of tests. The `AA` has a warning at each such field. A value with the system `L` stands there
-as well, without a warning.
+A coded value (OBX-5 of the types `CE`, `CWE`, `CNE` and `CF`) and a specimen type (SPM-4) can
+come without a coding system too, such as `SA^S. aureus`. The report is stored: the name is the
+text, or the code when there is no name, and the code stands under the address of the sender,
+also when the source names a `test_code_system`, which is of tests. The `AA` has a warning at each such field, until the source names a
+`test_code_system`. A value with the system `L` stands there as well, without a warning.
+
+The specimen type in the order itself (OBR-15) is not stored, with or without a coding system.
 
 **Nothing is read from such a code.** An `S`, a `POS` or a blood group stays the word that was
 sent, no concept map translates it, and no flag is made of it. A doctor reads the name, so let

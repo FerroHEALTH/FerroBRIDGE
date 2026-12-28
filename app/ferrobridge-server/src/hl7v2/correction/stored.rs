@@ -130,6 +130,8 @@ pub struct Settling<'f> {
     pub(super) dropped_results: BTreeSet<usize>,
     /// What tells the message from every other, when it takes results back.
     pub(super) message: Option<Digest>,
+    /// The codes the message gives a specimen type as local ones.
+    pub(super) local_types: BTreeSet<String>,
     /// The containers an earlier delivery of the same message changed.
     pub(super) changed_before: BTreeSet<String>,
     /// The entries of the reports that only carry a version without a result that is
@@ -361,7 +363,8 @@ impl<'f> Settling<'f> {
                 .iter()
                 .find(|(place, _, _)| Some(*place) == of_report);
             let entry = entry.or_else(|| one.and_then(|one| one.entries.first()));
-            let said = entry.map_or_default(|entry| frame(facade.store(), bundle, entry.2));
+            let read = (bundle, &self.local_types);
+            let said = entry.map_or_default(|entry| frame(facade.store(), read, entry.2));
             let own = one.map(|one| one.unit.measured.clone());
             Frame {
                 time: own.unwrap_or_else(|| measured.clone()),

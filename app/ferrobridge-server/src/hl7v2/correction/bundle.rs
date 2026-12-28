@@ -11,6 +11,7 @@ use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
 
 use super::read::{codes, withdrawn_without_value};
+use crate::hl7v2::local_values::as_sent;
 use crate::identity::placed::Digest;
 use crate::identity::result::Frame;
 use crate::identity::store::Store;
@@ -121,8 +122,14 @@ fn matched<'c, 'b: 'c>(
 /// results together but their time, digested by `store`.
 ///
 /// A specimen is known by its identifiers, or by all it says when it has none,
-/// and is told of element by element, so that one left empty says nothing.
-pub(super) fn frame(store: &dyn Store, bundle: &Value, resource: &Value) -> Frame {
+/// and is told of element by element, so that one left empty says nothing. Its type is
+/// digested as it was sent, with the `local_types` of the message: the system the bridge
+/// gives its code says nothing more of the specimen.
+pub(super) fn frame(
+    store: &dyn Store,
+    (bundle, local_types): (&Value, &BTreeSet<String>),
+    resource: &Value,
+) -> Frame {
     let digest = |value: &Value| {
         let text = serde_json::to_string(value).ok()?;
         Some(Digest::of(&store.digest(FRAME, &text)))
@@ -143,7 +150,14 @@ pub(super) fn frame(store: &dyn Store, bundle: &Value, resource: &Value) -> Fram
             return Some((digest(reference)?, BTreeMap::new()));
         };
         let told: BTreeMap<String, Digest> = elements(specimen)
-            .filter_map(|(name, value)| Some((name, digest(value)?)))
+            .filter_map(|(name, value)| {
+                let told = if name == "type" {
+                    digest(&as_sent(value, local_types))?
+                } else {
+                    digest(value)?
+                };
+                Some((name, told))
+            })
             .collect();
         let named = ["identifier", "accessionIdentifier"]
             .iter()

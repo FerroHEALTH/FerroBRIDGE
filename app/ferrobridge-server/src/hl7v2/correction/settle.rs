@@ -22,7 +22,7 @@ use super::withdrawn::{all_ordered, changed_before, message_of};
 use crate::facade::Facade;
 use crate::facade::ingest::Ingest;
 use crate::hl7v2::exchange::Run;
-use crate::hl7v2::origin;
+use crate::hl7v2::{local_values, origin};
 use crate::identity::message::MessageKey;
 use crate::identity::placed::Key;
 use crate::identity::result::ResultRecord;
@@ -101,11 +101,13 @@ pub(in crate::hl7v2) async fn settle<'f>(
     }
     let mut patient = Patient::Unasked(run);
     let mut rows = Vec::new();
+    let local_types = local_values::local_types(message);
     // Each pass holds more back or is the last.
     let (mut settling, refused) = loop {
         let mut settling = Settling::new(bundle);
         settling.changed_before.clone_from(&before);
         settling.message.clone_from(&of_message);
+        settling.local_types.clone_from(&local_types);
         settling.rows = std::mem::take(&mut rows);
         settling.hold(&held, (bundle, pairs.as_deref()))?;
         let asked = (ingest, bundle, &mut patient);
