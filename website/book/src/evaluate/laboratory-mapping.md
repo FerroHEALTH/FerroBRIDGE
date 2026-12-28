@@ -138,12 +138,15 @@ for whom it is: a range with a `type` and a group, with a group and an age,
 with two groups, or several ranges that say nothing of whom they are for. A
 range in words alone is a comment of the analyte.
 
-A report whose results have different times needs an `effective[x]` of its own.
-The event has one time, so a report without one is refused when two of its results state
-different times, or when one states a time and another states none: the record would show a
-result at the time of another. The refusal names the result. The same holds for the members of
-a panel in such a report, whose event has the time of the panel. A report alone and a document
-that holds it are refused alike. So are several flags of one result, because the
+The results of a report stand in one event, which has one time: that of the results. When the
+report states another one, the answer names `DiagnosticReport.effective`, which is not stored.
+Results of different times need a report for each time. A report is refused when two of its
+results state different times, or when one states a time that the report does not and another
+states none: the record would show a result at the time of another. The refusal names the result.
+The same holds for the members of a panel, whose event has a time of its own. A result that states
+a period, such as the collection of a day, gets the time the report states, and the answer names
+`Observation.effective`. A report alone and a document that holds it are stored, or refused,
+alike. Refused too are several flags of one result, because the
 template holds one flag code.
 
 Of several `identifier`s the first one that is not `old` or `temp` is stored,

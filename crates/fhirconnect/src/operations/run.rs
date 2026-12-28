@@ -470,7 +470,8 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
 /// `entries`, and what its report does not list.
 ///
 /// A laboratory document of HL7 Europe gets its report and its results joined first
-/// ([`reports::join`]).
+/// ([`reports::join`]), and a report of it sent alone the time of its results
+/// ([`reports::times`]).
 fn with_its_report(
     program: &Program,
     entries: &mut [(Option<String>, Value)],
@@ -479,10 +480,11 @@ fn with_its_report(
     let Some(at) = entries.iter().position(|(_, held)| *held == document) else {
         return Ok((document, None, Vec::new()));
     };
-    let mut unlisted = Vec::new();
-    if program.profile().url().as_str() == reports::COMPOSITION {
-        unlisted = reports::join(entries, at)?;
-    }
+    let unlisted = match program.profile().url().as_str() {
+        reports::COMPOSITION => reports::join(entries, at)?,
+        reports::LAB_REPORT => reports::times(entries, &[at], &[])?,
+        _ => Vec::new(),
+    };
     Ok(match entries.get(at) {
         Some((full_url, joined)) => (joined.clone(), full_url.clone(), unlisted),
         None => (document, None, unlisted),
