@@ -12,7 +12,8 @@
 //! stored without the note that came with it, which may say that a drug was given
 //! before or that two leads were exchanged. Nor are two numbers of one code whose notes
 //! differ: the event has one comment, so a volume before a drug would read as one after
-//! it. No specification governs this: our own design.
+//! it. A panel with no value of its own is an event of its own and is not asked. No
+//! specification governs this: our own design.
 
 use std::collections::BTreeSet;
 
@@ -144,6 +145,9 @@ pub fn unfit<'a>(
             if place.is_none() && reference.is_none() {
                 asked.insert(literal);
             }
+            if is_panel(result) {
+                continue;
+            }
             let verified_alone = concluded && !gives_back(result, literal, reads);
             let path = against(result, report, verified_alone)
                 .or_else(|| is_bare(result, &held).then(|| String::from(NOTE)));
@@ -222,6 +226,15 @@ fn results_of(report: &Value) -> impl Iterator<Item = &str> {
         .into_iter()
         .flatten()
         .filter_map(|result| text(result, "reference"))
+}
+
+/// Whether `result` groups other results and has no value of its own.
+///
+/// A mapping stores such a panel as an event with its own time, and its members are
+/// results that say themselves whether they stand, so it is no value of the event of
+/// its report. What it loses of itself is told.
+fn is_panel(result: &Value) -> bool {
+    result.get("hasMember").is_some() && member(result, "value").is_none()
 }
 
 /// Whether `result` and `other` have a code in common and different notes, as a volume
@@ -316,6 +329,7 @@ mod tests {
     use super::against;
     use super::differ_in_notes;
     use super::is_bare;
+    use super::is_panel;
 
     fn read(text: &str) -> Value {
         serde_json::from_str(text).expect("the resource should be JSON")
@@ -387,6 +401,20 @@ mod tests {
         ));
         let plain = read(r#"{"resourceType":"Observation"}"#);
         assert!(!is_bare(&plain, &["Observation.value"]));
+    }
+
+    #[test]
+    fn a_panel_is_a_group_of_results_with_no_value() {
+        let members = r#""hasMember":[{"reference":"Observation/one"}]"#;
+        for (more, panel) in [
+            (members.to_owned(), true),
+            (format!(r#"{members},"valueInteger":3"#), false),
+            (String::from(r#""valueInteger":3"#), false),
+            (String::from(r#""status":"final""#), false),
+        ] {
+            let result = read(&format!(r#"{{"resourceType":"Observation",{more}}}"#));
+            assert_eq!(is_panel(&result), panel, "{more}");
+        }
     }
 
     #[test]

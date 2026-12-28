@@ -20,6 +20,7 @@ mod hl7v2_visit;
 pub(crate) mod laboratory;
 mod laboratory_panels;
 mod laboratory_times;
+mod laboratory_written;
 mod lane;
 mod refusals;
 mod round_trip;
