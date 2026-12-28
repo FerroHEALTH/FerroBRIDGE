@@ -18,6 +18,7 @@ use axum::body::Body;
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::Facade;
+use ferrobridge_server::facade::Settings;
 use ferrobridge_server::facade::programs;
 use ferrobridge_server::facade::programs::LoadError;
 use ferrobridge_server::facade::search::identifier::EXTENSION;
@@ -136,6 +137,19 @@ pub(in crate::facade) fn searching(types: &[&str]) -> PartySearch {
     )
 }
 
+/// Returns the search for a `Patient` by a number and its system too.
+pub(in crate::facade) fn searching_by_system() -> PartySearch {
+    let system = "SELECT p/uid/value FROM PERSON p WHERE \
+                  p/details[at0001]/items[at0002]/value/id = $identifier AND \
+                  p/details[at0001]/items[at0002]/value/issuer = $system";
+    let identifier = IdentifierSearch::new(&query_of("PERSON"), Some(system))
+        .expect("the queries bind the identifier and the system");
+    PartySearch::new(BTreeMap::from([(
+        String::from("Patient"),
+        PartyQueries::new(Some(identifier), None),
+    )]))
+}
+
 /// Returns the canonical party of `class` the CDR holds under `uid`.
 #[expect(
     clippy::disallowed_types,
@@ -210,15 +224,16 @@ pub(in crate::facade) async fn facade_through(
     client: CdrClient,
     search: Option<PartySearch>,
 ) -> Result<Arc<Facade>, Box<dyn Error>> {
-    facade_beside(cdr, client, search, &Arc::new(MemoryStore::default())).await
+    let store = Arc::new(MemoryStore::default());
+    facade_beside(cdr, client, search, (&store, settings())).await
 }
 
-/// Returns the same facade as one replica of those that share `store`.
+/// Returns the same facade with `settings`, as one replica of those that share `store`.
 pub(in crate::facade) async fn facade_beside(
     cdr: &MockServer,
     client: CdrClient,
     search: Option<PartySearch>,
-    store: &Arc<MemoryStore>,
+    (store, settings): (&Arc<MemoryStore>, Settings),
 ) -> Result<Arc<Facade>, Box<dyn Error>> {
     for (id, opt) in [
         (
@@ -251,7 +266,7 @@ pub(in crate::facade) async fn facade_beside(
     crate::conform::checked(cdr, &compiled).await;
     programs::check_parties(&compiled, true)?;
     programs::check_party_search(&compiled, search.as_ref())?;
-    let facade = Facade::new(compiled, handle(store), client, settings());
+    let facade = Facade::new(compiled, handle(store), client, settings);
     Ok(Arc::new(facade.with_party_search(search)))
 }
 

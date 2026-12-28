@@ -495,7 +495,11 @@ not ended. A problem that is active, relapsed or recurrent, and a refuted diagno
 too, such as the day of a remission before the relapse. FHIR takes no `abatement[x]` beside them, so a
 `note` quotes it: "date of resolution in the record: 2004-05-10". It stays while the status stays. When
 such a problem then gets `inactive`, `remission` or `resolved`, the date goes and the answer names it,
-since it is the day of an earlier end: send the new one as `abatementDateTime`. Another
+since it is the day of an earlier end: send the new one as `abatementDateTime`. A `recurrence` takes the
+date out by name too, because the record holds it as an occurrence, which beside a date reads as an
+illness of the past. When an update leaves `clinicalStatus` out of a problem that is active, relapsed or
+recurrent, the status goes, as R4 replaces what is sent, and the date goes with it: alone it would read as
+an illness that is over. The answer names both, so always send `clinicalStatus` back. Another
 `abatementDateTime` replaces the date. FHIR has no element for the occurrence, so
 correct that one in the CDR.
 
@@ -1194,7 +1198,7 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   | The search finds | Answer |
   |---|---|
   | nobody | the create runs |
-  | one | `200` with the one that exists, its `Location` and `ETag`; nothing is stored |
+  | one | `200` with the one that exists, its `Location` and `ETag`; nothing is stored. Compare the name and the date of birth before you use it |
   | several, or one that cannot be given | `412`; nothing is stored |
   | only persons the CDR does not let the caller see | the `403` of the search; nothing is stored |
 
@@ -1211,17 +1215,37 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   |---|---|
   | who is stored already, with an `If-None-Exist` that finds them | `200` with the one that exists |
   | who is stored already, otherwise, also when it is sent again because its answer was lost | `409` that names the `Patient`; nothing is stored |
-  | while another one is still being stored after the wait | `503`: send it again |
+  | while another one is still being stored after the wait | `503` with a `Retry-After`: send it again |
   | that the CDR gave no answer to | the error of that call, with the warning that the CDR may have stored the patient |
-  | within five minutes after such a one | `503`: send it again later |
-  | after those five minutes | the bridge first asks the CDR for the number of the patient, and stores nobody who is there |
+  | after such a one, when the CDR has the number of the patient | `409` or `200`, as above, at once |
+  | after such a one, when nobody is found | `503` with a `Retry-After` for five minutes; then the create runs |
+  | after such a one, when the CDR cannot say it | `503` for five minutes; then `409` until a person has looked |
 
-  The last row needs `[facade.party_search]` with a search by `identifier` for `Patient`. Without it nobody
-  can say whether the patient is stored, so the create is a `409`, and the
-  [failures queue](../operate/operator-api.md#get-operatorfailures) lists the earlier one. Look for the patient in the CDR,
-  and close the entry only when they are not there: the next create then stores them. A patient who
-  was deleted can be stored again. A person that somebody else than the bridge stored is found by the
-  header alone.
+  **Compare before you use the `Patient` of a `409` or a `200`**: read the name and the date of birth.
+  When it is another person, one of the two numbers is wrong. Correct the number and change nothing of
+  the `Patient` that is there, or the results of one person go into the record of the other. The `409`
+  tells a sender who may create and not read that somebody with this number is known.
+
+  To find a patient by the number, the bridge needs a
+  [`system_query`](../operate/configuration.md#facadeparty_search) beside the `query` of `Patient`. It
+  never asks for the number without its system, which is that of a stranger in another hospital too. The
+  CDR cannot say it when there is no such query, when it does not serve it, or when it finds nobody for a
+  caller it is asked for: it may shield that person. The [failures queue](../operate/operator-api.md#get-operatorfailures)
+  then holds an entry `a-create-got-no-answer`, from the moment the answer failed to come. Look for the
+  patient in the CDR. When they are there, update that `Patient` once with a `PUT`, and the bridge knows
+  them. Close the entry only when they are not there: the next create then stores them. Without a
+  `[state]` store there is no queue, and starting the bridge again takes its place.
+
+  **Care goes on meanwhile.** Only the registration waits. Send results and other clinical data with the
+  number of the patient in `subject.identifier`, which needs no `Patient`. That works when the patient has
+  a health record, or with `ehr_policy = "create_on_first_write"`. Never make up a number: that is a
+  second person to merge later.
+
+  The CDR, and any proxy before it, has to end a request within five minutes. One that stores a person
+  later than that can leave two, and nobody is told. A patient who was deleted can be stored again. When
+  the CDR answers `404` for a person the bridge stored, the create is a `403` for a caller the CDR is asked
+  for, since it may hide them, and stores them again otherwise. A person that somebody else than the
+  bridge stored is found by the header alone.
 - **What a `Patient` refuses.** `active` `false` and every `link` have no place in the
   record, so a write with one is a `422` that names it and says what to do:
   - `replaced-by`: the patient was merged into another one. Do not send them again without the

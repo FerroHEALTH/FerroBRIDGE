@@ -17,6 +17,8 @@
 //! `clinicalStatus` that the standing version does not give replaces all of its own, and
 //! the answer names each. A new `active` takes the date of resolution out with them, and so
 //! does the end of an illness that had come back, since the date is that of an earlier end.
+//! An update that leaves out the status of an illness that is there now takes the date out
+//! with it: alone it would say that the illness is over.
 //! A line that is no quote of the standing version is what a person wrote, and stays; the
 //! answer names one that has the form of a quote and other words. The onset of an allergy that is held as a duration is given in its own
 //! element ([`ONSET`]), which every program shows, so it stays when it comes back and goes
@@ -234,7 +236,7 @@ impl Ingest<'_> {
         }) else {
             return Ok(None);
         };
-        let is_outdated = outdates_the_end(read.as_ref(), sent.document);
+        let outdated = outdates_the_end(read.as_ref(), sent.document);
         let mut told = Vec::new();
         for quote in quotes.iter().filter(|quote| counts(quote)) {
             let element = quote.stated_by();
@@ -242,11 +244,20 @@ impl Ingest<'_> {
                 Some((element, Said::Another)) => {
                     told.push(quote.replaced_by(resource_type, element));
                 }
-                None if is_outdated
+                None if outdated.is_some()
                     && quote.name == quoted::RESOLUTION_DATE.about
                     && nodes(&item, &quote.path).is_empty() =>
                 {
-                    told.push(quote.replaced_by(resource_type, CLINICAL_STATUS));
+                    if outdated == Some(Outdated::LeftOut) {
+                        let element = format!("{resource_type}.{CLINICAL_STATUS}");
+                        for about in [quote.name.as_str(), CLINICAL_STATUS] {
+                            let about = about.to_owned();
+                            let at = Location::default().with_fhir(element.clone());
+                            told.push(Warning::new(Loss::LeftOut { about }, at));
+                        }
+                    } else {
+                        told.push(quote.replaced_by(resource_type, CLINICAL_STATUS));
+                    }
                 }
                 Some((_, Said::AsRead | Said::Unstated)) | None => {
                     restore(&mut item, stood, quote)?;
@@ -300,24 +311,45 @@ fn note_lines(resource: &Value) -> Vec<&str> {
         .collect()
 }
 
-/// Whether the new `clinicalStatus` in the `document` of an update leaves no place for the day
-/// the illness ended, against `read`, what its standing entry alone reads as.
+/// Why the day an illness ended goes out of the record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outdated {
+    /// Another status leaves no place for it.
+    Replaced,
+    /// The update leaves out the status that said that the illness is there now.
+    LeftOut,
+}
+
+/// Returns why the `clinicalStatus` in the `document` of an update leaves no place for the day
+/// the illness ended, against `read`, what its standing entry alone reads as; `None` when the
+/// day stays.
 ///
 /// "If condition is abated, then clinicalStatus must be either inactive, resolved, or
-/// remission" (R4 `Condition`, invariant `con-4`), so a new `active` takes the day out. An
-/// illness that came back, `relapse` or `recurrence`, had an end, and keeps the day of it.
+/// remission" (R4 `Condition`, invariant `con-4`), so a new `active` takes the day out. A
+/// `relapse` had an end, and keeps the day of it. So had a `recurrence`, but the record holds
+/// that as an occurrence alone, which beside a day reads as an illness of the past.
 /// When one that is there now ends, the day is that of an earlier end, and beside the new
-/// status it would read as the day of this one.
-fn outdates_the_end(read: Option<&Value>, document: &Value) -> bool {
-    if said(read, (document, CLINICAL_STATUS)) != Said::Another {
-        return false;
-    }
-    let stated = statuses(Some(document));
+/// status it would read as the day of this one. The same goes for one whose status is left
+/// out: R4 replaces what is sent, and a day with no status beside it reads as an illness of
+/// the past.
+fn outdates_the_end(read: Option<&Value>, document: &Value) -> Option<Outdated> {
     let is_there_now = |codes: &[&str]| codes.iter().any(|code| THERE_NOW.contains(code));
-    if is_there_now(&stated) {
-        !stated.contains(&"relapse") && !stated.contains(&"recurrence")
-    } else {
-        is_there_now(&statuses(read))
+    let was_there = is_there_now(&statuses(read));
+    let stated = statuses(Some(document));
+    if stated.contains(&"recurrence") && !stated.contains(&"relapse") {
+        return Some(Outdated::Replaced);
+    }
+    match said(read, (document, CLINICAL_STATUS)) {
+        Said::AsRead => None,
+        Said::Unstated => was_there.then_some(Outdated::LeftOut),
+        Said::Another => {
+            let is_outdated = if is_there_now(&stated) {
+                !stated.contains(&"relapse")
+            } else {
+                was_there
+            };
+            is_outdated.then_some(Outdated::Replaced)
+        }
     }
 }
 

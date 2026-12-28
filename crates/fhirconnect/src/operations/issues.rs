@@ -95,6 +95,7 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         | Loss::PartyParts { .. }
         | Loss::InWords
         | Loss::Replaced { .. }
+        | Loss::LeftOut { .. }
         | Loss::QuoteChanged { .. } => (WARNING, "incomplete"),
         // NOTE: R4 IssueType `suppressed`: "Some information was not or might not have been
         // returned due to business rules"; the record says it of somebody else.

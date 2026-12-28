@@ -15,6 +15,7 @@ use http::StatusCode;
 use serde_json::Value;
 use serde_json::json;
 
+use super::super::super::SUBJECT;
 use super::Group;
 use super::VERSION_ONE;
 use super::annex_x;
@@ -695,6 +696,8 @@ async fn a_day_that_no_status_goes_with_is_quoted_and_stays() -> Result<(), Box<
         (Some("active"), Some("active"), true),
         (Some("active"), Some("relapse"), true),
         (Some("relapse"), Some("active"), false),
+        // The record holds a recurrence as an occurrence alone, which beside a day is past.
+        (Some("active"), Some("recurrence"), false),
         (Some("relapse"), Some("resolved"), false),
         (None, None, true),
     ] {
@@ -780,6 +783,87 @@ async fn a_changed_quote_is_answered_with_what_became_of_it() -> Result<(), Box<
             for value in ["Unsure", "in the record: Refuted"] {
                 assert!(!said.contains(value), "no words are told: {said}");
             }
+        }
+    }
+    Ok(())
+}
+
+/// A program that does not know `clinicalStatus` corrects something else and leaves it out.
+/// The relapse goes, as R4 replaces what is sent, so the day of the earlier end goes with it:
+/// alone it would read as an illness of the past. The answer names both (#3554).
+#[tokio::test]
+async fn an_illness_whose_status_is_left_out_does_not_read_as_a_past_one()
+-> Result<(), Box<dyn Error>> {
+    let quote = "date of resolution in the record: 2004-05-10";
+    for stands in ["relapse", "recurrence", "active"] {
+        for notes in [false, true] {
+            let harness = annex_x().await?;
+            let mut group = group_named("EHDSCondition")?;
+            let held = if stands == "recurrence" {
+                "active"
+            } else {
+                stands
+            };
+            group.resource["clinicalStatus"] = clinical(held);
+            let mut stood = stored(&harness, &group, Holds::Alone)?;
+            if stands == "recurrence" {
+                let qualifier = stood
+                    .pointer_mut("/content/0/items/0/data/items")
+                    .and_then(Value::as_array_mut)
+                    .and_then(|items| items.iter_mut().find(|item| item["_type"] == "CLUSTER"))
+                    .and_then(|qualifier| qualifier["items"].as_array_mut())
+                    .ok_or("the status stands in the qualifier")?;
+                qualifier.push(json!({
+                    "_type": "ELEMENT",
+                    "name": { "_type": "DV_TEXT", "value": "A synthetic name" },
+                    "archetype_node_id": "at0071",
+                    "value": {
+                        "_type": "DV_CODED_TEXT", "value": "Recurrence",
+                        "defining_code": {
+                            "_type": "CODE_PHRASE",
+                            "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "local" },
+                            "code_string": "at0096"
+                        }
+                    }
+                }));
+            }
+            let day = json!({ "_type": "DV_DATE_TIME", "value": "2004-05-10" });
+            hold(&mut stood, "at0030", &day)?;
+            let group = group_named("EHDSCondition")?;
+            let over = (Caller::Open, harness, stood, group);
+            let answered = sent_preferring("return=OperationOutcome", over, |resource| {
+                if let Some(members) = resource.as_object_mut() {
+                    members.remove("clinicalStatus");
+                    members.remove("note");
+                }
+                if notes {
+                    resource["note"] = json!([{ "text": quote }]);
+                }
+            })
+            .await?;
+            let said = answered.body().to_string();
+            for about in ["date of resolution", "clinicalStatus"] {
+                let words = format!("so the {about} is no longer in the record");
+                assert!(said.contains(&words), "{stands}, {notes}: {said}");
+            }
+            assert!(!said.contains("2004-05-10"), "no value is told: {said}");
+
+            let committed = answered.committed().await?;
+            let harness = annex_x().await?;
+            let group = group_named("EHDSCondition")?;
+            mount_rows(&harness.cdr, &[entry_row(&committed, group.archetype)?]).await;
+            let search = format!("{}?patient={SUBJECT}", group.resource_type);
+            let (_, found) = get(&harness, &search).await?;
+            let read = &matches(&found).first().ok_or("the problem")?["resource"];
+            assert!(
+                read["clinicalStatus"].is_null(),
+                "{stands}, {notes}: {read}"
+            );
+            assert!(
+                read["abatementDateTime"].is_null(),
+                "{stands}, {notes}: {read}"
+            );
+            assert!(!read.to_string().contains("2004-05-10"), "{read}");
         }
     }
     Ok(())

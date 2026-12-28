@@ -16,9 +16,13 @@
 )]
 
 use std::error::Error;
+use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use ferrobridge_server::cdr::CdrClient;
+use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_server::identity::store::Store as _;
 use http::Method;
 use http::Request;
 use http::StatusCode;
@@ -42,12 +46,15 @@ use crate::facade::call;
 use crate::facade::demographic::patient;
 use crate::facade::search::party::OTHER;
 use crate::facade::search::party::UID;
+use crate::facade::search::party::facade_beside;
 use crate::facade::search::party::facade_through;
 use crate::facade::search::party::mount_party;
 use crate::facade::search::party::mount_rows;
 use crate::facade::search::party::mount_withheld;
 use crate::facade::search::party::person;
 use crate::facade::search::party::searching;
+use crate::facade::search::party::searching_by_system;
+use crate::facade::settings;
 
 /// A CDR that gives the caller the person [`UID`] and refuses them [`OTHER`], and names
 /// the persons of `rows` for a query.
@@ -99,6 +106,92 @@ impl Shielded {
             request.method == Method::POST && request.url.path().starts_with("/demographic/")
         })
     }
+}
+
+impl Shielded {
+    /// Returns the same CDR, which stores the person [`UID`] and finds nobody, with the state
+    /// store of the facade.
+    async fn storing() -> Result<(Self, Arc<MemoryStore>), Box<dyn Error>> {
+        let Self { world, harness } = Self::start(&[]).await?;
+        let cdr = &world.harness.cdr;
+        let store = Arc::new(MemoryStore::default());
+        let client = CdrClient::new(&world.cdr_config.clone().with_demographic(true))?;
+        let settings = crate::support::served_identity(&harness.cdr, settings()).await;
+        let search = Some(searching_by_system());
+        let harness = Harness {
+            facade: facade_beside(cdr, client, search, (&store, settings)).await?,
+            ..harness
+        };
+        Mock::given(matchers::method("POST"))
+            .and(matchers::path("/demographic/person"))
+            .respond_with(
+                ResponseTemplate::new(204)
+                    .insert_header("ETag", format!("\"{UID}::synthetic.example::1\"")),
+            )
+            .mount(cdr)
+            .await;
+        Ok((Self { world, harness }, store))
+    }
+
+    /// Sends the create of the one patient.
+    async fn create(&self) -> Result<(StatusCode, Value), Box<dyn Error>> {
+        let request = Request::post("/fhir/Patient")
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(patient().to_string()))?;
+        self.answered("user/Patient.c", request).await
+    }
+
+    /// Returns how many persons the CDR was sent.
+    async fn sent(&self) -> usize {
+        let asked = self.world.harness.cdr.received_requests().await;
+        (asked.unwrap_or_default().iter())
+            .filter(|request| request.method == Method::POST)
+            .filter(|request| request.url.path() == "/demographic/person")
+            .count()
+    }
+}
+
+/// ITS-REST answers a deleted party `204`. A `404` to a caller can hide a person, so nobody
+/// is stored again and who they are is not forgotten.
+#[tokio::test]
+async fn a_patient_the_cdr_does_not_show_a_caller_is_not_stored_again() -> Result<(), Box<dyn Error>>
+{
+    let (shielded, store) = Shielded::storing().await?;
+    let (status, body) = shielded.create().await?;
+    assert_eq!(StatusCode::CREATED, status, "{body}");
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(format!("/demographic/person/{UID}")))
+        .respond_with(ResponseTemplate::new(404))
+        .with_priority(1)
+        .mount(&shielded.world.harness.cdr)
+        .await;
+    let (status, body) = shielded.create().await?;
+    assert_eq!(StatusCode::FORBIDDEN, status, "{body}");
+    assert!(!body.to_string().contains(UID), "nobody is named: {body}");
+    assert!(store.person_of_party(UID).await?.is_some(), "still known");
+    assert_eq!(1, shielded.sent().await);
+    Ok(())
+}
+
+/// A search for a caller that finds nobody is no proof either.
+#[tokio::test]
+async fn a_search_for_a_caller_that_finds_nobody_leaves_it_to_a_person()
+-> Result<(), Box<dyn Error>> {
+    let (shielded, store) = Shielded::storing().await?;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/demographic/person"))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&shielded.world.harness.cdr)
+        .await;
+    let (status, body) = shielded.create().await?;
+    assert!(status.is_server_error(), "{status}: {body}");
+    store.grow_older(Duration::from_mins(6))?;
+    let (status, body) = shielded.create().await?;
+    assert_eq!(StatusCode::CONFLICT, status, "{body}");
+    assert_eq!(1, shielded.sent().await);
+    Ok(())
 }
 
 /// Answers the query for the page from `offset` with one row per uid of `uids`.

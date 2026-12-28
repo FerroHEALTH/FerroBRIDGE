@@ -10,10 +10,11 @@
 //! that finds it held waits for a bound ([`WAIT`]).
 //!
 //! A replica that stops before it sent the person leaves a row that another create
-//! takes over. One that stops after it, or gets no answer, leaves a row that says so.
-//! Once no call can still run ([`GIVEN_UP`]) the next create asks the CDR for the number
-//! of the patient, and where no search is configured a person says so in the failures
-//! queue. R4 leaves two creates of one patient two resources
+//! takes over. One that stops after it, or gets no answer, leaves a row that says so, and
+//! the next create asks the CDR for the number of the patient. Somebody it finds is an
+//! answer at any time. Nobody is one once no call can still run ([`GIVEN_UP`]), and only to
+//! the bridge itself, since a CDR may leave out a person it shields from a caller. What the
+//! CDR does not say, a person says in the failures queue. R4 leaves two creates of one patient two resources
 //! (<https://hl7.org/fhir/R4/http.html#create>); a pseudonym keys one health record, so
 //! this is our own design.
 
@@ -28,18 +29,20 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use super::provision::{self, PATIENT};
-use super::{Call, write};
+use super::{Call, Fetched, write};
 use crate::cdr::CdrClient;
 use crate::cdr::commit::CommitContext;
+use crate::facade::Facade;
 use crate::facade::handlers::search::party::conditional::{Known, known_by_number};
 use crate::facade::handlers::write::store_refusal;
 use crate::facade::ingest::{Cause, Refused};
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::party;
 use crate::facade::programs::Loaded;
-use crate::facade::reply::{self, Refusal};
+use crate::facade::reply::{self, Header, Refusal};
 use crate::failures::queue::Queue;
 use crate::failures::{Failed, Link};
+use crate::identity::ehr::Policy;
 use crate::identity::person::Person;
 use crate::identity::placed::{self, GIVEN_UP, Key, LOOK, Record};
 use crate::identity::store::{Store, StoreError};
@@ -65,14 +68,26 @@ impl Record for Registering {
     const KIND: &'static str = "registering";
 }
 
+/// How far a create is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Stage {
+    /// It sent nothing yet.
+    Looking,
+    /// It sends the person to the CDR.
+    Sending,
+    /// The CDR gave no answer, so it ended and the CDR may hold the person.
+    Unanswered,
+}
+
 /// One create.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Attempt {
     /// What tells it from the others.
     id: String,
-    /// Whether it began to send the person to the CDR.
-    sent: bool,
+    /// How far it is.
+    stage: Stage,
 }
 
 impl Attempt {
@@ -95,6 +110,10 @@ pub(super) struct Registration {
     revision: i64,
     /// The patient.
     person: Person,
+    /// The failures queue, when there is one.
+    queue: Option<Arc<Queue>>,
+    /// What can go on while the patient is not registered.
+    meanwhile: &'static str,
 }
 
 /// What a create finds of its patient.
@@ -121,7 +140,8 @@ pub(super) async fn hold(
     client: &CdrClient,
     (person, document): (&Person, &fhir_types::codec::Value),
 ) -> Result<Registered, Refusal> {
-    let store = call.cx.facade.store_handle();
+    let facade = call.cx.facade;
+    let store = facade.store_handle();
     let named = person.current();
     let name = format!(
         "{}:{}{}",
@@ -134,11 +154,14 @@ pub(super) async fn hold(
         store,
         attempt: Attempt {
             id: uuid::Uuid::new_v4().to_string(),
-            sent: false,
+            stage: Stage::Looking,
         },
         revision: 0,
         person: person.clone(),
+        queue: facade.failures_handle(),
+        meanwhile: meanwhile(facade),
     };
+    let asked = (person, document);
     let started = Instant::now();
     loop {
         let row = placed::read::<Registering>(registration.store.as_ref(), &registration.key)
@@ -146,13 +169,22 @@ pub(super) async fn hold(
             .map_err(|error| store_refusal(&error))?;
         let after = row.as_ref().map(|row| row.revision);
         let other = row.and_then(|row| Some((row.record.by?, row.age)));
-        let is_free = match other {
-            None => true,
-            Some((ref other, age)) if !other.sent => age >= UNSENT,
-            Some((_, age)) if age < GIVEN_UP => false,
-            Some((ref other, _)) => {
-                settled(call, client, (person, document), other).await?;
-                true
+        let is_last = started.elapsed() >= WAIT;
+        let (is_free, wait) = match other {
+            None => (true, WAIT),
+            Some((ref other, age)) if other.stage == Stage::Looking => (age >= UNSENT, WAIT),
+            Some((ref other, age)) => {
+                let left = GIVEN_UP.saturating_sub(age);
+                let is_unanswered = other.stage == Stage::Unanswered;
+                let is_free = if is_unanswered || left.is_zero() || is_last {
+                    settled(call, client, asked, (other, left.is_zero())).await?
+                } else {
+                    false
+                };
+                if is_unanswered && !is_free {
+                    return Err(under_way(left, registration.meanwhile));
+                }
+                (is_free, if is_unanswered { left } else { WAIT })
             }
         };
         if is_free
@@ -163,24 +195,26 @@ pub(super) async fn hold(
         {
             return registration.look(call, client).await;
         }
-        if started.elapsed() >= WAIT {
-            return Err(under_way().into());
+        if is_last {
+            return Err(under_way(wait, registration.meanwhile));
         }
         tokio::time::sleep(LOOK).await;
     }
 }
 
-/// Finds out what became of `other`, a create of `person` that got no answer.
+/// Finds out what became of `other`, a create of `person` that has no answer. `is_over` says
+/// that no call of it can still run. Answers `false` while it may still be stored.
 ///
 /// # Errors
 ///
-/// Returns a `409` when nobody can say it, and the refusal of a search that failed.
+/// Returns a `409` when it is over and nobody can say what became of it, and the refusal of
+/// a search that a repeat may answer.
 async fn settled(
     call: Call<'_>,
     client: &CdrClient,
     (person, document): (&Person, &fhir_types::codec::Value),
-    other: &Attempt,
-) -> Result<(), Refusal> {
+    (other, is_over): (&Attempt, bool),
+) -> Result<bool, Refusal> {
     let facade = call.cx.facade;
     let store = facade.store();
     let queue = facade.failures();
@@ -191,16 +225,31 @@ async fn settled(
         .map_err(refused)?
         .is_some();
     if !is_recorded {
-        match known_by_number(call, client, PATIENT, document).await? {
-            Some(Known::Nobody) => {}
-            Some(Known::One(party)) => {
+        if is_over && is_closed(queue, other).await {
+            return Ok(true);
+        }
+        let known = match known_by_number(call, client, PATIENT, document).await {
+            Err(_) if !is_over => return Ok(false),
+            known => known?,
+        };
+        match known {
+            // NOTE: no specification governs this: our own design; a CDR may leave a person it
+            // shields from a caller out of the rows without a sign.
+            Known::Nobody if is_over && client.on_behalf().is_none() => {}
+            Known::One(party) => {
                 match store.record_party(&party, person.current()).await {
                     // Another create asked too and recorded the person first.
                     Ok(()) | Err(StoreError::Taken { .. }) => {}
                     Err(error) => return Err(refused(error)),
                 }
             }
-            Some(Known::Unclear) | None => return decided(queue, other).await,
+            Known::Nobody | Known::Unclear if !is_over => return Ok(false),
+            Known::Nobody | Known::Unclear => {
+                if let Some(queue) = queue {
+                    list(queue, other).await;
+                }
+                return Err(undecided(queue.is_some(), meanwhile(facade)));
+            }
         }
     }
     if let Some(queue) = queue
@@ -214,58 +263,87 @@ async fn settled(
     {
         tracing::warn!(reason = %crate::indicators::reason(&error), "the entry of a create without an answer could not be resolved");
     }
-    Ok(())
+    Ok(true)
 }
 
-/// Asks a person what became of `other`: lists it in `queue`, until its entry there is
-/// closed.
-async fn decided(queue: Option<&Queue>, other: &Attempt) -> Result<(), Refusal> {
-    const REASON: &str = "a create of a Patient got no answer from the CDR, so nobody can say whether the person is stored, and no create of that patient is stored until somebody does. Look for the person in the CDR. Close this entry only when they are not there: the next create stores them";
+/// Whether a person closed the entry of `other` in `queue`, so the next create may run.
+async fn is_closed(queue: Option<&Queue>, other: &Attempt) -> bool {
+    let Some(queue) = queue else {
+        return false;
+    };
     let key = other.entry();
-    if let Some(queue) = queue {
-        match queue
-            .closed(Lane::FhirFacade, std::slice::from_ref(&key))
-            .await
-        {
-            Ok(closed) if closed.contains(&key) => return Ok(()),
-            Ok(_) => {
-                let failed = Failed {
-                    lane: Lane::FhirFacade,
-                    record_key: &key,
-                    record: "Patient without an id",
-                    reason_code: "a-create-got-no-answer",
-                    reason: REASON,
-                    mapping: None,
-                    place: [None; 3],
-                    composition: None,
-                    run: None,
-                    link: Link::None,
-                    state: State::NeedsDecision,
-                };
-                if let Err(error) = queue.record(&failed).await {
-                    tracing::warn!(reason = %crate::indicators::reason(&error), "a create without an answer could not be kept in the failures queue");
-                }
-            }
-            Err(error) => {
-                tracing::warn!(reason = %crate::indicators::reason(&error), "the failures queue could not be read");
-            }
+    match queue
+        .closed(Lane::FhirFacade, std::slice::from_ref(&key))
+        .await
+    {
+        Ok(closed) => closed.contains(&key),
+        // NOTE: no specification governs this: our own design; an entry that cannot be read is
+        // open, so nobody is stored twice, and it is asked for again.
+        Err(error) => {
+            tracing::warn!(reason = %crate::indicators::reason(&error), "the failures queue could not be read");
+            false
         }
     }
-    Err(reply::refusal(
-        StatusCode::CONFLICT,
-        Issue::error(IssueType::Conflict).diagnosing(
-            "an earlier create of this patient got no answer from the CDR, and this server cannot find out whether the patient is stored, so nothing is stored now. Look for the patient in the CDR: use the one that is there, or have the entry of that create closed in the failures queue and send this again",
-        ),
-    ))
 }
 
-/// Returns the refusal of a create while another one of the same patient is stored.
-fn under_way() -> Refused {
-    Refused::new(
+/// Lists `other`, a create without an answer, in `queue`.
+async fn list(queue: &Queue, other: &Attempt) {
+    let key = other.entry();
+    let failed = Failed {
+        lane: Lane::FhirFacade,
+        record_key: &key,
+        record: "Patient without an id",
+        reason_code: "a-create-got-no-answer",
+        reason: "a create of a Patient got no answer from the CDR, so the person may be stored or not, and no other create of that patient is stored until that is known. The bridge resolves this entry when it finds out. Otherwise look for the person in the CDR. When they are there, update that Patient once with a PUT, and the bridge knows them. Close this entry only when they are not there: the next create then stores them",
+        mapping: None,
+        place: [None; 3],
+        composition: None,
+        run: None,
+        link: Link::None,
+        state: State::NeedsDecision,
+    };
+    if let Err(error) = queue.record(&failed).await {
+        tracing::warn!(reason = %crate::indicators::reason(&error), "a create without an answer could not be kept in the failures queue");
+    }
+}
+
+/// Returns what care can go on with while a patient is not registered.
+///
+/// A result finds its health record by the number of the patient, and no `Patient` is
+/// needed for that.
+fn meanwhile(facade: &Facade) -> &'static str {
+    if facade.settings().ehr_policy == Policy::CreateOnFirstWrite {
+        "This is about the registration alone: results and other clinical data can be sent meanwhile, with the number of the patient in `subject.identifier`"
+    } else {
+        "This is about the registration alone: results and other clinical data can be sent meanwhile, with the number of the patient in `subject.identifier`, when the patient has a health record"
+    }
+}
+
+/// Returns the refusal of a create when nobody can say whether an earlier one of the same
+/// patient is stored; `is_listed` says that a failures queue asks a person.
+fn undecided(is_listed: bool, meanwhile: &str) -> Refusal {
+    let way_out = if is_listed {
+        "When they are not there, whoever runs this server closes the entry `a-create-got-no-answer` in its failures queue, and then this can be sent again"
+    } else {
+        "When they are not there, whoever runs this server starts it again, and then this can be sent again"
+    };
+    reply::refusal(
+        StatusCode::CONFLICT,
+        Issue::error(IssueType::Conflict).diagnosing(format!(
+            "an earlier create of this patient got no answer from the CDR, and this server cannot find out whether the patient is stored, so nothing is stored now. Look for the patient in the CDR. When they are there, use that one: one update of that Patient (`PUT`) tells this server of them. {way_out}. {meanwhile}"
+        )),
+    )
+}
+
+/// Returns the refusal of a create while another one of the same patient may still be
+/// stored, for `wait` at most.
+fn under_way(wait: Duration, meanwhile: &str) -> Refusal {
+    reply::refusals(
         StatusCode::SERVICE_UNAVAILABLE,
-        Issue::error(IssueType::Transient).diagnosing(
-            "another create of this patient is being stored, or got no answer from the CDR, so nothing is stored now: send this again in a few minutes",
-        ),
+        &[Issue::error(IssueType::Transient).diagnosing(format!(
+            "another create of this patient is being stored, or got no answer from the CDR, so nothing is stored now: send this again later. {meanwhile}"
+        ))],
+        &[Header::retry_after(wait)],
     )
 }
 
@@ -303,17 +381,22 @@ impl Registration {
         let Some(party) = recorded.map_err(refused)? else {
             return Ok(None);
         };
+        let known = "this patient is known here and could not be read, so nothing is stored";
         let (demographic, class) = party::reach(client, call.loaded)?;
-        match party::find(demographic, class, &party).await {
-            Ok(Some(_)) => Ok(Some(party)),
-            Ok(None) => {
+        match party::fetch(demographic, class, &party).await {
+            Ok(Fetched::Held(_)) => Ok(Some(party)),
+            // ITS-REST answers a deleted party `204`, so a `404` to a caller is no proof that
+            // the person is gone: a CDR can hide one it shields from them that way.
+            Ok(Fetched::Absent(_)) if client.on_behalf().is_some() => Err(reply::refusal(
+                StatusCode::FORBIDDEN,
+                Issue::error(IssueType::Suppressed).diagnosing(known),
+            )),
+            Ok(Fetched::Deleted | Fetched::Absent(_)) => {
                 self.store.forget_party(&party).await.map_err(refused)?;
                 Ok(None)
             }
             Err(unread) => Err(unread
-                .with_issue(Issue::warning(IssueType::Informational).diagnosing(
-                    "this patient is known here and could not be read, so nothing is stored",
-                ))
+                .with_issue(Issue::warning(IssueType::Informational).diagnosing(known))
                 .into()),
         }
     }
@@ -324,12 +407,28 @@ impl Registration {
     ///
     /// Returns a `503` when another create took the patient over.
     async fn send(&mut self) -> Result<(), Refusal> {
-        self.attempt.sent = true;
+        self.attempt.stage = Stage::Sending;
         match self.put(Some(self.revision)).await {
             Ok(true) => Ok(()),
-            Ok(false) => Err(under_way().into()),
+            Ok(false) => Err(under_way(WAIT, self.meanwhile)),
             Err(error) => Err(store_refusal(&error)),
         }
+    }
+
+    /// Keeps hold of the patient, whom the CDR may have stored without an answer, and lists
+    /// that in the failures queue. Returns what the sender is told.
+    async fn leave_open(mut self) -> Issue {
+        self.attempt.stage = Stage::Unanswered;
+        if let Err(error) = self.put(Some(self.revision)).await {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "that a create got no answer could not be recorded; it is found out after a while");
+        }
+        if let Some(queue) = &self.queue {
+            list(queue, &self.attempt).await;
+        }
+        Issue::warning(IssueType::Informational).diagnosing(format!(
+            "the CDR may have stored the patient all the same. Send this again: this server then looks for them first, and stores nobody twice. When it finds nobody, it stores them after five minutes. {}",
+            self.meanwhile
+        ))
     }
 
     /// Lets go of the patient.
@@ -400,9 +499,9 @@ impl Creation {
             Err(refused) => {
                 let is_open = refused.cause() == Some(Cause::Unanswered);
                 return Err(match registration {
-                    Some(_) if is_open => refused.with_issue(Issue::warning(IssueType::Informational).diagnosing(
-                        "the CDR may have stored the patient all the same. Send this again after five minutes: this server then looks first, and stores nobody twice",
-                    )),
+                    Some(registration) if is_open => {
+                        refused.with_issue(registration.leave_open().await)
+                    }
                     Some(registration) => {
                         registration.end().await;
                         refused
@@ -437,21 +536,21 @@ pub(super) fn standing(party: &str) -> Refusal {
     reply::refusal(
         StatusCode::CONFLICT,
         Issue::error(IssueType::Duplicate).diagnosing(format!(
-            "this patient is stored already as {PATIENT}/{party}, so nothing is stored: read that one, and change it with an update"
+            "somebody is stored already with this number, as {PATIENT}/{party}, so nothing is stored. Read that one and compare the name and the date of birth. The same person: use it. Another person: one of the two numbers is wrong, so correct the number and change nothing of {PATIENT}/{party}"
         )),
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Attempt, Registering};
+    use super::{Attempt, Registering, Stage};
 
     #[test]
     fn a_hold_reads_back_as_it_was_written() {
         let held = Registering {
             by: Some(Attempt {
                 id: String::from("7b0a4c2e-0000-4000-8000-00000000000c"),
-                sent: true,
+                stage: Stage::Unanswered,
             }),
         };
         for row in [held, Registering::default()] {

@@ -1286,6 +1286,10 @@ stable: a demographic root, `WHERE` and `LIKE` over the parameters,
 
 - **`identifier`** matches a bare value whatever its system, so two parties
   that carry it are two entries, and `[system]|[value]` runs `system_query`.
+  Write it for `Patient`: the bridge finds out with it whether a patient is
+  stored [after a create the CDR gave no answer to](../integrate/fhir-facade.md#party-resources).
+  Name the `CLUSTER` of the number once, as the example does, so that the
+  value and the system are those of one number.
 - **`name`** matches a name that starts with the value, ignoring case, as R4
   string search asks. The extension's `LIKE` is case-sensitive, so the value
   is bound three times as a prefix pattern (`jans*`): `$name` as typed,
@@ -1312,6 +1316,7 @@ enabled = true
 
 [facade.party_search.types.Patient]
 query = "SELECT p/uid/value FROM PERSON p WHERE p/details[openEHR-DEMOGRAPHIC-ITEM_TREE.person_details.v2]/items[openEHR-DEMOGRAPHIC-CLUSTER.person_identifier.v2]/items[at0001]/value/id = $identifier ORDER BY p/uid/value ASC"
+system_query = "SELECT p/uid/value FROM PERSON p CONTAINS CLUSTER c[openEHR-DEMOGRAPHIC-CLUSTER.person_identifier.v2] WHERE c/items[at0001]/value/id = $identifier AND c/items[at0001]/value/issuer = $system ORDER BY p/uid/value ASC"
 name_query = "SELECT p/uid/value FROM PERSON p WHERE p/identities/details/items[at0010]/value/value LIKE $name OR p/identities/details/items[at0010]/value/value LIKE $name_lower OR p/identities/details/items[at0010]/value/value LIKE $name_capitalised ORDER BY p/uid/value ASC"
 ```
 

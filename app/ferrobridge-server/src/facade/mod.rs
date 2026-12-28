@@ -459,6 +459,12 @@ impl Facade {
         self.failures.as_deref()
     }
 
+    /// Returns a handle on the failures queue, for work that outlives a request.
+    #[must_use]
+    pub fn failures_handle(&self) -> Option<Arc<crate::failures::queue::Queue>> {
+        self.failures.clone()
+    }
+
     /// Returns the traffic record the facade counts each resource in.
     #[must_use]
     pub fn traffic(&self) -> &crate::traffic::Traffic {
