@@ -374,6 +374,8 @@ struct Lookup {
     answer: Option<String>,
     /// The system and the id of the universal id beside the name of an authority.
     universal: Option<(String, String)>,
+    /// The universal id beside the name of an authority, when it has no URI.
+    untyped: Option<String>,
 }
 
 /// The lengths of a run's records at one point: the writes per resource,

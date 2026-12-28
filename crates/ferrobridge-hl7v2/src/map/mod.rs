@@ -59,7 +59,7 @@ use crate::map::convert::ConvertError;
 use crate::map::encapsulated::MediaTypes;
 use crate::map::maps::Maps;
 use crate::map::notation::NotationError;
-use crate::map::terminology::Terminology;
+use crate::map::terminology::{Contradicted, Terminology};
 use crate::map::zone::{ClockChange, Reading};
 use crate::parse::{Location, Unplaced};
 
@@ -598,8 +598,8 @@ pub enum Outcome {
     AuthorityContradicted {
         /// Where. The system of the universal id is written.
         at: Location,
-        /// The name.
-        authority: String,
+        /// The name and the universal id.
+        names: Contradicted,
     },
     /// A row gated by the identifier registry whose assigning authority more
     /// than one identifier `NamingSystem` registers, so the system stays

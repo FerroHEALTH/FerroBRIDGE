@@ -955,6 +955,7 @@ mod known;
 mod laboratory;
 mod laboratory_places;
 mod lost;
+mod merged_numbers;
 mod number;
 mod own_parties;
 mod patient_index;

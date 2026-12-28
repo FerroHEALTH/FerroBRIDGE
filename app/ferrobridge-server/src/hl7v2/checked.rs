@@ -13,8 +13,9 @@ use ferrobridge_hl7v2::parse::Location;
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::MessageType;
 
+use crate::hl7v2::answer::authority::unsettled;
 use crate::hl7v2::answer::tally::Tally;
-use crate::hl7v2::answer::{Settled, lost, unsettled};
+use crate::hl7v2::answer::{Settled, lost};
 use crate::hl7v2::exchange::local;
 use crate::hl7v2::intake::{self, Trigger};
 use crate::hl7v2::{
@@ -43,6 +44,8 @@ pub(super) struct Checked {
 ///
 /// Returns [`Settled::Unregistered`] for a patient no number of a known authority
 /// names, when the identifier registry left one of PID-3 unsettled,
+/// [`Settled::Contradicted`] for a patient number that is of a domain of the source by
+/// the name of its authority and not by the universal id,
 /// [`Settled::Time`] for the time of a
 /// result that is none, for one whose zone neither the message nor its source
 /// names, for one from after its own message and for a vaccination from before the
@@ -58,7 +61,7 @@ pub(super) fn checked(
     tally.outcomes = mapped.counts();
     let unsettled = unsettled(mapped.outcomes());
     let unsettled_at = number::unsettled_at(mapped.outcomes());
-    let contradicted = number::contradicted_at(mapped.outcomes());
+    let contradicted = number::contradicted(mapped.outcomes());
     if let Some(at) = times::unreadable(inbound.parsed().message()) {
         return Err(Settled::Time(times::Fault::Unreadable(at)));
     }
@@ -102,17 +105,24 @@ pub(super) fn checked(
     let mut bundle = mapped.into_bundle();
     pending::leave_out(&mut bundle, &pending);
     absent::state(&mut bundle, &bare, (&words, &judged));
+    let domains = mllp.domains();
+    let without_id = number::without_id(&contradicted, &domains);
+    if !without_id.is_empty() {
+        return Err(Settled::Contradicted(without_id));
+    }
     let system = mllp.patient_number_system.as_deref();
     number::identify(&mut bundle, message, system, &origins).map_err(Settled::PatientNumber)?;
-    let domains = mllp.domains();
     let beside = number::set_aside(&mut bundle, message, (&origins, &domains), &unsettled_at);
     if !beside.is_known && !unsettled.is_empty() {
         return Err(Settled::Unregistered(unsettled));
     }
     tally.asides.extend(number::told(beside.at, number::ASIDE));
+    let contradicted = contradicted.into_iter().map(|(at, _)| at).collect();
     tally
         .asides
         .extend(number::told(contradicted, number::CONTRADICTED));
+    let untyped = number::untyped(message);
+    tally.asides.extend(number::told(untyped, number::UNTYPED));
     if let Some(trigger @ (Trigger::Upsert | Trigger::Merge)) = intake::trigger(message) {
         let foreign = number::foreign(&mut bundle, message, (&origins, &domains));
         tally.asides.extend(number::told(foreign, number::FOREIGN));

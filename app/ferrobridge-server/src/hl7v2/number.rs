@@ -19,6 +19,8 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::map::Outcome;
+use ferrobridge_hl7v2::map::terminology::Contradicted;
+use ferrobridge_hl7v2::parse::authority::Authority;
 use ferrobridge_hl7v2::parse::{Component, Field, Location, Message, Repetition};
 use fhir_types::codec::Value;
 
@@ -45,16 +47,23 @@ pub struct Refusal {
 }
 
 /// What the sender is told of a number whose system is not known.
-pub(super) const ASIDE: &str = "this patient number is not stored, and another one says who the patient is: it names no assigning authority, or one that no identifier NamingSystem on the terminology server registers, or more than one. To hand it on to the patient index, register its authority there and name its identifier system in the patient_domains of the source, after that of the sender's own numbers";
+pub(super) const ASIDE: &str = "this patient number is not stored, and another one says who the patient is: it names no assigning authority, or one that no identifier NamingSystem on the terminology server registers, or more than one. Only when each number of that authority is of one person alone, which a number of an insurer or a family is not, can it be handed on to the patient index: register the authority there and name its identifier system in the patient_domains of the source, after that of the sender's own numbers";
 
 /// What the sender is told of a number of an authority that is not one of its source.
-pub(super) const FOREIGN: &str = "this patient number is not handed on to the patient index, and another one says who the patient is: its identifier system is not in the patient_domains of the source. To hand it on, name it there, after that of the sender's own numbers";
+pub(super) const FOREIGN: &str = "this patient number is not handed on to the patient index, and another one says who the patient is: its identifier system is not in the patient_domains of the source. Name it there, after that of the sender's own numbers, only when each number of that authority is of one person alone, which a number of an insurer or a family is not";
 
 /// What the sender is told of a prior number that a merge leaves as it is.
-pub(super) const UNMERGED: &str = "this prior patient number is not merged: a merge takes one prior number, of the authority that numbers the patient in PID-3 and is in the patient_domains of the source. Send a message for each further number of that authority";
+pub(super) const UNMERGED: &str = "this prior patient number is not merged: a merge takes one prior number, of the authority that numbers the patient in PID-3 and is in the patient_domains of the source, and never merges a number into itself. Send a message for each further number of that authority";
 
 /// What the sender is told of an authority whose name says another than its universal id.
 pub(super) const CONTRADICTED: &str = "the name of this assigning authority is registered on the terminology server for another identifier system than its universal id names. The universal id says whose number it is, and the name is not used. If both are of one authority, add the universal id to the NamingSystem of the name";
+
+/// What the sender is told of an authority whose universal id is an OID of another type.
+pub(super) const UNTYPED: &str = "the universal id of this assigning authority has the form of an OID and its type is not ISO, so it was not read as one: what the terminology server registers for the name says whose number this is. Send ISO as the type of the universal id";
+
+/// The fields of the PID that number the patient: the list, and the two fields it
+/// took the place of.
+const OF_PATIENT: [usize; 3] = [3, 2, 4];
 
 /// The fields of the PID whose numbers become identifiers of the patient, the list
 /// first.
@@ -167,15 +176,54 @@ pub(super) fn unsettled_at(outcomes: &[Outcome]) -> Vec<Location> {
     found
 }
 
-/// Returns the place of each number of `outcomes` whose authority has a name that is
-/// registered for another system than its universal id names.
-pub(super) fn contradicted_at(outcomes: &[Outcome]) -> Vec<Location> {
-    let mut found = Vec::new();
+/// Returns the place and the authority of each number of `outcomes` whose authority has
+/// a name that is registered for another system than its universal id names.
+pub(super) fn contradicted(outcomes: &[Outcome]) -> Vec<(Location, Contradicted)> {
+    let mut found: Vec<(Location, Contradicted)> = Vec::new();
     for outcome in outcomes {
-        if let Outcome::AuthorityContradicted { at, .. } = outcome
-            && !found.contains(at)
+        if let Outcome::AuthorityContradicted { at, names } = outcome
+            && !found.iter().any(|(held, _)| held == at)
         {
-            found.push(at.clone());
+            found.push((at.clone(), names.clone()));
+        }
+    }
+    found
+}
+
+/// Returns those of `contradicted` that number a patient in one of `domains` by the
+/// name, while the registry says of no other authority that it has the universal id.
+///
+/// Such a number can be of the source itself, so no other number of the message says
+/// who the patient is before a person has settled whose it is: the patient index can
+/// know nobody by that other one, and a second record would begin.
+pub(super) fn without_id(
+    contradicted: &[(Location, Contradicted)],
+    domains: &Domains,
+) -> Vec<(Location, Contradicted)> {
+    let is_open = |(at, names): &&(Location, Contradicted)| {
+        let is_number = at.segment == "PID" && at.field.is_some_and(|at| OF_PATIENT.contains(&at));
+        let is_elsewhere = !names.systems.is_empty() && !names.systems.contains(&names.registered);
+        is_number && !is_elsewhere && domains.holds(&names.registered) && !domains.holds(&names.uri)
+    };
+    contradicted.iter().filter(is_open).cloned().collect()
+}
+
+/// Returns the place of each number of a patient in `message` whose authority has a
+/// name, and beside it an OID that its type does not say to be one.
+pub(super) fn untyped(message: &Message) -> Vec<Location> {
+    let pids = message.segments().iter().filter(|one| one.id() == "PID");
+    let mut found = Vec::new();
+    for (sequence, _) in (1_usize..).zip(pids) {
+        for field in OF_PATIENT {
+            for (place, number) in (1_usize..).zip(repetitions(message, sequence, field)) {
+                let hd = number
+                    .component(4)
+                    .filter(|hd| hd.subcomponent(1).is_some());
+                let authority = hd.and_then(|hd| Authority::of(|part| hd.subcomponent(part)));
+                if number.text().is_some() && authority.is_some_and(|one| one.is_untyped_oid()) {
+                    found.push(place_of(sequence, field, place));
+                }
+            }
         }
     }
     found

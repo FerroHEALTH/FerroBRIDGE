@@ -121,27 +121,61 @@ bridge asks about the number as it came: whether the domain and the number
 exist is the identity source's to say, and one it does not know is answered
 `AE` too.
 
-### More than one number in PID-3
+### More than one number of a patient
 
 PID-3 repeats, so a patient can come with the number of an insurer, a national
 register or another hospital beside your own. **The number in the first of the
 `patient_domains` that PID-3 has one in says who the patient is**, wherever it
-stands in the field. The others never do, and they never refuse the message:
+stands in the field. The others never do, and they refuse the message in one case
+alone, [a name without its OID](#a-registered-name-without-its-oid):
 
 | The other number | What happens to it |
 |---|---|
 | Of another domain in `patient_domains` | Handed on to the patient index with a registration |
 | Of a registered authority outside `patient_domains` | Not handed on. A registration is answered with a warning at its place in PID-3 |
-| Of an authority the terminology server does not register, or registers more than once | Not stored and asked of nobody. A warning at its place in PID-3 |
+| Of an authority the terminology server does not register, or registers for more than one system by its name or its universal id | Not stored and asked of nobody. A warning at its place in PID-3 |
 | Without an authority | The same, when the source names no `patient_number_system` or PID-3 has a number of that system already |
 | A second number in the same domain | The first in the field decides, and a registration hands on both |
 | The same number twice, such as once as `PI` and once as `MR` | One number: its type (CX.5) decides nothing |
+
+**PID-2 and PID-4 count too.** HL7 v2 keeps these two older fields beside PID-3, and
+their numbers are identifiers of the patient like those of PID-3. Of two numbers in
+one domain, the one of PID-2 comes first, then PID-3, then PID-4. A merge alone takes
+the number that goes on from PID-3.
 
 A warning names the place and never the number. With no number in
 `patient_domains`, the message is answered `AE` and names each authority that is
 not registered. To take the numbers of an authority, load an identifier
 `NamingSystem` for it on the terminology server and add its system to
 `patient_domains`, after your own: a domain listed there can say who a patient is.
+**Do that only for an authority that gives each number to one person alone.** The number
+of an insurance policy can be of a whole family, and such a domain would bring the
+results of one of them into the record of another.
+
+An OID says whose number it is only with the type `ISO`
+(`123^^^HOSPITAL&2.999.1.1&ISO`). With another type or none the name decides, and the
+answer warns at the place. When the terminology server registers that OID for another
+system than the name, neither decides, and the number is one of an authority that is
+not registered.
+
+#### A registered name without its OID
+
+A sender writes `123^^^HOSPITAL&2.999.1.1&ISO`. The terminology server registers
+`HOSPITAL` for a system in the `patient_domains` of the source, and nobody registered
+`2.999.1.1`. Then the number is of your hospital, or of another one that uses the same
+name, and the bridge cannot tell which. The message is answered `AR`, whatever other
+numbers it has, and enters the failures queue as `authority-without-universal-id`. The
+sender keeps it, and its messages wait until you do one of two things:
+
+- **Both are of one authority**, as they mostly are: add the OID to the `NamingSystem` of
+  the name, as a `uniqueId` of the type `oid` ([an example](upgrades.md#an-authority-with-a-name-and-an-oid-0047)).
+- **They are of two**: register the OID in a `NamingSystem` of its own. The number is
+  then one of a registered authority outside `patient_domains`.
+
+The messages are taken when they are sent again, at most `authority_max_age` (10 minutes
+unless set) after the change. **Do not add `urn:oid:2.999.1.1` to `patient_domains`.**
+The messages would be taken, and every patient would be registered a second time, under
+the OID.
 
 A terminology server that cannot be reached refuses the message with `AR`, since
 the number it was asked about can be the one that decides.
@@ -240,7 +274,9 @@ analyser sends the bare number somebody typed or scanned.
 The number is asked of the identity source in that system, as it came. Only
 trailing blanks are left out, since they say nothing in HL7 v2 (`ST`, "trailing
 blanks optional", v2.5.1 §2.A.1.74). A number that names its authority is read as the
-message says, and the setting leaves it alone.
+message says, and the setting leaves it alone. Set it only for a source whose bare
+numbers are all of that system: beside a number of an authority nobody registered, the
+bare one decides. For an engine that sends for two hospitals, leave it empty.
 
 | PID-3 | Answer | In the failures queue |
 |---|---|---|
@@ -433,8 +469,14 @@ the patient with the identity source and ensure its one EHR
   assigning authority: the first of the source's `patient_domains` that has a
   number in both fields, whatever other numbers stand beside them. Without such a
   pair the message is answered `AE` at MRG-1, or at PID-3 when that has no number
-  in `patient_domains`. A warning names each other number in MRG-1, which is not
-  merged.
+  in `patient_domains`, and nobody is merged. A warning names each other number in
+  MRG-1, which is not merged.
+  - Two authorities are one when their ISO or UUID universal ids are the same. Without
+    such an id the name, the universal id and its type all have to be the same.
+  - A number that PID-2, PID-3 and PID-4 have from two authorities merges nobody.
+  - A number is never merged into itself: the next pair is taken, or none.
+- A24, A30, A37 and A43, which link, merge, unlink or move patients, are answered `AR`
+  and change nothing. Do in the patient index by hand what they ask.
 - A [repeated message](#a-repeated-message) stores nothing again. Another
   message under the same MSH-10 is an event of its own. An event stamped
   (EVN-2, or MSH-7 when EVN-2 has no time) before the one its patient already applied or waits on is
@@ -1110,6 +1152,7 @@ ERR-8.
 | Another delivery of the same message is still being stored | `AR` | `207`, naming the entries |
 | Somebody has a draft of the composition open that the message would change | `AE` | `207`. Nothing is wrong with the message, but a draft can stay open for days, and a sender that repeats would hold up its other messages |
 | A patient trigger names no identifier its event can be keyed by, or MRG-1 names another assigning authority than PID-3 | `AE` | `101` at PID-3 or MRG-1 |
+| The name of the assigning authority is registered for a system in `patient_domains`, and its OID or UUID is registered nowhere ([a name without its OID](#a-registered-name-without-its-oid)) | `AR` | `207` at the number |
 | MSH-10 empty | `AE` | `101` at MSH-10 |
 | A result whose message names no clinician, from a sender that is no device | `AE` | `101` at OBX^1^16 |
 | The time of a result, its order or its specimen (OBX-14, OBR-7, OBR-8, SPM-17) is there and is no time | `AE` | `102` at that field |

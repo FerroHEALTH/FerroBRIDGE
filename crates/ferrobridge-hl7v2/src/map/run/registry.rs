@@ -18,7 +18,7 @@ use crate::map::maps::Row;
 use crate::map::run::datum::Datum;
 use crate::map::run::write::resolve_path;
 use crate::map::run::{Base, Lookup, Pending, Run, Scope};
-use crate::map::terminology::{Registry, Terminology};
+use crate::map::terminology::{Contradicted, Registry, Terminology};
 use crate::map::{MapError, Outcome, RowRef};
 use crate::parse::Location;
 use crate::parse::authority::Authority;
@@ -31,7 +31,8 @@ impl<'a> Run<'a> {
     /// system itself: alone, the row applies as written. With a namespace id
     /// beside it the write waits for the registry, which can hold both for one
     /// system ([`Run::register`]). Any other `HD` names its assigning authority
-    /// by the namespace id, else the universal id, and waits too.
+    /// by the namespace id, else the universal id, and waits too. A universal id beside
+    /// the name that has no URI is asked for as well, so it can contradict the name.
     ///
     /// # Errors
     ///
@@ -51,6 +52,8 @@ impl<'a> Run<'a> {
         }
         // NOTE: HL7 v2.5 §2.A.33: HD.1 names the same entity as HD.2 and HD.3 when all are valued.
         let universal = uri.zip(text(2)).map(|(uri, id)| (uri, String::from(id)));
+        let untyped = text(1).and(text(2)).filter(|_| universal.is_none());
+        let untyped = untyped.map(String::from);
         let Some(authority) = text(1).or_else(|| text(2)).map(String::from) else {
             return Ok(());
         };
@@ -75,6 +78,7 @@ impl<'a> Run<'a> {
             row: reference.clone(),
             answer: universal.as_ref().map(|(uri, _)| uri.clone()),
             universal,
+            untyped,
         });
         self.write(
             &leaf,
@@ -134,6 +138,7 @@ impl<'a> Run<'a> {
             row: reference.clone(),
             answer: Some(sent.to_owned()),
             universal: None,
+            untyped: None,
         });
         self.write(leaf, Pending::Registry { lookup }, at, reference, false);
     }
@@ -152,6 +157,8 @@ impl<'a> Run<'a> {
     /// whatever its name is registered for, which is
     /// [`Outcome::AuthorityContradicted`] when it is another; only when the
     /// registry holds the name and the id for one system is it that one.
+    /// A universal id without a URI leaves the system to the name, unless the registry
+    /// holds the id for another one: then it is [`Outcome::RegistryAmbiguous`].
     /// For a code system both are
     /// [`Outcome::CodeSystemUnresolved`], and the system stays as it was
     /// sent. With no terminology server each is [`Outcome::NoTerminology`].
@@ -181,6 +188,7 @@ impl<'a> Run<'a> {
         let mut searches = 0usize;
         for lookup in &self.lookups {
             let id = lookup.universal.as_ref().map(|(_, id)| id);
+            let id = id.or(lookup.untyped.as_ref());
             for name in core::iter::once(&lookup.name).chain(id) {
                 let key = (lookup.registry, name.clone());
                 if answered.contains_key(&key) {
@@ -210,16 +218,29 @@ impl<'a> Run<'a> {
                 let [system] = systems else {
                     continue;
                 };
-                if held(id) == systems {
+                let of_id = held(id);
+                if of_id == systems {
                     lookup.answer = Some(system.clone());
                 } else if system != uri {
                     outcomes.push(Outcome::AuthorityContradicted {
                         at: lookup.at.clone(),
-                        authority: lookup.name.clone(),
+                        names: Contradicted {
+                            name: lookup.name.clone(),
+                            registered: system.clone(),
+                            id: id.clone(),
+                            uri: uri.clone(),
+                            systems: of_id.to_vec(),
+                        },
                     });
                 }
             } else if let [system] = systems {
-                lookup.answer = Some(system.clone());
+                let of_id = lookup.untyped.as_ref().map_or_default(held);
+                if of_id.is_empty() || of_id.contains(system) {
+                    lookup.answer = Some(system.clone());
+                } else {
+                    let both = [systems, of_id].concat();
+                    outcomes.push(unsettled(lookup, &both));
+                }
             } else {
                 outcomes.push(unsettled(lookup, systems));
             }
@@ -229,8 +250,8 @@ impl<'a> Run<'a> {
     }
 }
 
-/// Returns the outcome of `lookup`, whose name the registry holds under
-/// `systems`, none or several.
+/// Returns the outcome of `lookup`, which the registry holds under `systems`,
+/// none or several.
 fn unsettled(lookup: &Lookup, systems: &[String]) -> Outcome {
     let at = lookup.at.clone();
     let row = lookup.row.clone();

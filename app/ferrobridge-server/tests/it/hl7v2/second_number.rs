@@ -9,9 +9,12 @@ use std::error::Error;
 
 use wiremock::ResponseTemplate;
 
-use super::{CONTROL_ID, PATIENTS, Running, face_settings, oru_r01, segments};
+use super::{CONTROL_ID, PATIENTS, Running, adt_a01, face_settings, oru_r01, segments};
 use crate::facade::ehr_body;
 use crate::support::PIX_PATH;
+
+/// A second domain of the sender, such as that of a national register.
+const REGISTER: &str = "urn:oid:2.999.77";
 
 /// The number of the patient in the domain of the sender.
 const OWN: &str = "synthetic-subject-0001^^^&2.999.1&ISO^MR";
@@ -20,13 +23,25 @@ const OWN: &str = "synthetic-subject-0001^^^&2.999.1&ISO^MR";
 /// [`PATIENTS`] for a bare number when `is_named` holds, and returns the answer,
 /// what the identity source was asked and how much was committed.
 async fn sent(numbers: &str, is_named: bool) -> Result<(String, String, usize), Box<dyn Error>> {
+    let system = is_named.then_some(PATIENTS);
+    answered(&oru_r01(CONTROL_ID), numbers, (system, &[PATIENTS])).await
+}
+
+/// Sends `message` with `numbers` as its PID-3, to a source that names `system` for a
+/// bare number and `domains` for its patients, and returns what [`sent`] does.
+async fn answered(
+    message: &[u8],
+    numbers: &str,
+    (system, domains): (Option<&str>, &[&str]),
+) -> Result<(String, String, usize), Box<dyn Error>> {
     let mut lane = face_settings(true);
-    if is_named {
-        lane.source()["patient_number_system"] = serde_json::json!(PATIENTS);
+    lane.source()["patient_domains"] = serde_json::json!(domains);
+    if let Some(system) = system {
+        lane.source()["patient_number_system"] = serde_json::json!(system);
     }
     let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
     let running = Running::start_with(lane, lookup).await?;
-    let text = String::from_utf8(oru_r01(CONTROL_ID))?;
+    let text = String::from_utf8(message.to_vec())?;
     assert!(text.contains(OWN), "the fixture's PID-3");
     let ack = running
         .send(text.replacen(OWN, numbers, 1).as_bytes())
@@ -83,14 +98,105 @@ async fn an_authority_with_a_name_and_an_oid_is_the_one_of_its_oid() -> Result<(
     Ok(())
 }
 
-/// The name of the hospital beside the OID of another is the other's number.
+/// The name is of the domain of the source, and nobody registered the OID beside it: it
+/// is the hospital itself, or another one of that name. Until a person says which, the
+/// sender keeps the message, and no number of a second domain says who the patient is.
 #[tokio::test]
-async fn the_name_of_the_source_never_covers_the_oid_of_another() -> Result<(), Box<dyn Error>> {
-    let (ack, asked, committed) = sent("10234^^^NORTH&2.999.66&ISO^MR", false).await?;
-    let refused = vec![format!("MSA|AE|{CONTROL_ID}")];
-    assert_eq!(refused, segments(&ack, "MSA"), "{ack}");
-    assert_eq!("", asked);
-    assert_eq!(0, committed);
+async fn a_registered_name_with_an_unregistered_oid_is_ar_and_says_what_to_add()
+-> Result<(), Box<dyn Error>> {
+    let alone = "10234^^^NORTH&2.999.66&ISO^MR";
+    let first = format!("{alone}~N-8^^^&2.999.77&ISO^NI");
+    let second = format!("N-8^^^&2.999.77&ISO^NI~{alone}");
+    // The name alone is of the hospital, and still not what the OID says.
+    let named = format!("{alone}~10235^^^NORTH^MR");
+    let domains = [PATIENTS, REGISTER];
+    for message in [oru_r01(CONTROL_ID), adt_a01(CONTROL_ID)] {
+        for (numbers, domains) in [
+            (alone, &domains[..1]),
+            (first.as_str(), &domains[..]),
+            (second.as_str(), &domains[..]),
+            (named.as_str(), &domains[..1]),
+        ] {
+            let (ack, asked, committed) = answered(&message, numbers, (None, domains)).await?;
+            let refused = vec![format!("MSA|AR|{CONTROL_ID}")];
+            assert_eq!(refused, segments(&ack, "MSA"), "{numbers}: {ack}");
+            let errors = segments(&ack, "ERR");
+            let [error] = errors.as_slice() else {
+                return Err(format!("{numbers}: one ERR, got {ack}").into());
+            };
+            for said in [
+                "ERR||PID^1^3",
+                "assigning authority NORTH with the universal id 2.999.66",
+                PATIENTS,
+                "uniqueId of the type oid with the value 2.999.66",
+                "Do not add urn:oid:2.999.66 to the patient_domains",
+            ] {
+                assert!(error.contains(said), "{said}: {error}");
+            }
+            assert!(!ack.contains("10234"), "no number is repeated: {ack}");
+            assert_eq!("", asked, "{numbers}");
+            assert_eq!(0, committed, "{numbers}");
+        }
+    }
+    Ok(())
+}
+
+/// The OID is one the source names for its patients, so the name beside it is told alone.
+#[tokio::test]
+async fn an_oid_in_the_domains_of_the_source_decides_beside_the_name_of_another_domain()
+-> Result<(), Box<dyn Error>> {
+    let numbers = "synthetic-subject-0001^^^NORTH&2.999.77&ISO^NI";
+    let domains = [PATIENTS, REGISTER];
+    let message = oru_r01(CONTROL_ID);
+    let (ack, asked, _) = answered(&message, numbers, (None, &domains)).await?;
+    let taken = vec![format!("MSA|AA|{CONTROL_ID}")];
+    assert_eq!(taken, segments(&ack, "MSA"), "{ack}");
+    let warned = segments(&ack, "ERR");
+    assert!(warned.iter().any(|error| error.contains("|W|")), "{ack}");
+    assert!(asked.contains(REGISTER), "{asked}");
+    Ok(())
+}
+
+// NOTE: HL7 table 0301 names an OID `ISO`; any other type leaves HD.2 without a system.
+#[tokio::test]
+async fn an_oid_of_a_wrong_or_empty_type_is_told_beside_the_name_that_decides()
+-> Result<(), Box<dyn Error>> {
+    for (id, is_told) in [
+        ("2.999.66&iso", true),
+        ("2.999.66&L", true),
+        ("2.999.66", true),
+        ("north.example.org&DNS", false),
+    ] {
+        let numbers = format!("synthetic-subject-0001^^^NORTH&{id}^MR");
+        let (ack, asked, committed) = sent(&numbers, false).await?;
+        let taken = vec![format!("MSA|AA|{CONTROL_ID}")];
+        assert_eq!(taken, segments(&ack, "MSA"), "{id}: {ack}");
+        let warned = segments(&ack, "ERR").iter().any(|error| {
+            error.starts_with("ERR||PID^1^3^1|") && error.contains("|W|") && error.contains("ISO")
+        });
+        assert_eq!(is_told, warned, "{id}: {ack}");
+        assert!(asked.contains(PATIENTS), "{id}: {asked}");
+        assert_eq!(1, committed, "{id}");
+    }
+    Ok(())
+}
+
+/// A number of an insurer can be of a whole family, so no warning asks for it without
+/// saying so.
+#[tokio::test]
+async fn a_warning_asks_for_a_domain_of_one_person_for_each_number_alone()
+-> Result<(), Box<dyn Error>> {
+    let numbers = format!("{OWN}~X-7^^^INSURER^HC~X-8^^^NORTHHOSP^MR");
+    let message = adt_a01(CONTROL_ID);
+    let (ack, _, _) = answered(&message, &numbers, (None, &[PATIENTS])).await?;
+    let asides: Vec<&str> = segments(&ack, "ERR")
+        .into_iter()
+        .filter(|error| error.contains("patient_domains"))
+        .collect();
+    assert_eq!(2, asides.len(), "one of each kind: {ack}");
+    for aside in asides {
+        assert!(aside.contains("of one person alone"), "{aside}");
+    }
     Ok(())
 }
 

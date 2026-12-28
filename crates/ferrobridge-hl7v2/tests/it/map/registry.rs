@@ -208,6 +208,35 @@ async fn an_authority_is_read_by_its_universal_id_and_by_its_name_alone_without_
     }
 }
 
+/// A universal id without a URI leaves the system to the name, unless the registry holds
+/// the id for another authority: then nothing says whose number it is.
+#[tokio::test]
+async fn a_name_never_decides_against_a_universal_id_the_registry_holds_for_another() {
+    const ELSEWHERE: &str = "http://example.org/fhir/sid/other";
+    for id in ["2.999.2&iso", "2.999.2&L", "2.999.2", "group.example&DNS"] {
+        let written = id.split('&').next().unwrap_or_default();
+        let message = admission(&format!("PAT-0002^^^NORTHHOSP&{id}^MR"));
+        for (of_id, expected) in [
+            (None, Some(NORTHHOSP)),
+            (Some(NORTHHOSP), Some(NORTHHOSP)),
+            (Some(ELSEWHERE), None),
+        ] {
+            let mut registered = vec![("NORTHHOSP", NORTHHOSP)];
+            registered.extend(of_id.map(|system| (written, system)));
+            let (mapped, _) = mapped_against(&message, &registered).await;
+            let is_unsettled = mapped.outcomes().iter().any(|outcome| {
+                matches!(
+                    outcome,
+                    Outcome::RegistryAmbiguous { systems, .. }
+                        if *systems == [NORTHHOSP, ELSEWHERE]
+                )
+            });
+            assert_eq!(expected.is_none(), is_unsettled, "{id} {of_id:?}");
+            assert_eq!(expected.map(String::from), system(mapped), "{id} {of_id:?}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_universal_id_names_its_system_without_a_terminology_server() {
     let mapped = map(
