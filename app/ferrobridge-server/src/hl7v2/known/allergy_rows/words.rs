@@ -50,9 +50,8 @@ fn in_words<'a>(held: &[&'a Allergy]) -> BTreeMap<&'a str, &'a Allergy> {
 /// nothing tells whether it names an allergen.
 fn still_in_words(before: &[&Allergy], held: &[&Allergy]) -> bool {
     let mut doubted = held.iter().filter(|one| !one.is_known);
-    doubted.any(|one| {
-        one.resource.is_some() && before.iter().any(|was| was.resource == one.resource)
-    })
+    doubted
+        .any(|one| one.resource.is_some() && before.iter().any(|was| was.resource == one.resource))
 }
 
 /// Returns what the failures queue knows the entry of `those` allergies by, `None` when there
