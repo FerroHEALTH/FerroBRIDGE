@@ -283,11 +283,14 @@ fn coding(sent: &Type<'_>, system: &str) -> Value {
 /// Returns the type that was `sent`, of which the maps wrote `mapped`, and the other ways to know
 /// it by ([`Types`]).
 ///
-/// A code the maps read in [`TABLE`] is known by the code alone. The name they write is the one
-/// the terminology server gives, which a message that leaves the system out does not have.
-/// The last ways are those of a sender that says more than it did: a code with a name is also
-/// the code alone, and a code that names [`TABLE`] is also the code of the sender. Each has
-/// the code and never the name alone, so another name on one code stays another type.
+/// A code the terminology server knows in [`TABLE`] is known by the code alone. The maps then
+/// write the name of the table and no text, which a message that leaves the system out does not
+/// have. One the server does not know keeps the name of the sender and the system as it was sent.
+///
+/// The last ways are those of a sender that says more or less than it did: a code with a name is
+/// also the code alone, a code that names [`TABLE`] is also the code of the sender, and that one
+/// is also the code of the table. Each has the code and never the name alone, so another name on
+/// one code stays another type.
 fn ways(mapped: &BTreeMap<String, Value>, sent: &Type<'_>) -> Vec<Value> {
     let as_mapped = Value::Object(mapped.clone());
     let code = one_blank(sent.code);
@@ -310,7 +313,7 @@ fn ways(mapped: &BTreeMap<String, Value>, sent: &Type<'_>) -> Vec<Value> {
     let tabled = Value::Object(BTreeMap::from([tabled]));
     let mut ways = Vec::new();
     if !sent.is_kept() {
-        if written == Some(TABLE) {
+        if written == Some(TABLE) && !mapped.contains_key("text") {
             ways.push(tabled.clone());
         }
         ways.push(as_mapped);
@@ -326,7 +329,15 @@ fn ways(mapped: &BTreeMap<String, Value>, sent: &Type<'_>) -> Vec<Value> {
     }
     ways.push(tabled);
     let mut each: Vec<Value> = ways.first().map(spelled).into_iter().collect();
-    let mut more = vec![bare.under(system)];
+    let mut more = Vec::new();
+    if !is_tabled {
+        more.push(bare.under(system));
+    }
+    if is_tabled || sent.is_own() {
+        for of_table in [TABLE_NAME, TABLE] {
+            more.extend([sent.under(of_table), bare.under(of_table)]);
+        }
+    }
     if is_tabled {
         more.extend([sent.under(LOCAL), bare.under(LOCAL)]);
     }
@@ -521,6 +532,24 @@ mod tests {
         serde_json::from_str(text).expect("JSON")
     }
 
+    /// The ways to know `code` with `name` by as a code of the table that the terminology server
+    /// does not know there, under each name of the table: with its name and alone.
+    fn of_the_table(code: &str, name: &str) -> Vec<Value> {
+        let systems = [super::TABLE_NAME, super::TABLE].into_iter();
+        let ways = systems.flat_map(|system| {
+            [
+                format!(
+                    r#"{{"coding":[{{"code":"{code}","display":"{name}","system":"{system}"}}],"text":"{name}"}}"#
+                ),
+                format!(
+                    r#"{{"coding":[{{"code":"{code}","system":"{system}"}}],"text":"{}"}}"#,
+                    code.to_lowercase()
+                ),
+            ]
+        });
+        ways.map(|way| json(&way)).collect()
+    }
+
     // A report of an earlier release is known by what the maps made of its specimen, so a type
     // that reads as another one would store the report a second time.
     #[test]
@@ -535,7 +564,8 @@ mod tests {
             let table = json(&TABLED.replace("LIQ", "WANG"));
             let known = spelled(&json(local));
             let coded = json(r#"{"coding":[{"code":"WANG","system":"L"}],"text":"wang"}"#);
-            let expected = vec![known, json(local), json(bare), table, coded];
+            let mut expected = vec![known, json(local), json(bare), table, coded];
+            expected.extend(of_the_table("WANG", "slijmvlies"));
             assert_eq!(&expected, ways, "{sent}");
         }
     }
@@ -557,25 +587,27 @@ mod tests {
             let mut known = vec![spelled(&json(local))];
             known.extend(expected.into_iter().map(json));
             known.push(json(coded));
+            known.extend(of_the_table("LIQ", "liquor"));
             assert_eq!(&known, ways, "{sent}");
         }
         let own = local.replace(r#""L""#, r#""99LAB""#);
         let of_own = coded.replace(r#""L""#, r#""99LAB""#);
-        let table = "http://terminology.hl7.org/CodeSystem/v2-0487";
-        let of_table = coded.replace(r#""L""#, &format!(r#""{table}""#));
         let known = local.replace("Liquor", "liquor");
+        let mut of_table = vec![json(TABLED)];
+        of_table.extend(of_the_table("LIQ", "liquor"));
+        of_table.extend([json(&known), json(coded)]);
         for (sent, mapped, expected) in [
+            ("LIQ^Liquor^HL70487", TABLED, of_table),
             (
-                "LIQ^Liquor^HL70487",
-                TABLED,
-                vec![TABLED, &*of_table, &*known, coded],
+                "LIQ^Liquor^99LAB",
+                &*own,
+                vec![json(&own), json(TABLED), json(&of_own)],
             ),
-            ("LIQ^Liquor^99LAB", &*own, vec![&*own, TABLED, &*of_own]),
         ] {
             let (kind, named) = named(sent, mapped, false);
             assert_eq!(json(mapped), kind, "{sent}");
             assert!(named.told.is_empty(), "{sent}");
-            let mut expected: Vec<Value> = expected.into_iter().map(json).collect();
+            let mut expected = expected;
             let first = spelled(&expected[0]);
             if first != expected[0] {
                 expected.insert(0, first);

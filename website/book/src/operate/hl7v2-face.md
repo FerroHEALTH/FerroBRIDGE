@@ -425,8 +425,9 @@ one of SPM-4 above: the name of the laboratory is shown, and its code stands und
   `LIQ&Liquor`, is another specimen. With `HL70487` the code alone counts, so
   `LIQ&Ascites&HL70487` after `LIQ&Liquor&HL70487` is the same specimen, and so is `LIQ&Ascites`
   without `HL70487` or with `L`: the report shows the name of the table, and the `AA` says that the
-  name of the laboratory is not stored. A laboratory with several specimens in one order sends a
-  specimen number (SPM-2).
+  name of the laboratory is not stored. A code that the terminology server does not know in the
+  table keeps the name of the laboratory, and then another name is another specimen here too. A
+  laboratory with several specimens in one order sends a specimen number (SPM-2).
 - **An `SPM` goes first.** Nothing of OBR-15 is stored beside one. The sender is told when the
   order names another type or body site than the `SPM`, and when it says something the `SPM`
   leaves out.
