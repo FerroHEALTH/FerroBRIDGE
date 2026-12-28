@@ -5,13 +5,13 @@
 
 **Audience:** anyone who decides whether a lane fits, before installing it.
 
-This page describes v0.0.44, the release you can download. It says for each
+This page describes v0.0.45, the release you can download. It says for each
 lane what works from that release as it is, what you add, and what does not
 work. A lane is called working when a test shows a result at its end, and the
 last column says how close that test is to your installation.
 
 Each open point names its issue. All of them are planned for the next release,
-v0.0.45.
+v0.0.46.
 
 <!-- toc -->
 
@@ -23,12 +23,13 @@ v0.0.45.
 | [The FHIR facade](../integrate/fhir-facade.md) | Works with the [shipped sets](#the-shipped-fhir-sets), or with a mapping and a template of your own | A CDR holding the templates, a patient index, an authorization server, a terminology server, a PostgreSQL database for `[state]` | Create, read and search against a real CDR. The family demo sends one `Condition` through the released products and finds it again |
 | [The patient summary](../integrate/facade-documents.md#patientsummary-writes-the-patient-summary) | Works over the problems, allergies, medication orders, procedures and devices of the whole record | As for the facade, and the FHIR packages. By the patient's number it needs no `Patient` mapping, when the patient index answers PDQm | From sign-in to a shared summary against a real CDR and FerroSMART, with a stand-in for the patient index. With the released FerroEHR and FerroPIX: the summary by number, with the diagnosis sent before |
 | Other European documents | The `eehrxf` crate writes and reads them. The server writes one for a composition a loaded context maps, and has no route that receives one ([#3095](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3095)) | As for the facade | In the crate, against HL7 Europe's profiles. The server's document route is tested with a mapping of the test |
-| [The OMOP ETL](../integrate/omop-etl.md) | Works from the release, with [these steps](../integrate/omop-etl.md#a-first-load-step-by-step) | The OHDSI vocabulary from Athena, a source for each person's birth year and sex, a time zone | The steps run as written with the released FerroEHR and a made-up vocabulary: a laboratory result sent over HL7 v2 is a row in the database |
+| [The OMOP ETL](../integrate/omop-etl.md) | Works after set-up. From v0.0.46 on it needs no OMOCL files of your own, in [these steps](../integrate/omop-etl.md#a-first-load-step-by-step) | OMOCL files in v0.0.45, the OHDSI vocabulary from Athena, a source for each person's birth year and sex, a time zone | The steps run as written with the released FerroEHR and a made-up vocabulary: a laboratory result sent over HL7 v2 is a row in the database |
 | [FHIR into OMOP](../integrate/omop-fhir-load.md) | Works after set-up | The vocabulary, the guide's maps and the value package, both taken from this repository ([#3099](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3099)) | Into a real database with a made-up vocabulary |
 | [HL7 v2](../operate/hl7v2-face.md), laboratory results | An ORU^R01 is stored in the CDR with the shipped mapping | The template in the CDR, a patient index, a terminology server with the HL7 value maps, a sender declared through the operator API | With the released FerroEHR, FerroPIX, FerroTERM and FerroSMART: one result sent and found by a query |
 | [HL7 v2](../operate/hl7v2-face.md), documents | A new letter, report or scan (MDM^T02) is stored in the CDR with the shipped mapping. Its replacement or cancellation is refused ([#3087](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3087)) | As for laboratory results | With the released FerroEHR, FerroPIX, FerroTERM and FerroSMART: one letter sent and found by a query |
 | [HL7 v2](../operate/hl7v2-face.md), vaccinations | A VXU^V04 is stored in the CDR with the shipped mapping, the observations beside a vaccination as text | As for laboratory results | With the released FerroEHR, FerroPIX, FerroTERM and FerroSMART: one vaccination sent and found by a query |
 | [HL7 v2](../operate/hl7v2-face.md), visits | An ADT message opens, changes, ends or withdraws the visit in the CDR with the shipped mapping | As for a laboratory result | A stay with a transfer, a discharge and its cancel, a death and a cancelled admission against the real CDR with a stand-in for the patient index, and a stay with the released products in the family demo |
+| [HL7 v2](../operate/hl7v2-face.md), allergies | An allergy (`AL1`, `IAM`) is stored in the CDR with the shipped mapping, and goes out over FHIR ([which ones](../operate/hl7v2-face.md#allergies)) | As for laboratory results, and RxNorm or SNOMED CT on the terminology server for an allergy that has a code alone | Against the real CDR with a stand-in for the patient index |
 | [HL7 v2](../operate/hl7v2-face.md), other clinical content | Read, checked and answered. No shipped mapping stores one in the CDR ([by message family](#hl7-v2-by-message-family)) | A mapping and a template of your own | Against a real CDR with a mapping of the test |
 | [HL7 v2](../operate/hl7v2-face.md), patients | A registration reaches the patient index, gets its EHR and is answered `AA` | `[inbound]`, a patient index, a sender declared through the operator API | With the released FerroEHR, FerroPIX, FerroTERM and FerroSMART: a registration sent, and the patient found in the index and in the CDR |
 | [The change feed](../integrate/change-feed.md) to a broker or to OMOP | Works after set-up | A PostgreSQL database for `[state]`; RabbitMQ, or the OMOP database | From a real CDR into OMOP. A real broker with a stand-in for the CDR |
@@ -47,7 +48,7 @@ every translation of a code, over published maps.
 
 | Family | What it carries | What is stored | The answer when nothing is |
 |---|---|---|---|
-| ADT A01, A04, A08 | An admission, an arrival, a change | The patient in the index and one EHR, with `[inbound]` on. The visit, as an encounter ([`hl7v2-visit`](hl7v2-visit-mapping.md)) | `AA` with a warning when the patient is registered and the visit is not stored |
+| ADT A01, A04, A08 | An admission, an arrival, a change | The patient in the index and one EHR, with `[inbound]` on. The visit, as an encounter ([`hl7v2-visit`](hl7v2-visit-mapping.md)), and each allergy | `AA` with a warning when the patient is registered and the visit is not stored |
 | ADT A05, A28, A31 | A planned admission, a person without a visit | The patient in the index and one EHR, with `[inbound]` on. No visit | `AE` with `[inbound]` off |
 | ADT A02, A03, A11, A12, A13 | A transfer, a discharge, and what cancels one | The same visit, changed, ended or withdrawn. A death reaches the patient index too | `AE` |
 | ADT A40, A47 | Two numbers of one person | The merge in the patient index, with `[inbound]` on. It has no clinical content | `AE` |
@@ -94,10 +95,10 @@ your own files ([`[mappings]`](../operate/configuration.md#mappings)).
 
 ## Results and summaries
 
-- **A withdrawn laboratory result stays in the record.** A result that takes back
-  an earlier one (OBX-11 `D` or `W`) is answered `AE` and listed under Failures as
-  `result-withdrawn`. The result it takes back stands until a person corrects the
-  record ([#3073](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3073)).
+- **A report that a laboratory takes back as a whole leaves no word in the record.** The
+  composition is deleted, its earlier versions stay in the CDR, and the sender and Failures
+  (`result-taken-back`) are told. A reader of the record sees nothing of it yet
+  ([#3464](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3464)).
 - **A diagnosis in an HL7 v2 message is not stored.** The `AA` names the segment (`DG1`)
   in a warning, and Failures lists it
   ([#3406](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3406)).
@@ -109,22 +110,22 @@ your own files ([`[mappings]`](../operate/configuration.md#mappings)).
   medicine sent with several dosages could keep a part of one beside the words
   of another: "1 tablet, oral" and "apply at night" was stored as "apply at
   night, oral". Two reference ranges of one result, each with one limit, could
-  become one range. v0.0.44 never joins them, but it changes no
+  become one range. From v0.0.44 on they are never joined, but an upgrade changes no
   record that is already there ([#3333](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3333)).
   [How to find them](#find-an-entry-made-of-two-dosages) is below.
 - **Parts of two names can stand as one person.** From v0.0.30 up to v0.0.43,
   with `[cdr] demographic` on, a `Patient`, `Practitioner` or `RelatedPerson`
   sent with several names could be stored with the given name of one and the
   family name of another: "Anna Müller" with the maiden name "Schmidt" became
-  "Anna Schmidt". v0.0.44 keeps each name on its own, with what
+  "Anna Schmidt". From v0.0.44 on each name is kept on its own, with what
   it is used for ([#3251](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3251)).
   Compare every person the source holds more than one `name` for.
 - **Parts of two imaging studies can stand as one.** From v0.0.22 up to v0.0.43,
   a report with several `imagingStudy` entries could be stored with the Study
   Instance UID of one study and the description or start of another, and from
   v0.0.24 one with several `performer` organisations with the name of one and
-  the identifier of another. The record holds one of each, so v0.0.44
-  refuses such a write
+  the identifier of another. The record holds one of each, so from v0.0.44 on
+  such a write is refused
   ([#3333](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3333)). Compare
   every `DiagnosticReport` the source holds with more than one of either.
 
