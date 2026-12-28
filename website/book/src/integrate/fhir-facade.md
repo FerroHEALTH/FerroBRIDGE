@@ -951,6 +951,20 @@ record since counts as stated. The healthcare provider
 of the caller never replaces the place of care; a mapping or an HL7 v2 message
 that names one does. Who made the update is in the commit audit.
 
+What the entry itself holds and no read shows stays where it stood, such as the cause of a
+diagnosis that another application stored. When it hangs on something the update takes out, such as
+one of several reactions, or the update gives its place another value, it goes, and the answer names
+it with `Prefer: return=OperationOutcome`. The version before still holds it. The update is refused
+with `422`, and names what the record holds, in two cases:
+
+- The entry can hold several such parts, and the update changes one so that it does not tell which.
+  Send that part as you read it, or take it out in one update and send the new one in the next.
+- The entry names something else after the update, such as another diagnosis. What was said of the
+  one is not said of the other: send a new resource.
+
+A term mapping or a normal range that stands with a value goes when the update writes that value
+again, and no answer says so ([#3262](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3262)).
+
 A requester or author that other content shares and that has the same
 identifier is the same person: when the update writes another `display` beside
 it, the record keeps the name it has and the answer is `200`.

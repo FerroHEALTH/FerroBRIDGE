@@ -161,6 +161,7 @@ mod allergies;
 mod another;
 mod asserted;
 mod beside;
+mod bundled;
 mod caller;
 mod class;
 mod compiled;
