@@ -17,9 +17,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrobridge_hl7v2::ack::{Code, Header};
-use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
+use ferrobridge_hl7v2::inbound::{Inbound, Received};
 use ferrobridge_hl7v2::map::Outcome;
-use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_hl7v2::parse::{Location, Message};
 use ferrobridge_operator_api::trial::{
     Composed, Failure, Loss, Patient, Record, Step, Tried, Visit,
@@ -32,8 +31,9 @@ use crate::facade::ingest::{Cause, Refused, SkipReason, Skipped, trial};
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{self, Settled};
 use crate::hl7v2::dry_run::{DryRunError, places, refused};
-use crate::hl7v2::exchange::{Ready, Run, alone, answered, charset_of, references_of, registered};
+use crate::hl7v2::exchange::{Ready, Run, alone, answered, references_of, registered};
 use crate::hl7v2::known;
+use crate::hl7v2::line_feed;
 use crate::hl7v2::routing::routed_by;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::visit::stored;
@@ -65,33 +65,32 @@ impl Face {
         let routed: Result<Option<Routed>, ()> = Ok(route_of(message)
             .and_then(|(application, facility)| routed_by(source, &application, &facility)));
         let stamped = Stamped::now();
-        let (code, errors, reason) =
-            match inbound::receive(message, charset_of(&routed), structure_for, stamped.stamp()) {
-                Received::Parsed(inbound) => {
-                    let parsed = inbound.parsed();
-                    tried.structure = Some(parsed.structure_name().to_owned());
-                    tried.version = parsed.message().version().map(str::to_owned);
-                    let routed = routed.ok().flatten();
-                    let mut tally = Tally::default();
-                    let read = routed.as_ref().map(|routed| {
-                        let read = undated::read(&inbound, routed.mllp(), &mut tally);
-                        unitless::read(read, routed.mllp())
-                    });
-                    let inbound = read.as_deref().unwrap_or(&inbound);
-                    let found = (&mut tried, &mut tally);
-                    let settled = self.tried(inbound, routed, on_behalf, found).await?;
-                    tried.losses.extend(unkept(&tally));
-                    match settled {
-                        None => (Code::Accept, Vec::new(), None),
-                        Some(settled) => {
-                            let (code, errors) = answered(&settled, &tally);
-                            (code, errors, answer::reason(&settled))
-                        }
+        let (code, errors, reason) = match line_feed::receive(message, &routed, stamped.stamp()) {
+            Received::Parsed(inbound) => {
+                let parsed = inbound.parsed();
+                tried.structure = Some(parsed.structure_name().to_owned());
+                tried.version = parsed.message().version().map(str::to_owned);
+                let routed = routed.ok().flatten();
+                let mut tally = Tally::default();
+                let read = routed.as_ref().map(|routed| {
+                    let read = undated::read(&inbound, routed.mllp(), &mut tally);
+                    unitless::read(read, routed.mllp())
+                });
+                let inbound = read.as_deref().unwrap_or(&inbound);
+                let found = (&mut tried, &mut tally);
+                let settled = self.tried(inbound, routed, on_behalf, found).await?;
+                tried.losses.extend(unkept(&tally));
+                match settled {
+                    None => (Code::Accept, Vec::new(), None),
+                    Some(settled) => {
+                        let (code, errors) = answered(&settled, &tally);
+                        (code, errors, answer::reason(&settled))
                     }
                 }
-                Received::Answered { code, errors, .. } => (code, errors, None),
-                Received::Unanswerable => return Err(DryRunError::Unanswerable),
-            };
+            }
+            Received::Answered { code, errors, .. } => (code, errors, None),
+            Received::Unanswerable => return Err(DryRunError::Unanswerable),
+        };
         tried.refused = refused(code, &errors);
         if tried.refused.is_some() {
             let (reason_code, reason) = failed::named(code, reason);
@@ -254,6 +253,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     let held = tally.held.iter();
     let others = tally.other_observers.iter();
     let laboratories = tally.other_laboratories.iter();
+    let unnamed = several(&tally.unnamed, answer::unnamed::UNNAMED);
     let again = tally.again.iter();
     let untold = tally.untold.iter();
     let specimen = tally.specimen_unkept.iter();
@@ -266,6 +266,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     ]
     .into_iter()
     .filter_map(|(at, what)| Some(loss(at.to_owned(), what?)))
+    .chain(unnamed)
     .chain(specimen.filter_map(|(at, why)| several(std::slice::from_ref(at), why)))
     .chain(others.filter_map(|at| several(at, answer::ANOTHER_OBSERVER)))
     .chain(laboratories.filter_map(|at| several(at, answer::ANOTHER_LABORATORY)))

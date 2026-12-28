@@ -199,7 +199,7 @@ pub(super) const CASES: &[Case] = &[
     // optional, so a low sodium without them is still a result.
     Case {
         name: "lab-no-requester",
-        answer: "AA",
+        answer: "AA W@OBR-16",
         record: &["2026-12-01 10:20 Natrium 128 mmol/L (135-145) L Final"],
         person: "",
     },

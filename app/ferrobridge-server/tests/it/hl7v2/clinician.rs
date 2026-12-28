@@ -3,8 +3,8 @@
 
 //! The clinician a message names as the composer of its compositions (RM EHR
 //! IM, `COMPOSITION.composer`, "The person primarily responsible for the
-//! content of the Composition"), the refusal of a result that names none, and
-//! a device sender's result committed as an act of the device.
+//! content of the Composition"), the system that stands in for one of a result
+//! that names none, and a device sender's result committed as an act of the device.
 
 use std::error::Error;
 use std::time::Duration;
@@ -214,6 +214,36 @@ fn who_ordered_or_keyed_in_is_an_author_only_where_the_message_says_so()
     Ok(())
 }
 
+#[test]
+fn who_interpreted_a_report_is_its_author_and_nobody_is_asked_in_an_order_or_a_letter()
+-> Result<(), Box<dyn Error>> {
+    const INTERPRETED: &str = "OBR|1|PLC-1||2345-7^Glucose^LN||||||||||||DR-1^Doctor^Dana||||||||||||||||INT-1&Interpreter&Ines^20260925";
+    const OBSERVED: &str = "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F|||||OBS-7^Observer^Omar";
+    // An observer is responsible for one result, and who interpreted the report for all of it.
+    let cases: [(&str, &[&str], Named); 3] = [
+        (
+            "ORU^R01^ORU_R01",
+            &[INTERPRETED, OBSERVED],
+            Some(("Ines Interpreter", true)),
+        ),
+        (
+            "OML^O21^OML_O21",
+            &[INTERPRETED, OBSERVED],
+            Some(("Omar Observer", true)),
+        ),
+        (
+            "MDM^T02^MDM_T02",
+            &[INTERPRETED, "TXA|1|CN|TX"],
+            Some(("Dana Doctor", false)),
+        ),
+    ];
+    for (kind, segments, expected) in cases {
+        let expected = expected.map(|(name, stated)| (name.to_owned(), stated));
+        assert_eq!(expected, named(kind, segments)?, "{kind}: {segments:?}");
+    }
+    Ok(())
+}
+
 #[tokio::test]
 #[expect(
     clippy::disallowed_types,
@@ -252,16 +282,177 @@ async fn the_event_operator_fills_in_the_composer_of_an_admission() -> Result<()
     running.stop().await
 }
 
+/// The errors of `ack`, each by its places (ERR-2) and its severity (ERR-4).
+fn told(ack: &str) -> Vec<(String, String)> {
+    let field = |error: &str, position: usize| {
+        let field = error.split('|').nth(position);
+        field.unwrap_or_default().to_owned()
+    };
+    segments(ack, "ERR")
+        .into_iter()
+        .map(|error| (field(error, 2), field(error, 4)))
+        .collect()
+}
+
 #[tokio::test]
-async fn a_result_naming_no_clinician_is_answered_ae() -> Result<(), Box<dyn Error>> {
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_result_naming_no_clinician_stands_under_the_system_that_sent_it()
+-> Result<(), Box<dyn Error>> {
     let running = Running::start(true, Duration::ZERO).await?;
     let ack = running
         .send(&edited("MSG-CLIN-NONE", |text| text.replace(ORDERING, ""))?)
         .await?;
     assert_eq!(
-        vec![String::from("MSA|AE|MSG-CLIN-NONE")],
+        vec![String::from("MSA|AA|MSG-CLIN-NONE")],
         segments(&ack, "MSA"),
         "{ack}"
+    );
+    let mut unnamed = told(&ack);
+    unnamed.retain(|(at, _)| at.ends_with("^16"));
+    assert_eq!(
+        vec![(String::from("OBR^1^16"), String::from("W"))],
+        unnamed,
+        "the sender is told once that nobody is named: {ack}"
+    );
+    let compositions = compositions(&running).await?;
+    assert!(!compositions.is_empty(), "one composition");
+    for composition in &compositions {
+        assert_eq!(
+            serde_json::json!({ "_type": "PARTY_IDENTIFIED", "name": "LAB" }),
+            composition["composer"],
+            "MSH-3, and no identifier that nobody issued"
+        );
+        assert!(
+            Stated::of(composition).value().get("composer").is_none(),
+            "the system is no author: {composition}"
+        );
+    }
+    running.stop().await
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn the_system_of_such_a_result_is_identified_as_a_device_by_the_issuer_of_its_source()
+-> Result<(), Box<dyn Error>> {
+    let mut lane = face_settings(true);
+    lane.source()["device_identifier_issuer"] = serde_json::json!("urn:example:devices");
+    let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
+    let running = Running::start_with(lane, lookup).await?;
+    running
+        .send(&edited("MSG-CLIN-SYSTEM", |text| {
+            text.replace(ORDERING, "")
+        })?)
+        .await?;
+    let compositions = compositions(&running).await?;
+    assert!(!compositions.is_empty(), "one composition");
+    for composition in &compositions {
+        assert_eq!(
+            serde_json::json!([{
+                "_type": "DV_IDENTIFIER", "issuer": "urn:example:devices", "id": "LAB", "type": "device"
+            }]),
+            composition["composer"]["identifiers"],
+            "{composition}"
+        );
+        assert_eq!(
+            Some("LAB"),
+            composition
+                .pointer("/feeder_audit/originating_system_audit/system_id")
+                .and_then(serde_json::Value::as_str),
+            "the composer is the system the result came from: {composition}"
+        );
+    }
+    running.stop().await
+}
+
+/// Sends `message` to a face whose CDR answers a contribution `403`, and returns the answer.
+async fn ungranted(message: &[u8]) -> Result<String, Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    let contribution = format!("/ehr/{EHR_ID}/contribution");
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(contribution))
+        .respond_with(ResponseTemplate::new(403))
+        .with_priority(1)
+        .mount(&running.cdr)
+        .await;
+    let ack = running.send(message).await?;
+    running.stop().await?;
+    Ok(ack)
+}
+
+#[tokio::test]
+async fn a_cdr_that_grants_no_act_of_a_system_is_told_as_that() -> Result<(), Box<dyn Error>> {
+    let ack = ungranted(&edited("MSG-CLIN-403", |text| text.replace(ORDERING, ""))?).await?;
+    assert_eq!(
+        vec![String::from("MSA|AE|MSG-CLIN-403")],
+        segments(&ack, "MSA"),
+        "a sender does not repeat an AE: {ack}"
+    );
+    let errors = segments(&ack, "ERR");
+    let first = errors.first().ok_or("an error")?;
+    for part in [
+        "|OBR^1^16|",
+        "commit_composition",
+        "device_identifier_issuer",
+    ] {
+        assert!(first.contains(part), "the first error has {part}: {ack}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_403_to_a_message_that_names_a_clinician_stays_an_ar() -> Result<(), Box<dyn Error>> {
+    let ack = ungranted(&oru_r01("MSG-CLIN-NAMED")).await?;
+    assert_eq!(
+        vec![String::from("MSA|AR|MSG-CLIN-NAMED")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    assert!(!ack.contains("commit_composition"), "{ack}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_observation_of_an_admission_that_names_nobody_is_told_at_the_observation()
+-> Result<(), Box<dyn Error>> {
+    let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
+    let running = Running::start_with(face_settings(true), lookup).await?;
+    let text = String::from_utf8(adt_a01("MSG-CLIN-ADT"))?;
+    let text = text.replace("|||OP-1^Operator^Olive^^^^^^NORTHLAB", "");
+    let ack = running.send(text.as_bytes()).await?;
+    assert_eq!(
+        vec![String::from("MSA|AA|MSG-CLIN-ADT")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    let told = told(&ack);
+    assert!(
+        told.contains(&(String::from("OBX^1^16"), String::from("W"))),
+        "a result without an order is named itself: {ack}"
+    );
+    running.stop().await
+}
+
+#[tokio::test]
+async fn an_order_with_an_observation_that_names_no_clinician_is_answered_ae()
+-> Result<(), Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    let ack = running
+        .send(&edited("MSG-CLIN-ORDER", |text| {
+            text.replace(ORDERING, "")
+                .replace("ORU^R01^ORU_R01", "OML^O21^OML_O21")
+                .replace("ORC|RE|", "ORC|NW|")
+        })?)
+        .await?;
+    assert_eq!(
+        vec![String::from("MSA|AE|MSG-CLIN-ORDER")],
+        segments(&ack, "MSA"),
+        "a system asks for no test: {ack}"
     );
     assert!(
         segments(&ack, "ERR")

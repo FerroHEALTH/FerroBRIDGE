@@ -51,6 +51,7 @@ use super::Revision;
 use super::Scope;
 use super::UnmappedEntries;
 use super::Update;
+use super::authored::authored;
 use super::binding::canonical_of;
 use super::binding::resource_source;
 use super::binding::strict_read;
@@ -633,7 +634,10 @@ impl Ingest<'_> {
                 replaced.composition
             };
             let spliced = match before {
-                Some(before) => files::settled(&before, spliced, entry)?,
+                Some(before) => {
+                    let spliced = authored(&before, spliced, &entry.built)?;
+                    files::settled(&before, spliced, entry)?
+                }
                 None => spliced,
             };
             *entry.composition = strict_read(&spliced)?;

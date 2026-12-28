@@ -40,6 +40,7 @@ use crate::hl7v2::visit::stored;
 pub mod authority;
 mod receiver;
 pub mod tally;
+pub(super) mod unnamed;
 pub(super) mod vaccinations;
 pub(super) mod visits;
 
@@ -101,7 +102,7 @@ pub enum Settled {
     Certificate,
     /// The message names a health care facility outside the senders' list.
     Facility(Box<crate::hl7v2::origin::Facility>),
-    /// A message carrying results names no clinician, and its sender is no
+    /// A letter or an order with an OBX names no clinician, and its sender is no
     /// device.
     NoClinician,
     /// The message's import record could not be stored, so its commit is not
@@ -210,7 +211,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             Some(("OBX", 16)),
             ErrorCode::RequiredFieldMissing,
             String::from(
-                "the message names no clinician (TXA-9, OBX-16, TXA-5, ORC-12, OBR-16 or EVN-5) to be the composer of its results; for a sender that is a device, set `origin` to `device` and `device_identifier_issuer` in its source",
+                "the message names no clinician (TXA-9, OBX-16, TXA-5, ORC-12, OBR-16 or EVN-5) to be the composer of its letter or its order; for a sender that is a device, set `origin` to `device` and `device_identifier_issuer` in its source",
             ),
         ),
         Settled::Certificate => one(

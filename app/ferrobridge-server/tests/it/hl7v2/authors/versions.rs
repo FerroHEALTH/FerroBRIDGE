@@ -15,7 +15,8 @@ use ferrobridge_server::hl7v2::author::{authors, by_entry};
 use super::super::reports::answered_in;
 use super::super::{segments, terminology_stub};
 use super::{
-    DANA, EVA, Named, OMAR, OPERATOR, control, names_in, parsed, recorded, request, result,
+    DANA, EVA, INES, Named, OMAR, OPERATOR, control, interpreted, names_in, parsed, recorded,
+    request, result,
 };
 
 /// The versions that place the ORC of a report each in their own way: 2.3.1 has
@@ -136,6 +137,25 @@ async fn a_report_names_the_doctor_of_its_own_group_in_every_version() -> Result
             let named = by_the_maps(kind, segments, "Observation").await?;
             assert_eq!(owned(expected), named, "{version}, each result: {case}");
         }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn who_interpreted_a_report_is_read_in_every_version() -> Result<(), Box<dyn Error>> {
+    let segments = [
+        control(DANA),
+        interpreted("FILLED-1", DANA, INES),
+        result("1111-1", "30000", OMAR),
+    ];
+    for version in VERSIONS {
+        let kind = ("ORU^R01^ORU_R01", version);
+        let named = by_the_maps(kind, &segments, "DiagnosticReport").await?;
+        assert_eq!(
+            owned(&[Some(("Ines Interpreter", true))]),
+            named,
+            "{version}"
+        );
     }
     Ok(())
 }

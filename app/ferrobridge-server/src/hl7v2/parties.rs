@@ -12,13 +12,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrobridge_hl7v2::parse::{Location, Parsed, Segment};
+use ferrobridge_hl7v2::parse::{Location, Message, Parsed, Segment};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::Party;
 
 use crate::config::hl7v2::Sender;
 use crate::facade::engine::Attribution;
 use crate::hl7v2::answer::Settled;
+use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::author::{About, Authors, about, authors, beside_a_device, is_mapped};
 use crate::hl7v2::origin::{self, Facility};
 use crate::sources::document::{Mllp, Origin};
@@ -35,19 +36,32 @@ pub(super) struct Responsible {
     /// Each performing organisation that is another than the one a report stands
     /// under, by the places that name it in that report.
     pub(super) laboratories: Vec<Vec<Location>>,
+    /// Where each order whose results name no clinician has none: its OBR-16, or the
+    /// OBX-16 of a result that stands in no order.
+    pub(super) unnamed: Vec<Location>,
+}
+
+impl Responsible {
+    /// Notes in `tally` what the sender is told of who is responsible.
+    pub(super) fn tell(&self, tally: &mut Tally) {
+        tally.other_observers.clone_from(&self.others);
+        tally.other_laboratories.clone_from(&self.laboratories);
+        tally.unnamed.clone_from(&self.unnamed);
+    }
 }
 
 /// Returns who is responsible for what the entries of `bundle` become, which the
 /// maps made of `parsed` from the segments `origins` has, as the source `mllp`
 /// reads it. An act of a device has that device as its composer and as the
 /// system it originated in. A visit whose message names nobody has the system that
-/// sent it as its composer.
+/// sent it as its composer, and so has a result whose order names nobody
+/// ([`Responsible::unnamed`]).
 ///
 /// # Errors
 ///
 /// Returns [`Settled::Facility`] for a facility no route of the source names,
-/// and [`Settled::NoClinician`] for a result naming no clinician from a source
-/// that is no device.
+/// and [`Settled::NoClinician`] for a letter or an order with an OBX that names no
+/// clinician, from a source that is no device.
 pub(super) fn responsible(
     parsed: &Parsed,
     (bundle, origins): (&Value, &BTreeMap<String, Location>),
@@ -82,10 +96,13 @@ pub(super) fn responsible(
         }
         None => origin::clinician(message).is_some(),
     };
-    if !named && origin::carries_results(message) {
+    let registering = origin::registering_system(message, mllp.device_identifier_issuer.as_deref());
+    // NOTE: openEHR RM EHR IM, `COMPOSITION.composer` is mandatory, and HL7 v2.5.1 leaves OBX-16,
+    // ORC-12 and OBR-16 optional; that the sending system fills it in is our own design.
+    let is_reporting = registering.is_some() && origin::reports_results(message);
+    if !named && !is_reporting && origin::carries_results(message) {
         return Err(Settled::NoClinician);
     }
-    let registering = origin::registering_system(message, mllp.device_identifier_issuer.as_deref());
     let Authors {
         by_entry: mut composers,
         others,
@@ -96,6 +113,7 @@ pub(super) fn responsible(
         },
         None => authors(parsed, bundle, origins),
     };
+    let mut unnamed = BTreeSet::new();
     let by_entry = entries
         .iter()
         .map(|one| {
@@ -103,15 +121,21 @@ pub(super) fn responsible(
                 .filter_map(|place| message.segments().get(*place))
                 .collect();
             let device = device.and_then(|issuer| origin::device(message, &segments, issuer));
-            let named = device.as_ref().and_then(|device| device.id.as_ref());
+            let originating = (device.as_ref())
+                .and_then(|device| device.id.as_ref())
+                .map(|id| id.id.clone());
             let facility = facility_of(&one.places);
+            let mut composer = device.or_else(|| composers.remove(one.url));
+            if composer.is_none() && is_reporting && is_result(one.resource) {
+                composer.clone_from(&registering);
+                unnamed.extend(unnamed_at(message, one).filter(|_| is_mapped(one.resource)));
+            }
             let attribution = Attribution {
                 place_filled: facility.as_ref().is_some_and(Facility::only_sent),
                 facility: facility.map(|facility| facility.party),
                 provider: origin::performing_organisation(&segments),
-                originating: named.map(|id| id.id.clone()),
-                composer: device
-                    .or_else(|| composers.remove(one.url))
+                originating,
+                composer: composer
                     .or_else(|| registering.clone().filter(|_| is_visit(one.resource))),
             };
             (one.url.to_owned(), attribution)
@@ -121,7 +145,31 @@ pub(super) fn responsible(
         by_entry,
         others,
         laboratories: other_laboratories(parsed, &entries),
+        unnamed: unnamed
+            .into_iter()
+            .map(|place| parsed.location(place).with_field(16))
+            .collect(),
     })
+}
+
+/// Whether `resource` is a result or the report of some.
+fn is_result(resource: &Value) -> bool {
+    let kind = resource.get("resourceType").and_then(Value::as_str);
+    matches!(kind, Some("DiagnosticReport" | "Observation"))
+}
+
+/// Returns where the results `one` is of could name a clinician and do not, as the place in
+/// `message` of the segment whose field 16 is empty: the OBR of their order, or the first OBX
+/// when they stand in none.
+fn unnamed_at(message: &Message, one: &About<'_>) -> Option<usize> {
+    let first = |id: &str| {
+        let is_one = |place: &usize| {
+            let segment = message.segments().get(*place);
+            segment.is_some_and(|segment| segment.id() == id)
+        };
+        one.places.iter().copied().find(is_one)
+    };
+    first("OBR").or_else(|| first("OBX"))
 }
 
 /// Whether `resource` is a visit, which its system registers when nobody is named.
