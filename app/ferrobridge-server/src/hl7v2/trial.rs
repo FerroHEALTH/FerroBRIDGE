@@ -37,7 +37,7 @@ use crate::hl7v2::known;
 use crate::hl7v2::routing::routed_by;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::visit::stored;
-use crate::hl7v2::{Face, Routed, failed, results, route_of, undated};
+use crate::hl7v2::{Face, Routed, failed, results, route_of, undated, unitless};
 use crate::sources::Source;
 
 impl Face {
@@ -73,8 +73,10 @@ impl Face {
                     tried.version = parsed.message().version().map(str::to_owned);
                     let routed = routed.ok().flatten();
                     let mut tally = Tally::default();
-                    let read = (routed.as_ref())
-                        .map(|routed| undated::read(&inbound, routed.mllp(), &mut tally));
+                    let read = routed.as_ref().map(|routed| {
+                        let read = undated::read(&inbound, routed.mllp(), &mut tally);
+                        unitless::read(read, routed.mllp())
+                    });
                     let inbound = read.as_deref().unwrap_or(&inbound);
                     let found = (&mut tried, &mut tally);
                     let settled = self.tried(inbound, routed, on_behalf, found).await?;

@@ -25,7 +25,7 @@ use crate::hl7v2::pending;
 use crate::hl7v2::said::{component, digest, named, number};
 use crate::hl7v2::status::NULL;
 use crate::hl7v2::times;
-use crate::hl7v2::units;
+use crate::hl7v2::units::{self, Given};
 use crate::identity::placed::{Digest, Issuer};
 use crate::identity::result::{Apart, Mark, Measured, Stored};
 use crate::identity::store::Store;
@@ -57,6 +57,10 @@ const TIME: &str = "placed.result.time";
 /// The fields of an OBX that are its value: the type (OBX-2), the value
 /// (OBX-5) and the unit (OBX-6).
 const OF_THE_VALUE: [usize; 3] = [2, 5, 6];
+
+/// What stands for the unit of a test that its source names as one without a unit, in the
+/// digest of its value. No field holds the end of a segment, so no sender writes it.
+const OF_THE_SOURCE: &str = "\r1";
 
 /// The fields of an OBX that say nothing of the result: the counter (OBX-1),
 /// and the status (OBX-11) and the time (OBX-14), which are read on their own.
@@ -92,8 +96,6 @@ pub struct Unit {
     pub noted: bool,
     /// How its value is written.
     pub written: Written,
-    /// The value it would have without its unit, `None` for one that is no number with a unit.
-    pub bare: Option<Digest>,
     /// What it says.
     pub said: Said,
 }
@@ -120,7 +122,7 @@ impl Unit {
         let value = &self.said.value;
         value.is_none()
             || *value == stored.value
-            || is_one(self.bare.as_ref(), stored.value.as_ref())
+            || self.said.completes(stored)
             || match self.written {
                 Written::Words => stored.number.is_some(),
                 Written::Bare => is_one(self.said.number.as_ref(), stored.number.as_ref()),
@@ -273,7 +275,10 @@ impl Read<'_> {
     /// Whether the field at `position` says something of the result.
     fn says(&self, position: usize) -> bool {
         let is_void = absent::is_bare(self.segment) && OF_A_VALUE.contains(&position);
-        !BESIDE.contains(&position) && !is_void
+        let is_no_unit = position == 6
+            && units::is_measured(self.segment)
+            && units::given(self.segment) == Given::No;
+        !BESIDE.contains(&position) && !is_void && !is_no_unit
     }
 
     /// Whether a reader judges the result by the field at `position`. The words of a test
@@ -295,10 +300,15 @@ fn add<'a>(
     let measured = time.map(|time| measured_at(store, time));
     let what = digest(store, WHAT, test_of(segment));
     let valued = segment.field(5).is_some_and(Field::is_valued) && !line.has_words;
-    let value = valued.then(|| digest(store, VALUE, value_of(segment)));
+    let value = valued.then(|| value_of(store, segment));
     let (number, how) = number_of(store, segment);
     let number = number.filter(|_| valued);
-    let bare = number.as_ref().and_then(|_| without_unit(store, segment));
+    let is_number = number.is_some() || (valued && units::is_measured(segment));
+    let fills = if is_number {
+        fills(store, segment)
+    } else {
+        Vec::new()
+    };
     let clears = written(segment, 5) == NULL;
     let comments: Vec<String> = comments
         .flat_map(|comment| named(comment).filter(|(position, _)| *position != 1))
@@ -344,7 +354,6 @@ fn add<'a>(
             timed: segment.field(14).is_some_and(Field::is_valued),
             noted,
             written: how,
-            bare,
             said: Said {
                 status,
                 what,
@@ -353,6 +362,8 @@ fn add<'a>(
                 verified,
                 value,
                 number,
+                is_bare: how == Written::Bare,
+                fills,
                 clears,
                 content: content(0),
                 mark: Mark {
@@ -374,7 +385,7 @@ fn add<'a>(
     unit.said.value = both(store, unit.said.value.take(), value);
     // A value in parts is no number.
     unit.said.number = None;
-    unit.bare = None;
+    unit.said.fills.clear();
     if unit.written != how {
         unit.written = Written::Whole;
     }
@@ -509,19 +520,44 @@ fn withdraws(result: &Segment) -> bool {
     status.is_some_and(|status| origin::WITHDRAWN.contains(&status))
 }
 
-/// Returns the fields of `result` that are its value, as they are written. A number whose unit
-/// names a coding system alone has none.
-fn value_of(result: &Segment) -> [&str; 3] {
-    let [kind, value, unit] = OF_THE_VALUE.map(|field| written(result, field));
-    let is_bare = kind == "NM" && !units::is_given(result);
-    [kind, value, if is_bare { "" } else { unit }]
+/// Returns the digest of the value of `result`: as it is written when its sender gives it a
+/// unit, and as [`with_unit`] has it for a number without one.
+fn value_of(store: &dyn Store, result: &Segment) -> Digest {
+    match units::given(result) {
+        Given::Named => with_unit(store, result, OF_THE_SOURCE),
+        Given::No if units::is_measured(result) => with_unit(store, result, ""),
+        Given::Sent | Given::No => {
+            let fields = OF_THE_VALUE.map(|field| written(result, field));
+            digest(store, VALUE, fields)
+        }
+    }
 }
 
-/// Returns the digest of the value `result` would have without its unit (OBX-6), `None` when
-/// it has none.
-fn without_unit(store: &dyn Store, result: &Segment) -> Option<Digest> {
-    let [kind, value, _] = value_of(result);
-    units::is_given(result).then(|| digest(store, VALUE, [kind, value, ""]))
+/// Returns the digest of the value of `result` with `unit` in the place of its own. An `NM`
+/// is there by its number, whatever zeros it is written with.
+fn with_unit(store: &dyn Store, result: &Segment, unit: &str) -> Digest {
+    let [kind, value] = [2, 5].map(|field| written(result, field));
+    let number = (kind == "NM").then(|| canonical(value)).flatten();
+    digest(
+        store,
+        VALUE,
+        [kind, number.as_deref().unwrap_or(value), unit],
+    )
+}
+
+/// Returns the values the number of `result` takes the place of by its unit alone
+/// ([`Said::fills`]): the same number without a unit, and with the one its source gave it. The
+/// source decides anew with each message, so its unit goes when it no longer names the test.
+fn fills(store: &dyn Store, result: &Segment) -> Vec<Digest> {
+    let without: &[&str] = match units::given(result) {
+        Given::Sent => &["", OF_THE_SOURCE],
+        Given::Named => &[""],
+        Given::No => &[OF_THE_SOURCE],
+    };
+    without
+        .iter()
+        .map(|unit| with_unit(store, result, unit))
+        .collect()
 }
 
 /// Returns the digest of the number `result` holds without its unit, `None` for
@@ -532,7 +568,7 @@ fn number_of(store: &dyn Store, result: &Segment) -> (Option<Digest>, Written) {
     let number = ["NM", "ST"].contains(&kind).then(|| canonical(value));
     let number = number.flatten();
     let is_text = ["NM", "ST", "TX", "FT"].contains(&kind);
-    let how = if number.is_some() && !units::is_given(result) {
+    let how = if number.is_some() && units::given(result) != Given::Sent {
         Written::Bare
     } else if is_text && !value.is_empty() && !value.contains(char::is_numeric) {
         Written::Words

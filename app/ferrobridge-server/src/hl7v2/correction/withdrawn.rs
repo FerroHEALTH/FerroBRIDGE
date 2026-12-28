@@ -707,7 +707,6 @@ mod tests {
             timed: false,
             noted: false,
             written: Written::Whole,
-            bare: None,
             said: Said {
                 status: Status::Final,
                 what: Digest::of(b"potassium"),
@@ -716,6 +715,8 @@ mod tests {
                 values: BTreeSet::new(),
                 verified: BTreeMap::new(),
                 number: None,
+                is_bare: false,
+                fills: Vec::new(),
                 clears: false,
                 content: BTreeSet::new(),
                 mark: Mark::default(),

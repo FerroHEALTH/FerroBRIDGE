@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
 
+use super::completed::by_unit;
 use crate::identity::placed::Digest;
 use crate::identity::result::{Apart, Finality, Mark, Stored};
 
@@ -110,6 +111,11 @@ pub struct Said {
     pub verified: BTreeMap<Digest, String>,
     /// The number without its unit, `None` for another value.
     pub number: Option<Digest>,
+    /// Whether it is a number its sender gives no unit (OBX-6).
+    pub is_bare: bool,
+    /// The values it takes the place of by its unit alone: the same number without one, or
+    /// with the one its source gave it.
+    pub fills: Vec<Digest>,
     /// Whether it takes the value away (OBX-5 `""`) and does not only leave it out.
     pub clears: bool,
     /// Each thing it says but the status.
@@ -218,6 +224,9 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
             _ => Plan::Same,
         });
     }
+    if let Some(plan) = by_unit(stored, said, older).filter(|_| !corrects) {
+        return Ok(plan);
+    }
     // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result"; HL7 v2.5.1 §2.5.3:
     // `""` deletes, which is a change too.
     let unsaid = if said.clears && said.value.is_none() {
@@ -232,7 +241,11 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         {
             Err(Refusal::ValueLeftOut)
         }
-        _ if corrects && stored.content != said.content => Ok(Plan::Replace { corrects }),
+        // The source of a number without a unit can name its test since, which changes the value
+        // and nothing the sender wrote.
+        _ if corrects && (stored.content != said.content || stored.value != said.value) => {
+            Ok(Plan::Replace { corrects })
+        }
         (Finality::Open | Finality::Partly, _)
             if stored.finality == said.status.finality() && stored.content == said.content =>
         {
@@ -286,10 +299,11 @@ fn changes_a_verified_part(stored: &Stored, said: &Said) -> bool {
 }
 
 /// Returns where each verified part of `stored` came from whose value `said` does not
-/// have.
+/// have, not with a unit either.
 pub fn verified_gone<'s>(stored: &'s Stored, said: &Said) -> impl Iterator<Item = &'s str> {
     let parts = stored.verified.iter();
-    let gone = parts.filter(|(value, _)| !said.values.contains(value));
+    let gone =
+        parts.filter(|(value, _)| !(said.values.contains(*value) || said.fills.contains(*value)));
     gone.map(|(_, came)| came.as_str())
 }
 
@@ -325,10 +339,13 @@ fn beside_the_value(
 }
 
 /// Whether `said` is the final result `stored` once more: both are final, have
-/// the same value, and do not name two devices.
+/// the same value, or the same number with a unit in one of them alone, and do not
+/// name two devices.
 #[must_use]
 pub fn is_sent_again(stored: &Stored, said: &Said) -> bool {
-    let value = stored.value.is_some() && stored.value == said.value;
+    let is_same = stored.value == said.value;
+    let is_same = is_same || said.completes(stored) || said.leaves_unit_out(stored);
+    let value = stored.value.is_some() && is_same;
     let last = stored.finality == Finality::Final && said.status == Status::Final;
     value && last && !stored.mark.is_of_another_device(&said.mark)
 }
@@ -371,6 +388,8 @@ mod tests {
                 .chain(value.clone())
                 .collect(),
             number: value.clone(),
+            is_bare: false,
+            fills: Vec::new(),
             value,
             clears: false,
             at: format!("2026-12-04T09:{minute:02}:00Z").parse().ok(),

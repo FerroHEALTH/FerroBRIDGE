@@ -22,6 +22,7 @@ use serde::Deserialize;
 
 use crate::hl7v2::control::ControlMark;
 use crate::hl7v2::times::SenderZone;
+use crate::hl7v2::unitless;
 use crate::identity_source::domains::Domains;
 
 /// A secret, by its name in the `[secrets]` directory.
@@ -298,6 +299,9 @@ pub struct Mllp {
     /// The places this sender marks a quality control in, beside the
     /// standard's.
     pub control_marks: Vec<ControlMark>,
+    /// The tests of the senders that have no unit, such as an INR: a number of
+    /// one that comes without a unit is a quantity without a dimension.
+    pub tests_without_unit: Vec<unitless::Test>,
     /// Whether an `AE` or an `AR` also logs the counted outcomes.
     pub log_outcomes: bool,
 }
@@ -318,6 +322,7 @@ impl Default for Mllp {
             patient_number_system: None,
             time_zone: None,
             control_marks: Vec::new(),
+            tests_without_unit: Vec::new(),
             log_outcomes: false,
         }
     }
@@ -429,6 +434,9 @@ impl Mllp {
         }
         if let Some(fault) = self.control_marks.iter().find_map(ControlMark::fault) {
             return Err(Invalid(String::from(fault)));
+        }
+        if let Some(fault) = unitless::fault(&self.tests_without_unit) {
+            return Err(Invalid(fault));
         }
         for (resource_type, profile) in &self.profiles {
             if !fhir_types::r4::schema::SCHEMAS.is_resource(resource_type) {

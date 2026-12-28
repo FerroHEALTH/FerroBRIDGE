@@ -29,6 +29,9 @@ pub(super) const DATE_ALONE: &str = "an earlier message brought this result with
 /// What the sender is told of a result whose device goes with the version it replaces.
 pub(super) const DEVICE_LEFT_OUT: &str = "the earlier message named the device that measured this result and this one names none, so the report no longer names it and the version before does: send the result with its device as a correction (OBX-11 `C`) when it holds";
 
+/// What the sender is told of a number that comes without the unit that stands with it.
+pub(super) const UNIT_STAYS: &str = "this number has no unit (OBX-6 is empty) and the record holds the same number already, so the record keeps that as it stands, with its unit when it has one";
+
 /// What the sender is told of a result that is stored and not found again.
 pub(super) const NOT_FOUND_AGAIN: &str = "this result is stored, and the mapping of this source puts it where the bridge does not find it again: a correction of it will be refused, so correct the record by hand then";
 

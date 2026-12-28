@@ -399,7 +399,6 @@ mod tests {
             timed,
             noted: false,
             written: Written::Whole,
-            bare: None,
             said: Said {
                 status: Status::Final,
                 what: Digest::of(b"potassium"),
@@ -408,6 +407,8 @@ mod tests {
                 values: digest(value).into_iter().collect(),
                 verified: BTreeMap::new(),
                 number: digest(value),
+                is_bare: false,
+                fills: Vec::new(),
                 clears: false,
                 content: BTreeSet::new(),
                 mark: Mark::default(),
@@ -611,7 +612,8 @@ mod tests {
         let stands = [report(frame("08", ""), "5.4", 10)];
         let with_unit = |number: &str| {
             let mut unit = unit(&format!("{number} mmol/L"), 20, false);
-            (unit.bare, unit.said.number) = (digest(number), digest(number));
+            unit.said.fills = digest(number).into_iter().collect();
+            unit.said.number = digest(number);
             unit
         };
         let said = frame("08", "");

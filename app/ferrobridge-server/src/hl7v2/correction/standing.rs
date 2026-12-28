@@ -304,7 +304,6 @@ mod tests {
                 timed: false,
                 noted: false,
                 written: Written::Whole,
-                bare: None,
                 said: Said {
                     status: statuses.fold(first, Status::with),
                     what: digest("potassium"),
@@ -318,6 +317,8 @@ mod tests {
                         .map(|(_, value)| (digest(value), String::from("an OBX")))
                         .collect(),
                     number: value.map(digest),
+                    is_bare: false,
+                    fills: Vec::new(),
                     clears: written().any(|value| value == "\"\""),
                     content: content.collect::<BTreeSet<Digest>>(),
                     mark: Mark::default(),

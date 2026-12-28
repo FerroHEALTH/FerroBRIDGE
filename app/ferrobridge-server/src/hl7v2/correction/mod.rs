@@ -13,6 +13,7 @@
 pub(super) mod answer;
 pub(super) mod bundle;
 mod changes;
+mod completed;
 mod devices;
 pub mod fault;
 pub mod held;
