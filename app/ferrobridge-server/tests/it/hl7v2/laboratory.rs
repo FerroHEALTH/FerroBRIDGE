@@ -222,6 +222,10 @@ fn without_files() -> Result<tempfile::TempDir, Box<dyn Error>> {
 
 // A laboratory sends the report itself as a PDF, with no other result beside it.
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_report_that_is_one_file_is_stored_with_every_byte() -> Result<(), Box<dyn Error>> {
     let data = "JVBERi0xLjQKJSVFT0YK";
     let mut kept: Vec<String> = String::from_utf8(report()?)?
