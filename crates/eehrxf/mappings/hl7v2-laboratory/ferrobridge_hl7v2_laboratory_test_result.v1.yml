@@ -78,6 +78,14 @@ mappings:
     with:
       fhir: "$resource"
       openehr: "$archetype/data[at0001]/events[at0002]"
+    # A block is an event of its own (`panels`), named so, and goes out as an Observation (`panelsOut`).
+    openehrCondition:
+      targetRoot: "$archetype/data[at0001]/events[at0002]"
+      targetAttribute: "name/value"
+      operator: "not of"
+      criteria:
+        - "Panel of results"
+        - "Result with results of its own"
     followedBy:
       mappings:
         # The time of an EVENT is mandatory, so the engine fills the times of a report whose time nobody
@@ -217,6 +225,10 @@ mappings:
                       with:
                         fhir: "$fhirRoot"
                         openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "hasMember"
+                        operator: "empty"
                       slotArchetype: "CLUSTER.laboratory_test_analyte.v1"
 
         # NOTE: the archetype on at0073: "The values have been specifically chosen to match those in the
@@ -415,3 +427,178 @@ mappings:
                 targetAttribute: "status"
                 operator: "one of"
                 criteria: "entered-in-error"
+
+  # NOTE: HL7 v2.5.1 §7.5.5.1, §7.5.5.2: each organism of a culture with its own antibiotics. The face
+  # writes each such block as an Observation that lists its results (hasMember), and the record holds it
+  # as an event of its own: its test the test name items[at0005], its results the analytes beside each
+  # other, the organism among them. The archetype has the analyte for "a single analyte" of a panel and
+  # none for an antibiotic of an organism; the clusters that have one are not published. The two names
+  # of the event are those of the European report (ferrobridge_eu_laboratory_panels). No specification
+  # governs this form: our own design (#3228).
+  - name: "panels"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.result"
+      openehr: "$reference"
+    reference:
+      resourceType: "Observation"
+      mappings:
+        - name: "panelEvent"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$archetype/data[at0001]/events[at0002]"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttribute: "hasMember"
+            operator: "not empty"
+          followedBy:
+            mappings:
+              - name: "panelOfAnOrganism"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$openehrRoot"
+                fhirCondition:
+                  targetRoot: "$fhirRoot"
+                  targetAttribute: "dataAbsentReason"
+                  operator: "empty"
+                manual:
+                  - name: "ofAnOrganism"
+                    openehr:
+                      - path: "name/value"
+                        value: "Result with results of its own"
+              - name: "panelOfNobody"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$openehrRoot"
+                fhirCondition:
+                  targetRoot: "$fhirRoot"
+                  targetAttribute: "dataAbsentReason"
+                  operator: "not empty"
+                manual:
+                  - name: "ofNobody"
+                    openehr:
+                      - path: "name/value"
+                        value: "Panel of results"
+              - name: "panelTime"
+                with:
+                  fhir: "effective"
+                  openehr: "$openehrRoot"
+              - name: "panelName"
+                with:
+                  fhir: "code"
+                  openehr: "data[at0003]/items[at0005]"
+              - name: "panelMembers"
+                with:
+                  fhir: "hasMember"
+                  openehr: "data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
+                followedBy:
+                  mappings:
+                    - name: "memberReference"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$reference"
+                      reference:
+                        resourceType: "Observation"
+                        mappings:
+                          - name: "memberHeld"
+                            with:
+                              fhir: "$fhirRoot"
+                              openehr: "$openehrRoot"
+                            slotArchetype: "CLUSTER.laboratory_test_analyte.v1"
+
+  # A block of an organism goes out as that organism, which lists the others: the engine says in the
+  # `uid` a run reads of each analyte which one has the test of the event (fhirconnect,
+  # engine::traverse::groups). Where no result is that one, the block lists them all.
+  - name: "panelsOut"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.result"
+      openehr: "$archetype/data[at0001]/events[at0002]"
+    openehrCondition:
+      targetRoot: "$archetype/data[at0001]/events[at0002]"
+      targetAttribute: "name/value"
+      operator: "one of"
+      criteria:
+        - "Panel of results"
+        - "Result with results of its own"
+    followedBy:
+      mappings:
+        - name: "panelReference"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$reference"
+          reference:
+            resourceType: "Observation"
+            mappings:
+              - name: "groupResult"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
+                  type: "NONE"
+                openehrCondition:
+                  targetRoot: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
+                  targetAttribute: "uid/value"
+                  operator: "one of"
+                  criteria: "ferrobridge:result-of-its-group"
+                followedBy:
+                  mappings:
+                    - name: "groupValued"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                      slotArchetype: "CLUSTER.laboratory_test_analyte.v1"
+              - name: "panelHeld"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$openehrRoot"
+                  type: "NONE"
+                openehrCondition:
+                  targetRoot: "$openehrRoot"
+                  targetAttribute: "data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/uid/value"
+                  operator: "not of"
+                  criteria: "ferrobridge:result-of-its-group"
+                followedBy:
+                  mappings:
+                    - name: "panelIs"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "panelOfNoOrganism"
+                          fhir:
+                            - path: "status"
+                              value: "unknown"
+                            - path: "dataAbsentReason.coding.system"
+                              value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+                            - path: "dataAbsentReason.coding.code"
+                              value: "unknown"
+                    - name: "panelCode"
+                      with:
+                        fhir: "code"
+                        openehr: "data[at0003]/items[at0005]"
+                    - name: "panelEffective"
+                      with:
+                        fhir: "effective"
+                        openehr: "$openehrRoot"
+              - name: "panelResults"
+                with:
+                  fhir: "hasMember"
+                  openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
+                openehrCondition:
+                  targetRoot: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
+                  targetAttribute: "uid/value"
+                  operator: "not of"
+                  criteria: "ferrobridge:result-of-its-group"
+                followedBy:
+                  mappings:
+                    - name: "panelResultReference"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$reference"
+                      reference:
+                        resourceType: "Observation"
+                        mappings:
+                          - name: "panelResult"
+                            with:
+                              fhir: "$fhirRoot"
+                              openehr: "$openehrRoot"
+                            slotArchetype: "CLUSTER.laboratory_test_analyte.v1"

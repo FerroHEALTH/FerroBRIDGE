@@ -13,6 +13,7 @@ use fhirconnect::engine::origin::MessageControlId;
 use super::local;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::beside::Beside;
+use crate::hl7v2::blocks::Blocks;
 use crate::hl7v2::checked::Checked;
 use crate::hl7v2::correction::held::Fault;
 use crate::hl7v2::correction::marker;
@@ -76,7 +77,7 @@ impl Face {
         {
             return Err(Settled::Status(fault));
         }
-        if let Some(at) = groups::ambiguous(message) {
+        if let Some(at) = groups::ambiguous(message).filter(|at| !Blocks::of(message).holds(at)) {
             return Err(Settled::Grouped(at));
         }
         let control = message

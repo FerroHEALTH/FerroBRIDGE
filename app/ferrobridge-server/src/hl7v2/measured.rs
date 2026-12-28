@@ -14,6 +14,7 @@ use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Message, Segment};
 use jiff::Timestamp;
 
+use crate::hl7v2::blocks::Blocks;
 use crate::hl7v2::layout::Layout;
 use crate::hl7v2::times;
 
@@ -120,10 +121,19 @@ pub(super) fn stated(message: &Message, zones: &Zones<'_>) -> Vec<Option<Stated>
             _ => {}
         }
     }
-    orders
+    let mut times: Vec<Option<Stated>> = orders
         .iter()
         .flat_map(|order| order.stated(zones))
-        .collect()
+        .collect();
+    // The results of one block are one event of the record, at the time of its first result.
+    for (place, first) in Blocks::of(message).firsts() {
+        let time = first.checked_sub(1).and_then(|at| times.get(at).cloned());
+        let own = place.checked_sub(1).and_then(|at| times.get_mut(at));
+        if let (Some(time), Some(own)) = (time, own) {
+            *own = time;
+        }
+    }
+    times
 }
 
 impl Order<'_> {

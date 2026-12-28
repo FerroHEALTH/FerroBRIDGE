@@ -51,18 +51,25 @@ impl<'m> Order<'m> {
     /// Numbered lines of one text are groups of one test each, and no other
     /// result hangs on them.
     fn is_ambiguous(&self, test: &str) -> bool {
-        let of: Vec<_> = self
-            .groups
-            .values()
-            .filter(|tests| tests.contains(test))
-            .collect();
-        of.len() > 1 && of.iter().any(|tests| tests.len() > 1)
+        is_in_two(test, self.groups.values())
     }
+}
+
+/// Whether `test` stands in two of `groups`, one of which holds another test beside it.
+fn is_in_two<'g>(test: &str, groups: impl Iterator<Item = &'g BTreeSet<&'g str>>) -> bool {
+    let of: Vec<_> = groups.filter(|tests| tests.contains(test)).collect();
+    of.len() > 1 && of.iter().any(|tests| tests.len() > 1)
+}
+
+/// Whether a test stands in two of `groups`, one of which holds another test beside it.
+pub(super) fn is_repeated(groups: &[BTreeSet<&str>]) -> bool {
+    let mut tests = groups.iter().flatten();
+    tests.any(|test| is_in_two(test, groups.iter()))
 }
 
 /// Returns the group the sub-id `id` is of: what stands before its first point or
 /// letter, so that `1.1`, `1.2` and `1a` are of the group `1`.
-fn group_of(id: &str) -> &str {
+pub(super) fn group_of(id: &str) -> &str {
     let end = id.find(|one: char| one == '.' || one.is_alphabetic());
     match end.and_then(|end| id.get(..end)) {
         Some(group) if !group.is_empty() => group,

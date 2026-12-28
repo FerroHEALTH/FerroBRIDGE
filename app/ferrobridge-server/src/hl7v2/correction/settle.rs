@@ -24,6 +24,7 @@ use crate::facade::ingest::Ingest;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::local_values::Types;
 use crate::hl7v2::origin;
+use crate::hl7v2::panels::Panels;
 use crate::identity::message::MessageKey;
 use crate::identity::placed::Key;
 use crate::identity::result::ResultRecord;
@@ -63,6 +64,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
     (sender, key, run): ((&str, &str), Option<&MessageKey>, Run),
     (faults, is_parted): (&[held::Fault], bool),
 ) -> Result<Settling<'f>, Unsettled> {
+    let panels = Panels::of(message, bundle).unwrap_or_default();
     let found = orders(message, sender, facade.store(), zones);
     let results = of_kind(bundle, RESULT);
     let pairs = paired(message, &results);
@@ -82,7 +84,10 @@ pub(in crate::hl7v2) async fn settle<'f>(
     }
     all_ordered(message, &found)?;
     if found.is_empty() {
-        return Ok(Settling::new(bundle));
+        return Ok(Settling {
+            panels,
+            ..Settling::new(bundle)
+        });
     }
     let (mut before, mut of_message) = (BTreeSet::new(), None);
     if let Some(key) = key.filter(|_| found.iter().any(|order| !order.withdrawn.is_empty())) {
@@ -108,6 +113,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
         settling.changed_before.clone_from(&before);
         settling.message.clone_from(&of_message);
         settling.types.clone_from(types);
+        settling.panels.clone_from(&panels);
         settling.rows = std::mem::take(&mut rows);
         settling.hold(&held, (bundle, pairs.as_deref()))?;
         let asked = (ingest, bundle, &mut patient);

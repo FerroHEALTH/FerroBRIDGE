@@ -13,13 +13,28 @@
 
 use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 
+use super::absent;
+use super::blocks::Blocks;
 use super::correction::answer::Aside;
 use super::correction::read::{identifier, written};
 use super::groups::{has_code, has_words, is_answer};
-use super::{absent, origin};
 
 /// What the sender is told of such an order.
-const UNSAID: &str = "this order may hold results of more than one organism: they are stored, and nothing in the message ties a result to its organism, so the record does not show which result is of which";
+const UNSAID: &str = "this order may hold results of more than one organism, and nothing in the message ties a result to its organism for certain: they are stored, and the record says beside each of them that nobody named its organism";
+
+/// What the sender is told of an order about a parent result.
+const APART: &str = "these results are stored as a report of their own, which says beside each result which parent result the message names (OBR-26, OBR-29): the record does not show them under that organism";
+
+/// Whether the OBX `segment` says how an organism answers an antibiotic, by its value or its
+/// flag.
+// NOTE: HL7 v2.5.1 §7.4.2.8: OBX-8 of a susceptibility is a value of table 0078 as well.
+pub(super) fn answers(segment: &Segment) -> bool {
+    [5, 8].into_iter().any(|field| {
+        let values = segment.field(field).map_or_default(Field::repetitions);
+        let mut names = values.iter().filter_map(absent::name_of);
+        names.any(|name| is_answer(&name))
+    })
+}
 
 /// One OBX of an order.
 struct Line<'m> {
@@ -32,15 +47,9 @@ struct Line<'m> {
 }
 
 impl Line<'_> {
-    /// Whether it says how an organism answers an antibiotic, by its value or its flag.
-    // NOTE: HL7 v2.5.1 §7.4.2.8: OBX-8 of a susceptibility is a value of table 0078 as well.
+    /// Whether it says how an organism answers an antibiotic ([`answers`]).
     fn is_answer(&self) -> bool {
-        [5, 8].into_iter().any(|field| {
-            let mut values = (self.segment.field(field))
-                .map_or_default(Field::repetitions)
-                .iter();
-            values.any(|value| absent::name_of(value).is_some_and(|name| is_answer(&name)))
-        })
+        answers(self.segment)
     }
 
     /// Whether its value is a code, such as the name of an organism.
@@ -117,39 +126,34 @@ fn is_unsaid(lines: &[Line<'_>]) -> bool {
     is_twice(lines, Line::is_answer) || (are_two(lines) && has_more())
 }
 
+/// Whether `lines`, the OBX of one order with their places in the message, can be of several
+/// organisms and do not say which ([`is_unsaid`]).
+pub(super) fn is_of_several<'m>(lines: impl Iterator<Item = (usize, &'m Segment)>) -> bool {
+    let lines = lines.map(|(sequence, segment)| Line {
+        sequence,
+        segment,
+        test: identifier(segment, 3),
+    });
+    let lines: Vec<Line<'_>> = lines.filter(|line| !line.is_gone()).collect();
+    is_unsaid(&lines)
+}
+
 /// Returns what the sender is told of each order of `message` whose results do not say
 /// which organism they are of.
 ///
-/// One whose groups say it is refused before ([`super::groups::ambiguous`]), so what is
-/// found here is stored.
+/// An order about a parent result is told at the field that names it (OBR-26).
 pub(super) fn told(message: &Message) -> Vec<Aside> {
-    let segments = message.segments();
-    if !origin::carries_results(message) || segments.iter().any(|one| one.id() == "TXA") {
-        return Vec::new();
-    }
-    let mut orders: Vec<Vec<Line<'_>>> = Vec::new();
-    let mut sequence = 0_usize;
-    for segment in segments {
-        match segment.id() {
-            "OBR" => orders.push(Vec::new()),
-            "OBX" => {
-                sequence = sequence.saturating_add(1);
-                let line = Line {
-                    sequence,
-                    segment,
-                    test: identifier(segment, 3),
-                };
-                if let Some(order) = orders.last_mut().filter(|_| !line.is_gone()) {
-                    order.push(line);
-                }
+    let blocks = Blocks::of(message);
+    let orders = blocks.unsaid.iter();
+    orders
+        .map(|order| {
+            let at = Location::segment("OBR", *order);
+            if blocks.children.contains(order) {
+                (vec![at.with_field(26)], APART)
+            } else {
+                (vec![at], UNSAID)
             }
-            _ => {}
-        }
-    }
-    (1_usize..)
-        .zip(&orders)
-        .filter(|(_, lines)| is_unsaid(lines))
-        .map(|(order, _)| (vec![Location::segment("OBR", order)], UNSAID))
+        })
         .collect()
 }
 

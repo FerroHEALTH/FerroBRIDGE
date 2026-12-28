@@ -50,6 +50,7 @@ use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, UnmappedEntries,
 use crate::hl7v2::collection;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::local_values::Types;
+use crate::hl7v2::panels::Panels;
 use crate::hl7v2::pending::Listing;
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
@@ -133,6 +134,8 @@ pub struct Settling<'f> {
     pub(super) message: Option<Digest>,
     /// The types of the specimens of the message as the maps wrote them.
     pub(super) types: Types,
+    /// The results of the message that stand together, and what a reader is told of them.
+    pub(in crate::hl7v2) panels: Panels,
     /// The containers an earlier delivery of the same message changed.
     pub(super) changed_before: BTreeSet<String>,
     /// The entries of the reports that only carry a version without a result that is
@@ -266,6 +269,7 @@ impl<'f> Settling<'f> {
             }
             Err(_) => return first,
         };
+        first.panels = std::mem::take(&mut settled.panels);
         first.disputing = settled.in_dispute();
         first.finish_rows(&mut settled);
         first.outranked = settled.outranked;
@@ -678,7 +682,11 @@ impl<'f> Settling<'f> {
         let mut kept = with_partial(bundle, &self.kept, &self.unfinished);
         let absent = self.absent.iter();
         kept.extend(absent.map(|place| (*place, String::from(CANCELLED))));
-        if kept.is_empty() && self.stands_in.is_empty() && self.dropped_urls.is_empty() {
+        if kept.is_empty()
+            && self.stands_in.is_empty()
+            && self.dropped_urls.is_empty()
+            && self.panels.is_empty()
+        {
             return Cow::Borrowed(bundle);
         }
         let mut stated = restated(bundle, &kept);
@@ -688,6 +696,7 @@ impl<'f> Settling<'f> {
         for place in &self.stands_in {
             collection::stand_in(&mut stated, *place);
         }
+        self.panels.state(&mut stated);
         Cow::Owned(stated)
     }
 

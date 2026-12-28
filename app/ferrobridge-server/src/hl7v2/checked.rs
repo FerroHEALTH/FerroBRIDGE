@@ -22,8 +22,8 @@ use crate::hl7v2::correction::held::{self, Fault};
 use crate::hl7v2::exchange::local;
 use crate::hl7v2::intake::{self, Trigger};
 use crate::hl7v2::{
-    Face, absent, author, collection, local_values, message_type_of, number, origin, pending,
-    remarks, spelled, status, times, units, unsaid,
+    Face, absent, author, collection, local_values, message_type_of, number, origin, panels,
+    pending, remarks, spelled, status, times, units, unsaid,
 };
 use crate::sources::document::Mllp;
 
@@ -260,6 +260,9 @@ pub(super) fn checked(
     tally
         .asides
         .extend(units::state(&mut bundle, message, &unitless));
+    if let Some(at) = panels::unplaced(message, &bundle) {
+        return Err(Settled::Grouped(at));
+    }
     let made = message.header().and_then(|header| header.text(7));
     let made = made.and_then(|made| times::instant(made, &zones));
     tally.untimed = collection::place(
