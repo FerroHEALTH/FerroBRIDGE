@@ -112,6 +112,43 @@ async fn structured_directions_go_with_an_old_dosage_and_with_another_medicine()
 }
 
 #[tokio::test]
+async fn what_says_the_old_dosage_in_a_specialised_archetype_or_as_a_timing_goes_with_it()
+-> Result<(), Box<dyn Error>> {
+    const DAILY: &str = "R/2026-10-01T08:00:00Z/P1D";
+    for is_new in [true, false] {
+        let harness = annex_x_stored().await?;
+        let group = group_named("EHDSMedicationUse")?;
+        let mut stood = stored(&harness, &group, Holds::Alone)?;
+        let at = order_at(&stood).ok_or("the order")?;
+        let special = cluster("openEHR-EHR-CLUSTER.therapeutic_direction-synthetic.v1");
+        list(&mut stood, &format!("{at}/activities/0/description/items"))?.push(special);
+        let activity = stood.pointer_mut(&format!("{at}/activities/0"));
+        activity.ok_or("the activity")?["timing"] = json!({
+            "_type": "DV_PARSABLE", "value": DAILY, "formalism": "ISO8601"
+        });
+        let answered = sent((harness, stood, group), |statement| {
+            if is_new {
+                statement["dosage"][0]["text"] = json!("Half a tablet twice a day");
+            } else {
+                statement["note"] = json!([{ "text": "Taken with breakfast" }]);
+            }
+        })
+        .await?;
+        let committed = answered.committed().await?.to_string();
+        for held in [WORDS, DAILY] {
+            assert_eq!(!is_new, committed.contains(held), "{held}: {committed}");
+        }
+        let names: &[&str] = if is_new {
+            &["therapeutic direction-synthetic", "timing"]
+        } else {
+            &[]
+        };
+        tells_what_went(&answered, names, "MedicationStatement.dosage");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_medicine_that_comes_back_as_it_was_read_keeps_them_and_says_nothing()
 -> Result<(), Box<dyn Error>> {
     let (stood, read) = as_read(directed().await?).await?;

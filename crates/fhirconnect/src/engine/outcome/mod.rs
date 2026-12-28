@@ -585,6 +585,12 @@ pub enum Loss {
         /// What went out of the record.
         about: String,
     },
+    /// What belonged to the thing the entry was about, which the update sends back for another
+    /// one.
+    OfAnother {
+        /// What is stored again.
+        about: String,
+    },
     /// What the record held and no read shows, which an update took the place of or took out
     /// with what it belonged to.
     Unseen {

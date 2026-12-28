@@ -361,6 +361,9 @@ async fn answer(
                 &mut rendered.body,
                 program.program().resource().as_str(),
                 &written.losses,
+                &jiff::Timestamp::now()
+                    .strftime("%Y-%m-%dT%H:%M:%SZ")
+                    .to_string(),
             );
             Ok(reply::resource(status, &rendered.body, &response_headers))
         }

@@ -200,6 +200,22 @@ pub(super) fn rest_of<'p>(path: &'p str, at: &str) -> Option<&'p str> {
     Some(rest)
 }
 
+/// Returns `path` with each archetype in it named by its concept alone, without what a
+/// specialisation adds behind a `-` (AM Release-2.x, Identification, §Archetype identifiers).
+pub(super) fn general(path: &str) -> String {
+    let steps = path.split('[').map(|step| {
+        let (id, below) = step.split_once(']').unwrap_or((step, ""));
+        let parts = id.strip_prefix("openEHR-").and_then(|_| {
+            let (class, rest) = id.split_once('.')?;
+            let (concept, version) = rest.split_once('.')?;
+            let concept = concept.split('-').next().unwrap_or_default();
+            Some(format!("{class}.{concept}.{version}]{below}"))
+        });
+        parts.unwrap_or_else(|| step.to_owned())
+    });
+    steps.collect::<Vec<_>>().join("[")
+}
+
 /// Returns `stood` under the name of `there`, whose place it takes: the name says whether the
 /// value is the only one or one of several.
 pub(super) fn under_name_of(there: &Json, stood: &Json) -> Json {
@@ -271,5 +287,22 @@ impl Lists<'_> {
     /// Whether `one` says something none of those that stand says.
     fn is_new(self, one: &Json) -> bool {
         !self.stands.iter().any(|held| same(held, one))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::general;
+
+    #[test]
+    fn a_specialised_archetype_is_named_by_its_concept() {
+        let path = "/content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items";
+        assert_eq!(
+            format!("{path}[openEHR-EHR-CLUSTER.therapeutic_direction.v1]/items[at0067]"),
+            general(&format!(
+                "{path}[openEHR-EHR-CLUSTER.therapeutic_direction-one-two.v1]/items[at0067]"
+            ))
+        );
+        assert_eq!("/protocol[at0005.1]", general("/protocol[at0005.1]"));
     }
 }

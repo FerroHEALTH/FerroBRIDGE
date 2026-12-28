@@ -152,7 +152,11 @@ impl Mapped {
             Method::Programmed { code, .. } if code == overall::ORDER_DIRECTIONS => {
                 let again = overall::SAID_AGAIN.iter();
                 let path = path_of(target);
-                let again = again.map(|port| (format!("{path}/{port}"), element.to_owned()));
+                let again = again.map(|port| format!("{path}/{port}"));
+                let activity = path.rsplit_once("/description[");
+                let timing =
+                    activity.map(|(activity, _)| format!("{activity}/{}", overall::TIMING));
+                let again = again.chain(timing).map(|path| (path, element.to_owned()));
                 self.said_again.extend(again);
             }
             _ => {}

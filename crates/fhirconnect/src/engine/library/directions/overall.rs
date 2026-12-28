@@ -58,7 +58,8 @@ pub const REPEATING_PORTS: &[&str] = &[ORDER_ROUTES, ORDER_LIMITS];
 /// The function reads none of it: the directions for a machine, those for a purpose of their own,
 /// the reason a dose was calculated by, the dose of a whole day, and the structured dose and timing.
 /// Each is untrue once the narrative says something else (CKM `medication_order.v3` `at0047`,
-/// `at0173`, `at0174`, `at0150`, and the archetype its slot `at0177` is designed for).
+/// `at0173`, `at0174`, `at0150`, and the archetype its slot `at0177` is designed for, which can be a
+/// specialised one).
 pub const SAID_AGAIN: &[&str] = &[
     "items[at0047]",
     "items[at0173]",
@@ -66,6 +67,11 @@ pub const SAID_AGAIN: &[&str] = &[
     "items[at0062]/items[at0150]",
     "items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]",
 ];
+
+/// The attribute beside the `description` of an activity that says when the order is carried out,
+/// so it is untrue as well once the narrative says something else (openEHR RM EHR IM,
+/// `ACTIVITY.timing`).
+pub const TIMING: &str = "timing";
 
 /// Reads the narrative, the route and the maximum dose of an order as one
 /// `Dosage`.

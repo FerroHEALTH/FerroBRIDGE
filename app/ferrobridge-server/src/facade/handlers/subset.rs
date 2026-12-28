@@ -90,7 +90,7 @@ pub(super) fn tell_left(body: &mut Object, resource_type: &str, losses: &[Warnin
 }
 
 /// Returns the name of an element as words: `body site` for `bodySite`.
-fn in_words(element: &str) -> String {
+pub(super) fn in_words(element: &str) -> String {
     let mut words = String::new();
     for letter in element.chars() {
         if letter.is_ascii_uppercase() {
@@ -108,7 +108,7 @@ fn tells_left(line: &str) -> bool {
 }
 
 /// Adds a note of `text` to `body`.
-pub(super) fn add_note(body: &mut Object, text: String) {
+fn add_note(body: &mut Object, text: String) {
     let notes = body.get("note").and_then(Value::as_array);
     let mut notes = notes.unwrap_or_default().to_vec();
     notes.push(Value::Object(object([("text", Value::String(text))])));
@@ -437,7 +437,7 @@ fn extension(url: &str, member: &str, value: Value) -> Value {
 }
 
 /// Returns the object of `members`.
-fn object<const N: usize>(members: [(&str, Value); N]) -> Object {
+pub(super) fn object<const N: usize>(members: [(&str, Value); N]) -> Object {
     members
         .into_iter()
         .map(|(name, value)| (name.to_owned(), value))

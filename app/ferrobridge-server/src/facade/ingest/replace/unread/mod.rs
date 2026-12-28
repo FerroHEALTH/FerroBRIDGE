@@ -87,6 +87,7 @@ use nodes::Lists;
 use nodes::alone;
 use nodes::bare;
 use nodes::class;
+use nodes::general;
 use nodes::grouped;
 use nodes::rest_of;
 use nodes::says_something;
@@ -105,6 +106,15 @@ const MEMBERS: [&str; 6] = [
     "provider",
     "workflow_id",
     "guideline_id",
+];
+
+/// Those of [`MEMBERS`] that say something of the thing the entry is about, so that they go when it
+/// is about another one, each with what a client is told of it.
+const OF_THE_SUBJECT: [(&str, &str); 4] = [
+    ("links", "links to other entries"),
+    ("feeder_audit", "source and number in another system"),
+    ("workflow_id", "workflow"),
+    ("guideline_id", "guideline"),
 ];
 
 /// The member of an entry that lists who else took part.
@@ -234,7 +244,13 @@ pub(super) fn kept(
     let every: Vec<&Unread> = unread.iter().collect();
     merge.node((stood, &mut item), &at, (every.as_slice(), 0))?;
     if !is_whole {
-        members(mapped, (stood, &mut item), &at);
+        let gone = members(mapped, (stood, &mut item), (&at, is_another));
+        merge.told.extend(gone.into_iter().map(|(name, about)| {
+            let about = about.to_owned();
+            let element = Location::default().with_fhir(merge.kind);
+            let path = format!("{}/{name}", target.identity_path());
+            Warning::new(Loss::Unseen { about }, element.with_openehr(path))
+        }));
     }
     let stands = merge.settle();
     let told = merge.told;
@@ -433,7 +449,7 @@ impl Merge<'_> {
         unread.retain(|one| {
             let again = outdated
                 .iter()
-                .find(|(path, _)| rest_of(&one.path, path).is_some())
+                .find(|(path, _)| rest_of(&general(&one.path), &general(path)).is_some())
                 .map(|&(_, element)| element);
             let is_sent =
                 rest_of(&one.path, at).is_some_and(|rest| !nodes_below(item, rest).is_empty());
@@ -718,9 +734,17 @@ impl Siblings<'_, '_> {
 
 /// Gives the entry `item` at `at` each of [`MEMBERS`] that `stood` has, that was not sent and
 /// that no row writes, and who else took part in a function no row writes.
-fn members(mapped: &Mapped, (stood, item): (&Json, &mut Json), at: &str) {
+///
+/// When the entry `is_another` thing now, nothing [`OF_THE_SUBJECT`] stays: a link to the reason
+/// of the one, or its number elsewhere, is not that of the other. Returns those that went.
+fn members(
+    mapped: &Mapped,
+    (stood, item): (&Json, &mut Json),
+    (at, is_another): (&str, bool),
+) -> Vec<(&'static str, &'static str)> {
+    let mut gone = Vec::new();
     let Some(item) = item.as_object_mut() else {
-        return;
+        return gone;
     };
     // An entry sent without an audit states each of its times, so none is filled any more.
     let is_filled = Stated::of(stood).value() != stood;
@@ -732,7 +756,12 @@ fn members(mapped: &Mapped, (stood, item): (&Json, &mut Json), at: &str) {
             && !item.contains_key(name)
             && !mapped.writes(&format!("{at}/{name}"))
         {
-            item.insert(name.to_owned(), member.clone());
+            let mut of_subject = OF_THE_SUBJECT.iter();
+            if let Some(&one) = of_subject.find(|(own, _)| is_another && *own == name) {
+                gone.push(one);
+            } else {
+                item.insert(name.to_owned(), member.clone());
+            }
         }
     }
     let others = |member: Option<&Json>| -> Vec<Json> {
@@ -746,4 +775,5 @@ fn members(mapped: &Mapped, (stood, item): (&Json, &mut Json), at: &str) {
     if !stay.is_empty() {
         item.insert(String::from(OTHERS), Json::Array(stay));
     }
+    gone
 }

@@ -102,6 +102,7 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         | Loss::Replaced { .. }
         | Loss::LeftOut { .. }
         | Loss::LeftBehind { .. }
+        | Loss::OfAnother { .. }
         | Loss::Unseen { .. }
         | Loss::StillHeld { .. }
         | Loss::DayKept
