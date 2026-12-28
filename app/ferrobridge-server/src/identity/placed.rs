@@ -24,6 +24,16 @@ use serde::{Deserialize, Serialize};
 use crate::cdr::ids::EhrId;
 use crate::identity::store::{Store, StoreError};
 
+/// How long after its start a commit the CDR does not hold is given up.
+///
+/// A commit is one call, sent again once at most for a renewed credential, so it is
+/// over by then: [`crate::config`] takes no `[cdr.endpoint] timeout` above
+/// [`LONGEST_CALL`](crate::cdr::config::LONGEST_CALL).
+pub(crate) const GIVEN_UP: Duration = Duration::from_mins(5);
+
+/// How long one that waits for a row another holds waits before it looks again.
+pub(crate) const LOOK: Duration = Duration::from_millis(200);
+
 /// One kind of thing a number names.
 pub trait Record: Serialize + DeserializeOwned {
     /// The name of the kind, which its rows and their digests carry.

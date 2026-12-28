@@ -29,6 +29,7 @@ pub mod derive;
 pub mod dispute;
 pub mod document;
 pub mod ehr;
+pub mod erased;
 pub mod forget;
 pub mod message;
 pub mod person;

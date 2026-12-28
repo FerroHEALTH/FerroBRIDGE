@@ -247,9 +247,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// Returns the resource a literal reference points at, `None` for one the
     /// run cannot reach.
     ///
-    /// A `#id` reference names a resource in the current document's
-    /// `contained` (<https://hl7.org/fhir/R4/references.html#contained>); any
-    /// other goes to the reference source.
+    /// A `#id` reference names a resource in the current document's `contained`, or,
+    /// from a contained resource, one beside it: "Contained resources SHALL NOT contain
+    /// additional contained resources" and refer to each other through the one that
+    /// contains them (<https://hl7.org/fhir/R4/references.html#contained>). Any other
+    /// goes to the reference source.
     pub(super) fn target_of(
         &self,
         mapping: &Mapping,
@@ -261,7 +263,15 @@ impl<T: Table + ?Sized> Run<'_, T> {
             source: Box::new(source),
         };
         if literal.starts_with('#') {
-            return Ok(contained(&self.fhir, literal).cloned());
+            let beside = || {
+                self.frames
+                    .iter()
+                    .rev()
+                    .zip(self.references.iter().rev())
+                    .take_while(|(_, entered)| entered.starts_with('#'))
+                    .find_map(|(frame, _)| contained(&frame.document, literal))
+            };
+            return Ok(contained(&self.fhir, literal).or_else(beside).cloned());
         }
         self.seams
             .references()

@@ -266,8 +266,9 @@ pub struct Mllp {
     pub routes: Vec<Route>,
     /// What stands behind the senders.
     pub origin: Origin,
-    /// The `PARTY_REF.namespace` a device's identifiers are issued in,
-    /// required with `origin = "device"`.
+    /// The `PARTY_REF.namespace` the identifiers of a device and of a sending system are
+    /// issued in, required with `origin = "device"`. Any other sender needs it where the
+    /// CDR takes a visit that names no clinician only as an act of its system.
     pub device_identifier_issuer: Option<String>,
     /// The profile each R4 resource type claims when the message map wrote
     /// none, by resource type.
@@ -444,13 +445,11 @@ impl Mllp {
                 "ehr_policy is existing or create_on_first_write",
             )));
         }
-        let issued = self
-            .device_identifier_issuer
-            .as_deref()
-            .is_some_and(|issuer| !issuer.is_empty());
-        if (self.origin == Origin::Device) != issued {
+        let issuer = self.device_identifier_issuer.as_deref();
+        let is_lacking = self.origin == Origin::Device && issuer.is_none();
+        if is_lacking || issuer.is_some_and(str::is_empty) {
             return Err(Invalid(String::from(
-                "device_identifier_issuer is named with origin = device, and only then",
+                "origin = device needs a device_identifier_issuer, and one that is named is not empty",
             )));
         }
         self.files()?;

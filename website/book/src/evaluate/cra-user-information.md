@@ -295,7 +295,12 @@ own resources ([the identity store](../operate/container.md#the-state-store)).
 "the secure decommissioning of the product with digital elements, including
 information on how user data can be securely removed;"
 
-FerroBRIDGE has no erase command. Clinical data lives in the CDR and in the
+To remove what FerroBRIDGE keeps of one patient, erase the patient in the CDR and in the
+patient index. FerroBRIDGE follows over the change feed, or you run `ferrobridge forget`
+([An erased patient](../operate/patient-numbers.md#an-erased-patient) says what goes and
+what stays). It erases nothing in the CDR.
+
+Clinical data lives in the CDR and in the
 CDM database, which you run; what FerroBRIDGE keeps of its own is in files,
 directories and schemas you name. To take a deployment out of service and
 remove its data, stop the server, the console and every ETL job, then

@@ -263,7 +263,7 @@ pub enum OutcomeKind {
     /// does not: the failure stays open until the report is corrected by hand.
     ReportChanged,
     /// A person has to decide it by a move or a dismissal, so there is nothing to
-    /// retry; nothing changes.
+    /// retry, or its move stopped half way, which a move alone ends; nothing changes.
     NeedsDecision,
 }
 

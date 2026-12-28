@@ -135,14 +135,8 @@ impl Stored {
     /// Returns how it is worded.
     #[must_use]
     pub const fn wording(&self) -> Wording<'_> {
-        Wording {
-            value: self.value.as_ref(),
-            number: self.number.as_ref(),
-            quantities: self.quantities.as_ref(),
-            content: &self.content,
-            is_bare: false,
-            fills: &[],
-        }
+        let value = (self.value.as_ref(), self.number.as_ref());
+        Wording::standing(value, self.quantities.as_ref(), &self.content)
     }
 
     /// Returns the test and its sub-ID, whichever device measured it.

@@ -105,7 +105,12 @@ impl Lens<DvTextData, CodeableConcept> for TextLens {
             direction: Direction::FhirToOpenehr,
         })?;
         let held = existing.and_then(|text| text.mappings.as_deref());
-        let mappings = mappings_of(&view.coding, held)?;
+        // A coding of the words alone annotates nothing: they are the value.
+        let said = Coding {
+            display: Some(primitives::String::from(value)),
+            ..Coding::default()
+        };
+        let mappings = mappings_of(view.coding.iter().filter(|one| **one != said), held)?;
         Ok(DvTextData {
             value: String::from(value),
             mappings: NonEmptyVec::new(mappings).ok(),
@@ -587,6 +592,30 @@ mod tests {
             Vec::<crate::engine::lens::term_mapping::Withheld>::new()
         );
     }
+    #[test]
+    fn a_concept_of_words_alone_is_the_value_and_loses_no_other_words() {
+        let words = |display: &str| Coding {
+            display: Some(primitives::String::from(display)),
+            ..Coding::default()
+        };
+        let view = |text: Option<&str>, coding: Vec<Coding>| CodeableConcept {
+            coding,
+            text: text.map(primitives::String::from),
+            ..CodeableConcept::default()
+        };
+        for view in [
+            view(None, vec![words("Penicillin")]),
+            view(Some("Penicillin"), vec![words("Penicillin")]),
+        ] {
+            let source: DvTextData = TextLens.put(&view, None).expect("the words are the value");
+            assert_eq!(source.value, "Penicillin");
+            assert!(source.mappings.is_none(), "words annotate nothing");
+        }
+        let other = view(Some("Penicillin"), vec![words("Peanut")]);
+        <TextLens as Lens<DvTextData, CodeableConcept>>::put(&TextLens, &other, None)
+            .expect_err("the text has no place for other words");
+    }
+
     /// A `CodeableConcept` with no `text` whose first coding carries `display`
     /// and `code` as given, followed by a second, fully described coding.
     fn untexted(display: Option<&str>, code: Option<&str>) -> CodeableConcept {

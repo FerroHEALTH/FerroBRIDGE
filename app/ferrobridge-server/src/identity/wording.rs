@@ -58,7 +58,25 @@ pub struct Wording<'r> {
     pub fills: &'r [Digest],
 }
 
-impl Wording<'_> {
+impl<'r> Wording<'r> {
+    /// Returns how a result that stands is worded: its `value` and the `number` in it, its
+    /// `quantities`, and all that was told with it, the `content`.
+    #[must_use]
+    pub const fn standing(
+        (value, number): (Option<&'r Digest>, Option<&'r Digest>),
+        quantities: Option<&'r Quantities>,
+        content: &'r BTreeSet<Digest>,
+    ) -> Self {
+        Self {
+            value,
+            number,
+            quantities,
+            content,
+            is_bare: false,
+            fills: &[],
+        }
+    }
+
     /// Returns what this value, which a message brings, is to the one that `stands`.
     #[must_use]
     pub fn likeness(self, stands: Wording<'_>) -> Likeness {

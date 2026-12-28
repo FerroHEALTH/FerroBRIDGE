@@ -72,12 +72,13 @@ impl Said {
     #[must_use]
     pub const fn wording(&self) -> Wording<'_> {
         Wording {
-            value: self.value.as_ref(),
-            number: self.number.as_ref(),
-            quantities: self.quantities.as_ref(),
-            content: &self.content,
             is_bare: self.is_bare,
             fills: self.fills.as_slice(),
+            ..Wording::standing(
+                (self.value.as_ref(), self.number.as_ref()),
+                self.quantities.as_ref(),
+                &self.content,
+            )
         }
     }
 }

@@ -569,6 +569,13 @@ async fn lane_settled(
                 return still_shown(queue, target, &error).await;
             }
             let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
+            if target.lane == failures::Lane::PatientRecord
+                && crate::misfiled::is_half_way(&mut tx, &target.record_key)
+                    .await
+                    .map_err(|error| unavailable(&error))?
+            {
+                return Ok(OutcomeKind::NeedsDecision);
+            }
             crate::failures::decided(&mut tx, (target.lane, &target.record_key), decided)
                 .await
                 .map_err(|error| unavailable(&error))?;

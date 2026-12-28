@@ -32,7 +32,7 @@ use super::held::HeldBack;
 use super::listed::Replaced;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::meant::{late, stands_beside_lost};
-use super::patient::{Patient, of_nobody_else};
+use super::patient::{Patient, is_its_own, of_nobody_else};
 use super::plan::Plan;
 use super::read::Order;
 use super::recorded::{Row, Set};
@@ -45,6 +45,7 @@ use crate::facade::Facade;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::nodes::Correction;
 use crate::facade::ingest::remarks::Remarked;
+use crate::facade::ingest::whose::Touch;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, UnmappedEntries, Update};
 use crate::hl7v2::collection;
 use crate::hl7v2::known::open::Open;
@@ -181,6 +182,19 @@ pub(super) struct Addition {
     names: Vec<String>,
     /// Whether a later message set what the report says, so nothing is added.
     pub(super) superseded: bool,
+}
+
+/// Returns the place among the entries of the message of the one that changes `report`: its
+/// report among `reports` that lists the results `sent`, or the one result that stands alone.
+fn entry_of(report: &Report, reports: &[Entry<'_>], sent: &[Sent<'_>]) -> Option<usize> {
+    if report.kind == REPORT {
+        let urls: Vec<String> = sent.iter().flat_map(Sent::urls).collect();
+        return report_of(reports, &urls);
+    }
+    match sent.first()?.entries.as_slice() {
+        [(place, _, _)] => Some(*place),
+        _ => None,
+    }
 }
 
 impl<'f> Settling<'f> {
@@ -389,7 +403,8 @@ impl<'f> Settling<'f> {
                 late(&gone, (&order.test, &said), &one)?;
             }
             if report.is_none() {
-                of_nobody_else(ingest, &others, (&order.test, &one)).await?;
+                let asked = (ingest, bundle);
+                of_nobody_else(asked, &others, (&order.test, &one)).await?;
             }
             groups.entry(report).or_default().push(one);
         }
@@ -423,7 +438,7 @@ impl<'f> Settling<'f> {
                 continue;
             };
             let (recorded, whole) = self
-                .change(facade, (report, &reports, &said), &sent)
+                .change(facade, (ingest, bundle), (report, &reports, &said), &sent)
                 .await?;
             if several
                 && self.corrected.len() > settled
@@ -493,6 +508,7 @@ impl<'f> Settling<'f> {
     async fn change(
         &mut self,
         facade: &'f Facade,
+        asked: (&Ingest<'_>, &Value),
         (report, reports, said): (&Report, &[Entry<'_>], &Frame),
         sent: &[Sent<'_>],
     ) -> Result<(Vec<Digest>, bool), Unsettled> {
@@ -535,16 +551,8 @@ impl<'f> Settling<'f> {
             }
             return Ok(all());
         }
-        let place = if report.kind == REPORT {
-            let urls: Vec<String> = sent.iter().flat_map(Sent::urls).collect();
-            report_of(reports, &urls)
-        } else {
-            match first.entries.as_slice() {
-                [(place, _, _)] => Some(*place),
-                _ => None,
-            }
-        };
-        let Some(place) = place else {
+        is_its_own(asked, (&binding.container(&id)?, Touch::Change)).await?;
+        let Some(place) = entry_of(report, reports, sent) else {
             return Err(correction.unwrap_or(first).refused(Why::Unpaired));
         };
         // Without the refused one the rest would be results of another time or specimen.
@@ -692,9 +700,14 @@ impl<'f> Settling<'f> {
     /// Whether the record holds every result of the message already.
     #[must_use]
     pub fn whole(&self) -> bool {
+        self.has_results() && self.results.is_subset(&self.passed)
+    }
+
+    /// Whether the message brings a result, or takes one back.
+    #[must_use]
+    pub fn has_results(&self) -> bool {
         // The maps can write no entry for a result that is taken back.
-        let has_results = !(self.results.is_empty() && self.dropped_results.is_empty());
-        has_results && self.results.is_subset(&self.passed)
+        !(self.results.is_empty() && self.dropped_results.is_empty())
     }
 
     /// Whether the message is about a result the bridge stored before.

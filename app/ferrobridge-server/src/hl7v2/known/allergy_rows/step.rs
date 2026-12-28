@@ -1,0 +1,169 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! An allergy of a message, held against the record: what the sender, the row and the
+//! failures queue know it by. No specification governs this: our own design.
+
+use std::borrow::Cow;
+
+use ferrobridge_hl7v2::parse::Location;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+
+use crate::hl7v2::known::Note;
+use crate::hl7v2::known::allergies::{Place, Said};
+use crate::hl7v2::known::allergy_words::Word;
+use crate::hl7v2::known::answer::OF_FIRST_DELIVERY;
+use crate::hl7v2::known::beside::{Beside, LookAt};
+use crate::hl7v2::known::open::Open;
+use crate::identity::allergy::Allergy;
+use crate::identity::placed::Digest;
+
+/// The words that tell of an allergy kept out of the record for a reason that passes.
+const UNSTORED: [Word; 3] = [Word::NoTemplate, Word::Refused, Word::Awaits];
+
+/// The words that tell of a change that was not made to one that stands, each until the
+/// record says what the message says.
+const UNCHANGED: [Word; 2] = [Word::OtherRecord, Word::NotChanged];
+
+/// An allergy of a row, with its row and its place there.
+pub(super) type InRow = (Allergy, (usize, usize));
+
+/// An allergy of the message, held against the record.
+#[derive(Debug, Clone)]
+pub(in crate::hl7v2::known) struct Step {
+    /// Its segment and the place of that among those of its id.
+    pub(super) segment: (&'static str, usize),
+    /// The place of its entry.
+    pub(super) position: usize,
+    /// The `fullUrl` of its entry.
+    pub(super) url: String,
+    /// Its sender and the fields it states, as a person reads them.
+    pub(super) fields: String,
+    /// What the message says of it.
+    pub(super) allergy: Allergy,
+    /// The one of the row that it is, with its place: the one that stands, or the
+    /// one its sender deleted.
+    pub(super) known: Option<InRow>,
+    /// The composition of the one that stands.
+    pub(in crate::hl7v2::known) composition: Option<String>,
+    /// What the queue knows a thing about it by.
+    pub(super) key: String,
+    /// What the queue knows it by while it is not stored, whatever stands of it.
+    unstored: String,
+    /// The same of what the message says of it alone. An earlier message that is not
+    /// finished says something older, so its allergy closes no entry of another content.
+    said: String,
+    /// Why it may stand in the record twice, when it may.
+    pub(super) beside: Option<Beside>,
+    /// What the queue knows its words by, the same for every patient of the sender, where
+    /// they, or the code beside them, may say that there is no allergy.
+    in_words: Option<String>,
+}
+
+impl Step {
+    /// Returns the allergy that `one` states at `place`, of the `patient` of `sender`, with
+    /// the one of the row that it is and the composition of that one.
+    pub(super) fn of(
+        (place, one): (&Place, &Said),
+        (sender, patient): ((&str, &str), &Digest),
+        (known, composition): (Option<InRow>, Option<String>),
+    ) -> Self {
+        let Allergy {
+            allergen, number, ..
+        } = &one.allergy;
+        let fields = (one.fields.iter()).map(|field| format!("{}-{field}", place.segment));
+        let fields = fields.collect::<Vec<_>>().join(", ");
+        let allergen = allergen.as_ref().or(number.as_ref());
+        let allergen = allergen.map_or_default(ToString::to_string);
+        let unstored = format!("allergy/{}/{patient}/{allergen}", one.allergy.sender);
+        let in_words = (!place.is_known).then(|| {
+            let code = Word::InWords.told().0;
+            format!("allergy/{}/{allergen}/{code}", one.allergy.sender)
+        });
+        let resource = known.as_ref();
+        let resource = resource.and_then(|(known, _)| known.resource.as_deref());
+        Self {
+            segment: (place.segment, place.sequence),
+            position: place.position,
+            url: place.url.clone(),
+            fields: format!("{}^{}: {fields}", sender.0, sender.1),
+            key: resource.map_or_else(
+                || unstored.clone(),
+                |resource| format!("allergy/{resource}/{}", one.allergy.content),
+            ),
+            said: format!("{unstored}/{}", one.allergy.content),
+            unstored,
+            allergy: one.allergy.clone(),
+            known,
+            composition,
+            beside: None,
+            in_words,
+        }
+    }
+
+    /// Returns what a person is asked of it once it is stored as `version`: whether its
+    /// words name an allergen. The queue lists them once for the sender, since a site whose
+    /// codes the terminology server does not know would fill it with every patient else, and
+    /// the history of the entry names the composition of each.
+    pub(super) fn asked_of(&self, version: &ObjectVersionId) -> Option<LookAt> {
+        let key = self.in_words.clone()?;
+        let (code, reason) = Word::InWords.told();
+        let composition = version.versioned_object_id().value().to_owned();
+        Some(LookAt {
+            at: Location::segment(self.segment.0, self.segment.1).with_field(3),
+            note: Note::Allergy(Word::InWords),
+            open: Open {
+                key,
+                code,
+                reason: Cow::Owned(format!(
+                    "{}: {reason}. It stands in the composition {composition}",
+                    self.fields
+                )),
+                composition: Some(composition),
+            },
+        })
+    }
+
+    /// Returns the field that shows the allergy of the entry `url`, what a person finds
+    /// it at its sender by, and what the queue knows it by while it is not stored, when
+    /// this is that one.
+    pub(in crate::hl7v2::known) fn shown_for(&self, url: &str) -> Option<(Location, &str, &str)> {
+        let at = Location::segment(self.segment.0, self.segment.1).with_field(3);
+        (self.url == url).then_some((at, self.fields.as_str(), self.unstored.as_str()))
+    }
+
+    /// Returns what the queue lists it under for `word`.
+    pub(super) fn listed_by(&self, word: Word) -> String {
+        let key = match word {
+            Word::Unfinished => &self.said,
+            word if UNSTORED.contains(&word) => &self.unstored,
+            _ => &self.key,
+        };
+        format!("{key}/{}", word.told().0)
+    }
+
+    /// Returns what the queue lists it under for each word that no longer holds once the
+    /// record says what the message says.
+    pub(super) fn settled(&self) -> impl Iterator<Item = String> + '_ {
+        let words = UNSTORED.into_iter().chain(UNCHANGED);
+        let keys = [&self.unstored, &self.key];
+        words
+            .flat_map(move |word| keys.map(|key| format!("{key}/{}", word.told().0)))
+            .chain([self.listed_by(Word::Unfinished)])
+            .chain(OF_FIRST_DELIVERY.map(|(code, _)| format!("{}/{code}", self.unstored)))
+    }
+
+    /// Returns what the row remembers once the record says what the message says,
+    /// at `version`, `None` for one that is deleted.
+    pub(super) fn next(&self, version: Option<String>) -> Allergy {
+        let known = self.known.as_ref().map(|(known, _)| known);
+        let resource = known.and_then(|known| known.resource.clone());
+        let number = known.and_then(|known| known.number.clone());
+        Allergy {
+            resource: resource.filter(|_| version.is_some()),
+            version,
+            number: self.allergy.number.clone().or(number),
+            ..self.allergy.clone()
+        }
+    }
+}

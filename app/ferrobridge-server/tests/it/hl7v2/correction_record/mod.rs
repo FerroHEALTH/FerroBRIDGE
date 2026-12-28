@@ -26,7 +26,7 @@ mod inr;
 mod kept;
 mod local_codes;
 mod merged;
-mod moved;
+pub(super) mod moved;
 mod none;
 mod partly;
 mod pending;

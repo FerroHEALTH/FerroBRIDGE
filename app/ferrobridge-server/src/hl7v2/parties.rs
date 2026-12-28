@@ -39,7 +39,8 @@ pub(super) struct Responsible {
 /// Returns who is responsible for what the entries of `bundle` become, which the
 /// maps made of `parsed` from the segments `origins` has, as the source `mllp`
 /// reads it. An act of a device has that device as its composer and as the
-/// system it originated in.
+/// system it originated in. A visit whose message names nobody has the system that
+/// sent it as its composer.
 ///
 /// # Errors
 ///
@@ -83,6 +84,7 @@ pub(super) fn responsible(
     if !named && origin::carries_results(message) {
         return Err(Settled::NoClinician);
     }
+    let registering = origin::registering_system(message, mllp.device_identifier_issuer.as_deref());
     let Authors {
         by_entry: mut composers,
         others,
@@ -104,7 +106,9 @@ pub(super) fn responsible(
                 facility: facility.map(|facility| facility.party),
                 provider: origin::performing_organisation(&segments),
                 originating: named.map(|id| id.id.clone()),
-                composer: device.or_else(|| composers.remove(one.url)),
+                composer: device
+                    .or_else(|| composers.remove(one.url))
+                    .or_else(|| registering.clone().filter(|_| is_visit(one.resource))),
             };
             (one.url.to_owned(), attribution)
         })
@@ -114,6 +118,11 @@ pub(super) fn responsible(
         others,
         laboratories: other_laboratories(parsed, &entries),
     })
+}
+
+/// Whether `resource` is a visit, which its system registers when nobody is named.
+fn is_visit(resource: &Value) -> bool {
+    resource.get("resourceType").and_then(Value::as_str) == Some("Encounter")
 }
 
 /// Returns where the reports among `entries`, which are of `parsed`, name each

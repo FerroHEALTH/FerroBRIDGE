@@ -958,6 +958,24 @@ does from v0.0.74.
 | `404`, or a `200` with an empty Bundle | covers the EHR the CDR holds under that pseudonym, and an `OperationOutcome` entry in the answer warns that the patient index does not know it, so another record cannot be ruled out |
 | `400`, `403`, a `5xx`, no answer, or one that cannot be read | fails with `502` or `503` |
 
+A write to `Patient/<pseudonym>` asks the same question. It goes to the EHR of the
+pseudonym the person has now, so after a merge to the survivor's, and after the undo
+to their own again. The bridge takes the pseudonym whose others are all marked `old`.
+The index is asked for each write, whatever `[identity_source.cache]` holds. The write is
+refused in these cases:
+
+| The identity source answers | The write |
+|---|---|
+| `404`, or a `200` with an empty Bundle: it knows nobody by the pseudonym, or deleted the patient | `422`. Nothing is written for a patient the index does not know |
+| other pseudonyms, and none of them marked `old` | `422`. Sending it again, or naming the patient by a number, changes nothing: the index has to mark the older identifiers with `use` `old`, or say itself who survived |
+| `400`, `403`, a `5xx`, no answer, or one that cannot be read | `502` or `503` |
+
+One case the bridge cannot see. A survivor who has no pseudonym of their own yet is known
+by the old ones of the merged patients alone. Asked with one of those, FerroPIX names the
+others as `old` and does not say that the one asked with is old too, so the write goes to
+the EHR of that one. A read covers it, and nothing is lost. Name such a patient by a
+number: the index then gives them a pseudonym of their own.
+
 At its start the bridge asks this once with a pseudonym it makes up, and logs a
 warning when the identity source refuses the question. Let the bridge's client ask it
 then, or load a `Patient` party context, under which the bridge asks by number.
@@ -1282,10 +1300,14 @@ party's `uid/value`, and a versioned uid counts as its party. Leave `LIMIT`
 and `OFFSET` out: the facade pages the query with the query API's `offset`
 and `fetch`. Keep to the forms the extension documents or Cadasto observed as
 stable: a demographic root, `WHERE` and `LIKE` over the parameters,
-`ORDER BY` and the `person_identifier` `CLUSTER`.
+`ORDER BY`, and a `CONTAINS` of a `CLUSTER` or an `ELEMENT`.
 
 - **`identifier`** matches a bare value whatever its system, so two parties
   that carry it are two entries, and `[system]|[value]` runs `system_query`.
+  Write it for `Patient`: the bridge finds out with it whether a patient is
+  stored [after a create the CDR gave no answer to](../integrate/fhir-facade.md#party-resources).
+  Name the `ELEMENT` of the number once, as the example does, so that the
+  value and the system are those of one number.
 - **`name`** matches a name that starts with the value, ignoring case, as R4
   string search asks. The extension's `LIKE` is case-sensitive, so the value
   is bound three times as a prefix pattern (`jans*`): `$name` as typed,
@@ -1311,9 +1333,17 @@ carrying the CDR's words.
 enabled = true
 
 [facade.party_search.types.Patient]
-query = "SELECT p/uid/value FROM PERSON p WHERE p/details[openEHR-DEMOGRAPHIC-ITEM_TREE.person_details.v2]/items[openEHR-DEMOGRAPHIC-CLUSTER.person_identifier.v2]/items[at0001]/value/id = $identifier ORDER BY p/uid/value ASC"
-name_query = "SELECT p/uid/value FROM PERSON p WHERE p/identities/details/items[at0010]/value/value LIKE $name OR p/identities/details/items[at0010]/value/value LIKE $name_lower OR p/identities/details/items[at0010]/value/value LIKE $name_capitalised ORDER BY p/uid/value ASC"
+query = "SELECT p/uid/value FROM PERSON p WHERE p/details[id2]/items[id3]/value/id = $identifier ORDER BY p/uid/value ASC"
+system_query = "SELECT p/uid/value FROM PERSON p CONTAINS ELEMENT n[id3] WHERE n/value/id = $identifier AND n/value/issuer = $system ORDER BY p/uid/value ASC"
+name_query = "SELECT p/uid/value FROM PERSON p WHERE p/identities[id6]/details[id7]/items[id8]/value/value LIKE $name OR p/identities[id6]/details[id7]/items[id8]/value/value LIKE $name_lower OR p/identities[id6]/details[id7]/items[id8]/value/value LIKE $name_capitalised ORDER BY p/uid/value ASC"
 ```
+
+The example fits the `Patient` of the shipped mappings, which is stored under
+`openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0`. For persons under another definition, write the paths of
+that one. **Try the queries on a patient you know before you use them:** search
+`Patient?identifier=<system>|<number>`. A query that does not fit the definition finds nobody and gives
+no error. After a create the CDR gave no answer to, the bridge then takes "nobody" for an answer and
+stores a second person.
 
 A type with only `_id` needs no query: write its table empty. On with no
 type, a `system_query` with no `query`, a query that does not bind its

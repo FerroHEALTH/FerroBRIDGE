@@ -16,11 +16,13 @@ use fhir_types::codec::Value;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
 use super::allergies::ALLERGY;
-use super::allergy_rows::{Fate, Step};
+use super::allergy_rows::Fate;
+use super::allergy_rows::step::Step;
 use super::allergy_words::Word;
 use super::{Settling, Stands, Unsettled, away_from, row, stands};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
+use crate::facade::ingest::whose::Touch;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, UnmappedEntries};
 use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::exchange::Run;
@@ -62,7 +64,7 @@ pub(super) async fn left_away(
 ///
 /// Returns the refusal of an identity map that cannot be read.
 pub(super) async fn unless_undecided(
-    ingest: &Ingest<'_>,
+    (ingest, patient): (&Ingest<'_>, Option<&Value>),
     step: &Step,
     (fate, is_away): (Fate, bool),
 ) -> Result<Fate, Unsettled> {
@@ -83,7 +85,15 @@ pub(super) async fn unless_undecided(
     let Some(container) = container.and_then(|id| HierObjectId::new(id).ok()) else {
         return Ok(fate);
     };
-    match ingest.decided(&container).await {
+    let (listed, what) = match fate {
+        Fate::Deleted(_) => (ingest.decided(&container).await, Touch::Withdrawal),
+        _ => (ingest.changeable(&container).await, Touch::Change),
+    };
+    let judged = match (listed, patient) {
+        (Ok(()), Some(patient)) => ingest.is_of_the_patient(patient, (&container, what)).await,
+        (judged, _) => judged,
+    };
+    match judged {
         Ok(()) => Ok(fate),
         Err(refused) if refused.cause() == Some(Cause::AwaitsDecision) => {
             Ok(Fate::Told(Word::Awaits))
@@ -147,7 +157,7 @@ impl Settling<'_> {
                 Err(_refused) => return Ok(()),
             }
         };
-        self.turn_away_changes(Word::OtherRecord, |ehr| Some(ehr) != target.as_deref());
+        self.turn_away_changes(Word::OtherRecord, |ehr, _| Some(ehr) != target.as_deref());
         Ok(())
     }
 }
