@@ -546,7 +546,7 @@ mappings:
       targetRoot: "$resource"
       targetAttributes:
         - "value"
-        - "extension('http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value')"
+        - "extension('http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value').value.as(Attachment)"
       operator: "empty"
     openehrCondition:
       targetRoot: "$archetype/items[at0001 and name/value='Analyte result']"

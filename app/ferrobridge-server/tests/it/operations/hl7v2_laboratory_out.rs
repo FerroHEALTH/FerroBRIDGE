@@ -743,6 +743,25 @@ fn a_file_that_comes_back_with_its_reason_is_stored_without_a_missing_value()
     Ok(())
 }
 
+// Only a file takes the place of a value there: beside anything else the reason is the record's own.
+#[test]
+fn a_reason_beside_a_value_of_r5_that_is_no_file_is_stored() -> Result<(), Box<dyn Error>> {
+    let reason = json!([{"system": "http://terminology.hl7.org/CodeSystem/data-absent-reason",
+        "code": "error"}]);
+    let observations = read_back(&[result(
+        "2339-0",
+        "Glucose",
+        json!({"dataAbsentReason": {"coding": reason}, "extension": [{
+            "url": "http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value",
+            "valueString": "See the report"}]}),
+    )])?;
+    let [one] = observations.as_slice() else {
+        return Err(format!("{} results, not one", observations.len()).into());
+    };
+    assert_eq!(reason, one["dataAbsentReason"]["coding"], "{one}");
+    Ok(())
+}
+
 /// Gives each result in `composition` that is a quantity the value `held` instead, as another
 /// application can store a bleeding time.
 pub(crate) fn revalued(composition: &mut Value, held: &Value) {
