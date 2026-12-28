@@ -101,13 +101,6 @@ fn blocks_of(report: &Value) -> Vec<Block> {
 }
 
 impl Laboratory {
-    /// Sends `message`, which is accepted, and returns the answer.
-    async fn took(&self, message: &str) -> Result<String, Box<dyn Error>> {
-        let ack = self.serving.send(message.as_bytes()).await?;
-        assert!(ack.contains("MSA|AA|"), "{ack}");
-        Ok(ack)
-    }
-
     /// Returns the blocks of each standing report that hold a result, the reports sorted.
     async fn blocks(&self) -> Result<Vec<Vec<Block>>, Box<dyn Error>> {
         let rows = self
