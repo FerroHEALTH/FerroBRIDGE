@@ -49,11 +49,11 @@ use openehr_rm::v1_2::paths::RmPath;
 use serde_json::Value as Json;
 
 use super::Sent;
+use super::mapped::Mapped;
+use super::mapped::own_element;
+use super::mapped::unnamed;
 use super::merge::ENTRIES;
-use super::merge::Mapped;
 use super::merge::node_id;
-use super::merge::own_element;
-use super::merge::unnamed;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::engine::entry::name_at;

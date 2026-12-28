@@ -53,9 +53,9 @@ use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::index::matching::node_id_matches;
 
 use super::Sent;
+use super::mapped::unnamed;
 use super::merge::beside_items;
 use super::merge::node_id;
-use super::merge::unnamed;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::subset;

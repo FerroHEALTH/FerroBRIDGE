@@ -49,8 +49,8 @@ use crate::facade::programs::Loaded;
 use crate::terminology::failed_upstream;
 
 use super::Sent;
+use super::mapped::own_element;
 use super::merge::defaulted;
-use super::merge::own_element;
 
 impl Ingest<'_> {
     /// Returns the FHIRPath of each element of `sent` that belongs to the whole

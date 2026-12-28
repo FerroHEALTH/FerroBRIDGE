@@ -16,9 +16,9 @@ use fhirconnect::engine::kept::settled::member;
 use openehr_mapping_core::index::matching::node_id_matches;
 use serde_json::Value as Json;
 
+use super::super::mapped::own_element;
+use super::super::mapped::unnamed;
 use super::super::merge::node_id;
-use super::super::merge::own_element;
-use super::super::merge::unnamed;
 use super::EVENTS;
 use super::Merge;
 use super::Siblings;

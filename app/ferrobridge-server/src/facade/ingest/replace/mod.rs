@@ -57,13 +57,14 @@ use super::order::identified;
 use super::refusal::about_another;
 use super::refusal::not_admitted;
 
+mod mapped;
 mod merge;
 mod outside;
 pub(super) mod quoted;
 mod unread;
 
+use mapped::Mapped;
 use merge::ENTRIES;
-use merge::Mapped;
 use merge::around;
 use merge::beside;
 use merge::defaulted;
