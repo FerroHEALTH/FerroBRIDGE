@@ -250,9 +250,19 @@ mod tests {
             "MSH|^~\\&|LAB|NORTHLAB|||20260925150000+0000||ORU^R01|1|P|2.5.1\rOBR|1||F-1|A^Panel^L|||20260925\r",
         );
         for [test, id, kind, value, hour] in lines {
-            text += &format!(
-                "OBX|1|{kind}|{test}^Synthetic^LN|{id}|{value}||||||F|||20260925{hour}00+0000\r"
-            );
+            text.extend([
+                "OBX|1|",
+                kind,
+                "|",
+                test,
+                "^Synthetic^LN|",
+                id,
+                "|",
+                value,
+                "||||||F|||20260925",
+                hour,
+                "00+0000\r",
+            ]);
         }
         let message = lex(&text, Charset::Ascii)
             .expect("the message lexes")

@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 
+use super::kin::Kin;
 use super::plan::Said;
 use super::read::Unit;
 use super::stored::Settling;
@@ -94,6 +95,36 @@ fn restates(corrected: &BTreeMap<usize, (Update, Correction)>, entry: &Committed
         let part = change.part.as_ref();
         update.id == entry.id && part.is_none_or(|part| part.restates)
     })
+}
+
+/// Returns the result that says `said` and `kin` as a row holds it, before it is known which
+/// nodes hold it. `corrected` is its status since a correction, and `pending` its texts that
+/// are no value yet.
+fn remembered(
+    said: &Said,
+    kin: Kin,
+    (corrected, pending): (Option<String>, BTreeMap<Digest, String>),
+) -> Stored {
+    Stored {
+        what: said.what.clone(),
+        apart: said.apart.clone(),
+        value: said.value.clone(),
+        number: said.number.clone(),
+        quantities: said.quantities.clone(),
+        content: said.content.clone(),
+        verified: said.verified.clone(),
+        pending,
+        disputed: Disputes::new(),
+        mark: said.mark.clone(),
+        finality: said.status.finality(),
+        corrected,
+        at: said.at,
+        told: None,
+        of_one_device: true,
+        block: kin.block,
+        own_time: kin.own_time,
+        nodes: Vec::new(),
+    }
 }
 
 /// Whether `entry`, which an earlier delivery of a message stored, holds `result` of it
@@ -273,26 +304,7 @@ impl Settling<'_> {
             let own = set.unit.pending.map(|(text, _)| text);
             let said = set.unit.said;
             let pending = self.listing.texts_of(set.unit.segments.first(), own);
-            let mut result = Stored {
-                what: said.what.clone(),
-                apart: said.apart.clone(),
-                value: said.value.clone(),
-                number: said.number.clone(),
-                quantities: said.quantities.clone(),
-                content: said.content.clone(),
-                verified: said.verified.clone(),
-                pending,
-                disputed: Disputes::new(),
-                mark: said.mark.clone(),
-                finality: said.status.finality(),
-                corrected: set.corrected,
-                at: said.at,
-                told: None,
-                of_one_device: true,
-                block: set.unit.kin.block,
-                own_time: set.unit.kin.own_time,
-                nodes: Vec::new(),
-            };
+            let mut result = remembered(&said, set.unit.kin, (set.corrected, pending));
             let Some((entry, nodes)) = found else {
                 if let Some(entry) = unfound(ingested, &set.urls) {
                     tracing::warn!(segments = ?set.unit.segments, "a stored result (OBX) is not found again in its composition, so no correction of it is taken");

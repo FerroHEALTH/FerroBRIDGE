@@ -299,12 +299,8 @@ pub fn orders<'a>(
             _ => {}
         }
     }
-    relate(&mut orders, &kin::each(message, store));
     let own_times = unstored(message, zones);
-    for unit in orders.iter_mut().flat_map(|order| &mut order.units) {
-        let own = (unit.segments.first()).and_then(|place| own_times.get(place));
-        unit.kin.own_time = own.map(|time| measured_at(store, time));
-    }
+    relate(&mut orders, &kin::each(message, store), (store, &own_times));
     // The text of a pending result is no value of it.
     let texts = pending::texts(message, zones);
     for unit in orders.iter_mut().flat_map(|order| &mut order.units) {
@@ -325,8 +321,13 @@ pub fn orders<'a>(
     orders
 }
 
-/// Has each result of `orders` say what `each` OBX says of the others it belongs to.
-fn relate(orders: &mut [Order<'_>], each: &[Kin]) {
+/// Has each result of `orders` say what `each` OBX says of the others it belongs to, and which
+/// of `own_times` it has, those that are not stored, whose digests `store` takes.
+fn relate(
+    orders: &mut [Order<'_>],
+    each: &[Kin],
+    (store, own_times): (&dyn Store, &BTreeMap<usize, Stated>),
+) {
     for order in orders {
         for unit in &mut order.units {
             let places = unit.segments.iter();
@@ -339,6 +340,8 @@ fn relate(orders: &mut [Order<'_>], each: &[Kin]) {
                     ..(*first).clone()
                 };
             }
+            let own = (unit.segments.first()).and_then(|place| own_times.get(place));
+            unit.kin.own_time = own.map(|time| measured_at(store, time));
             if let Some(block) = &mut unit.kin.block {
                 block.ordered.clone_from(&order.ordered);
             }
