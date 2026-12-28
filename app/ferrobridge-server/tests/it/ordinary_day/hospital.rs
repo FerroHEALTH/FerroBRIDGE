@@ -248,12 +248,12 @@ impl Hospital {
             .and_then(|numbers| numbers.split('^').next())
             .ok_or("a patient number")?;
         if !header.contains("|ADT^") && !self.records.contains_key(number) {
+            // One that is refused leaves the patient without a record, as the case then says.
             let ack = self.registered(pid, set).await?;
-            if !ack.contains("\rMSA|AA|") {
-                return Err(format!("{}: the registration is answered {ack}", case.name).into());
+            if ack.contains("\rMSA|AA|") {
+                let record = self.new_record().await?.ok_or("no record of the patient")?;
+                self.records.insert(number.to_owned(), record);
             }
-            let record = self.new_record().await?.ok_or("no record of the patient")?;
-            self.records.insert(number.to_owned(), record);
         }
         let ack = self.exchange(&encoded(&message, set)).await?;
         if !self.records.contains_key(number)

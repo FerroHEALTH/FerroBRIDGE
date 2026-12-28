@@ -69,6 +69,14 @@ pub(super) const DIFFERS: &[Differs] = &[
         person: "",
     },
     Differs {
+        name: "lab-number-with-name-and-oid",
+        issue: 3658,
+        because: "no identifier NamingSystem",
+        answer: "AE E@PID-3",
+        record: &["no record"],
+        person: "",
+    },
+    Differs {
         name: "visit-transfer-cancelled",
         issue: 3643,
         because: "ADT_A12",
