@@ -124,8 +124,9 @@ pub fn gather(held: Option<&Value>, told: &[Value]) -> Result<Value, MappingCode
     }))
 }
 
-/// Reads the text back as one entry for each line, which [`gather`] makes the same
-/// text of again. A text with an empty line or with one line twice is one entry,
+/// Reads the text back as one entry for each line.
+///
+/// [`gather`] makes the same text of them again. A text with an empty line or with one line twice is one entry,
 /// since its lines would not come back as they are.
 ///
 /// # Errors
