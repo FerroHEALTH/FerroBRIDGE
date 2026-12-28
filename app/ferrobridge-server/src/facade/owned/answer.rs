@@ -9,10 +9,6 @@
     reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
 )]
 
-use std::sync::Arc;
-
-use axum::body::Bytes;
-use axum::extract::State;
 use axum::response::Response;
 use ferrohealth_smart::resource::Access;
 use fhir_types::codec::Object;
@@ -22,6 +18,7 @@ use http::StatusCode;
 use http::Uri;
 
 use crate::facade::Facade;
+use crate::facade::context::Context;
 use crate::facade::handlers::Body;
 use crate::facade::handlers::guard;
 use crate::facade::media;
@@ -181,35 +178,25 @@ pub struct Search<'a> {
     pub parameters: &'a [(String, String)],
 }
 
-/// What the search handler answers with.
-pub type SearchAnswer = SearchFuture<'static>;
-
-/// Returns the search handler of one endpoint over `searched`.
+/// Answers the search of one endpoint over `searched`.
 ///
 /// It serves `GET [base]/[type]` and `POST [base]/[type]/_search`, its media
-/// types checked and its parameters the query and, for the `POST`, the form
+/// types checked and its parameters the query and, for the `POST`, the `form`
 /// body beside it (<https://hl7.org/fhir/R4/http.html#search>).
-pub fn search(
-    searched: Searched,
-) -> impl Fn(State<Arc<Facade>>, Access, HeaderMap, Uri, Bytes) -> SearchAnswer
-+ Clone
-+ Send
-+ Sync
-+ 'static {
-    move |State(facade), access, headers, uri, body| {
-        Box::pin(async move {
-            let mut parameters = media::query_pairs(uri.query().unwrap_or_default().as_bytes());
-            parameters.extend(media::query_pairs(&body));
-            guard(&headers, &uri, Body::Absent)?;
-            searched(&Search {
-                facade: &facade,
-                access: &access,
-                uri: &uri,
-                parameters: &parameters,
-            })
-            .await
-        })
-    }
+///
+/// # Errors
+/// Returns the media refusals and the refusal of `searched`.
+pub async fn search(cx: Context<'_>, searched: Searched, form: &[u8]) -> Result<Response, Refusal> {
+    let mut parameters = media::query_pairs(cx.uri.query().unwrap_or_default().as_bytes());
+    parameters.extend(media::query_pairs(form));
+    guard(cx.headers, cx.uri, Body::Absent)?;
+    let search = Search {
+        facade: cx.facade,
+        access: cx.access,
+        uri: cx.uri,
+        parameters: &parameters,
+    };
+    searched(&search).await
 }
 
 /// Returns every live resource of `resource_type` in `store` beside what

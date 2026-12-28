@@ -43,10 +43,10 @@ use super::super::settings;
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/fixtures_demographic");
 
 /// The object id of the synthetic party every case finds.
-const UID: &str = "a1b2c3d4-0000-4000-8000-000000000001";
+pub(in crate::facade) const UID: &str = "a1b2c3d4-0000-4000-8000-000000000001";
 
 /// The object id of a second synthetic party.
-const OTHER: &str = "a1b2c3d4-0000-4000-8000-000000000002";
+pub(in crate::facade) const OTHER: &str = "a1b2c3d4-0000-4000-8000-000000000002";
 
 /// The `ITS-REST` query route.
 const AQL: &str = "/query/aql";
@@ -112,7 +112,7 @@ fn named(resource_type: &str) -> bool {
 }
 
 /// Returns the search of every type in `types`.
-fn searching(types: &[&str]) -> PartySearch {
+pub(in crate::facade) fn searching(types: &[&str]) -> PartySearch {
     PartySearch::new(
         PARTIES
             .iter()
@@ -190,6 +190,26 @@ fn party(class: &str, concept: &str, template: &str, uid: &str) -> serde_json::V
 /// searching the party types `search` configures.
 async fn harness(search: Option<PartySearch>) -> Result<(MockServer, Arc<Facade>), Box<dyn Error>> {
     let cdr = MockServer::start().await;
+    let client = own_client(&cdr)?;
+    let facade = facade_through(&cdr, client, search).await?;
+    Ok((cdr, facade))
+}
+
+/// Returns a client for `cdr` that presents no credential.
+fn own_client(cdr: &MockServer) -> Result<CdrClient, Box<dyn Error>> {
+    let base = format!("{}/", cdr.uri()).parse()?;
+    Ok(CdrClient::new(
+        &CdrConfig::new(base).with_demographic(true),
+    )?)
+}
+
+/// Returns a facade over the demographic fixture set that calls `cdr` through `client`,
+/// searching the party types `search` configures.
+pub(in crate::facade) async fn facade_through(
+    cdr: &MockServer,
+    client: CdrClient,
+    search: Option<PartySearch>,
+) -> Result<Arc<Facade>, Box<dyn Error>> {
     for (id, opt) in [
         (
             "ferrobridge.person.v1",
@@ -211,21 +231,19 @@ async fn harness(search: Option<PartySearch>) -> Result<(MockServer, Arc<Facade>
                     .insert_header("Content-Type", "application/xml")
                     .set_body_string(opt),
             )
-            .mount(&cdr)
+            .mount(cdr)
             .await;
     }
-    let base = format!("{}/", cdr.uri()).parse()?;
-    let client = CdrClient::new(&CdrConfig::new(base).with_demographic(true))?;
+    let own = own_client(cdr)?;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &own, None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
-    crate::conform::checked(&cdr, &compiled).await;
+    crate::conform::checked(cdr, &compiled).await;
     programs::check_parties(&compiled, true)?;
     programs::check_party_search(&compiled, search.as_ref())?;
     let store = Arc::new(MemoryStore::default());
-    let facade =
-        Facade::new(compiled, handle(&store), client, settings()).with_party_search(search);
-    Ok((cdr, Arc::new(facade)))
+    let facade = Facade::new(compiled, handle(&store), client, settings());
+    Ok(Arc::new(facade.with_party_search(search)))
 }
 
 /// Answers every query with one row per uid of `uids`, as versioned uids.
@@ -233,7 +251,7 @@ async fn harness(search: Option<PartySearch>) -> Result<(MockServer, Arc<Facade>
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn mount_rows(cdr: &MockServer, uids: &[&str]) {
+pub(in crate::facade) async fn mount_rows(cdr: &MockServer, uids: &[&str]) {
     let rows: Vec<serde_json::Value> = uids
         .iter()
         .map(|uid| serde_json::json!([format!("{uid}::synthetic.example::1")]))
@@ -254,7 +272,12 @@ async fn mount_rows(cdr: &MockServer, uids: &[&str]) {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn mount_party(cdr: &MockServer, path: &str, body: &serde_json::Value, uid: &str) {
+pub(in crate::facade) async fn mount_party(
+    cdr: &MockServer,
+    path: &str,
+    body: &serde_json::Value,
+    uid: &str,
+) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path(format!("/demographic/{path}/{uid}")))
         .respond_with(
@@ -492,6 +515,10 @@ async fn the_statement_declares_search_on_the_configured_types_only() -> Result<
             .any(|interaction| interaction["code"] == "search-type");
         let wanted = matches!(resource_type, "Patient" | "Organization");
         assert_eq!(searched, wanted, "{resource_type}: {entry}");
+        assert_eq!(
+            entry["conditionalCreate"], wanted,
+            "{resource_type}: {entry}"
+        );
         if wanted {
             let mut declared = vec![
                 serde_json::json!({
@@ -551,7 +578,7 @@ async fn a_search_of_a_type_no_party_context_serves_does_not_boot() -> Result<()
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn person(uid: &str) -> serde_json::Value {
+pub(in crate::facade) fn person(uid: &str) -> serde_json::Value {
     party("PERSON", "ferrobridge_person", "ferrobridge.person.v1", uid)
 }
 
@@ -799,5 +826,157 @@ async fn a_person_who_cannot_be_given_is_named_and_hides_no_other() -> Result<()
             assert!(!said.contains(value), "no value is told: {said}");
         }
     }
+    Ok(())
+}
+
+/// A `403` on the bridge's own credential says that the bridge may not read, and nothing of
+/// one person, so the search fails as a whole.
+#[tokio::test]
+async fn a_403_on_the_credential_of_the_bridge_ends_the_search() -> Result<(), Box<dyn Error>> {
+    let (cdr, facade) = harness(Some(searching(&["Patient"]))).await?;
+    mount_rows(&cdr, &[UID, OTHER]).await;
+    mount_party(&cdr, "person", &person(UID), UID).await;
+    mount_withheld(&cdr, OTHER).await;
+    for query in [String::from("identifier=SYN-0001"), format!("_id={OTHER}")] {
+        let (status, body) = get(&facade, &format!("Patient?{query}")).await?;
+        assert!(status.is_server_error(), "{query}: {status} {body}");
+        assert_eq!("OperationOutcome", body["resourceType"], "{query}: {body}");
+    }
+    Ok(())
+}
+
+/// Mounts the `403` of the CDR on the person `uid`.
+pub(in crate::facade) async fn mount_withheld(cdr: &MockServer, uid: &str) {
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(format!("/demographic/person/{uid}")))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(cdr)
+        .await;
+}
+
+/// A search in a batch answers what it answers alone, but for the id and the time of its
+/// answer (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11).
+#[tokio::test]
+async fn a_batch_searches_for_a_party() -> Result<(), Box<dyn Error>> {
+    let (cdr, facade) = harness(Some(searching(&["Patient"]))).await?;
+    mount_rows(&cdr, &[UID]).await;
+    mount_party(&cdr, "person", &person(UID), UID).await;
+    let search = "Patient?identifier=SYN-0001";
+    let (_, alone) = get(&facade, search).await?;
+    let batch = crate::facade::batch::batch_of(&[
+        crate::facade::batch::entry("GET", search, None),
+        crate::facade::batch::entry("GET", "Practitioner?identifier=SYN-0001", None),
+    ]);
+    let request = Request::post("/fhir")
+        .header(http::header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(batch.to_string()))?;
+    let (status, body) = call(app_over(&facade), request).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(
+        vec!["200 OK", "404 Not Found"],
+        crate::facade::batch::statuses(&body),
+        "{body}"
+    );
+    assert_eq!(
+        alone["entry"], body["entry"][0]["resource"]["entry"],
+        "{body}"
+    );
+    assert_eq!(UID, alone["entry"][0]["resource"]["id"], "{alone}");
+    Ok(())
+}
+
+/// Creates a `resource_type` unless a search for `query` finds one, and returns the status,
+/// the `Location`, the body and whether the CDR was asked to store a person.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn created_unless(
+    (cdr, facade): (&MockServer, &Arc<Facade>),
+    resource_type: &str,
+    query: &str,
+) -> Result<(StatusCode, Option<String>, serde_json::Value, bool), Box<dyn Error>> {
+    let mut body = super::super::demographic::patient();
+    body["resourceType"] = serde_json::json!(resource_type);
+    let request = Request::post(format!("/fhir/{resource_type}"))
+        .header(http::header::CONTENT_TYPE, "application/fhir+json")
+        .header("If-None-Exist", query)
+        .body(Body::from(body.to_string()))?;
+    let answer = super::super::raw(app_over(facade), request).await?;
+    let status = answer.status();
+    let location = answer.headers().get(http::header::LOCATION);
+    let location = location
+        .map(|at| at.to_str().map(str::to_owned))
+        .transpose()?;
+    let bytes = axum::body::to_bytes(answer.into_body(), 1024 * 1024).await?;
+    let asked = cdr.received_requests().await.unwrap_or_default();
+    let stored = asked.iter().any(|request| {
+        request.method == http::Method::POST && request.url.path().starts_with("/demographic/")
+    });
+    Ok((status, location, serde_json::from_slice(&bytes)?, stored))
+}
+
+/// R4 http.html, conditional create: no match creates, one match answers `200` and creates
+/// nothing, and several answer `412` (#3546).
+#[tokio::test]
+async fn a_party_is_created_only_when_if_none_exist_finds_none() -> Result<(), Box<dyn Error>> {
+    for (rows, expected) in [
+        (Vec::new(), StatusCode::CREATED),
+        (vec![UID], StatusCode::OK),
+        (vec![UID, OTHER], StatusCode::PRECONDITION_FAILED),
+    ] {
+        let (cdr, facade) = harness(Some(searching(&["Practitioner"]))).await?;
+        mount_rows(&cdr, &rows).await;
+        for uid in &rows {
+            mount_party(&cdr, "person", &person(uid), uid).await;
+        }
+        Mock::given(matchers::method("POST"))
+            .and(matchers::path("/demographic/person"))
+            .respond_with(
+                ResponseTemplate::new(204)
+                    .insert_header("ETag", format!("\"{UID}::synthetic.example::1\"")),
+            )
+            .mount(&cdr)
+            .await;
+        let search = "identifier=SYN-0001";
+        let (status, location, body, stored) =
+            created_unless((&cdr, &facade), "Practitioner", search).await?;
+        assert_eq!(expected, status, "{rows:?}: {body}");
+        assert_eq!(expected == StatusCode::CREATED, stored, "{rows:?}: {body}");
+        if expected == StatusCode::PRECONDITION_FAILED {
+            assert_eq!("duplicate", first_issue(&body)["code"], "{body}");
+            continue;
+        }
+        assert_eq!(UID, body["id"], "{body}");
+        let address = format!("/Practitioner/{UID}/_history/1");
+        assert!(
+            location.is_some_and(|location| location.ends_with(&address)),
+            "{body}"
+        );
+    }
+    Ok(())
+}
+
+/// A header the server cannot judge is refused by name, and nobody is stored (#3546).
+#[tokio::test]
+async fn an_if_none_exist_that_runs_no_search_is_refused() -> Result<(), Box<dyn Error>> {
+    let searched = harness(Some(searching(&["Patient"]))).await?;
+    let unsearched = harness(None).await?;
+    for ((cdr, facade), query) in [
+        (&searched, "birthdate=1990-01-01"),
+        (&searched, "identifier=SYN-0001&_count=0"),
+        (&searched, ""),
+        // The search by name finds a Jansen, who is not the new patient Jan Jans.
+        (&searched, "name=jans"),
+        (&unsearched, "identifier=SYN-0001"),
+    ] {
+        let (status, _, body, stored) = created_unless((cdr, facade), "Patient", query).await?;
+        assert_eq!(StatusCode::BAD_REQUEST, status, "{query}: {body}");
+        assert_eq!("not-supported", first_issue(&body)["code"], "{body}");
+        assert!(!stored, "{query}: nobody is stored");
+    }
+    let (_, _, body, _) =
+        created_unless((&unsearched.0, &unsearched.1), "Patient", "_id=1").await?;
+    assert!(body.to_string().contains("If-None-Exist"), "{body}");
     Ok(())
 }

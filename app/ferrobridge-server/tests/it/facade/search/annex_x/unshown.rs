@@ -151,15 +151,11 @@ async fn a_certainty_in_words_is_told_with_the_diagnosis() -> Result<(), Box<dyn
     Ok(())
 }
 
-/// Beside an episodicity in words no status and no date ends the illness, so the
-/// coded phase and the date stand in the note (#3417).
-#[tokio::test]
-async fn an_end_held_back_is_quoted_with_its_date() -> Result<(), Box<dyn Error>> {
-    let harness = annex_x().await?;
-    let group = group_named("EHDSCondition")?;
-    let mut stored = composition_of(&harness, &group);
+/// Gives the problem of `stored` the phase Resolved, the day it ended and an episodicity
+/// in words, with `more` beside them in its qualifier.
+pub(super) fn end_in_words(stored: &mut Value, more: &[Value]) -> Result<(), Box<dyn Error>> {
     hold(
-        &mut stored,
+        stored,
         "at0030",
         &json!({ "_type": "DV_DATE_TIME", "value": "2004-05-10" }),
     )?;
@@ -199,6 +195,20 @@ async fn an_end_held_back_is_quoted_with_its_date() -> Result<(), Box<dyn Error>
             element("at0001", json!({ "_type": "DV_TEXT", "value": "First episode" }))
         ]
     }));
+    let qualifier = items.last_mut().ok_or("the qualifier")?;
+    let own = qualifier["items"].as_array_mut().ok_or("its items")?;
+    own.extend_from_slice(more);
+    Ok(())
+}
+
+/// Beside an episodicity in words no status and no date ends the illness, so the
+/// coded phase and the date stand in the note (#3417).
+#[tokio::test]
+async fn an_end_held_back_is_quoted_with_its_date() -> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let group = group_named("EHDSCondition")?;
+    let mut stored = composition_of(&harness, &group);
+    end_in_words(&mut stored, &[])?;
     mount_rows(&harness.cdr, &[entry_row(&stored, group.archetype)?]).await;
     let search = format!("{}?patient={SUBJECT}", group.resource_type);
     let (status, body) = get(&harness, &search).await?;

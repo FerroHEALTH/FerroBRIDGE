@@ -190,6 +190,8 @@ pub enum Cause {
     /// The record of a person or an organisation does not read as one, or holds
     /// something its resource has no form for.
     PartyUnreadable,
+    /// The CDR refuses the caller the record of a person or an organisation.
+    PartyWithheld,
     /// The CDR does not serve the template the mapping stores its entry on.
     TemplateHeld,
 }

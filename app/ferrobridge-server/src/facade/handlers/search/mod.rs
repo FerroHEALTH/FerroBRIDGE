@@ -26,7 +26,7 @@ pub(crate) mod identifier;
 mod include;
 mod issues;
 mod page;
-mod party;
+pub(crate) mod party;
 mod rows;
 mod total;
 

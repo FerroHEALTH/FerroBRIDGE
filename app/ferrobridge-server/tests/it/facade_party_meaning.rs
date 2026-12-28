@@ -23,6 +23,7 @@ use ferrobridge_server::identity::store::MemoryStore;
 use ferrobridge_server::identity::store::Store;
 use ferrobridge_server::mappings::shipped::Library;
 use ferrobridge_server::mappings::shipped::Shipped;
+use fhirconnect::model::load::MappingSet;
 use http::Method;
 use http::StatusCode;
 use serde_json::json;
@@ -49,14 +50,22 @@ pub(crate) async fn facade_over(
     cdr: &str,
     identity: &MockServer,
 ) -> Result<Arc<Facade>, Box<dyn Error>> {
-    let client = CdrClient::new(&CdrConfig::new(cdr.parse()?).with_demographic(true))?;
     let set = Shipped::named("annex-x").ok_or("the set ships")?;
-    let sets = programs::read_sets(&[set], None)?;
-    let indexes = Library::of(&sets)?
+    facade_of(&programs::read_sets(&[set], None)?, cdr, identity).await
+}
+
+/// [`facade_over`] with the mapping sets `sets`, over templates that ship.
+pub(crate) async fn facade_of(
+    sets: &[MappingSet],
+    cdr: &str,
+    identity: &MockServer,
+) -> Result<Arc<Facade>, Box<dyn Error>> {
+    let client = CdrClient::new(&CdrConfig::new(cdr.parse()?).with_demographic(true))?;
+    let indexes = Library::of(sets)?
         .iter()
         .map(|template| (template.id().to_owned(), Arc::clone(template.index())))
         .collect();
-    let compiled = programs::compile_sets(&sets, &indexes)?;
+    let compiled = programs::compile_sets(sets, &indexes)?;
     programs::check_parties(&compiled, true)?;
     let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let (_pix, subject) = crate::support::per_identifier(&[]).await;

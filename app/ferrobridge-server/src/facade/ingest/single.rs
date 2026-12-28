@@ -454,7 +454,6 @@ impl Ingest<'_> {
             .await?;
         self.revise(inbound, &program, revision, &linked)
             .await
-            .map(|written| written.with_losses(linked.losses))
             .map_err(|refused| with_committed(refused, &linked.committed))
     }
 
@@ -484,7 +483,7 @@ impl Ingest<'_> {
             place_filled: false,
             quoted: inbound.quoted(),
         };
-        let composition = Box::pin(self.replaced(program, revision, sent)).await?;
+        let (composition, replaced) = Box::pin(self.replaced(program, revision, sent)).await?;
         let rm = strict_read(&composition)?;
         Box::pin(self.write_subject(ehr_id, offered)).await?;
         let context = self.commit_context(commit::Change::Modification, &composition)?;
@@ -564,6 +563,10 @@ impl Ingest<'_> {
             revision.entry_path,
         )
         .await
+        .map(|written| {
+            let losses = linked.losses.iter().cloned().chain(replaced);
+            written.with_losses(losses.collect())
+        })
     }
 }
 

@@ -422,3 +422,63 @@ async fn a_facade_without_app_state_declares_no_basic() -> Result<(), Box<dyn Er
     assert!(statement.get("instantiates").is_none(), "{statement}");
     Ok(())
 }
+
+/// "In the case of a batch each entry is treated as if an individual interaction or
+/// operation" (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11).
+#[tokio::test]
+async fn a_batch_creates_finds_changes_and_deletes_app_state() -> Result<(), Box<dyn Error>> {
+    let Some(case) = Case::new().await? else {
+        return Ok(());
+    };
+    let send = async |entries: &[Value]| {
+        let batch = super::batch::batch_of(entries);
+        call(case.app(), with_body("POST", "/fhir", &batch)).await
+    };
+    let entry = super::batch::entry;
+    let search = format!("Basic?code={}", KEYS.replace('|', "%7C"));
+    let (status, body) = send(&[
+        entry("GET", &search, None),
+        entry("POST", "Basic", Some(keys("a"))),
+        entry("GET", "Basic/any", None),
+    ])
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(
+        vec!["200 OK", "201 Created", "405 Method Not Allowed"],
+        super::batch::statuses(&body),
+        "{body}"
+    );
+    assert_eq!(json!(1), body["entry"][0]["resource"]["total"], "{body}");
+    let created = &body["entry"][1]["resource"];
+    let at = format!("Basic/{}", created["id"].as_str().ok_or("an id")?);
+    let mut changed = keys("b");
+    changed["id"] = created["id"].clone();
+    let over = |mut entry: Value, tag: &str| {
+        entry["request"]["ifMatch"] = json!(tag);
+        entry
+    };
+    for (sent, answered) in [
+        (
+            entry("PUT", &at, Some(changed.clone())),
+            "412 Precondition Failed",
+        ),
+        (over(entry("PUT", &at, Some(changed)), "W/\"1\""), "200 OK"),
+        (
+            over(entry("DELETE", &at, None), "W/\"1\""),
+            "412 Precondition Failed",
+        ),
+        (
+            over(entry("DELETE", &at, None), "W/\"2\""),
+            "204 No Content",
+        ),
+    ] {
+        let (status, body) = send(std::slice::from_ref(&sent)).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        assert_eq!(
+            vec![answered],
+            super::batch::statuses(&body),
+            "{sent}: {body}"
+        );
+    }
+    Ok(())
+}

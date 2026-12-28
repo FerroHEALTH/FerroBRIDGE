@@ -777,8 +777,12 @@ The facade always takes its templates from the CDR and needs `shipped` or
   archetype in ADL 1.4, the form CKM publishes, and an `.adls` or `.adlt`
   file is an archetype or template in ADL 2: every ADL 2 file is built into an
   operational template (OPT2) against the archetypes of the whole directory,
-  the way an ADL 2 CDR builds the template it serves. A file that does not
-  parse or build is reported on its own, and the others still serve. This
+  the way an ADL 2 CDR builds the template it serves. A node an
+  ADL 1.4 archetype states no occurrences of is mandatory, as that language
+  says. A file that does not parse, convert to ADL 2 or build ends the start of the
+  operations, also one that no mapping uses, and the error names each such file.
+  `ferrobridge mapping check` names them without a start: repair the file or take it out of
+  the directory. This
   source wins when `[cdr]` is configured too, because the directory is the
   explicit choice, and the operations then run with no CDR at all.
 - With `templates` unset and `[cdr]` configured, the server reads the context
