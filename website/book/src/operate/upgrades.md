@@ -91,6 +91,18 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
 
+### Visits from HL7 v2 (0.0.47)
+
+- **The author of a visit that names no operator is the system that sent it** (MSH-3), and no
+  longer FerroBRIDGE. A visit that is stored keeps the author it has. For a FerroEHR that
+  refused such visits, see
+  [a visit that names no clinician](hl7v2-face.md#a-visit-that-names-no-clinician): it needs
+  `device_identifier_issuer` in the source and a `device` grant.
+- **A06 and A07 change the visit.** Until now they changed no visit. A visit whose A06 was
+  not taken keeps the class it has until the next message that names one, such as an A08.
+- **An `AA` can have new warnings:** a further doctor in one field of PV1, an event that changes
+  no visit, and an order without a readable status.
+
 ### Your own ADL 1.4 files (0.0.46)
 
 This concerns you when `[mappings] templates` names a directory with `.adl` files.
