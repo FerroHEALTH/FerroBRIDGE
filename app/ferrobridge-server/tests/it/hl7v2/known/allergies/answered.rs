@@ -464,7 +464,7 @@ async fn none_beside_penicillin(ward: &Ward) -> Result<Asked, Box<dyn Error>> {
     ward.delete(asked).await?;
     let answer = (asked.composition.as_str(), NO_ALLERGY);
     let answered = ward.answer(entry.summary.id, answer).await?;
-    assert_eq!(taken(true, false), answered);
+    assert_eq!(taken(true, false), answered, "the words were none");
     let stands = held(&ward.record).await?;
     let [(version, _)] = stands.as_slice() else {
         return Err(format!("the penicillin alone: {} allergies", stands.len()).into());
