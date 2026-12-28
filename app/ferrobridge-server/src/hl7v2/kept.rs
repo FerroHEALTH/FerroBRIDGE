@@ -308,7 +308,7 @@ impl Face {
         let of_message = (message, visit.as_ref());
         let made = || ready.ingest((&self.facade, client.clone()), &references, of_message);
         let of_ready = (message, ready);
-        let mut tried = self.attempts(&made, of_ready, routed).await;
+        let mut tried = Box::pin(self.attempts(&made, of_ready, routed)).await;
         let parted =
             refusal_of(&tried).and_then(|refused| self.parted((message, routed), ready, refused));
         if let Some(parted) = parted {
