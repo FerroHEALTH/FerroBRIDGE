@@ -28,7 +28,7 @@ use crate::facade::references::entries_of;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::beside::Beside;
-use crate::hl7v2::checked::{Checked, checked, lost_in};
+use crate::hl7v2::checked::{Checked, checked};
 use crate::hl7v2::correction::held::{Fault, HeldBack};
 use crate::hl7v2::correction::marker;
 use crate::hl7v2::kept::{attributed, sender_of};
@@ -627,8 +627,7 @@ impl Face {
     ) -> Result<(Ready, Option<stored::Due>), Settled> {
         let mllp = routed.mllp();
         let message = inbound.parsed().message();
-        let lost = lost_in(message, mapped.outcomes(), mllp);
-        let mapped = self.named(inbound, mapped, (&lost, mllp)).await?;
+        let (mapped, lost) = self.named(inbound, mapped, mllp).await?;
         tally.about.carried = mapped.carried().to_vec();
         let mut checked = checked(inbound, (mapped, lost), mllp, tally)?;
         let (key, patient) = self

@@ -59,8 +59,8 @@ pub(super) fn lost_in(message: &Message, outcomes: &[Outcome], mllp: &Mllp) -> V
 }
 
 impl Face {
-    /// Returns what the maps make of `inbound` with an `Observation` for each result at
-    /// `lost`, whose value `mapped` lost, while the message has others.
+    /// Returns what the maps make of `inbound` with an `Observation` for each result whose
+    /// value `mapped` lost, while the message has others, and where those are ([`lost_in`]).
     ///
     /// R4 has no `Observation` without a status, so the maps leave out a result that has none
     /// or one that nobody knows, and nothing would name its test. It is read once more as a
@@ -75,16 +75,17 @@ impl Face {
         &self,
         inbound: &Inbound,
         mapped: Mapped,
-        (lost, mllp): (&[Location], &Mllp),
-    ) -> Result<Mapped, Settled> {
+        mllp: &Mllp,
+    ) -> Result<(Mapped, Vec<Location>), Settled> {
         let message = inbound.parsed().message();
+        let lost = lost_in(message, mapped.outcomes(), mllp);
         let is_document = message.segments().iter().any(|one| one.id() == "TXA");
         if lost.is_empty()
             || is_document
             || !origin::carries_results(message)
-            || !self.takes_part(message, &[Fault::Lost(lost.to_vec())])
+            || !self.takes_part(message, &[Fault::Lost(lost.clone())])
         {
-            return Ok(mapped);
+            return Ok((mapped, lost));
         }
         let of = |field: usize| {
             let lines = lost.iter().map(|at| at.sequence);
@@ -93,8 +94,8 @@ impl Face {
         let values: Vec<Location> = OF_THE_VALUE.into_iter().flat_map(of).collect();
         let statuses: Vec<Location> = of(11).collect();
         let pending = inbound.clone().without(&values);
-        self.run_maps(&pending.with_text(&statuses, "I"), mllp)
-            .await
+        let pending = pending.with_text(&statuses, "I");
+        Ok((self.run_maps(&pending, mllp).await?, lost))
     }
 
     /// Whether the message can be stored without the results that `faults` name: it has
