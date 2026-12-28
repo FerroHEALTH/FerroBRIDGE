@@ -283,6 +283,12 @@ two laboratories was one code. A code without a system refused its report. From 
   that are stored have none, and one that is sent again [is the one that
   stands](hl7v2-face.md#the-specimen-in-the-order-itself-obr-15). To see on a stored report whether
   it was blood or urine, let the laboratory send it as a correction that holds the whole report.
+- **A report without a specimen type says nothing about the specimen.** Do not read it as blood.
+- **A correction marks the report as corrected although no value changed.** Ask for it only where the
+  specimen matters, and not for the whole archive.
+- **A laboratory can improve its specimen types at any time** (OBR-15, SPM-4). `BLD`, then
+  `BLD&Whole blood&HL70487`, is one specimen, so an order that is sent again gives no second report.
+  The report keeps the type it has, and the `AA` says so.
 
 ### Laboratory reports with panels (0.0.47)
 

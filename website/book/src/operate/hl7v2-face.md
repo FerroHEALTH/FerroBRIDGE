@@ -343,6 +343,10 @@ one of SPM-4 above: the name of the laboratory is shown, and its code stands und
   OBR-15.3 are not stored. Let the laboratory send `BLD&Whole blood&HL70487`.
 - **Another spelling is the same specimen.** `Liquor`, `liquor` and `Liquor ` are one type, here and
   in SPM-4, so an order sent again gives no second report. Another word is another specimen.
+- **A type that says more is the same specimen,** here and in SPM-4: a name where the code stood
+  alone, or `HL70487` where no system or `L` stood. The report keeps the type it has, and the `AA`
+  says that the addition is not stored. Another name for the same code, such as `LIQ&Ascites` after
+  `LIQ&Liquor`, is another specimen.
 - **An `SPM` goes first.** Nothing of OBR-15 is stored beside one. The sender is told when the
   order names another type or body site than the `SPM`, and when it says something the `SPM`
   leaves out.

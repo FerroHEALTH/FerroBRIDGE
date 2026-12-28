@@ -12,7 +12,7 @@ use std::error::Error;
 
 use super::partly::{FINAL, of};
 use super::pending::{listed_as, listing};
-use super::{Laboratory, POTASSIUM, SODIUM};
+use super::{Laboratory, Oru, PANEL, POTASSIUM, SODIUM};
 
 /// OBR-15 of which nothing is stored, as an earlier release stored nothing of any.
 const EARLIER: &str = "^EDTA";
@@ -109,5 +109,93 @@ async fn the_same_test_on_another_specimen_is_another_report() -> Result<(), Box
         held.contains("Whole blood") && held.contains("Urine"),
         "{held}"
     );
+    Ok(())
+}
+
+/// A laboratory that names its specimens better, as the warning asks, sends the same ones.
+#[tokio::test]
+async fn a_specimen_that_gets_its_name_or_its_table_is_the_same_specimen()
+-> Result<(), Box<dyn Error>> {
+    let results = both("5.4", "F");
+    let mut wrong = Vec::new();
+    // What stands, what comes, how many reports there are then, and whether the sender is told
+    // that what it adds is not stored.
+    for (stands, comes, expected, is_told) in [
+        ("BLD", "BLD&Whole blood", 1, true),
+        ("BLD", "BLD&Whole blood&HL70487", 1, true),
+        (
+            "BLD^Whole blood^HL70070",
+            "BLD&Whole blood&HL70487",
+            1,
+            true,
+        ),
+        ("BLD&Whole blood", "BLD&Whole blood&HL70487", 1, true),
+        ("BLD&Whole blood", "BLD&Whole blood&L", 1, false),
+        ("WANG &Wangslijmvlies", "WANG&Wangslijmvlies", 1, false),
+        ("LIQ&Liquor", "LIQ&Ascites", 2, false),
+        ("WND&Swab", "THR&Swab", 2, false),
+        ("BLD&Whole blood", "UR&Urine", 2, false),
+    ] {
+        let Some((laboratory, queue, _state)) = listing().await? else {
+            return Ok(());
+        };
+        sent(&laboratory, &on("ORU-1", 10, &results, stands)).await?;
+        let ack = sent(&laboratory, &on("ORU-2", 20, &results, comes)).await?;
+        let reports = laboratory.report_versions().await?.len();
+        let listed = listed_as(&queue, FINAL).await?.len();
+        if (reports, listed, ack.contains(STANDS)) != (expected, 0, is_told) {
+            wrong.push((stands, comes, reports, listed, ack));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+    Ok(())
+}
+
+/// A report is known by what it holds: the name that a correction brought, or the one it was
+/// stored with beside an older report of the same order.
+#[tokio::test]
+async fn a_specimen_that_has_its_name_is_not_the_one_of_another_name() -> Result<(), Box<dyn Error>>
+{
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let corrected = both("4.5", "C");
+    sent(&laboratory, &on("ORU-1", 10, &both("5.4", "F"), "LIQ")).await?;
+    sent(&laboratory, &on("ORU-2", 20, &corrected, "LIQ&Liquor")).await?;
+    let held = laboratory.compositions().await?;
+    assert_eq!(1, held.len(), "one report: {held:?}");
+    assert!(held.concat().contains("Liquor"), "{held:?}");
+    let again = both("4.5", "F");
+    sent(&laboratory, &on("ORU-3", 30, &again, "LIQ&Ascites")).await?;
+    assert_eq!(2, laboratory.report_versions().await?.len(), "another one");
+
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let results = both("5.4", "F");
+    let mut wrong = Vec::new();
+    for (control, minute, collected, source, expected) in [
+        ("ORU-1", 10, "08", "LIQ", 1),
+        ("ORU-2", 20, "12", "LIQ&Liquor", 2),
+        ("ORU-3", 30, "08", "LIQ&Liquor", 2),
+        ("ORU-4", 40, "12", "LIQ&Liquor", 2),
+        ("ORU-5", 50, "12", "LIQ&Ascites", 3),
+    ] {
+        let message = Oru {
+            control,
+            minute,
+            collected,
+            results: &results,
+            ..PANEL
+        };
+        let message = message.message();
+        let message = message.replacen("|DR-1^", &format!("{source}|DR-1^"), 1);
+        sent(&laboratory, &message).await?;
+        let reports = laboratory.report_versions().await?.len();
+        if reports != expected {
+            wrong.push((control, collected, source, reports));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
     Ok(())
 }

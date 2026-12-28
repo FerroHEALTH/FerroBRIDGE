@@ -162,6 +162,43 @@ async fn another_spelling_of_a_specimen_type_is_one_type_and_another_word_is_not
     Ok(())
 }
 
+/// A sender that says more of a specimen type, as the warning asks, names the same specimen, and
+/// one that says something else of it another one.
+#[tokio::test]
+async fn a_specimen_type_that_says_more_is_the_same_type() -> Result<(), Box<dyn Error>> {
+    let mut wrong = Vec::new();
+    for (stands, comes, expected) in [
+        ("BLD", "BLD^Bloed^L", 1),
+        ("BLD", "BLD^Bloed^HL70487", 1),
+        ("BLD^Bloed", "BLD^Bloed^HL70487", 1),
+        ("BLD^Bloed^HL70487", "BLD^Bloed", 1),
+        ("WANG^^99LAB", "WANG^Wangslijmvlies^99LAB", 1),
+        ("WANG ^Wangslijmvlies", "WANG^Wangslijmvlies", 1),
+        ("WANG ^Wangslijmvlies^99LAB", "WANG^Wangslijmvlies^99LAB", 1),
+        ("WND ^Swab^99LAB", "THR ^Swab^99LAB", 2),
+        ("LIQ^Liquor", "LIQ^Ascites^HL70487", 2),
+        ("X^Liquor^99LAB", "X^Ascites^99OTHER", 2),
+    ] {
+        let Some((laboratory, queue, _state)) = listing().await? else {
+            return Ok(());
+        };
+        let value = ("SA^S. aureus", "F");
+        laboratory.taken(&coded("ORU-1", 10, value, stands)).await?;
+        for (control, minute) in [("ORU-2", 20), ("ORU-3", 30)] {
+            laboratory
+                .taken(&coded(control, minute, value, comes))
+                .await?;
+            let reports = laboratory.report_versions().await?.len();
+            let listed = listed_as(&queue, FINAL).await?.len();
+            if (reports, listed) != (expected, 0) {
+                wrong.push((stands, comes, control, reports, listed));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_coded_value_that_is_held_back_is_never_called_stored() -> Result<(), Box<dyn Error>> {
     let Some((laboratory, _queue, _state)) = listing().await? else {
