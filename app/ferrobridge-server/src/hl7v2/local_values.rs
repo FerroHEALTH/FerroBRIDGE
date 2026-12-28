@@ -283,6 +283,8 @@ fn coding(sent: &Type<'_>, system: &str) -> Value {
 /// Returns the type that was `sent`, of which the maps wrote `mapped`, and the other ways to know
 /// it by ([`Types`]).
 ///
+/// A code the maps read in [`TABLE`] is known by the code alone. The name they write is the one
+/// the terminology server gives, which a message that leaves the system out does not have.
 /// The last ways are those of a sender that says more than it did: a code with a name is also
 /// the code alone, and a code that names [`TABLE`] is also the code of the sender. Each has
 /// the code and never the name alone, so another name on one code stays another type.
@@ -308,6 +310,9 @@ fn ways(mapped: &BTreeMap<String, Value>, sent: &Type<'_>) -> Vec<Value> {
     let tabled = Value::Object(BTreeMap::from([tabled]));
     let mut ways = Vec::new();
     if !sent.is_kept() {
+        if written == Some(TABLE) {
+            ways.push(tabled.clone());
+        }
         ways.push(as_mapped);
     } else if is_tabled {
         ways.extend([tabled.clone(), as_mapped]);
@@ -332,6 +337,18 @@ fn ways(mapped: &BTreeMap<String, Value>, sent: &Type<'_>) -> Vec<Value> {
         }
     }
     each
+}
+
+/// Whether `whole`, the first of the [`ways`] of a type, is a code alone, as one of [`TABLE`]
+/// is, and `way` has the same code of the same system, with whatever name.
+pub(super) fn is_named_alike(way: &Value, whole: &Value) -> bool {
+    fn part<'v>(value: &'v Value, name: &str) -> Option<&'v Value> {
+        let coding = value.get("coding").and_then(Value::as_array)?;
+        coding.first()?.get(name)
+    }
+    let is_alone = whole.get("text").is_none() && part(whole, "display").is_none();
+    let is_one = |name: &str| part(way, name) == part(whole, name);
+    is_alone && part(whole, "code").is_some() && is_one("system") && is_one("code")
 }
 
 /// Returns `words` without blanks at its ends and with each blank in it made one.
@@ -567,13 +584,15 @@ mod tests {
         }
     }
 
-    /// The type the maps write of `sent`, where `BLD` and `LIQ` are codes of the table.
+    /// The type the maps write of `sent`, where `BLD` and `LIQ` are codes of the table, for which
+    /// the terminology server gives its own name.
     fn mapped_of(sent: &str) -> String {
         let mut parts = sent.split('^');
         let mut part = || parts.next().filter(|part| !part.is_empty());
         let (code, name, system) = (part().expect("a code"), part(), part());
         if ["BLD", "LIQ"].contains(&code) && system.is_none_or(|system| system == "HL70487") {
-            return TABLED.replace("LIQ", code);
+            let named = format!(r#""code":"{code}","display":"Name of the table""#);
+            return TABLED.replace(r#""code":"LIQ""#, &named);
         }
         let words = name.unwrap_or(code);
         let Some(system) = system.filter(|_| Code::check(code).is_ok()) else {
@@ -602,6 +621,12 @@ mod tests {
             ("BLD^Bloed", "BLD^Bloed^HL70487", true),
             ("BLD^Bloed^L", "BLD^bloed ^HL70487", true),
             ("BLD^Bloed^HL70487", "BLD^Bloed", true),
+            ("BLD^Bloed^HL70487", "BLD^Bloed^L", true),
+            ("BLD^Bloed^HL70487", "BLD^Bloed^HL70487", true),
+            ("BLD^Bloed^HL70487", "BLD", true),
+            ("BLD^^HL70487", "BLD^Bloed", true),
+            ("BLD^^HL70487", "BLD^Bloed^L", true),
+            ("BLD^Bloed^HL70487", "BLD ^Bloed^HL70487", true),
             ("BLD^^HL70487", "BLD^Bloed^HL70487", true),
             ("WANG", "WANG^Slijmvlies", true),
             ("WANG^^99LAB", "WANG^Slijmvlies^99LAB", true),
@@ -622,6 +647,7 @@ mod tests {
             ("BLD", "UR", false),
             ("BLD^Bloed", "UR^Urine", false),
             ("BLD^Bloed^HL70487", "UR^Urine^HL70487", false),
+            ("BLD^Bloed^HL70487", "UR^Urine", false),
             ("bld", "BLD", false),
             ("X^Liquor^99LAB", "X^Ascites^99LAB", false),
             ("X^Liquor^99LAB", "X^Ascites^99OTHER", false),
