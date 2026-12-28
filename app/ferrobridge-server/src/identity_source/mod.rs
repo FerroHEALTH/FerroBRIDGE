@@ -431,6 +431,18 @@ impl IdentitySource {
         Ok(())
     }
 
+    /// Forgets every answer the replicas keep, for a patient whose record was erased:
+    /// an answer is found by a number, and the record names none.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the other replicas cannot be told.
+    pub async fn forget_answers(&self) -> Result<(), sqlx::Error> {
+        match &self.cache {
+            Some(cache) => cache.forget_all().await,
+            None => Ok(()),
+        }
+    }
+
     /// Whether the bridge asks this identity source if a patient was merged.
     #[must_use]
     pub const fn asks_about_merges(&self) -> bool {

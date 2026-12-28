@@ -52,14 +52,37 @@ A digest cannot be asked.
 |---|---|
 | A composition is withdrawn through the bridge | its numbers |
 | A composition is moved to the record of another person | nothing: its numbers go along with it |
-| The CDR erases a composition or a whole EHR, and the bridge follows the [change feed](../integrate/change-feed.md) | the numbers of what was erased |
-| The patient index deletes a patient, and the bridge receives its feed ([`[identity_source.cache]`](configuration.md#identity_sourcecache)) | that patient's numbers, once the index confirms that it knows nobody by them |
+| The CDR erases a composition or a whole EHR, and the bridge follows the [change feed](../integrate/change-feed.md) | the numbers of what was erased, and [everything else that is kept of it](#an-erased-patient) |
+| The patient index deletes a patient, and the bridge receives its feed ([`[identity_source.cache]`](configuration.md#identity_sourcecache)) | that patient's numbers, what is known of their death and the patient events that were applied, once the index confirms that it knows nobody by the number |
 
 A number that no composition refers to any more is deleted with the last one.
 
-A deployment without the change feed does not hear of an erasure in the CDR.
-Removing what the bridge keeps of that patient is then a step of your own, until
-[#3139](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3139) is done.
+## An erased patient
+
+Erase in this order: the record in the CDR, then the patient in the patient index. The
+bridge hears of the first over the [change feed](../integrate/change-feed.md) and of the
+second over the feed of the index
+([`[identity_source.cache]`](configuration.md#identity_sourcecache)). It then removes
+from its state store:
+
+| When this is erased | What goes |
+|---|---|
+| A composition | the ids and identifiers of its resources, where each came from, its patient numbers, what HL7 v2 messages told of it (its visit, letter, results, vaccinations and allergies), and its entries in the failures queue |
+| An EHR | all of this for each composition in it, whose EHR it is, the claims of messages for it, and of a number that no other EHR has: the death and the patient events the index has taken |
+| A patient, in the index | the numbers, the death and the patient events the index has taken |
+
+- A repeat changes nothing. An id the bridge does not know is no error.
+- A number that also came in for another EHR, or for a composition a person still has to
+  place, may be another patient's. What is known of that death stays.
+- A patient event the index has not taken yet stays until it has.
+- A message that is sent again after the erasure is new to the bridge and is stored again
+  when the CDR and the patient index take it. Stop the sender first.
+- The audit records stay, as the law asks of them. So do the parked events of the change
+  feed, which name records by id.
+
+A deployment without the change feed does not hear of an erasure in the CDR, and what
+this page lists for a composition and an EHR then stays. Follow the feed with at least one
+consumer when you store patient data.
 
 ## Compositions from before
 

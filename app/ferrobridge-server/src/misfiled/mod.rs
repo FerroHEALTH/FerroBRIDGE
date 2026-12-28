@@ -32,10 +32,11 @@ use crate::facade::Facade;
 use crate::failures::queue::{Queue, kept_keys};
 use crate::failures::{Failed, Link};
 use crate::identity::PersonId;
+use crate::identity::erased::Forgets as _;
 use crate::identity::person::Person;
 use crate::identity::state::StateStore;
 use crate::identity::state::misfiled::Held;
-use crate::identity::store::{NumbersOf, Store as _, StoreError};
+use crate::identity::store::{Store as _, StoreError};
 use crate::identity_source::PseudonymError;
 use crate::store::lease::{self, Kept, LeaseError};
 use judge::{NumberKey, Verdict};
@@ -208,7 +209,7 @@ impl Misfiled {
         for number in numbers {
             match identity.recorded(number, &OnBehalfOf::System).await {
                 Err(PseudonymError::NotFound { .. } | PseudonymError::DomainUnknown { .. }) => {
-                    self.map.forget_numbers(NumbersOf::Number(number)).await?;
+                    self.map.forget_patient(number).await?;
                 }
                 Err(error) if unsettled(&error) => return Err(CheckError::Identity(error)),
                 Ok(_) | Err(PseudonymError::NotOne { .. } | PseudonymError::Undecided { .. }) => {}

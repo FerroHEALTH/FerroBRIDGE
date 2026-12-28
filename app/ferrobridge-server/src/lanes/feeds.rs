@@ -265,6 +265,9 @@ async fn start_change_feed(
     } else {
         None
     };
+    let source = state
+        .facade()
+        .map(|facade| facade.settings().subject.identity().clone());
     let mut started = Vec::new();
     for consumer in FeedConsumer::all(settings) {
         let (name, reader, section) = consumer.named();
@@ -284,10 +287,10 @@ async fn start_change_feed(
             .start(settings, state, &client, following.clone())
             .await?;
         let started_consumer: Arc<dyn change_feed::follow::Consumer> = match &map {
-            Some(map) => Arc::new(crate::identity::forget::Forgetting::new(
-                started_consumer,
-                Arc::clone(map),
-            )),
+            Some(map) => Arc::new(
+                crate::identity::forget::Forgetting::new(started_consumer, Arc::clone(map))
+                    .with_source(source.clone()),
+            ),
             None => started_consumer,
         };
         report = report.with_follower(change_feed::report::Follower {

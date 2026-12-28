@@ -17,6 +17,7 @@
 //! ([`crate::identity::cache`]). No specification governs the storage: our own
 //! design.
 
+mod erased;
 pub mod misfiled;
 mod numbers;
 mod placed;
@@ -240,9 +241,15 @@ impl Store for StateStore {
         limit: u32,
     ) -> Result<Vec<(String, String)>, StoreError> {
         Ok(sqlx::query_as(
-            "SELECT min(ehr_id), versioned_object_uid FROM composition_number \
-             WHERE $1::text IS NULL OR versioned_object_uid > $1 \
-             GROUP BY versioned_object_uid ORDER BY versioned_object_uid LIMIT $2",
+            "SELECT min(ehr_id), uid FROM ( \
+               (SELECT ehr_id, versioned_object_uid AS uid FROM composition_number \
+                 WHERE $1::text IS NULL OR versioned_object_uid > $1 \
+                 GROUP BY 1, 2 ORDER BY 2 LIMIT $2) \
+               UNION ALL (SELECT binding ->> 'ehr_id', binding ->> 'versioned_object_uid' \
+                 FROM composition_binding \
+                 WHERE $1::text IS NULL OR binding ->> 'versioned_object_uid' > $1 \
+                 GROUP BY 1, 2 ORDER BY 2 LIMIT $2)) AS held \
+             GROUP BY uid ORDER BY uid LIMIT $2",
         )
         .bind(after)
         .bind(i64::from(limit))

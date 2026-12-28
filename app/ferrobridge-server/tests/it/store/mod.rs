@@ -7,6 +7,7 @@
 //! The cases run only when `FERROBRIDGE_E2E=1` admits the harness.
 
 mod baseline;
+mod erased;
 mod identity;
 mod lease;
 mod listen;
