@@ -65,6 +65,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 
 ## Release-specific notes
 
+0.0.45 was tagged and never published. What these notes say of it comes to you with 0.0.46.
+
 - [Upgrading to the state store](upgrade-state-store.md): the release that
   moved the bridge's own state into PostgreSQL removed every key that named
   a local file.
@@ -83,13 +85,22 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   before answers `404`.
 - [The patient definition](#the-patient-definition-0045): 0.0.45 writes patients under the
   definition FerroEHR uses.
-- During a rolling upgrade to 0.0.46, a replica of an earlier version cannot read what a newer one
-  claims for a letter, vaccinations or an allergy, nor what it keeps of a laboratory result. It
-  answers `AR` to HL7 v2 messages about them until it is replaced; their senders send them again.
+- [Stop every old replica](#stop-every-old-replica-0046): 0.0.46 is not rolled out one replica at a time.
 - [Your own ADL 1.4 files](#your-own-adl-14-files-0046): 0.0.46 does not start the operations with
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+
+### Stop every old replica (0.0.46)
+
+Stop all replicas of the earlier release, back up the state store, and then start the first of
+0.0.46. A replica of an earlier version cannot read what a newer one keeps of a visit, a death or a
+laboratory result, nor what it claims for a letter, vaccinations or an allergy. Beside a new one it
+answers `AR` to HL7 v2 messages about them, and it does not hold what it stores itself, so a
+letter or a vaccination can be stored twice.
+
+While no replica runs, your senders get no answer. A sender with a queue keeps its messages and
+sends them once 0.0.46 is ready. Look first whether each of yours has one.
 
 ### Your own ADL 1.4 files (0.0.46)
 
@@ -97,7 +108,7 @@ This concerns you when `[mappings] templates` names a directory with `.adl` file
 
 From 0.0.46 the bridge also reads each of them in its ADL 2 form, to know which elements are
 mandatory. A file that parses and does not convert ends the start of the operations, also when no
-mapping uses it. A site that ran on 0.0.45 can stop for that reason. Run `ferrobridge mapping check`
+mapping uses it. A site that ran on an earlier release can stop for that reason. Run `ferrobridge mapping check`
 of the new release against your configuration before you upgrade: it names each such file. Repair
 the file or take it out of the directory.
 
