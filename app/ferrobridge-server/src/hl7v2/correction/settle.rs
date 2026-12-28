@@ -84,10 +84,9 @@ pub(in crate::hl7v2) async fn settle<'f>(
     }
     all_ordered(message, &found)?;
     if found.is_empty() {
-        return Ok(Settling {
-            panels,
-            ..Settling::new(bundle)
-        });
+        let mut settling = Settling::new(bundle);
+        settling.panels = panels;
+        return Ok(settling);
     }
     let (mut before, mut of_message) = (BTreeSet::new(), None);
     if let Some(key) = key.filter(|_| found.iter().any(|order| !order.withdrawn.is_empty())) {
