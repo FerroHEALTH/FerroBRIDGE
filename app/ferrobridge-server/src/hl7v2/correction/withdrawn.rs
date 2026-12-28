@@ -316,7 +316,7 @@ impl Settling<'_> {
         pairs: &[Option<Entry<'_>>],
     ) -> Result<Withdrawal<'u>, Unsettled> {
         let record = self.rows.get(row).map_or_default(|row| row.record.clone());
-        let stood = specimens_in(&record);
+        let stands = record.clone();
         let (mut known, mut gone) = (record.reports, record.withdrawn);
         let asked = (ingest, bundle);
         let others = patient.others(facade, asked, &mut known).await?;
@@ -345,7 +345,8 @@ impl Settling<'_> {
                 reports.iter().find(|(at, _, _)| Some(*at) == place)
             };
             let said = own.or(entries.first());
-            let read = (bundle, &self.types, &stood);
+            let stood = specimens_in(&stands, unit.measured.as_ref());
+            let read = (bundle, &self.types, stood.as_slice());
             let said = said.map_or_default(|entry| frame(facade.store(), read, entry.2));
             let said = Frame {
                 time: unit.measured.clone(),

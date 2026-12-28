@@ -22,8 +22,8 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 
 use super::answer::{Aside, BESIDE_UNFOUND, NOT_FOUND_AGAIN, TAKEN_AS_EARLIER};
 use super::bundle::{
-    Entry, corrected, frame, is_called_final, is_open, listed, of_kind, report_of, restated,
-    specimens_in, status_of_correction, unfinished, with_partial, without,
+    Entry, adds_to_a_type, corrected, frame, is_called_final, is_open, listed, of_kind, report_of,
+    restated, specimens_in, status_of_correction, unfinished, with_partial, without,
 };
 use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, restates, taken};
 use super::disputed::InDispute;
@@ -384,23 +384,22 @@ impl<'f> Settling<'f> {
         let reports = of_kind(bundle, REPORT);
         let measured = sent.first().and_then(|one| one.unit.measured.clone());
         let types = self.types.clone();
-        let stood = self
-            .rows
-            .get(row)
-            .map_or_default(|row| specimens_in(&row.record));
-        let frame_of = |one: Option<&Sent<'_>>| {
+        let record = self.rows.get(row).map_or_default(|row| row.record.clone());
+        let read_as = |one: Option<&Sent<'_>>, record: &ResultRecord| {
             let entry = reports
                 .iter()
                 .find(|(place, _, _)| Some(*place) == of_report);
             let entry = entry.or_else(|| one.and_then(|one| one.entries.first()));
-            let read = (bundle, &types, &stood);
-            let said = entry.map_or_default(|entry| frame(facade.store(), read, entry.2));
             let own = one.map(|one| one.unit.measured.clone());
-            Frame {
-                time: own.unwrap_or_else(|| measured.clone()),
-                ..said
-            }
+            let time = own.unwrap_or_else(|| measured.clone());
+            let stood = specimens_in(record, time.as_ref());
+            let read = (bundle, &types, stood.as_slice());
+            let said = entry.map_or_default(|entry| frame(facade.store(), read, entry.2));
+            Frame { time, ..said }
         };
+        let frame_of = |one: Option<&Sent<'_>>| read_as(one, &record);
+        // What a report is remembered by once it holds what the message says, whatever stood.
+        let written = |one: Option<&Sent<'_>>| read_as(one, &ResultRecord::default());
         let of_another = |report: &Report| {
             let is = |time: &Measured| report.frame.time.as_ref().is_some_and(|mine| mine.is(time));
             !measured.as_ref().is_some_and(is) && times.iter().any(is)
@@ -451,8 +450,9 @@ impl<'f> Settling<'f> {
         let settled = self.corrected.len();
         for (report, sent) in groups {
             let said = frame_of(sent.first());
+            let as_written = written(sent.first());
             let Some(report) = report.and_then(|place| known.get(place)) else {
-                self.remember((row, &order.test), (said, true), sent);
+                self.remember((row, &order.test), (as_written, true), sent);
                 continue;
             };
             let (recorded, whole) = self
@@ -464,6 +464,9 @@ impl<'f> Settling<'f> {
             {
                 return Err(one.refused(Why::Unpaired));
             }
+            let is_kept = !whole && report.frame.takes(&said);
+            self.unkept |= is_kept && adds_to_a_type(facade.store(), &types, &said);
+            let said = if whole { as_written } else { said };
             let sent = sent
                 .into_iter()
                 .filter(|one| recorded.contains(&one.unit.said.what))

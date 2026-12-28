@@ -47,6 +47,9 @@ pub(super) const CODED: [&str; 4] = ["CE", "CF", "CNE", "CWE"];
 /// The coding system of HL7 table 0487, the specimen types.
 const TABLE: &str = "http://terminology.hl7.org/CodeSystem/v2-0487";
 
+/// The name HL7 table 0396 gives that table.
+const TABLE_NAME: &str = "HL70487";
+
 /// The components of a coded value that hold a name.
 // NOTE: HL7 v2.5.1 chapter 2A, `CWE`: component 9 is the original text, 2 and 5 are the names.
 const NAMES: [usize; 3] = [9, 2, 5];
@@ -66,7 +69,8 @@ pub(super) const NO_CODE: &str = "the code of this specimen type or body site be
 /// The type of each specimen as it was sent, by the `fullUrl` of the specimen: the code of the
 /// sender with its name and `L`, or what the maps wrote of any other, [`spelled`] one way.
 /// Behind it are the ways an earlier release remembers the same type: as the maps wrote it,
-/// without the code, and as the code of [`TABLE`] with the same letters. A `null` says that the
+/// without the code, and as the code of [`TABLE`] with the same letters. The last are those of a
+/// sender that said less of the same type ([`ways`]). A `null` says that the
 /// order names the specimen itself (OBR-15), of which an earlier release stored no type.
 pub(super) type Types = BTreeMap<String, Vec<Value>>;
 
@@ -100,6 +104,14 @@ impl Type<'_> {
     /// FHIR, which the maps leave out, so that its coding would be refused.
     fn is_kept(&self) -> bool {
         self.is_own() || Code::check(self.code).is_err()
+    }
+
+    /// Returns the type as one of `system`: its name, or its code without one, and its coding.
+    fn under(&self, system: &str) -> Value {
+        let words = self.name.unwrap_or(self.code);
+        let text = (String::from("text"), Value::String(words.to_owned()));
+        let coding = (String::from("coding"), coding(self, system));
+        Value::Object(BTreeMap::from([text, coding]))
     }
 }
 
@@ -270,27 +282,50 @@ fn coding(sent: &Type<'_>, system: &str) -> Value {
 
 /// Returns the type that was `sent`, of which the maps wrote `mapped`, and the other ways to know
 /// it by ([`Types`]).
+///
+/// The last ways are those of a sender that says more than it did: a code with a name is also
+/// the code alone, and a code that names [`TABLE`] is also the code of the sender. Each has
+/// the code and never the name alone, so another name on one code stays another type.
 fn ways(mapped: &BTreeMap<String, Value>, sent: &Type<'_>) -> Vec<Value> {
-    let mapped = Value::Object(mapped.clone());
+    let as_mapped = Value::Object(mapped.clone());
+    let code = one_blank(sent.code);
+    let bare = Type {
+        at: sent.at.clone(),
+        code: &code,
+        name: None,
+        system: sent.system,
+    };
+    let written = mapped.get("coding").and_then(Value::as_array);
+    let written = written.and_then(<[Value]>::first);
+    let written = written.and_then(|one| one.get("system")?.as_str());
+    let system = match sent.system.filter(|named| *named != LOCAL) {
+        None => LOCAL,
+        Some(TABLE_NAME) => TABLE,
+        Some(named) => written.unwrap_or(named),
+    };
+    let is_tabled = system == TABLE;
+    let tabled = (String::from("coding"), coding(&bare, TABLE));
+    let tabled = Value::Object(BTreeMap::from([tabled]));
     let mut ways = Vec::new();
+    if !sent.is_kept() {
+        ways.push(as_mapped);
+    } else if is_tabled {
+        ways.extend([tabled.clone(), as_mapped]);
+    } else {
+        ways.extend([sent.under(system), as_mapped]);
+    }
     if sent.is_own() {
         let words = sent.name.unwrap_or(sent.code);
         let text = (String::from("text"), Value::String(words.to_owned()));
-        let local = (String::from("coding"), coding(sent, LOCAL));
-        ways.push(Value::Object(BTreeMap::from([text.clone(), local])));
-        ways.push(mapped);
         ways.push(Value::Object(BTreeMap::from([text])));
-    } else {
-        ways.push(mapped);
     }
-    let bare = Type {
-        at: sent.at.clone(),
-        name: None,
-        ..*sent
-    };
-    let tabled = (String::from("coding"), coding(&bare, TABLE));
-    ways.push(Value::Object(BTreeMap::from([tabled])));
+    ways.push(tabled);
     let mut each: Vec<Value> = ways.first().map(spelled).into_iter().collect();
+    let mut more = vec![bare.under(system)];
+    if is_tabled {
+        more.extend([sent.under(LOCAL), bare.under(LOCAL)]);
+    }
+    ways.extend(more.iter().map(spelled));
     for way in ways {
         if !each.contains(&way) {
             each.push(way);
@@ -299,18 +334,25 @@ fn ways(mapped: &BTreeMap<String, Value>, sent: &Type<'_>) -> Vec<Value> {
     each
 }
 
-/// Returns `value`, a type or a body site, with its names in small letters and each blank in them
-/// made one, so that `Liquor`, `liquor` and `Liquor ` are one specimen. It is what a specimen is
-/// known by and never what is stored. No specification governs this: our own design.
+/// Returns `words` without blanks at its ends and with each blank in it made one.
+fn one_blank(words: &str) -> String {
+    let words: Vec<&str> = words.split_whitespace().collect();
+    words.join(" ")
+}
+
+/// Returns `value`, a type or a body site, with its names in small letters and each blank in its
+/// names and its codes made one, so that `Liquor`, `liquor` and `Liquor ` are one specimen, and
+/// `WANG ` and `WANG` one code. It is what a specimen is known by and never what is stored. No
+/// specification governs this: our own design.
 pub(super) fn spelled(value: &Value) -> Value {
     match value {
         Value::Object(members) => {
             let members = members.iter().map(|(name, value)| {
-                let value = match value {
-                    Value::String(words) if ["text", "display"].contains(&name.as_str()) => {
-                        let words: Vec<&str> = words.split_whitespace().collect();
-                        Value::String(words.join(" ").to_lowercase())
+                let value = match (name.as_str(), value) {
+                    ("text" | "display", Value::String(words)) => {
+                        Value::String(one_blank(words).to_lowercase())
                     }
+                    ("code", Value::String(code)) => Value::String(one_blank(code)),
                     _ => spelled(value),
                 };
                 (name.clone(), value)
@@ -416,6 +458,7 @@ mod tests {
     use ferrobridge_hl7v2::map::carried::Carried;
     use ferrobridge_hl7v2::parse::lex::lex;
     use fhir_types::codec::Value;
+    use fhir_types::r4::primitives::Code;
 
     use super::{NO_CODE, Named, WITHOUT_NAME, WITHOUT_SYSTEM, name, spelled};
     use crate::hl7v2::answer::tally::Tally;
@@ -474,7 +517,9 @@ mod tests {
             let ways = named.types.get("urn:s").expect("its ways");
             let table = json(&TABLED.replace("LIQ", "WANG"));
             let known = spelled(&json(local));
-            assert_eq!(&vec![known, json(local), json(bare), table], ways, "{sent}");
+            let coded = json(r#"{"coding":[{"code":"WANG","system":"L"}],"text":"wang"}"#);
+            let expected = vec![known, json(local), json(bare), table, coded];
+            assert_eq!(&expected, ways, "{sent}");
         }
     }
 
@@ -483,6 +528,7 @@ mod tests {
         let local =
             r#"{"coding":[{"code":"LIQ","display":"Liquor","system":"L"}],"text":"Liquor"}"#;
         let bare = r#"{"text":"Liquor"}"#;
+        let coded = r#"{"coding":[{"code":"LIQ","system":"L"}],"text":"liq"}"#;
         let stored = local.replace(r#""L""#, &format!(r#""{SYSTEM}""#));
         for (sent, mapped, expected) in [
             ("LIQ^Liquor", TABLED, [local, TABLED, bare]),
@@ -493,12 +539,21 @@ mod tests {
             let ways = named.types.get("urn:s").expect("its ways");
             let mut known = vec![spelled(&json(local))];
             known.extend(expected.into_iter().map(json));
+            known.push(json(coded));
             assert_eq!(&known, ways, "{sent}");
         }
         let own = local.replace(r#""L""#, r#""99LAB""#);
+        let of_own = coded.replace(r#""L""#, r#""99LAB""#);
+        let table = "http://terminology.hl7.org/CodeSystem/v2-0487";
+        let of_table = coded.replace(r#""L""#, &format!(r#""{table}""#));
+        let known = local.replace("Liquor", "liquor");
         for (sent, mapped, expected) in [
-            ("LIQ^Liquor^HL70487", TABLED, vec![TABLED]),
-            ("LIQ^Liquor^99LAB", &*own, vec![&*own, TABLED]),
+            (
+                "LIQ^Liquor^HL70487",
+                TABLED,
+                vec![TABLED, &*of_table, &*known, coded],
+            ),
+            ("LIQ^Liquor^99LAB", &*own, vec![&*own, TABLED, &*of_own]),
         ] {
             let (kind, named) = named(sent, mapped, false);
             assert_eq!(json(mapped), kind, "{sent}");
@@ -510,6 +565,75 @@ mod tests {
             }
             assert_eq!(Some(&expected), named.types.get("urn:s"), "{sent}");
         }
+    }
+
+    /// The type the maps write of `sent`, where `BLD` and `LIQ` are codes of the table.
+    fn mapped_of(sent: &str) -> String {
+        let mut parts = sent.split('^');
+        let mut part = || parts.next().filter(|part| !part.is_empty());
+        let (code, name, system) = (part().expect("a code"), part(), part());
+        if ["BLD", "LIQ"].contains(&code) && system.is_none_or(|system| system == "HL70487") {
+            return TABLED.replace("LIQ", code);
+        }
+        let words = name.unwrap_or(code);
+        let Some(system) = system.filter(|_| Code::check(code).is_ok()) else {
+            return format!(r#"{{"text":"{words}"}}"#);
+        };
+        let display = name.map_or_default(|name| format!(r#""display":"{name}","#));
+        let coding = format!(r#"{{"code":"{code}",{display}"system":"{system}"}}"#);
+        format!(r#"{{"coding":[{coding}],"text":"{words}"}}"#)
+    }
+
+    // What stands, what comes, and whether it is the same specimen type.
+    #[test]
+    fn a_sender_that_says_more_of_a_type_names_the_same_one() {
+        let ways = |sent: &str| {
+            let (_, mut named) = named(sent, &mapped_of(sent), false);
+            named.types.remove("urn:s").expect("its ways")
+        };
+        let mut wrong = Vec::new();
+        for (stands, comes, is_same) in [
+            ("BLD", "BLD^Bloed", true),
+            ("BLD", "BLD^Bloed^L", true),
+            ("BLD", "BLD^Bloed^HL70487", true),
+            ("BLD^^L", "BLD^Bloed^L", true),
+            ("BLD^Bloed", "BLD^Bloed^L", true),
+            ("BLD^Bloed^L", "BLD^Bloed", true),
+            ("BLD^Bloed", "BLD^Bloed^HL70487", true),
+            ("BLD^Bloed^L", "BLD^bloed ^HL70487", true),
+            ("BLD^Bloed^HL70487", "BLD^Bloed", true),
+            ("BLD^^HL70487", "BLD^Bloed^HL70487", true),
+            ("WANG", "WANG^Slijmvlies", true),
+            ("WANG^^99LAB", "WANG^Slijmvlies^99LAB", true),
+            ("WANG ", "WANG", true),
+            ("WANG ^Slijmvlies", "WANG^Slijmvlies", true),
+            ("WANG^Slijmvlies", "WANG ^Slijmvlies", true),
+            ("WANG ", "WANG^Slijmvlies", true),
+            ("WANG ^Slijmvlies^99LAB", "WANG^Slijmvlies^99LAB", true),
+            ("BLD ^Bloed^HL70487", "BLD^Bloed^HL70487", true),
+            ("BLD ^Bloed", "BLD^Bloed^HL70487", true),
+            ("LIQ^Liquor", "LIQ^Ascites", false),
+            ("LIQ^Liquor^L", "LIQ^Ascites", false),
+            ("LIQ^Liquor", "LIQ^Ascites^HL70487", false),
+            ("LIQ^Liquor", "LIQ", false),
+            ("WND^Swab", "THR^Swab", false),
+            ("WND ^Swab", "THR ^Swab", false),
+            ("WND ^Swab^99LAB", "THR ^Swab^99LAB", false),
+            ("BLD", "UR", false),
+            ("BLD^Bloed", "UR^Urine", false),
+            ("BLD^Bloed^HL70487", "UR^Urine^HL70487", false),
+            ("bld", "BLD", false),
+            ("X^Liquor^99LAB", "X^Ascites^99LAB", false),
+            ("X^Liquor^99LAB", "X^Ascites^99OTHER", false),
+            ("X^^99LAB", "X^Ascites^99OTHER", false),
+            ("LIQ^Liquor^99LAB", "LIQ^Liquid^HL70487", false),
+        ] {
+            let stood = ways(stands).into_iter().next().expect("what it is");
+            if ways(comes).contains(&stood) != is_same {
+                wrong.push((stands, comes));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
 
     #[test]
