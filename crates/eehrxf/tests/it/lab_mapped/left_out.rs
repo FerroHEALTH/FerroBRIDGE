@@ -25,7 +25,7 @@ const UNKNOWN: &str = "synthetic-unknown";
 const PANEL: &str = "synthetic-panel";
 
 /// Appends `resource` to the entries of `bundle` under its own address.
-fn append(bundle: &mut Value, resource: Value) -> Result<(), Box<dyn Error>> {
+fn append(bundle: &mut Value, resource: &Value) -> Result<(), Box<dyn Error>> {
     let id = resource["id"].as_str().ok_or("an id")?;
     let entry = json!({ "fullUrl": format!("{BASE}/Observation/{id}"), "resource": resource });
     bundle["entry"]
@@ -53,7 +53,7 @@ fn with_an_unknown(grouped: bool) -> Result<Value, Box<dyn Error>> {
     unknown["id"] = json!(UNKNOWN);
     unknown["status"] = json!("unknown");
     unknown["valueQuantity"]["value"] = json!(97);
-    append(&mut bundle, unknown)?;
+    append(&mut bundle, &unknown)?;
     if grouped {
         let mut panel = result();
         let members = panel.as_object_mut().ok_or("the panel")?;
@@ -61,7 +61,7 @@ fn with_an_unknown(grouped: bool) -> Result<Value, Box<dyn Error>> {
         members.remove("referenceRange");
         members.insert(String::from("id"), json!(PANEL));
         members.insert(String::from("hasMember"), listed);
-        append(&mut bundle, panel)?;
+        append(&mut bundle, &panel)?;
     }
     Ok(bundle)
 }
