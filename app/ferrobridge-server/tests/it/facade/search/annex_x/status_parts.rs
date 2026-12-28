@@ -182,3 +182,35 @@ async fn a_refuted_illness_with_another_onset_keeps_its_parts() -> Result<(), Bo
     assert_eq!(1, held.len(), "{}", answered.body());
     Ok(())
 }
+
+/// The harness answers one update, so the second one goes to another with what the first left.
+#[tokio::test]
+async fn a_status_stated_of_a_refuted_illness_is_the_one_once_it_is_confirmed()
+-> Result<(), Box<dyn Error>> {
+    for (part, gone) in [(RESOLVED, "resolution phase"), (PAST, "past")] {
+        let (answered, committed) = updated_over(refuted()?, part, |condition| {
+            condition["clinicalStatus"] = clinical("active");
+        })
+        .await?;
+        assert!(
+            !committed.to_string().contains(part.1),
+            "{}: {committed}",
+            part.2
+        );
+        tells_what_went(&answered, &[gone], "Condition.clinicalStatus");
+
+        let (harness, _, group) = diagnosis_of(refuted()?, &[], false).await?;
+        let answered = sent((harness, committed, group), |condition| {
+            condition["verificationStatus"] = verification("confirmed");
+        })
+        .await?;
+        let read = searched(&answered.committed().await?).await?;
+        let status = &read["clinicalStatus"]["coding"][0]["code"];
+        assert!(
+            status.is_null() || status == "active",
+            "{}: the old status is not back: {read}",
+            part.2
+        );
+    }
+    Ok(())
+}

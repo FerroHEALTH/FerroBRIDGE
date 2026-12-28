@@ -536,7 +536,7 @@ async fn a_diagnosis_in_words_is_the_same_one_in_other_capitals_and_punctuation(
 }
 
 /// Returns the resource a search gives of `stood`, with what it was found by.
-async fn as_read(
+pub(super) async fn as_read(
     (harness, stood, group): (Harness, Value, Group),
 ) -> Result<((Harness, Value, Group), Value), Box<dyn Error>> {
     mount_rows(&harness.cdr, &[entry_row(&stood, group.archetype)?]).await;
@@ -655,7 +655,7 @@ async fn a_severity_that_comes_back_as_it_was_read_stays() -> Result<(), Box<dyn
 
 /// Returns a stored medicine that another application gave directions for a machine, the
 /// amount of a day, a guidance, a number of its own and more.
-async fn medicine() -> Result<(Harness, Value, Group), Box<dyn Error>> {
+pub(super) async fn medicine() -> Result<(Harness, Value, Group), Box<dyn Error>> {
     let harness = annex_x_stored().await?;
     let group = group_named("EHDSMedicationUse")?;
     let mut stood = stored(&harness, &group, Holds::Alone)?;
@@ -698,8 +698,12 @@ async fn a_new_dosage_takes_the_old_amount_of_a_day_with_it() -> Result<(), Box<
     // CKM medication_order.v3 at0151 is "Total daily amount", at0047 "Parsable directions",
     // at0173 "Specific directions description", at0174 "Dosage justification" and at0179
     // "Clinician guidance".
-    let answered = sent(medicine().await?, |statement| {
+    let (stood, read) = as_read(medicine().await?).await?;
+    let order = &read["basedOn"];
+    assert!(order.is_array(), "a read shows the order: {read}");
+    let answered = sent(stood, |statement| {
         statement["dosage"][0]["text"] = json!("Half a tablet twice a day");
+        statement["basedOn"] = order.clone();
     })
     .await?;
     let committed = answered.committed().await?.to_string();
@@ -745,7 +749,7 @@ async fn another_medicine_keeps_nothing_that_was_said_of_the_first() -> Result<(
         "specific directions description",
         "dosage justification",
         "clinician guidance",
-        "order identifier",
+        "number of the order",
     ];
     tells_what_went(&answered, &names, "MedicationStatement");
     Ok(())

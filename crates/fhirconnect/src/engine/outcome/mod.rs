@@ -566,8 +566,8 @@ pub enum Loss {
         /// What the note calls the value.
         about: String,
     },
-    /// What the record held beside a status that the update leaves out, the element the loss
-    /// is located at.
+    /// What the record held as, or beside, an element that a read shows and the update leaves
+    /// out, such as a status or the number of an order: the element the loss is located at.
     LeftOut {
         /// What went out of the record: the name a note calls the value by, or the element.
         about: String,
