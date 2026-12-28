@@ -13,7 +13,9 @@
 
 use axum::response::Response;
 use ferrohealth_smart::scope::Permission;
+use fhir_search::escape::escape;
 use http::StatusCode;
+use secrecy::ExposeSecret as _;
 
 use super::Found;
 use super::bad_request;
@@ -31,7 +33,9 @@ use crate::facade::reply::Header;
 use crate::facade::reply::Refusal;
 use crate::facade::search::bundle::Match;
 use crate::facade::search::criteria::Handling;
+use crate::facade::search::party::IDENTIFIER;
 use crate::facade::search::party::NAME;
+use crate::identity::subject::Subject;
 
 /// The header that makes a create conditional.
 const IF_NONE_EXIST: &str = "If-None-Exist";
@@ -102,6 +106,73 @@ pub(crate) async fn if_none_exist(
         "a conditional create searched for the party"
     );
     judged(call, resource_type, found)
+}
+
+/// What the CDR says of a number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Known {
+    /// Nobody it holds has the number.
+    Nobody,
+    /// The party of this id has it.
+    One(String),
+    /// Several have it, or one that cannot be given.
+    Unclear,
+}
+
+/// Asks the CDR through `client` for the parties of the type `resource_type` that have the
+/// number the identity source knows `document` by; `None` when no search by number is
+/// configured for the type.
+///
+/// It answers a create and gives the caller no party, so it asks for no scope to search.
+///
+/// # Errors
+///
+/// Returns the refusal of a search that failed.
+pub(crate) async fn known_by_number(
+    call: Call<'_>,
+    client: &CdrClient,
+    resource_type: &str,
+    document: &fhir_types::codec::Value,
+) -> Result<Option<Known>, Refusal> {
+    let facade = call.cx.facade;
+    let Some(queries) = facade
+        .party_search()
+        .and_then(|search| search.of_type(resource_type))
+        .filter(|queries| queries.identifier().is_some())
+    else {
+        return Ok(None);
+    };
+    let subject = facade
+        .settings()
+        .subject
+        .patient(document)
+        .map_err(|error| {
+            reply::refusal(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Issue::error(IssueType::Required)
+                    .diagnosing(ferrohealth_server::run::chain(&error)),
+            )
+        })?;
+    let Subject::Identified(number) = subject else {
+        return Ok(None);
+    };
+    let token = format!(
+        "{}|{}",
+        escape(number.system()),
+        escape(number.value().expose_secret())
+    );
+    let pairs = [(String::from(IDENTIFIER), token)];
+    let mut request = request::read(facade, resource_type, queries, &pairs, Handling::Strict)?;
+    request.count = READ;
+    let every = |_uid: &str| true;
+    let party = (call.loaded, resource_type);
+    let found = find(facade, client, party, queries, &request, &every).await?;
+    let is_all = !found.more && !found.withheld && found.left_out.is_empty();
+    Ok(Some(match found.matches.as_slice() {
+        [] if is_all => Known::Nobody,
+        [only] if is_all => Known::One(only.id.as_str().to_owned()),
+        _ => Known::Unclear,
+    }))
 }
 
 /// Returns what a create answers whose search `found` a party, `None` when it found none.

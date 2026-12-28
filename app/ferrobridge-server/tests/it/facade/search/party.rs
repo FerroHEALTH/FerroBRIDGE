@@ -196,7 +196,7 @@ async fn harness(search: Option<PartySearch>) -> Result<(MockServer, Arc<Facade>
 }
 
 /// Returns a client for `cdr` that presents no credential.
-fn own_client(cdr: &MockServer) -> Result<CdrClient, Box<dyn Error>> {
+pub(in crate::facade) fn own_client(cdr: &MockServer) -> Result<CdrClient, Box<dyn Error>> {
     let base = format!("{}/", cdr.uri()).parse()?;
     Ok(CdrClient::new(
         &CdrConfig::new(base).with_demographic(true),
@@ -209,6 +209,16 @@ pub(in crate::facade) async fn facade_through(
     cdr: &MockServer,
     client: CdrClient,
     search: Option<PartySearch>,
+) -> Result<Arc<Facade>, Box<dyn Error>> {
+    facade_beside(cdr, client, search, &Arc::new(MemoryStore::default())).await
+}
+
+/// Returns the same facade as one replica of those that share `store`.
+pub(in crate::facade) async fn facade_beside(
+    cdr: &MockServer,
+    client: CdrClient,
+    search: Option<PartySearch>,
+    store: &Arc<MemoryStore>,
 ) -> Result<Arc<Facade>, Box<dyn Error>> {
     for (id, opt) in [
         (
@@ -241,8 +251,7 @@ pub(in crate::facade) async fn facade_through(
     crate::conform::checked(cdr, &compiled).await;
     programs::check_parties(&compiled, true)?;
     programs::check_party_search(&compiled, search.as_ref())?;
-    let store = Arc::new(MemoryStore::default());
-    let facade = Facade::new(compiled, handle(&store), client, settings());
+    let facade = Facade::new(compiled, handle(store), client, settings());
     Ok(Arc::new(facade.with_party_search(search)))
 }
 

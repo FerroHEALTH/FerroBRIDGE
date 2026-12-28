@@ -418,6 +418,14 @@ impl Store for StateStore {
         Ok(())
     }
 
+    async fn forget_party(&self, party: &str) -> Result<(), StoreError> {
+        sqlx::query("DELETE FROM party_person WHERE party_uid = $1")
+            .bind(party)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     async fn internal_of(
         &self,
         resource_type: &str,

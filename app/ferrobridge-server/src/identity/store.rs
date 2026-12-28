@@ -218,6 +218,14 @@ pub trait Store: fmt::Debug + Send + Sync + Rows {
     /// recorded for another party.
     async fn record_party(&self, party: &str, person: &PersonId) -> Result<(), StoreError>;
 
+    /// Forgets the Patient party `party`, which the CDR no longer holds, so its person
+    /// can be recorded for another one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be written.
+    async fn forget_party(&self, party: &str) -> Result<(), StoreError>;
+
     /// Returns the internal id recorded for a sender's id, when one is.
     ///
     /// # Errors
@@ -692,6 +700,12 @@ impl Store for MemoryStore {
             tables.parties.insert(party.to_owned(), person.clone());
             Ok(())
         })?
+    }
+
+    async fn forget_party(&self, party: &str) -> Result<(), StoreError> {
+        self.with(|tables| {
+            tables.parties.remove(party);
+        })
     }
 
     async fn internal_of(

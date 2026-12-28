@@ -44,6 +44,7 @@ mod professional;
 mod read;
 mod reconcile;
 mod references;
+mod registered;
 mod replaced;
 mod replay;
 mod search;

@@ -451,7 +451,8 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         | Cause::SeveralValues
         | Cause::DeathUnclear
         | Cause::PartyUnreadable
-        | Cause::PartyWithheld => None,
+        | Cause::PartyWithheld
+        | Cause::Unanswered => None,
     }
 }
 

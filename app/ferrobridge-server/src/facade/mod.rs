@@ -26,6 +26,7 @@ pub mod composer;
 pub mod consent;
 pub mod context;
 pub mod cors;
+mod detached;
 pub mod document;
 mod draft;
 pub mod edge;

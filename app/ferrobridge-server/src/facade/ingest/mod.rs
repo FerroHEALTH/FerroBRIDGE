@@ -192,6 +192,8 @@ pub enum Cause {
     PartyUnreadable,
     /// The CDR refuses the caller the record of a person or an organisation.
     PartyWithheld,
+    /// The CDR gave no answer to a commit, or one that does not say whether it is stored.
+    Unanswered,
     /// The CDR does not serve the template the mapping stores its entry on.
     TemplateHeld,
 }
