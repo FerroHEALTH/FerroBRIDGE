@@ -135,7 +135,10 @@ fn unrecorded(recorded: Result<bool, StoreError>) -> Option<Settled> {
 fn of_results(unsettled: correction::refusal::Unsettled) -> Settled {
     match unsettled {
         correction::refusal::Unsettled::Refused(refusal) => Settled::Results(refusal),
-        correction::refusal::Unsettled::Unstorable(fault) => fault.settled(),
+        correction::refusal::Unsettled::Unstorable(fault, None) => fault.settled(),
+        correction::refusal::Unsettled::Unstorable(fault, Some(disputed)) => {
+            Settled::Disputing(Box::new(fault.settled()), disputed)
+        }
         correction::refusal::Unsettled::Upstream(refused) => Settled::Refused(refused),
         correction::refusal::Unsettled::State(error) => {
             tracing::warn!(error = %ferrohealth_server::run::chain(&error), "where the results of an order stand could not be read");

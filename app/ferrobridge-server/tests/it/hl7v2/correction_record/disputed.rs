@@ -381,6 +381,49 @@ async fn a_message_refused_whole_shows_in_the_report_it_disputes() -> Result<(),
     Ok(())
 }
 
+/// The first fault of the message is a potassium without a status, and its sodium says something
+/// else than the one that stands (#3611).
+#[tokio::test]
+async fn a_dispute_beside_an_unreadable_result_shows_as_well() -> Result<(), Box<dyn Error>> {
+    let sodium = [(SODIUM, "128", "F")];
+    for next in [
+        [(POTASSIUM, "5.4", ""), (SODIUM, "130", "F")],
+        [(SODIUM, "130", "F"), (POTASSIUM, "5.4", "")],
+    ] {
+        let Some((laboratory, queue, _state)) = listing().await? else {
+            return Ok(());
+        };
+        laboratory.takes(("ORU-1", 10), &sodium).await?;
+        let both = of("ORU-2", 20, &next, "");
+        let ack = laboratory.serving.send(both.as_bytes()).await?;
+        assert!(ack.contains("MSA|AE|"), "{ack}");
+        for (place, (test, value, _)) in (1..).zip(next) {
+            assert!(ack.contains(&format!("OBX^{place}^")), "{test}: {ack}");
+            assert!(!ack.contains(value), "no value: {ack}");
+        }
+        assert!(ack.contains(MARKED), "{ack}");
+        assert_eq!(disputed(1), laboratory.shows().await?);
+        let page = Filter {
+            limit: 50,
+            ..Filter::default()
+        };
+        let page = queue.page(&page).await?;
+        assert_eq!(2, page.total, "the two results and not the message");
+
+        // The same message once more: one sign, one version.
+        let before = laboratory.report_versions().await?;
+        assert!(laboratory.refuses(&both).await?, "it is told again");
+        assert_eq!(before, laboratory.report_versions().await?);
+        assert_eq!(2, open(&queue).await?.len());
+
+        let settles = [(POTASSIUM, "5.4", "F"), (SODIUM, "130", "C")];
+        laboratory.accepted(settling(&settles)).await?;
+        assert_eq!(0, laboratory.shows().await?.1, "nothing is in dispute");
+        assert_eq!(0, open(&queue).await?.len(), "the laboratory settled both");
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_message_refused_for_another_reason_marks_no_report() -> Result<(), Box<dyn Error>> {
     let potassium = |status| of("ORU-2", 20, &[(POTASSIUM, "4.5", status)], "");

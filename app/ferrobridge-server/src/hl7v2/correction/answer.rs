@@ -75,7 +75,7 @@ pub(super) const PRELIMINARY_ENDED: &str = "this test gives no result (OBX-11 `X
 
 /// What the sender is told after the reason of a result that is refused, once the report
 /// says that the one that stands is in dispute.
-const SHOWN: &str = ". The report in the record is marked: it says that the laboratory sent something else and that it was not stored, until the laboratory settles it or a person closes it";
+pub(super) const SHOWN: &str = ". The report in the record is marked: it says that the laboratory sent something else and that it was not stored, until the laboratory settles it or a person closes it";
 
 /// What the sender is told of a remark on an order that joins the one of an earlier message.
 pub(super) const REMARK_BESIDE: &str = "the record holds a remark (NTE) on this order from an earlier message, and this message brings a part of the order alone: both remarks stand. When the earlier one does not hold, correct the record by hand";

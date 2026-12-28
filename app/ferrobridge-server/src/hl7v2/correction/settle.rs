@@ -71,13 +71,13 @@ pub(in crate::hl7v2) async fn settle<'f>(
     let mut first = None;
     if let Some(fault) = faults.first() {
         if !is_parted || !faults.iter().all(|fault| held.fault(fault)) {
-            return Err(Unsettled::Unstorable(fault.clone()));
+            return Err(Unsettled::Unstorable(fault.clone(), None));
         }
         // Without its line the report would read as complete.
         if !held.is_named(pairs.as_deref()) {
-            return Err(Unsettled::Unstorable(fault.clone()));
+            return Err(Unsettled::Unstorable(fault.clone(), None));
         }
-        first = Some(Unsettled::Unstorable(fault.clone()));
+        first = Some(Unsettled::Unstorable(fault.clone(), None));
     }
     all_ordered(message, &found)?;
     if found.is_empty() {

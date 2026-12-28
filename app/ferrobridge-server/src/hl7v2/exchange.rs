@@ -30,6 +30,7 @@ use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::beside::Beside;
 use crate::hl7v2::checked::{Checked, checked};
+use crate::hl7v2::correction::disputed::Disputed;
 use crate::hl7v2::correction::held::{Fault, HeldBack};
 use crate::hl7v2::correction::marker;
 use crate::hl7v2::kept::{attributed, sender_of};
@@ -405,7 +406,7 @@ impl Face {
                 code,
                 reply,
                 open,
-                is_listed: matches!(settled, Settled::Results(refusal) if refusal.is_listed()),
+                is_listed: settled.disputed().is_some_and(Disputed::is_listed),
                 settled: brought
                     .iter()
                     .filter(|_| code == Code::Accept)
