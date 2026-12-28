@@ -140,6 +140,18 @@ fn of_results(unsettled: correction::refusal::Unsettled) -> Settled {
     }
 }
 
+/// Returns how a message settles whose documents, vaccinations or allergies could not be settled.
+fn of_known(unsettled: known::Unsettled) -> Settled {
+    match unsettled {
+        known::Unsettled::Refused(refusal) => Settled::Known(refusal),
+        known::Unsettled::Upstream(refused) => Settled::Refused(refused),
+        known::Unsettled::State(error) => {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "where the documents and vaccinations of a patient stand could not be read");
+            Settled::Unstored
+        }
+    }
+}
+
 /// Returns `settled` as its sender is told it, where `is_part` of the message was withdrawn
 /// before.
 fn told_after(is_part: bool, settled: Settled) -> Settled {
@@ -254,14 +266,7 @@ impl Face {
         if !repeated {
             self.visit_waits(&ingest, &ready.bundle, key).await?;
         }
-        let mut known = known.map_err(|unsettled| match unsettled {
-            known::Unsettled::Refused(refusal) => Settled::Known(refusal),
-            known::Unsettled::Upstream(refused) => Settled::Refused(refused),
-            known::Unsettled::State(error) => {
-                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "where the documents and vaccinations of a patient stand could not be read");
-                Settled::Unstored
-            }
-        })?;
+        let mut known = known.map_err(of_known)?;
         let unmapped = routed.mllp().unmapped_entries.into();
         Box::pin(self.look(&mut known, made, (ready, unmapped, run))).await?;
         if let Ok(settling) = &settled {

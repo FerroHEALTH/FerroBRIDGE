@@ -73,7 +73,6 @@ use crate::facade::commit::Committer;
 use crate::facade::engine::entry::Entry;
 use crate::facade::engine::{Attribution, Composer};
 use crate::facade::outcome::Issue;
-use crate::facade::outcome::IssueType;
 use crate::facade::programs::Programs;
 use crate::facade::status;
 use crate::identity::FhirResourceId;
