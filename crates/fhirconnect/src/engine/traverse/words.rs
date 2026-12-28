@@ -6,7 +6,7 @@
 //!
 //! The words stand in the resource where FHIR has no form for the value, so they say what makes it
 //! none: the "approximately" of a `magnitude_status`, and a limit that is not in its range
-//! (openEHR RM 1.1.0 data_types, `DV_QUANTIFIED` and `DV_INTERVAL`). No specification governs
+//! (openEHR RM 1.1.0 `data_types`, `DV_QUANTIFIED` and `DV_INTERVAL`). No specification governs
 //! them: our own design.
 
 #![expect(

@@ -15,7 +15,6 @@
 //! specification governs declaring it: our own design.
 
 use fhir_types::codec::Object;
-use fhir_types::codec::Value;
 
 /// The canonical URL of the FHIR R4 data-absent-reason extension.
 pub const DATA_ABSENT_REASON: &str = "http://hl7.org/fhir/StructureDefinition/data-absent-reason";
