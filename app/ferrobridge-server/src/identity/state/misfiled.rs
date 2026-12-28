@@ -274,6 +274,25 @@ impl StateStore {
         .await?)
     }
 
+    /// Returns whether the composition `container` is listed as one of two persons, and
+    /// for no other reason, and is not on its way to another record.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    pub(super) async fn mixed(&self, container: &str) -> Result<bool, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT COALESCE((SELECT bool_and(reason_code = $2) FROM failure \
+               WHERE lane = 'patient-record' AND composition = $1 \
+               AND state NOT IN ('resolved', 'dismissed')), false) \
+             AND NOT EXISTS (SELECT 1 FROM composition_move WHERE versioned_object_uid = $1)",
+        )
+        .bind(container)
+        .bind(crate::misfiled::MIXED)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     /// Returns the move of the composition `container`, when one is under
     /// way.
     ///

@@ -24,7 +24,7 @@ use super::encounter;
 use super::moments;
 use super::places;
 use super::plan::{self, Plan, Refusal};
-use super::read::{self, Edit, NoVisit, Unreadable};
+use super::read::{self, Edit, NoVisit, Trigger, Unreadable};
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
@@ -46,6 +46,9 @@ pub const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2
 
 /// The type of a visit number as an identifier (HL7 table 0203).
 const VISIT_NUMBER: &str = "VN";
+
+/// What the sender of an A06 or A07 with a time of admission of its own is told.
+const START_KEPT: &str = "the visit goes on and keeps the start it has: this time of admission (PV1-44) is not in the record. If the visit began at it, send it in an A08";
 
 /// The R4 type a visit is.
 const ENCOUNTER: &str = "Encounter";
@@ -155,6 +158,8 @@ pub struct Due {
     withdrawn: Option<Held>,
     /// Why a person should look at the message, which is taken all the same.
     notice: Option<&'static str>,
+    /// Whether the message states a time of admission that is not the start of the visit.
+    keeps_start: bool,
     /// Why a person should look at the place the message names, when the patient stays
     /// at another.
     elsewhere: Option<places::Differs>,
@@ -172,6 +177,16 @@ impl Due {
             tally.notices.push((at, why));
         }
         let key = self.key.claim();
+        if self.keeps_start {
+            let at = Location::segment("PV1", 1).with_field(44);
+            tally.notices.push((at, START_KEPT));
+            tally.open.push(Open {
+                key: format!("{key}/start"),
+                code: "visit-start-kept",
+                reason: START_KEPT.into(),
+                composition: None,
+            });
+        }
         if let Some(at) = &self.hour {
             tally.notices.push((at.clone(), times::FULL_HOUR));
         }
@@ -395,6 +410,11 @@ pub async fn due(
         replace(bundle, position, unclaimed(told));
         return Ok(None);
     };
+    if trigger == Trigger::Reclass
+        && let Some(field) = read::renumbered(message)
+    {
+        return Err(Fault::Refused(Refusal::Renumbered(field)));
+    }
     let item = ItemId {
         id: number.to_owned(),
         kind: String::from(VISIT_NUMBER),
@@ -422,6 +442,9 @@ pub async fn due(
         notice: held
             .as_ref()
             .and_then(|visit| plan::after_the_end(&visit.record, &said)),
+        keeps_start: held
+            .as_ref()
+            .is_some_and(|visit| plan::keeps_its_start(&visit.record, &said)),
         elsewhere: None,
         hour: None,
         death,
@@ -591,7 +614,11 @@ fn replace(bundle: &mut Value, position: usize, resource: Value) {
 /// The caller asks it for a message [`due`] took no visit of.
 #[must_use]
 pub fn unkept(message: &Message, sender: (&str, &str)) -> Option<&'static str> {
-    read::trigger(message)?;
+    if read::trigger(message).is_none() {
+        let is_visit =
+            read::is_not_taken(message) && read::number(message, sender) != Err(NoVisit::Absent);
+        return is_visit.then_some("what the message says of the visit is not stored: this event (MSH-9) changes no visit here. Send what holds of the visit in an A01, A02, A03, A06, A07 or A08");
+    }
     match read::number(message, sender) {
         Ok(_) => Some(
             "the visit is not stored: no loaded mapping takes it; list the set hl7v2-visit in [mappings] shipped, and its profile in the source when the source names profiles",

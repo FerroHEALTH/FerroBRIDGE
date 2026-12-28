@@ -499,7 +499,8 @@ impl<'f> Settling<'f> {
                 late(&gone, (&order.test, &said), &one)?;
             }
             if report.is_none() {
-                of_nobody_else(ingest, &others, (&order.test, &one)).await?;
+                let asked = (ingest, bundle);
+                of_nobody_else(asked, &others, (&order.test, &one)).await?;
             }
             groups.entry(report).or_default().push(one);
         }

@@ -381,8 +381,7 @@ impl Settling<'_> {
                     for (report, container) in &others {
                         let held = std::slice::from_ref(report);
                         if of_test(held, (&order.test, unit)).next().is_some() {
-                            let decided = ingest.decided(container).await;
-                            decided.map_err(Unsettled::Upstream)?;
+                            awaits(ingest, bundle, container).await?;
                             fault = Fault::OtherPatient;
                         }
                     }
@@ -501,7 +500,7 @@ impl Settling<'_> {
         let binding = facade.store().binding_of(&report.kind, &id).await?;
         let binding = binding.ok_or_else(|| gone(()))?;
         let (ehr_id, container) = (binding.ehr(&id)?, binding.container(&id)?);
-        let decided = ingest.decided(&container).await;
+        let decided = ingest.changeable(&container).await;
         decided.map_err(Unsettled::Upstream)?;
         let latest = ingest.finished_version(&ehr_id, &container).await;
         let latest = latest.map_err(Unsettled::Upstream)?;

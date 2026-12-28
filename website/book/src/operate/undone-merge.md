@@ -83,6 +83,17 @@ would go into the record of the other person. An HL7 v2 message is answered `AR`
 so its sender keeps it and sends it again, and a FHIR write `409`. Both say that a
 person has to decide first.
 
+An HL7 v2 result or allergy waits already before the check has listed the composition, which
+it does within the hour: FerroBRIDGE holds the number it came in under, and sees that this
+number names the other person now. A FHIR write waits from the moment it is listed.
+
+One change does not wait. When the entry is `mixed` and an HL7 v2 message comes under the
+number of the patient whose record it is in, the change belongs there and is made. One under
+the other number waits.
+
+After a merge that stands, a new report can stand in the older record of the patient, beside
+the ones before it. A query on one `ehr_id` alone can miss it: ask for both records.
+
 ## A list of vaccinations
 
 A registry sends the whole list of a patient with every new vaccination. A vaccination of

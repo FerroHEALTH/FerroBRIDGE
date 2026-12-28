@@ -33,6 +33,7 @@ use super::Ingest;
 use super::Provenance;
 use super::Refused;
 use super::refusal::{cdr_refusal, store_refusal};
+use super::whose::undecided;
 
 /// What withdrawing compositions committed.
 #[derive(Debug, Clone, PartialEq)]
@@ -136,16 +137,27 @@ impl Ingest<'_> {
             .awaits_decision(container.value())
             .await
             .map_err(|error| store_refusal(&error))?;
-        if awaits {
-            return Err(Refused::new(
-                StatusCode::CONFLICT,
-                Issue::error(IssueType::Conflict).diagnosing(
-                    "two patients were separated again in the identity source and this composition stands in the record of the other one; a person decides about it in the failures queue first",
-                ),
-            )
-            .with_cause(Cause::AwaitsDecision));
+        if awaits { Err(undecided()) } else { Ok(()) }
+    }
+
+    /// Refuses to change the composition `container`, which stands in the record of the
+    /// person who changes it, as [`Ingest::decided`] does.
+    ///
+    /// A composition with versions of two persons does not wait where this ingest makes
+    /// its changes under the number of the record's own person
+    /// ([`Ingest::changing_its_own`]): the change belongs there whatever is decided.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Ingest::decided`].
+    pub async fn changeable(&self, container: &HierObjectId) -> Result<(), Refused> {
+        if self.changes_its_own {
+            let is_of_two = self.store.is_of_two_persons(container.value()).await;
+            if is_of_two.map_err(|error| store_refusal(&error))? {
+                return Ok(());
+            }
         }
-        Ok(())
+        self.decided(container).await
     }
 
     /// Returns the latest version of the composition `container` in `ehr_id`, `None`
@@ -211,7 +223,7 @@ impl Ingest<'_> {
             {
                 continue;
             }
-            self.decided(container).await?;
+            self.changeable(container).await?;
             let Some(standing) = self.finished(ehr_id, container).await? else {
                 continue;
             };

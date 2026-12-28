@@ -49,6 +49,7 @@ pub(super) fn of_visit(fault: &stored::Fault) -> (Code, Vec<Error>) {
             (Code::Error, Some(("PV1", 44)))
         }
         stored::Fault::Refused(Refusal::EndsBeforeStart) => (Code::Error, Some(("PV1", 45))),
+        stored::Fault::Refused(Refusal::Renumbered(field)) => (Code::Error, Some(("MRG", *field))),
         stored::Fault::Refused(Refusal::Unplaced) => (Code::Error, Some(("PV1", 3))),
         stored::Fault::Refused(
             Refusal::Cancelled | Refusal::ChangedSince | Refusal::Ended | Refusal::Shared,
@@ -90,6 +91,10 @@ pub(super) fn reason_of_visit(fault: &stored::Fault) -> Option<(&'static str, &'
         stored::Fault::Refused(Refusal::Shared) => Some((
             "visit-shared",
             "the message cancels a visit into which another application wrote too, so nothing is withdrawn: look at what it wrote, then withdraw the visit by hand",
+        )),
+        stored::Fault::Refused(Refusal::Renumbered(_)) => Some((
+            "visit-renumbered",
+            "the patient was admitted or released under another visit number than before, and two visits are not joined: send the message under the number the visit has, or end that visit with an A03 and open the new one with an A01",
         )),
         stored::Fault::Refused(Refusal::Unplaced) => Some((
             "visit-place-unnamed",

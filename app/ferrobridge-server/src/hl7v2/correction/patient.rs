@@ -85,6 +85,33 @@ impl Patient {
     }
 }
 
+/// Refuses a change of the composition `container`, which stands in the record of
+/// another person than the patient of `bundle`, while a person decides about it, and
+/// already before it is listed for one: it came in under the number of this patient.
+///
+/// # Errors
+///
+/// Returns that refusal, and those of a store or an identity source that does not
+/// answer.
+pub(super) async fn awaits(
+    ingest: &Ingest<'_>,
+    bundle: &Value,
+    container: &HierObjectId,
+) -> Result<(), Unsettled> {
+    ingest
+        .decided(container)
+        .await
+        .map_err(Unsettled::Upstream)?;
+    let patients = of_kind(bundle, "Patient");
+    let Some((_, _, patient)) = patients.first() else {
+        return Ok(());
+    };
+    ingest
+        .came_under_another(patient, container)
+        .await
+        .map_err(Unsettled::Upstream)
+}
+
 /// Judges the result `one` of the ordered `test`, which no report of its own
 /// patient holds, against those of `others`.
 ///
@@ -93,7 +120,7 @@ impl Patient {
 /// Returns the refusal of a result one of them holds, when a person has to
 /// decide first in whose record that one belongs, and when `one` corrects it.
 pub(super) async fn of_nobody_else(
-    ingest: &Ingest<'_>,
+    (ingest, bundle): (&Ingest<'_>, &Value),
     others: &[(Report, HierObjectId)],
     (test, one): (&Digest, &Sent<'_>),
 ) -> Result<(), Unsettled> {
@@ -102,10 +129,7 @@ pub(super) async fn of_nobody_else(
         report.test == *test && report.results.iter().any(|stored| stored.what == *what)
     });
     for (_, container) in held.clone() {
-        ingest
-            .decided(container)
-            .await
-            .map_err(Unsettled::Upstream)?;
+        awaits(ingest, bundle, container).await?;
     }
     if one.corrects() && held.next().is_some() {
         return Err(one.refused(Why::OtherPatient));

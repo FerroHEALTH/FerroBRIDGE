@@ -82,7 +82,7 @@ read and committed. Its document:
 |---|---|---|
 | `routes` | none, at least one | Each sender: `sending_application` (MSH-3) and `sending_facility` (MSH-4), each a namespace id (HD.1) or `^<universal id>^<type>` (HD.2 and HD.3), bound to the `certificate_subject` its client certificate carries in its subject alternative name, to `source_cidrs` (networks in CIDR notation) for a device on the plain listener, or to both, in which case a connection must prove both. Leave `sending_facility` out for a sender that sends MSH-4 empty, as many analysers do: the route then takes the messages with an empty MSH-4 and no other. A sender is routed by one source at a time; a facility a composition names is one of the routes' facilities |
 | `origin` | `clinician` | `device` for an analyser feed with no human, whose results commit as acts of the device |
-| `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`; named with `origin = "device"` and only then |
+| `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`. Required with `origin = "device"`. For another sender it names the sending system as the author of [a visit that names no clinician](#a-visit-that-names-no-clinician) |
 | `profiles` | `{}` | Each R4 resource type to the profile a resource of that type claims in `meta.profile` when the guide's maps wrote none. Empty, the resources go to the [shipped HL7 v2 sets](#what-a-site-needs-before-a-message-is-stored) this bridge runs |
 | `patient_domains` | none, at least one | The identifier systems the senders' patients are numbered in, each an absolute URI, in the order a patient's identifiers are chosen by. They count for this source alone |
 | `unmapped_entries` | `skip_and_count` | What an entry no program maps does: `skip_and_count` commits the others, `refuse` refuses the message |
@@ -458,8 +458,14 @@ a visit without a number and for a planned one, where the `ERR` says which it is
 | A12 | Takes back the transfer that happened at its EVN-6, or without EVN-6 the last one: the patient is at the place it names (PV1-3) |
 | A03 | Ends it |
 | A13 | Takes the end back, and a death the discharge stated |
+| A06, A07 | An outpatient is admitted, or an inpatient becomes an outpatient: changes the class, the place and what else the message names. The visit goes on and keeps its start. A PV1-44 that is another time is told and listed as `visit-start-kept`. An MRG that says the visit had another number (MRG-5, or an MRG-3 that is neither PV1-19 nor PID-18) is refused |
 | A08 | Changes what the message names |
 | A11 | Withdraws it: a deletion, and the earlier versions stay readable. A visit another application wrote into stays, and the message is refused |
+
+No other ADT message changes a visit. One about a visit, such as a planned admission (A05), a
+leave (A21, A22) or a change of a doctor (A54), stores nothing of it. When the message brings
+something else that is stored, the `AA` has a warning at PV1-19 that says so, and without that
+the message is answered `AE` with the same words.
 
 A visit that no A03 ends stays open: over FHIR it reads as `in-progress`, also after years, and also
 when the patient has died. That holds for a clinic visit opened by an A04 too. Send an A03 for each
@@ -526,6 +532,8 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `visit-ended` | An admission or arrival after the end of the visit |
 | `visit-shared` | A cancel of a visit into which another application wrote |
 | `visit-place-unnamed` | A cancelled transfer that does not say where the patient is |
+| `visit-renumbered` | An A06 or A07 that gives the visit another number. Two visits are not joined |
+| `visit-start-kept` | An A06 or A07 whose PV1-44 is not the start of the visit, which stays. The message itself is taken |
 | `visit-place-differs` | A cancelled transfer, or an admission sent again after the patient was moved, whose PV1-3 is another place than the one the patient stays at. The message itself is taken |
 | `death-still-stated` | A cancelled discharge or admission of a patient who stays recorded as dead. |
 | `death-taken-back` | A cancelled discharge that alone stated the death, which is gone with it. |
@@ -545,11 +553,22 @@ and the sender sends it again.
 ### A visit that names no clinician
 
 HL7 makes the operator (EVN-5) and the doctors of a visit (PV1-7, PV1-8, PV1-9) optional.
-A CDR can ask for one: FerroEHR stores what a system relays only when it names a
-professional by a number. Ask the sender before you connect it to fill in EVN-5 or PV1-7,
-each with the number (XCN.1) and the authority that gave it (XCN.9). When the CDR refuses
-a visit without one, the message is answered `AE` with code `101` at EVN-5 and PV1-7,
-followed by what the CDR said. A death the message tells still reaches the patient index.
+The composer of a visit that names no operator is then the system that sent it (MSH-3), and
+the record says that nobody stated it, so no reader takes it for an author.
+
+A CDR can ask for a professional: FerroEHR stores what a system relays only when it names one
+by a number, or when the system itself is the author under a grant of its own. Choose before
+you connect the sender:
+
+- The sender fills in EVN-5 or PV1-7, each with the number (XCN.1) and the authority that gave
+  it (XCN.9).
+- You set `device_identifier_issuer` in the source, and give FerroBRIDGE's client in FerroEHR a
+  `commit_composition` grant with the origin `device` and that same issuer. The system then
+  stands as the composer with MSH-3 as its identifier, and the visit is stored.
+
+When the CDR refuses a visit all the same, the message is answered `AE` with code `101` at
+EVN-5 and PV1-7, followed by what the CDR said. A death the message tells still reaches the
+patient index.
 
 ### Which discharge disposition is a death
 
@@ -806,7 +825,7 @@ accepts again; it never stops the bridge.
    its ORC and RXA. A composition takes its
    composer from the group its resource came from, and never the name of another
    group. When its group names nobody, the composer is the operator (EVN-5), or else
-   FerroBRIDGE itself, and nobody is its author.
+   the sending system (MSH-3) for a visit and FerroBRIDGE itself for the rest, and nobody is its author.
    The ordering facility (ORC-21), the performing organisation (OBX-23) and the device
    (OBX-18) come from the same group, so a report never stands under the laboratory of
    another one. A group that names no performing organisation has none.
@@ -883,6 +902,8 @@ sender wrote:
 | A coded element, such as a route, a body site or an abnormal flag | The code and its text as sent, and its system by the URI the terminology server registers for the name the sender gives. A name it does not register stays as sent. A code whose system the message does not name is kept as text alone, since a code means nothing without one |
 | An element with codes of FHIR's own, such as a patient's sex or a priority | The sender's code beside the element, in HL7's extension [`alternate-codes`](http://hl7.org/fhir/StructureDefinition/alternate-codes) |
 | The status of a report or a vaccination, and the yes or no of PID-24 and PID-30 | Nothing: the message is answered `AE` at that field, since the content means something else without it. A result (OBX) without its status is answered `AE` at its value |
+| The status of an order (ORC-1, ORC-5) or an appointment (SCH-25), where a mapping of your own stores orders or appointments | Nothing, since FHIR has neither without a status. In an order message or an appointment message it is answered `AE` with `103` at that field, and nothing is stored. Beside something else, such as the result of the order, the rest is stored, the `AA` has a warning at the field, and the failures queue lists it as `status-not-translated`. The guide names no map for ORC-5, so an order whose status stands there alone follows the same rule |
+| The class of a visit (PV1-2) | The code as sent. The visit is always stored |
 
 The run counts each as `untranslated`. A server that does not answer is another matter:
 the message is answered `AR`, and the sender sends it again. No specification governs a
@@ -1137,6 +1158,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | Fields of a result that change how it is read: its probability (OBX-9), the kind of normal range it is held against, such as one of an age or a sex (OBX-10), the site that was observed (OBX-20) and its mood, such as a goal (OBX-22) | As above |
 | Fields of a specimen that change how its results are read: the modifier of its type (SPM-5), the additives (SPM-6), the modifier of the source site, such as the side (SPM-9), the collection site (SPM-10), the amount (SPM-12), the description (SPM-14), the risk (SPM-16), the availability (SPM-20), the reject reason (SPM-21), the quality (SPM-22), the appropriateness (SPM-23), the condition (SPM-24), and the type and the condition of the container (SPM-27, SPM-28) | As above |
 | Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
+| A second and further doctor, place or facility in one field of PV1, such as PV1-9 | As above. The visit holds the first one, and the warning names the place of each other one |
 | The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look, unless the terminology server says that the code is no death ([how](#which-discharge-disposition-is-a-death)) |
 | The fields of PV1, PV2, PD1, NK1 and IN1 about care or privacy, such as a living will, an advance directive, precautions or the diet | In any message |
 | The role of a contact, such as the emergency contact (NK1-7) | In any message, unless it is `U`, unknown (table 0131) |

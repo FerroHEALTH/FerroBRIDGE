@@ -13,6 +13,7 @@
 )]
 
 mod draft;
+mod registered;
 mod told;
 mod untold;
 

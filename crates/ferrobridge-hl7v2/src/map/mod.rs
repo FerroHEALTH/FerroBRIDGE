@@ -306,6 +306,18 @@ pub enum Outcome {
         /// The row.
         row: RowRef,
     },
+    /// A code without a translation for an element R4 requires, whose resource is left
+    /// out of the Bundle for lack of it, such as an order without its status.
+    ResourceUncoded {
+        /// Where the code stands.
+        at: Location,
+        /// The row.
+        row: RowRef,
+        /// The resource type.
+        resource: String,
+        /// The full url of the resource.
+        full_url: String,
+    },
     /// A value the target's FHIR type cannot hold.
     Unconvertible {
         /// Where.
@@ -672,6 +684,7 @@ impl Outcome {
             | Self::UnsupportedCondition { at, .. }
             | Self::UnsupportedShape { at, .. }
             | Self::UnsupportedTarget { at, .. }
+            | Self::ResourceUncoded { at, .. }
             | Self::Untranslated { at, .. }
             | Self::UntypedTarget { at, .. }
             | Self::Unwritable { at, .. }
@@ -750,6 +763,7 @@ impl Outcome {
             Self::NoTerminology { .. } => "no-terminology",
             Self::Untranslated { .. } => "untranslated",
             Self::CodeNeeded { .. } => "code-needed",
+            Self::ResourceUncoded { .. } => "resource-uncoded",
             Self::Unconvertible { .. } => "unconvertible",
             Self::HourAlone { .. } => "hour-alone",
             Self::UntypedTarget { .. } => "untyped-target",

@@ -26,6 +26,8 @@ pub enum Trigger {
     Discharge,
     /// A08: something about the patient or the visit changed.
     Update,
+    /// A06 and A07: an outpatient was admitted, or an inpatient became an outpatient.
+    Reclass,
     /// A11: the A01 or A04 is cancelled.
     CancelOpen,
     /// A12: the A02 is cancelled.
@@ -135,6 +137,15 @@ const FIELDS: [(VisitField, &str, usize); 8] = [
     (VisitField::Reason, "PV2", 3),
 ];
 
+/// Whether the composition of a visit is made from `field` of `segment`: a part of it, its
+/// number (PV1-19), its start (PV1-44) or its end (PV1-45).
+#[must_use]
+pub fn is_read(segment: &str, field: usize) -> bool {
+    let is_part =
+        |(_, id, position): &(VisitField, &str, usize)| (*id, *position) == (segment, field);
+    FIELDS.iter().any(is_part) || (segment == "PV1" && [19, 44, 45].contains(&field))
+}
+
 /// Returns what `message` does to a visit, `None` for a message that is no
 /// visit trigger.
 #[must_use]
@@ -146,12 +157,44 @@ pub fn trigger(message: &Message) -> Option<Trigger> {
         "A01" | "A04" => Some(Trigger::Open),
         "A02" => Some(Trigger::Transfer),
         "A03" => Some(Trigger::Discharge),
+        "A06" | "A07" => Some(Trigger::Reclass),
         "A08" => Some(Trigger::Update),
         "A11" => Some(Trigger::CancelOpen),
         "A12" => Some(Trigger::CancelTransfer),
         "A13" => Some(Trigger::CancelDischarge),
         _ => None,
     }
+}
+
+/// The events of a visit that the bridge does not take (HL7 v2.5.1 §3.3): what is
+/// planned or pending, a leave, the tracking of a patient, a change of a doctor alone,
+/// and the cancels of these.
+const NOT_TAKEN: [&str; 18] = [
+    "A05", "A09", "A10", "A14", "A15", "A16", "A21", "A22", "A25", "A26", "A27", "A32", "A33",
+    "A38", "A52", "A53", "A54", "A55",
+];
+
+/// Whether `message` tells of an event of a visit that changes none here.
+pub(super) fn is_not_taken(message: &Message) -> bool {
+    message.message_type(1) == Some("ADT")
+        && (message.message_type(2)).is_some_and(|event| NOT_TAKEN.contains(&event))
+}
+
+/// Returns the field of MRG in which `message` says that its visit had another number
+/// before: the prior visit (MRG-5), or the prior account (MRG-3) when that is the number
+/// of neither the visit (PV1-19) nor its account (PID-18).
+// NOTE: HL7 v2.5.1 §3.3.6: "If an MRG segment is included, the MRG-3 ... contains the old
+// account number", and PID-18 the new one.
+#[must_use]
+pub fn renumbered(message: &Message) -> Option<usize> {
+    let of = |id: &str, field: usize| segment(message, id).and_then(|one| one.text(field));
+    let visit = of("PV1", 19);
+    if let Some(prior) = of("MRG", 5) {
+        return (Some(prior) != visit).then_some(5);
+    }
+    let prior = of("MRG", 3)?;
+    let is_known = [visit, of("PID", 18)].contains(&Some(prior));
+    (!is_known).then_some(3)
 }
 
 /// Returns the visit number of `message` with who assigned it.

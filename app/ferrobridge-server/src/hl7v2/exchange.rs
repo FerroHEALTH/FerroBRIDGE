@@ -39,8 +39,8 @@ use crate::hl7v2::visit::{encounter, stored};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, administered, answer, beside, control, correction, disposition, document, edit,
-    failed, groups, intake, known, origin, parties, pending, repeat, status, undated, untold,
-    vaccination, wait,
+    failed, groups, intake, known, origin, parties, pending, repeat, status, uncoded, undated,
+    untold, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -133,6 +133,7 @@ impl Ready {
             .ingest_under(client, &self.settings)
             .with_references(references)
             .with_hold(&self.underway)
+            .changing_its_own()
             .with_original_contents(contents);
         let responsible = self.responsible.clone();
         attributed(ingest, message, responsible, (self.control.clone(), visit))
@@ -420,8 +421,9 @@ impl Face {
         {
             return Err(Settled::Status(fault));
         }
+        // A source that stores results alone needs no status of their report.
         if let Some(fault) = status::reports_unstated(message)
-            && self.takes_reports(mllp)
+            && self.takes(mllp, "DiagnosticReport")
         {
             return Err(Settled::Status(fault));
         }
@@ -445,14 +447,13 @@ impl Face {
         Ok((control, mapped))
     }
 
-    /// Whether a mapping stores the reports of a sender whose source says `mllp`. One
-    /// that stores results alone needs no status of their report.
-    fn takes_reports(&self, mllp: &Mllp) -> bool {
-        let report = "DiagnosticReport";
+    /// Whether a mapping stores what a message of a sender whose source says `mllp` has
+    /// of the type `resource`.
+    fn takes(&self, mllp: &Mllp, resource: &str) -> bool {
         if mllp.profiles.is_empty() {
-            messages::profiles(&self.facade.programs()).contains_key(report)
+            messages::profiles(&self.facade.programs()).contains_key(resource)
         } else {
-            mllp.profiles.contains_key(report)
+            mllp.profiles.contains_key(resource)
         }
     }
 
@@ -597,7 +598,10 @@ impl Face {
         let mllp = routed.mllp();
         let message = inbound.parsed().message();
         tally.about.carried = mapped.carried().to_vec();
+        let uncoded = uncoded::of(message, mapped.outcomes(), |kind| self.takes(mllp, kind));
         let mut checked = checked(inbound, mapped, mllp, tally)?;
+        checked.lost.extend(uncoded.refused);
+        tally.about.uncoded = uncoded.told;
         let (key, patient) = self
             .admitted(
                 message,

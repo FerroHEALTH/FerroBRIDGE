@@ -569,7 +569,7 @@ impl Ingest<'_> {
             let container = binding
                 .container(&update.id)
                 .map_err(|error| stored_identifier(&error))?;
-            self.decided(&container).await?;
+            self.changeable(&container).await?;
             if binding.ehr_id != ehr_id.as_str() {
                 return Err(in_another_ehr(entry));
             }

@@ -76,6 +76,11 @@ pub enum Refusal {
     /// The composition of the visit holds what another application wrote.
     #[error("the visit holds what another application wrote, so it is not withdrawn")]
     Shared,
+    /// An A06 or A07 gives the visit another number, by this field of MRG.
+    #[error(
+        "the message gives the visit another number than it had (MRG-{0}), and two visits are not joined"
+    )]
+    Renumbered(usize),
     /// A cancelled transfer does not say where the patient is.
     #[error("the message cancels a transfer and does not say where the patient is")]
     Unplaced,
@@ -101,6 +106,13 @@ pub fn decide(record: Option<&VisitRecord>, said: &Said) -> Result<Plan, Refusal
     match (record.standing, said.trigger) {
         (Standing::Open, Trigger::CancelOpen) => withdrawn(record, said),
         (Standing::Open, Trigger::Open) if comes_back(record, said) => Err(Refusal::Ended),
+        (Standing::Open, Trigger::Reclass) => {
+            // NOTE: HL7 v2.5.1 §3.3.6: the patient "was present for a non-admitted visit", which
+            // goes on, so its start stays.
+            let mut said = said.clone();
+            said.edits.remove(&VisitField::Start);
+            changed(record, &said)
+        }
         (Standing::Open, _) => changed(record, said),
         (Standing::Cancelled, Trigger::CancelOpen) if said.at > record.since => {
             Ok(Plan::Remember {
@@ -174,6 +186,18 @@ pub fn after_the_end(record: &VisitRecord, said: &Said) -> Option<&'static str> 
     late.then_some(
         "the visit has ended and stays so: the message names no time of the admission, so it can be the first one sent again; if the patient came back, send it with PV1-44 under a new visit number",
     )
+}
+
+/// Whether `said`, an A06 or A07, states a time of admission (PV1-44) that is another than
+/// the start of the visit `record`, which stays.
+#[must_use]
+pub fn keeps_its_start(record: &VisitRecord, said: &Said) -> bool {
+    let stated = told(said, VisitField::Start).filter(|_| said.trigger == Trigger::Reclass);
+    record.standing == Standing::Open
+        && stated.is_some_and(|stated| {
+            let start = record.times.start();
+            start.is_none_or(|start| start.text != stated.text)
+        })
 }
 
 /// Applies what `said` says of the start and the end to `times`.

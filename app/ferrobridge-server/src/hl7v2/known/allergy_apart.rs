@@ -62,7 +62,7 @@ pub(super) async fn left_away(
 ///
 /// Returns the refusal of an identity map that cannot be read.
 pub(super) async fn unless_undecided(
-    ingest: &Ingest<'_>,
+    (ingest, patient): (&Ingest<'_>, Option<&Value>),
     step: &Step,
     (fate, is_away): (Fate, bool),
 ) -> Result<Fate, Unsettled> {
@@ -83,7 +83,11 @@ pub(super) async fn unless_undecided(
     let Some(container) = container.and_then(|id| HierObjectId::new(id).ok()) else {
         return Ok(fate);
     };
-    match ingest.decided(&container).await {
+    let judged = match (ingest.changeable(&container).await, patient) {
+        (Ok(()), Some(patient)) => ingest.is_of_the_patient(patient, &container).await,
+        (judged, _) => judged,
+    };
+    match judged {
         Ok(()) => Ok(fate),
         Err(refused) if refused.cause() == Some(Cause::AwaitsDecision) => {
             Ok(Fate::Told(Word::Awaits))

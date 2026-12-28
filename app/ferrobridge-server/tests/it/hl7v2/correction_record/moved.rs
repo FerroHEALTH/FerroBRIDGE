@@ -73,6 +73,23 @@ async fn what_a_person_wrote_before_the_move_is_never_deleted() -> Result<(), Bo
         laboratory.accepted(OTHER).await?;
         assert_eq!(0, laboratory.record_of(OLD).await?.len());
         let before = laboratory.row().await?.1.record;
+        // The merge is undone and no check has listed the report yet (#3391).
+        let another = Oru {
+            control: "ORU-F",
+            minute: 20,
+            results: &[(POTASSIUM, "4.9", "F"), (SODIUM, "140", "F")],
+            ..PANEL
+        };
+        for early in [CORRECTED, another] {
+            let (answered, ack) = laboratory.send(early).await?;
+            assert_eq!("AR", answered, "{}: {ack}", early.control);
+            assert!(ack.contains("separated again"), "{ack}");
+            assert_eq!(
+                0,
+                laboratory.record_of(OLD).await?.len(),
+                "nothing is stored"
+            );
+        }
 
         let copy = laboratory.carried(&store).await?;
         let container = copy.strip_suffix("::1").ok_or("a first version")?;

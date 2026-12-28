@@ -109,6 +109,19 @@ impl<'a> Run<'a> {
             if kept == Kept::Concept {
                 self.keep_concept(leaf, &sent, at, reference);
             }
+            if let (Kept::Nowhere, Some(code)) = (kept, datum.text()) {
+                self.requests.push(Request {
+                    code: String::from(code),
+                    url: String::new(),
+                    groups: Vec::new(),
+                    at: at.clone(),
+                    row: reference.clone(),
+                    answer: None,
+                    sent,
+                    kept: Kept::Open,
+                    leaf: leaf.clone(),
+                });
+            }
             return;
         };
         let Some(code) = datum.text() else {
@@ -133,7 +146,7 @@ impl<'a> Run<'a> {
         let coding = match kept {
             Kept::Coding => leaf.clone(),
             Kept::Concept => leaf.child("coding", ""),
-            Kept::Beside | Kept::Named | Kept::Nowhere => {
+            Kept::Beside | Kept::Named | Kept::Nowhere | Kept::Open => {
                 let value = Pending::Translation {
                     request,
                     part: Part::Code,
@@ -186,7 +199,7 @@ impl<'a> Run<'a> {
                     at: at.clone(),
                     row: row.clone(),
                 }),
-                Kept::Nowhere => {}
+                Kept::Nowhere | Kept::Open => {}
             }
         }
         self.requests = requests;

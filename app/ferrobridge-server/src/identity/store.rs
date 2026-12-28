@@ -395,6 +395,14 @@ pub trait Store: fmt::Debug + Send + Sync + Rows {
     /// Returns [`StoreError`] when the store cannot be read.
     async fn awaits_decision(&self, versioned_object_uid: &str) -> Result<bool, StoreError>;
 
+    /// Returns whether the composition `versioned_object_uid` is listed for a person for
+    /// one reason alone: its versions came in under the numbers of two persons.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    async fn is_of_two_persons(&self, versioned_object_uid: &str) -> Result<bool, StoreError>;
+
     /// Returns each composition that came in under one of `numbers` and that no
     /// person left where it stands, with its EHR and its version container.
     ///
@@ -626,6 +634,11 @@ impl Store for MemoryStore {
 
     async fn awaits_decision(&self, _versioned_object_uid: &str) -> Result<bool, StoreError> {
         // NOTE: the memory store keeps no failures queue, so nobody is asked for a decision.
+        Ok(false)
+    }
+
+    async fn is_of_two_persons(&self, _versioned_object_uid: &str) -> Result<bool, StoreError> {
+        // NOTE: the memory store keeps no failures queue, so nothing is listed in it.
         Ok(false)
     }
 
