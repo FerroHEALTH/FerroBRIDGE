@@ -78,16 +78,23 @@ pub(super) const OF_AN_ALLERGY: [(&str, &[usize]); 2] = [
 
 /// The position of the specimen source in an OBR (HL7 v2.5.1 §7.4.1.15), which names
 /// the specimen where no SPM does.
-pub(super) const SOURCE: usize = 15;
+pub(in crate::hl7v2) const SOURCE: usize = 15;
 
 /// The components of the specimen source that are asked for one by one, each with the
-/// element it is mapped to: the additives, the modifier of the body site, which the
-/// guide maps nowhere, and the modifier of the collection method.
-pub(super) const OF_A_SOURCE: [(usize, Option<&str>); 3] = [
+/// element it is mapped to: the type, the additives, the collection method, the body site,
+/// the modifier of that site, which the guide maps nowhere, and that of the method.
+pub(super) const OF_A_SOURCE: [(usize, Option<&str>); 6] = [
+    (1, Some("Specimen.type")),
     (2, Some("Specimen.container")),
+    (3, Some("Specimen.collection.method")),
+    (4, Some("Specimen.collection.bodySite")),
     (5, None),
     (6, Some("Specimen.condition")),
 ];
+
+/// The components of the specimen source that an SPM says too, each with its field there:
+/// the type, the collection method and the body site.
+pub(super) const IN_AN_SPM: [(usize, usize); 3] = [(1, 4), (3, 7), (4, 8)];
 
 /// The codes that say nothing out of the ordinary, by field, with the HL7 table they
 /// are of: no additive, a specimen that is there, of excellent or good quality, that

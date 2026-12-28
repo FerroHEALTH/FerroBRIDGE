@@ -1,0 +1,8 @@
+MSH|^~\&|VAX|EXAMPLE|EHR|EXAMPLE|20261203101000||VXU^V04^VXU_V04|OD-VAX-02|P|2.5.1
+PID|1||4714002^^^&2.999.1.1&ISO^PI||Prikvrouw^Lotte||20200115|F
+ORC|RE||P400002
+RXA|0|1|20200316||20^DTaP^CVX|999|||01^Historical information - source unspecified^NIP001|||||||||||CP|A
+ORC|RE||P400003
+RXA|0|1|20200518||20^DTaP^CVX|999|||01^Historical information - source unspecified^NIP001|||||||||||CP|A
+ORC|RE||P400004|||||||||1003^Verpleger^Vera^^^^^^&2.999.8&ISO
+RXA|0|1|20261203100500||141^Influenza, seasonal, injectable^CVX|0.5|mL^^UCUM||00^New immunization record^NIP001|1003^Verpleger^Vera^^^^^^&2.999.8&ISO|||||LOT-B2|||||CP|A

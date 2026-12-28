@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::map::convert;
 use ferrobridge_hl7v2::map::zone::Zones;
+use ferrobridge_hl7v2::parse::authority::Authority;
 use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use jiff::Timestamp;
 
@@ -252,19 +253,40 @@ pub(super) fn is_not_taken(message: &Message) -> bool {
 // account number", and PID-18 the new one.
 #[must_use]
 pub fn renumbered(message: &Message, is_known: bool) -> Option<usize> {
-    let of = |id: &str, field: usize| segment(message, id).and_then(|one| one.text(field));
+    let of = |id: &str, field: usize| segment(message, id).and_then(|one| identified(one, field));
     let visit = of("PV1", 19);
     if let Some(prior) = of("MRG", PRIOR_VISIT) {
-        return (Some(prior) != visit).then_some(PRIOR_VISIT);
+        let is_its_own = visit.is_some_and(|visit| is_one_visit(visit, prior));
+        return (!is_its_own).then_some(PRIOR_VISIT);
     }
-    let prior = of("MRG", 3).filter(|_| !is_known)?;
-    let is_its_own = [visit, of("PID", 18)].contains(&Some(prior));
+    let (_, prior) = of("MRG", 3).filter(|_| !is_known)?;
+    let mut own = [visit, of("PID", 18)].into_iter().flatten();
+    let is_its_own = own.any(|(_, id)| is_one_text(id, prior));
     (!is_its_own).then_some(3)
+}
+
+/// Whether `one` and `other` are the same text, whose trailing blanks say nothing.
+// NOTE: HL7 v2.5.1 §2.A.1.74: an `ST` is "left justified with trailing blanks optional".
+fn is_one_text(one: &str, other: &str) -> bool {
+    one.trim_end_matches(' ') == other.trim_end_matches(' ')
+}
+
+/// Whether two visit numbers are the same one: two authorities named in the same way can
+/// each have given it.
+fn is_one_visit(one: (Option<Authority<'_>>, &str), other: (Option<Authority<'_>>, &str)) -> bool {
+    let is_one_authority = match (one.0, other.0) {
+        (Some(Authority::Universal { id, .. }), Some(Authority::Universal { id: before, .. }))
+        | (Some(Authority::Namespace(id)), Some(Authority::Namespace(before))) => {
+            is_one_text(id, before)
+        }
+        _ => true,
+    };
+    is_one_authority && is_one_text(one.1, other.1)
 }
 
 /// Returns the visit number of `message` with who assigned it.
 ///
-/// `application` and `facility` name the sender, as the message's route does.
+/// `sender` is its application and its facility, as the message's route names them.
 ///
 /// # Errors
 ///
@@ -272,7 +294,7 @@ pub fn renumbered(message: &Message, is_known: bool) -> Option<usize> {
 /// not number it.
 pub fn number<'a>(
     message: &'a Message,
-    (application, facility): (&'a str, &'a str),
+    sender: (&'a str, &'a str),
 ) -> Result<(Issuer<'a>, &'a str), NoVisit> {
     let visit = segment(message, "PV1").ok_or(NoVisit::Absent)?;
     // NOTE: HL7 v2.4 table 0004: `N` "is used only in cases where the PV1 segment itself is not
@@ -282,12 +304,8 @@ pub fn number<'a>(
         Some("P") => return Err(NoVisit::Planned),
         _ => {}
     }
-    let (issuer, id) = identified(visit, 19).ok_or(NoVisit::Unnumbered)?;
-    let sender = Issuer::Sender {
-        application,
-        facility,
-    };
-    Ok((of_facility(issuer, facility).unwrap_or(sender), id))
+    let (authority, id) = identified(visit, 19).ok_or(NoVisit::Unnumbered)?;
+    Ok((Issuer::of(authority, sender), id))
 }
 
 /// Returns the number a visit had before `message` gave it the one in PV1-19 (MRG-5), with
@@ -296,36 +314,23 @@ pub fn number<'a>(
 pub fn prior<'a>(
     message: &'a Message,
     issuer: Issuer<'a>,
-    facility: &'a str,
+    sender: (&'a str, &'a str),
 ) -> Option<(Issuer<'a>, &'a str)> {
-    let (named, id) = identified(segment(message, "MRG")?, PRIOR_VISIT)?;
-    Some((of_facility(named, facility).unwrap_or(issuer), id))
-}
-
-/// Who assigned a number, as its field names them.
-type Named<'a> = (Option<&'a str>, Option<(&'a str, &'a str)>);
-
-/// Returns the issuer `named`, a namespace being one of `facility`; `None` when the field
-/// names nobody.
-fn of_facility<'a>((namespace, universal): Named<'a>, facility: &'a str) -> Option<Issuer<'a>> {
-    match (namespace, universal) {
-        (_, Some((id, kind))) => Some(Issuer::Universal { id, kind }),
-        (Some(id), None) => Some(Issuer::Namespace { id, facility }),
-        (None, None) => None,
-    }
+    let (authority, id) = identified(segment(message, "MRG")?, PRIOR_VISIT)?;
+    let named = authority.map(|authority| Issuer::of(Some(authority), sender));
+    Some((named.unwrap_or(issuer), id))
 }
 
 /// Returns the first number in `field` of `segment` with who assigned it, `None` when it
 /// holds none.
-fn identified(segment: &Segment, field: usize) -> Option<(Named<'_>, &str)> {
+fn identified(segment: &Segment, field: usize) -> Option<(Option<Authority<'_>>, &str)> {
     let number = segment.field(field)?.repetitions().first()?;
     let part = |component: usize, subcomponent: usize| {
         number
             .component(component)
             .and_then(|component| component.subcomponent(subcomponent))
     };
-    let universal = part(4, 2).map(|id| (id, part(4, 3).unwrap_or_default()));
-    Some(((part(4, 1), universal), part(1, 1)?))
+    Some((Authority::of(|place| part(4, place)), part(1, 1)?))
 }
 
 /// Returns what `message`, whose trigger is `trigger`, states about its
@@ -482,5 +487,48 @@ fn end(message: &Message, trigger: Trigger, zones: &Zones<'_>) -> Result<Option<
             }),
             cleared => Ok(cleared),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrobridge_hl7v2::decode::Charset;
+    use ferrobridge_hl7v2::parse::lex::lex;
+
+    use super::renumbered;
+
+    /// Returns the field that renumbers the visit `now`, whose MRG-5 is `before`.
+    fn of(now: &str, before: &str) -> Option<usize> {
+        let visit = format!("PV1|1|I|{}{now}", "|".repeat(16));
+        let text = format!(
+            "MSH|^~\\&|ADT|NORTHLAB|||20260925100000||ADT^A06^ADT_A06|1|P|2.5.1\r\
+             PID|1||10^^^HOSP\rMRG|10^^^HOSP||||{before}\r{visit}\r"
+        );
+        let lexed = lex(&text, Charset::Ascii).expect("the message lexes");
+        renumbered(&lexed.message, true)
+    }
+
+    #[test]
+    fn one_number_of_two_authorities_is_two_visits() {
+        for (now, before) in [
+            ("5001^^^WARD", "5001^^^ED"),
+            ("5001^^^&2.999.1&ISO", "5001^^^&2.999.2&ISO"),
+            ("5002", "5001"),
+            ("5001", " 5001"),
+        ] {
+            assert_eq!(Some(5), of(now, before), "{now} after {before}");
+        }
+    }
+
+    #[test]
+    fn a_number_without_its_authority_or_with_blanks_behind_it_is_the_same_visit() {
+        for (now, before) in [
+            ("5001^^^WARD", "5001"),
+            ("5001", "5001^^^ED"),
+            ("5001^^^WARD", "5001  ^^^WARD "),
+            ("5001^^^WARD&2.999.1&ISO", "5001^^^WARD"),
+        ] {
+            assert_eq!(None, of(now, before), "{now} after {before}");
+        }
     }
 }

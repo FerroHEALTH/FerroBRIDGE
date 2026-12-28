@@ -12,20 +12,9 @@
     reason = "a composition is edited as the canonical JSON it is committed in"
 )]
 
-use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
-use fhir_types::codec::Value;
 use fhirconnect::engine::identity::ROOT_PATH;
-use fhirconnect::model::ast::keyword::Direction;
-use fhirconnect::resolve::program::Program;
-use fhirconnect::resolve::program::manual::Manual;
-use fhirconnect::resolve::program::mapping::Mapping;
-use fhirconnect::resolve::program::mapping::Method;
-use fhirconnect::resolve::program::target::OpenehrTarget;
-use fhirconnect::resolve::program::target::Target;
-use fhirconnect::tree::Occurrence;
-use fhirconnect::tree::locate::locate;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::audit::COMPOSER;
 use openehr_mapping_core::composition::audit::DEFAULTED;
@@ -35,6 +24,7 @@ use openehr_mapping_core::composition::filled::Stated;
 use openehr_mapping_core::composition::filled::keep_filled_times;
 use openehr_mapping_core::index::matching::node_id_matches;
 
+use super::mapped::Mapped;
 use crate::facade::engine::entry::Entry;
 
 /// The classes of the openEHR EHR IM that hold clinical content of their own.
@@ -67,118 +57,6 @@ const FILLED_ITEMS: &str = "feeder_system_item_ids";
 /// A JSON object of a composition.
 type Members = serde_json::Map<String, serde_json::Value>;
 
-/// What of a composition the rows of a program map.
-#[derive(Default)]
-pub(super) struct Mapped {
-    /// The archetypes on the way to its nodes.
-    archetypes: BTreeSet<String>,
-    /// The paths of the nodes it writes, with the attributes below them, each
-    /// with the element of the resource it is written from, when one is named.
-    paths: BTreeMap<String, Option<String>>,
-    /// The functions of the participations it writes.
-    functions: BTreeSet<String>,
-}
-
-impl Mapped {
-    /// Returns what the rows of `program` name.
-    pub(super) fn of(program: &Program) -> Self {
-        let mut mapped = Self::default();
-        for root in program.roots() {
-            mapped.take(root.mappings(), true);
-        }
-        mapped
-    }
-
-    /// Adds what `mappings` and the rows below them name, which `written` says
-    /// a resource can write.
-    fn take(&mut self, mappings: &[Mapping], written: bool) {
-        for mapping in mappings {
-            let written = written && mapping.direction() != Some(Direction::OpenehrToFhir);
-            self.take(mapping.followed_by(), written);
-            match mapping.method() {
-                Method::Slot { mappings, .. }
-                | Method::SlotContext { mappings, .. }
-                | Method::Reference { mappings, .. } => self.take(mappings, written),
-                Method::Participation { function } if written => {
-                    self.functions.insert(function.clone());
-                }
-                Method::Participation { .. }
-                | Method::Value
-                | Method::Link { .. }
-                | Method::Programmed { .. } => {}
-            }
-            let element = mapping
-                .fhir()
-                .map(|target| locate(&Value::Null, target.resolved(), &Occurrence::default()));
-            if let Some(target) = mapping.openehr() {
-                self.name(target, element.as_ref(), written);
-            }
-            for entry in mapping.manual().iter().flat_map(Manual::openehr) {
-                if let Target::Openehr(target) = entry.target() {
-                    self.name(target, element.as_ref(), written);
-                }
-            }
-        }
-    }
-
-    /// Adds the archetypes on the path of `target`, and the path itself when
-    /// it is `written`, from `element`.
-    fn name(&mut self, target: &OpenehrTarget, element: Option<&String>, written: bool) {
-        let mut path = target.node().aql_path().as_str().to_owned();
-        self.archetypes.extend(
-            path.split('[')
-                .skip(1)
-                .filter_map(|step| step.split([']', ',', ' ']).next())
-                .filter(|id| id.starts_with("openEHR-"))
-                .map(String::from),
-        );
-        if !written {
-            return;
-        }
-        for segment in &target.tail().segments {
-            path.push('/');
-            path.push_str(segment.attribute.as_str());
-        }
-        self.paths
-            .entry(unnamed(&path))
-            .or_insert_with(|| element.cloned());
-    }
-
-    /// Whether the program maps the archetype `id`.
-    fn knows(&self, id: &str) -> bool {
-        self.archetypes
-            .iter()
-            .any(|known| node_id_matches(known, id))
-    }
-
-    /// Whether a row writes what stands at `path` or below it.
-    pub(super) fn writes(&self, path: &str) -> bool {
-        self.rows(path).next().is_some()
-    }
-
-    /// Returns the element of the resource that the mandatory node at the openEHR
-    /// `path` is written from, whose row names the node or the `ELEMENT` it is the
-    /// value of.
-    pub(super) fn element(&self, path: &str) -> Option<String> {
-        let path = unnamed(path);
-        let holder = path.strip_suffix("/value").unwrap_or(&path);
-        self.rows(holder).flatten().next().cloned()
-    }
-
-    /// Returns the element of the resource each row that writes at `path` or
-    /// below it takes, `None` for a row that names none.
-    fn rows<'a>(&'a self, path: &'a str) -> impl Iterator<Item = Option<&'a String>> {
-        self.paths
-            .iter()
-            .filter(move |(mapped, _)| {
-                mapped
-                    .strip_prefix(path)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '[']))
-            })
-            .map(|(_, element)| element.as_ref())
-    }
-}
-
 /// Returns the element of the resource for each value `standing` states that a
 /// row writes and that nobody sent, which `unsaid` names by its path.
 ///
@@ -195,21 +73,6 @@ pub(super) fn unstated(
         .filter(|path| standing.value().pointer(path).is_some() && mapped.writes(path))
         .map(|path| mapped.rows(path).flatten().next().unwrap_or(path).clone())
         .collect()
-}
-
-/// Returns the openEHR `path` with each step named by its node id alone, without
-/// the name a template tells two nodes of one id apart by.
-pub(super) fn unnamed(path: &str) -> String {
-    let mut steps = path.split('[');
-    let mut plain = String::from(steps.next().unwrap_or_default());
-    for step in steps {
-        let (inside, rest) = step.split_once(']').unwrap_or((step, ""));
-        let id = inside.split([',', ' ']).next().unwrap_or_default();
-        for part in ["[", id, "]", rest] {
-            plain.push_str(part);
-        }
-    }
-    plain
 }
 
 /// Returns the archetype of each entry of `composition` that is not in
@@ -481,7 +344,7 @@ fn take_part(mapped: &Mapped, stood: &serde_json::Value, event: &mut Members, re
 }
 
 /// Returns the function `participation` names, empty when it names none.
-fn function_of(participation: &serde_json::Value) -> &str {
+pub(super) fn function_of(participation: &serde_json::Value) -> &str {
     participation
         .pointer("/function/value")
         .and_then(serde_json::Value::as_str)
@@ -547,6 +410,29 @@ pub(super) fn node_id(node: &serde_json::Value) -> &str {
     node.get("archetype_node_id")
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default()
+}
+
+/// Returns each node at `path` below `node`, whose steps each name an attribute, and a node id
+/// where it has one.
+pub(super) fn nodes_below<'n>(
+    node: &'n serde_json::Value,
+    path: &str,
+) -> Vec<&'n serde_json::Value> {
+    let mut found = vec![node];
+    for step in path.split('/').skip(1) {
+        let (attribute, id) = step.split_once('[').unwrap_or((step, ""));
+        let id = id.trim_end_matches(']');
+        found = found
+            .into_iter()
+            .filter_map(|node| node.get(attribute))
+            .flat_map(|held| {
+                held.as_array()
+                    .map_or_else(|| vec![held], |all| all.iter().collect())
+            })
+            .filter(|node| id.is_empty() || node_id_matches(id, node_id(node)))
+            .collect();
+    }
+    found
 }
 
 /// Returns the items of the list `member`, none when there is no list.
