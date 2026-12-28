@@ -192,7 +192,7 @@ impl<'f> Settling<'f> {
                 .others(facade, (ingest, bundle), &mut reports)
                 .await?;
             for (unit, (entry, with_others)) in units {
-                let found = about(&reports, &order.test, unit).into_iter();
+                let found = about(&reports, &order.test_in(&reports), unit).into_iter();
                 let found = found.map(|(report, stands)| Disputing {
                     report: (report.kind.clone(), report.id.clone()),
                     what: stands.what.clone(),

@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::identity::block::{Block, Tie};
 use crate::identity::dispute::{self, Disputes, Sign};
 use crate::identity::placed::{Digest, Record};
 use crate::identity::wording::{Quantities, Wording};
@@ -126,6 +127,14 @@ pub struct Stored {
     /// release does not say so: it holds the lines of two devices as one result.
     #[serde(default)]
     pub of_one_device: bool,
+    /// The block of its report it stands in, `None` for one beside no other and in a row of
+    /// an earlier release.
+    #[serde(default)]
+    pub block: Option<Block>,
+    /// Its own time (OBX-14) when its report has another one, `None` otherwise and in a row of
+    /// an earlier release.
+    #[serde(default)]
+    pub own_time: Option<Measured>,
     /// The `uid` of each node of the composition that holds it; empty for a
     /// result that has a composition to itself.
     pub nodes: Vec<String>,
@@ -438,6 +447,19 @@ impl ResultRecord {
             .retain(|report| !(is_one(report) && report.results.is_empty()));
     }
 
+    /// Has the blocks `groups` of the report `id` of the type `kind` be without their
+    /// organism, which was taken back.
+    pub fn close_blocks(&mut self, (kind, id): (&str, &str), groups: &BTreeSet<Digest>) {
+        let is_one = |report: &&mut Report| report.kind == kind && report.id == id;
+        let results = self.reports.iter_mut().filter(is_one);
+        let blocks = results.flat_map(|report| &mut report.results);
+        for block in blocks.filter_map(|stored| stored.block.as_mut()) {
+            if groups.contains(&block.group) {
+                block.tie = Tie::Closed;
+            }
+        }
+    }
+
     /// Has the report `id` of the type `kind` stand again, without a result, when its last
     /// ones were taken back: the message that did it brings a new one in their place, and
     /// its composition goes on.
@@ -733,6 +755,8 @@ mod tests {
             at: None,
             told: None,
             of_one_device: true,
+            block: None,
+            own_time: None,
             nodes: vec![(*test).to_owned()],
         };
         ResultRecord {

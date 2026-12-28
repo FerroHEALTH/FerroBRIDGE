@@ -15,6 +15,7 @@
 
 use serde_json::Value;
 
+use super::blocks::RENAMED;
 use super::nodes::{node_id, says};
 use crate::hl7v2::correction::sentence;
 
@@ -86,7 +87,9 @@ pub(super) fn became(standing: &Value, merged: &Value, said: &Value) -> Option<R
 fn of_a_laboratory(composition: &Value) -> Vec<&str> {
     let mut found = Vec::new();
     gather(composition, "", &mut found);
-    found.retain(|words| *words != TIME_NOT_STATED && !sentence::is_said(words));
+    let is_of_the_bridge =
+        |words: &str| words == TIME_NOT_STATED || words == RENAMED || sentence::is_said(words);
+    found.retain(|words| !is_of_the_bridge(words));
     found
 }
 

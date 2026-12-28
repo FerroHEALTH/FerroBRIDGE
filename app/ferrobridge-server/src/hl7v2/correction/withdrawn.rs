@@ -21,17 +21,20 @@ use super::bundle::{Entry, frame, listed, of_kind, report_of, specimens_in};
 use super::fault::Fault;
 use super::meant::{About, about, earlier_copies, gone_from, is_carried_out, means_lost, of_test};
 use super::patient::{Patient, awaits, is_its_own};
+use super::placing::is_one_of_several;
 use super::read::{Order, Unit};
 use super::refusal::{Refusal, Unsettled, Why};
 use super::stored::{REPORT, Settling};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
+use crate::facade::ingest::blocks::Place;
 use crate::facade::ingest::nodes::{Change, Correction, Part};
 use crate::facade::ingest::whose::Touch;
 use crate::facade::ingest::{Ingest, Refused, Update};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::origin;
 use crate::identity::FhirResourceId;
+use crate::identity::block::Tie;
 use crate::identity::message::MessageKey;
 use crate::identity::placed::Digest;
 use crate::identity::result::{Frame, Report, Stored, TakenOut};
@@ -40,6 +43,9 @@ use crate::identity::store::{Store, StoreError};
 /// The status of a report a result was taken out of.
 // NOTE: FHIR R4, DiagnosticReportStatus, `corrected`: "modified to correct an error".
 const CORRECTED: &str = "corrected";
+
+/// What the sender and the failures queue are told of a result that is taken back.
+const ORGANISM_GONE: &str = "the laboratory took back this organism and did not say whether the results that stand with it go as well: they stay, and the record says at each that nobody says which organism it is of: ask the laboratory, and let it take them back with OBX-11 D when they do not hold";
 
 /// What the sender and the failures queue are told of a result that is taken back.
 const TAKEN_BACK: &str = "this result is taken back: the record no longer shows it, and the versions before stay readable in the CDR";
@@ -80,6 +86,8 @@ pub(super) struct TakenBack {
     pub(super) report: (String, String),
     /// The results.
     pub(super) results: Vec<TakenOut>,
+    /// The blocks of the report that lose their organism.
+    pub(super) closes: BTreeSet<Digest>,
     /// Whether the record shows them no longer and only the row is to be written.
     pub(super) is_made: bool,
 }
@@ -197,6 +205,8 @@ fn taken_out(leaves: &[&Stored]) -> Result<Vec<Change>, Fault> {
             standing,
             sent: Vec::new(),
             keeps_beside: false,
+            place: Place::Stays,
+            number: None,
         })
     };
     let changes: Option<Vec<Change>> = leaves.iter().map(change).collect();
@@ -218,6 +228,34 @@ struct Leaving<'u> {
 fn parted<'r>(report: &'r Report, units: &[&Unit]) -> (Vec<&'r Stored>, Vec<&'r Stored>) {
     let is_leaving = |stored: &&Stored| units.iter().any(|unit| unit.said.what == stored.what);
     report.results.iter().partition(is_leaving)
+}
+
+/// Returns the blocks whose organism is among `leaves`, what a report loses, while others of
+/// them are among `stays`, and the `uid` of each of those.
+fn left_alone(leaves: &[&Stored], stays: &[&Stored]) -> (BTreeSet<Digest>, Vec<String>) {
+    let block = |stored: &&Stored| stored.block.clone().filter(|one| one.tie == Tie::Organism);
+    let heads = leaves.iter().filter_map(block).filter(|one| one.is_head);
+    let heads: BTreeSet<Digest> = heads.map(|one| one.group).collect();
+    let is_left = |stored: &&&Stored| block(stored).is_some_and(|one| heads.contains(&one.group));
+    let left: Vec<&&Stored> = stays.iter().filter(is_left).collect();
+    let nodes = left.iter().flat_map(|stored| stored.nodes.clone());
+    let groups = left.iter().filter_map(|stored| block(stored));
+    (groups.map(|one| one.group).collect(), nodes.collect())
+}
+
+/// Refuses one of `units` that takes back one of several results among `leaves` and does not say
+/// which, while others are among `stays`. A culture that goes as a whole goes.
+fn is_told_apart(
+    units: &[&Unit],
+    (leaves, stays): (&[&Stored], &[&Stored]),
+) -> Result<(), Unsettled> {
+    let is_one = |unit: &&&Unit| {
+        let mut stood = leaves.iter().filter(|stored| stored.what == unit.said.what);
+        let lines = unit.segments.len();
+        stood.any(|stored| is_one_of_several(stored, lines, unit.kin.is_one_line))
+    };
+    let mut units = units.iter().filter(|_| !stays.is_empty());
+    (units.find(is_one)).map_or(Ok(()), |unit| Err(Fault::OneOfSeveral.of(unit)))
 }
 
 /// What an order takes back, found before anything else of the order is judged.
@@ -522,6 +560,8 @@ impl Settling<'_> {
         let (ehr_id, container) = (binding.ehr(&id)?, binding.container(&id)?);
         let changed = self.changed_at(&id);
         let (leaves, stays) = parted(report, &units);
+        is_told_apart(&units, (&leaves, &stays))?;
+        let (closes, closing) = left_alone(&leaves, &stays);
         let what = if stays.is_empty() && changed.is_none() {
             Touch::Withdrawal
         } else {
@@ -551,6 +591,7 @@ impl Settling<'_> {
             row,
             report: (report.kind.clone(), report.id.clone()),
             results: results.collect(),
+            closes,
             is_made: is_repeated || latest.is_none(),
         });
         let latest_own = latest.as_ref().filter(|_| is_own);
@@ -586,13 +627,18 @@ impl Settling<'_> {
             });
             return Ok(());
         }
+        self.tell_gone(report, &units, &closing);
         let is_open = stays.iter().any(|stored| stored.finality.is_open());
         let at = latest.value().to_owned();
         let place = if let Some(place) = changed {
-            self.leave_changed(place, &leaves, at)
+            self.leave_changed(place, (&leaves, closing), at)
         } else {
             let own = (place, reports);
-            self.leave_alone(own, (report, &leaves), (Update { id, binding }, at))
+            self.leave_alone(
+                own,
+                (report, &leaves, closing),
+                (Update { id, binding }, at),
+            )
         };
         let place = place.map_err(|fault| fault.of(first))?;
         if changed.is_none() && said.time.is_none() {
@@ -624,7 +670,7 @@ impl Settling<'_> {
     fn leave_changed(
         &mut self,
         place: usize,
-        leaves: &[&Stored],
+        (leaves, closing): (&[&Stored], Vec<String>),
         at: String,
     ) -> Result<usize, Fault> {
         let addition = self.additions.remove(&place);
@@ -635,8 +681,9 @@ impl Settling<'_> {
         let correction = self.corrected.get_mut(&place).map(|(_, one)| one);
         let correction = correction.ok_or(Fault::Unclear)?;
         let part = correction.part.as_mut().ok_or(Fault::Unclear)?;
-        let nodes = leaves.iter().flat_map(|stored| &stored.nodes);
-        part.nodes.extend(nodes.cloned());
+        let nodes = leaves.iter().map(|stored| stored.nodes.clone());
+        part.nodes.extend(nodes);
+        part.closing.extend(closing);
         part.changes.extend(out);
         part.restates = true;
         correction.corrects = true;
@@ -650,7 +697,7 @@ impl Settling<'_> {
     fn leave_alone(
         &mut self,
         (place, reports): (Option<usize>, &[Entry<'_>]),
-        (report, leaves): (&Report, &[&Stored]),
+        (report, leaves, closing): (&Report, &[&Stored], Vec<String>),
         (update, at): (Update, String),
     ) -> Result<usize, Fault> {
         let place = place
@@ -659,9 +706,11 @@ impl Settling<'_> {
             .ok_or(Fault::Unclear)?;
         let nodes = report.results.iter();
         let part = Part {
-            nodes: nodes.flat_map(|stored| stored.nodes.clone()).collect(),
+            nodes: nodes.map(|stored| stored.nodes.clone()).collect(),
             changes: taken_out(leaves)?,
             restates: true,
+            closing,
+            renamed: Vec::new(),
         };
         let correction = Correction {
             corrects: true,
@@ -690,6 +739,17 @@ impl Settling<'_> {
         }
     }
 
+    /// Tells the sender and a person that `units` take back an organism of `report` whose results,
+    /// the nodes `closing`, stay.
+    fn tell_gone(&mut self, report: &Report, units: &[&Unit], closing: &[String]) {
+        if !closing.is_empty() {
+            let places = units.iter().flat_map(|unit| &unit.segments);
+            let places = places.map(|one| Location::segment("OBX", *one).with_field(11));
+            let aside = (places.collect(), ORGANISM_GONE);
+            self.ask(report, aside, "organism-taken-back");
+        }
+    }
+
     /// Tells the sender that `unit` is taken back.
     fn tell_taken(&mut self, unit: &Unit) {
         let segments = unit.segments.iter();
@@ -703,6 +763,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::told_of;
+    use crate::hl7v2::correction::kin::Kin;
     use crate::hl7v2::correction::plan::Said;
     use crate::hl7v2::correction::plan::status::Status;
     use crate::hl7v2::correction::read::{Unit, Written};
@@ -721,6 +782,7 @@ mod tests {
             timed: false,
             noted: false,
             written: Written::Whole,
+            kin: Kin::default(),
             said: Said {
                 status: Status::Final,
                 what: Digest::of(b"potassium"),

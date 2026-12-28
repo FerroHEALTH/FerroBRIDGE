@@ -102,6 +102,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   field the record does not hold, so expect new entries in the failures queue.
 - [Admissions under a new visit number](#admissions-under-a-new-visit-number-0048): 0.0.48 takes them,
   and lists the visit that has to be ended.
+- [Cultures that are still running](#cultures-that-are-still-running-0048): 0.0.48 refuses some later
+  results of a culture that an earlier release stored, until the laboratory sends it again.
 - [Allergies in words](#allergies-in-words-0048): 0.0.48 asks for an answer to each allergy whose allergen
   came in words, in the console.
 - [Stop every older replica](#stop-every-older-replica-0047): 0.0.47 is not rolled out one replica
@@ -148,8 +150,9 @@ This holds for all of 0.0.48, with one replica or several. In this order:
    blanks](#patient-numbers-with-blanks-behind-them-0048) and the [laboratory
    template](#a-new-laboratory-template-0048), its steps 1 and 2.
 2. **Stop every older replica, and only then start the first new one.** Back up the state store in
-   between. An older replica cannot read what 0.0.48 keeps of the allergies of a patient, so it answers
-   that patient's next allergy message with `AR`. It does not find a laboratory report 0.0.48 stored.
+   between. An older replica cannot read what 0.0.48 keeps of the allergies of a patient and of the
+   results of an order, so it answers the next message about them with `AR`. It does not find a
+   laboratory report 0.0.48 stored.
    And it does not start again, since the store holds a migration it does not know. Senders keep their
    messages until a replica answers.
 3. Start 0.0.48. Its migrations add one column to the list of tests without a unit, and an index on what the
@@ -280,6 +283,28 @@ than before: you hear of what was left out all along. So in the first days:
   before stays open until its A03. With MRG-5 the failures queue lists it as `visit-to-be-ended`: say
   who looks at those entries ([how](hl7v2-face.md#an-admission-under-a-new-visit-number)).
 - **An A07 back to the visit before is taken** when that visit is open.
+
+### Cultures that are still running (0.0.48)
+
+From 0.0.48 each organism of a culture has its own antibiotics
+([results that belong together](hl7v2-face.md#results-that-belong-together)). A culture that 0.0.47
+or an earlier release stored has no such groups, also when the laboratory sent sub-IDs (OBX-4).
+
+When such a culture is not finished at the upgrade, the bridge refuses a later message with two or
+more antibiotics, or with another organism: `AE`, listed as `organism-unclear`. The old results stay
+as they were, so a preliminary one still stands in the record. This is so with one organism too.
+
+What to do depends on the sub-IDs (OBX-4) of the results that stand:
+
+- **They had sub-IDs:** ask the laboratory to send the whole culture again in one message, under the
+  same sub-IDs, with every result that stands and the new ones. Each result then moves into the
+  group of its organism.
+- **They had none:** ask the laboratory to take them back (OBX-11 `D`) and to send the whole culture
+  again, each organism and its antibiotics with a sub-ID of their own. Both can be in one message.
+- **The laboratory can do neither:** correct the record by hand.
+
+Look at the failures queue for `organism-unclear` in the days after the upgrade, and read
+those cultures at the laboratory until then.
 
 ### Stop every older replica (0.0.47)
 

@@ -17,14 +17,16 @@ use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use jiff::Timestamp;
 
+use super::kin::{self, Kin};
 use super::plan::Said;
 use super::plan::status::Status;
 use super::quantity::{
     OF_THE_VALUE, both, fills, joined, number_of, quantity_of, value_of, value_with_system,
 };
 use crate::hl7v2::absent;
+use crate::hl7v2::blocks::Blocks;
 use crate::hl7v2::layout::Layout;
-use crate::hl7v2::measured::{Stated, stated};
+use crate::hl7v2::measured::{Stated, ordered, stated, unstored};
 use crate::hl7v2::origin;
 use crate::hl7v2::pending;
 use crate::hl7v2::said::{component, digest, named, number};
@@ -32,14 +34,14 @@ use crate::hl7v2::status::NULL;
 use crate::hl7v2::times;
 use crate::hl7v2::units::{self, Given};
 use crate::identity::placed::{Digest, Issuer};
-use crate::identity::result::{Apart, Mark, Measured, Stored};
+use crate::identity::result::{Apart, Mark, Measured, Report, Stored};
 use crate::identity::store::Store;
 
 /// What the digest of an ordered test is taken for.
 const TEST: &str = "placed.result.test";
 
 /// What the digest of a test and its sub-ID is taken for.
-const WHAT: &str = "placed.result.what";
+pub(super) const WHAT: &str = "placed.result.what";
 
 /// What the digest of the device that measured a result is taken for.
 const DEVICE: &str = "placed.result.device";
@@ -87,6 +89,8 @@ pub struct Unit {
     pub noted: bool,
     /// How its value is written.
     pub written: Written,
+    /// What it says of the others it belongs to.
+    pub kin: Kin,
     /// What it says.
     pub said: Said,
 }
@@ -138,6 +142,10 @@ pub struct Order<'a> {
     pub number: Option<(Issuer<'a>, &'a str)>,
     /// The test that was ordered (OBR-4).
     pub test: Digest,
+    /// When its specimen was taken (OBR-7), `None` when nobody states it.
+    pub ordered: Option<Measured>,
+    /// What its report is known by when it is about a parent result (OBR-26).
+    pub child: Option<Child>,
     /// Its results, in message order.
     pub units: Vec<Unit>,
     /// The results the message takes back (OBX-11 `D`, `W`).
@@ -145,6 +153,57 @@ pub struct Order<'a> {
     /// The place of each OBX that takes back a result the same message brings anew,
     /// which corrects it then.
     pub replaced: Vec<usize>,
+}
+
+/// An order about a parent result: the antibiotics of one organism of a culture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Child {
+    /// The test that was ordered (OBR-4) with the parent result it names.
+    pub test: Digest,
+    /// Whether it answers an antibiotic.
+    pub is_antibiogram: bool,
+}
+
+/// Returns the parent result `order` names with the test that was ordered, `None` for none.
+///
+/// The words with it (OBR-26.3) are left out: the name of an organism changes.
+// NOTE: HL7 v2.5.1 §7.4.1.26: OBR-26 and OBR-29 together identify the parent result, so two
+// orders under one filler number that name two of them are two orders.
+fn of_a_parent(store: &dyn Store, order: &Segment) -> Option<Digest> {
+    let [test, sub] = [1, 2].map(|part| component(order, 26, part).unwrap_or_default());
+    let is_named = !(test.is_empty() && sub.is_empty());
+    let ordered = identifier(order, 4);
+    is_named.then(|| digest(store, TEST, [&ordered, test, sub, written(order, 29)]))
+}
+
+impl Order<'_> {
+    /// Returns what the report of the order is known by among `reports`, those of its number.
+    ///
+    /// One with antibiotics is known by its parent result as well, so that two orders under
+    /// one number stay apart. An earlier release stored it without that: a report that holds
+    /// each of its results is that one.
+    pub(super) fn test_in(&self, reports: &[Report]) -> Digest {
+        let Some(child) = &self.child else {
+            return self.test.clone();
+        };
+        let mut known = reports.iter();
+        if known.any(|report| report.test == child.test) {
+            return child.test.clone();
+        }
+        let mut units = self.units.iter().chain(&self.withdrawn);
+        let is_stored = units.all(|unit| {
+            let mut own = reports.iter().filter(|report| report.test == self.test);
+            own.any(|report| {
+                let mut results = report.results.iter();
+                results.any(|stored| stored.test() == unit.said.test())
+            })
+        });
+        if child.is_antibiogram && !is_stored {
+            child.test.clone()
+        } else {
+            self.test.clone()
+        }
+    }
 }
 
 /// Returns each OBR of `message` that has a result, in message order.
@@ -173,6 +232,7 @@ pub fn orders<'a>(
         .collect();
     let words = absent::words(message, zones);
     let layout = Layout::of(message);
+    let children = Blocks::of(message).children;
     let (mut requests, mut results) = (0_usize, 0_usize);
     let mut open = false;
     for (index, segment) in segments.iter().enumerate() {
@@ -196,6 +256,11 @@ pub fn orders<'a>(
                     sequence: requests,
                     number,
                     test: digest(store, TEST, [identifier(segment, 4)]),
+                    ordered: ordered(segment, zones).map(|time| measured_at(store, &time)),
+                    child: of_a_parent(store, segment).map(|test| Child {
+                        test,
+                        is_antibiogram: children.contains(&requests),
+                    }),
                     units: Vec::new(),
                     withdrawn: Vec::new(),
                     replaced: Vec::new(),
@@ -234,6 +299,8 @@ pub fn orders<'a>(
             _ => {}
         }
     }
+    let own_times = unstored(message, zones);
+    relate(&mut orders, &kin::each(message, store), (store, &own_times));
     // The text of a pending result is no value of it.
     let texts = pending::texts(message, zones);
     for unit in orders.iter_mut().flat_map(|order| &mut order.units) {
@@ -252,6 +319,34 @@ pub fn orders<'a>(
         !(order.units.is_empty() && order.withdrawn.is_empty() && order.replaced.is_empty())
     });
     orders
+}
+
+/// Has each result of `orders` say what `each` OBX says of the others it belongs to, and which
+/// of `own_times` it has, those that are not stored, whose digests `store` takes.
+fn relate(
+    orders: &mut [Order<'_>],
+    each: &[Kin],
+    (store, own_times): (&dyn Store, &BTreeMap<usize, Stated>),
+) {
+    for order in orders {
+        for unit in &mut order.units {
+            let places = unit.segments.iter();
+            let lines: Vec<&Kin> = places
+                .filter_map(|place| each.get(place.checked_sub(1)?))
+                .collect();
+            if let Some(first) = lines.first() {
+                unit.kin = Kin {
+                    is_one_line: lines.iter().all(|line| line.is_one_line),
+                    ..(*first).clone()
+                };
+            }
+            let own = (unit.segments.first()).and_then(|place| own_times.get(place));
+            unit.kin.own_time = own.map(|time| measured_at(store, time));
+            if let Some(block) = &mut unit.kin.block {
+                block.ordered.clone_from(&order.ordered);
+            }
+        }
+    }
 }
 
 /// An OBX as [`add`] takes it.
@@ -332,15 +427,7 @@ fn add<'a>(
             && unit.withdraws == withdraws
             && unit.said.mark.device == device
     };
-    let came = || {
-        let at = Location::segment("OBX", sequence).with_field(5);
-        format!("{at} of the message {control_id}")
-    };
-    let verified: BTreeMap<Digest, String> = value
-        .iter()
-        .filter(|_| status.is_verified())
-        .map(|value| (value.clone(), came()))
-        .collect();
+    let verified = verified(status, value.as_ref(), (sequence, control_id));
     let Some(unit) = order.units.iter_mut().find(same) else {
         order.units.push(Unit {
             segments: vec![sequence],
@@ -352,6 +439,7 @@ fn add<'a>(
             timed: segment.field(14).is_some_and(Field::is_valued),
             noted,
             written: how,
+            kin: Kin::default(),
             said: Said {
                 status,
                 what,
@@ -393,6 +481,20 @@ fn add<'a>(
     unit.said.clears |= clears;
     // One part that corrects makes the unit a correction, and one that is open keeps it open.
     unit.said.status = unit.said.status.with(status);
+}
+
+/// Returns the `value` of the OBX at `sequence` of the message `control_id` with where it came,
+/// when `status` says that it is verified.
+fn verified(
+    status: Status,
+    value: Option<&Digest>,
+    (sequence, control_id): (usize, &str),
+) -> BTreeMap<Digest, String> {
+    let at = Location::segment("OBX", sequence).with_field(5);
+    let value = value.filter(|_| status.is_verified()).into_iter();
+    value
+        .map(|value| (value.clone(), format!("{at} of the message {control_id}")))
+        .collect()
 }
 
 /// Returns what names the test of `result` in its order: the test (OBX-3) and the
@@ -632,7 +734,7 @@ const NAMED: &str = "name:";
 pub(super) const STATUS_ALONE: &str = "U";
 
 /// Returns the code of the test of each OBX of `message`, in message order.
-pub(super) fn codes(message: &Message) -> Vec<&str> {
+pub(in crate::hl7v2) fn codes(message: &Message) -> Vec<&str> {
     message
         .segments()
         .iter()

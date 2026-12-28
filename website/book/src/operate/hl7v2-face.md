@@ -1420,7 +1420,8 @@ ERR-8.
 | Nothing but corrected vaccinations | `AE` | `205` at ORC-3, or `207` at RXA-5 without a number, and nothing is committed |
 | A document that names a parent (TXA-13), has no number or has the number of another patient's, names several writers (TXA-9), or a vaccination that may correct one that stands or cannot be told from it | `AA` | `207` as a warning (`W`) at the field, and it is stored |
 | A document message (MDM) of another event than T02, a new document with its content ([documents](../evaluate/hl7v2-document-mapping.md#which-messages-it-takes)) | `AR` | `201` at MSH^1^9, and nothing is committed |
-| One test in two groups of results that belong together (OBX-4, OBR-26) | `AE` | `207` at the first such OBX-4 or OBR-26, and nothing is committed |
+| [Results of two organisms](#results-that-belong-together) that do not say which is of which | `AA` | `207` as a warning (`W`) at the OBR, and they are stored with that beside each. An antibiogram that names its parent result has the warning at OBR-26 |
+| An order that is no antibiogram and names one result of several as its parent (OBR-26) | `AE` | `207` at that OBR-26, and nothing is committed |
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) that states no result, such as `N` | `AE` | `207` at each OBX-5, and nothing is committed |
 | A result with a value and no status (OBX-11 empty) | `AE` | `101` at that OBX-11, and nothing is committed |
 | A result that is still to come (OBX-11 `I`) and holds a number, a code or a text with a digit in it | `AE` | `207` at that OBX-11, and nothing is committed |
@@ -1985,28 +1986,79 @@ laboratory began to send its unit.
 
 ### Results that belong together
 
-A culture with two organisms has the results of each under its own sub-id (OBX-4),
-or in an order of its own that names its parent result (OBR-26). The record has no
-place for such a group yet (#3228). When one test stands in two groups, nobody could
-tell afterwards which result belongs to which organism, so the message is refused
-with an `AE` and listed as `result-group-unstored`. A culture with one organism and a
-text in numbered lines are stored.
+A culture with two organisms has the results of each under its own sub-ID (OBX-4, HL7 v2.5.1
+§7.5.5.1). The record has an event for each organism, named "Result with results of its own",
+with the organism first and its antibiotics below it. Results of no organism, such as a Gram
+stain without a sub-ID, stand in the event of the report itself. A FHIR client gets each
+organism as an `Observation` that lists its antibiotics in `hasMember`. The comment of each of
+several organisms gives its number: "sent with the sub-ID 2".
 
-The group is what stands before the first point or letter of the sub-id, so `1.1`,
-`1.2` and `1a` are group 1. An order that names one result of several as its parent,
-such as one of two organisms, is refused as well. So is a radiology report with an
+An antibiotic stands with an organism only when the whole order says so for certain:
+
+- no test stands twice under one sub-ID,
+- the first result under each sub-ID is a code or words, and not an answer or a number,
+- and that first result is of the same test (OBX-3) for every organism.
+
+The group is what stands before the first point or letter of the sub-ID, so `1.1`,
+`1.2` and `1a` are group 1.
+
+**When it is not certain, everything is stored and the record says so.** The results stand in an
+event named "Panel of results". The comment of each says that nobody named its organism, with
+the sub-ID as it was sent, and the answer has a warning (`W`) at the OBR. Read such a culture at
+the laboratory before anyone chooses an antibiotic by it. This happens when the laboratory
+sends no sub-ID with two organisms, numbers every line, or uses the sub-ID for the bottle. One
+organism with its antibiotics and no sub-ID is stored as one list, without a warning.
+The bridge does not see two organisms written as text without an `S`, `I` or `R` for one
+antibiotic of both, or antibiotics in an order of their own that names no parent.
+
+**An antibiogram in an order of its own** names its organism by the parent result (OBR-26 with
+OBR-29). It is stored as a report of its own. The comment of each result says "result for the
+organism sent with the sub-ID 2 of order FILLED-1", and the answer has a warning (`W`) at OBR-26.
+Look for that number in the comments of the culture. The name of the organism is never looked up,
+since a laboratory can change it later. The first organism has no number when it came alone, without
+antibiotics; each one after it has. An organism sent as a long text (OBX-2 `TX` or `FT`) has a
+number only when an antibiogram in the same message names its test, since the lines of a letter are
+numbered in the same way.
+
+Later messages about such a culture:
+
+| What comes | What happens |
+|---|---|
+| An antibiotic with the sub-ID of an organism that stands | It joins that organism |
+| An antibiotic whose organism is not certain | It is not stored, and is listed as `organism-unclear` |
+| An antibiotic the organism has already, under a sub-ID written in another way (`1a` and then `1b`) or from another device | It is not stored, and is listed as `organism-unclear`: it can be of a second isolate |
+| A remark such as "ESBL positive" with the sub-ID of an organism | It joins that organism, with the antibiotics that come with it |
+| Antibiotics with a sub-ID in one message, with several times of their own (OBX-14) | Each joins its organism, with a warning (`W`) at each OBX-14 that is not stored. When the organisms stand in two reports, since they came with two times, or a number has no `S`, `I` or `R`, the message is stored in part or refused, and what is not stored is listed as `organism-unclear`: the laboratory sends the results of each organism in a message of its own |
+| Another organism, with or without antibiotics | It gets an event of its own |
+| Another organism without antibiotics, after a first one that came alone, without antibiotics too | Both stand in the list of the report, and the second gives its number |
+| Another organism, while an antibiotic stands in the report without a sub-ID, or was stored by a release before 0.0.48 | Refused (`AE`, `organism-unclear`): the antibiotic would read as one of both. The laboratory sends the whole culture again under the same sub-IDs, or takes the old results back (`D`) when they had none and sends the culture with sub-IDs |
+| A corrected name (`C`) without the antibiotics | The name changes and the antibiotics stay. The event says that they were not sent again, and the queue lists it as `organism-renamed` |
+| An organism taken back (`D`) without its antibiotics | It goes. The antibiotics stay, and each says that nobody knows its organism. The queue lists it as `organism-taken-back`. When the sub-ID comes back, it opens a new event |
+| "No growth" without a sub-ID that was final, and then an organism | Both stand, and the queue lists it as `organism-beside-final`. One that was not final keeps the report partial until the laboratory takes it back |
+| A correction of one result of a test that stands twice without a sub-ID | Not made, and listed as `organism-unclear` or `withdrawal-unclear`. A message that names each of them, or takes the whole culture back, is carried out |
+
+What this does not do yet:
+
+- **The time of an antibiotic (OBX-14) is not stored when it is not that of its organism.** An event
+  has one time, that of the organism. The answer has a warning (`W`) at each such OBX-14 (#3701). An
+  antibiotic that comes later, alone, joins its organism whatever its OBX-14 says, when its order has
+  the same OBR-7 or none. With another OBR-7 it is a result of another specimen, in a report of its
+  own.
+- **A concentration (MIC) without an `S`, `I` or `R`** does not show the bridge that a result is an
+  antibiotic. When a second organism comes in a message of its own with such numbers alone, they
+  stand in the list of the report, without a warning. Ask the laboratory to send the
+  interpretation, in OBX-5 or OBX-8.
+- **A remark without a sub-ID beside one organism** stands with the report. It reads as one about
+  each organism once a second comes.
+- **What a comment of the bridge says of a missing organism stays**, also when the laboratory names
+  it later in words.
+- **A culture an earlier release stored** has no groups: see
+  [the upgrade to 0.0.48](upgrades.md#cultures-that-are-still-running-0048).
+
+An order that is no antibiogram and names one result of several as its parent is refused with an
+`AE` and listed as `result-group-unstored`. So is a radiology report with an
 impression and a description under each number, until such reports are stored as the
 document they are (#3201).
-
-The results of two organisms can also come with nothing that ties them, such as without any
-sub-id. The report is then stored as one list, which does not show which result is of which
-organism, and the answer has a warning (`W`) at the OBR. The record itself does not say so, and
-a correction of one result can take the place of both. Read such a culture at the laboratory.
-The warning comes when one antibiotic is answered twice in an order with `S`, `I` or `R`, or when
-one test has two codes beside such an answer or beside a number that stands twice. It does not
-come for organisms written as text without an `S`, `I` or `R` for one antibiotic of both, for two
-organisms followed by another finding before the first antibiotic, or for antibiotics in an order
-of their own that names no parent.
 
 ### Results of several lines
 

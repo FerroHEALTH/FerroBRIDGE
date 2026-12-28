@@ -6,6 +6,7 @@
 use super::disputed::Disputed;
 use super::fault::Fault;
 use super::held;
+use super::placing::Doubt;
 use crate::facade::ingest::Refused;
 use crate::identity::store::StoreError;
 
@@ -69,6 +70,8 @@ pub enum Why {
     /// The mapping gives the results of a report no place of their own, so one
     /// of them cannot be replaced.
     InPart,
+    /// Nothing says which organism of a culture it is of.
+    Organism(Doubt),
     /// A result that is taken back, or one that was.
     Withdrawal(Fault),
     /// Another message about the same order was still being stored when
@@ -144,6 +147,7 @@ impl Why {
                 | Self::OlderThanAbsent
                 | Self::OlderCorrection
                 | Self::InPart
+                | Self::Organism(Doubt::OneOfSeveral)
                 | Self::Withdrawal(Fault::Older | Fault::Shared | Fault::InPart)
         )
     }
