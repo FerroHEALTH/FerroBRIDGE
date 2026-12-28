@@ -12,6 +12,7 @@ use std::error::Error;
 use openehr_mapping_core::composition::filled::Stated;
 use serde_json::Value;
 
+use super::culture::{CIPRO, ORGANISM, culture};
 use super::disputed::{disputed, settled};
 use super::pending::listing;
 use super::{CHLORIDE, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, segments};
@@ -188,6 +189,52 @@ async fn an_observer_is_not_the_author_of_what_a_correction_naming_who_ordered_i
             && error.contains("place of the earlier author"),
         "the sender is told that the observer gives way: {ack}"
     );
+    Ok(())
+}
+
+/// Of two organisms the first is sensitive, so the corrected answer of the second one is an answer
+/// the report has already, of another organism.
+#[tokio::test]
+async fn an_observer_is_not_the_author_of_an_answer_corrected_to_that_of_another_organism()
+-> Result<(), Box<dyn Error>> {
+    let two = [
+        (ORGANISM, "1", "S. aureus", "F"),
+        (CIPRO, "1", "S", "F"),
+        (ORGANISM, "2", "E. coli", "F"),
+        (CIPRO, "2", "R", "F"),
+    ];
+    let seen = culture("ORU-1", 10, &two);
+    let seen: String = (seen.split_inclusive('\r'))
+        .map(|line| match line.strip_suffix('\r') {
+            Some(result) if result.starts_with("OBX") => {
+                format!("{result}|||||OBS-1^Observer^Olga^^^^^^NORTHLAB\r")
+            }
+            _ => line.to_owned(),
+        })
+        .collect();
+    assert_eq!(
+        4,
+        seen.matches("Olga").count(),
+        "each result has her: {seen}"
+    );
+    // The organism that is taken back leaves its antibiotic with words of the bridge alone.
+    for (change, author) in [
+        ((CIPRO, "2", "S", "C"), ("LAB", false)),
+        ((ORGANISM, "2", "", "D"), ("Olga Observer", true)),
+    ] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        laboratory.took(&seen).await?;
+        let later = culture("ORU-2", 20, &[change]).replace(ORDERING, "");
+        let ack = laboratory.took(&later).await?;
+        let (name, is_stated) = laboratory.author().await?;
+        assert_eq!(author, (name.as_str(), is_stated), "{change:?}: {ack}");
+        assert_eq!(
+            (String::from("Olga Observer"), true),
+            laboratory.first_author().await?
+        );
+    }
     Ok(())
 }
 
