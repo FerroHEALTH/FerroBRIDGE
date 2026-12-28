@@ -118,6 +118,8 @@ async fn a_result_the_message_itself_speaks_against_stands_by_its_name_alone()
         ("5.4", "I", "", 11, "result-pending-with-value"),
         ("5.4", "", "", 11, "result-status-missing"),
         ("5.4&6.1", "F", "", 5, "value-lost"),
+        ("5.4", "Q", "", 5, "value-lost"),
+        ("5.4", "U", "", 11, "result-status-alone"),
         ("5.4", "F", "unknown", 14, "time-unreadable"),
     ] {
         let Some((laboratory, queue, _state)) = listing().await? else {
@@ -217,15 +219,18 @@ fn order(place: usize, filler: &str, parent: &str) -> String {
 const SHAPES: [&str; 6] = ["group", "behind", "parent", "child", "loose", "neither"];
 
 /// The culture `control` of `minute` with `organism`, a line from its type to its status
-/// whose sub-ID is `ID`: with the oxacillin in the same group, which can have a stain before it, in an order about the
-/// organism (OBR-26) or about its order (OBR-29), in one order with it without a sub-ID of
-/// its own, or in one order and no sub-ID at all. A count beside them is of neither.
+/// whose sub-ID is `ID`, and with an oxacillin.
+///
+/// The oxacillin is in the same group, which can have a stain before the organism, in an
+/// order about the organism (OBR-26) or about its order (OBR-29), in one order with it
+/// without a sub-ID of its own, or in one order and no sub-ID at all. A count beside them
+/// is of neither. It has its unit, since a number without one refuses its message (#3055).
 fn culture(control: &str, minute: u8, organism: &str, shape: &str) -> String {
     let id = if shape == "neither" { "" } else { "1" };
     let head = of(control, minute, &[], "");
     let organism = format!("OBX|1|{}\r", organism.replace("ID", id));
     let oxacillin = |id: &str| format!("OBX|1|ST|{OXACILLIN}^Oxacillin^LN|{id}|R||||||F\r");
-    let count = |id: &str| format!("OBX|1|NM|{COUNT}^Leucocytes^LN|{id}|9||||||F\r");
+    let count = |id: &str| format!("OBX|1|NM|{COUNT}^Leucocytes^LN|{id}|9|10*9/L|||||F\r");
     match shape {
         "group" => format!("{head}{organism}{}{}", oxacillin("1"), count("2")),
         "behind" => {

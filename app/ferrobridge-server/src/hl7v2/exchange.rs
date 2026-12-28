@@ -28,8 +28,8 @@ use crate::facade::references::entries_of;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::beside::Beside;
-use crate::hl7v2::checked::{Checked, checked};
-use crate::hl7v2::correction::held::{self, Fault, HeldBack};
+use crate::hl7v2::checked::{Checked, checked, lost_in};
+use crate::hl7v2::correction::held::{Fault, HeldBack};
 use crate::hl7v2::correction::marker;
 use crate::hl7v2::kept::{attributed, sender_of};
 use crate::hl7v2::known::open::Open;
@@ -430,17 +430,27 @@ impl Face {
             .control_id()
             .and_then(|control| MessageControlId::new(control).ok())
             .ok_or(Settled::Unkeyed)?;
+        Ok((control, self.mapped(inbound, mllp).await?))
+    }
+
+    /// Returns what the guide's maps make of `inbound`, a message of the source of `mllp`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled::Routes`] for a table of the source that cannot be read, and
+    /// [`Settled::Unmapped`] for a run the guide refused.
+    pub(super) async fn mapped(&self, inbound: &Inbound, mllp: &Mllp) -> Result<Mapped, Settled> {
+        let zone = mllp.zone();
         // A source is checked when it is saved, so one that fails here is a table that cannot be read.
         let types = mllp.files().map_err(|_refused| Settled::Routes)?;
-        let mapped = ferrobridge_hl7v2::map::map(
+        ferrobridge_hl7v2::map::map(
             Reading::from(inbound.parsed()).in_zone(local(zone.as_ref())),
             Maps::corrected(),
             self.terminology.as_ref(),
             &types,
         )
         .await
-        .map_err(Settled::Unmapped)?;
-        Ok((control, mapped))
+        .map_err(Settled::Unmapped)
     }
 
     /// Returns `faults`, each of single results of `message`, when it has others and the
@@ -450,7 +460,7 @@ impl Face {
     ///
     /// Returns how the message settles that is refused whole for the first of them.
     fn leaves_some(&self, message: &Message, faults: Vec<Fault>) -> Result<Vec<Fault>, Settled> {
-        if self.failures.is_some() && held::leaves_some(message, &faults) {
+        if self.takes_part(message, &faults) {
             return Ok(faults);
         }
         faults
@@ -606,7 +616,7 @@ impl Face {
     ///
     /// # Errors
     ///
-    /// Returns the refusals of [`checked`], of the patient events, of
+    /// Returns the refusals of `Face::named`, of [`checked`], of the patient events, of
     /// `Face::edited` and of `Face::visit`.
     pub(super) async fn ready(
         &self,
@@ -617,8 +627,10 @@ impl Face {
     ) -> Result<(Ready, Option<stored::Due>), Settled> {
         let mllp = routed.mllp();
         let message = inbound.parsed().message();
+        let lost = lost_in(message, mapped.outcomes(), mllp);
+        let mapped = self.named(inbound, mapped, (&lost, mllp)).await?;
         tally.about.carried = mapped.carried().to_vec();
-        let mut checked = checked(inbound, mapped, mllp, tally)?;
+        let mut checked = checked(inbound, (mapped, lost), mllp, tally)?;
         let (key, patient) = self
             .admitted(
                 message,

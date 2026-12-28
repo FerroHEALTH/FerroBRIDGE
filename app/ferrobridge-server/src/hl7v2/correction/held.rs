@@ -446,6 +446,13 @@ impl<'o, 'a> Held<'o, 'a> {
         })
     }
 
+    /// Whether each result of which a line is stored has an entry among `pairs`, which that
+    /// line is made of.
+    pub(super) fn is_named(&self, pairs: Option<&[Option<Entry<'_>>]>) -> bool {
+        let entry = |place: &usize| *pairs?.get(place.checked_sub(1)?)?;
+        self.marked().iter().all(|place| entry(place).is_some())
+    }
+
     /// Returns the orders with each result that is held back as `line` has it.
     fn orders_of(&self, line: impl Fn(&Unit) -> Option<Unit>) -> Vec<Order<'a>> {
         let held = self.segments();
@@ -525,13 +532,14 @@ impl Settling<'_> {
     }
 
     /// Passes over each report of `bundle` whose every result is held back or taken back,
-    /// and that carries no change.
+    /// and that carries no change, neither of this delivery nor of an earlier one.
     pub(super) fn pass_held(&mut self, bundle: &Value) {
         for (place, _, report) in of_kind(bundle, REPORT) {
             let mut results = listed(report).peekable();
             if results.peek().is_some()
                 && results.all(|url| self.dropped_urls.contains(url))
                 && !self.corrected.contains_key(&place)
+                && !self.carriers.contains(&place)
             {
                 self.passed.insert(place);
                 self.dropped.insert(place);
@@ -608,10 +616,12 @@ mod tests {
     use ferrobridge_hl7v2::map::zone::Zones;
     use ferrobridge_hl7v2::parse::lex::lex;
     use ferrobridge_hl7v2::parse::{Location, Message};
+    use fhir_types::codec::Value;
 
     use super::{Fault, Held, leaves_some};
     use crate::hl7v2::correction::read::orders;
     use crate::hl7v2::correction::refusal::{Reach, Refusal, Why};
+    use crate::hl7v2::status;
     use crate::identity::store::MemoryStore;
 
     /// A message with one order for each of `orders`: its number, and the lines of its
@@ -700,6 +710,20 @@ mod tests {
             assert_eq!(expected, held.is_possible(Some(&[None, None])), "{number}");
             assert!(!held.is_possible(None), "the entries are not told apart");
         }
+    }
+
+    #[test]
+    fn a_line_needs_an_entry_to_be_made_of() {
+        let message = message(&[("F-1", &["K^K^L||5.4", "Na^Na^L||128||||||F"])]);
+        let store = MemoryStore::default();
+        let zones = Zones::of(&message, None);
+        let found = orders(&message, ("LAB", "NORTHLAB"), &store, &zones);
+        let mut held = Held::new(&message, &found, &store);
+        assert!(held.is_named(Some(&[None, None])), "nothing is held back");
+        assert!(held.fault(&Fault::Status(status::Fault::Unstated(vec![1]))));
+        let result = Value::Null;
+        assert!(held.is_named(Some(&[Some((0, "urn:k", &result)), None])));
+        assert!(!held.is_named(Some(&[None, Some((0, "urn:na", &result))])));
     }
 
     #[test]
