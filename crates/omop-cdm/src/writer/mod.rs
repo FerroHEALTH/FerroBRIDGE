@@ -574,25 +574,25 @@ impl CdmWriter {
         Ok(report)
     }
 
-    /// Writes the derived visits and returns how many rows were written.
+    /// Writes the derived visits whose person has a row, and returns what became
+    /// of all of them.
     ///
     /// Each visit keeps the id its key held before, or takes a new one from
     /// the `visit_occurrence` sequence; its earlier row is replaced. The
-    /// person comes from the EHR under the writer's [`PersonPolicy`]. All
-    /// visits commit in one transaction.
+    /// person comes from the EHR under the writer's [`PersonPolicy`]: under
+    /// [`PersonPolicy::Existing`] a visit of an EHR with no `PERSON` row is not
+    /// written and is named in the answer. All visits commit in one transaction.
     ///
     /// # Errors
     ///
-    /// Returns [`WriteError::UnknownPerson`] under
-    /// [`PersonPolicy::Existing`] for an EHR with no `PERSON` row,
-    /// [`WriteError::SequenceExhausted`] when the sequence has no id left,
+    /// Returns [`WriteError::SequenceExhausted`] when the sequence has no id left,
     /// and [`WriteError::Database`] for a statement PostgreSQL refuses; the
     /// transaction is rolled back in every case.
     pub async fn write_visits(
         &mut self,
         visits: &[Visit],
         concepts: VisitConcepts,
-    ) -> Result<u64, WriteError> {
+    ) -> Result<VisitsWritten, WriteError> {
         let Self {
             client,
             cdm,
@@ -605,8 +605,26 @@ impl CdmWriter {
         let transaction = client.transaction().await.map_err(database(Step::Begin))?;
         let mut ids = Vec::with_capacity(visits.len());
         let mut rows = Vec::with_capacity(visits.len());
+        let mut without_person = Vec::new();
         for visit in visits {
             let key = visit.key();
+            let person = person_id(
+                &transaction,
+                cdm,
+                bridge,
+                key.ehr_id(),
+                *policy,
+                pseudonymiser.as_ref(),
+            )
+            .await;
+            let person = match person {
+                Ok(person) => person,
+                Err(WriteError::UnknownPerson { .. }) => {
+                    without_person.push(key.clone());
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             let found = transaction
                 .query_opt(
                     &format!(
@@ -633,15 +651,6 @@ impl CdmWriter {
                     .map_err(database(Step::Record))?;
                 id
             };
-            let person = person_id(
-                &transaction,
-                cdm,
-                bridge,
-                key.ehr_id(),
-                *policy,
-                pseudonymiser.as_ref(),
-            )
-            .await?;
             let (shift, source) = visit_identity(pseudonymiser.as_ref(), key);
             ids.push(id);
             rows.push(
@@ -689,8 +698,20 @@ impl CdmWriter {
             .map_err(database(Step::Delete(table.name)))?;
         let written = copy_rows(&transaction, cdm, table, &rows).await?;
         transaction.commit().await.map_err(database(Step::Commit))?;
-        Ok(written)
+        Ok(VisitsWritten {
+            rows: written,
+            without_person,
+        })
     }
+}
+
+/// What became of the visits [`CdmWriter::write_visits`] was given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VisitsWritten {
+    /// How many rows were written.
+    pub rows: u64,
+    /// The visits not written, since their person has no `PERSON` row.
+    pub without_person: Vec<VisitKey>,
 }
 
 /// Returns the `person_id` of every person whose `PERSON` row `ids` holds, by

@@ -252,7 +252,10 @@ foreign key to `PERSON` (CDM v5.4), so every `person_id` a run writes names a
 2. Otherwise, `[cdm] person_policy`:
    - `existing`, the default, refuses every row whose EHR has no `PERSON`
      row: the composition is rolled back and counted in the run report, so
-     the person contributes no data.
+     the person contributes no data. A composition the query answers before the one
+     that writes the `PERSON` row waits for it: the run reads it again after all
+     others. The visits of the person are written then too. A visit whose person
+     has no row at the end of the run is not written, and the report lists it.
    - `create_on_first_sight` writes a placeholder row the first time a row or
      a visit names the EHR: `gender_concept_id`, `race_concept_id` and
      `ethnicity_concept_id` 0 (the CDM's concept for "no matching concept"),
@@ -378,7 +381,8 @@ and the visit type concept are configuration with no default.
 ## The visits the query no longer answers
 
 Each run writes the visits the `[etl.visits]` query answers before the
-compositions. After the compositions and the deletion check, and before the
+compositions, and those of a person whose `PERSON` row the run still has to write
+right after that row. After the compositions and the deletion check, and before the
 derived tables, it removes every visit an earlier run wrote that the query no
 longer answers, with the bridge's record of its key, unless a CDM row still
 names it through `visit_occurrence_id`. Such a visit stays, counted in the

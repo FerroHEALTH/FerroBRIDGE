@@ -26,6 +26,7 @@
     reason = "the ETL reads openEHR result sets and canonical JSON from the CDR"
 )]
 
+mod commit;
 pub mod deletions;
 mod drafts;
 pub mod dry_run;
@@ -37,19 +38,25 @@ pub mod launch;
 pub mod mapper;
 pub mod report;
 pub mod tie;
+mod visited;
 pub mod visits;
 
 use crate::aql::{CheckedQuery, SINCE_PARAMETER};
 use crate::cdr::CdrClient;
 use crate::cdr::query::{KeysetError, PageSize, QueryPageError};
 use crate::config::EtlSettings;
+use crate::etl::commit::{Outcome, Read, Step, commit_one};
 use crate::etl::deletions::{CheckError, Sweep};
 use crate::etl::report::{Persons, RunReport};
-use crate::etl::tie::{Tie, Windows};
+use crate::etl::visited::{Visited, read_visits};
 use ferrobridge_operator_api::etl::{Stop, SweepMode};
 use futures_util::StreamExt;
 use omop_cdm::derived;
-use omop_cdm::graph::{RecordGraph, key::Source, key::VisitKey, report::Refusal};
+use omop_cdm::graph::{
+    RecordGraph,
+    key::{Source, VisitKey},
+    report::{Refusal, Report},
+};
 use omop_cdm::writer::removal::VisitScope;
 use omop_cdm::writer::{CdmWriter, error::WriteError, input::RunId};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -404,64 +411,34 @@ pub async fn run<M: Mapper>(
     one_zone(settings, writer).await?;
     let mut report = RunReport::new(run_id.as_str());
     report.retries = options.retry.as_ref().map(|retry| retry.of.clone());
-    let visited = read_visits(settings, cdr, writer, &mut report, VisitScope::All).await?;
-    let windows = visited.as_ref().map(|visited| &visited.windows);
-
+    let mut met = Met {
+        visited: read_visits(settings, cdr, writer, &mut report, VisitScope::All).await?,
+        ..Met::default()
+    };
     let context = MappingContext {
         type_concept_id: settings.type_concept_id,
         zone: settings.time_zone.clone(),
     };
     let mut templates = Templates::new();
-    let mut met = Met::default();
-    let stream = cdr.query_aql_keyset_rows(
-        request(query, options.since.as_deref()),
-        query.keyset(),
-        settings.page_size,
-    );
-    let mut stream = std::pin::pin!(stream);
-    let size = usize::try_from(settings.page_size.get()).unwrap_or(usize::MAX);
     let batch = Batch {
         query,
         resume: options.resume,
         retry: options.retry.as_ref(),
         context,
-        windows,
         step: Step {
             cdr,
             mapper,
             run_id,
         },
     };
-    let mut page = Vec::new();
-    loop {
-        let (ended, failed) = fill(&mut stream, &mut page, size, &mut report).await;
-        // NOTE: no specification governs this: our own design; a page's commits
-        // run in a future of their own, so the run's future stays small.
-        Box::pin(compositions(
-            &batch,
-            &page,
-            &mut templates,
-            &mut met,
-            writer,
-            &mut report,
-        ))
-        .await?;
-        if let Some(error) = failed {
-            return Err(error);
-        }
-        if ended {
-            break;
-        }
+    let since = options.since.as_deref();
+    let reads = (settings, since);
+    pass(&batch, reads, &mut templates, &mut met, writer, &mut report).await?;
+    if !met.ready.is_empty() {
+        met.again = Some(std::mem::take(&mut met.ready));
+        pass(&batch, reads, &mut templates, &mut met, writer, &mut report).await?;
     }
-    Box::pin(below_drafts(
-        &batch,
-        (settings, options.since.as_deref()),
-        &mut templates,
-        &mut met,
-        writer,
-        &mut report,
-    ))
-    .await?;
+    met.left_without_person(&mut report);
 
     // NOTE: no specification governs this: our own design; an incremental run or a retry
     // reads only some compositions, so every other watermark would look missing.
@@ -477,11 +454,57 @@ pub async fn run<M: Mapper>(
         };
         deletions::sweep(&sweep, cdr, writer, &mut report).await?;
     }
-    let answered = visited
+    let answered = met
+        .visited
         .as_ref()
         .and_then(|visited| visited.answered.as_deref());
     derive(settings, writer, &mut report, answered).await?;
     Ok(report)
+}
+
+/// Commits every composition the query answers, and the finished version below
+/// each draft, or those [`Met::again`] names alone.
+async fn pass<M: Mapper>(
+    batch: &Batch<'_, M>,
+    (settings, since): (&EtlSettings, Option<&str>),
+    templates: &mut Templates,
+    met: &mut Met,
+    writer: &mut CdmWriter,
+    report: &mut RunReport,
+) -> Result<(), RunError> {
+    let stream = batch.step.cdr.query_aql_keyset_rows(
+        request(batch.query, since),
+        batch.query.keyset(),
+        settings.page_size,
+    );
+    let mut stream = std::pin::pin!(stream);
+    let size = usize::try_from(settings.page_size.get()).unwrap_or(usize::MAX);
+    let mut page = Vec::new();
+    loop {
+        let (ended, failed) = fill(&mut stream, &mut page, size).await;
+        if met.again.is_none() {
+            let read = u64::try_from(page.len()).unwrap_or(u64::MAX);
+            report.compositions.read = report.compositions.read.saturating_add(read);
+        }
+        // NOTE: no specification governs this: our own design; a page's commits
+        // run in a future of their own, so the run's future stays small.
+        Box::pin(compositions(batch, &page, templates, met, writer, report)).await?;
+        if let Some(error) = failed {
+            return Err(error);
+        }
+        if ended {
+            break;
+        }
+    }
+    Box::pin(below_drafts(
+        batch,
+        (settings, since),
+        templates,
+        met,
+        writer,
+        report,
+    ))
+    .await
 }
 
 /// What every page of a run's compositions is read with.
@@ -494,8 +517,6 @@ struct Batch<'a, M> {
     retry: Option<&'a Retry>,
     /// The configured context.
     context: MappingContext,
-    /// The derived visits, when the run derives them.
-    windows: Option<&'a Windows>,
     /// The CDR, the mapper and the run.
     step: Step<'a, M>,
 }
@@ -542,10 +563,56 @@ struct Met {
     seen: BTreeSet<String>,
     /// The versions it answered that are drafts.
     drafts: Vec<ObjectVersionId>,
+    /// The derived visits, when the run derives them.
+    visited: Option<Visited>,
+    /// The compositions whose person had no `PERSON` row when they were read, by EHR.
+    held: BTreeMap<String, Vec<Held>>,
+    /// Those of an EHR the run committed something of since, by composition.
+    ready: BTreeMap<String, Held>,
+    /// The ones a second pass still has to commit, and nothing else.
+    again: Option<BTreeMap<String, Held>>,
 }
 
-/// Reads up to `size` rows of `stream` into `page`, counting each as read,
-/// and returns whether the stream ended and the refusal that ended it.
+/// A composition whose person had no `PERSON` row when it was read.
+#[derive(Debug)]
+struct Held {
+    /// The composition.
+    source: Source,
+    /// Why it was not written.
+    refusal: Refusal,
+    /// What its mapping counted.
+    counted: Box<Report>,
+}
+
+impl Met {
+    /// Notes that something of `ehr` was committed, which may be the `PERSON` row the
+    /// compositions before it waited for.
+    fn committed(&mut self, ehr: &str) {
+        for held in self.held.remove(ehr).unwrap_or_default() {
+            let id = held.source.versioned_object_uid().value().to_owned();
+            self.ready.insert(id, held);
+        }
+    }
+
+    /// Refuses in `report` what still has no `PERSON` row at the end of the run: each
+    /// composition, and each visit.
+    fn left_without_person(&mut self, report: &mut RunReport) {
+        let held = std::mem::take(&mut self.held).into_values().flatten();
+        let again = self.again.take().unwrap_or_default().into_values();
+        for held in held.chain(again) {
+            report.without_person = report.without_person.saturating_add(1);
+            report.engine_outcomes(Some(&held.source), &held.counted);
+            report.composition_refused(Some(&held.source), &held.refusal);
+        }
+        if let Some(visited) = &self.visited {
+            for _visit in visited.waiting.values().flatten() {
+                report.refusal(None, &visits::without_person());
+            }
+        }
+    }
+}
+
+/// Reads up to `size` rows of `stream` into `page`, and returns whether the stream ended and the refusal that ended it.
 ///
 /// The rows read before a refused page are kept, so they are committed as
 /// they were when each row was read alone.
@@ -553,15 +620,11 @@ async fn fill(
     stream: &mut (impl futures_util::Stream<Item = Result<Vec<serde_json::Value>, KeysetError>> + Unpin),
     page: &mut Vec<Vec<serde_json::Value>>,
     size: usize,
-    report: &mut RunReport,
 ) -> (bool, Option<RunError>) {
     page.clear();
     while page.len() < size {
         match stream.next().await {
-            Some(Ok(row)) => {
-                report.compositions.read = report.compositions.read.saturating_add(1);
-                page.push(row);
-            }
+            Some(Ok(row)) => page.push(row),
             Some(Err(error)) => return (true, Some(RunError::Compositions(Box::new(error)))),
             None => return (true, None),
         }
@@ -603,11 +666,16 @@ async fn compositions<M: Mapper>(
         let source = match source {
             Ok(source) => source,
             Err(refusal) => {
-                report.composition_refused(None, &refusal);
+                if met.again.is_none() {
+                    report.composition_refused(None, &refusal);
+                }
                 continue;
             }
         };
         let id = source.versioned_object_uid().value();
+        if (met.again.as_ref()).is_some_and(|again| !again.contains_key(id)) {
+            continue;
+        }
         met.seen.insert(id.to_owned());
         if batch
             .retry
@@ -621,6 +689,9 @@ async fn compositions<M: Mapper>(
         if let Some(draft) = draft {
             met.drafts.push(draft);
             continue;
+        }
+        if let Some(again) = &mut met.again {
+            again.remove(id);
         }
         if batch.resume && committed.get(id) == Some(source.version_uid()) {
             report.taken.insert(id.to_owned());
@@ -637,103 +708,36 @@ async fn compositions<M: Mapper>(
         let read = Read {
             source: &source,
             context: batch.context.clone(),
-            windows: batch.windows,
         };
-        let refused = commit_one(&batch.step, templates, &read, value, writer, report).await?;
-        if batch.resume && refused.is_none() {
-            committed.insert(id.to_owned(), source.version_uid().clone());
+        let visited = met.visited.as_mut();
+        let outcome = commit_one(
+            &batch.step,
+            templates,
+            (&read, visited),
+            value,
+            writer,
+            report,
+        )
+        .await?;
+        match outcome {
+            Outcome::Committed => {
+                met.committed(source.ehr_id().value());
+                if batch.resume {
+                    committed.insert(id.to_owned(), source.version_uid().clone());
+                }
+            }
+            Outcome::Refused(_) => {}
+            Outcome::WithoutPerson(refusal, counted) => {
+                let ehr = source.ehr_id().value().to_owned();
+                met.held.entry(ehr).or_default().push(Held {
+                    source,
+                    refusal,
+                    counted,
+                });
+            }
         }
     }
     Ok(())
-}
-
-/// The visits a run derived.
-#[derive(Debug)]
-pub(crate) struct Visited {
-    /// Their windows, for tying compositions.
-    pub(crate) windows: Windows,
-    /// The key of every visit the visit query answered, or nothing when it
-    /// refused a row, since a refused row may belong to a visit it answered.
-    pub(crate) answered: Option<Vec<VisitKey>>,
-}
-
-/// Reads the visit query for `scope`, when configured, and writes the visits
-/// it derives.
-///
-/// Under [`VisitScope::Ehrs`] the query is narrowed to those EHRs
-/// ([`CheckedQuery::narrowed`]); an empty list reads nothing and answers no
-/// visit.
-pub(crate) async fn read_visits(
-    settings: &EtlSettings,
-    cdr: &CdrClient,
-    writer: &mut CdmWriter,
-    report: &mut RunReport,
-    scope: VisitScope<'_>,
-) -> Result<Option<Visited>, RunError> {
-    let Some(visits) = settings.visits.as_ref() else {
-        return Ok(None);
-    };
-    let narrowed = match scope {
-        VisitScope::All => None,
-        VisitScope::Ehrs(ehrs) => {
-            match visits
-                .query
-                .narrowed(ehrs)
-                .map_err(|error| RunError::Narrowed(Box::new(error)))?
-            {
-                Some(narrowed) => Some(narrowed),
-                None => {
-                    return Ok(Some(Visited {
-                        windows: Windows::default(),
-                        answered: Some(Vec::new()),
-                    }));
-                }
-            }
-        }
-    };
-    let (query, parameters) = match narrowed.as_ref() {
-        Some(narrowed) => (&narrowed.query, narrowed.parameters.clone()),
-        None => (&visits.query, BTreeMap::new()),
-    };
-    // NOTE: no specification governs this: our own design; the visit query is never
-    // bound to `--since`, so its answer holds every visit of its scope.
-    let answered = rows(cdr, query, parameters.clone(), settings.page_size)
-        .await
-        .map_err(RunError::Visits)?;
-    if visits.query.trusts_filled_starts() {
-        report.warnings.push(String::from(visits::FILLED_STARTS));
-    }
-    let mut rows = Vec::with_capacity(answered.len());
-    let mut unfinished = Vec::new();
-    for row in answered {
-        match drafts::draft_of(query, &row).map_err(|error| RunError::Drafts(Box::new(error)))? {
-            Some(draft) => unfinished.push(draft),
-            None => rows.push(row),
-        }
-    }
-    let below = drafts::below(cdr, query, unfinished, &parameters, settings.page_size)
-        .await
-        .map_err(|error| RunError::Drafts(Box::new(error)))?;
-    rows.extend(below.rows);
-    let grouped = visits::group(query, &rows, &settings.time_zone);
-    for refusal in &grouped.refusals {
-        report.refusal(None, refusal);
-    }
-    report.derived.visit_occurrence = writer
-        .write_visits(&grouped.visits, visits.concepts)
-        .await
-        .map_err(RunError::Database)?;
-    let answered = grouped.refusals.is_empty().then(|| {
-        grouped
-            .visits
-            .iter()
-            .map(|visit| visit.key().clone())
-            .collect()
-    });
-    Ok(Some(Visited {
-        windows: Windows::new(&grouped.visits),
-        answered,
-    }))
 }
 
 /// Retires the visits the visit query no longer answers, then rebuilds the
@@ -773,156 +777,6 @@ pub(crate) async fn derive(
         placeholders: persons.placeholders,
     };
     Ok(())
-}
-
-/// One composition version and what the run knows when it maps it.
-pub(crate) struct Read<'r> {
-    /// The composition version.
-    pub(crate) source: &'r Source,
-    /// The configured context.
-    pub(crate) context: MappingContext,
-    /// The derived visits, when the run derives them.
-    pub(crate) windows: Option<&'r Windows>,
-}
-
-/// What one commit reads through and writes under.
-pub(crate) struct Step<'s, M> {
-    /// The CDR the templates come from.
-    pub(crate) cdr: &'s CdrClient,
-    /// The mapper.
-    pub(crate) mapper: &'s M,
-    /// The run the watermark names.
-    pub(crate) run_id: &'s RunId,
-}
-
-/// Validates, maps and commits the canonical composition `value` of the
-/// version `read` names, recording the outcome in `report`; answers the
-/// refusal of a composition the mapper or the writer refused.
-///
-/// The batch run and the incremental load (`crate::etl::incremental`) commit
-/// each composition through this one step.
-///
-/// # Errors
-///
-/// Returns [`RunError::Template`] when the CDR does not answer a template
-/// fetch and [`RunError::Database`] when the writer's connection closed.
-pub(crate) async fn commit_one<M: Mapper>(
-    step: &Step<'_, M>,
-    templates: &mut Templates,
-    read: &Read<'_>,
-    value: serde_json::Value,
-    writer: &mut CdmWriter,
-    report: &mut RunReport,
-) -> Result<Option<Refusal>, RunError> {
-    let (graph, tie) = match composition(step.cdr, templates, read, value, step.mapper).await? {
-        Ok(outcome) => outcome,
-        Err(refusal) => {
-            report.composition_refused(Some(read.source), &refusal);
-            return Ok(Some(refusal));
-        }
-    };
-    match writer.commit(&graph, step.run_id, None).await {
-        Ok(written) => {
-            report.committed(read.source, &written);
-            report.tied(tie.as_ref());
-            Ok(None)
-        }
-        Err(error) if writer.is_closed() => Err(RunError::Database(error)),
-        Err(error) => {
-            if matches!(error, WriteError::UnknownPerson { .. }) {
-                report.without_person = report.without_person.saturating_add(1);
-            }
-            let refusal = Refusal::new(ferrohealth_server::run::chain(&error));
-            report.engine_outcomes(Some(read.source), graph.report());
-            report.composition_refused(Some(read.source), &refusal);
-            Ok(Some(refusal))
-        }
-    }
-}
-
-/// Validates and maps the canonical composition `value`, tied to its visit
-/// when the run derives visits.
-async fn composition<M: Mapper>(
-    cdr: &CdrClient,
-    templates: &mut Templates,
-    read: &Read<'_>,
-    value: serde_json::Value,
-    mapper: &M,
-) -> Result<Result<(RecordGraph, Option<Tie>), Refusal>, RunError> {
-    if !value.is_object() {
-        return Ok(Err(Refusal::new(
-            "the composition row's `composition` is no canonical JSON object",
-        )));
-    }
-    let index = match template_of(cdr, templates, &value).await? {
-        Ok(index) => index,
-        Err(refusal) => return Ok(Err(refusal)),
-    };
-    let canonical = match index.accept(value) {
-        Ok(canonical) => canonical,
-        Err(error) => return Ok(Err(Refusal::new(ferrohealth_server::run::chain(&error)))),
-    };
-    let Some(windows) = read.windows else {
-        return Ok(map(mapper, read, &canonical, &index, None)
-            .await
-            .map(|graph| (graph, None)));
-    };
-    Ok(tied(mapper, read, &canonical, &index, windows).await)
-}
-
-/// Maps `canonical` tied to the visit its moment falls in.
-async fn tied<M: Mapper>(
-    mapper: &M,
-    read: &Read<'_>,
-    canonical: &CanonicalComposition,
-    index: &WebTemplateIndex,
-    windows: &Windows,
-) -> Result<(RecordGraph, Option<Tie>), Refusal> {
-    let anchor = tie::anchor(canonical, &read.context.zone)?;
-    let ehr = read.source.ehr_id();
-    let facility = anchor.facility.as_deref();
-    if let Some(moment) = anchor.moment {
-        let tie = windows.tie(ehr, moment, facility);
-        let graph = map(mapper, read, canonical, index, tie.visit()).await?;
-        return Ok((graph, Some(tie)));
-    }
-    // NOTE: no specification governs this: our own design; a composition with no
-    // context start time is tied by the first date its mapping resolved.
-    let graph = map(mapper, read, canonical, index, None).await?;
-    let tie = tie::resolved_moment(&graph)
-        .map_or(Tie::Outside, |moment| windows.tie(ehr, moment, facility));
-    let graph = match tie.visit() {
-        Some(visit) => map(mapper, read, canonical, index, Some(visit)).await?,
-        None => graph,
-    };
-    Ok((graph, Some(tie)))
-}
-
-/// Maps `canonical` with `visit`, checking that the graph names the
-/// composition.
-async fn map<M: Mapper>(
-    mapper: &M,
-    read: &Read<'_>,
-    canonical: &CanonicalComposition,
-    index: &WebTemplateIndex,
-    visit: Option<&VisitKey>,
-) -> Result<RecordGraph, Refusal> {
-    let graph = mapper
-        .map(&SourceComposition {
-            source: read.source.clone(),
-            composition: canonical,
-            template: index,
-            visit,
-            context: read.context.clone(),
-        })
-        .await?;
-    if graph.source() == read.source {
-        Ok(graph)
-    } else {
-        Err(Refusal::new(
-            "the mapper answered with the graph of another composition",
-        ))
-    }
 }
 
 /// Returns the zone of `settings` when the database's rows are written in it

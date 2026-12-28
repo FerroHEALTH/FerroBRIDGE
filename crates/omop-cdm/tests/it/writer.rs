@@ -399,7 +399,10 @@ async fn visits_keep_their_ids_and_resolve_references() -> Result<(), Box<dyn Er
             .write_visits(std::slice::from_ref(&visit), concepts)
             .await?
     );
-    assert_eq!(1, database.writer.write_visits(&[visit], concepts).await?);
+    assert_eq!(
+        1,
+        database.writer.write_visits(&[visit], concepts).await?.rows
+    );
     let client = reader(&database.postgres).await?;
     let row = client
         .query_one(

@@ -7,23 +7,28 @@
 
 use ferrobridge_operator_api::etl::SweepMode;
 use ferrobridge_server::etl::report::RunReport;
-use ferrobridge_server::etl::{Retry, RunError, RunOptions, run};
+use ferrobridge_server::etl::{Mapper, Retry, RunError, RunOptions, SourceComposition, run};
 use ferrobridge_testkit::containers::{self};
 use omop_cdm::ddl::SchemaName;
+use omop_cdm::graph::{RecordGraph, report::Refusal, row::Row, row::Value};
 use omop_cdm::writer::CdmWriter;
 use omop_cdm::writer::input::{PersonPolicy, RunId};
+use serde_json::json;
 use std::collections::BTreeSet;
 use std::error::Error;
 
 use super::Behaviour;
 use super::COMPOSITIONS_UIDS;
+use super::EHR;
 use super::Harness;
 use super::Laboratory;
 use super::MAPPING;
 use super::client;
+use super::composition_row;
 use super::count;
 use super::dump;
 use super::harness;
+use super::harness_with;
 use super::settings;
 
 /// Runs the ETL once with `mapper`.
@@ -402,5 +407,124 @@ async fn a_run_over_persons_without_a_source_opens_with_the_setting() -> Result<
         0,
         count(&harness.postgres, "SELECT count(*) FROM cdm.measurement").await?
     );
+    Ok(())
+}
+
+/// A mapper whose second composition alone writes the `PERSON` row, and whose
+/// analytes name the visit the run ties each composition to.
+struct PersonSecond;
+
+impl Mapper for PersonSecond {
+    fn map(
+        &self,
+        composition: &SourceComposition<'_>,
+    ) -> impl Future<Output = Result<RecordGraph, Refusal>> {
+        std::future::ready(Self::graph(composition))
+    }
+}
+
+impl PersonSecond {
+    /// Builds the graph of `composition`.
+    fn graph(composition: &SourceComposition<'_>) -> Result<RecordGraph, Refusal> {
+        let laboratory = Laboratory {
+            behaviours: [Behaviour::Map; 3],
+            visit: composition.visit.is_some(),
+        };
+        let mut graph = laboratory.graph(composition)?;
+        let refused = |error: omop_cdm::graph::row::GraphError| Refusal::of_row(&error);
+        if composition.source.versioned_object_uid().value() == COMPOSITIONS_UIDS[1] {
+            let person = Row::builder("person", Laboratory::key(composition, "/person"))
+                .and_then(|row| row.value("gender_concept_id", Value::Integer(0)))
+                .and_then(|row| row.value("year_of_birth", Value::Integer(1980)))
+                .and_then(|row| row.value("race_concept_id", Value::Integer(0)))
+                .and_then(|row| row.value("ethnicity_concept_id", Value::Integer(0)))
+                .and_then(omop_cdm::graph::row::RowBuilder::build)
+                .map_err(refused)?;
+            graph.push_row(person).map_err(refused)?;
+        }
+        Ok(graph)
+    }
+}
+
+/// An EHR that holds no composition of a person.
+const NOBODY: &str = "bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9fff";
+
+/// No specification governs the order of a load: our own design. The query answers a
+/// composition before the one that writes the person, and a visit of an EHR nobody
+/// wrote a person for.
+#[tokio::test]
+async fn a_first_run_writes_what_came_before_its_person_and_the_visits()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let visit = |ehr: &str, version: &str| {
+        json!([
+            ehr,
+            "encounter-1",
+            "2026-06-01T08:00:00+02:00",
+            "2026-06-30T12:00:00+02:00",
+            version,
+            "532"
+        ])
+    };
+    let mut harness = harness_with(
+        (0..3).map(composition_row).collect(),
+        vec![
+            visit(EHR, "visit-1::synthetic.cdr::1"),
+            visit(NOBODY, "visit-2::synthetic.cdr::1"),
+        ],
+    )
+    .await?;
+    harness.writer = CdmWriter::connect(
+        harness.postgres.url(),
+        SchemaName::new("cdm")?,
+        SchemaName::new("ferrobridge")?,
+        PersonPolicy::Existing,
+    )
+    .await?
+    .in_time_zone("UTC");
+    let options = RunOptions {
+        resume: false,
+        since: None,
+        retry: None,
+    };
+    let mut written = Vec::new();
+    for run_id in ["run-1", "run-2"] {
+        let report = run(
+            &settings(true)?,
+            &options,
+            &client(&harness.cdr)?,
+            &mut harness.writer,
+            &PersonSecond,
+            &RunId::new(run_id)?,
+        )
+        .await?;
+        let counted = &report.compositions;
+        assert_eq!(
+            (3, 3, 0),
+            (counted.read, counted.committed, counted.refused),
+            "{report}"
+        );
+        assert_eq!(0, report.without_person, "{report}");
+        assert_eq!(1, report.derived.visit_occurrence, "{report}");
+        let refused: Vec<_> = report.refusals.iter().map(|one| &one.reason).collect();
+        assert!(
+            matches!(refused.as_slice(), [one] if one.contains("no PERSON row")),
+            "the visit of nobody: {refused:?}"
+        );
+        for (table, rows) in [("person", 1), ("visit_occurrence", 1), ("measurement", 9)] {
+            let query = format!("SELECT count(*) FROM cdm.{table}");
+            assert_eq!(rows, count(&harness.postgres, &query).await?, "{table}");
+        }
+        let tied = "SELECT count(*) FROM cdm.measurement WHERE visit_occurrence_id IS NOT NULL";
+        assert_eq!(9, count(&harness.postgres, tied).await?, "{report}");
+        for table in ["person", "visit_occurrence", "measurement"] {
+            let rows = format!("SELECT sum(hashtext(row::text)) FROM cdm.{table} AS row");
+            written.push(count(&harness.postgres, &rows).await?);
+        }
+    }
+    let (first, second) = written.split_at(3);
+    assert_eq!(first, second, "a second run changes nothing");
     Ok(())
 }
