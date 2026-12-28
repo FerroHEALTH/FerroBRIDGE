@@ -64,6 +64,7 @@ mod blown;
 mod judged;
 mod measured;
 mod noted;
+mod places;
 mod taken;
 
 /// The base the documents name their entries under, in the `example.org`
