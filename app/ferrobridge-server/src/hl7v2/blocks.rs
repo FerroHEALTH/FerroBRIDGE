@@ -140,8 +140,10 @@ impl<'m> Order<'m> {
 
     /// Whether its results, no group of which is one organism for certain, can be of several.
     fn is_doubtful(&self, groups: &Groups<'_, 'm>) -> bool {
-        let tests = |group: &Vec<&Line<'m>>| group.iter().map(|line| line.test.as_str()).collect();
-        let tests: Vec<BTreeSet<&str>> = groups.values().map(tests).collect();
+        let tests: Vec<BTreeSet<&str>> = groups
+            .values()
+            .map(|group| group.iter().map(|line| line.test.as_str()).collect())
+            .collect();
         let is_full = groups.values().any(|group| group.len() > 1);
         let lines = self.lines.iter().map(|line| (line.sequence, line.segment));
         is_repeated(&tests) || (is_full && self.has_answers()) || unsaid::is_of_several(lines)
