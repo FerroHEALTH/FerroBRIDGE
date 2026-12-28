@@ -215,10 +215,6 @@ async fn node(provider: &Provider, origins: &[&str]) -> Result<Cdr, Box<dyn Erro
 /// `provider`, accepting NORTHLAB and SOUTHLAB on their own certificates,
 /// each sender of `issuing` with the origin and the namespace of its systems it maps
 /// to, with the stub identity source it asks, held while the face runs.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn face(
     cdr: &Cdr,
     provider: &Provider,

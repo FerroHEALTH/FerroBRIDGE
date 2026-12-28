@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn results_that_all_name_somebody_are_told_nothing() {
-        assert!(told(&Tally::default()).is_empty());
+        assert_eq!(0, told(&Tally::default()).len());
         let settled = answered(StatusCode::FORBIDDEN);
         assert!(super::refused(&settled, &Tally::default()).is_none());
         assert!(reason(&settled, &Tally::default()).is_none());
