@@ -175,8 +175,8 @@ async fn one_entry_with_several_values_is_named_and_the_others_are_given()
     let groups = [
         " in the CDR",
         "several groups of results in one entry",
-        "does not say which of them is the report",
-        "read the entry /content[",
+        "does not say which of them is the report, as when it holds more than one report",
+        "Read the entry /content[",
     ];
     let several = |path| {
         [
@@ -214,6 +214,10 @@ async fn one_entry_with_several_values_is_named_and_the_others_are_given()
         let dated = format!(" of {day}{after_day}");
         for part in [VERSION_ONE, &dated, "/content["].into_iter().chain(own) {
             assert!(words.contains(part), "{part}: {words}");
+        }
+        // No release stored a report from HL7 v2 so, and a PUT would replace what another one wrote.
+        for part in ["before release", "PUT"] {
+            assert!(!words.contains(part), "{part}: {words}");
         }
         for value in ["7.77", "SYNTH-ORDER"] {
             assert!(!body.to_string().contains(value), "{path}: {body}");

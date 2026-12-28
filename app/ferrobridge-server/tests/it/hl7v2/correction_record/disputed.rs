@@ -27,6 +27,7 @@ use jsonwebtoken::Algorithm;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
+use super::super::segments;
 use super::devices::BOTH;
 use super::partly::{FINAL, ORGANISM, culture, of};
 use super::pending::{listed_as, listing};
@@ -406,9 +407,11 @@ async fn a_dispute_beside_an_unreadable_result_shows_as_well() -> Result<(), Box
         let both = of("ORU-2", 20, &next, "");
         let ack = laboratory.serving.send(both.as_bytes()).await?;
         assert!(ack.contains("MSA|AE|"), "{ack}");
+        // The header has a time and a number of its own, which can hold the digits of a value.
+        let errors = segments(&ack, "ERR").join("\n");
         for (place, (test, value, _)) in (1..).zip(next) {
             assert!(ack.contains(&format!("OBX^{place}^")), "{test}: {ack}");
-            assert!(!ack.contains(value), "no value: {ack}");
+            assert!(!errors.contains(value), "no value: {ack}");
         }
         assert!(ack.contains(MARKED), "{ack}");
         assert_eq!(disputed(1), laboratory.shows().await?);

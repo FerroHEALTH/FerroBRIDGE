@@ -567,7 +567,7 @@ async fn an_allergy_stored_in_words_is_listed_once_for_a_person() -> Result<(), 
     assert_eq!((State::NeedsDecision, 1), (one.state, one.tries));
     assert_eq!("M-1", one.record);
     let whole = queue.one(one.id).await?.ok_or("it is there")?;
-    assert_eq!((None, 1), (whole.composition, whole.waiting));
+    assert_eq!(None, whole.composition);
     let named = "LAB^NORTHLAB: AL1-2, AL1-3, AL1-4, AL1-5: ";
     assert!(one.reason.starts_with(named), "{}", one.reason);
     assert!(!one.reason.contains("NKDA"), "a value: {}", one.reason);

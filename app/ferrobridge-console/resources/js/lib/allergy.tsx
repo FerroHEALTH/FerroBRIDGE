@@ -107,7 +107,7 @@ function Question({
                     <Button
                         key={one}
                         variant="outline"
-                        className="h-auto whitespace-normal"
+                        className="h-auto min-h-9 whitespace-normal"
                         onClick={() => setSays(one)}
                     >
                         {t.answers[one].button}

@@ -124,7 +124,7 @@ impl Entry {
 
     /// Returns what the entry says of its events when it is a laboratory entry with
     /// several that no name tells apart ([`unnamed_events`]) and the program reads
-    /// those names, as a report with panels that was stored before release 0.0.47.
+    /// those names (`unnamed_in`).
     #[must_use]
     pub const fn unnamed_events(&self) -> Option<Unnamed> {
         self.unnamed_events
@@ -384,13 +384,30 @@ pub fn entries_of(
             admitted: occurrence.is_admitted(),
             standing: occurrence.standing(),
             beside: occurrence.beside(),
-            unnamed_events: composition
-                .value()
-                .pointer(occurrence.pointer())
-                .and_then(unnamed_events)
+            unnamed_events: unnamed_in(composition, occurrence.pointer())
                 .filter(|_| reads_names(program)),
         })
         .collect())
+}
+
+/// The start of the id of each version of the template the set `hl7v2-laboratory` stores a
+/// report under.
+const OF_HL7V2: &str = "ferrobridge_laboratory_report.v";
+
+/// Returns what the entry at the JSON pointer `place` of `composition` says of its events
+/// when it is a laboratory entry with several that no name tells apart
+/// ([`unnamed_events`]), and the whole composition at the empty one.
+///
+/// Every release that writes several events for a report from HL7 v2 names the panels among
+/// them, so such a record without names is never one report of an earlier release.
+pub(crate) fn unnamed_in(composition: &CanonicalComposition, place: &str) -> Option<Unnamed> {
+    let unnamed = unnamed_events(composition.value().pointer(place)?)?;
+    let is_of_hl7v2 = composition.template_id().starts_with(OF_HL7V2);
+    Some(if is_of_hl7v2 {
+        Unnamed::Beside
+    } else {
+        unnamed
+    })
 }
 
 /// Returns the entry the recorded `path` names in `composition`, as
@@ -443,6 +460,8 @@ mod tests {
     use super::Entry;
     use super::REMOVED;
     use super::sweep;
+    use super::unnamed_in;
+    use fhirconnect::engine::traverse::groups::Unnamed;
     use openehr_mapping_core::composition::CanonicalComposition;
     use openehr_mapping_core::template::Generation;
 
@@ -610,6 +629,38 @@ mod tests {
         let typed = serde_json::json!({ "_type": "DV_TEXT", "value": "a" });
         let coded = serde_json::json!({ "_type": "DV_CODED_TEXT", "value": "a" });
         assert!(!super::contains(&typed, &coded), "two types are two nodes");
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    fn a_report_from_hl7_v2_without_names_is_never_one_of_an_earlier_release() {
+        let event = serde_json::json!({ "archetype_node_id": "at0002" });
+        let held = |template: &str| {
+            CanonicalComposition::new(
+                serde_json::json!({ "_type": "COMPOSITION", "content": [{
+                    "archetype_node_id": "openEHR-EHR-OBSERVATION.laboratory_test_result.v1",
+                    "data": { "events": [event, event] }
+                }] }),
+                template,
+                Generation::Adl14,
+            )
+        };
+        for (template, unnamed) in [
+            ("ferrobridge_laboratory_report.v1.0.0", Unnamed::Beside),
+            ("ferrobridge_laboratory_report.v1.1.0", Unnamed::Beside),
+            ("ferrobridge.diagnose.v1", Unnamed::Every),
+        ] {
+            for place in ["", "/content/0"] {
+                assert_eq!(
+                    Some(unnamed),
+                    unnamed_in(&held(template), place),
+                    "{template}"
+                );
+            }
+        }
     }
 
     #[test]
