@@ -566,10 +566,12 @@ async fn an_allergy_stored_in_words_is_listed_once_for_a_person() -> Result<(), 
     let one = entry(&queue, "allergy-stored-in-words").await?;
     assert_eq!((State::NeedsDecision, 1), (one.state, one.tries));
     assert_eq!("M-1", one.record);
+    let whole = queue.one(one.id).await?.ok_or("it is there")?;
+    assert_eq!((None, 1), (whole.composition, whole.waiting));
     let named = "LAB^NORTHLAB: AL1-2, AL1-3, AL1-4, AL1-5: ";
     assert!(one.reason.starts_with(named), "{}", one.reason);
     assert!(!one.reason.contains("NKDA"), "a value: {}", one.reason);
-    let open = "a dismissed entry asks about no later patient";
+    let open = "the next patient with these words opens the entry again";
     assert!(one.reason.contains(open), "{}", one.reason);
     // Another reaction is another version of the allergy, and the same words.
     let changed = none.replace("Rash", "Hives");
@@ -629,7 +631,7 @@ async fn dismissed_words_are_asked_about_beside_a_real_allergy() -> Result<(), B
 
 /// Two local codes that a person looked at, and then NKDA in words beside them.
 #[tokio::test]
-async fn a_patient_has_one_open_entry_and_one_more_in_words_opens_a_new_one()
+async fn each_allergy_in_words_has_its_entry_and_one_more_opens_its_own_alone()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
@@ -654,7 +656,7 @@ async fn a_patient_has_one_open_entry_and_one_more_in_words_opens_a_new_one()
     for place in ["AL1^1^3", "AL1^2^3"] {
         assert!(errors.iter().any(|one| one.contains(place)), "{errors:?}");
     }
-    assert_eq!(vec![State::NeedsDecision], states().await?);
+    assert_eq!(vec![State::NeedsDecision; 2], states().await?);
     sqlx::query("UPDATE failure SET state = 'dismissed'")
         .execute(store.pool())
         .await?;
@@ -662,19 +664,14 @@ async fn a_patient_has_one_open_entry_and_one_more_in_words_opens_a_new_one()
     let more = [local[0], local[1], none];
     let (code, errors) = send(&running, &admission("M-2", &more)).await?;
     assert_eq!("AA", code, "{errors:?}");
-    assert_eq!(
-        vec![State::Dismissed, State::NeedsDecision],
-        states().await?
-    );
-    // The next one closes the entry that is still open, so one is left to work through.
+    let (settled, open) = (State::Dismissed, State::NeedsDecision);
+    assert_eq!(vec![settled, settled, open], states().await?);
+    // The next one leaves the entry that is still open, since nobody answered it.
     let last = "AL1|4|DA|LOC-3^Synthetic three^L|SV|Rash";
     let more = [local[0], local[1], none, last];
     let (code, errors) = send(&running, &admission("M-3", &more)).await?;
     assert_eq!("AA", code, "{errors:?}");
-    assert_eq!(
-        vec![State::Dismissed, State::Resolved, State::NeedsDecision],
-        states().await?
-    );
+    assert_eq!(vec![settled, settled, open, open], states().await?);
     running.stop().await
 }
 

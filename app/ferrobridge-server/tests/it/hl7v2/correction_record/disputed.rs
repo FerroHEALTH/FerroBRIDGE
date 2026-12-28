@@ -517,7 +517,7 @@ async fn a_cdr_that_does_not_answer_changes_no_refusal() -> Result<(), Box<dyn E
 }
 
 /// The failures routes of the operator API over a queue and a facade.
-struct Desk {
+pub(in crate::hl7v2) struct Desk {
     /// The authorization server.
     issuer: Issuer,
     /// Its key.
@@ -528,7 +528,7 @@ struct Desk {
 
 impl Desk {
     /// Opens one over `queue`.
-    async fn open(queue: &Arc<Queue>) -> Self {
+    pub(in crate::hl7v2) async fn open(queue: &Arc<Queue>) -> Self {
         let key = ec_key("k1", Algorithm::ES256);
         let issuer = Issuer::start(&[&key]).await;
         Self {
@@ -540,7 +540,10 @@ impl Desk {
 
     /// Dismisses the one open entry on a bridge that stores through `facade`, and returns what
     /// became of it.
-    async fn dismiss(&self, facade: &Arc<Facade>) -> Result<Value, Box<dyn Error>> {
+    pub(in crate::hl7v2) async fn dismiss(
+        &self,
+        facade: &Arc<Facade>,
+    ) -> Result<Value, Box<dyn Error>> {
         let filter = Filter {
             states: vec![State::NeedsDecision],
             limit: 50,
@@ -548,6 +551,21 @@ impl Desk {
         };
         let page = self.queue.page(&filter).await?;
         let id = page.failures.first().ok_or("an open entry")?.id;
+        let body = json!({"ids": [id], "reason": "the laboratory says that the value holds"});
+        let (status, body) = self
+            .post(facade, "/operator/failures/dismiss", &body)
+            .await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        Ok(body["outcomes"][0]["outcome"].clone())
+    }
+
+    /// Posts `body` to `path` of a bridge that stores through `facade`, and returns the answer.
+    pub(in crate::hl7v2) async fn post(
+        &self,
+        facade: &Arc<Facade>,
+        path: &str,
+        body: &Value,
+    ) -> Result<(StatusCode, Value), Box<dyn Error>> {
         let smart = authority(self.issuer.settings()).await;
         let running = Snapshot::new(Report::default(), std::collections::BTreeMap::new());
         let operator = Arc::new(Operator::new(Vec::new(), running));
@@ -573,17 +591,16 @@ impl Desk {
             settling,
             state.connections(),
         );
-        let body = json!({"ids": [id], "reason": "the laboratory says that the value holds"});
-        let request = Request::post("/operator/failures/dismiss")
+        let request = Request::post(path)
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_string()))?;
         let token = mint(&self.key, &self.issuer.claims("__ferrobridge.operator"));
         let answered = app.oneshot(bearing(request, &token)).await?;
         let status = answered.status();
         let body = axum::body::to_bytes(answered.into_body(), 64 * 1024).await?;
-        let body: Value = serde_json::from_slice(&body)?;
-        assert_eq!(StatusCode::OK, status, "{body}");
-        Ok(body["outcomes"][0]["outcome"].clone())
+        // A body that does not read is refused in plain text.
+        let text = String::from_utf8_lossy(&body);
+        Ok((status, serde_json::from_slice(&body).unwrap_or(json!(text))))
     }
 }
 

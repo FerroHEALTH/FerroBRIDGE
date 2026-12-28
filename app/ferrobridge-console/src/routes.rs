@@ -62,6 +62,7 @@ pub fn web(route: &mut Router) {
         route.get("/failures/{failure}", failures::show);
         route.post("/failures/{failure}/notes", failures::note);
         route.post("/failures/{failure}/move", failures::carry);
+        route.post("/failures/{failure}/answer", failures::answer);
         route.get("/mappings", mappings::index);
         route.get("/mappings/new", mappings::create);
         route.post("/mappings/check", mappings::check);

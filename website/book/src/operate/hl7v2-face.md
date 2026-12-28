@@ -981,22 +981,45 @@ code the terminology server does not know, nothing tells it from an allergy such
 `PEN^Penicillin^L`. So every such allergy with a severity or a reaction is stored, since a missing one
 does more harm. The sender is told each time one is stored, and the failures queue lists it as
 `allergy-stored-in-words`. The queue has one entry for each sender and allergen as it was sent,
-whatever the number of patients. The entry names the composition of the last patient, and its history
-that of each. When the words name an allergen, dismiss the entry: it stays closed for those words of
-that sender. When they say that there is none, delete the
-allergy from the record by hand for each patient in the history of the entry, and have the sender leave
-the severity and the reaction out. Leave the entry open until the sender has done so, and look at its
-history again meanwhile: a dismissed entry asks about no later patient who has no other allergy. Without
-a terminology server no code is known, so then each allergen of each sender comes up once.
+whatever the number of patients. Without a terminology server no code is known, so then each allergen
+of each sender comes up once.
 
-Beside another allergy of the same patient such words can contradict it, so then the queue asks for
-each patient, as `allergy-in-words-beside-another`, whatever became of the entry on the words. It asks
-whichever of the two came first. **A patient has one open entry for all such allergies**, which names the
-composition of each. Look at each one, delete from the record by hand what says that there is no allergy,
-and dismiss the entry then. Dismissing it covers those allergies of that patient alone. When the patient
-gets another allergen in words, or the sender takes one of them back, a new entry names all that are left and
-the one before closes. It also closes once the terminology server knows the allergen and the sender states
-the allergy again. It compares the allergies that HL7 v2 messages brought, and not one
+Open the entry in the console. It lists the patients who have these words now, each by composition and
+EHR, and never the words. Read the words in the application that shows the record, where your right to
+see them is checked and logged, and answer in the console for that one composition. There are two
+answers, and an entry on words is closed by them and never by a dismissal:
+
+| | It names an allergen | It says there is no allergy |
+|---|---|---|
+| What you do in the record | Nothing: the allergy stays, also when the same one stands there under a code | First delete that one composition by hand, and no other. While it stands, the answer is refused |
+| The same patient, the same words again | Stored as before, no question and no warning | Not stored again, no question. With another severity or reaction it is not stored either, and the queue lists it as `allergy-changed-in-record` |
+| The other patients on the list | Their allergies stay. The entry closes, and you can still answer for each | Still asked about. The entry closes with the last answer |
+| The next patient with the same words of that sender | Stored, and the sender is warned. The entry stays closed | Stored, the sender is warned and the entry asks about that patient |
+| The same words without a severity or a reaction, for any patient | Not stored, and the sender is told | Not stored, and the sender is told |
+
+An answer is about one allergy of one patient. When a sender writes that there is no allergy, have it
+leave the severity and the reaction out. A patient whose allergy the sender changed or deleted meanwhile
+leaves the list, and an entry with nobody left closes by itself. One that stays open and lists nobody says
+so, and you dismiss it once none of the compositions in its history still has the allergy. When a sender
+uses the number (IAM-7) of such words for a real allergen later, that allergy is stored, or it is the one
+the patient has already from that sender. One that a person deleted by hand does not come back: the queue
+lists it as `allergy-changed-in-record`.
+
+If you answered wrongly, open the closed entry and give the other answer for that composition:
+
+- After a wrong "It names an allergen", delete the composition first. The entry then asks about the other
+  patients again, also those who came while it was closed.
+- After a wrong "It says there is no allergy", the console says that the allergy is no longer in the
+  record. Enter it there by hand: no message brings it back.
+
+Beside another allergy of the same patient such words can contradict it, so then the queue asks about
+that allergy by itself, as `allergy-in-words-beside-another`, whatever became of the entry on the words.
+It asks whichever of the two came first. **Each such allergy has an entry of its own**, which names its
+composition, so a patient with three has three. Delete only what says that there is no allergy, and leave
+the other allergies of the patient. What you answered is asked no second time for that patient, also when
+another allergen in words comes. An entry also closes once the terminology server knows the allergen and
+the sender states the allergy again, and it follows the allergy when a composition is moved to the record
+of the right patient. The queue compares the allergies that HL7 v2 messages brought, and not one
 that an application wrote to the record itself. Load the codes your senders use for allergens on the
 terminology server: an allergen in a code it knows is never asked about.
 

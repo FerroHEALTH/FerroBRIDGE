@@ -133,6 +133,61 @@ pub struct Failure {
     pub history: Vec<Entry>,
     /// The other open failures of its lane with the same reason.
     pub similar: Vec<u64>,
+    /// The compositions it asks a person about one by one, when it is on allergies whose
+    /// allergen came in words: at most 50 without an answer, and then at most 50 with one,
+    /// the newest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<Asked>,
+    /// How many compositions wait for an answer, also those `asks` has no place for.
+    #[serde(default)]
+    pub waiting: u64,
+}
+
+/// A composition with an allergy whose allergen came in words. The words themselves are
+/// read in the application that shows the record, and stand in no document here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Asked {
+    /// The composition, by id.
+    pub composition: String,
+    /// The EHR it stands in.
+    pub ehr: String,
+    /// What a person answered, `None` while it waits for that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub says: Option<Says>,
+}
+
+/// What a person says of the words of an allergy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Says {
+    /// They name an allergen, also when the same allergy stands in the record under a code.
+    NamesAnAllergen,
+    /// They say that there is no allergy, and the allergy was deleted from the record.
+    SaysThereIsNone,
+}
+
+/// The body of `POST /operator/failures/{id}/answer`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Answer {
+    /// The composition it is about, as [`Asked`] names it.
+    pub composition: String,
+    /// What its words say.
+    pub says: Says,
+    /// Why, in the operator's words, which name no value of the record.
+    pub reason: String,
+}
+
+/// What an answer that was taken became.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Answered {
+    /// Whether the failure is closed.
+    pub is_closed: bool,
+    /// Whether the allergy stands in the record. One whose words name an allergen and that
+    /// does not has to be entered there by hand.
+    pub is_in_record: bool,
 }
 
 /// Where a record failed.
@@ -185,6 +240,10 @@ pub enum EntryKind {
     /// A later run that would have read the record did not, so nobody knows whether
     /// it maps.
     NotSeen,
+    /// An operator said that the words of an allergy name an allergen.
+    NamesAnAllergen,
+    /// An operator said that the words of an allergy say that there is none.
+    SaysThereIsNone,
 }
 
 /// The body of `POST /operator/failures/retry` and `/dismiss`: the failures
@@ -263,7 +322,8 @@ pub enum OutcomeKind {
     /// does not: the failure stays open until the report is corrected by hand.
     ReportChanged,
     /// A person has to decide it by a move or a dismissal, so there is nothing to
-    /// retry, or its move stopped half way, which a move alone ends; nothing changes.
+    /// retry, or its move stopped half way, which a move alone ends, or it asks about
+    /// words, which an answer alone closes; nothing changes.
     NeedsDecision,
 }
 
@@ -338,5 +398,24 @@ impl core::fmt::Debug for PatientNumber {
         f.debug_struct("PatientNumber")
             .field("system", &self.system)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Answer, Says};
+
+    #[test]
+    fn only_the_two_answers_are_read() {
+        for (word, says) in [
+            ("names-an-allergen", Some(Says::NamesAnAllergen)),
+            ("says-there-is-none", Some(Says::SaysThereIsNone)),
+            ("dismissed", None),
+            ("", None),
+        ] {
+            let body = format!(r#"{{"composition":"c-1","says":"{word}","reason":"seen"}}"#);
+            let read = serde_json::from_str::<Answer>(&body);
+            assert_eq!(says, read.ok().map(|answer| answer.says), "{word}");
+        }
     }
 }

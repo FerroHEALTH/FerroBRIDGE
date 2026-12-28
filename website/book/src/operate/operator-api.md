@@ -356,7 +356,10 @@ openEHR `element`, as far as the lane knows), the `composition` version
 and the ETL `run` that refused it last, its `history` (each refusal,
 retry, assignment, dismissal, note and the resolution, with who acted),
 and the numbers of the `similar` open failures of its lane with the same
-reason.
+reason. An entry on allergies that came in words (`allergy-stored-in-words`,
+`allergy-in-words-beside-another`) also names what it `asks` about: each `composition`, the `ehr` it stands in and what a person
+`says` of it, once somebody did. It lists at most 50 without an answer and then at most 50 with one,
+the newest first, and `waiting` counts all without one. No document here holds the words.
 
 ### `POST /operator/failures/retry`
 
@@ -389,6 +392,8 @@ An HL7 v2 result that a report calls in dispute closes after the report no longe
 When that did not work the failure stays open, and its history says why:
 `report-not-reached` when the CDR or the state store did not answer, so ask again, and
 `report-changed` when somebody else changed the report in the CDR, so correct it by hand first.
+An entry on allergies that came in words answers `needs-decision` and stays open: an
+[answer](#post-operatorfailuresidanswer) closes it.
 
 ### `POST /operator/failures/assign`
 
@@ -410,6 +415,29 @@ audits. The answer names the version it moved (`from`) and the one the compositi
 has now (`to`). It answers `409` ([`not-movable`](problems.md#not-movable)) when it
 cannot be moved, and `502` ([`move-stopped`](problems.md#move-stopped)) when it
 stopped halfway.
+
+### `POST /operator/failures/{id}/answer`
+
+Records what a person says of an allergy whose allergen came in words, which they read in the
+application that shows the record
+([allergies in words](hl7v2-face.md)). The body names the `composition`, one of those the failure
+`asks` about, what its words say (`says`) and the `reason`, without anything from the record:
+
+- `names-an-allergen`: the allergy stays. An `allergy-stored-in-words` closes as dismissed, so the same
+  words of the sender open it for no later patient. It closes nothing for others when the allergy is no
+  longer in the record.
+- `says-there-is-none`: that one composition has to be deleted from the record first, and no other. The
+  failure closes as resolved once it waits for no other answer, and opens again otherwise. The next
+  patient with these words opens it again too.
+
+Any other value is refused. The answer says whether the failure `is_closed` and whether the allergy
+`is_in_record`: one that names an allergen and is not has to be entered there by hand. Another open
+failure that asks about the same composition gets the answer too. While the allergy still stands,
+`says-there-is-none` answers `409` ([`still-in-record`](problems.md#still-in-record)). A composition the
+failure does not ask about, also since the sender changed the allergy meanwhile, answers `400`
+([`bad-failures-request`](problems.md#bad-failures-request)), and it answers `502` when the CDR did not say
+whether the allergy stands. These record nothing. A closed failure takes the other answer, for who erred.
+The history keeps each answer with its composition, who gave it and when.
 
 ### `POST /operator/failures/patient-records/check`
 

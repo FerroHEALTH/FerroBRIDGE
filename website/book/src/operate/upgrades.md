@@ -121,6 +121,26 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   its sender, and a query on `L` no longer finds new results.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
+- [Allergies in words](#allergies-in-words-0048): 0.0.48 is not rolled out one replica at a time, and asks
+  for an answer to each allergy whose allergen came in words.
+
+### Allergies in words (0.0.48)
+
+This concerns every bridge that takes allergies over HL7 v2.
+
+1. Stop every older replica before you start the first one of 0.0.48, and back up the state store. The
+   bridge keeps two more facts with each allergy, and an older replica cannot read a row that holds them.
+2. Upgrade the operator console with the bridge. The entries `allergy-stored-in-words` are now closed by
+   an answer in the console. A dismissal, which their older text asks for, leaves them open and answers
+   `needs-decision` over the operator API.
+3. Open each entry `allergy-stored-in-words` after the upgrade. An open one lists every patient who
+   has these words, also those from before. Answer for each one:
+   [allergies in words](hl7v2-face.md) says how. An entry nobody has the words of any more is closed.
+   One that stays open and lists nobody says what to look at before you dismiss it.
+4. Look at the dismissed ones too. When somebody dismissed "no known allergies" by mistake, the allergy
+   still stands in the record of each patient the entry lists, and you can answer there.
+
+To go back, restore the backup.
 
 ### Stop every older replica (0.0.48)
 

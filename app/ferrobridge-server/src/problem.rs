@@ -81,6 +81,8 @@ pub enum Kind {
     BadFailuresRequest,
     /// `409`: the composition of a failure cannot be moved, or not any more.
     NotMovable,
+    /// `409`: an allergy is said to be none, and it still stands in the record.
+    StillInRecord,
     /// `502`: a move stopped, because the CDR or the identity source refused or
     /// did not answer; the same request goes on with it.
     MoveStopped,
@@ -131,7 +133,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the book lists them.
-    pub const ALL: [Self; 47] = [
+    pub const ALL: [Self; 48] = [
         Self::InvalidRequest,
         Self::ReasonRequired,
         Self::BadPath,
@@ -157,6 +159,7 @@ impl Kind {
         Self::RunLeaseUnavailable,
         Self::BadFailuresRequest,
         Self::NotMovable,
+        Self::StillInRecord,
         Self::MoveStopped,
         Self::FailuresUnavailable,
         Self::RegistersUnavailable,
@@ -295,6 +298,11 @@ impl Kind {
             Self::NotMovable => (
                 "not-movable",
                 "The composition cannot be moved",
+                StatusCode::CONFLICT,
+            ),
+            Self::StillInRecord => (
+                "still-in-record",
+                "The allergy still stands in the record",
                 StatusCode::CONFLICT,
             ),
             Self::MoveStopped => (
