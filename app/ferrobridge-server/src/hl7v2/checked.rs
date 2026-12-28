@@ -93,7 +93,8 @@ impl Face {
         let values: Vec<Location> = OF_THE_VALUE.into_iter().flat_map(of).collect();
         let statuses: Vec<Location> = of(11).collect();
         let pending = inbound.clone().without(&values);
-        self.mapped(&pending.with_text(&statuses, "I"), mllp).await
+        self.run_maps(&pending.with_text(&statuses, "I"), mllp)
+            .await
     }
 
     /// Whether the message can be stored without the results that `faults` name: it has

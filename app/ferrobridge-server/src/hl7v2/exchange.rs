@@ -430,7 +430,7 @@ impl Face {
             .control_id()
             .and_then(|control| MessageControlId::new(control).ok())
             .ok_or(Settled::Unkeyed)?;
-        Ok((control, self.mapped(inbound, mllp).await?))
+        Ok((control, self.run_maps(inbound, mllp).await?))
     }
 
     /// Returns what the guide's maps make of `inbound`, a message of the source of `mllp`.
@@ -439,7 +439,7 @@ impl Face {
     ///
     /// Returns [`Settled::Routes`] for a table of the source that cannot be read, and
     /// [`Settled::Unmapped`] for a run the guide refused.
-    pub(super) async fn mapped(&self, inbound: &Inbound, mllp: &Mllp) -> Result<Mapped, Settled> {
+    pub(super) async fn run_maps(&self, inbound: &Inbound, mllp: &Mllp) -> Result<Mapped, Settled> {
         let zone = mllp.zone();
         // A source is checked when it is saved, so one that fails here is a table that cannot be read.
         let types = mllp.files().map_err(|_refused| Settled::Routes)?;
