@@ -315,7 +315,7 @@ pub(super) fn complete(
         first.get_or_insert_with(|| code.to_owned());
         coding.insert(String::from("system"), Value::String(system.to_owned()));
     }
-    let text = if is_named {
+    let shown = if is_named {
         name.filter(|_| !is_first_named)
     } else {
         if let Some(found) = first.as_ref().and_then(|code| translated.get(code)) {
@@ -324,9 +324,9 @@ pub(super) fn complete(
         // The name of the sender is what a reader sees, whatever the code of the map is called.
         first.map(|code| name.unwrap_or(code))
     };
-    if let Some(text) = text {
+    if let Some(shown) = shown {
         test.entry(String::from("text"))
-            .or_insert(Value::String(text));
+            .or_insert(Value::String(shown));
     }
 }
 

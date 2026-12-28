@@ -738,14 +738,7 @@ impl Face {
             Some(stored::Change::Opened | stored::Change::Changed) => untold::Visit::Written,
             Some(stored::Change::Unchanged) | None => untold::Visit::Named,
         };
-        tally.about.is_death_told = visit.is_some()
-            || matches!(
-                patient.registration,
-                Registration::Stored | Registration::Death | Registration::Withheld
-            )
-            || tally.notices.iter().any(|(at, _)| {
-                at.segment == "PID" && matches!(at.field, Some(intake::PID_29 | intake::PID_30))
-            });
+        tally.about.is_death_told = visit.is_some() || is_death_told(patient.registration, tally);
         tally.about.disposition =
             disposition::of(message, self.terminology.as_ref().map(Terminology::client)).await;
         tally.is_unattended =
@@ -979,6 +972,19 @@ pub(super) fn registered(refused: Refused, message: &Message, event: Registratio
         Registration::NoIntake => Settled::NoIntake,
         Registration::Death | Registration::None => Settled::Refused(refused),
     }
+}
+
+/// Whether what became of the patient event, the `registration`, or a notice of `tally` tells
+/// of the death in a message.
+fn is_death_told(registration: Registration, tally: &Tally) -> bool {
+    let is_kept = matches!(
+        registration,
+        Registration::Stored | Registration::Death | Registration::Withheld
+    );
+    is_kept
+        || tally.notices.iter().any(|(at, _)| {
+            at.segment == "PID" && matches!(at.field, Some(intake::PID_29 | intake::PID_30))
+        })
 }
 
 #[cfg(test)]
