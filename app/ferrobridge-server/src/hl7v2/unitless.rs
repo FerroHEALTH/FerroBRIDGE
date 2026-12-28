@@ -18,6 +18,7 @@ use serde::Deserialize;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::said::component;
 use crate::hl7v2::units::{self, Given};
+use crate::hl7v2::{Face, Routed};
 use crate::sources::document::Mllp;
 
 /// The unit of a value without a dimension.
@@ -101,34 +102,74 @@ pub(super) fn read<'i>(inbound: Cow<'i, Inbound>, mllp: &Mllp) -> Cow<'i, Inboun
     Cow::Owned(inbound.into_owned().with_unwritten(&places, UNITY))
 }
 
-/// Returns the test of each result of `message` that is stored without a unit and says so, as
-/// `tally` tells its sender: what a person can name in the source. One that has no code
-/// cannot be named.
-pub(super) fn seen(message: &Message, tally: &Tally) -> Vec<Test> {
+/// A test of a message, and whether its number came with a unit.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Seen {
+    /// The test.
+    pub test: Test,
+    /// Whether the sender gave the number a unit.
+    pub has_unit: bool,
+    /// Whether the source names it as one without a unit.
+    pub is_named: bool,
+}
+
+/// Returns the test of each number of `message`: one that is stored without a unit and says so,
+/// as `tally` tells its sender, one with its unit, and one of the `named` tests of its source.
+/// One that has no code cannot be named.
+pub(super) fn seen(message: &Message, tally: &Tally, named: &[Test]) -> Vec<Seen> {
     let told = tally
         .asides
         .iter()
         .filter(|(_, why)| *why == units::NO_UNIT);
-    let places: Vec<usize> = told
+    let told: Vec<usize> = told
         .flat_map(|(places, _)| places)
         .map(|at| at.sequence)
         .collect();
-    let mut tests: Vec<Test> = units::results(message)
-        .filter(|(sequence, _)| places.contains(sequence))
-        .filter_map(|(_, result)| coded(result).next())
-        .filter(|(system, code)| {
-            [system, code]
-                .iter()
-                .all(|one| one.chars().count() <= LONGEST)
+    let mut tests: Vec<Seen> = units::results(message)
+        .filter(|(_, result)| {
+            units::is_measured(result) && result.field(5).is_some_and(Field::is_valued)
         })
-        .map(|(system, code)| Test {
-            system: system.to_owned(),
-            code: code.to_owned(),
+        .filter_map(|(sequence, result)| {
+            let has_unit = units::given(result) == Given::Sent;
+            if let Some(test) = named.iter().find(|test| test.is_of(result)) {
+                return Some(Seen {
+                    test: test.clone(),
+                    has_unit,
+                    is_named: true,
+                });
+            }
+            let (system, code) = coded(result).next()?;
+            let is_short = |text: &str| text.chars().count() <= LONGEST;
+            let is_kept =
+                (has_unit || told.contains(&sequence)) && is_short(system) && is_short(code);
+            is_kept.then(|| Seen {
+                test: Test {
+                    system: system.to_owned(),
+                    code: code.to_owned(),
+                },
+                has_unit,
+                is_named: false,
+            })
         })
         .collect();
     tests.sort();
     tests.dedup();
     tests
+}
+
+impl Face {
+    /// Counts `tests`, of which a message from the source of `routed` has a number, for the
+    /// person who names those that have no unit.
+    pub(super) async fn saw(&self, routed: &Routed, tests: &[Seen]) {
+        let Some(kept) = self.unitless.as_ref().filter(|_| !tests.is_empty()) else {
+            return;
+        };
+        if let Err(error) = kept.seen(routed.source.id, tests).await {
+            // NOTE: no specification governs this: our own design; the message is stored and its
+            // sender is told, so the next one with these tests brings them again.
+            tracing::warn!(reason = %crate::indicators::reason(&error), "the tests that came without a unit could not be kept");
+        }
+    }
 }
 
 #[cfg(test)]

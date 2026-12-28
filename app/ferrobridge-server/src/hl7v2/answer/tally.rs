@@ -13,7 +13,7 @@ use crate::facade::ingest::Ingested;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::trial::Trial;
 use crate::hl7v2::correction::held::HeldBack;
-use crate::hl7v2::known::beside::LookAt;
+use crate::hl7v2::known::beside::Looked;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
 use crate::hl7v2::untold::fields::SOURCE;
@@ -112,12 +112,11 @@ pub struct Tally {
 }
 
 impl Tally {
-    /// Notes what the message stored and a person has to look at.
-    pub(in crate::hl7v2) fn look_at(&mut self, stored: Vec<LookAt>) {
-        for one in stored {
-            self.notes.push((one.at, one.note));
-            self.open.push(one.open);
-        }
+    /// Notes what the rows of the message leave to tell its sender and a person.
+    pub(in crate::hl7v2) fn look_at(&mut self, stored: Looked) {
+        self.notes.extend(stored.notes);
+        self.open.extend(stored.open);
+        self.listing.settled.extend(stored.over);
     }
 
     /// Notes what the sender of `message` is told of what the record held before: of its

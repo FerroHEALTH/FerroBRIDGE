@@ -617,6 +617,7 @@ fn allergy(resource: &str, version: &str) -> Allergy {
         at: None,
         listed: true,
         by_change: false,
+        is_known: true,
     }
 }
 

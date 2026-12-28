@@ -180,12 +180,6 @@ impl Refusal {
         }
     }
 
-    /// Whether the failures queue lists each result it is about, so that it needs no entry of
-    /// the message.
-    pub(in crate::hl7v2) fn is_listed(&self) -> bool {
-        (self.disputed.as_ref()).is_some_and(|disputed| disputed.is_listed)
-    }
-
     /// Whether the report that stands says that it is in dispute.
     pub(in crate::hl7v2) fn is_shown(&self) -> bool {
         (self.disputed.as_ref()).is_some_and(|disputed| disputed.is_shown)
@@ -207,8 +201,9 @@ impl Refusal {
 pub enum Unsettled {
     /// The message is refused.
     Refused(Refusal),
-    /// The message is refused whole for what it shows alone.
-    Unstorable(held::Fault),
+    /// The message is refused whole for what it shows alone, with what other results of it
+    /// dispute of what stands.
+    Unstorable(held::Fault, Option<Box<Disputed>>),
     /// The identity source or the CDR refused.
     Upstream(Refused),
     /// The identity map could not be read.

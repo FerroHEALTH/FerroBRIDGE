@@ -39,13 +39,32 @@ pub(super) enum Beside {
 
 /// Something that is stored and that a person has to look at.
 #[derive(Debug)]
-pub(in crate::hl7v2) struct LookAt {
+pub(super) struct LookAt {
     /// The field that shows it.
-    pub(in crate::hl7v2) at: Location,
+    pub(super) at: Location,
     /// What the sender is told of it.
-    pub(in crate::hl7v2) note: Note,
+    pub(super) note: Note,
     /// What the failures queue lists of it.
-    pub(in crate::hl7v2) open: Open,
+    pub(super) open: Open,
+}
+
+/// What the rows of a stored message leave to tell its sender and a person.
+#[derive(Debug, Default)]
+pub(in crate::hl7v2) struct Looked {
+    /// What the sender is told, each with the field that shows it.
+    pub(in crate::hl7v2) notes: Vec<(Location, Note)>,
+    /// What the failures queue lists.
+    pub(in crate::hl7v2) open: Vec<Open>,
+    /// What the queue lists by these and no longer has to ask.
+    pub(in crate::hl7v2) over: Vec<String>,
+}
+
+impl Looked {
+    /// Tells the sender and a person of `one`.
+    pub(super) fn push(&mut self, one: LookAt) {
+        self.notes.push((one.at, one.note));
+        self.open.push(one.open);
+    }
 }
 
 /// Whether `resource` says that it happened on a day after `holder` came, so that the

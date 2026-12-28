@@ -25,6 +25,7 @@ use crate::facade::outcome::Issue;
 use crate::facade::status::is_no_answer;
 use crate::hl7v2::answer::authority::Unsettled;
 use crate::hl7v2::correction;
+use crate::hl7v2::correction::disputed::Disputed;
 use crate::hl7v2::document;
 use crate::hl7v2::file;
 use crate::hl7v2::intake::PID_30;
@@ -55,6 +56,9 @@ pub enum Settled {
     Known(Box<known::Refusal>),
     /// The results of the message are refused, for what stands in the record.
     Results(correction::refusal::Refusal),
+    /// The results of the message are refused for what the message alone shows of one, and
+    /// others of them dispute what stands.
+    Disputing(Box<Self>, Box<Disputed>),
     /// The ingest refused the message's Bundle.
     Refused(Refused),
     /// The inbound intake stored the patient of the message, and no mapping
@@ -178,7 +182,7 @@ pub(super) const UNTIMED: &str = "no time says when these results were measured 
 
 /// What the sender is told of a responsible observer who is not the author of
 /// the report.
-pub(super) const ANOTHER_OBSERVER: &str = "this responsible observer (OBX-16) is another person than the one the report is stored under: this name is not stored";
+pub(super) const ANOTHER_OBSERVER: &str = "this responsible observer (OBX-16) is not the one the report is stored under: this name is not stored";
 
 /// What the sender is told of a performing organisation that a report does not name.
 pub(super) const ANOTHER_LABORATORY: &str = "this performing organisation (OBX-23) is another one than the one the report is stored under, which is the first its results name: this one is not stored. Send the results of each in an order of its own (OBR)";
@@ -194,6 +198,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             (Code::Accept, Vec::new())
         }
         Settled::Results(refusal) => correction::answer::of_results(refusal),
+        Settled::Disputing(first, disputed) => disputed.told_after(acknowledgment(first)),
         Settled::Known(refusal) => known::answer::of_refusal(refusal),
         Settled::NoIntake => without_intake(None, NO_INTAKE),
         Settled::NoDeath => without_intake(Some(("PID", PID_30)), NO_DEATH),
@@ -372,6 +377,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         }),
         Settled::Refused(refused) => reason_of_refusal(refused),
         Settled::Results(refusal) => Some(correction::answer::of_result(refusal.why)),
+        Settled::Disputing(first, _) => reason(first),
         Settled::Known(refusal) => Some(known::answer::of_known(refusal.why)),
         _ => None,
     }

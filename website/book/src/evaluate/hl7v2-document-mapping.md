@@ -106,7 +106,8 @@ is dictated or not finished, is `preliminary`, so no letter reads as signed befo
 ## What it does not carry
 
 The person assigned to sign (TXA-10), the one who signed and when (TXA-22), the
-transcriptionist and the receivers of a copy are not stored.
+transcriptionist and the receivers of a copy are not stored. When the one who signed is not the author
+(TXA-9), the sender gets a warning at TXA-22, or at TXA-10 of a signed document that leaves TXA-22 empty.
 
 The number of a parent document (TXA-13) is not stored either. A document that names one
 is stored as a document of its own, the parent stays as it is, and the sender gets a
