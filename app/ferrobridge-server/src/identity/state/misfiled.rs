@@ -17,6 +17,7 @@ use super::rows::checked;
 use super::{StateStore, numbers};
 use crate::cdr::ids::EhrId;
 use crate::failures::lane_name;
+use crate::failures::words::{IN_WORDS, IN_WORDS_BESIDE};
 use crate::identity::allergy::{Allergies, Allergy};
 use crate::identity::derive::{self, EntryKey};
 use crate::identity::placed::{Key, Record};
@@ -464,6 +465,20 @@ impl StateStore {
                 .bind(&underway.container)
                 .bind(to.value())
                 .bind(&underway.to)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        // The question on an allergy in words goes with the allergy.
+        for question in [
+            "UPDATE failure SET composition = $2 WHERE composition = $1 AND reason_code = ANY($3)",
+            "UPDATE failure_history SET detail = replace(detail, $1, $2) FROM failure \
+             WHERE failure_id = failure.id AND failure.reason_code = ANY($3) \
+               AND strpos(detail, $1) > 0",
+        ] {
+            sqlx::query(question)
+                .bind(&underway.container)
+                .bind(to.value())
+                .bind([IN_WORDS, IN_WORDS_BESIDE])
                 .execute(&mut *transaction)
                 .await?;
         }

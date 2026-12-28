@@ -10,20 +10,11 @@
 //! The record holds digests, and no number, patient or allergen. No
 //! specification governs how a receiver finds an allergy again: our own design.
 
+use ferrobridge_operator_api::failures::Says;
 use serde::{Deserialize, Serialize};
 
 use crate::identity::placed::{Digest, Record};
 use crate::identity::recorded::Recorded;
-
-/// What a person said of the words of one allergy of a patient.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Settled {
-    /// They name an allergen.
-    Allergen,
-    /// They say that there is no allergy, and it was gone from the record then.
-    NoAllergy,
-}
 
 /// One allergy a sender stated.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,10 +47,11 @@ pub struct Allergy {
     /// can say that there is no allergy. An earlier release kept none, which reads as no.
     #[serde(default)]
     pub is_known: bool,
-    /// What a person said of its words, for this patient alone. Nothing is asked of it any
-    /// more, and one that says that there is none is no other allergy of the patient.
+    /// What a person said of its words, for this patient alone: `None` is an open question of
+    /// the failures queue. One that says that there is none was gone from the record then, and
+    /// is no other allergy of the patient.
     #[serde(default)]
-    pub answered: Option<Settled>,
+    pub answered: Option<Says>,
 }
 
 impl Allergy {
@@ -67,6 +59,12 @@ impl Allergy {
     #[must_use]
     pub const fn is_doubted(&self) -> bool {
         !self.is_known && self.answered.is_none()
+    }
+
+    /// Whether a person said that its words say that there is no allergy.
+    #[must_use]
+    pub const fn is_said_to_be_none(&self) -> bool {
+        matches!(self.answered, Some(Says::SaysThereIsNone))
     }
 
     /// Whether `other` says all that this states in the fields both segments have.

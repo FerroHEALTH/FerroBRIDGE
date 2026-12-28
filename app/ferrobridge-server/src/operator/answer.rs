@@ -4,9 +4,9 @@
 //! `POST /operator/failures/{id}/answer`: what a person says of an allergy whose allergen
 //! came in words, which they read in the application that shows the record.
 //!
-//! No word of an allergy is read or answered here. An answer that there is no allergy is
-//! taken once the allergy is gone from the record. No specification governs the operator
-//! surface: our own design.
+//! No word of an allergy is read or answered here, and an answer is about one allergy of one
+//! patient. That there is no allergy is taken once that one is gone from the record. No
+//! specification governs the operator surface: our own design.
 
 use std::sync::Arc;
 
@@ -23,17 +23,29 @@ use super::lane::{Lane, Optional as _};
 use super::refused::Refused;
 use super::save::{reasoned, subject_of};
 use crate::cdr::held::Held;
+use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::failures::queue::Queue;
-use crate::failures::words::Said;
-use crate::identity::allergy::{Allergies, Allergy, Settled};
+use crate::failures::words::{Question, Said, is_on_words};
+use crate::identity::allergy::Allergies;
 use crate::identity::placed::{self, Key};
-use crate::identity::state::erased::holding;
 use crate::identity::store::StoreError;
 use crate::problem::Kind;
 
 /// How often a row another writer changed meanwhile is written again.
 const TRIES: usize = 4;
+
+/// The refusal of an answer about a composition the failure does not ask about.
+const NOT_ASKED: Refused = Refused::Problem(
+    Kind::BadFailuresRequest,
+    "the failure asks nothing about this composition, or its sender changed or deleted the allergy meanwhile",
+);
+
+/// The refusal of an answer while nobody knows whether the allergy stands.
+const NOT_SAID: Refused = Refused::Blank(
+    StatusCode::BAD_GATEWAY,
+    "the CDR did not say whether the allergy still stands in the record, so nothing is recorded; answer again",
+);
 
 /// `POST /operator/failures/{id}/answer`: records what a person says of the words of one
 /// composition the failure asks about.
@@ -49,37 +61,37 @@ pub(super) async fn answer(
         Kind::ReasonRequired,
         "an answer names its reason in one short line",
     ))?;
-    let question = match id.parse::<u64>() {
-        Ok(id) => (queue.question(id).await).map_err(|error| unavailable(&error))?,
-        Err(_) => None,
-    };
-    let question = question.ok_or(Refused::Problem(
+    let ids: Vec<u64> = id.parse().into_iter().collect();
+    let targets = queue.targets(&ids).await;
+    let targets = targets.map_err(|error| unavailable(&error))?;
+    let entry = targets.iter().find(|one| is_on_words(&one.record_key));
+    let entry = entry.ok_or(Refused::Problem(
         Kind::NotFound,
         "no failure with this number asks about an allergy in words",
     ))?;
-    if !question.is_about(&answer.composition) {
-        return Err(Refused::Problem(
-            Kind::BadFailuresRequest,
-            "the failure asks nothing about this composition",
+    let question = queue.question(&entry.record_key, &answer.composition).await;
+    let question = question
+        .map_err(|error| unavailable(&error))?
+        .ok_or(NOT_ASKED)?;
+    let ehr = EhrId::new(&question.ehr).map_err(|_unreadable| NOT_ASKED)?;
+    let is_in_record = is_in_record(&facade, &ehr, &question.composition).await?;
+    if is_in_record && answer.says == Says::SaysThereIsNone {
+        return Err(Refused::Detailed(
+            Kind::StillInRecord,
+            format!(
+                "the allergy still stands in the record: delete this one composition there by hand first, and no other, and then answer again: {}",
+                question.composition
+            ),
         ));
     }
-    let covered = question.covered(answer.says, &answer.composition);
-    let settled = match answer.says {
-        Says::NamesAnAllergen => Settled::Allergen,
-        Says::SaysThereIsNone => {
-            gone(&queue, &facade, &covered).await?;
-            Settled::NoAllergy
-        }
-    };
-    for composition in &covered {
-        remember(&queue, &facade, composition, settled).await?;
-    }
+    remember(&facade, &ehr, (&question, answer.says)).await?;
     let said = Said {
         says: answer.says,
+        is_in_record,
         by: subject_of(&access),
         reason: &reason,
     };
-    let is_closed = queue.answered(&question, &covered, said).await;
+    let is_closed = queue.answered(&question, said).await;
     let is_closed = is_closed.map_err(|error| unavailable(&error))?;
     audited!(
         said.by,
@@ -92,59 +104,33 @@ pub(super) async fn answer(
         failure = id.as_str(),
     )
     .await;
-    Ok(axum::Json(Answered { is_closed }).into_response())
+    let answered = Answered {
+        is_closed,
+        is_in_record,
+    };
+    Ok(axum::Json(answered).into_response())
 }
 
-/// Checks that each of `compositions` is gone from the record.
+/// Whether `composition` stands in the record `ehr`.
 ///
 /// # Errors
-/// Returns the refusal that names those that stand and what to do first, and the refusal of
-/// a store or a CDR that did not answer.
-async fn gone(queue: &Queue, facade: &Facade, compositions: &[String]) -> Result<(), Refused> {
-    let mut standing = Vec::new();
-    for composition in compositions {
-        if stands(queue, facade, composition).await? {
-            standing.push(composition.as_str());
-        }
-    }
-    if standing.is_empty() {
-        return Ok(());
-    }
-    Err(Refused::Detailed(
-        Kind::StillInRecord,
-        format!(
-            "the allergy still stands in the record: delete it there by hand first, in each of these compositions, and then answer again: {}",
-            standing.join(", ")
-        ),
-    ))
-}
-
-/// Whether `composition` stands in a record the bridge knows it in.
-async fn stands(queue: &Queue, facade: &Facade, composition: &str) -> Result<bool, Refused> {
-    let container = HierObjectId::new(composition).map_err(|_unreadable| {
-        Refused::Problem(
-            Kind::FailuresUnavailable,
-            "the failure names no composition",
-        )
-    })?;
-    let ehrs = holding(queue.pool(), composition).await;
-    for ehr in ehrs.map_err(|error| unread(&error))? {
-        let held = facade.client().composition_version(&ehr, &container, None);
-        let held = held.await.map_err(|error| {
+/// Returns the refusal of a CDR that did not say, also by an answer that it knows no such
+/// composition: the bridge stored it, so the deletion of one is what says that it is gone.
+async fn is_in_record(facade: &Facade, ehr: &EhrId, composition: &str) -> Result<bool, Refused> {
+    let container = HierObjectId::new(composition).map_err(|_unreadable| NOT_ASKED)?;
+    let held = facade.client().composition_version(ehr, &container, None);
+    match held.await {
+        Ok(Held::Extant(_)) => Ok(true),
+        Ok(Held::Deleted) => Ok(false),
+        Ok(Held::Unknown(_)) => Err(NOT_SAID),
+        Err(error) => {
             tracing::warn!(
                 kind = error.kind(),
                 "the CDR did not say whether an allergy still stands"
             );
-            Refused::Blank(
-                StatusCode::BAD_GATEWAY,
-                "the CDR did not say whether the allergy still stands in the record, so nothing is recorded; answer again",
-            )
-        })?;
-        if matches!(held, Held::Extant(_)) {
-            return Ok(true);
+            Err(NOT_SAID)
         }
     }
-    Ok(false)
 }
 
 /// Returns the refusal of a store that could not be read or written.
@@ -156,81 +142,31 @@ fn unread(error: &StoreError) -> Refused {
     )
 }
 
-/// Whether the bridge stored `one` in `composition`.
-fn is_in(one: &Allergy, composition: &str) -> bool {
-    let version = one.version.as_deref();
-    one.resource.is_some() && version.and_then(|one| one.split("::").next()) == Some(composition)
-}
-
-/// Remembers what a person said of the allergy in `composition`, for its patient alone.
-///
-/// The row goes with the record of its patient, and then nothing is left to remember.
+/// Remembers in the row of the patient, whose record is `ehr`, what a person said of the
+/// allergy of the question, while its sender says the same words.
 async fn remember(
-    queue: &Queue,
     facade: &Facade,
-    composition: &str,
-    settled: Settled,
+    ehr: &EhrId,
+    (question, says): (&Question, Says),
 ) -> Result<(), Refused> {
-    let ehrs = holding(queue.pool(), composition).await;
-    for ehr in ehrs.map_err(|error| unread(&error))? {
-        let key = Key::of_ehr::<Allergies>(facade.store(), &ehr);
-        let mut is_kept = false;
-        for _ in 0..TRIES {
-            let held = placed::read::<Allergies>(facade.store(), &key).await;
-            let Some(held) = held.map_err(|error| unread(&error))? else {
-                is_kept = true;
-                break;
-            };
-            let mut row = held.record.clone();
-            for one in &mut row.allergies {
-                if is_in(one, composition) {
-                    one.answered = Some(settled);
-                }
-            }
-            if row == held.record {
-                is_kept = true;
-                break;
-            }
-            let written = placed::write(facade.store(), &key, &row, Some(held.revision)).await;
-            if written.map_err(|error| unread(&error))? {
-                is_kept = true;
-                break;
-            }
-        }
-        if !is_kept {
-            return Err(Refused::Problem(
-                Kind::FailuresUnavailable,
-                "a message about this patient was being stored meanwhile; answer again",
-            ));
+    let key = Key::of_ehr::<Allergies>(facade.store(), ehr);
+    for _ in 0..TRIES {
+        let held = placed::read::<Allergies>(facade.store(), &key).await;
+        let held = held.map_err(|error| unread(&error))?.ok_or(NOT_ASKED)?;
+        let mut row = held.record;
+        let one = row.allergies.iter_mut().find(|one| {
+            let allergen = one.allergen.as_ref().map(ToString::to_string);
+            one.resource.as_ref() == Some(&question.resource)
+                && allergen.as_ref() == Some(&question.allergen)
+        });
+        one.ok_or(NOT_ASKED)?.answered = Some(says);
+        let written = placed::write(facade.store(), &key, &row, Some(held.revision)).await;
+        if written.map_err(|error| unread(&error))? {
+            return Ok(());
         }
     }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::is_in;
-    use crate::identity::allergy::Allergy;
-    use crate::identity::placed::Digest;
-
-    #[test]
-    fn an_allergy_is_found_by_its_whole_composition_id() {
-        let mut one = Allergy {
-            resource: Some(String::from("a-1")),
-            version: Some(String::from("c-12::cdr::2")),
-            sender: Digest::of(b"sender"),
-            number: None,
-            allergen: None,
-            content: Digest::of(b"content"),
-            shared: [None, None, None, None],
-            at: None,
-            listed: true,
-            by_change: false,
-            is_known: false,
-            answered: None,
-        };
-        assert!(is_in(&one, "c-12") && !is_in(&one, "c-1"));
-        one.resource = None;
-        assert!(!is_in(&one, "c-12"), "its sender deleted it");
-    }
+    Err(Refused::Problem(
+        Kind::FailuresUnavailable,
+        "a message about this patient was being stored meanwhile; answer again",
+    ))
 }

@@ -424,8 +424,8 @@ pub async fn carry(
 ///
 /// # Errors
 /// Fails with `404` for a path that is no failure number or a failure that asks nothing, and
-/// with the status of any other refusal than one of an allergy that still stands or of a CDR
-/// that did not say.
+/// with the status of any other refusal than one of an allergy that still stands, of one the
+/// sender changed meanwhile or of a CDR that did not say.
 pub async fn answer(
     bridge: Inject<Bridge>,
     OperatorToken(token): OperatorToken,
@@ -433,9 +433,10 @@ pub async fn answer(
 ) -> laravel::Result<Response> {
     let (answering, request) = answering.into_parts();
     let id = failure_id(&request)?;
+    let says = filter_word::<Says>(Some(&answering.says))?.or_abort(422)?;
     let body = Answer {
         composition: answering.composition,
-        says: filter_word::<Says>(Some(&answering.says))?.or_abort(422)?,
+        says,
         reason: answering.reason,
     };
     let notice = match bridge
@@ -447,8 +448,14 @@ pub async fn answer(
         )
         .await
     {
-        Ok(Answered { is_closed: true }) => "allergy-answered",
-        Ok(Answered { is_closed: false }) => "allergy-answered-one",
+        Ok(answered) if says == Says::NamesAnAllergen && !answered.is_in_record => {
+            "allergy-not-there"
+        }
+        Ok(answered) if answered.is_closed => "allergy-answered",
+        Ok(_) => "allergy-answered-one",
+        Err(BridgeError::Refused { status, .. }) if status == StatusCode::BAD_REQUEST => {
+            "allergy-not-asked"
+        }
         Err(BridgeError::Refused { status, .. }) if status == StatusCode::CONFLICT => {
             "allergy-still-stands"
         }

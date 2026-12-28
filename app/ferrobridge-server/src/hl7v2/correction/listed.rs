@@ -119,7 +119,6 @@ impl Replaced {
                 self.parts.join(" and ")
             )),
             composition: composition.map(str::to_owned),
-            asks: Vec::new(),
         }
     }
 }

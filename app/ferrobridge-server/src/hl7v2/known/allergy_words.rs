@@ -101,11 +101,11 @@ impl Word {
             ),
             Self::InWords => (
                 IN_WORDS,
-                "this is stored as an allergy for its severity or its reaction, and its allergen is in words, or in a code the terminology server of this receiver does not know: open the composition in the application that shows the record, look whether it names an allergen, and answer that in its entry of the failures queue. If it says that there is no allergy, such as 'no known allergies', delete it from the record by hand first, for each patient the entry asks about, and have the sender leave the severity and the reaction out: the next patient with these words opens the entry again",
+                "this is stored as an allergy for its severity or its reaction, and its allergen is in words, or in a code the terminology server of this receiver does not know: open the composition in the application that shows the record, look whether it names an allergen, and answer that in its entry of the failures queue. If it says that there is no allergy, such as 'no known allergies', delete this one allergy from the record by hand first and no other, and have the sender leave the severity and the reaction out: the next patient with these words opens the entry again",
             ),
             Self::InWordsBeside => (
                 IN_WORDS_BESIDE,
-                "the record of this patient holds this allergy beside another one, and its allergen is in words, or in a code the terminology server of this receiver does not know: open the composition in the application that shows the record, look whether it names an allergen, and answer that in the entry of the failures queue, which is one for all such allergies of the patient. If it says that there is no allergy, such as 'no known allergies', it contradicts the other one: delete it from the record by hand first, and have the sender leave the severity and the reaction out",
+                "the record of this patient holds this allergy beside another one, and its allergen is in words, or in a code the terminology server of this receiver does not know: open the composition in the application that shows the record, look whether it names an allergen, and answer that in its entry of the failures queue. If it says that there is no allergy, such as 'no known allergies', it contradicts the other one: delete this one from the record by hand first and leave the other, and have the sender leave the severity and the reaction out",
             ),
             Self::NotTaken => (
                 "allergy-not-taken",

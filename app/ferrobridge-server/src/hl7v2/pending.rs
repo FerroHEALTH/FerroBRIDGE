@@ -175,7 +175,6 @@ pub(super) fn listed(
             code: "pending-text-not-stored",
             reason: Cow::Owned(format!("{}: {NOT_STORED}. {ASK}", places.join(", "))),
             composition: None,
-            asks: Vec::new(),
         }
     };
     items.into_iter().map(item).collect()

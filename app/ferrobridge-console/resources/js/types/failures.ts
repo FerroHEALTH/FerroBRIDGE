@@ -51,7 +51,7 @@ export type EntryKind =
 export type Entry = { at: string; kind: EntryKind; by?: string | null; detail?: string | null };
 
 /** A composition with an allergy whose allergen came in words (`ferrobridge_operator_api::failures::Asked`). */
-export type Asked = { composition: string; ehr?: string | null; is_answered: boolean };
+export type Asked = { composition: string; ehr: string; says?: Says | null };
 
 /** What a person says of the words of an allergy (`ferrobridge_operator_api::failures::Says`). */
 export type Says = 'names-an-allergen' | 'says-there-is-none';
@@ -64,6 +64,7 @@ export type Failure = FailureSummary & {
     history: Entry[];
     similar: number[];
     asks?: Asked[];
+    waiting: number;
 };
 
 /** An operator a failure may be assigned to (`views::failures::Assignee`). */

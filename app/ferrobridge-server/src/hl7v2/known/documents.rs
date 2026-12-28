@@ -289,7 +289,6 @@ impl<'f> Settling<'f> {
                 code,
                 reason: Cow::Borrowed(reason),
                 composition: None,
-                asks: Vec::new(),
             });
         }
         self.notes.extend(told);

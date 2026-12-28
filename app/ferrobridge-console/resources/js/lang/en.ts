@@ -41,9 +41,12 @@ export const en = {
         'record-move-stopped':
             'The move is not finished, and nothing is lost. The history says where it stopped; move it again to go on.',
         'allergy-answered': 'The answer is kept, and the entry is closed.',
-        'allergy-answered-one': 'The answer is kept. The entry still asks about another composition.',
+        'allergy-answered-one': 'The answer is kept. The entry still asks about other compositions.',
         'allergy-still-stands':
-            'Nothing is recorded: the allergy still stands in the record. Delete it there first, in each composition listed here, and answer again.',
+            'Nothing is recorded: the allergy still stands in the record. Delete the one composition you answered about there, and no other, and answer again.',
+        'allergy-not-there': 'The answer is kept, but the allergy is no longer in the record. Enter it there by hand.',
+        'allergy-not-asked':
+            'Nothing is recorded: the sender changed or deleted this allergy meanwhile. The list below is the new one.',
         'allergy-not-checked':
             'Nothing is recorded: the CDR did not say whether the allergy still stands. Answer again later.',
         checked: 'The check ran. Its result is at the top of the health checks.',
@@ -399,19 +402,22 @@ export const en = {
             heading: 'What does the allergy say?',
             line: 'This page does not show the words. Open the composition in the application that shows the record: your right to see it is checked and logged there.',
             ehr: 'EHR',
-            unknownEhr: 'Not known to the bridge',
-            answered: 'Answered',
-            again: 'Was the answer wrong? Give the other one.',
+            again: 'Was this answer wrong? Give the other one.',
+            closed: 'This entry is closed. The allergies without an answer stay in the record, and you can still answer for each.',
+            more: (count: number) =>
+                count === 1
+                    ? 'One more waits for an answer. It is listed once one of these has an answer.'
+                    : `${count} more wait for an answer. They are listed once these have an answer.`,
             answers: {
                 'names-an-allergen': {
                     button: 'It names an allergen',
-                    line: 'The allergy stays in the record. The answer holds for this patient.',
+                    line: 'The allergy stays in the record.',
                     ofSender:
-                        'The allergy stays in the record. The same words of this sender open this entry for no later patient. A patient who also has another allergy is still asked about.',
+                        'The allergy stays in the record. This also closes the question for the other patients listed here and for later ones with these words: their allergies stay in the record too. A patient who also has another allergy is still asked about.',
                 },
                 'says-there-is-none': {
                     button: 'It says there is no allergy',
-                    line: 'Delete the allergy from the record first, in each composition of this list. The next patient with these words is asked about again.',
+                    line: 'First delete this one composition from the record, and no other: the other allergies of the patient stay. Then answer here.',
                 },
             },
             confirm: 'Keep the answer',

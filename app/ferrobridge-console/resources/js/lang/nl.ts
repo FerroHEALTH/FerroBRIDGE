@@ -44,9 +44,13 @@ export const nl: ConsoleMessages = {
         'record-move-stopped':
             'De verplaatsing is niet af, en er is niets verloren. De geschiedenis zegt waar ze stopte; verplaats opnieuw om verder te gaan.',
         'allergy-answered': 'Het antwoord is bewaard en de vraag is gesloten.',
-        'allergy-answered-one': 'Het antwoord is bewaard. De vraag gaat nog over een andere compositie.',
+        'allergy-answered-one': 'Het antwoord is bewaard. De vraag gaat nog over andere composities.',
         'allergy-still-stands':
-            'Er is niets vastgelegd: de allergie staat nog in het dossier. Verwijder haar daar eerst, in elke compositie die hier staat, en antwoord dan opnieuw.',
+            'Er is niets vastgelegd: de allergie staat nog in het dossier. Verwijder daar alleen de compositie waarover u antwoordde, en geen andere, en antwoord dan opnieuw.',
+        'allergy-not-there':
+            'Het antwoord is bewaard, maar de allergie staat niet meer in het dossier. Voer haar daar met de hand in.',
+        'allergy-not-asked':
+            'Er is niets vastgelegd: de afzender heeft deze allergie intussen gewijzigd of verwijderd. De lijst hieronder is de nieuwe.',
         'allergy-not-checked':
             'Er is niets vastgelegd: het CDR zei niet of de allergie nog in het dossier staat. Antwoord later opnieuw.',
         checked: 'De controle is uitgevoerd. Het resultaat staat bovenaan de gezondheidscontroles.',
@@ -403,19 +407,22 @@ export const nl: ConsoleMessages = {
             heading: 'Wat zegt de allergie?',
             line: 'Deze pagina toont de woorden niet. Open de compositie in de applicatie die het dossier toont: daar wordt gecontroleerd en vastgelegd dat u haar mag zien.',
             ehr: 'EHR',
-            unknownEhr: 'Niet bekend bij de bridge',
-            answered: 'Beantwoord',
-            again: 'Was het antwoord fout? Geef dan het andere.',
+            again: 'Was dit antwoord fout? Geef dan het andere.',
+            closed: 'Deze vraag is gesloten. De allergieën zonder antwoord blijven in het dossier staan, en u kunt voor elke nog antwoorden.',
+            more: (count: number) =>
+                count === 1
+                    ? 'Nog één wacht op een antwoord. Die komt in de lijst zodra een van deze een antwoord heeft.'
+                    : `Nog ${count} wachten op een antwoord. Ze komen in de lijst zodra deze een antwoord hebben.`,
             answers: {
                 'names-an-allergen': {
                     button: 'Er staat een allergeen',
-                    line: 'De allergie blijft in het dossier staan. Het antwoord geldt voor deze patiënt.',
+                    line: 'De allergie blijft in het dossier staan.',
                     ofSender:
-                        'De allergie blijft in het dossier staan. Dezelfde woorden van deze afzender openen deze vraag voor geen latere patiënt. Over een patiënt die ook een andere allergie heeft, komt de vraag wel.',
+                        'De allergie blijft in het dossier staan. Dit sluit de vraag ook voor de andere patiënten in deze lijst en voor latere met deze woorden: hun allergieën blijven ook in het dossier staan. Over een patiënt die ook een andere allergie heeft, komt de vraag wel.',
                 },
                 'says-there-is-none': {
                     button: 'Er staat dat er geen allergie is',
-                    line: 'Verwijder de allergie eerst uit het dossier, in elke compositie van deze lijst. Over de volgende patiënt met deze woorden komt de vraag opnieuw.',
+                    line: 'Verwijder eerst alleen deze ene compositie uit het dossier, en geen andere: de andere allergieën van de patiënt blijven staan. Antwoord daarna hier.',
                 },
             },
             confirm: 'Antwoord bewaren',

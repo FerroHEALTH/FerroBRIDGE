@@ -7,16 +7,16 @@
 use std::borrow::Cow;
 
 use ferrobridge_hl7v2::parse::Location;
-use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use ferrobridge_operator_api::failures::Says;
 
-use crate::failures::words::IN_WORDS;
+use crate::failures::words;
 use crate::hl7v2::known::Note;
 use crate::hl7v2::known::allergies::{Place, Said};
 use crate::hl7v2::known::allergy_words::Word;
 use crate::hl7v2::known::answer::OF_FIRST_DELIVERY;
 use crate::hl7v2::known::beside::{Beside, LookAt};
 use crate::hl7v2::known::open::Open;
-use crate::identity::allergy::{Allergy, Settled};
+use crate::identity::allergy::Allergy;
 use crate::identity::placed::Digest;
 
 /// The words that tell of an allergy kept out of the record for a reason that passes.
@@ -82,7 +82,7 @@ impl Step {
             known.answered.is_some() && known.allergen == one.allergy.allergen
         });
         let in_words = (!place.is_known && !is_answered)
-            .then(|| format!("allergy/{}/{allergen}/{IN_WORDS}", one.allergy.sender));
+            .then(|| words::of_sender(&one.allergy.sender.to_string(), &allergen));
         let resource = known.as_ref();
         let resource = resource.and_then(|(known, _)| known.resource.as_deref());
         Self {
@@ -104,26 +104,21 @@ impl Step {
         }
     }
 
-    /// Returns what a person is asked of it once it is stored as `version`: whether its
+    /// Returns what a person is asked of it once it is stored: whether its
     /// words name an allergen. The queue lists them once for the sender, since a site whose
-    /// codes the terminology server does not know would fill it with every patient else, and
-    /// the history of the entry names the composition of each.
-    pub(super) fn asked_of(&self, version: &ObjectVersionId) -> Option<LookAt> {
+    /// codes the terminology server does not know would fill it with every patient else. Whom
+    /// the entry asks about is read from the allergies themselves.
+    pub(super) fn asked_of(&self) -> Option<LookAt> {
         let key = self.in_words.clone()?;
         let (code, reason) = Word::InWords.told();
-        let composition = version.versioned_object_id().value().to_owned();
         Some(LookAt {
             at: Location::segment(self.segment.0, self.segment.1).with_field(3),
             note: Note::Allergy(Word::InWords),
             open: Open {
                 key,
                 code,
-                reason: Cow::Owned(format!(
-                    "{}: {reason}. It stands in the composition {composition}",
-                    self.fields
-                )),
-                composition: Some(composition.clone()),
-                asks: vec![composition],
+                reason: Cow::Owned(format!("{}: {reason}", self.fields)),
+                composition: None,
             },
         })
     }
@@ -173,7 +168,7 @@ impl Step {
             version,
             number: self.allergy.number.clone().or(number),
             is_known: self.allergy.is_known || was_known,
-            answered: answered.filter(|one| *one == Settled::Allergen),
+            answered: answered.filter(|one| *one == Says::NamesAnAllergen),
             ..self.allergy.clone()
         }
     }

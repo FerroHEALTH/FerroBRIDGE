@@ -41,6 +41,7 @@ use crate::etl::launch::Launcher;
 use crate::etl::{Retry, RunOptions};
 use crate::facade::Facade;
 use crate::failures::queue::{Filter, Queue, Target};
+use crate::failures::words::{close_unasked, is_on_words};
 use crate::hl7v2::correction::signed::{self, Unaligned};
 use crate::inbound::store::InboxStore;
 use crate::misfiled::carry::CarryError;
@@ -565,9 +566,8 @@ async fn lane_settled(
             _,
             _,
         ) => {
-            let question = queue.question(target.id).await;
-            if question.map_err(|error| unavailable(&error))?.is_some() {
-                return Ok(OutcomeKind::NeedsDecision);
+            if is_on_words(&target.record_key) {
+                return unasked(queue, target).await;
             }
             if let (failures::Lane::Hl7v2, Some(facade)) = (target.lane, facade)
                 && let Err(error) = Box::pin(signed::close(facade, &target.record_key)).await
@@ -594,6 +594,21 @@ async fn lane_settled(
         OutcomeKind::Done
     } else {
         OutcomeKind::Closed
+    })
+}
+
+/// Closes `target`, an entry on allergies in words, when it asks about none any more, and
+/// returns what became of it. An answer alone closes one that does.
+async fn unasked(queue: &Queue, target: &Target) -> Result<OutcomeKind, Refused> {
+    let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
+    let key = std::slice::from_ref(&target.record_key);
+    let closed = close_unasked(&mut tx, Some(key), "no patient has these words any more").await;
+    let is_closed = closed.map_err(|error| unavailable(&error))?;
+    tx.commit().await.map_err(|error| unavailable(&error))?;
+    Ok(if is_closed {
+        OutcomeKind::Done
+    } else {
+        OutcomeKind::NeedsDecision
     })
 }
 

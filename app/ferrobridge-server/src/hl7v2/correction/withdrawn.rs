@@ -186,7 +186,6 @@ fn told_of(units: &[&Unit], at: &str) -> Open {
         code: "result-taken-back",
         reason: format!("{}: {TAKEN_BACK}", places.join(", ")).into(),
         composition: Some(at.to_owned()),
-        asks: Vec::new(),
     }
 }
 
@@ -463,7 +462,6 @@ impl Settling<'_> {
                 code: "withdrawn-copy-stands",
                 reason: COPY_STANDS.into(),
                 composition: Some(container.value().to_owned()),
-                asks: Vec::new(),
             });
         }
         if is_any {

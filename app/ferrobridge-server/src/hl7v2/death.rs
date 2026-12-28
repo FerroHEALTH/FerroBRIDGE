@@ -106,7 +106,6 @@ pub(in crate::hl7v2) fn list(
             code: reason.0,
             reason: reason.1.into(),
             composition: None,
-            asks: Vec::new(),
         });
     }
 }

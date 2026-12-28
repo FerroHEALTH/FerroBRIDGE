@@ -12,6 +12,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrobridge_server::cdr::ids::EhrId;
+use ferrobridge_server::failures::queue::Queue;
+use ferrobridge_server::failures::words;
 use ferrobridge_server::identity::allergy::{Allergies, Allergy};
 use ferrobridge_server::identity::placed::{self, Digest, Issuer, Key};
 use ferrobridge_server::identity::record::{
@@ -675,6 +677,87 @@ async fn a_moved_allergy_is_known_in_the_record_it_went_to() -> Result<(), Box<d
         arrived.push(allergy(&moved, if is_changed { &first } else { &version }));
         let held = placed::read::<Allergies>(&map, &row(&to)).await?;
         assert_eq!(arrived, held.ok_or("a row")?.record.allergies);
+    }
+    Ok(())
+}
+
+/// The question on an allergy in words goes with the composition that is moved to the record
+/// of the right patient.
+#[tokio::test]
+async fn a_question_on_words_follows_the_allergy_that_is_moved() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = super::open_sealed(postgres.url(), super::KEY_B).await?;
+    let map = StateStore::open(&store).await?;
+    let queue = Queue::new(store.pool().clone());
+    let to = "bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f12";
+    let bound = CompositionBinding {
+        resource_type: String::from("AllergyIntolerance"),
+        ..binding("0b1e5a1c-0000-4000-8000-000000000011")
+    };
+    let from = EhrId::new(&bound.ehr_id)?;
+    let first = format!("{}::ferrobridge.test::1", bound.versioned_object_uid);
+    let stands = Allergy {
+        is_known: false,
+        ..allergy("words", &first)
+    };
+    let (sender, allergen) = (Digest::of(b"sender"), Digest::of(b"allergen"));
+    let id = FhirResourceId::new("words")?;
+    map.record_binding("AllergyIntolerance", &id, &bound)
+        .await?;
+    let row = Allergies {
+        allergies: vec![stands],
+    };
+    let key = Key::of_ehr::<Allergies>(&map, &from);
+    assert!(placed::write(&map, &key, &row, None).await?);
+    let keys = [
+        (
+            words::of_sender(&sender.to_string(), &allergen.to_string()),
+            words::IN_WORDS,
+            None,
+        ),
+        (
+            words::of_allergy("words"),
+            words::IN_WORDS_BESIDE,
+            Some(bound.versioned_object_uid.as_str()),
+        ),
+    ];
+    for (record_key, reason_code, composition) in &keys {
+        sqlx::query(
+            "INSERT INTO failure (lane, record_key, record, reason_code, reason, composition, \
+               state) VALUES ('hl7v2', $1, 'M-1', $2, 'read it', $3, 'needs-decision')",
+        )
+        .bind(record_key)
+        .bind(reason_code)
+        .bind(composition)
+        .execute(store.pool())
+        .await?;
+    }
+    let underway = Underway {
+        container: bound.versioned_object_uid.clone(),
+        from: bound.ehr_id.clone(),
+        to: to.to_owned(),
+        contribution: String::from("0b1e5a1c-0000-4000-8000-000000000021"),
+        copied: first,
+        moved: None,
+    };
+    assert!(map.plan_move(&underway).await?);
+    let copy = HierObjectId::new("0b1e5a1c-0000-4000-8000-000000000031")?;
+    let version = format!("{}::ferrobridge.test::1", copy.value());
+    map.rebind(&underway, (&copy, &version)).await?;
+    for (record_key, _, composition) in &keys {
+        let old = queue.question(record_key, &bound.versioned_object_uid);
+        assert_eq!(None, old.await?);
+        let question = queue.question(record_key, copy.value()).await?;
+        assert_eq!(to, question.ok_or("it is asked about")?.ehr);
+        let named: Option<String> =
+            sqlx::query_scalar("SELECT composition FROM failure WHERE record_key = $1")
+                .bind(record_key)
+                .fetch_one(store.pool())
+                .await?;
+        assert_eq!(composition.map(|_| copy.value().to_owned()), named);
     }
     Ok(())
 }

@@ -126,7 +126,6 @@ pub fn listed(
             code,
             reason: Cow::Owned(reason),
             composition: composition.map(str::to_owned),
-            asks: Vec::new(),
         })
         .collect()
 }

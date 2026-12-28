@@ -90,7 +90,6 @@ impl Settling<'_> {
                     Location::segment("OBX", one.sequence)
                 )),
                 composition: Some(composition),
-                asks: Vec::new(),
             })
         });
         let lost = self.set.iter().filter_map(|set| {
@@ -108,7 +107,6 @@ impl Settling<'_> {
                     Location::segment("OBX", first)
                 )),
                 composition: Some(entry.version.value().to_owned()),
-                asks: Vec::new(),
             })
         });
         twice.chain(lost).collect()

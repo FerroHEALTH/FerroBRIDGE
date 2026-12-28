@@ -17,18 +17,23 @@ import { router } from '@inertiajs/react';
 import { useId, useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
+import { isOpen } from '@/lib/failures';
 import type { Asked, Failure, Says } from '@/types/failures';
 
 /** The reason code of the entry on the words of one sender, whatever patient has them. */
 const OF_SENDER = 'allergy-stored-in-words';
+
+/** The two answers, in the order the page shows them. */
+const ANSWERS: readonly Says[] = ['names-an-allergen', 'says-there-is-none'];
 
 /** The confirmation of one answer, with the reason the bridge records in its audit trail. */
 function AnswerDialog({
     failure,
     composition,
     says,
+    line,
     onClose,
-}: Readonly<{ failure: number; composition: string; says: Says; onClose: () => void }>) {
+}: Readonly<{ failure: number; composition: string; says: Says; line: string; onClose: () => void }>) {
     const m = useConsoleMessages();
     const t = m.failure.allergy;
     const [reason, setReason] = useState('');
@@ -39,7 +44,7 @@ function AnswerDialog({
             open
             onOpenChange={(open) => (open ? undefined : onClose())}
             title={t.answers[says].button}
-            description={composition}
+            description={`${composition}. ${line}`}
             confirmLabel={t.confirm}
             processing={processing || reason.trim() === ''}
             onConfirm={() =>
@@ -73,99 +78,91 @@ function AnswerDialog({
     );
 }
 
-/** The two answers about `asked`, the first of which the answer names. */
+/** The question about one allergy of one patient, with the answers a person can still give. */
 function Question({
     failure,
     asked,
-    ofSender,
-}: Readonly<{ failure: number; asked: readonly [Asked, ...Asked[]]; ofSender: boolean }>) {
+    lines,
+}: Readonly<{ failure: number; asked: Asked; lines: Readonly<Record<Says, string>> }>) {
     const m = useConsoleMessages();
     const t = m.failure.allergy;
     const [says, setSays] = useState<Says | null>(null);
-    const id = useId();
-    const { composition } = asked[0];
-    const answers: { says: Says; line: string }[] = [
-        {
-            says: 'names-an-allergen',
-            line: ofSender ? t.answers['names-an-allergen'].ofSender : t.answers['names-an-allergen'].line,
-        },
-        { says: 'says-there-is-none', line: t.answers['says-there-is-none'].line },
-    ];
     return (
-        <div role="group" aria-label={composition} className="flex flex-col gap-4">
-            {asked.map((one) => (
-                <div key={one.composition} className="flex flex-col gap-2">
-                    <DefinitionList
-                        items={[
-                            {
-                                id: 'composition',
-                                label: m.failure.composition,
-                                value: <code className="break-all">{one.composition}</code>,
-                            },
-                            {
-                                id: 'ehr',
-                                label: t.ehr,
-                                value: one.ehr ? <code className="break-all">{one.ehr}</code> : t.unknownEhr,
-                            },
-                        ]}
-                    />
-                    {one.is_answered ? (
-                        <div>
-                            <Badge variant="outline">{t.answered}</Badge>
-                        </div>
-                    ) : null}
+        <div role="group" aria-label={asked.composition} className="flex flex-col gap-3 border-t pt-4">
+            <DefinitionList
+                items={[
+                    {
+                        id: 'composition',
+                        label: m.failure.composition,
+                        value: <code className="break-all">{asked.composition}</code>,
+                    },
+                    { id: 'ehr', label: t.ehr, value: <code className="break-all">{asked.ehr}</code> },
+                ]}
+            />
+            {asked.says ? (
+                <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                    <Badge variant="outline">{t.answers[asked.says].button}</Badge>
+                    {t.again}
                 </div>
-            ))}
-            {asked[0].is_answered ? <p className="text-sm text-muted-foreground">{t.again}</p> : null}
-            <div className="grid gap-4 sm:grid-cols-2">
-                {answers.map((answer) => (
-                    <div key={answer.says} className="flex flex-col items-start gap-2">
-                        <Button
-                            variant="outline"
-                            className="h-auto whitespace-normal"
-                            aria-describedby={`${id}-${answer.says}`}
-                            onClick={() => setSays(answer.says)}
-                        >
-                            {t.answers[answer.says].button}
-                        </Button>
-                        <p id={`${id}-${answer.says}`} className="text-sm text-muted-foreground">
-                            {answer.line}
-                        </p>
-                    </div>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+                {ANSWERS.filter((one) => one !== asked.says).map((one) => (
+                    <Button
+                        key={one}
+                        variant="outline"
+                        className="h-auto whitespace-normal"
+                        onClick={() => setSays(one)}
+                    >
+                        {t.answers[one].button}
+                    </Button>
                 ))}
             </div>
             {says ? (
-                <AnswerDialog failure={failure} composition={composition} says={says} onClose={() => setSays(null)} />
+                <AnswerDialog
+                    failure={failure}
+                    composition={asked.composition}
+                    says={says}
+                    line={lines[says]}
+                    onClose={() => setSays(null)}
+                />
             ) : null}
         </div>
     );
 }
 
 /**
- * What a person is asked of allergies that came in words. The words stand in the record and not
- * here. The entry on the words of a sender has one question for all its patients, and the entry of
- * one patient has one for each allergy.
+ * What a person is asked of allergies that came in words, one by one. The words stand in the
+ * record and not here.
  */
 export function AllergyQuestions({ failure }: Readonly<{ failure: Failure }>) {
     const t = useConsoleMessages().failure.allergy;
-    const ofSender = failure.reason_code === OF_SENDER;
-    // What still waits for an answer comes first.
-    const asks = [...(failure.asks ?? [])].sort((one, other) => Number(one.is_answered) - Number(other.is_answered));
-    const [first, ...rest] = asks;
-    if (!first) {
-        return null;
-    }
-    const questions: [Asked, ...Asked[]][] = ofSender ? [[first, ...rest]] : asks.map((one) => [one]);
+    const asks = failure.asks ?? [];
+    const names = t.answers['names-an-allergen'];
+    const lines: Record<Says, string> = {
+        'names-an-allergen': failure.reason_code === OF_SENDER ? names.ofSender : names.line,
+        'says-there-is-none': t.answers['says-there-is-none'].line,
+    };
+    const more = failure.waiting - asks.filter((one) => !one.says).length;
     return (
         <Card>
             <CardHeader>
                 <CardTitle>{t.heading}</CardTitle>
             </CardHeader>
-            <CardContent className="flex flex-col gap-6">
+            <CardContent className="flex flex-col gap-4">
                 <p className="text-sm">{t.line}</p>
-                {questions.map((asked) => (
-                    <Question key={asked[0].composition} failure={failure.id} asked={asked} ofSender={ofSender} />
+                <dl className="grid gap-4 text-sm sm:grid-cols-2">
+                    {ANSWERS.map((one) => (
+                        <div key={one}>
+                            <dt className="font-medium">{t.answers[one].button}</dt>
+                            <dd className="text-muted-foreground">{lines[one]}</dd>
+                        </div>
+                    ))}
+                </dl>
+                {!isOpen(failure.state) && failure.waiting > 0 ? <p className="text-sm">{t.closed}</p> : null}
+                {asks.map((one) => (
+                    <Question key={one.composition} failure={failure.id} asked={one} lines={lines} />
                 ))}
+                {more > 0 ? <p className="text-sm text-muted-foreground">{t.more(more)}</p> : null}
             </CardContent>
         </Card>
     );

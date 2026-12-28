@@ -3235,12 +3235,13 @@ item's, while a facade or HL7 v2 failure, whose body the bridge does not
 keep, waits for its sender to send it again; assignment and notes change
 the queue alone, and each action writes an audit line.
 An allergy whose allergen came in words is a question (`allergy-stored-in-words`,
-`allergy-in-words-beside-another`): the entry names the compositions it asks about (`failure.asked`,
-`0028`) and no word, since the words are read in the application that shows the record, where the right to
-see them is checked and logged. A person answers that they name an allergen or that they say there is none,
-and a dismissal does not close it. The answer is kept in the history and on the allergy of that patient, and
-changes nothing of what is stored for another. That there is none is taken once the CDR no longer holds the
-allergy, since the entry is what reminds a person to delete it.
+`allergy-in-words-beside-another`). The question and its answer stand on the allergy of the patient
+(`placed`), and an entry reads from there which compositions it asks about (`allergies_in_words`, `0028`),
+so an erased, moved or changed allergy needs no second bookkeeping. No entry holds a word, since the words are
+read in the application that shows the record, where the right to see them is checked and logged. A person
+answers for one allergy of one patient that it names an allergen or that it says there is none, and a
+dismissal does not close the entry. That there is none is taken once the CDR no longer holds that allergy,
+since the entry is what reminds a person to delete it.
 
 **A run's record.** No specification governs the run history: our own design. An
 ETL run is in the run table of the bridge schema before it reads anything, and a

@@ -38,7 +38,7 @@ use crate::facade::status::is_no_answer;
 use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::times;
-use crate::identity::allergy::{Allergies, Allergy, Settled};
+use crate::identity::allergy::{Allergies, Allergy};
 use crate::identity::placed::{self, Key};
 use crate::identity::store::StoreError;
 
@@ -192,7 +192,7 @@ impl Rows {
             written.push(Written {
                 resource: committed.id.as_str().to_owned(),
                 at: Location::segment(id, sequence).with_field(3),
-                asked: pending.asked_of(&committed.version),
+                asked: pending.asked_of(),
             });
             let allergy = Allergy {
                 resource: Some(committed.id.as_str().to_owned()),
@@ -318,6 +318,15 @@ fn decide(
         Latest::Another(update, version) if act != Act::Delete => Fate::Compared(update, version),
         // What is gone already needs no deletion.
         Latest::Gone if act == Act::Delete => Fate::Deleted(None),
+        // The number of words that said "none" names an allergen now, which nobody deleted.
+        Latest::Gone
+            if matches!(act, Act::State | Act::Update)
+                && known.is_some_and(|known| {
+                    known.is_said_to_be_none() && known.allergen != step.allergy.allergen
+                }) =>
+        {
+            Fate::Stored(None)
+        }
         Latest::Another(..) | Latest::Gone => Fate::Told(Word::Touched),
     })
 }
@@ -368,9 +377,11 @@ impl<'f> Settling<'f> {
                 let (code, reason) = word.told();
                 self.notes
                     .push((at.with_field(word.field()), Note::Allergy(word)));
-                // A person said that its words say that there is no allergy, and deleted it.
-                let answered = step.known.as_ref().and_then(|(known, _)| known.answered);
-                if word == Word::Touched && answered == Some(Settled::NoAllergy) {
+                // A person deleted it as words that say that there is none, and it says no more now.
+                let is_answered = step.known.as_ref().is_some_and(|(known, _)| {
+                    known.is_said_to_be_none() && known.content == step.allergy.content
+                });
+                if word == Word::Touched && is_answered {
                     return;
                 }
                 self.open.push(Open {
@@ -378,7 +389,6 @@ impl<'f> Settling<'f> {
                     code,
                     reason: Cow::Owned(format!("{}: {reason}", step.fields)),
                     composition: step.composition,
-                    asks: Vec::new(),
                 });
             }
             Fate::Compared(update, version) => {
@@ -643,7 +653,11 @@ impl<'f> Settling<'f> {
                 .any(|one| matches!(one, Found::Held(at) | Found::Other(at) if *at == index));
             let is_later = !is_late(&one.allergy, known);
             if let Some(resource) = known.resource.as_ref().filter(|_| {
-                known.listed && known.sender == one.allergy.sender && !is_named && is_later
+                known.listed
+                    && known.sender == one.allergy.sender
+                    && !is_named
+                    && is_later
+                    && !known.is_said_to_be_none()
             }) {
                 let composition = match stands(facade, (ALLERGY, resource), ehrs).await? {
                     Stands::Here(update) => Some(update.binding.versioned_object_uid),
@@ -657,7 +671,6 @@ impl<'f> Settling<'f> {
                     code,
                     reason: Cow::Owned(format!("{}^{}: {reason}", sender.0, sender.1)),
                     composition,
-                    asks: Vec::new(),
                 });
             }
         }

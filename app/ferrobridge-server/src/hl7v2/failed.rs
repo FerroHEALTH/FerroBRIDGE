@@ -154,11 +154,7 @@ pub(super) async fn listed(queue: &Queue, header: Option<&Header>, open: &[Open]
     let message_type = header.and_then(Header::type_code);
     for one in open {
         let failed = brought(one, (control_id, message_type.as_deref()));
-        let mut kept = queue.brought_again(&failed).await;
-        if kept.is_ok() && !one.asks.is_empty() {
-            kept = queue.asks(&one.key, &one.asks).await;
-        }
-        if let Err(error) = kept {
+        if let Err(error) = queue.brought_again(&failed).await {
             // NOTE: no specification governs this: our own design; the sender holds the warning it
             // was answered with, so a queue that cannot keep it is logged.
             tracing::warn!(reason = %crate::indicators::reason(&error), "what a person has to look at could not be kept in the failures queue");

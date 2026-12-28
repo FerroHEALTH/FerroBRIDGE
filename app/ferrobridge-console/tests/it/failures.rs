@@ -435,6 +435,7 @@ async fn a_failure_shows_whole_with_its_history() {
         }],
         similar: vec![40],
         asks: Vec::new(),
+        waiting: 0,
     };
     mount(
         &console.bridge,
@@ -793,6 +794,7 @@ async fn a_failure_whose_mapping_no_file_names_has_no_mapping_file() {
         history: Vec::new(),
         similar: Vec::new(),
         asks: Vec::new(),
+        waiting: 0,
     };
     failure.summary.mapping = Some(String::from("no_such_mapping"));
     mount(
@@ -827,12 +829,31 @@ async fn a_failure_whose_mapping_no_file_names_has_no_mapping_file() {
 
 #[tokio::test]
 async fn an_answer_about_an_allergy_is_one_of_two_and_says_what_became_of_it() {
-    let taken = |is_closed| ResponseTemplate::new(200).set_body_json(Answered { is_closed });
-    for (answer, notice) in [
-        (taken(true), "allergy-answered"),
-        (taken(false), "allergy-answered-one"),
-        (refusal(409, "still-in-record"), "allergy-still-stands"),
+    let taken = |is_closed, is_in_record| {
+        ResponseTemplate::new(200).set_body_json(Answered {
+            is_closed,
+            is_in_record,
+        })
+    };
+    let (none, allergen) = (Says::SaysThereIsNone, Says::NamesAnAllergen);
+    for (says, answer, notice) in [
+        (none, taken(true, false), "allergy-answered"),
+        (none, taken(false, false), "allergy-answered-one"),
+        (allergen, taken(true, true), "allergy-answered"),
+        (allergen, taken(true, false), "allergy-not-there"),
+        (allergen, taken(false, false), "allergy-not-there"),
         (
+            none,
+            refusal(409, "still-in-record"),
+            "allergy-still-stands",
+        ),
+        (
+            none,
+            refusal(400, "bad-failures-request"),
+            "allergy-not-asked",
+        ),
+        (
+            none,
             ResponseTemplate::new(502).set_body_string("{}"),
             "allergy-not-checked",
         ),
@@ -841,7 +862,7 @@ async fn an_answer_about_an_allergy_is_one_of_two_and_says_what_became_of_it() {
         let (session, _) = console.sign_in().await.expect("the operator signs in");
         let body = Answer {
             composition: String::from("8c1f02aa-0000-4000-8000-000000000001"),
-            says: Says::SaysThereIsNone,
+            says,
             reason: String::from("read in the record"),
         };
         Mock::given(method("POST"))
@@ -896,9 +917,10 @@ async fn an_allergy_in_words_names_its_compositions_and_no_word() {
         similar: Vec::new(),
         asks: vec![Asked {
             composition: String::from("8c1f02aa-0000-4000-8000-000000000001"),
-            ehr: Some(String::from("7d44c2ae-0000-4000-8000-000000000001")),
-            is_answered: false,
+            ehr: String::from("7d44c2ae-0000-4000-8000-000000000001"),
+            says: Some(Says::NamesAnAllergen),
         }],
+        waiting: 0,
     };
     for (at, answer) in [
         (
@@ -925,6 +947,6 @@ async fn an_allergy_in_words_names_its_compositions_and_no_word() {
     shown
         .assert_inertia()
         .equals("failure.asks.0.ehr", ehr)
-        .equals("failure.asks.0.is_answered", false)
+        .equals("failure.asks.0.says", "names-an-allergen")
         .missing("failure.asks.0.words");
 }

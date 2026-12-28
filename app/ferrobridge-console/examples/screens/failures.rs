@@ -295,10 +295,11 @@ fn misfiled() -> Failure {
         run: None,
         similar: Vec::new(),
         asks: Vec::new(),
+        waiting: 0,
     }
 }
 
-/// The words of one sender with three patients, and one patient with two allergies in words.
+/// The words of one sender with three patients, and an allergy in words beside another one.
 const IN_WORDS: [Fixture; 2] = [
     (
         3112,
@@ -328,16 +329,16 @@ const IN_WORDS: [Fixture; 2] = [
     ),
 ];
 
-/// The failure `fixture` whole, which asks about `asks`: a composition, its EHR and whether it
-/// has an answer.
-fn in_words(fixture: &Fixture, asks: &[(&str, Option<&str>, bool)]) -> Failure {
+/// The failure `fixture` whole, which asks about `asks`: a composition, its EHR and the answer
+/// it has.
+fn in_words(fixture: &Fixture, asks: &[(&str, &str, Option<Says>)]) -> Failure {
     let summary = failure_summary(fixture);
     let asks: Vec<Asked> = asks
         .iter()
-        .map(|&(composition, ehr, is_answered)| Asked {
+        .map(|&(composition, ehr, says)| Asked {
             composition: composition.to_owned(),
-            ehr: ehr.map(str::to_owned),
-            is_answered,
+            ehr: ehr.to_owned(),
+            says,
         })
         .collect();
     let mut history = vec![Entry {
@@ -346,19 +347,24 @@ fn in_words(fixture: &Fixture, asks: &[(&str, Option<&str>, bool)]) -> Failure {
         by: None,
         detail: Some(summary.reason.clone()),
     }];
-    history.extend(asks.iter().filter(|one| one.is_answered).map(|one| Entry {
-        at: String::from("2026-12-18T09:40:00Z"),
-        kind: EntryKind::NamesAnAllergen,
-        by: Some(String::from("operator-1")),
-        detail: Some(format!("read in the record ({})", one.composition)),
-    }));
+    history.extend(
+        asks.iter()
+            .filter(|one| one.says.is_some())
+            .map(|one| Entry {
+                at: String::from("2026-12-18T09:40:00Z"),
+                kind: EntryKind::SaysThereIsNone,
+                by: Some(String::from("operator-1")),
+                detail: Some(format!("read in the record ({})", one.composition)),
+            }),
+    );
     Failure {
         history,
         summary,
         place: Place::default(),
-        composition: asks.first().map(|one| one.composition.clone()),
+        composition: None,
         run: None,
         similar: Vec::new(),
+        waiting: asks.iter().map(|one| u64::from(one.says.is_none())).sum(),
         asks,
     }
 }
@@ -371,7 +377,10 @@ impl Respond for StillStands {
     fn respond(&self, request: &Request) -> ResponseTemplate {
         let answer = serde_json::from_slice::<Answer>(&request.body);
         if answer.is_ok_and(|answer| answer.says == Says::NamesAnAllergen) {
-            return ResponseTemplate::new(200).set_body_json(Answered { is_closed: true });
+            return ResponseTemplate::new(200).set_body_json(Answered {
+                is_closed: true,
+                is_in_record: true,
+            });
         }
         ResponseTemplate::new(409).set_body_raw(
             r#"{"type":"about:blank","title":"The allergy still stands in the record","status":409}"#,
@@ -460,6 +469,7 @@ fn failure() -> Failure {
         ],
         similar: vec![3107],
         asks: Vec::new(),
+        waiting: 0,
     }
 }
 
@@ -525,22 +535,21 @@ pub(super) async fn mount(bridge: &MockServer) {
     let ehrs = [
         "7d44c2ae-91b0-4f6e-8a37-0c5d6e7f8a90",
         "15b8e0d3-62c4-4f7a-9e01-3a4b5c6d7e8f",
+        "26c9f1e4-73d5-4a8b-8f12-4b5c6d7e8f90",
     ];
+    let none = Some(Says::SaysThereIsNone);
     for failure in [
         in_words(
             &IN_WORDS[0],
             &[
-                ("a4e7c1f0-2b3d-4c5e-8f60-718293a4b5c6", Some(ehrs[0]), false),
-                ("b5f8d2a1-3c4e-4d6f-9071-8293a4b5c6d7", Some(ehrs[1]), false),
-                ("c6a9e3b2-4d5f-4e70-8182-93a4b5c6d7e8", None, false),
+                ("a4e7c1f0-2b3d-4c5e-8f60-718293a4b5c6", ehrs[0], None),
+                ("b5f8d2a1-3c4e-4d6f-9071-8293a4b5c6d7", ehrs[1], None),
+                ("c6a9e3b2-4d5f-4e70-8182-93a4b5c6d7e8", ehrs[2], none),
             ],
         ),
         in_words(
             &IN_WORDS[1],
-            &[
-                ("d7baf4c3-5e60-4f81-9293-a4b5c6d7e8f9", Some(ehrs[0]), true),
-                ("e8cb05d4-6f71-4092-83a4-b5c6d7e8f90a", Some(ehrs[0]), false),
-            ],
+            &[("e8cb05d4-6f71-4092-83a4-b5c6d7e8f90a", ehrs[0], None)],
         ),
     ] {
         Mock::given(method("GET"))

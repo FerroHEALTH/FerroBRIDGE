@@ -133,10 +133,14 @@ pub struct Failure {
     pub history: Vec<Entry>,
     /// The other open failures of its lane with the same reason.
     pub similar: Vec<u64>,
-    /// The compositions it asks a person about, the newest first, when it is on allergies
-    /// whose allergen came in words.
+    /// The compositions it asks a person about one by one, when it is on allergies whose
+    /// allergen came in words: at most 50 without an answer, and then at most 50 with one,
+    /// the newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asks: Vec<Asked>,
+    /// How many compositions wait for an answer, also those `asks` has no place for.
+    #[serde(default)]
+    pub waiting: u64,
 }
 
 /// A composition with an allergy whose allergen came in words. The words themselves are
@@ -146,11 +150,11 @@ pub struct Failure {
 pub struct Asked {
     /// The composition, by id.
     pub composition: String,
-    /// The EHR it stands in, as far as the bridge knows.
+    /// The EHR it stands in.
+    pub ehr: String,
+    /// What a person answered, `None` while it waits for that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ehr: Option<String>,
-    /// Whether a person answered for it.
-    pub is_answered: bool,
+    pub says: Option<Says>,
 }
 
 /// What a person says of the words of an allergy.
@@ -179,8 +183,11 @@ pub struct Answer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Answered {
-    /// Whether the failure is closed, since it asks nothing any more.
+    /// Whether the failure is closed.
     pub is_closed: bool,
+    /// Whether the allergy stands in the record. One whose words name an allergen and that
+    /// does not has to be entered there by hand.
+    pub is_in_record: bool,
 }
 
 /// Where a record failed.

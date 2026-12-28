@@ -260,8 +260,8 @@ or somebody else is moving it. Nothing changes. The detail says which.
 ## still-in-record
 
 `409`. A person said that the words of an allergy say that there is no allergy, and the allergy still
-stands in the record. Nothing is recorded. Delete it there by hand first, in each composition the
-detail names, and answer again.
+stands in the record. Nothing is recorded. Delete the one composition the detail names there by
+hand first, and no other, and answer again.
 
 ## move-stopped
 

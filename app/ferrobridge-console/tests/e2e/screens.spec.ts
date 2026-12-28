@@ -152,10 +152,13 @@ test('what a person says of an allergy that came in words', async ({ page }) => 
     await page.goto('/failures/3112');
     await expect(page.getByRole('heading', { level: 1, name: 'An allergy came in words' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
-    await expect(page.getByText('c6a9e3b2-4d5f-4e70-8182-93a4b5c6d7e8')).toBeVisible();
+    const answered = page.getByRole('group', { name: 'c6a9e3b2-4d5f-4e70-8182-93a4b5c6d7e8' });
+    await expect(answered.getByRole('button')).toHaveText(['It names an allergen']);
     await capture(page, 'failure-allergy');
-    await page.getByRole('button', { name: 'It says there is no allergy' }).click();
+    const question = page.getByRole('group', { name: 'a4e7c1f0-2b3d-4c5e-8f60-718293a4b5c6' });
+    await question.getByRole('button', { name: 'It says there is no allergy' }).click();
     const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByText(/First delete this one composition from the record, and no other/)).toBeVisible();
     const keep = dialog.getByRole('button', { name: 'Keep the answer' });
     await expect(keep).toBeDisabled();
     await dialog.getByLabel('Reason').fill('Read in the record');
@@ -164,18 +167,18 @@ test('what a person says of an allergy that came in words', async ({ page }) => 
     await keep.click();
     await expect(page.getByText(/^Nothing is recorded: the allergy still stands/)).toBeVisible();
     await capture(page, 'failure-allergy-still-stands');
-    await page.getByRole('button', { name: 'It names an allergen' }).click();
+    await question.getByRole('button', { name: 'It names an allergen' }).click();
     await dialog.getByLabel('Reason').fill('Read in the record');
     await keep.click();
     await expect(page.getByText('The answer is kept, and the entry is closed.')).toBeVisible();
 });
 
-test('a patient with two allergies in words', async ({ page }) => {
+test('an allergy in words beside another one', async ({ page }) => {
     await signIn(page);
     await page.goto('/failures/3113');
     const open = page.getByRole('group', { name: 'e8cb05d4-6f71-4092-83a4-b5c6d7e8f90a' });
     await expect(open.getByRole('button')).toHaveCount(2);
-    await expect(page.getByText('Answered', { exact: true })).toHaveCount(1);
+    await expect(page.getByText(/closes the question for the other patients/)).toHaveCount(0);
     await capture(page, 'failure-allergy-beside');
 });
 
@@ -185,7 +188,7 @@ test('what a person says of an allergy that came in words, in Dutch', async ({ p
     await page.goto('/failures/3112');
     const heading = page.getByRole('heading', { level: 1, name: 'Een allergie kwam in woorden binnen' });
     await expect(heading).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Er staat dat er geen allergie is' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Er staat dat er geen allergie is' })).toHaveCount(2);
     await capture(page, 'failure-allergy-nl');
 });
 

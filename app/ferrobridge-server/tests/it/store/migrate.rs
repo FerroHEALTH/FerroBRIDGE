@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::time::Duration;
 
+use ferrobridge_operator_api::failures::State;
 use ferrobridge_server::config::{Config, Process};
+use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::state::AppState;
 use ferrobridge_server::store::Store;
 use ferrobridge_testkit::containers;
@@ -93,6 +95,80 @@ async fn a_migration_outlasts_the_timeouts_of_the_pool() -> Result<(), Box<dyn E
     .fetch_one(store.pool())
     .await?;
     assert_eq!(1, found);
+    Ok(())
+}
+
+/// A store of release 0.0.47 has one open entry on the words of three patients, which names
+/// the last one, and a store of 0.0.48 one entry on two allergies of a patient.
+#[tokio::test]
+async fn an_open_entry_on_words_keeps_every_patient() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = Store::connect(&super::settings(postgres.url())?).await?;
+    sqlx::migrate!("./migrations/state")
+        .run_to(27, store.pool())
+        .await?;
+    for uid in ["uid-1", "uid-2", "uid-3"] {
+        super::in_words(&store, (uid, "ehr-1")).await?;
+    }
+    sqlx::query(
+        "INSERT INTO failure (lane, record_key, record, reason_code, reason, composition, state) \
+         VALUES ('hl7v2', 'allergy/aa/bb/allergy-stored-in-words', 'M-3', \
+           'allergy-stored-in-words', 'ADT^NORTH: AL1-3: this is stored as an allergy for its \
+            severity: dismiss the entry. It stands in the composition uid-3', 'uid-3', \
+           'needs-decision'), \
+         ('hl7v2', 'allergy/aa/dd/allergy-stored-in-words', 'M-4', 'allergy-stored-in-words', \
+           'ADT^NORTH: AL1-3: this is stored as an allergy: x', 'uid-9', 'needs-decision'), \
+         ('hl7v2', 'allergy/0123/allergy-in-words-beside-another', 'M-5', \
+           'allergy-in-words-beside-another', 'this one stands beside another one, and its \
+            allergen is in words: dismiss it. This is asked of each of these compositions: \
+            uid-1, uid-2', 'uid-1', 'needs-decision')",
+    )
+    .execute(store.pool())
+    .await?;
+    store.migrate().await?;
+
+    let queue = Queue::new(store.pool().clone());
+    let filter = Filter {
+        limit: 50,
+        ..Filter::default()
+    };
+    let mut entries = Vec::new();
+    for one in queue.page(&filter).await?.failures {
+        assert!(!one.reason.contains("dismiss"), "{}", one.reason);
+        let whole = queue.one(one.id).await?.ok_or("it is there")?;
+        let mut asks: Vec<String> = whole.asks.into_iter().map(|one| one.composition).collect();
+        asks.sort();
+        entries.push((one.record, whole.composition, asks, one.state));
+    }
+    entries.sort_by(|one, other| (&one.0, &one.1).cmp(&(&other.0, &other.1)));
+    let of = |record: &str, composition: Option<&str>, asks: &[&str], state| {
+        let asks: Vec<String> = asks.iter().map(|one| (*one).to_owned()).collect();
+        (
+            record.to_owned(),
+            composition.map(str::to_owned),
+            asks,
+            state,
+        )
+    };
+    let open = State::NeedsDecision;
+    assert_eq!(
+        vec![
+            of("M-3", None, &["uid-1", "uid-2", "uid-3"], open),
+            of("M-4", None, &[], State::Resolved),
+            of("M-5", Some("uid-1"), &["uid-1"], open),
+            of("M-5", Some("uid-2"), &["uid-2"], open),
+        ],
+        entries
+    );
+    // The next patient is one more.
+    super::in_words(&store, ("uid-4", "ehr-2")).await?;
+    let words = queue.page(&filter).await?.failures;
+    let words = words.iter().find(|one| one.record == "M-3");
+    let whole = queue.one(words.ok_or("the entry")?.id).await?;
+    assert_eq!(Some(4), whole.map(|one| one.waiting));
     Ok(())
 }
 

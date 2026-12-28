@@ -465,7 +465,6 @@ impl Held {
                 code,
                 reason: Cow::Owned(reason),
                 composition: None,
-                asks: Vec::new(),
             }),
             earlier,
         })
