@@ -1513,7 +1513,9 @@ the code and the coding system the sender writes in OBX-3:
 }
 ```
 
-These three are LOINC codes: the
+Take the codes from the list of your own source (below) and not from this page: a
+laboratory that sends the INR in plasma (6301-6) sees no change from the first line. These
+three are LOINC codes: the
 [INR in blood by coagulation assay](https://loinc.org/34714-6), the
 [pH of arterial blood](https://loinc.org/2744-1) and the
 [albumin/globulin mass ratio in serum or plasma](https://loinc.org/1759-0). FerroBRIDGE
@@ -1535,6 +1537,15 @@ names no test of its own.
 To see what to name, ask the operator API for the tests of the source that came without a
 unit, each by its code with the number of messages:
 [`GET /operator/sources/{id}/tests-without-unit`](operator-api.md#get-operatorsourcesidtests-without-unit).
+A test whose unit was forgotten stands on that list too, so ask the laboratory about each
+one before you name it.
+
+**A test that was named by mistake:**
+
+1. Remove it from the source.
+2. Find what stands with an AQL query on its code and `value/units = '1'`.
+3. When the laboratory sends such a result again without a unit, it becomes the text again,
+   and with a unit it gets that unit. Correct the others by hand.
 
 ### Results that belong together
 

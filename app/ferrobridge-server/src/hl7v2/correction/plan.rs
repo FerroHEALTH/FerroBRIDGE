@@ -113,7 +113,8 @@ pub struct Said {
     pub number: Option<Digest>,
     /// Whether it is a number its sender gives no unit (OBX-6).
     pub is_bare: bool,
-    /// The values it says more of by its unit alone: the same number without one.
+    /// The values it takes the place of by its unit alone: the same number without one, or
+    /// with the one its source gave it.
     pub fills: Vec<Digest>,
     /// Whether it takes the value away (OBX-5 `""`) and does not only leave it out.
     pub clears: bool,
@@ -240,7 +241,11 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         {
             Err(Refusal::ValueLeftOut)
         }
-        _ if corrects && stored.content != said.content => Ok(Plan::Replace { corrects }),
+        // The source of a number without a unit can name its test since, which changes the value
+        // and nothing the sender wrote.
+        _ if corrects && (stored.content != said.content || stored.value != said.value) => {
+            Ok(Plan::Replace { corrects })
+        }
         (Finality::Open | Finality::Partly, _)
             if stored.finality == said.status.finality() && stored.content == said.content =>
         {

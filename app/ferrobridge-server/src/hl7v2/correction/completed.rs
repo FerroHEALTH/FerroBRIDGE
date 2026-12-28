@@ -5,7 +5,8 @@
 //!
 //! A unit that comes later completes the number that stands without one, and one that is
 //! missing later takes none away: neither is a correction. A number without a unit reads so
-//! by a text of the bridge and not of the laboratory ([`crate::hl7v2::units`]).
+//! by a text of the bridge and not of the laboratory ([`crate::hl7v2::units`]), and the unit
+//! of a test its source names ([`crate::hl7v2::unitless`]) holds as long as it is named.
 // NOTE: HL7 v2.5.1 §2.5.3: an empty field says nothing of what stands. No specification says what
 // a receiver does then: our own design.
 
@@ -13,7 +14,8 @@ use super::plan::{Plan, Said, Status};
 use crate::identity::result::Stored;
 
 impl Said {
-    /// Whether it is the number of `stored`, which stands without a unit, with its unit.
+    /// Whether it is the number of `stored`, which stands without a unit of its sender, and
+    /// says otherwise which one it has.
     #[must_use]
     pub fn completes(&self, stored: &Stored) -> bool {
         let value = stored.value.as_ref();

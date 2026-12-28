@@ -545,13 +545,14 @@ fn with_unit(store: &dyn Store, result: &Segment, unit: &str) -> Digest {
     )
 }
 
-/// Returns the values the number of `result` completes with its unit ([`Said::fills`]): the
-/// same number without a unit, and with the one its source gave it when a sender names one.
+/// Returns the values the number of `result` takes the place of by its unit alone
+/// ([`Said::fills`]): the same number without a unit, and with the one its source gave it. The
+/// source decides anew with each message, so its unit goes when it no longer names the test.
 fn fills(store: &dyn Store, result: &Segment) -> Vec<Digest> {
     let without: &[&str] = match units::given(result) {
         Given::Sent => &["", OF_THE_SOURCE],
         Given::Named => &[""],
-        Given::No => &[],
+        Given::No => &[OF_THE_SOURCE],
     };
     without
         .iter()
