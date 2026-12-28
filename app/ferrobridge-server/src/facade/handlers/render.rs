@@ -715,6 +715,8 @@ pub(crate) const fn loss_kind(loss: &Loss) -> &'static str {
         Loss::FurtherAuthor => "further-author",
         Loss::Replaced { .. } => "replaced",
         Loss::LeftOut { .. } => "left-out",
+        Loss::Unseen { .. } => "unseen",
+        Loss::StillHeld { .. } => "still-held",
         Loss::DayKept => "day-kept",
         Loss::QuoteChanged { .. } => "quote-changed",
         Loss::DisplayWarned { .. } => "display-warned",

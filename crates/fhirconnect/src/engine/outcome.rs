@@ -578,6 +578,18 @@ pub enum Loss {
         /// What went out of the record: the name a note calls the value by, or the element.
         about: String,
     },
+    /// What the record held and no read shows, which an update took the place of or took out
+    /// with what it belonged to.
+    Unseen {
+        /// The name of the element.
+        about: String,
+    },
+    /// What the record holds and no read shows, and what stays in it beside something an
+    /// update changed.
+    StillHeld {
+        /// The names of the elements.
+        about: String,
+    },
     /// The day an illness ended, which the record holds beside words, stays beside a new status
     /// that ends it, the element the loss is located at. The words can say that it came back.
     DayKept,
@@ -604,6 +616,18 @@ pub enum Loss {
         /// Every `warning` the server returned, in its order.
         warnings: Vec<String>,
     },
+}
+
+impl Loss {
+    /// Returns the name of what an update took out of the record and no read showed, `None` for
+    /// any other loss.
+    #[must_use]
+    pub fn taken_out(&self) -> Option<&str> {
+        match *self {
+            Self::Unseen { ref about } => Some(about),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for Loss {
@@ -654,10 +678,7 @@ impl fmt::Display for Loss {
             Self::Beside { standing } => write!(
                 f,
                 "the record holds more than this resource says: {}",
-                match standing {
-                    Standing::Own => "other results belong to this one, such as the susceptibility of an organism, and hasMember does not list them",
-                    other => other.uncarried().unwrap_or("the results it belongs with"),
-                }
+                standing.beside_words()
             ),
             Self::NotStored => {
                 f.write_str("the record does not hold this element, and it is stored without it")
@@ -683,6 +704,14 @@ impl fmt::Display for Loss {
             Self::LeftOut { ref about } => write!(
                 f,
                 "the update leaves this status out, so the {about} is no longer in the record: send the status to keep it"
+            ),
+            Self::Unseen { ref about } => write!(
+                f,
+                "the record held {about}, which a read does not show, with what this update replaces or takes out: it is no longer in the record, and the version before still holds it. Record it again if it is still true"
+            ),
+            Self::StillHeld { ref about } => write!(
+                f,
+                "the record still holds {about}, which a read does not show, beside what this update changes: check in the application that wrote this that it is still true"
             ),
             Self::DayKept => f.write_str(
                 "the date of resolution that the record holds stays: when this illness ended on another day, send that day in abatementDateTime",

@@ -715,6 +715,13 @@ fn of_map_error(error: &MapError) -> (Code, Vec<Error>) {
     )
 }
 
+/// Returns what the sender is told when its message took `names` out of the record.
+fn taken_out(names: &str) -> String {
+    format!(
+        "the record held {names}, which another application can have written, with what this message replaces or takes out: it is no longer in the record, and the version before still holds it. Record it again if it is still true"
+    )
+}
+
 /// Returns the warning beside an `AA` that the parts of the message at `at` were
 /// left aside, and `why`.
 pub(super) fn left_aside(at: Vec<Location>, why: &str) -> Error {

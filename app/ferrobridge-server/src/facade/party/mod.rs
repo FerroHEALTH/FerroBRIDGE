@@ -33,6 +33,7 @@
     reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
 )]
 
+mod death;
 pub(crate) mod ehds;
 pub(crate) mod ended;
 pub(crate) mod names;
