@@ -21,9 +21,10 @@
 //!
 //! A value that a read says it has no form for is known to the client by its place alone, so only
 //! another value takes that place. An element sent there without one, such as the reason a read
-//! gave or any other, says nothing of the value: it gives way, and the value stays ([`gives_way`]).
-//! A node that can stand several times is filled once as many values are sent as stood there
-//! ([`is_filled`]): one no read shows goes then, whatever the names of the elements.
+//! gave or any other, says nothing of the value: it gives way, and the value stays
+//! ([`Lists::gives_way`]). A node that can stand several times is filled once as many values are
+//! sent as stood there ([`Lists::is_filled`]): one no read shows goes then, whatever the names of
+//! the elements.
 //!
 //! The answer names each element that goes ([`Loss::Unseen`]), and in one line those that stay
 //! beside something the update changes ([`Loss::StillHeld`]). An element that is shown and that no
@@ -77,13 +78,11 @@ use crate::facade::programs::Loaded;
 mod nodes;
 mod pairs;
 
+use nodes::Lists;
 use nodes::alone;
 use nodes::bare;
 use nodes::class;
-use nodes::gives_way;
 use nodes::grouped;
-use nodes::is_filled;
-use nodes::own_place;
 use nodes::rest_of;
 use nodes::says_something;
 use nodes::spelled;
@@ -576,7 +575,7 @@ impl Merge<'_> {
             stands.get(place).is_none_or(|stood| {
                 let at = format!("{list}[{}]", step_id(stood));
                 let is_alike = |one: &Json| self.is_alike(one, stood, &at);
-                own_place((stands, sent.as_slice()), place, is_alike).is_none()
+                Lists { stands, sent }.own_place(place, is_alike).is_none()
             })
         });
         for (place, below) in in_turn {
@@ -585,14 +584,13 @@ impl Merge<'_> {
             };
             let at = format!("{list}[{}]", step_id(stood));
             if below.iter().any(|one| one.way.len() == next) {
-                let giving = gives_way((stands, sent.as_slice()), place, |one| {
-                    self.is_alike(one, stood, &at)
-                });
+                let giving =
+                    Lists { stands, sent }.gives_way(place, |one| self.is_alike(one, stood, &at));
                 let is_told = below.iter().any(|one| one.is_told);
                 if let Some(there) = giving.and_then(|there| sent.get_mut(there)) {
                     *there = stood.clone();
                     self.stay(below);
-                } else if !(is_told && is_filled((stands, sent.as_slice()), stood))
+                } else if !(is_told && Lists { stands, sent }.is_filled(stood))
                     && self.takes(&all.sent, stood, &at)
                 {
                     added.push((place, stood.clone()));

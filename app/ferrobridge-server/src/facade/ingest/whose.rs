@@ -151,6 +151,17 @@ impl Ingest<'_> {
             .map_err(|error| store_refusal(&error))
     }
 
+    /// Returns the numbers the version container `container` came in under, none when none was
+    /// kept.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a store that does not answer.
+    async fn numbers_under(&self, container: &str) -> Result<Vec<SourceIdentifier>, Refused> {
+        let numbers = self.store.numbers_of(container).await;
+        numbers.map_err(|error| store_refusal(&error))
+    }
+
     /// Refuses a change of the composition `container`, which stands in the record of
     /// another person than `patient`, when one of the numbers it came in under names `patient`
     /// now: a merge was undone, and a person decides about it, listed for one or not yet.
@@ -167,8 +178,7 @@ impl Ingest<'_> {
         patient: &Value,
         container: &HierObjectId,
     ) -> Result<(), Refused> {
-        let numbers = self.store.numbers_of(container.value()).await;
-        let numbers = numbers.map_err(|error| store_refusal(&error))?;
+        let numbers = self.numbers_under(container.value()).await?;
         if numbers.is_empty() {
             return self.decided(container).await;
         }
@@ -229,8 +239,7 @@ impl Ingest<'_> {
         patient: &Value,
         (container, what): (&HierObjectId, Touch),
     ) -> Result<(), Refused> {
-        let numbers = self.store.numbers_of(container.value()).await;
-        let numbers = numbers.map_err(|error| store_refusal(&error))?;
+        let numbers = self.numbers_under(container.value()).await?;
         if numbers.is_empty() {
             return Ok(());
         }
@@ -284,8 +293,7 @@ impl Ingest<'_> {
     ) -> Result<BTreeSet<String>, Refused> {
         let mut numbered = Vec::new();
         for container in containers {
-            let numbers = self.store.numbers_of(&container).await;
-            let numbers = numbers.map_err(|error| store_refusal(&error))?;
+            let numbers = self.numbers_under(&container).await?;
             if !numbers.is_empty() {
                 numbered.push((container, numbers));
             }

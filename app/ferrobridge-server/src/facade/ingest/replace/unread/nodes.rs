@@ -210,51 +210,60 @@ fn is_empty(node: &Json) -> bool {
     class(node) == "ELEMENT" && !has_value(node)
 }
 
-/// Returns the place in `sent` that is the own one of the value at `place` in `stands`, by the
-/// order of those `is_alike` holds of, when an element without a value was sent there now.
-pub(super) fn own_place(
-    (stands, sent): (&[Json], &[Json]),
-    place: usize,
-    is_alike: impl Fn(&Json) -> bool,
-) -> Option<usize> {
-    stands.get(place).filter(|stood| has_value(stood))?;
-    let before = stands.iter().take(place).filter(|one| is_alike(one));
-    let mut alike = sent.iter().enumerate().filter(|(_, one)| is_alike(one));
-    let (there, one) = alike.nth(before.count())?;
-    (is_empty(one) && !stands.iter().any(|held| same(held, one))).then_some(there)
+/// The nodes of one list, as they stand and as the update has them now.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Lists<'a> {
+    /// Those that stand.
+    pub(super) stands: &'a [Json],
+    /// Those that were sent, with what stays put in their place.
+    pub(super) sent: &'a [Json],
 }
 
-/// Returns the place in `sent` of the element that gives way to the value at `place` in `stands`:
-/// one that `is_alike` holds of and that has no value, its own one ([`own_place`]) before another.
-///
-/// One that stood without a value already is the last to do so, since it is that one again.
-pub(super) fn gives_way(
-    (stands, sent): (&[Json], &[Json]),
-    place: usize,
-    is_alike: impl Fn(&Json) -> bool,
-) -> Option<usize> {
-    stands.get(place).filter(|stood| has_value(stood))?;
-    let empty = || {
-        let sent = sent.iter().enumerate();
-        sent.filter(|(_, one)| is_empty(one) && is_alike(one))
-    };
-    let is_new = |one: &Json| !stands.iter().any(|held| same(held, one));
-    own_place((stands, sent), place, &is_alike).or_else(|| {
-        let first = empty().find(|(_, one)| is_new(one));
-        first.or_else(|| empty().next()).map(|(place, _)| place)
-    })
-}
+impl Lists<'_> {
+    /// Returns the place in `sent` that is the own one of the value at `place` in `stands`, by the
+    /// order of those `is_alike` holds of, when an element without a value was sent there now.
+    pub(super) fn own_place(self, place: usize, is_alike: impl Fn(&Json) -> bool) -> Option<usize> {
+        self.stands.get(place).filter(|stood| has_value(stood))?;
+        let before = self.stands.iter().take(place).filter(|one| is_alike(one));
+        let sent = self.sent.iter().enumerate();
+        let mut alike = sent.filter(|(_, one)| is_alike(one));
+        let (there, one) = alike.nth(before.count())?;
+        (is_empty(one) && self.is_new(one)).then_some(there)
+    }
 
-/// Whether as many elements with a value are in `sent` at the node of `stood` as in `stands`, so
-/// the update has filled every place there. A template can name one value and one of several
-/// differently, so the names say nothing here.
-pub(super) fn is_filled((stands, sent): (&[Json], &[Json]), stood: &Json) -> bool {
-    let valued = |list: &[Json]| {
-        let at_node = |one: &&Json| node_id_matches(node_id(stood), node_id(one));
-        list.iter()
-            .filter(at_node)
-            .filter(|one| has_value(one))
-            .count()
-    };
-    valued(sent) >= valued(stands)
+    /// Returns the place in `sent` of the element that gives way to the value at `place` in
+    /// `stands`: one that `is_alike` holds of and that has no value, its own one
+    /// ([`Lists::own_place`]) before another.
+    ///
+    /// One that stood without a value already is the last to do so, since it is that one again.
+    pub(super) fn gives_way(self, place: usize, is_alike: impl Fn(&Json) -> bool) -> Option<usize> {
+        self.stands.get(place).filter(|stood| has_value(stood))?;
+        let empty = || {
+            let sent = self.sent.iter().enumerate();
+            sent.filter(|(_, one)| is_empty(one) && is_alike(one))
+        };
+        self.own_place(place, &is_alike).or_else(|| {
+            let first = empty().find(|(_, one)| self.is_new(one));
+            first.or_else(|| empty().next()).map(|(place, _)| place)
+        })
+    }
+
+    /// Whether as many elements with a value are in `sent` at the node of `stood` as in `stands`,
+    /// so the update has filled every place there. A template can name one value and one of several
+    /// differently, so the names say nothing here.
+    pub(super) fn is_filled(self, stood: &Json) -> bool {
+        let valued = |list: &[Json]| {
+            let at_node = |one: &&Json| node_id_matches(node_id(stood), node_id(one));
+            list.iter()
+                .filter(at_node)
+                .filter(|one| has_value(one))
+                .count()
+        };
+        valued(self.sent) >= valued(self.stands)
+    }
+
+    /// Whether `one` says something none of those that stand says.
+    fn is_new(self, one: &Json) -> bool {
+        !self.stands.iter().any(|held| same(held, one))
+    }
 }

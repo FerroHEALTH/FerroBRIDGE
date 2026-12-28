@@ -325,7 +325,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             self.binding_of(node).as_deref(),
             self.index.ordinal_options(node).unwrap_or_default(),
         )
-        .map_err(EngineError::cell(mapping, target))?;
+        .map_err(EngineError::cell(mapping, target.expression().as_str()))?;
         if let Some(loss) = self.resolve_display(mapping, &view, &mut produced)? {
             self.warnings
                 .push(Warning::new(loss, self.locate(mapping, input)));
@@ -353,7 +353,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             }
             Source::Left(_, LeftOut::Untold) | Source::Empty => return Ok(()),
         };
-        let refuse = EngineError::cell(mapping, target);
+        let refuse = EngineError::cell(mapping, target.expression().as_str());
         let (view, dropped) = match source {
             Leaf::Value(ref value) if let RmValue::PartyRef(ref party) = **value => (
                 self.reference_of_party(mapping, target, party)?,
@@ -515,7 +515,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         source: LensError,
     ) -> Result<(&'mapping OpenehrTarget, LeftOut), EngineError> {
         if !source.is_of_the_value() {
-            return Err(EngineError::cell(mapping, target)(source));
+            return Err(EngineError::cell(mapping, target.expression().as_str())(
+                source,
+            ));
         }
         let element = mapping.openehr().unwrap_or(openehr);
         let positions = Self::positions_of(mapping, input, element)?;
@@ -539,7 +541,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         kind: FhirKind,
         text: &str,
     ) -> Result<FhirValue, EngineError> {
-        let refuse = EngineError::cell(mapping, target);
+        let refuse = EngineError::cell(mapping, target.expression().as_str());
         // NOTE: a scalar leaf carries text, so only an element that travels as
         // text, or one `String.adoc` writes as text, takes it; no specification
         // governs the rest: our own design.

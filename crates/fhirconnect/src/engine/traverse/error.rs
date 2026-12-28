@@ -23,7 +23,6 @@ use crate::engine::seam::ReferenceError;
 use crate::engine::terminology::TerminologyError;
 use crate::resolve::program::hierarchy::Create;
 use crate::resolve::program::mapping::Mapping;
-use crate::resolve::program::target::FhirTarget;
 use openehr_mapping_core::party::PartyClass;
 use openehr_mapping_core::party::PartyError;
 
@@ -663,14 +662,14 @@ impl EngineError {
         }
     }
 
-    /// Returns the refusal of the cell that converts `target` for `mapping`.
+    /// Returns the refusal of the cell that converts `element` for `mapping`.
     pub(crate) fn cell<'run>(
         mapping: &'run Mapping,
-        target: &'run FhirTarget,
+        element: &'run str,
     ) -> impl Fn(LensError) -> Self + Copy + 'run {
         |source| Self::Cell {
             mapping: String::from(mapping.name()),
-            element: String::from(target.expression().as_str()),
+            element: String::from(element),
             source: Box::new(source),
             node: None,
         }
