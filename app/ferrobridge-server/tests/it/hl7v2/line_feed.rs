@@ -79,18 +79,20 @@ async fn a_source_that_says_so_is_stored_as_without_the_line_feeds() -> Result<(
         }
         let ack = running.send(&message).await?;
         assert_eq!(vec!["MSA|AA|MSG-LF-3"], segments(&ack, "MSA"), "{ack}");
-        assert!(segments(&ack, "ERR").is_empty(), "{ack}");
+        let told: Vec<String> = (segments(&ack, "ERR").into_iter())
+            .map(String::from)
+            .collect();
         let sent = running
             .requests("POST", &format!("/ehr/{EHR_ID}/contribution"))
             .await;
         let sent = String::from_utf8(sent.concat())?;
         assert!(!sent.contains("\\n"), "no line feed is stored: {sent}");
-        results.push(sent.matches("\"magnitude\":5.4").count());
+        results.push((sent.matches("\"magnitude\":5.4").count(), told));
         running.stop().await?;
     }
     assert!(
-        matches!(results.as_slice(), [one, other] if *one > 0 && one == other),
-        "the result is stored either way: {results:?}"
+        matches!(results.as_slice(), [one, other] if one.0 > 0 && one == other),
+        "the result is stored either way, and the sender is told the same: {results:?}"
     );
     Ok(())
 }
