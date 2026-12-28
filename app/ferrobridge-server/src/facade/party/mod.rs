@@ -39,6 +39,7 @@ pub(crate) mod names;
 pub(crate) mod not_given;
 pub(crate) mod provision;
 pub(crate) mod read;
+mod registration;
 mod replaced;
 pub(crate) mod unkept;
 pub(crate) mod write;

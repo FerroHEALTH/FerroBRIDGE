@@ -12,7 +12,6 @@
 use ferrobridge_hl7v2::ack::{Code, Error, Header};
 use ferrobridge_hl7v2::parse::ErrorCode;
 
-use super::correction::held::HeldBack;
 use super::exchange::Answered;
 use super::known::open::Open;
 use super::{repeat, route_of};
@@ -129,7 +128,7 @@ fn brought<'a>(
 }
 
 /// Lists in the failures `queue` each result of the message `control` (MSH-10) of the type
-/// `kind` that is `held` back, before the others are stored.
+/// `kind` that is held back, the `open` ones, before the others are stored.
 ///
 /// # Errors
 ///
@@ -137,10 +136,10 @@ fn brought<'a>(
 pub(super) async fn held(
     queue: &Queue,
     (control, kind): (&str, &str),
-    held: &[HeldBack],
+    open: &[Open],
 ) -> Result<(), sqlx::Error> {
-    for open in held.iter().filter_map(HeldBack::open) {
-        let failed = brought(&open, (control, Some(kind)));
+    for one in open {
+        let failed = brought(one, (control, Some(kind)));
         queue.brought_again(&failed).await?;
     }
     Ok(())
@@ -190,7 +189,7 @@ pub(super) async fn noted(
     }
     if answered.code == Code::Accept {
         taken(queue, store, message, header).await;
-    } else if answered.open.is_empty() {
+    } else if answered.open.is_empty() && !answered.is_listed {
         let refusal = (answered.code, answered.reason);
         queued((queue, store), message, header, refusal).await;
     }

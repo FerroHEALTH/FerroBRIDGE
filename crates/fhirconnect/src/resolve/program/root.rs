@@ -103,11 +103,17 @@ impl Root {
             .and_then(Preprocessor::fhir_condition)
     }
 
-    /// Returns the condition of the start model mapping `start` the openEHR
-    /// to FHIR direction evaluates.
+    /// Returns the condition the openEHR to FHIR direction evaluates: the one of
+    /// the start model mapping `start`, or else of the first extension that has
+    /// one, so a context can leave out what the same model gives in another.
     #[must_use]
     pub fn openehr_condition(&self, start: &MappingName) -> Option<&Condition> {
         self.preprocessor(start)
             .and_then(Preprocessor::openehr_condition)
+            .or_else(|| {
+                self.preprocessors
+                    .iter()
+                    .find_map(Preprocessor::openehr_condition)
+            })
     }
 }

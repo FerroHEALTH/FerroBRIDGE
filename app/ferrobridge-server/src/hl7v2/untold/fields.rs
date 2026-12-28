@@ -106,12 +106,6 @@ const ORDINARY: [(&str, usize, &str, &[&str]); 9] = [
     ("NTE", 4, "HL70364", &["RE"]),
 ];
 
-/// The fields of a visit the composition of the visit is made from
-/// ([`crate::hl7v2::visit`]): the class, the place, the admission type, the doctors, the
-/// number, the servicing facility, the times and the reason.
-pub(super) const READ: [(&str, &[usize]); 2] =
-    [("PV1", &[2, 3, 4, 7, 8, 9, 19, 39, 44, 45]), ("PV2", &[3])];
-
 /// The fields of a visit that number a segment or are about beds and bills.
 pub(super) const BILLING: [(&str, &[usize]); 2] = [
     (

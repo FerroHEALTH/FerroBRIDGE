@@ -45,7 +45,10 @@ Knowledge Manager.
 
 A bound such as "< 5" stays a bound. A titre such as "1:80" keeps both numbers and
 its sign. A ratio of two units, such as 5 mg to 100 mL, has no class in openEHR that
-holds both units, so the run refuses the report and drops no unit. A result with no
+holds both units, so the bridge refuses it and drops no unit. A number
+without a unit, such as an INR, is stored as a text that says so, or as a quantity with the
+unit `1` when the source names its test as one
+[without a unit](../operate/hl7v2-face.md#tests-without-a-unit). A result with no
 value keeps its name and gets the reason as a null flavour, so it is never a missing
 line.
 
@@ -74,7 +77,8 @@ the status of each result (`at0005`) when you query for values.
 
 This AQL query lists the results of one record: the time and the name
 of its event, which says when the time is not stated, the code and its system, the value
-and the unit, the two ends of its normal range and its normal status.
+and the unit, the two ends of its normal range and its normal status, and for a result that
+is no quantity its text and its flag.
 
 ```sql
 SELECT o/data[at0001]/events[at0002]/time/value AS time,
@@ -85,15 +89,23 @@ SELECT o/data[at0001]/events[at0002]/time/value AS time,
   a/items[at0001]/value/units AS unit,
   a/items[at0001]/value/normal_range/lower/magnitude AS low,
   a/items[at0001]/value/normal_range/upper/magnitude AS high,
-  a/items[at0001]/value/normal_status/code_string AS normal_status
+  a/items[at0001]/value/normal_status/code_string AS normal_status,
+  a/items[at0001]/value/value AS text,
+  a/items[at0004]/value/value AS flag
 FROM EHR e CONTAINS COMPOSITION c
   CONTAINS OBSERVATION o[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]
   CONTAINS CLUSTER a[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]
 WHERE e/ehr_id/value = $ehr_id
 ```
 
-Two things to know when you write your own query:
+Three things to know when you write your own query:
 
+- **A row with a text and no number is a result.** An INR that came without a unit, and that
+  its source does not name as a test without one, reads
+  `8.0 (no unit given)`, and `value`, `unit`, `low`, `high` and `normal_status` are empty.
+  Show the text, and read the flag in `flag`: only a quantity has a `normal_status`. A
+  condition on `magnitude` does not find such a row. Never take a number out of the text:
+  the unit may have been forgotten.
 - A result with several answers gives a row for each of them. To take only results with
   one answer, name the element: `a/items[at0001 and name/value='Analyte result']`.
 - `a/items[at0003]` finds the laboratory's comments and the range in words. Name the one

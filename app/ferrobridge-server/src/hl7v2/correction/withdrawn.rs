@@ -20,13 +20,14 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 use super::bundle::{Entry, frame, listed, of_kind, report_of};
 use super::fault::Fault;
 use super::meant::{About, about, earlier_copies, gone_from, is_carried_out, means_lost, of_test};
-use super::patient::Patient;
+use super::patient::{Patient, awaits, is_its_own};
 use super::read::{Order, Unit};
 use super::refusal::{Refusal, Unsettled, Why};
 use super::stored::{REPORT, Settling};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::{Change, Correction, Part};
+use crate::facade::ingest::whose::Touch;
 use crate::facade::ingest::{Ingest, Refused, Update};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::origin;
@@ -162,17 +163,13 @@ pub(super) async fn is_own(
     (ehr_id, report): (&EhrId, &Report),
     latest: &ObjectVersionId,
 ) -> Result<bool, Refused> {
-    let is_first = |version: &str| version.ends_with("::1");
-    let is_ours = |version: &str| match report.version.as_deref() {
-        Some(own) => own == version,
-        None => is_first(version),
-    };
+    let is_ours = |version: &str| report.wrote(version);
     let object = latest.versioned_object_id();
     let is_moved = report.version.as_deref().is_none_or(|own| {
         let own = own.split_once("::").map(|(own, _)| own);
         own != Some(object.value())
     });
-    if !is_moved || (report.version.is_none() && !is_first(latest.value())) {
+    if !is_moved || (report.version.is_none() && !is_ours(latest.value())) {
         return Ok(is_ours(latest.value()));
     }
     let copied = ingest.moved_from(ehr_id, latest).await?;
@@ -215,6 +212,12 @@ struct Leaving<'u> {
     said: Frame,
     /// The results.
     units: Vec<&'u Unit>,
+}
+
+/// Returns the results of `report` that `units` take back, and those that stay.
+fn parted<'r>(report: &'r Report, units: &[&Unit]) -> (Vec<&'r Stored>, Vec<&'r Stored>) {
+    let is_leaving = |stored: &&Stored| units.iter().any(|unit| unit.said.what == stored.what);
+    report.results.iter().partition(is_leaving)
 }
 
 /// What an order takes back, found before anything else of the order is judged.
@@ -392,8 +395,7 @@ impl Settling<'_> {
                     for (report, container) in &others {
                         let held = std::slice::from_ref(report);
                         if of_test(held, (&order.test, unit)).next().is_some() {
-                            let decided = ingest.decided(container).await;
-                            decided.map_err(Unsettled::Upstream)?;
+                            awaits(ingest, bundle, container).await?;
                             fault = Fault::OtherPatient;
                         }
                     }
@@ -476,17 +478,25 @@ impl Settling<'_> {
     pub(super) async fn take_back(
         &mut self,
         facade: &Facade,
-        ingest: &Ingest<'_>,
+        asked: (&Ingest<'_>, &Value),
         withdrawal: Withdrawal<'_>,
         reports: &[Entry<'_>],
     ) -> Result<(), Unsettled> {
         for (report, one) in withdrawal.leaving {
             if let Some(report) = withdrawal.known.get(report) {
-                self.leave(facade, ingest, (withdrawal.row, report, reports), one)
+                self.leave(facade, asked, (withdrawal.row, report, reports), one)
                     .await?;
             }
         }
         Ok(())
+    }
+
+    /// Returns the place of the entry with which the message changes the report `id`, `None`
+    /// when it changes nothing of it.
+    fn changed_at(&self, id: &FhirResourceId) -> Option<usize> {
+        let mut corrected = self.corrected.iter();
+        let changed = corrected.find(|(_, (update, _))| update.id == *id);
+        changed.map(|(place, _)| *place)
     }
 
     /// Takes the results `leaving` out of `report`, one of the row at `row`: in a
@@ -494,7 +504,7 @@ impl Settling<'_> {
     async fn leave(
         &mut self,
         facade: &Facade,
-        ingest: &Ingest<'_>,
+        (ingest, bundle): (&Ingest<'_>, &Value),
         (row, report, reports): (usize, &Report, &[Entry<'_>]),
         Leaving { place, said, units }: Leaving<'_>,
     ) -> Result<(), Unsettled> {
@@ -506,8 +516,14 @@ impl Settling<'_> {
         let binding = facade.store().binding_of(&report.kind, &id).await?;
         let binding = binding.ok_or_else(|| gone(()))?;
         let (ehr_id, container) = (binding.ehr(&id)?, binding.container(&id)?);
-        let decided = ingest.decided(&container).await;
-        decided.map_err(Unsettled::Upstream)?;
+        let changed = self.changed_at(&id);
+        let (leaves, stays) = parted(report, &units);
+        let what = if stays.is_empty() && changed.is_none() {
+            Touch::Withdrawal
+        } else {
+            Touch::Change
+        };
+        is_its_own((ingest, bundle), (&container, what)).await?;
         let latest = ingest.finished_version(&ehr_id, &container).await;
         let latest = latest.map_err(Unsettled::Upstream)?;
         for unit in &units {
@@ -541,11 +557,6 @@ impl Settling<'_> {
             self.leave_again(reports, place, latest.is_some());
             return Ok(());
         }
-        let changed = self
-            .corrected
-            .iter()
-            .find(|(_, (update, _))| update.id == id)
-            .map(|(place, _)| *place);
         let Some(latest) = latest else {
             // Somebody deleted it already, so the result stands nowhere.
             if changed.is_some() {
@@ -557,10 +568,7 @@ impl Settling<'_> {
         if !is_own {
             return Err(Fault::Shared.of(first));
         }
-        let is_leaving = |stored: &&Stored| units.iter().any(|unit| unit.said.what == stored.what);
-        let (leaves, stays): (Vec<&Stored>, Vec<&Stored>) =
-            report.results.iter().partition(is_leaving);
-        if stays.is_empty() && changed.is_none() {
+        if what == Touch::Withdrawal {
             if self.emptied.iter().any(|one| one.ehr_id != ehr_id) {
                 return Err(Fault::Unclear.of(first));
             }
@@ -690,7 +698,8 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::told_of;
-    use crate::hl7v2::correction::plan::{Said, Status};
+    use crate::hl7v2::correction::plan::Said;
+    use crate::hl7v2::correction::plan::status::Status;
     use crate::hl7v2::correction::read::{Unit, Written};
     use crate::identity::placed::Digest;
     use crate::identity::result::Mark;
@@ -715,6 +724,9 @@ mod tests {
                 values: BTreeSet::new(),
                 verified: BTreeMap::new(),
                 number: None,
+                is_bare: false,
+                fills: Vec::new(),
+                quantities: None,
                 clears: false,
                 content: BTreeSet::new(),
                 mark: Mark::default(),

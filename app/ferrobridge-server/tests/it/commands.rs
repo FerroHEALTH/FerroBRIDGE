@@ -148,6 +148,19 @@ fn config_check_reports_a_refusal_the_resolution_finds() {
 }
 
 #[test]
+fn forget_without_a_state_store_says_what_it_needs() {
+    let named = ["--operator", "operator-1", "--reason", "request 12"];
+    let output = binary(&[&["forget", "ehr", "e-1"][..], &named[..]].concat(), &[]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        Some(i32::from(EXIT_CONFIG.get())),
+        output.status.code(),
+        "{stderr}"
+    );
+    assert!(stderr.contains("needs a [state] section"), "{stderr}");
+}
+
+#[test]
 fn healthcheck_fails_when_no_server_answers() -> Result<(), Box<dyn Error>> {
     // NOTE: no specification governs this: our own design, the listener stays bound and
     // never accepts, so no other process can take the port and answer the probe (#1973).

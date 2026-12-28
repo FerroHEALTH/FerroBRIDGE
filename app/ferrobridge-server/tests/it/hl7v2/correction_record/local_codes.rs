@@ -44,7 +44,7 @@ fn local(oru: Oru<'_>) -> String {
 impl Laboratory {
     /// Starts another face over the same record, for the source `edit` changes, with
     /// `failures` as the queue.
-    async fn beside(
+    pub(super) async fn beside(
         &self,
         edit: impl FnOnce(&mut Value),
         failures: Option<Arc<Queue>>,

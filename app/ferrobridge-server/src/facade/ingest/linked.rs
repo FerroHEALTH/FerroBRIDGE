@@ -261,13 +261,13 @@ impl Ingest<'_> {
         if self.programs.candidates(linked.profiles()).is_empty() {
             return Ok((Linked::Unmapped, None));
         }
-        let program = super::select(&self.programs, &linked, None)?;
+        let program = super::selection::select(&self.programs, &linked, None)?;
         let claim = self.claim_resource(&linked)?;
         let written = match self
             .recognise(&claim, &linked, program, &Provenance::EachResource)
             .await?
         {
-            Recognised::Replayed(written) => written,
+            Recognised::Replayed(written) => *written,
             Recognised::Revised(_) => {
                 return Err(Refused::new(
                     StatusCode::CONFLICT,

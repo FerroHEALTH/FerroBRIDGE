@@ -22,6 +22,7 @@
 mod drafts;
 mod entry;
 pub(crate) mod form;
+mod groups;
 pub(crate) mod identifier;
 mod include;
 mod issues;
@@ -244,6 +245,7 @@ fn page_reply(
         matches,
         next,
         left_out,
+        groups,
         not_given,
         ..
     } = page;
@@ -258,6 +260,7 @@ fn page_reply(
         resource_type,
         left_out.another_step,
     ));
+    outcome.extend(groups.issues());
     outcome.extend(issues::not_admitted_issue(
         resource_type,
         left_out.not_admitted,

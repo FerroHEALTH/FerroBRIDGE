@@ -16,8 +16,8 @@ use std::error::Error;
 
 use serde_json::{Value, json};
 
-use super::reports::{compositions, message, nodes, order, started_as};
-use super::{CONTROL_ID, Lane, MAP_NOT_HELD, face_settings, segments};
+use super::reports::{compositions, message, nodes, order, reporting, started, translating};
+use super::{CONTROL_ID, Lane, MAP_NOT_HELD, Serving, face_settings, segments};
 use crate::operations::hl7v2_laboratory_out::observations_of;
 
 /// The coding system of the sender `LAB` at `NORTHLAB` that names none.
@@ -50,14 +50,23 @@ fn report() -> Vec<String> {
 
 /// The answer to [`report`] of the sender of `lane`, an `AA`, and its one composition.
 async fn answered(lane: Lane) -> Result<(String, Value), Box<dyn Error>> {
-    let (running, _) = started_as(lane).await?;
-    let ack = running.send(&message("2.5.1", &report())).await?;
+    answered_to(lane, &report()).await
+}
+
+/// The same of `orders`, over a facade that asks a terminology server.
+async fn answered_to(mut lane: Lane, orders: &[String]) -> Result<(String, Value), Box<dyn Error>> {
+    reporting(&mut lane);
+    let (running, _) = started().await?;
+    let (facade, _names) = translating(&running).await?;
+    let serving = Serving::start(facade, lane, None).await?;
+    let ack = serving.send(&message("2.5.1", orders)).await?;
     assert_eq!(
         vec![format!("MSA|AA|{CONTROL_ID}")],
         segments(&ack, "MSA"),
         "{ack}"
     );
     let mut found = compositions(&running).await?;
+    serving.stop().await?;
     running.stop().await?;
     let one = found.pop().ok_or("a composition")?;
     assert!(found.is_empty(), "one report: {found:?}");
@@ -192,23 +201,14 @@ async fn the_map_of_the_site_reads_a_code_that_says_it_is_local() -> Result<(), 
     let mut lane = face_settings(true);
     lane.source()["test_code_system"] = json!(system);
     lane.source()["test_concept_map"] = json!("https://example.org/fhir/ConceptMap/local-tests");
-    let (running, _) = started_as(lane).await?;
     let report = [
         order("FILLED-1"),
         String::from("OBX|1|NM|K^Kalium^L||5.4|mmol/L|||||F"),
     ];
-    let ack = running.send(&message("2.5.1", &report)).await?;
-    assert_eq!(
-        vec![format!("MSA|AA|{CONTROL_ID}")],
-        segments(&ack, "MSA"),
-        "{ack}"
-    );
-    let found = compositions(&running).await?;
-    running.stop().await?;
-    let composition = found.first().ok_or("a composition")?;
+    let (_, composition) = answered_to(lane, &report).await?;
     assert_eq!(
         vec![coded("Kalium", "2823-3", "http://loinc.org")],
-        names(composition)
+        names(&composition)
     );
     Ok(())
 }

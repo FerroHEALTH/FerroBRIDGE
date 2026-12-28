@@ -15,6 +15,7 @@ use fhir_types::codec::Value;
 use fhirconnect::engine::origin::OriginalContent;
 
 use crate::facade::engine::Attribution;
+use crate::facade::handlers::subset::without_belonging;
 use crate::identity::ExternalResourceId;
 use crate::identity::IdError;
 use crate::identity::subject::Subject;
@@ -178,6 +179,8 @@ impl Inbound {
                     .map(str::to_owned)
                     .collect()
             });
+        // The words of a read that go with a result are no part of what a sender says.
+        let document = without_belonging(&document).unwrap_or(document);
         Ok(Self {
             document,
             resource_type,

@@ -55,6 +55,7 @@ mod mapping_adl;
 mod mapping_check;
 mod mapping_claims;
 mod mapping_walk;
+mod memory_store;
 mod misfiled;
 mod older_pseudonyms;
 mod omop;

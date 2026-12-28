@@ -36,6 +36,7 @@ use crate::facade::Facade;
 use crate::facade::engine;
 use crate::facade::handlers::alert;
 use crate::facade::handlers::complete;
+use crate::facade::handlers::disputed;
 use crate::facade::handlers::narrative;
 use crate::facade::handlers::not_given;
 use crate::facade::handlers::subset;
@@ -44,6 +45,7 @@ use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::status;
+use crate::hl7v2::correction::sentence;
 use crate::identity::FhirResourceId;
 use crate::identity::created::CreatedIdentities;
 use crate::identity::record::CompositionBinding;
@@ -535,9 +537,11 @@ async fn produce(
     if let Value::Object(body) = &mut value {
         narrative::fill(body, composition, &warnings);
     }
+    let sentences = sentence::shown_in(composition.value());
     for resource in std::iter::once(&mut value).chain(&mut created) {
         if let Value::Object(body) = resource {
             unshown::fill(body, (index, composition), &warnings);
+            disputed::note(body, &sentences);
             alert::settle(body, composition, &jiff::Timestamp::now());
         }
     }
@@ -703,11 +707,16 @@ pub(crate) const fn loss_kind(loss: &Loss) -> &'static str {
         Loss::Absent { .. } => "absent",
         Loss::AnotherSubject { .. } => "another-subject",
         Loss::Unread { .. } => "unread",
+        Loss::Beside { .. } => "beside",
         Loss::NotStored => "not-stored",
+        Loss::Corrected => "corrected",
         Loss::PartyParts { .. } => "party-parts",
         Loss::InWords => "in-words",
         Loss::FurtherAuthor => "further-author",
         Loss::Replaced { .. } => "replaced",
+        Loss::LeftOut { .. } => "left-out",
+        Loss::DayKept => "day-kept",
+        Loss::QuoteChanged { .. } => "quote-changed",
         Loss::DisplayWarned { .. } => "display-warned",
     }
 }

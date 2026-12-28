@@ -32,10 +32,11 @@ use crate::facade::Facade;
 use crate::failures::queue::{Queue, kept_keys};
 use crate::failures::{Failed, Link};
 use crate::identity::PersonId;
+use crate::identity::erased::Forgets as _;
 use crate::identity::person::Person;
 use crate::identity::state::StateStore;
 use crate::identity::state::misfiled::Held;
-use crate::identity::store::{NumbersOf, Store as _, StoreError};
+use crate::identity::store::{Store as _, StoreError};
 use crate::identity_source::PseudonymError;
 use crate::store::lease::{self, Kept, LeaseError};
 use judge::{NumberKey, Verdict};
@@ -132,6 +133,23 @@ fn found_at(record_key: &str) -> Option<(&str, &str)> {
     parts.next().map(|_person| (ehr, container))
 }
 
+/// Returns whether the move of the composition the entry `record_key` names stopped half
+/// way. Such an entry is ended by a move and never dismissed: without an open entry
+/// nobody could end the move.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] when the store cannot be read.
+pub async fn is_half_way(
+    connection: &mut sqlx::PgConnection,
+    record_key: &str,
+) -> Result<bool, sqlx::Error> {
+    match found_at(record_key) {
+        Some((_, container)) => StateStore::is_moving(connection, container).await,
+        None => Ok(false),
+    }
+}
+
 impl Misfiled {
     /// Returns the check over the identity map of `store` and what `facade`
     /// reaches.
@@ -208,7 +226,7 @@ impl Misfiled {
         for number in numbers {
             match identity.recorded(number, &OnBehalfOf::System).await {
                 Err(PseudonymError::NotFound { .. } | PseudonymError::DomainUnknown { .. }) => {
-                    self.map.forget_numbers(NumbersOf::Number(number)).await?;
+                    self.map.forget_patient(number).await?;
                 }
                 Err(error) if unsettled(&error) => return Err(CheckError::Identity(error)),
                 Ok(_) | Err(PseudonymError::NotOne { .. } | PseudonymError::Undecided { .. }) => {}

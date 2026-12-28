@@ -209,7 +209,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let of_a_report = [REPORT, RESULT].contains(&resource.as_str());
         let held = of_a_report.then(|| fetched.clone());
         let level = self.enter_frame(fetched, binding);
-        self.references.push(literal);
+        self.references.push(literal.clone());
         if let Some(held) = held {
             self.resolved.insert(self.references.clone(), held);
         }
@@ -217,7 +217,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let ran = self.takes_place(mappings, &inner);
         self.references.pop();
         self.leave_frame();
-        if !ran? {
+        if !ran.map_err(|refused| refused.of_referenced(literal))? {
             let location = self.locate(mapping, input);
             self.warnings.push(Warning::new(
                 Loss::Skipped {
@@ -247,9 +247,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// Returns the resource a literal reference points at, `None` for one the
     /// run cannot reach.
     ///
-    /// A `#id` reference names a resource in the current document's
-    /// `contained` (<https://hl7.org/fhir/R4/references.html#contained>); any
-    /// other goes to the reference source.
+    /// A `#id` reference names a resource in the current document's `contained`, or,
+    /// from a contained resource, one beside it: "Contained resources SHALL NOT contain
+    /// additional contained resources" and refer to each other through the one that
+    /// contains them (<https://hl7.org/fhir/R4/references.html#contained>). Any other
+    /// goes to the reference source.
     pub(super) fn target_of(
         &self,
         mapping: &Mapping,
@@ -261,7 +263,15 @@ impl<T: Table + ?Sized> Run<'_, T> {
             source: Box::new(source),
         };
         if literal.starts_with('#') {
-            return Ok(contained(&self.fhir, literal).cloned());
+            let beside = || {
+                self.frames
+                    .iter()
+                    .rev()
+                    .zip(self.references.iter().rev())
+                    .take_while(|(_, entered)| entered.starts_with('#'))
+                    .find_map(|(frame, _)| contained(&frame.document, literal))
+            };
+            return Ok(contained(&self.fhir, literal).or_else(beside).cloned());
         }
         self.seams
             .references()

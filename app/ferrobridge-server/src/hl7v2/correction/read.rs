@@ -16,7 +16,9 @@ use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use jiff::Timestamp;
 
-use super::plan::{Said, Status};
+use super::plan::Said;
+use super::plan::status::Status;
+use super::quantity::{OF_THE_VALUE, both, fills, joined, number_of, quantity_of, value_of};
 use crate::hl7v2::absent;
 use crate::hl7v2::layout::Layout;
 use crate::hl7v2::measured::{Stated, stated};
@@ -25,6 +27,7 @@ use crate::hl7v2::pending;
 use crate::hl7v2::said::{component, digest, named, number};
 use crate::hl7v2::status::NULL;
 use crate::hl7v2::times;
+use crate::hl7v2::units::{self, Given};
 use crate::identity::placed::{Digest, Issuer};
 use crate::identity::result::{Apart, Mark, Measured, Stored};
 use crate::identity::store::Store;
@@ -34,12 +37,6 @@ const TEST: &str = "placed.result.test";
 
 /// What the digest of a test and its sub-ID is taken for.
 const WHAT: &str = "placed.result.what";
-
-/// What the digest of a value is taken for.
-const VALUE: &str = "placed.result.value";
-
-/// What the digest of a number without its unit is taken for.
-const NUMBER: &str = "placed.result.number";
 
 /// What the digest of the device that measured a result is taken for.
 const DEVICE: &str = "placed.result.device";
@@ -52,10 +49,6 @@ const CONTENT: &str = "placed.result.content";
 
 /// What the digest of a time is taken for.
 const TIME: &str = "placed.result.time";
-
-/// The fields of an OBX that are its value: the type (OBX-2), the value
-/// (OBX-5) and the unit (OBX-6).
-const OF_THE_VALUE: [usize; 3] = [2, 5, 6];
 
 /// The fields of an OBX that say nothing of the result: the counter (OBX-1),
 /// and the status (OBX-11) and the time (OBX-14), which are read on their own.
@@ -109,25 +102,21 @@ pub enum Written {
 impl Unit {
     /// Whether the value it names is the one of `stored`, or none.
     ///
-    /// Words where a number stands name no value, and a number without a unit is
-    /// held against the number alone.
+    /// Words where a number stands name no value. A number is the same one with its unit in one
+    /// of the two alone.
     // NOTE: no specification governs this: our own design; HL7 table 0085 says nothing of what a
     // result that is taken back holds in OBX-5.
     pub(super) fn names(&self, stored: &Stored) -> bool {
-        let value = &self.said.value;
-        value.is_none()
-            || *value == stored.value
-            || match self.written {
-                Written::Words => stored.number.is_some(),
-                Written::Bare => is_one(self.said.number.as_ref(), stored.number.as_ref()),
-                Written::Whole => false,
-            }
+        self.said.value.is_none()
+            || self.said.wording().is_one_value(stored.wording())
+            || (self.written == Written::Words && stored.number.is_some())
     }
 
     /// Whether it names a value, and that can be the one of `stored`: the same, or
     /// the same number.
     pub(super) fn can_name(&self, stored: &Stored) -> bool {
-        is_one(self.said.value.as_ref(), stored.value.as_ref())
+        let is_same = self.said.wording().is_same_value(stored.wording());
+        (self.said.value.is_some() && is_same)
             || is_one(self.said.number.as_ref(), stored.number.as_ref())
     }
 }
@@ -242,6 +231,7 @@ pub fn orders<'a>(
         if let Some(first) = unit.segments.iter().find(|place| texts.contains(place)) {
             let text = unit.said.value.take();
             unit.said.values.clear();
+            unit.said.quantities = None;
             unit.pending = text.map(|text| (text, pending::key(sender, control_id, *first)));
         }
     }
@@ -269,7 +259,10 @@ impl Read<'_> {
     /// Whether the field at `position` says something of the result.
     fn says(&self, position: usize) -> bool {
         let is_void = absent::is_bare(self.segment) && OF_A_VALUE.contains(&position);
-        !BESIDE.contains(&position) && !is_void
+        let is_no_unit = position == 6
+            && units::is_measured(self.segment)
+            && units::given(self.segment) == Given::No;
+        !BESIDE.contains(&position) && !is_void && !is_no_unit
     }
 
     /// Whether a reader judges the result by the field at `position`. The words of a test
@@ -291,15 +284,10 @@ fn add<'a>(
     let measured = time.map(|time| measured_at(store, time));
     let what = digest(store, WHAT, test_of(segment));
     let valued = segment.field(5).is_some_and(Field::is_valued) && !line.has_words;
-    let value = valued.then(|| {
-        digest(
-            store,
-            VALUE,
-            OF_THE_VALUE.map(|field| written(segment, field)),
-        )
-    });
+    let value = valued.then(|| value_of(store, segment));
     let (number, how) = number_of(store, segment);
     let number = number.filter(|_| valued);
+    let fills = (value.as_ref()).map_or_else(Vec::new, |_| fills(store, segment));
     let clears = written(segment, 5) == NULL;
     let comments: Vec<String> = comments
         .flat_map(|comment| named(comment).filter(|(position, _)| *position != 1))
@@ -315,6 +303,11 @@ fn add<'a>(
     };
     let content = |part| taken(part, &|position| line.says(position));
     let read = |part| taken(part, &|position| line.is_judged_by(position));
+    let quantities = |part: usize| {
+        let parts = named(segment).filter(|(position, _)| OF_THE_VALUE.contains(position));
+        let parts = parts.map(|(_, text)| digest(store, CONTENT, [part.to_string(), text]));
+        quantity_of(store, segment, (value.as_ref()?, parts.collect()))
+    };
     let noted = line.has_words || !comments.is_empty();
     let device = (!line.device.is_empty()).then(|| digest(store, DEVICE, [line.device]));
     let status = Status::of(segment.text(11));
@@ -350,9 +343,12 @@ fn add<'a>(
                 what,
                 apart: None,
                 values: value.iter().cloned().collect(),
+                quantities: quantities(0),
                 verified,
                 value,
                 number,
+                is_bare: how == Written::Bare,
+                fills,
                 clears,
                 content: content(0),
                 mark: Mark {
@@ -371,9 +367,12 @@ fn add<'a>(
     unit.noted |= noted;
     unit.said.values.extend(value.clone());
     unit.said.verified.extend(verified);
+    let stands = (unit.said.value.as_ref(), unit.said.quantities.take());
+    unit.said.quantities = joined(store, stands, (value.as_ref(), quantities(part)));
     unit.said.value = both(store, unit.said.value.take(), value);
     // A value in parts is no number.
     unit.said.number = None;
+    unit.said.fills.clear();
     if unit.written != how {
         unit.written = Written::Whole;
     }
@@ -508,47 +507,6 @@ fn withdraws(result: &Segment) -> bool {
     status.is_some_and(|status| origin::WITHDRAWN.contains(&status))
 }
 
-/// Returns the digest of the number `result` holds without its unit, `None` for
-/// another value, and how the value is written.
-fn number_of(store: &dyn Store, result: &Segment) -> (Option<Digest>, Written) {
-    let kind = result.text(2).unwrap_or_default();
-    let value = written(result, 5);
-    let number = ["NM", "ST"].contains(&kind).then(|| canonical(value));
-    let number = number.flatten();
-    let is_text = ["NM", "ST", "TX", "FT"].contains(&kind);
-    let how = if number.is_some() && !result.field(6).is_some_and(Field::is_valued) {
-        Written::Bare
-    } else if is_text && !value.is_empty() && !value.contains(char::is_numeric) {
-        Written::Words
-    } else {
-        Written::Whole
-    };
-    (number.map(|number| digest(store, NUMBER, [number])), how)
-}
-
-/// Returns the number `text` writes in its one shortest form, `None` when it is
-/// none.
-// NOTE: HL7 v2.5.1 chapter 2A, `NM`: "Leading zeros, or trailing zeros after a decimal point, are
-// not significant."
-fn canonical(text: &str) -> Option<String> {
-    let (sign, digits) = match text.strip_prefix('-') {
-        Some(digits) => ("-", digits),
-        None => ("", text.strip_prefix('+').unwrap_or(text)),
-    };
-    let (whole, part) = digits.split_once('.').unwrap_or((digits, ""));
-    let is_number = |text: &str| text.bytes().all(|byte| byte.is_ascii_digit());
-    if (whole.is_empty() && part.is_empty()) || !is_number(whole) || !is_number(part) {
-        return None;
-    }
-    let (whole, part) = (whole.trim_start_matches('0'), part.trim_end_matches('0'));
-    let sign = if whole.is_empty() && part.is_empty() {
-        ""
-    } else {
-        sign
-    };
-    Some(format!("{sign}{whole}.{part}"))
-}
-
 /// Sets the results `order` takes back apart from those it brings.
 ///
 /// One that comes with its replacement, final in full or in a part and with a value, is
@@ -624,18 +582,8 @@ fn measured_at(store: &dyn Store, time: &Stated) -> Measured {
     }
 }
 
-/// Returns the digest of a value in two parts, or of the one part there is.
-fn both(store: &dyn Store, first: Option<Digest>, next: Option<Digest>) -> Option<Digest> {
-    match (first, next) {
-        (Some(first), Some(next)) => {
-            Some(digest(store, VALUE, [first.to_string(), next.to_string()]))
-        }
-        (one, other) => one.or(other),
-    }
-}
-
 /// Returns what the message wrote in the field of `segment` at `position`.
-fn written(segment: &Segment, position: usize) -> &str {
+pub(super) fn written(segment: &Segment, position: usize) -> &str {
     segment.field(position).map_or("", Field::written)
 }
 
@@ -707,7 +655,7 @@ mod tests {
     use ferrobridge_hl7v2::map::zone::Zones;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::{canonical, codes, lines, orders};
+    use super::{codes, lines, orders};
     use crate::identity::store::MemoryStore;
 
     /// The number of each order of a message of `kind`, with its OBX segments.
@@ -764,20 +712,6 @@ mod tests {
             };
             assert_eq!(is_one, first.of == second.of, "{tests:?}");
             assert_eq!(Some(&code), codes(&message).last(), "{tests:?}");
-        }
-    }
-
-    #[test]
-    fn a_number_is_the_same_with_and_without_its_zeros() {
-        for text in ["5.4", "5.40", "05.4", "+5.4"] {
-            assert_eq!(canonical("5.4"), canonical(text), "{text}");
-        }
-        assert_eq!(canonical("0"), canonical("-0.0"));
-        for text in ["9.8", "-5.4", "54"] {
-            assert_ne!(canonical("5.4"), canonical(text), "{text}");
-        }
-        for text in ["", ".", "<5.4", "5,4", "withdrawn", "5.4.1"] {
-            assert_eq!(None, canonical(text), "{text}");
         }
     }
 

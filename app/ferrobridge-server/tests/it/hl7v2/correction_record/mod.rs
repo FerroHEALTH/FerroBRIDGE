@@ -18,12 +18,15 @@ mod another;
 mod apart;
 mod beside;
 mod devices;
+mod disputed;
 mod doctors;
+mod ended;
 mod ids;
+mod inr;
 mod kept;
 mod local_codes;
 mod merged;
-mod moved;
+pub(super) mod moved;
 mod none;
 mod partly;
 mod pending;
@@ -33,6 +36,7 @@ mod specimens;
 mod statuses;
 mod times;
 mod tried;
+mod unitless;
 mod untold;
 mod withdrawn;
 
@@ -286,12 +290,7 @@ impl Laboratory {
             },
         );
         let facade = Arc::new(facade.with_translator(Translator::new(Some(term))));
-        let mut lane = face_settings(false);
-        lane.source()["profiles"] = json!({ "DiagnosticReport": PROFILE });
-        let source = super::trial::source(&lane, true)?;
-        let routes = lane.routes()?;
-        let wiring = (lane.listeners, routes, lane.inbox, failures);
-        let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
+        let (serving, source) = Self::serve(Arc::clone(&facade), failures).await?;
         Ok(Some(Self {
             cdr,
             answering: (pix, names),
@@ -299,6 +298,21 @@ impl Laboratory {
             serving,
             source,
         }))
+    }
+
+    /// Starts the face over `facade`, with `failures` as the queue, and returns it with the
+    /// source its messages are tried as.
+    async fn serve(
+        facade: Arc<Facade>,
+        failures: Option<Arc<Queue>>,
+    ) -> Result<(Serving, Arc<Source>), Box<dyn Error>> {
+        let mut lane = face_settings(false);
+        lane.source()["profiles"] = json!({ "DiagnosticReport": PROFILE });
+        let source = super::trial::source(&lane, true)?;
+        let routes = lane.routes()?;
+        let wiring = (lane.listeners, routes, lane.inbox, failures);
+        let serving = Serving::start_routed(facade, wiring, None).await?;
+        Ok((serving, source))
     }
 
     /// Sends `oru` and returns the code it is answered with and the answer.

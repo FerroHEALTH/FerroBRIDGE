@@ -23,6 +23,7 @@ use crate::facade::Facade;
 use crate::hl7v2::exchange::Run;
 use crate::identity::allergy::Allergy;
 use crate::identity::placed::Key;
+use crate::identity::store::Store;
 
 /// The allergies of a patient, and what those of a message are among them.
 pub(super) struct Against {
@@ -64,6 +65,17 @@ fn signs(one: &Allergy) -> impl Iterator<Item = String> + '_ {
         .map(|(kind, digest)| format!("{}/{kind}/{digest}", one.sender))
 }
 
+/// Returns the names `one`, an allergy of `patient`, is claimed by.
+fn names_of(store: &dyn Store, patient: Patient<'_>, one: &Allergy) -> Vec<String> {
+    let mut names = Vec::new();
+    for sign in signs(one) {
+        names.push(format!("{}/{sign}", patient.name));
+        let one = Of::Allergy(sign);
+        names.extend(patient.ehrs.iter().map(|ehr| one.name(store, ehr)));
+    }
+    names
+}
+
 impl Settling<'_> {
     /// Holds the allergies `stated` of a message against those of its `patient`, each new
     /// one claimed in every replica unless the message is only tried.
@@ -78,6 +90,10 @@ impl Settling<'_> {
         stated: &[&Said],
         (run, latest): (Run, Instant),
     ) -> Result<Against, Unsettled> {
+        let stated_names = stated.iter();
+        let stated_names =
+            stated_names.flat_map(|one| names_of(facade.store(), patient, &one.allergy));
+        self.names.extend(stated_names);
         let mut asked: BTreeSet<usize> = BTreeSet::new();
         let mut earlier: BTreeMap<usize, Earlier> = BTreeMap::new();
         loop {
@@ -122,13 +138,9 @@ impl Settling<'_> {
         // In the order of their names, so that no two messages wait for each other.
         let mut names: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
         for index in new.iter().copied() {
-            for sign in signs_of(index) {
-                let by_number = format!("{}/{sign}", patient.name);
-                let one = Of::Allergy(sign);
-                let by_ehr = (patient.ehrs.iter()).map(|ehr| one.name(facade.store(), ehr));
-                for name in by_ehr.chain([by_number]) {
-                    names.entry(name).or_default().insert(index);
-                }
+            let one = stated.get(index).into_iter();
+            for name in one.flat_map(|one| names_of(facade.store(), patient, &one.allergy)) {
+                names.entry(name).or_default().insert(index);
             }
         }
         let mut earlier: BTreeMap<usize, Earlier> = BTreeMap::new();

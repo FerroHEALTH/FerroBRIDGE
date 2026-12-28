@@ -82,7 +82,7 @@ read and committed. Its document:
 |---|---|---|
 | `routes` | none, at least one | Each sender: `sending_application` (MSH-3) and `sending_facility` (MSH-4), each a namespace id (HD.1) or `^<universal id>^<type>` (HD.2 and HD.3), bound to the `certificate_subject` its client certificate carries in its subject alternative name, to `source_cidrs` (networks in CIDR notation) for a device on the plain listener, or to both, in which case a connection must prove both. Leave `sending_facility` out for a sender that sends MSH-4 empty, as many analysers do: the route then takes the messages with an empty MSH-4 and no other. A sender is routed by one source at a time; a facility a composition names is one of the routes' facilities |
 | `origin` | `clinician` | `device` for an analyser feed with no human, whose results commit as acts of the device |
-| `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`; named with `origin = "device"` and only then |
+| `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`. Required with `origin = "device"`. For another sender it names the sending system as the author of [a visit that names no clinician](#a-visit-that-names-no-clinician) |
 | `profiles` | `{}` | Each R4 resource type to the profile a resource of that type claims in `meta.profile` when the guide's maps wrote none. Empty, the resources go to the [shipped HL7 v2 sets](#what-a-site-needs-before-a-message-is-stored) this bridge runs |
 | `patient_domains` | none, at least one | The identifier systems the senders' patients are numbered in, each an absolute URI, in the order a patient's identifiers are chosen by. They count for this source alone |
 | `unmapped_entries` | `skip_and_count` | What an entry no program maps does: `skip_and_count` commits the others, `refuse` refuses the message |
@@ -95,6 +95,7 @@ read and committed. Its document:
 | `test_concept_map` | none | The URL of the `ConceptMap` on the terminology server that translates the codes of `test_code_system`, and named with it only |
 | `time_zone` | none | The time zone of the senders, a name of the IANA database such as `Europe/Amsterdam`, never an offset ([times without a time zone](#times-without-a-time-zone)); unset, a message with a time that names no zone is refused and can be sent again |
 | `control_marks` | `[]` | The places this sender marks a quality control in, beside the standard's: each a `segment`, a `field`, a `component` (the first unless named) and the `value` that marks a control ([production messages alone](#production-messages-alone)) |
+| `tests_without_unit` | `[]` | The tests that have no unit, such as an INR, each by the `code` and the coding `system` of OBX-3 ([tests without a unit](#tests-without-a-unit)) |
 | `log_outcomes` | `false` | Whether an `AE` or `AR` also logs the counted outcomes of the run, by kind, at debug level |
 
 ```json
@@ -451,12 +452,13 @@ the patient with the identity source and ensure its one EHR
   and PID-30 now.
 - **A field that is left out takes nothing away in the patient index** (HL7 v2.4
   §2.7), although the index is updated as a whole:
-  - With one instance of FerroBRIDGE, two messages about one patient are read one after
-    the other. With two or more, an A03 with the death and an A08 without it that arrive at
-    the same moment at different instances can both be read before either is written. The
-    index can then miss the death until the next message about the patient
-    ([#3427](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3427)). Send all messages
-    of one sender to one instance to rule it out.
+  - Two messages about one patient are read one after the other, also when they arrive at
+    the same moment at two instances of FerroBRIDGE. A message that waited longer than ten
+    seconds for the other one is answered `AR`, and its `ERR` says that another message
+    about the patient is still being stored: send it again. Let your interface engine
+    repeat a message on `AR`. A message that failed half way holds the patient until it is
+    sent again, for five minutes at most. When it is never sent again, the next update
+    that leaves the death out can reach the index without it, and without a warning.
   - A death that stands goes along with a message that does not name it. An A01, A04,
     A05, A08, A28 or A31 that leaves it out is answered with a warning at PID-30 that
     the patient stays recorded as dead. If the patient lives, send `N` or `""` in
@@ -529,8 +531,14 @@ a visit without a number and for a planned one, where the `ERR` says which it is
 | A12 | Takes back the transfer that happened at its EVN-6, or without EVN-6 the last one: the patient is at the place it names (PV1-3) |
 | A03 | Ends it |
 | A13 | Takes the end back, and a death the discharge stated |
+| A06, A07 | An outpatient is admitted, or an inpatient becomes an outpatient: changes the class, the place and what else the message names. The visit goes on and [keeps its start](#an-admission-during-a-visit). An MRG-5 that is not PV1-19 is refused. So is an MRG-3 that is neither PV1-19 nor PID-18, when the bridge knows no visit under PV1-19 |
 | A08 | Changes what the message names |
-| A11 | Withdraws it: a deletion, and the earlier versions stay readable. A visit another application wrote into stays, and the message is refused |
+| A11 | Withdraws it: a deletion, and the earlier versions stay readable. A visit another application wrote into stays, and the message is refused. So does one whose patient an A06 admitted since: send an A07 for an admission that did not take place |
+
+No other ADT message changes a visit. One about a visit, such as a planned admission (A05), a
+leave (A21, A22) or a change of a doctor (A54), stores nothing of it. When the message brings
+something else that is stored, the `AA` has a warning at PV1-19 that says so, and without that
+the message is answered `AE` with the same words.
 
 A visit that no A03 ends stays open: over FHIR it reads as `in-progress`, also after years, and also
 when the patient has died. That holds for a clinic visit opened by an A04 too. Send an A03 for each
@@ -543,13 +551,27 @@ visit, with the time it ended in PV1-45.
   message changes nothing a newer one set, and is answered `AA`. Of two messages with
   the same EVN-2 the one that was made last (MSH-7) counts as the newer one. When those
   are the same too, the order of arrival decides.
-- **The place** is ordered by when each event happened (EVN-6, or EVN-2 without it), so
-  a transfer entered late moves nobody back to a ward they left. Only an admission and
-  a transfer have a time here: an A08 that names the ward again does not hide a
+- **The class and the place** are those of the last event to happen, which can be entered long
+  after it. An event happened at its EVN-6. Without one an A01, A04 or A06 happened at its PV1-44
+  and an A03 at its PV1-45, and else the time of entry stands in (EVN-2). A PV1-44 later than the
+  EVN-2 of its message is a planned or rounded hour and orders nothing. Nor does one of an A01 or A06
+  that is the time of the arrival or lies before it. An A08 that names another class corrects it
+  whenever its event was. When a late message shows that an earlier one had the right class, the class
+  waits for the next message that names it.
+- **To correct the class of a visit, send an A08.** An A01 or A04 sent again with its old PV1-44 does
+  not correct it.
+- **An A01 or A06 whose PV1-44 is midnight,** because only the day was typed, counts from midnight when
+  no message states the arrival. After a transfer in the emergency department the record can then keep
+  that place. The message gets a warning at PV1-3 and is listed as `visit-place-differs`: send an A02.
+  Better: let the sender leave PV1-44 empty when it does not know the hour.
+- **The place** goes by when each event happened, so
+  a transfer entered late moves nobody back to a ward they left. Only an arrival, an admission,
+  a transfer and a change of class have a time here: an A08 that names the ward again does not hide a
   transfer that is entered after it. A bed an A08 named goes with the transfer that is
   cancelled. The record holds one
   place, and its `FEEDER_AUDIT` says since when the patient is there
-  (`visit-place-since`) and which field said so. The places before it are in the
+  (`visit-place-since`) and which field said so. An A06 or A07 that names a place counts as
+  an event at its own hour too, so a transfer of before it moves nobody. The places before it are in the
   earlier versions of the composition. An A01 or A04 that arrives after a transfer,
   or after an A08 or another message that named a new place, moves the patient when it is
   another admission: it says in EVN-6, or in a PV1-44 the
@@ -560,7 +582,11 @@ visit, with the time it ended in PV1-45.
   running when the site connected. When it names another
   place, the `AA` has a warning at PV1-3 and the message is listed as
   `visit-place-differs`: if the patient is there, send an A02. A day without an hour, in
-  EVN-6 or PV1-44, does not say that it was after a move of that day.
+  EVN-6 or PV1-44, does not say that it was after a move of that day. When a message shows that
+  the record has the wrong place and does not name the right one, the record keeps what it shows,
+  and that message is warned of and listed under the same code. So is a transfer that happened
+  before the admission was entered and is entered after it, when the admission does not say when it
+  took place: nobody can tell which was first, and the place of the admission stays.
 - **The start** is PV1-44. Without it the event's own time stands in: EVN-6, or else
   EVN-2. The composition says in its `FEEDER_AUDIT` which one it was, so nobody
   takes the time of entry for a stated admission. The end (PV1-45) works the same.
@@ -589,7 +615,7 @@ A message that does not fit its visit is refused, and is listed under **Failures
 
 | Reason | What it means |
 |---|---|
-| `visit-unknown` | A change to a visit the bridge does not know, without PV1-44 to say when it began |
+| `visit-unknown` | A change to a visit the bridge does not know, without PV1-44 to say when it began. An A06 needs none: the visit began at the admission then |
 | `visit-time-missing` | The message has no readable time for the start, the end or the event |
 | `visit-cancelled` | A change to a visit that was cancelled before |
 | `visit-changed-since` | A cancel of a visit that a later message changed |
@@ -597,7 +623,10 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `visit-ended` | An admission or arrival after the end of the visit |
 | `visit-shared` | A cancel of a visit into which another application wrote |
 | `visit-place-unnamed` | A cancelled transfer that does not say where the patient is |
-| `visit-place-differs` | A cancelled transfer, or an admission sent again after the patient was moved, whose PV1-3 is another place than the one the patient stays at. The message itself is taken |
+| `visit-renumbered` | An A06 or A07 that gives the visit another number. Two visits are not joined |
+| `visit-admitted-since` | A cancel (A11) of a visit in which the patient was admitted (A06), or such an A06 that arrives after the cancel. An A11 withdraws the arrival too. Send an A07 for an admission that did not take place, and an A11 after it only when the patient never came |
+| `visit-place-differs` | A cancelled transfer, or an admission sent again after the patient was moved, whose PV1-3 is another place than the one the patient stays at. Or a message that shows that the patient is at another place than the record says, and does not name it. Or a transfer that happened before the admission was entered, when nobody can tell which was first. Or a new admission (A01, A06) that by its times lies before the last transfer. The message itself is taken |
+| `visit-begins-at-its-end` | A discharge (A03) before the first time the bridge has of the visit, which only says when it was entered. The message is taken, and the visit begins when it ended. Check PV1-45 with its year, and send the A03 again when it is wrong. When it is right, send the A04 with its time in PV1-44 |
 | `death-still-stated` | A cancelled discharge or admission of a patient who stays recorded as dead. |
 | `death-taken-back` | A cancelled discharge that alone stated the death, which is gone with it. |
 | `death-in-visit` | A patient who is not dead, while another visit holds the death. |
@@ -613,14 +642,64 @@ What the rows of a death and of the patient index say of the patient holds when 
 When two messages about one visit arrive at the same moment, one is answered `AR`
 and the sender sends it again.
 
+### An admission during a visit
+
+A patient who comes to the emergency department at 9:00 (A04) and is admitted at 10:00 (A06)
+has one visit, and it began at 9:00. Many systems repeat one PV1-44 in every message. What it
+means depends on the messages the bridge has of the visit, and never on their order of arrival:
+
+- **Without an A06 or A07** PV1-44 is the start of the visit, whichever message has it.
+- **With one** only an arrival states the start: the PV1-44 of an A04 that lies before the change of
+  class, whenever it was entered, or that of an A01 when the visit has no A04. The newest one counts.
+  Without one the start is the time of the A04 or A01 itself (EVN-6, or else EVN-2).
+- **The PV1-44 of every other message** is then the time of admission, also in a message of before
+  the A06, and a corrected one replaces it. One that repeats the arrival says nothing of the
+  admission. Without PV1-44 the A06 itself says when it was. An A07 ends the admission: a later
+  PV1-44 is none.
+- **The arrival comes before the admission.** An A04 with an EVN-2 later than the admission and no
+  EVN-6 or PV1-44 was entered after the fact, so the visit begins at the admission: whoever was
+  admitted at 10:00 was there at 10:00. Such an A04 changes neither the class nor the place.
+- **A discharge** is refused when it lies before an arrival or an admission whose time a message
+  states. An A03 can end a visit before a time of entry (EVN-2). The record then begins the visit when
+  it ended and says so (`visit-start-read-from` `PV1-45`), the sender gets a warning at PV1-45, and the
+  message is listed. Any other message with such a PV1-45, as one of an earlier visit, is refused.
+
+The sender gets a warning at a PV1-44 that is not the start, and nothing is listed.
+
+- The time of admission stands in the `FEEDER_AUDIT` of the visit (`visit-admitted-since`), with
+  the field it was read from. PV1 is kept there as it was sent too. The archetypes of the visit
+  have no element for it, so it is no data value and a FHIR read does not show it.
+- A length of stay counted from the start of the visit has the hours in the emergency department
+  in it.
+- To correct the start, send the A04 again with the right time in PV1-44.
+- An A07 changes the class back. The time of admission stays.
+
 ### A visit that names no clinician
 
 HL7 makes the operator (EVN-5) and the doctors of a visit (PV1-7, PV1-8, PV1-9) optional.
-A CDR can ask for one: FerroEHR stores what a system relays only when it names a
-professional by a number. Ask the sender before you connect it to fill in EVN-5 or PV1-7,
-each with the number (XCN.1) and the authority that gave it (XCN.9). When the CDR refuses
-a visit without one, the message is answered `AE` with code `101` at EVN-5 and PV1-7,
-followed by what the CDR said. A death the message tells still reaches the patient index.
+The composer of a visit that names no operator is then the system that sent it (MSH-3), and
+the record says that nobody stated it. A read over FHIR shows no author then. PV1-7 names who
+treats the patient and not who wrote the message, so that doctor stands in the visit as the
+attending one and never as its author.
+
+Set `device_identifier_issuer` in the source also when your CDR asks for no professional.
+Without it the composer is a name alone, such as `ADT`, and somebody who reads the CDR directly
+cannot see that it is a system and no person. With it the composer has an identifier of the
+type `device`.
+
+A CDR can ask for a professional: FerroEHR stores what a system relays only when it names one
+by a number, or when the system itself is the author under a grant of its own. Choose before
+you connect the sender:
+
+- The sender fills in EVN-5 or PV1-7, each with the number (XCN.1) and the authority that gave
+  it (XCN.9).
+- You set `device_identifier_issuer` in the source, and give FerroBRIDGE's client in FerroEHR a
+  `commit_composition` grant with the origin `device` and that same issuer. The system then
+  stands as the composer with MSH-3 as its identifier, and the visit is stored.
+
+When the CDR refuses a visit all the same, the message is answered `AE` with code `101` at
+EVN-5 and PV1-7, followed by what the CDR said. A death the message tells still reaches the
+patient index.
 
 ### Which discharge disposition is a death
 
@@ -723,9 +802,18 @@ words or in a code nobody knows, since that resource states an allergy by itself
 also where senders write that there is none. A code that says "no known allergy" is refused in
 both. This difference is FerroBRIDGE's own design.
 
-"No known allergies" with a severity or a reaction beside it contradicts itself. In words or an
-unknown code it is stored as an allergy, with both parts to be read
-([#3509](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3509)).
+"No known allergies" with a severity or a reaction beside it contradicts itself. In words, or in a
+code the terminology server does not know, nothing tells it from an allergy such as
+`PEN^Penicillin^L`. So every such allergy with a severity or a reaction is stored, since a missing one
+does more harm. The sender is told each time one is stored, and the failures queue lists it as
+`allergy-stored-in-words`. The queue has one entry for each sender and allergen as it was sent,
+whatever the number of patients. The entry names the composition of the last patient, and its history
+that of each. When the words name an allergen, dismiss the entry: it stays closed for those words of
+that sender. When they say that there is none, delete the
+allergy from the record by hand for each patient in the history of the entry, and have the sender leave
+the severity and the reaction out. Leave the entry open until the sender has done so, and look at its
+history again meanwhile: a dismissed entry asks about no later patient. Without a terminology server no
+code is known, so then each allergen of each sender comes up once.
 
 A message without any `AL1` says nothing of the allergies sent before, so nothing is told
 of them. Two senders that state one allergy give two
@@ -877,7 +965,7 @@ accepts again; it never stops the bridge.
    its ORC and RXA. A composition takes its
    composer from the group its resource came from, and never the name of another
    group. When its group names nobody, the composer is the operator (EVN-5), or else
-   FerroBRIDGE itself, and nobody is its author.
+   the sending system (MSH-3) for a visit and FerroBRIDGE itself for the rest, and nobody is its author.
    The ordering facility (ORC-21), the performing organisation (OBX-23) and the device
    (OBX-18) come from the same group, so a report never stands under the laboratory of
    another one. A group that names no performing organisation has none.
@@ -954,6 +1042,8 @@ sender wrote:
 | A coded element, such as a route, a body site or an abnormal flag | The code and its text as sent, and its system by the URI the terminology server registers for the name the sender gives. A name it does not register stays as sent. A code whose system the message does not name is kept as text alone, since a code means nothing without one |
 | An element with codes of FHIR's own, such as a patient's sex or a priority | The sender's code beside the element, in HL7's extension [`alternate-codes`](http://hl7.org/fhir/StructureDefinition/alternate-codes) |
 | The status of a report or a vaccination, and the yes or no of PID-24 and PID-30 | Nothing: the message is answered `AE` at that field, since the content means something else without it. A result (OBX) without its status is answered `AE` at its value |
+| The status of an order (ORC-1, ORC-5) or an appointment (SCH-25), where a mapping of your own stores orders or appointments | Nothing, since FHIR has neither without a status. In an order message or an appointment message it is answered `AE` with `103` at that field, and nothing is stored. Beside something else, such as the result of the order, the rest is stored, the `AA` has a warning at the field, and the failures queue lists it as `status-not-translated`. The guide names no map for ORC-5, so an order whose status stands there alone follows the same rule |
+| The class of a visit (PV1-2) | The code as sent. The visit is always stored |
 
 The run counts each as `untranslated`. A server that does not answer is another matter:
 the message is answered `AR`, and the sender sends it again. No specification governs a
@@ -1210,6 +1300,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | Fields of a result that change how it is read: its probability (OBX-9), the kind of normal range it is held against, such as one of an age or a sex (OBX-10), the site that was observed (OBX-20) and its mood, such as a goal (OBX-22) | As above |
 | Fields of a specimen that change how its results are read: the modifier of its type (SPM-5), the additives (SPM-6), the modifier of the source site, such as the side (SPM-9), the collection site (SPM-10), the amount (SPM-12), the description (SPM-14), the risk (SPM-16), the availability (SPM-20), the reject reason (SPM-21), the quality (SPM-22), the appropriateness (SPM-23), the condition (SPM-24), and the type and the condition of the container (SPM-27, SPM-28) | As above |
 | Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
+| A second and further doctor, place or facility in one field of PV1, such as PV1-9 | As above. The visit holds the first one, and the warning names the place of each other one |
 | The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look, unless the terminology server says that the code is no death ([how](#which-discharge-disposition-is-a-death)) |
 | The fields of PV1, PV2, PD1, NK1 and IN1 about care or privacy, such as a living will, an advance directive, precautions or the diet | In any message |
 | The role of a contact, such as the emergency contact (NK1-7) | In any message, unless it is `U`, unknown (table 0131) |
@@ -1458,6 +1549,25 @@ rows, the message is not acknowledged. Its sender sends it again:
 - The same message is recognised. Each message names the CONTRIBUTION it is stored in, so
   the CDR refuses it a second time, and the bridge finishes what it began. This needs a
   CDR that keeps the uid it is given, as ITS-REST describes it.
+- When another message stored a part of it meanwhile, also its visit alone, the same message is
+  answered `AA`. The bridge reads the CONTRIBUTION of the first delivery and stores nothing. A
+  part no other message stored is known by its own composition from then on.
+- A composition of it that stands beside what the other message stored gets a warning at
+  MSH-10, and the failures queue lists it as `may-stand-twice` with its kind (visit, allergy,
+  vaccination or letter): look in the record of the patient whether it stands twice, or still
+  says what a later message changed or took away, and delete it by hand then.
+- What the first delivery did not store so is told at its field, and nothing more is done for
+  it. The queue lists it as `left-out-at-first-delivery` for a part the message was stored
+  without, such as an allergy the CDR refused, as `differs-from-first-delivery` for a part that
+  is stored with other content, for example by an earlier mapping, and as
+  `visit-not-withdrawn` for a visit that still stands: correct the record by hand, or have the
+  sender state it in a new message. The entry of an allergy closes when a later message stores
+  it. Dismiss any other one by hand.
+- The bridge asks for the CONTRIBUTION when the CDR refuses its uid, and when the record leaves
+  nothing of a message to store. While the CDR has no answer to that question, the message is
+  answered `AR`. A CDR that refuses it for good, such as with a `403`, holds up no message whose
+  content the record holds already: that is taken, the log says that the bridge could not look,
+  and nobody is told of a second composition. Give the bridge the right to read a CONTRIBUTION.
 - Another message about the same document or patient is answered `AR`. For five minutes it
   is `sent-at-the-same-time`, since the commit may still arrive. After that the bridge asks
   the CDR in the record the first message was written to, whatever patient the new one is
@@ -1545,10 +1655,78 @@ controls.
 | The sender writes | The record holds |
 |---|---|
 | A number with a unit (`NM`, OBX-6) | A quantity |
-| A number without a unit | Nothing yet: the message is refused (#3055) |
+| A number without a unit (`NM`, `SN`), such as an INR or a pH. A coding system alone, `^^UCUM`, is no unit | A text that says so, such as `2.4 (no unit given)`, with its range in words and its flag. The `AA` carries a warning at its OBX-6 |
+| The same of a test the source names as one [without a unit](#tests-without-a-unit) | A quantity with the unit `1` |
+| A number in a text (`ST`) without a unit | The text as it is, `5.4`. Nothing says that the unit is missing (#3055) |
 | A bound in a numeric field, such as `<5` | A quantity with the bound |
 | A text (`ST`, `TX`, `FT`) with a unit | The text with the unit after it, such as `4.85 mmol/L`: the unit's text (OBX-6.2) or else its code, and once when the text has it already |
 | Any other value with a unit | The value. The unit is counted as `unmapped-field` |
+
+A message does not say whether a value has no unit or somebody forgot it, and HL7
+v2.5.1 §7.4.2.6 asks one only of a value on a continuous scale. An openEHR quantity
+cannot leave its unit out, so the number is stored as a text and no unit is made up.
+A query on numbers, such as a trend, does not find it, and a FHIR reader gets it as
+`valueString`.
+
+An empty field says nothing of what stands (§2.5.3). So for one result that stands as
+final:
+
+| Stands | Comes as `F` | The record |
+|---|---|---|
+| The number without a unit | The same number with one | Holds it with its unit, in a new version, without `C` |
+| The number with a unit | The same number without one | Keeps it as it stands. The `AA` says so at OBX-6 |
+| Either | Another number, or another range, flag or method beside it | Keeps what it holds, until the laboratory sends a `C` |
+
+A withdrawal finds the number either way.
+
+### Tests without a unit
+
+A person at the laboratory knows which tests have no unit. Name them in the source, by
+the code and the coding system the sender writes in OBX-3:
+
+```json
+{
+  "tests_without_unit": [
+    { "code": "34714-6", "system": "LN" },
+    { "code": "2744-1", "system": "LN" },
+    { "code": "1759-0", "system": "LN" }
+  ]
+}
+```
+
+Take the codes from the list of your own source (below) and not from this page: a
+laboratory that sends the INR in plasma (6301-6) sees no change from the first line. These
+three are LOINC codes: the
+[INR in blood by coagulation assay](https://loinc.org/34714-6), the
+[pH of arterial blood](https://loinc.org/2744-1) and the
+[albumin/globulin mass ratio in serum or plasma](https://loinc.org/1759-0). FerroBRIDGE
+names no test of its own.
+
+- An empty OBX-6 of such a test gives a quantity with the unit `1`, the unity of
+  [UCUM](https://ucum.org/ucum) (§18), without a warning. Its reference range gets limits,
+  and a FHIR reader a `valueQuantity`.
+- **A unit the sender does give stands.** A graph of the INR can then hold `1` and
+  `{INR}`, which are two units to a program that compares them.
+- `system` is empty (`""`) for a sender that writes no coding system. The code can also be
+  the alternate one (OBX-3.4 and OBX-3.6). A name never counts.
+- Leave out what has a unit that somebody can forget: a ratio of two amounts such as
+  albumin/creatinine (mg/g or mg/mmol), a per cent, a count.
+- A setting changes nothing in the record. A result that was stored as a text becomes a
+  quantity when a new message brings the same number. Until then a graph starts on the day
+  the test was named, so show the texts beside it.
+
+To see what to name, ask the operator API for the tests of the source that came without a
+unit, each by its code with the number of messages:
+[`GET /operator/sources/{id}/tests-without-unit`](operator-api.md#get-operatorsourcesidtests-without-unit).
+A test whose unit was forgotten stands on that list too, so ask the laboratory about each
+one before you name it.
+
+**A test that was named by mistake:**
+
+1. Remove it from the source.
+2. Find what stands with an AQL query on its code and `value/units = '1'`.
+3. When the laboratory sends such a result again without a unit, it becomes the text again,
+   and with a unit it gets that unit. Correct the others by hand.
 
 ### Results that belong together
 
@@ -1754,8 +1932,8 @@ twenty-nine are stored, and that one is not.
 
 **Read these entries of the failures queue every day.** The answer is `AA`, so a laboratory
 that does not read the `ERR` takes a correction (`C`) or a withdrawal (`D`, `W`) in it as
-made. It was not made: the old value still stands, and the queue alone says so at the
-hospital.
+made. It was not made: the old value still stands. The report calls it in dispute, and the
+queue has the reason.
 
 - **The sender** gets `AA` with a warning (`W`) at that OBX, before any other `ERR`. HL7
   v2.5.1 has one code for a whole message (§2.9.2.2). After an `AE` many senders send the
@@ -1768,10 +1946,32 @@ hospital.
 - **The record** keeps what it held of that test. A result of several OBX is held back whole.
 - **A test the record holds nothing of** stands by its name when the message alone shows what
   is wrong: `X` or `I` with a value, no status, OBX-11 `U`, a value or a code that cannot be
-  stored, or a time (OBX-14) that is none. It has no value, the status Registered and the
+  stored, also when only the mapping finds that out (the warning and the entry then say its
+  reason), or a time (OBX-14) that is none. It has no value, the status Registered and the
   comment "FerroBRIDGE: a result of this test arrived and was not stored. Ask the
   laboratory.", so the report is Partial. The right result takes its place without `C` and
-  closes the entry. Any other entry stays open until a person closes it.
+  closes the entry.
+- **A value in dispute** stands as the laboratory verified it. When the refused result says
+  something else about it (another value, `X`, `""`, or a correction or withdrawal that was not
+  made), the report is Partial and has the comment "FerroBRIDGE: the laboratory sent something
+  else about Potassium, and it was not stored. What this report says of it may not hold. Ask the
+  laboratory." When other results were held back with it, the comment says "Potassium and the
+  results that belong to it". The same value with another comment, range or method is in the
+  queue alone, and so is the same number with its unit in one of the two alone.
+- **Over FHIR** the `DiagnosticReport` is `partial` and has the comment as an extension, and the
+  `Observation` of that test has the same words as a `note`, also when it is read or found alone.
+  Its status stays the one the laboratory gave.
+- **The same number written otherwise** is the same value: 5.40 and 5.4. The unit has to be written
+  the same or have the same UCUM code (`mmol/L^^UCUM`); nothing is converted and no unit is
+  guessed. `5,4` is no number in HL7 v2, so it is a text and another value than 5.4. A result
+  stored by an earlier release is compared as it was written. A unit that one of the two
+  messages alone gives says nothing against the other ([above](#a-number-with-and-without-its-unit)).
+- **The dispute ends** when the laboratory corrects or withdraws the test in a later message, or
+  sends the final result of one that was not final, or when a person dismisses the entry after
+  asking. The comment goes in a new version of the report, and the entry closes after that one is
+  stored. A report that somebody changed in the
+  CDR by hand is not touched: an entry stays open, and says so, while the report still has the
+  comment about its test. Another dispute of the same report keeps none open.
 - **What is about the held result** is held back with it, so an antibiogram does not stand
   beside another organism of the record than the one its message names:
   - each order whose parent result (OBR-26) it is. An order that names another order of the
@@ -1801,6 +2001,15 @@ The message is still refused whole, with `AE`, when
   with the next report;
 - a mapping of your own stores no status, so a line without a value would read as final;
 - the bridge keeps no failures queue, so nobody at the hospital would hear of the result.
+
+A message that is refused whole because its results dispute what stands, such as `4.5 F` alone
+over a verified 5.4, shows in the report as well, by the same rules as above. Nothing else of
+the message is written. The queue then lists each of its results and not the message, so the
+entry closes when the laboratory settles the test. The `ERR` of the `AE` says that the report is
+marked. It leaves that out when the CDR did not answer or somebody changed the report by hand:
+the entry is open then, and the same message sent again marks the report once the CDR answers. A
+message that is refused for anything else marks no report, such as one for another patient, one
+that cannot be read, or one that does not say which result it is about.
 
 When a correction names another specimen or time than the report that stands, or the whole
 report has to be replaced, all results of that report are held back, and those of the other
@@ -1875,8 +2084,8 @@ each OBX, so that a person can tell whoever acted on it. A comment under the wit
 The bridge takes back the result of the patient, the order, the test, the time and the
 specimen the message names, and the device when it names one. A value in the message has to
 be the one that stands. When one result is left by all the rest, words without a digit where a
-number stands, such as `withdrawn`, count as no value, and a number without its unit is
-compared as a number. When results of one test stand at several times, such as a glucose
+number stands, such as `withdrawn`, count as no value, and a number that has its
+unit in one of the two messages alone is compared as a number. When results of one test stand at several times, such as a glucose
 curve, the message has to name the time of the result itself (OBX-14), or a value with its unit
 that only one of them all has: the time of the order (OBR-7) is that of the first. A result for the wrong patient leaves the
 record of the patient the message names, and the result of the right one stays, whether it

@@ -13,6 +13,8 @@
 //! latest version is a draft gives the finished version below it
 //! ([`crate::cdr::drafts`]).
 
+use std::collections::BTreeSet;
+
 use fhir_types::codec::Value;
 use http::HeaderMap;
 use http::StatusCode;
@@ -35,6 +37,8 @@ use crate::facade::draft;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::Body;
+use crate::facade::handlers::laboratory_group::Held;
+use crate::facade::handlers::laboratory_group::report_of;
 use crate::facade::handlers::not_given::NotGiven;
 use crate::facade::handlers::render;
 use crate::facade::handlers::subset;
@@ -44,6 +48,7 @@ use crate::facade::ingest::Refused;
 use crate::facade::ingest::refusal;
 use crate::facade::ingest::refusal::about_another;
 use crate::facade::ingest::refusal::not_admitted;
+use crate::facade::ingest::refusal::of_another_result;
 use crate::facade::orders;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -213,10 +218,13 @@ pub(crate) async fn assemble(
     .await
     .or_else(|refused| not_given(refused, (COMPOSITION, id), (version, &*composition), &entry))?;
     render::log_outcome(&own);
+    if let Some(uncarried) = entry.uncarried() {
+        subset::mark_beside(&mut own.body, uncarried, None);
+    }
     if later_draft {
         subset::mark_later_draft(&mut own.body);
     }
-    let kinds: std::collections::BTreeSet<&str> = created
+    let kinds: BTreeSet<&str> = created
         .iter()
         .filter_map(|rendered| rendered.body.get("resourceType").and_then(Value::as_str))
         .collect();
@@ -441,6 +449,23 @@ impl Placed {
         read.goes_out(resource_type, id)?;
         let version = &read.version;
         let entry = entry_named(&self.program, &read.composition, binding, id)?;
+        let told_apart = !entry.is_admitted() || entry.uncarried().is_some();
+        let place = if told_apart && entry.standing().is_some() {
+            let held = Held {
+                ehr_id: &self.ehr_id,
+                version,
+                composition: &read.composition,
+            };
+            Some(report_of(facade, client, held, &entry).await?)
+        } else {
+            None
+        };
+        if let Some(ref place) = place
+            && !entry.is_admitted()
+        {
+            let named = format!("{resource_type}/{}", id.as_str());
+            return Err(of_another_result(&named, place).into());
+        }
         let order = orders::standing_of(
             facade,
             client,
@@ -471,6 +496,9 @@ impl Placed {
                 &entry,
             )
         })?;
+        if let Some(uncarried) = entry.uncarried() {
+            subset::mark_beside(&mut rendered.body, uncarried, place.as_ref());
+        }
         if read.later_draft {
             subset::mark_later_draft(&mut rendered.body);
         }
@@ -677,7 +705,8 @@ pub(crate) fn program_of(facade: &Facade, binding: &CompositionBinding) -> Resul
 /// A version that no longer holds the entry holds no such resource, so it is
 /// `404`, and so is an entry about somebody else than the patient or one the
 /// condition of its context does not admit (no specification governs the entry
-/// identity: our own design).
+/// identity: our own design). A laboratory result that belongs to another one is
+/// returned and not admitted, and [`Placed::render`] refuses it by its report.
 fn entry_named(
     program: &Loaded,
     composition: &CanonicalComposition,
@@ -705,7 +734,7 @@ fn entry_named(
         let named = format!("{}/{}", binding.resource_type, id.as_str());
         return Err(about_another(&named).into());
     }
-    if !entry.is_admitted() {
+    if !entry.is_admitted() && entry.standing().is_none() {
         let named = format!("{}/{}", binding.resource_type, id.as_str());
         return Err(not_admitted(&named).into());
     }

@@ -487,6 +487,16 @@ impl Queue {
         super::resolved(&mut connection, lane, record_keys, how).await
     }
 
+    /// Adds `text` to the history of the failure `record_key` of `lane`, as a note nobody
+    /// signed, on a connection of its own.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when no connection is free or the write fails.
+    pub async fn noted(&self, failure: (Lane, &str), text: &str) -> Result<(), sqlx::Error> {
+        let mut connection = self.pool.acquire().await?;
+        super::noted(&mut connection, failure, text).await
+    }
+
     /// Begins a transaction on the queue's store.
     ///
     /// # Errors

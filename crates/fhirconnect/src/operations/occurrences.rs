@@ -135,7 +135,15 @@ pub(super) fn occurrences<T: Table + ?Sized>(
             None => occurrence::to_fhir_at(program, table, index, composition, seams, context, one),
         };
         match run {
-            Ok(outcome) => mapped.push((one.positions().to_vec(), one.name().to_owned(), outcome)),
+            Ok(mut outcome) => {
+                if let Some(standing) = one.beside() {
+                    outcome.warn(Warning::new(
+                        Loss::Beside { standing },
+                        Location::default().with_openehr(one.path()),
+                    ));
+                }
+                mapped.push((one.positions().to_vec(), one.name().to_owned(), outcome));
+            }
             Err(EngineError::NotApplicable { .. }) => {
                 inapplicable = inapplicable.saturating_add(1);
             }

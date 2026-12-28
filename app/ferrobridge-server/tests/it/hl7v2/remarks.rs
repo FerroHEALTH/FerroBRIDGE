@@ -29,7 +29,7 @@ const POTASSIUM: &str = "OBX|1|NM|2823-3^Potassium^LN||6.1|mmol/L|||||F";
 const SODIUM: &str = "OBX|2|NM|2951-2^Sodium^LN||141|mmol/L|||||F";
 
 /// The text of each element `id` of `node` that is named "Comment".
-fn comments(node: &Value, id: &str) -> Vec<Value> {
+pub(super) fn comments(node: &Value, id: &str) -> Vec<Value> {
     let mut found = Vec::new();
     nodes(node, id, &mut found);
     let named = found.iter().filter(|one| one["name"]["value"] == "Comment");
@@ -37,7 +37,7 @@ fn comments(node: &Value, id: &str) -> Vec<Value> {
 }
 
 /// The text of the note of each report of `resources`.
-fn report_notes(resources: &[Value]) -> Vec<Value> {
+pub(super) fn report_notes(resources: &[Value]) -> Vec<Value> {
     let reports = resources
         .iter()
         .filter(|one| one["resourceType"] == "DiagnosticReport");
@@ -119,25 +119,31 @@ async fn a_remark_that_is_not_the_laboratory_s_is_stored_and_says_so_to_the_send
 #[tokio::test]
 async fn the_remark_on_an_order_without_a_time_is_no_word_of_the_bridge()
 -> Result<(), Box<dyn Error>> {
-    let untimed = order("FILLED-1").replace("20260925120000+0200", "");
-    let (_, reports) = answered(&[
-        untimed,
-        String::from("NTE|1|L|Sample came late."),
-        String::from(POTASSIUM),
-    ])
-    .await?;
-    let report = reports.first().ok_or("a report")?;
-    let mut comments = comments(report, "at0101");
-    comments.retain(|one| *one != json!("Sample came late."));
-    let [said] = comments.as_slice() else {
-        return Err(format!("the remark and what the bridge says: {comments:?}").into());
-    };
-    assert!(said.to_string().contains("did not state"), "{said}");
-    assert_eq!(
-        vec![json!("Sample came late.")],
-        report_notes(&read_back(report)?),
-        "a client reads the words of the laboratory alone"
-    );
+    let of_the_bridge = "The sender did not state when the specimen was taken. The time in this record is the latest it can be.";
+    // The second one begins as the sentence of the bridge does, and is a remark all the same.
+    for remark in [
+        "Sample came late.",
+        "The sender did not state when the specimen was taken. The ward says at noon.",
+    ] {
+        let untimed = order("FILLED-1").replace("20260925120000+0200", "");
+        let (_, reports) = answered(&[
+            untimed,
+            format!("NTE|1|L|{remark}"),
+            String::from(POTASSIUM),
+        ])
+        .await?;
+        let report = reports.first().ok_or("a report")?;
+        assert_eq!(
+            vec![json!(of_the_bridge), json!(remark)],
+            comments(report, "at0101"),
+            "each has a comment of its own"
+        );
+        assert_eq!(
+            vec![json!(remark)],
+            report_notes(&read_back(report)?),
+            "a client reads the words of the laboratory alone"
+        );
+    }
     Ok(())
 }
 

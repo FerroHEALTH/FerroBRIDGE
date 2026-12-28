@@ -23,6 +23,7 @@ use crate::identity::placed::{Key, Record};
 use crate::identity::record::CompositionBinding;
 use crate::identity::store::StoreError;
 use crate::identity::vaccination::{Dose, Vaccinations};
+use crate::identity::visit::VisitRecord;
 use crate::store::listen::IDENTITY;
 use ferrobridge_operator_api::failures::Lane;
 
@@ -31,6 +32,9 @@ const VACCINATION: &str = "Immunization";
 
 /// The R4 type an allergy is served as.
 const ALLERGY: &str = "AllergyIntolerance";
+
+/// The R4 type a visit is served as.
+const VISIT: &str = "Encounter";
 
 /// A row of what stands in one EHR, of which one thing goes along with its composition.
 trait Carried: Record + Send + Sync + Unpin + 'static {
@@ -274,6 +278,43 @@ impl StateStore {
         .await?)
     }
 
+    /// Returns whether the composition `container` is on its way to another record, as
+    /// `connection` sees it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`sqlx::Error`] when the store cannot be read.
+    pub(crate) async fn is_moving(
+        connection: &mut sqlx::PgConnection,
+        container: &str,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM composition_move WHERE versioned_object_uid = $1)",
+        )
+        .bind(container)
+        .fetch_one(connection)
+        .await
+    }
+
+    /// Returns whether the composition `container` is listed as one of two persons, and
+    /// for no other reason, and is not on its way to another record.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    pub(super) async fn mixed(&self, container: &str) -> Result<bool, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT COALESCE((SELECT bool_and(reason_code = $2) FROM failure \
+               WHERE lane = 'patient-record' AND composition = $1 \
+               AND state NOT IN ('resolved', 'dismissed')), false) \
+             AND NOT EXISTS (SELECT 1 FROM composition_move WHERE versioned_object_uid = $1)",
+        )
+        .bind(container)
+        .bind(crate::misfiled::MIXED)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     /// Returns the move of the composition `container`, when one is under
     /// way.
     ///
@@ -339,8 +380,8 @@ impl StateStore {
     /// Records that the CDR holds the copy of `underway` as `version` in the
     /// container `to`, and makes every row that named the composition name the
     /// copy: the resources it is served as, the messages and sources it came
-    /// from and the numbers it came in under. What a sent vaccination or allergy is
-    /// compared with goes along.
+    /// from and the numbers it came in under. What a sent vaccination, allergy or change
+    /// of a visit is compared with goes along.
     ///
     /// A resource keeps its id, also for a later version of the copy.
     ///
@@ -394,6 +435,21 @@ impl StateStore {
                 ALLERGY => {
                     self.carry::<Allergies>(&mut transaction, underway, one)
                         .await?;
+                }
+                // A version somebody else wrote stays another one than the bridge's.
+                VISIT => {
+                    sqlx::query(
+                        "UPDATE placed SET revision = revision + 1, updated_at = now(), \
+                           state = jsonb_set(state, '{written,version}', to_jsonb($4::text)) \
+                         WHERE kind = $1 AND state ->> 'encounter' = $2 \
+                           AND state #>> '{written,version}' = $3",
+                    )
+                    .bind(VisitRecord::KIND)
+                    .bind(&internal_id)
+                    .bind(&underway.copied)
+                    .bind(version)
+                    .execute(&mut *transaction)
+                    .await?;
                 }
                 _ => {}
             }

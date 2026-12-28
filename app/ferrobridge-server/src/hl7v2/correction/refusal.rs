@@ -3,6 +3,7 @@
 
 //! Why the results of a message are refused, and where the message shows it.
 
+use super::disputed::Disputed;
 use super::fault::Fault;
 use super::held;
 use crate::facade::ingest::Refused;
@@ -76,7 +77,7 @@ pub enum Why {
 }
 
 /// A refusal of the results of a message, at the field that shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Refusal {
     /// Why.
     pub why: Why,
@@ -88,6 +89,8 @@ pub struct Refusal {
     pub reach: Reach,
     /// The place of each OBX whose result it is about, empty when it is about the message.
     pub results: Vec<usize>,
+    /// What a message that is refused whole for it disputes of what stands.
+    pub(in crate::hl7v2) disputed: Option<Box<Disputed>>,
 }
 
 /// How much of a message a refusal is about.
@@ -124,6 +127,26 @@ impl Why {
             _ => Reach::Result,
         }
     }
+
+    /// Whether it is known which result that stands a result refused for this speaks against.
+    pub(super) const fn names_what_stands(self) -> bool {
+        matches!(
+            self,
+            Self::AlreadyFinal
+                | Self::TakenAway
+                | Self::ReadsOtherwise
+                | Self::OtherDevice
+                | Self::ValueOfOtherDevice
+                | Self::ValueLeftOut
+                | Self::ValueStands
+                | Self::AbsentWithValue
+                | Self::AbsentReadsOtherwise
+                | Self::OlderThanAbsent
+                | Self::OlderCorrection
+                | Self::InPart
+                | Self::Withdrawal(Fault::Older | Fault::Shared | Fault::InPart)
+        )
+    }
 }
 
 impl Refusal {
@@ -136,6 +159,7 @@ impl Refusal {
             at,
             reach: Reach::Message,
             results: Vec::new(),
+            disputed: None,
         }
     }
 
@@ -154,6 +178,17 @@ impl Refusal {
             results,
             ..Self::new(why, ("OBX", segments.first().copied().unwrap_or(1), field))
         }
+    }
+
+    /// Whether the failures queue lists each result it is about, so that it needs no entry of
+    /// the message.
+    pub(in crate::hl7v2) fn is_listed(&self) -> bool {
+        (self.disputed.as_ref()).is_some_and(|disputed| disputed.is_listed)
+    }
+
+    /// Whether the report that stands says that it is in dispute.
+    pub(in crate::hl7v2) fn is_shown(&self) -> bool {
+        (self.disputed.as_ref()).is_some_and(|disputed| disputed.is_shown)
     }
 
     /// Returns the sentence that says where each device is named that has a value, `None`

@@ -574,25 +574,25 @@ impl CdmWriter {
         Ok(report)
     }
 
-    /// Writes the derived visits and returns how many rows were written.
+    /// Writes the derived visits whose person has a row, and returns what became
+    /// of all of them.
     ///
     /// Each visit keeps the id its key held before, or takes a new one from
     /// the `visit_occurrence` sequence; its earlier row is replaced. The
-    /// person comes from the EHR under the writer's [`PersonPolicy`]. All
-    /// visits commit in one transaction.
+    /// person comes from the EHR under the writer's [`PersonPolicy`]: under
+    /// [`PersonPolicy::Existing`] a visit of an EHR with no `PERSON` row is not
+    /// written and is named in the answer. All visits commit in one transaction.
     ///
     /// # Errors
     ///
-    /// Returns [`WriteError::UnknownPerson`] under
-    /// [`PersonPolicy::Existing`] for an EHR with no `PERSON` row,
-    /// [`WriteError::SequenceExhausted`] when the sequence has no id left,
+    /// Returns [`WriteError::SequenceExhausted`] when the sequence has no id left,
     /// and [`WriteError::Database`] for a statement PostgreSQL refuses; the
     /// transaction is rolled back in every case.
     pub async fn write_visits(
         &mut self,
         visits: &[Visit],
         concepts: VisitConcepts,
-    ) -> Result<u64, WriteError> {
+    ) -> Result<VisitsWritten, WriteError> {
         let Self {
             client,
             cdm,
@@ -605,34 +605,9 @@ impl CdmWriter {
         let transaction = client.transaction().await.map_err(database(Step::Begin))?;
         let mut ids = Vec::with_capacity(visits.len());
         let mut rows = Vec::with_capacity(visits.len());
+        let mut without_person = Vec::new();
         for visit in visits {
             let key = visit.key();
-            let found = transaction
-                .query_opt(
-                    &format!(
-                        "SELECT visit_occurrence_id FROM {bridge}.visit
-                         WHERE ehr_id = $1 AND visit_source = $2"
-                    ),
-                    &[&key.ehr_id().value(), &key.source().as_str()],
-                )
-                .await
-                .map_err(database(Step::Read))?;
-            let id: i32 = if let Some(row) = found {
-                row.try_get(0).map_err(database(Step::Read))?
-            } else {
-                let id = allocate(&transaction, bridge, table.name).await?;
-                transaction
-                    .execute(
-                        &format!(
-                            "INSERT INTO {bridge}.visit (ehr_id, visit_source, visit_occurrence_id)
-                             VALUES ($1, $2, $3)"
-                        ),
-                        &[&key.ehr_id().value(), &key.source().as_str(), &id],
-                    )
-                    .await
-                    .map_err(database(Step::Record))?;
-                id
-            };
             let person = person_id(
                 &transaction,
                 cdm,
@@ -641,7 +616,16 @@ impl CdmWriter {
                 *policy,
                 pseudonymiser.as_ref(),
             )
-            .await?;
+            .await;
+            let person = match person {
+                Ok(person) => person,
+                Err(WriteError::UnknownPerson { .. }) => {
+                    without_person.push(key.clone());
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            let id = visit_id(&transaction, bridge, key).await?;
             let (shift, source) = visit_identity(pseudonymiser.as_ref(), key);
             ids.push(id);
             rows.push(
@@ -689,8 +673,66 @@ impl CdmWriter {
             .map_err(database(Step::Delete(table.name)))?;
         let written = copy_rows(&transaction, cdm, table, &rows).await?;
         transaction.commit().await.map_err(database(Step::Commit))?;
-        Ok(written)
+        Ok(VisitsWritten {
+            rows: written,
+            without_person,
+        })
     }
+}
+
+/// Returns the `visit_occurrence_id` an earlier commit gave the visit `key` names,
+/// `None` when it has none.
+async fn known_visit(
+    transaction: &Transaction<'_>,
+    bridge: &SchemaName,
+    key: &VisitKey,
+) -> Result<Option<i32>, WriteError> {
+    let found = transaction
+        .query_opt(
+            &format!(
+                "SELECT visit_occurrence_id FROM {bridge}.visit
+                 WHERE ehr_id = $1 AND visit_source = $2"
+            ),
+            &[&key.ehr_id().value(), &key.source().as_str()],
+        )
+        .await
+        .map_err(database(Step::Read))?;
+    found
+        .map(|row| row.try_get(0).map_err(database(Step::Read)))
+        .transpose()
+}
+
+/// Returns the `visit_occurrence_id` of the visit `key` names, a new one from the
+/// sequence when it has none.
+async fn visit_id(
+    transaction: &Transaction<'_>,
+    bridge: &SchemaName,
+    key: &VisitKey,
+) -> Result<i32, WriteError> {
+    if let Some(id) = known_visit(transaction, bridge, key).await? {
+        return Ok(id);
+    }
+    let id = allocate(transaction, bridge, "visit_occurrence").await?;
+    transaction
+        .execute(
+            &format!(
+                "INSERT INTO {bridge}.visit (ehr_id, visit_source, visit_occurrence_id)
+                 VALUES ($1, $2, $3)"
+            ),
+            &[&key.ehr_id().value(), &key.source().as_str(), &id],
+        )
+        .await
+        .map_err(database(Step::Record))?;
+    Ok(id)
+}
+
+/// What became of the visits [`CdmWriter::write_visits`] was given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VisitsWritten {
+    /// How many rows were written.
+    pub rows: u64,
+    /// The visits not written, since their person has no `PERSON` row.
+    pub without_person: Vec<VisitKey>,
 }
 
 /// Returns the `person_id` of every person whose `PERSON` row `ids` holds, by
@@ -742,24 +784,9 @@ impl Resolver<'_, '_> {
                 self.persons.insert(ehr_id.value().to_owned(), id);
                 Ok(id)
             }
-            Reference::Visit(key) => {
-                let found = self
-                    .transaction
-                    .query_opt(
-                        &format!(
-                            "SELECT visit_occurrence_id FROM {}.visit
-                             WHERE ehr_id = $1 AND visit_source = $2",
-                            self.bridge
-                        ),
-                        &[&key.ehr_id().value(), &key.source().as_str()],
-                    )
-                    .await
-                    .map_err(database(Step::Read))?;
-                match found {
-                    Some(row) => row.try_get(0).map_err(database(Step::Read)),
-                    None => Err(WriteError::UnknownVisit { key: key.clone() }),
-                }
-            }
+            Reference::Visit(key) => known_visit(self.transaction, self.bridge, key)
+                .await?
+                .ok_or_else(|| WriteError::UnknownVisit { key: key.clone() }),
             Reference::Provider(source) => {
                 // NOTE: no specification governs this: our own design; a PROVIDER no mapping writes
                 // is made by the writer from its source, with only its id and source value set.

@@ -85,6 +85,15 @@ fn refused(reason: String) -> Refusal {
     }
 }
 
+/// Returns the refusal of a visit whose person has no `PERSON` row when the run ends.
+#[must_use]
+pub fn without_person() -> Refusal {
+    refused(String::from(
+        "a visit is not written: its person has no PERSON row, and no composition of the run wrote one",
+    ))
+    .with_element("ehr_id")
+}
+
 /// Returns the text of cell `projection` of `row`.
 fn text<'r>(
     query: &CheckedQuery,

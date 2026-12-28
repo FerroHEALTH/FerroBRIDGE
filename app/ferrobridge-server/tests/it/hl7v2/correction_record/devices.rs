@@ -11,7 +11,7 @@ use super::statuses::{line, told};
 use super::{Analyte, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, analyte};
 
 /// The potassium of two devices, `5.4` of the first and `5.6` of the second.
-const BOTH: Oru<'static> = Oru {
+pub(super) const BOTH: Oru<'static> = Oru {
     results: &[(POTASSIUM, "5.4", "F"), (POTASSIUM, "5.6", "F")],
     ..PANEL
 };
@@ -25,7 +25,7 @@ fn by(value: &str, status: &str, device: &str) -> (String, String) {
 impl Laboratory {
     /// Sends `oru`, each line of `devices` with its value, its status and its device, and
     /// returns the code it is answered with and the answer.
-    async fn send_by(
+    pub(super) async fn send_by(
         &self,
         oru: Oru<'_>,
         devices: &[(&str, &str, &str)],

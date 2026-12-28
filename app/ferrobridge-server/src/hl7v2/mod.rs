@@ -57,6 +57,7 @@ mod measured;
 pub mod messages;
 pub mod number;
 pub mod origin;
+mod parted;
 mod parties;
 mod patient;
 mod pending;
@@ -71,7 +72,10 @@ pub mod status;
 pub mod tables;
 pub mod times;
 pub mod trial;
+mod uncoded;
 mod undated;
+pub mod unitless;
+mod units;
 pub mod untold;
 pub mod vaccination;
 pub mod visit;
@@ -98,6 +102,7 @@ use crate::facade::Facade;
 use crate::hl7v2::plain::Lane;
 use crate::sources::Routes;
 use crate::sources::document::{Document, Mllp, Route};
+use crate::sources::unitless::UnitlessTests;
 use ferrohealth_usage_report::window::Window;
 
 /// The face: what one frame's answer is built from.
@@ -140,6 +145,9 @@ pub struct Face {
     /// The table maps the terminology server holds, asked for before the
     /// first message is read.
     tables: Option<tables::Tables>,
+    /// Where the tests that came without a unit are kept, when the bridge
+    /// keeps the sources.
+    unitless: Option<UnitlessTests>,
 }
 
 impl Sender {
@@ -276,6 +284,7 @@ impl Face {
             order_wait: correction::stored::ORDER_WAIT,
             switches: None,
             tables: None,
+            unitless: None,
         }
     }
 
@@ -292,6 +301,14 @@ impl Face {
     #[must_use]
     pub fn with_tables(mut self, tables: tables::Tables) -> Self {
         self.tables = Some(tables);
+        self
+    }
+
+    /// Returns the face that keeps the tests its sources send a number of
+    /// without a unit in `tests`.
+    #[must_use]
+    pub fn with_unitless_tests(mut self, tests: Option<UnitlessTests>) -> Self {
+        self.unitless = tests;
         self
     }
 

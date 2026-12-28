@@ -7,6 +7,8 @@
 //! The cases run only when `FERROBRIDGE_E2E=1` admits the harness.
 
 mod baseline;
+mod erased;
+mod forget;
 mod identity;
 mod lease;
 mod listen;
@@ -53,7 +55,7 @@ pub(crate) async fn store()
 const KEY_A: &str = "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=";
 
 /// The base64 of 32 bytes of `B`, made for the tests.
-const KEY_B: &str = "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=";
+pub(crate) const KEY_B: &str = "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=";
 
 /// Sealing keys with `lookup` as the lookup key's base64.
 fn sealed(lookup: &str) -> Result<SealKeys, Box<dyn std::error::Error>> {
@@ -74,7 +76,10 @@ fn numbered(lookup: &str) -> Result<SealKeys, Box<dyn std::error::Error>> {
 }
 
 /// A store on `url` with sealing keys whose lookup key is `lookup`, migrated.
-async fn open_sealed(url: &str, lookup: &str) -> Result<Store, Box<dyn std::error::Error>> {
+pub(crate) async fn open_sealed(
+    url: &str,
+    lookup: &str,
+) -> Result<Store, Box<dyn std::error::Error>> {
     let mut settings = settings(url)?;
     settings.seal = Some(sealed(lookup)?);
     settings.numbers = Some(numbered(lookup)?);

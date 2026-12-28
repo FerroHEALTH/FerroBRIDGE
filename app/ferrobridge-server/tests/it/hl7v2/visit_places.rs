@@ -33,7 +33,10 @@ fn moved(
 fn stands(messages: &[Said]) -> Result<(Option<Digest>, Vec<String>), Box<dyn Error>> {
     let (record, _) = run(messages)?;
     let record = record.ok_or("the visit is known")?;
-    let ward = record.places.standing().and_then(|one| one.ward.clone());
+    let ward = record
+        .places
+        .standing(&record.times)
+        .and_then(|one| one.ward);
     let items = place_items(&record, None);
     Ok((ward, items.into_iter().map(|item| item.id).collect()))
 }

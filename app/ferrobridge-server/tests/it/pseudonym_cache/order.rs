@@ -294,6 +294,13 @@ async fn a_search_follows_a_merge_and_its_undoing_on_every_replica() -> Result<(
 
     // The replica that received it clears its cache, and once more as it hears of that itself.
     merged.store(true, Ordering::SeqCst);
+    // A write asks past the cache, which the feed has not reached yet.
+    for replica in &replicas {
+        assert_eq!(own(MERGED), replica.covers(MERGED).await?, "a late feed");
+        let asked = PersonId::new(PSEUDONYMS, MERGED)?;
+        let under = replica.identity.written_under(&asked, &OnBehalfOf::System);
+        assert_eq!(SURVIVOR, under.await?.current().id());
+    }
     told(sender, &replicas, &merge(), [2, 1]).await?;
     covered(&index, &replicas, both).await?;
 

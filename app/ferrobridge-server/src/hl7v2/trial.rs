@@ -19,24 +19,25 @@ use std::time::Duration;
 use ferrobridge_hl7v2::ack::{Code, Header};
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Outcome;
-use ferrobridge_hl7v2::parse::Location;
 use ferrobridge_hl7v2::parse::structure::structure_for;
+use ferrobridge_hl7v2::parse::{Location, Message};
 use ferrobridge_operator_api::trial::{
     Composed, Failure, Loss, Patient, Record, Step, Tried, Visit,
 };
 use ihe_atna::user::OnBehalfOf;
 use serde_json::value::RawValue;
 
+use crate::cdr::CdrClient;
 use crate::facade::ingest::{Cause, Refused, SkipReason, Skipped, trial};
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{self, Settled};
 use crate::hl7v2::dry_run::{DryRunError, places, refused};
-use crate::hl7v2::exchange::{Run, alone, answered, charset_of, references_of, registered};
+use crate::hl7v2::exchange::{Ready, Run, alone, answered, charset_of, references_of, registered};
 use crate::hl7v2::known;
 use crate::hl7v2::routing::routed_by;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::visit::stored;
-use crate::hl7v2::{Face, Routed, failed, results, route_of, undated};
+use crate::hl7v2::{Face, Routed, failed, results, route_of, undated, unitless};
 use crate::sources::Source;
 
 impl Face {
@@ -72,8 +73,10 @@ impl Face {
                     tried.version = parsed.message().version().map(str::to_owned);
                     let routed = routed.ok().flatten();
                     let mut tally = Tally::default();
-                    let read = (routed.as_ref())
-                        .map(|routed| undated::read(&inbound, routed.mllp(), &mut tally));
+                    let read = routed.as_ref().map(|routed| {
+                        let read = undated::read(&inbound, routed.mllp(), &mut tally);
+                        unitless::read(read, routed.mllp())
+                    });
                     let inbound = read.as_deref().unwrap_or(&inbound);
                     let found = (&mut tried, &mut tally);
                     let settled = self.tried(inbound, routed, on_behalf, found).await?;
@@ -143,13 +146,27 @@ impl Face {
             Err(settled) => return Ok(Some(settled)),
         };
         tried.visit = visit.as_ref().map(|visit| done(visit.change()));
+        tried.patient_event = ready.stores_patient();
+        let of_message = (inbound.parsed().message(), &routed);
+        let asked = (&client, on_behalf);
+        Box::pin(self.tried_ready(of_message, (&ready, visit), asked, (tried, tally))).await
+    }
+
+    /// Tries the `message` that is `ready` on its route, with what it does to its `visit`,
+    /// noting in `tried` what each step found, and returns how a refused message settles. A
+    /// result the mapping cannot convert is held back, as a delivery does.
+    async fn tried_ready(
+        &self,
+        (message, routed): (&Message, &Routed),
+        (ready, visit): (&Ready, Option<stored::Due>),
+        (client, on_behalf): (&CdrClient, &OnBehalfOf),
+        (tried, tally): (&mut Tried, &mut Tally),
+    ) -> Result<Option<Settled>, DryRunError> {
         // The maps write the time of an analysis where a result states none.
         tried.results = results::rows(&ready.bundle);
-        tried.patient_event = ready.stores_patient();
         tried.bundle =
             Some(serde_json::value::to_raw_value(&ready.bundle).map_err(DryRunError::Bundle)?);
         let references = references_of(&ready.bundle);
-        let message = inbound.parsed().message();
         let made = || {
             let of_message = (message, visit.as_ref());
             ready
@@ -157,12 +174,11 @@ impl Face {
                 .uncounted()
                 .with_on_behalf(on_behalf.clone())
         };
-        let run = (&routed, Run::Trial);
-        let (results, known) = match Box::pin(self.results(&made, (message, &ready), run)).await {
+        let run = (routed, Run::Trial);
+        let (results, known) = match Box::pin(self.results(&made, (message, ready), run)).await {
             Ok(settled) => settled,
             Err(settled) => return Ok(Some(settled)),
         };
-        tally.settled(&results, &known, &ready.bundle);
         let stated = results.stated(&ready.bundle);
         let restated = references_of(&stated);
         let ingest = known
@@ -180,8 +196,17 @@ impl Face {
         if matches!(registered_since, Ok(true)) {
             found = run().await;
         }
+        let parted = (found.refused.as_ref())
+            .and_then(|refused| self.parted((message, routed), ready, refused));
+        if let Some(parted) = parted {
+            drop((ingest, results, known));
+            let (of_message, asked) = ((message, routed), (client, on_behalf));
+            let again = self.tried_ready(of_message, (&parted, visit), asked, (tried, tally));
+            return Box::pin(again).await;
+        }
+        tally.settled(&results, &known, (message, &ready.bundle));
         note(tried, &found)?;
-        if let Err(settled) = self.in_part(&ready, found.refused.as_ref()).await {
+        if let Err(settled) = self.in_part(ready, found.refused.as_ref()).await {
             return Ok(Some(settled));
         }
         if let Err(settled) = registered_since {
@@ -322,6 +347,12 @@ fn untaken(skipped: &Skipped) -> Loss {
             SkipReason::ReadOnly => {
                 format!(
                     "the mapping of {} only reads the record",
+                    skipped.resource_type
+                )
+            }
+            SkipReason::StoredApart | SkipReason::LeftOutBefore | SkipReason::DiffersBefore => {
+                format!(
+                    "an earlier delivery was stored without this {}",
                     skipped.resource_type
                 )
             }

@@ -262,6 +262,8 @@ enum Kept {
     /// Nowhere: R4 has no such resource without the code, or the element is
     /// written from another place.
     Nowhere,
+    /// As [`Self::Nowhere`], and the guide names no table to translate it by.
+    Open,
 }
 
 /// The value a write carries.

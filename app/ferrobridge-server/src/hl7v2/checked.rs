@@ -19,7 +19,7 @@ use crate::hl7v2::correction::held::{self, Fault};
 use crate::hl7v2::exchange::local;
 use crate::hl7v2::{
     Face, absent, author, collection, message_type_of, number, origin, pending, remarks, status,
-    times,
+    times, units,
 };
 use crate::sources::document::Mllp;
 
@@ -162,6 +162,7 @@ pub(super) fn checked(
     tally.pending = texts;
     tally.unread_analyses = times::unread_analyses(message);
     tally.hours = times::hours_alone(mapped.outcomes());
+    let unitless = units::not_given(message, mapped.carried());
     let remarks = remarks::read(message);
     let placed = remarks::placed(&remarks, mapped.carried());
     let mut bundle = mapped.into_bundle();
@@ -173,6 +174,9 @@ pub(super) fn checked(
     tally.about.told.extend(empty);
     pending::leave_out(&mut bundle, &pending);
     absent::state(&mut bundle, &bare, (&words, &judged));
+    tally
+        .asides
+        .extend(units::state(&mut bundle, message, &unitless));
     number::identify(&mut bundle, message, mllp.patient_number_system.as_deref())
         .map_err(Settled::PatientNumber)?;
     let made = message.header().and_then(|header| header.text(7));

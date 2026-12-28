@@ -139,6 +139,12 @@ pub(super) fn nothing_mapped<P>(partition: &Partition<P>) -> Refused {
                     "the mapping for {} derives it from the record and writes nothing into openEHR",
                     skipped.resource_type
                 ),
+                SkipReason::StoredApart | SkipReason::LeftOutBefore | SkipReason::DiffersBefore => {
+                    format!(
+                        "an earlier delivery was stored without this {}",
+                        skipped.resource_type
+                    )
+                }
             };
             issues.push(
                 Issue::error(IssueType::NotSupported)
@@ -378,7 +384,7 @@ impl Ingest<'_> {
         if let Err(refused) = self.programs.ready(program) {
             return Ok(Err(Mapping::Held(refused)));
         }
-        if let Some(issue) = super::only_reads(program) {
+        if let Some(issue) = super::selection::only_reads(program) {
             return Ok(Err(untaken(
                 (full_url, inbound),
                 SkipReason::ReadOnly,
@@ -572,7 +578,8 @@ impl Ingest<'_> {
 }
 
 /// Returns the issue that refuses a Bundle whose entry at `full_url` the
-/// engine refused with `error`.
+/// engine refused with `error`, located at that entry and at each resource it names on the
+/// way to the one that was refused.
 ///
 /// A run refused because a referenced resource could not be fetched, or
 /// because the terminology server failed, failed upstream and takes the
@@ -590,7 +597,10 @@ fn entry_refusal(error: &EngineError, full_url: &str) -> Issue {
     } else {
         IssueType::Processing
     };
-    Issue::error(code)
+    let issue = Issue::error(code)
         .diagnosing(chain(error))
-        .at(String::from(full_url))
+        .because(error.without_value())
+        .at(String::from(full_url));
+    let entered = error.referenced().into_iter();
+    entered.fold(issue, Issue::at)
 }

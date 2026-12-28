@@ -2918,7 +2918,8 @@ moves its watermark, so with idempotent `PUT` and `DELETE` entries
 (<https://hl7.org/fhir/R4/http.html#transaction>) and one leader per lane
 each effect lands once at the endpoint. The inbound sources (`0008`)
 are versioned rows: one write validates the kind's document, appends the
-version with its committer and the reason (`0017`), derives the tenants and MLLP routes and
+version with its committer and the reason (`0017`), keeps the tests that came
+without a unit, by code alone (`0026`), derives the tenants and MLLP routes and
 notifies `ferrobridge_sources`, and each replica reloads the named source
 into a snapshot behind one pointer swap; a source names its secrets, which
 resolve through the `[secrets]` directory of `ferrohealth-secret`. The
@@ -3518,6 +3519,16 @@ draft upstream change.
   withdrawal, on an erasure tombstone of the change feed
   (`identity::forget`), and when the identity source deletes the patient. A
   composition recorded before has none and is reported so (our own design).
+
+  **An erased patient.** An erasure in the CDR takes every row of the state store that
+  names the composition or the EHR (`identity::state::erased`, #3139), what the facade
+  keeps for apps and links under the patient's address included. It takes no death and no
+  patient event: a patient can have two EHRs and a number a second owner, so those go when
+  the identity source deletes the patient. `placed_names` of `0025_erased.sql` says which
+  ids each kind of `placed` names. A row that cannot be read parks its erasure. Audit
+  records stay whole. `ferrobridge forget` (`erasure`) runs the same for one erased EHR,
+  composition or number where no feed does, after the CDR or the identity source said that
+  it holds nothing, and the CDR that it holds another EHR of the bridge (GDPR Art 17; how is our own design).
 
   **After an undone merge.** What came in under the number of the merged patient
   while the merge stood is in the survivor's record. `misfiled` asks the identity

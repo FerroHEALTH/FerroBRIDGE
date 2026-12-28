@@ -9,12 +9,14 @@
 //! `_elements`. A resource carries it here when the run left an element of its
 //! entry unread, or dropped an occurrence, that tells of the patient, and when a draft stands over the
 //! version it was read from. Extensions of our own on the tag say what, by
-//! openEHR path and never by value. No specification governs this use of the
+//! openEHR path or its name and never by value. No specification governs this use of the
 //! tag: our own design.
 //!
 //! A value of an element that takes a code of FHIR alone stands in the
 //! extension [`RECORDED`] when no code says the same. An application may ignore
 //! an extension it does not know, so a resource with a `note` quotes it there.
+
+use std::collections::BTreeSet;
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
@@ -22,6 +24,11 @@ use fhir_types::r4::schema::SCHEMAS;
 use fhir_types::schema::Kind;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Warning;
+use fhirconnect::engine::traverse::groups::HAS_MEMBER;
+
+use super::laboratory_group::Place;
+use super::laboratory_group::read_in;
+use crate::hl7v2::correction::sentence::is_said;
 
 /// The code system of the tag.
 const SYSTEM: &str = "http://terminology.hl7.org/CodeSystem/v3-ObservationValue";
@@ -32,6 +39,9 @@ const SUBSETTED: &str = "SUBSETTED";
 /// The extension that names one element the resource does not carry.
 const NOT_CARRIED: &str = "https://ferrobridge.eu/fhir/StructureDefinition/not-carried";
 
+/// The extension that says where what [`NOT_CARRIED`] names is read.
+const CARRIED_IN: &str = "https://ferrobridge.eu/fhir/StructureDefinition/carried-in";
+
 /// The extension that says that a draft stands over the version.
 const LATER_DRAFT: &str = "https://ferrobridge.eu/fhir/StructureDefinition/later-draft";
 
@@ -41,6 +51,10 @@ pub(crate) const RECORDED: &str = "https://ferrobridge.eu/fhir/StructureDefiniti
 /// What stands between the name of an element and its value in a quote of the
 /// record ([`fhirconnect::engine::library::quoted`]).
 pub(crate) const QUOTED: &str = " in the record: ";
+
+/// How the note begins that a laboratory result given alone has of the results that
+/// belong to it. A resource that comes back is known to hold it by these words.
+const BELONGING: &str = "Susceptibility or other results belong to this one.";
 
 /// Tags `body` when `losses` say that the record holds more of its entry than
 /// it carries.
@@ -63,6 +77,131 @@ pub(super) fn mark(body: &mut Object, losses: &[Warning]) {
     if !missing.is_empty() {
         tag(body, missing);
     }
+}
+
+/// Tags `body` with `uncarried`, what the record holds of the laboratory results it
+/// belongs with ([`fhirconnect::engine::traverse::groups::Standing::uncarried`]), and
+/// with the `place` that gives them together, where that is known: a reference to the
+/// report, or how to read them where no read gives one.
+///
+/// Few applications show a tag, so a result that others belong to, such as an
+/// organism, says it in a `note` too ([`without_belonging`]).
+pub(super) fn mark_beside(body: &mut Object, uncarried: &str, place: Option<&Place>) {
+    let mut told = vec![extension(
+        NOT_CARRIED,
+        "valueString",
+        Value::String(uncarried.to_owned()),
+    )];
+    told.extend(place.map(|place| match place {
+        Place::Report(report) => {
+            let reference = object([("reference", Value::String(report.clone()))]);
+            extension(CARRIED_IN, "valueReference", Value::Object(reference))
+        }
+        Place::Unread { .. } | Place::Record(_) => {
+            let words = read_in(&BTreeSet::from([place.clone()]));
+            extension(CARRIED_IN, "valueString", Value::String(words))
+        }
+    }));
+    tag(body, told);
+    if uncarried == HAS_MEMBER {
+        let text = place.map_or_else(
+            || BELONGING.to_owned(),
+            |place| format!("{BELONGING} Read them in {}.", place.readable()),
+        );
+        let mut notes = body
+            .get("note")
+            .and_then(Value::as_array)
+            .unwrap_or_default()
+            .to_vec();
+        notes.push(Value::Object(object([("text", Value::String(text))])));
+        body.insert(String::from("note"), Value::Array(notes));
+    }
+}
+
+/// Returns `document` without the notes of [`mark_beside`] and of a value in dispute in it, in
+/// a resource it contains or in one of its entries, `None` when it has none: they are no
+/// comment of the laboratory, and the results they speak of may be gone when they come back.
+pub(crate) fn without_belonging(document: &Value) -> Option<Value> {
+    let body = document.as_object()?;
+    let is_result = body.get("resourceType").and_then(Value::as_str) == Some("Observation");
+    let lists = [
+        ("contained", each(body.get("contained"), without_belonging)),
+        ("entry", each(body.get("entry"), entry_without_belonging)),
+        (
+            "note",
+            body.get("note").filter(|_| is_result).and_then(own_notes),
+        ),
+    ];
+    if lists.iter().all(|(_, list)| list.is_none()) {
+        return None;
+    }
+    let mut body = body.clone();
+    for (name, list) in lists {
+        match list {
+            Some(list) if list.is_empty() => {
+                body.remove(name);
+            }
+            Some(list) => {
+                body.insert(String::from(name), Value::Array(list));
+            }
+            None => {}
+        }
+    }
+    Some(Value::Object(body))
+}
+
+/// Returns the entry `entry` of a Bundle with its resource [`without_belonging`].
+fn entry_without_belonging(entry: &Value) -> Option<Value> {
+    let resource = without_belonging(entry.get("resource")?)?;
+    let mut members = entry.as_object()?.clone();
+    members.insert(String::from("resource"), resource);
+    Some(Value::Object(members))
+}
+
+/// Returns the items of `list` with those that `change` returns another one for,
+/// `None` when it does so for none.
+fn each(list: Option<&Value>, change: fn(&Value) -> Option<Value>) -> Option<Vec<Value>> {
+    let items = list?.as_array()?;
+    let changed: Vec<Option<Value>> = items.iter().map(change).collect();
+    changed.iter().any(Option::is_some).then(|| {
+        changed
+            .into_iter()
+            .zip(items)
+            .map(|(changed, item)| changed.unwrap_or_else(|| item.clone()))
+            .collect()
+    })
+}
+
+/// Returns `notes` without the lines that begin with [`BELONGING`] or say that a value is in
+/// dispute ([`is_said`]), `None` when it has none.
+fn own_notes(notes: &Value) -> Option<Vec<Value>> {
+    let notes = notes.as_array()?;
+    let text_of = |note: &Value| note.get("text").and_then(Value::as_str).map(str::to_owned);
+    let own = |text: &str| -> Vec<String> {
+        let lines = text
+            .lines()
+            .filter(|line| !(line.starts_with(BELONGING) || is_said(line)));
+        lines.map(str::to_owned).collect()
+    };
+    let mut kept = Vec::new();
+    let mut is_changed = false;
+    for note in notes {
+        let text = text_of(note).unwrap_or_default();
+        let lines = own(&text);
+        if lines.len() == text.lines().count() {
+            kept.push(note.clone());
+            continue;
+        }
+        is_changed = true;
+        if lines.iter().any(|line| !line.trim().is_empty())
+            && let Some(members) = note.as_object()
+        {
+            let mut members = members.clone();
+            members.insert(String::from("text"), Value::String(lines.join("\n")));
+            kept.push(Value::Object(members));
+        }
+    }
+    is_changed.then_some(kept)
 }
 
 /// Whether the element at the openEHR `path` tells how an entry came about, and
@@ -241,9 +380,102 @@ fn object<const N: usize>(members: [(&str, Value); N]) -> Object {
 
 #[cfg(test)]
 mod tests {
-    use super::{RECORDED, extension, is_marked, mark, mark_later_draft, object, quote};
+    use super::{
+        HAS_MEMBER, RECORDED, extension, is_marked, mark, mark_beside, mark_later_draft, object,
+        quote, without_belonging,
+    };
+    use crate::facade::handlers::laboratory_group::Place;
     use fhir_types::codec::{Object, Value};
     use fhirconnect::engine::outcome::{Location, Loss, Warning};
+
+    /// An `Observation` with a note for each of `texts`.
+    fn result(texts: &[&str]) -> Object {
+        let note =
+            |text: &&str| Value::Object(object([("text", Value::String(String::from(*text)))]));
+        let mut body = object([("resourceType", Value::String(String::from("Observation")))]);
+        if !texts.is_empty() {
+            body.insert(
+                String::from("note"),
+                Value::Array(texts.iter().map(note).collect()),
+            );
+        }
+        body
+    }
+
+    #[test]
+    fn a_result_that_others_belong_to_says_so_in_words_that_do_not_come_back_as_a_comment() {
+        let place = Place::Report(String::from("DiagnosticReport/r"));
+        for texts in [&[][..], &["A synthetic remark"][..]] {
+            let mut body = result(texts);
+            mark_beside(&mut body, HAS_MEMBER, Some(&place));
+            let last = texts.len().to_string();
+            assert_eq!(
+                Some(
+                    "Susceptibility or other results belong to this one. Read them in DiagnosticReport/r."
+                ),
+                at(&body, &["note", &last, "text"]).and_then(Value::as_str)
+            );
+            assert_eq!(
+                Some("DiagnosticReport/r"),
+                at(
+                    &body,
+                    &[
+                        "meta",
+                        "tag",
+                        "0",
+                        "extension",
+                        "1",
+                        "valueReference",
+                        "reference"
+                    ]
+                )
+                .and_then(Value::as_str)
+            );
+            let own = result(texts).get("note").cloned();
+            let sent = Value::Object(body);
+            let back = without_belonging(&sent).expect("the note is taken out");
+            assert_eq!(own.as_ref(), back.get("note"));
+            let report = Value::Object(object([("contained", Value::Array(vec![sent]))]));
+            let entry = Value::Object(object([("resource", report)]));
+            let bundle = Value::Object(object([("entry", Value::Array(vec![entry]))]));
+            let back = without_belonging(&bundle).expect("the note is taken out");
+            assert_eq!(
+                own.as_ref(),
+                back.as_object().and_then(|back| at(
+                    back,
+                    &["entry", "0", "resource", "contained", "0", "note"]
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn a_sentence_on_a_dispute_does_not_come_back_as_a_comment() {
+        let sentence = "FerroBRIDGE: the laboratory sent something else about INR, and it was not stored. What this report says of it may not hold. Ask the laboratory.";
+        let sent = Value::Object(result(&["A synthetic remark", sentence]));
+        let back = without_belonging(&sent).expect("the sentence is taken out");
+        let own = result(&["A synthetic remark"]);
+        assert_eq!(own.get("note"), back.get("note"));
+    }
+
+    #[test]
+    fn a_note_a_person_wrote_stays_beside_the_words_of_the_bridge() {
+        let words = "Susceptibility or other results belong to this one. Read them in X.";
+        let mixed = format!("A synthetic remark\n{words}");
+        let sent = Value::Object(result(&[&mixed, words, "Another remark"]));
+        let back = without_belonging(&sent).expect("the words are taken out");
+        let own = result(&["A synthetic remark", "Another remark"]);
+        assert_eq!(own.get("note"), back.get("note"));
+        assert_eq!(None, without_belonging(&Value::Object(own)));
+    }
+
+    #[test]
+    fn only_a_result_that_others_belong_to_has_the_note() {
+        let mut body = result(&[]);
+        mark_beside(&mut body, "synthetic words", None);
+        assert!(is_marked(&body));
+        assert_eq!(None, body.get("note"));
+    }
 
     fn unread(path: &str) -> Warning {
         Warning::new(

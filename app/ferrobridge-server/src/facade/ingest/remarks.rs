@@ -16,13 +16,14 @@
 use serde_json::Value;
 
 use super::nodes::{node_id, says};
+use crate::hl7v2::correction::sentence;
 
 /// The archetype of a laboratory report.
 const REPORT: &str = "openEHR-EHR-OBSERVATION.laboratory_test_result.v1";
 
-/// The comment of a report.
+/// The comment of a report, where the bridge says something of its own too.
 // NOTE: openEHR-EHR-OBSERVATION.laboratory_test_result.v1, at0101 "Comment" occurs 0..*.
-const REMARK: &str = "at0101";
+pub(crate) const REMARK: &str = "at0101";
 
 /// What the shipped mapping writes there of a report whose time nobody states, which is no
 /// remark of a laboratory.
@@ -73,15 +74,19 @@ pub(super) fn became(standing: &Value, merged: &Value, said: &Value) -> Option<R
     if stood.iter().any(|words| !has(&now, words)) {
         return Some(Remarked::Replaced);
     }
-    let is_new = |words: &&str| !has(&stood, words) && has(&now, words);
-    (!stood.is_empty() && told.iter().any(is_new)).then_some(Remarked::Beside)
+    let is_new = |words: &str| !has(&stood, words) && has(&now, words);
+    // One that has the lines of the earlier one and stands alone says what both say.
+    let is_beside = |words: &str| now.iter().any(|one| *one != words && has(&stood, one));
+    let mut told = told.iter();
+    told.any(|words| is_new(words) && is_beside(words))
+        .then_some(Remarked::Beside)
 }
 
 /// Returns the text of each remark of a laboratory on a report of `composition`.
 fn of_a_laboratory(composition: &Value) -> Vec<&str> {
     let mut found = Vec::new();
     gather(composition, "", &mut found);
-    found.retain(|words| *words != TIME_NOT_STATED);
+    found.retain(|words| *words != TIME_NOT_STATED && !sentence::is_said(words));
     found
 }
 
@@ -109,6 +114,9 @@ mod tests {
 
     use super::{REPORT, Remarked, TIME_NOT_STATED, became};
 
+    /// What the bridge says of a value in dispute.
+    const DISPUTE: &str = "FerroBRIDGE: the laboratory sent something else about Potassium, and it was not stored. What this report says of it may not hold. Ask the laboratory.";
+
     /// A report with `remarks`.
     fn report(remarks: &[&str]) -> Value {
         let remark = |text: &&str| {
@@ -131,10 +139,18 @@ mod tests {
             ),
             (vec!["One"], vec!["Two"], "Two", Some(Remarked::Replaced)),
             (vec!["One"], vec!["One\nTwo"], "One\nTwo", None),
+            (
+                vec!["One"],
+                vec!["One", "One\nTwo"],
+                "One\nTwo",
+                Some(Remarked::Beside),
+            ),
             (vec!["One\nTwo"], vec!["One\nTwo"], "Two", None),
             (vec![], vec!["Two"], "Two", None),
             (vec![time], vec![time, "Two"], "Two", None),
             (vec![time], vec!["Two"], "Two", None),
+            (vec![DISPUTE], vec![DISPUTE, "Two"], "Two", None),
+            (vec!["Two", DISPUTE], vec!["Two"], "Two", None),
         ] {
             let found = became(&report(&stood), &report(&now), &report(&[told]));
             assert_eq!(expected, found, "{stood:?} and {told}");
