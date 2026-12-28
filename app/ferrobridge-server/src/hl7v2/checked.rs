@@ -48,7 +48,7 @@ pub(super) struct Checked {
 }
 
 /// What the sender is told of a text that is no line of the one before it for certain.
-const TEXTS_APART: &str = "this text has the test (OBX-3) of the text before it and is stored as a result of its own, since nothing says for certain that the two are lines of one text: another field differs (such as the sub-ID, OBX-4), a comment (NTE) stands with one of them, or one holds a number. The lines of one text have everything but OBX-1 and OBX-5 in common";
+const TEXTS_APART: &str = "this text has the test (OBX-3) of the text before it and is stored as a result of its own, since nothing says for certain that the two are lines of one text: another field differs (such as the sub-ID, OBX-4), a comment (NTE) stands with one of them, one holds a number, or a line between them deletes its value (`\"\"`). The lines of one text have everything but OBX-1 and OBX-5 in common, so give all of them the same OBX-4";
 
 /// The fields of an OBX that hold its value and what a reader judges it by: the value
 /// (OBX-5), its unit, its range and its flags.

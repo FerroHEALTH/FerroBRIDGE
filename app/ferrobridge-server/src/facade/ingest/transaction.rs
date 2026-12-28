@@ -59,6 +59,7 @@ use super::claim::claim_keys;
 use super::claim::contended_entries;
 use super::claim::taken_over;
 use super::entries::Minted;
+use super::files;
 use super::finish::{Leftover, is_refused_for_good};
 use super::nodes;
 use super::order::identified;
@@ -70,7 +71,6 @@ use super::refusal::store_refusal;
 use super::refusal::stored_identifier;
 use super::replace::Sent;
 use super::single::writing_under;
-use super::standing::compared;
 use super::whose::in_another_ehr;
 use super::withdrawal::{aggregate, written_since};
 
@@ -611,9 +611,8 @@ impl Ingest<'_> {
                 self.rebuild(entry, rooted, provenance, &order).await?;
             }
             entry.corrects = correction.is_some_and(|correction| correction.corrects);
-            let written =
-                |composition: &Composition, like: &Mapped| canonical_of(composition, &like.built);
-            let before = correction.map(|_| written(&standing, entry)).transpose()?;
+            let before = correction.map(|_| canonical_of(&standing, &entry.built));
+            let before = before.transpose()?;
             let part = correction.and_then(|correction| correction.part.as_ref());
             let spliced = if let Some((part, before)) = part.zip(before.as_ref()) {
                 nodes::corrected(before, entry, part)?
@@ -634,17 +633,11 @@ impl Ingest<'_> {
                 entry.losses = replaced.beside(&entry.losses);
                 replaced.composition
             };
-            let changed = strict_read(&spliced)?;
-            if let Some(before) = before {
-                let after = written(&changed, entry)?;
-                let said = written(&entry.composition, entry)?;
-                entry.compared = Some(compared(
-                    (before.value(), after.value()),
-                    said.value(),
-                    &entry.instant,
-                ));
-            }
-            *entry.composition = changed;
+            let spliced = match before {
+                Some(before) => files::settled(&before, spliced, entry)?,
+                None => spliced,
+            };
+            *entry.composition = strict_read(&spliced)?;
             entry.built = spliced;
             preceding.push(Some(latest));
         }

@@ -93,7 +93,7 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
 - [A new laboratory template](#a-new-laboratory-template-0048): 0.0.48 needs it in the CDR before
-  it stores a result from HL7 v2.
+  it stores a result from HL7 v2 or gives one over FHIR.
 - [Stop every older replica](#stop-every-older-replica-0047): 0.0.47 is not rolled out one replica
   at a time either. Begin here.
 - [New ids of the medicines of one order](#new-ids-of-the-medicines-of-one-order-0047): 0.0.47
@@ -117,21 +117,52 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 ### A new laboratory template (0.0.48)
 
 Reports from HL7 v2 are stored under `ferrobridge_laboratory_report.v1.1.0`, which has a
-place for a file. Do this in order:
+place for a file. The set `hl7v2-laboratory` waits until the CDR holds that template: each
+laboratory message is answered `AR`, so the sender sends it again, and **each FHIR read and
+search of laboratory reports and results answers `503`**, also of the reports you have. An older
+replica neither finds nor reads a report under `v1.1.0`, so old and new never run side by side.
+Do this in order:
 
-1. **Get the template into the CDR before the new release takes messages.** Set
-   `[mappings] store_templates = true`, or write it to a file with
-   `ferrobridge mapping templates --directory DIR hl7v2-laboratory` and load it. Replace
-   nothing: `v1.0.0` stays in the CDR. Until the CDR holds `v1.1.0`, each laboratory message
-   is answered `AR`, so the sender sends it again.
-2. **Stop every older replica.** It neither finds nor reads a report under `v1.1.0`.
+1. **Get the template into the CDR**, while the old release still runs. Write it with the
+   program of 0.0.48, since an older one writes `v1.0.0`:
+
+   ```sh
+   ferrobridge mapping templates --directory templates hl7v2-laboratory
+   curl -fsS -H 'Content-Type: application/xml' --data-binary @templates/ferrobridge_laboratory_report.opt https://cdr.example.org/openehr/v1/definition/template/adl1.4
+   ```
+
+   Replace nothing: `v1.0.0` stays in the CDR beside it. With `[mappings] store_templates = true`
+   0.0.48 stores it itself when it starts. Look then that the credentials of `[cdr]` [may store a
+   template](cdr-rights.md).
+2. **Run `ferrobridge check` of 0.0.48** with your configuration. It says whether the CDR holds the
+   template. With `store_templates = true` it is still missing here, and that alone is no reason
+   to stop.
+3. **Stop every older replica.** Senders keep their messages until one answers again.
+4. **Start 0.0.48.**
+5. **Look at `/health/readiness`.** `shipped_templates` must not be degraded. If it is, the log and
+   `GET /operator/templates` say why. The server looks again every 15 seconds and needs no
+   restart.
 
 Reports under `v1.0.0` stay as they are, and are found and read. A correction of one, or a
-file that joins it, stores its next version under `v1.1.0`. A query of your own that names
-`v1.0.0` has to name both.
+file that joins it, stores its next version under `v1.1.0`. openEHR holds the archetype and the
+persistence of a composition the same over its versions, and says nothing of the template (RM EHR,
+`VERSIONED_COMPOSITION`), and ITS-REST 1.1.0 names no refusal for it. FerroEHR takes it, which is
+tested. With another CDR, try it on a test system first: one that refuses it leaves the old
+version as it was, and the message is answered with an error.
+
+**To go back** to 0.0.47, stop every replica of 0.0.48 first, and bring back the state store as
+[Roll out](#roll-out) says. What 0.0.48 stored or corrected
+stays in the CDR, and 0.0.47 does not find it. So go back only when you must, and return to
+0.0.48 to have those reports again.
+
+A query of your own that names `v1.0.0` has to name both.
 
 A set you copied from `hl7v2-laboratory` keeps working over `v1.0.0` and stores no file. The
 `AA` names each file it leaves out.
+
+Between 0.0.44 and 0.0.47 a letter sent as text (OBX-2 `ED`, encoding `A`) was cut at its first
+unescaped `&` or `^`, without a warning. If a sender of yours uses that encoding, compare its
+letters with the source, and let it send the ones that end too early again.
 
 ### Stop every older replica (0.0.47)
 

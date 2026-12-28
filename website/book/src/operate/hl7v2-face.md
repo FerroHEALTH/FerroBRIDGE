@@ -1920,15 +1920,35 @@ refuses the message when one is missing.
 
 OBX segments of the type `TX` or `FT` that follow one another and differ in
 nothing but OBX-1 and OBX-5 are the lines of one text, and are stored as one
-result with its empty lines. With another sub-ID (OBX-4), another status, a
-comment (NTE) or a number among them, each is stored as a result of its own, and
-the `AA` says so at its OBX-3. HL7 v2.5.1 §7.4.2.4 tells results of one test apart
-by their sub-ID.
+result with its empty lines. HL7 v2.5.1 §7.4.2.4 tells results of one test apart
+by their sub-ID (OBX-4), so another sub-ID begins another text: `1, 1, 2, 2` is two
+texts. With another status, a comment (NTE), or a number beside a word or two, each
+line is stored as a result of its own, and the `AA` says so at its OBX-3. It says the
+same of lines numbered in OBX-4 (`1, 2, 3`), which can be results of their own. Ask a
+laboratory that numbers its lines so to give a whole text one OBX-4.
 
 A file (`ED`) among the results, such as the report as a PDF, is stored with the
-result it stands in, byte for byte. As FHIR it is the `presentedForm` of the
-report, and the value of its Observation in the extension FHIR names for
-`Observation.value` of R5. A file whose type, encoding or data cannot be read is
+result it stands in, byte for byte. As FHIR it is the value of its Observation, in the
+extension FHIR names for `Observation.value` of R5, with the `dataAbsentReason`
+`unsupported` for a reader that does not know it. A PDF, RTF, HTML or plain text is
+the `presentedForm` of the report as well, under the name of its test: the message
+does not say whether it is the whole report or that of one test. An image is not.
+A PDF below the last of several orders is in the report of that order alone.
+
+When a result of the report changes or is taken back and the file stays, the file can
+show the old value. Its title then begins with `FerroBRIDGE: from before a later change
+of this report.`, in the record and as FHIR, and the `AA` has a `W` at that result. A new
+file (OBX-11 `C`) comes without it. A file that is corrected alone gets a `W` that the
+results beside it stand as they were. A change in the report of another order marks
+nothing.
+
+FerroBRIDGE does not check that the bytes are of the type the sender names. An
+application that shows a file does that in a sandbox, and never as HTML in a page of its
+own.
+
+In encoding `A` the sender has to escape each separator (`&` as `\T\`, `^` as `\S\`): a
+file with a bare one is refused, since only a piece of it could be read. `Base64` needs no
+escape. A file whose type, encoding or data cannot be read is
 named at its OBX-5 and the other results are stored. Without `[state]` there is no failures
 queue to list it, and the whole message is refused with `AE`. ED.2 and ED.3 have to name a
 media type, or `media_types` in the source does it for them. The whole message has

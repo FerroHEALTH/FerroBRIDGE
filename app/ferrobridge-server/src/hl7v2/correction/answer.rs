@@ -83,6 +83,13 @@ pub(super) const REMARK_BESIDE: &str = "the record holds a remark (NTE) on this 
 /// What the sender is told of an order whose earlier remark goes with the report it replaces.
 pub(super) const REMARK_REPLACED: &str = "this message has the whole order and its report takes the place of the earlier one, so a remark (NTE) on the order that is not in this message no longer stands: the version before this one still shows it. When it still holds, send it with the order";
 
+/// What the sender is told of a result that changes while a file of its report stands.
+pub(super) const FILE_STAYS: &str = "a file of an earlier message stands in this report and may show it as it was before this change, so its title in the record says that: send the new file with OBX-11 `C`";
+
+/// What the sender is told of a file that takes the place of another while the results
+/// beside it stand as they were.
+pub(super) const FILE_REPLACED_ALONE: &str = "this file takes the place of an earlier one, and this message says nothing of the other results of the report, which stand as they were: when the file shows another value, send that result with OBX-11 `C`";
+
 /// Returns the reason code and the reason of results refused for `why`.
 pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str) {
     match why {

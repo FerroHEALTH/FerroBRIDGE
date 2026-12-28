@@ -75,7 +75,7 @@ pub(super) const fn reason(why: EncapsulatedError) -> (&'static str, &'static st
         ),
         _ => (
             "file-unreadable",
-            "this file cannot be read: ED.5 is empty or does not decode in the encoding ED.4 names. Let the sender send the message again with the whole file",
+            "this file cannot be read: ED.5 is empty, does not decode in the encoding ED.4 names, or holds a separator that is not escaped, such as `&` or `^` in encoding `A`. Let the sender send the message again with the whole file, best in `Base64`",
         ),
     }
 }

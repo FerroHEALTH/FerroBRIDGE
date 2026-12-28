@@ -635,6 +635,24 @@ mappings:
             fhir: "title"
             openehr: "items[at0005]"
 
+  # NOTE: R4 has no Observation.valueAttachment, and data-absent-reason `unsupported` tells a reader
+  # who does not know that extension that there is a value it does not see.
+  - name: "fileUnsupported"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.dataAbsentReason"
+      openehr: "$archetype/items[openEHR-EHR-CLUSTER.media_file.v1]"
+      type: "NONE"
+    manual:
+      - name: "unsupported"
+        fhir:
+          - path: "coding.system"
+            value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+          - path: "coding.code"
+            value: "unsupported"
+          - path: "text"
+            value: "The result is a file, which FHIR R4 cannot hold as a value"
+
   # OBX-18 names the device of this one result, so the device stands with it and not with the test.
   - name: "device"
     with:

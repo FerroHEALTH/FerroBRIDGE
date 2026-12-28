@@ -622,3 +622,55 @@ fn a_file_among_results_comes_back_whole_with_its_type() -> Result<(), Box<dyn E
     );
     Ok(())
 }
+
+/// The report a result makes that is a file of the type `media`, read back with its result.
+fn of_a_file(media: &str) -> Result<[Value; 2], Box<dyn Error>> {
+    let file = json!({"contentType": media, "data": "JVBERi0xLjcKJSVFT0Y=", "title": "Curve"});
+    let read = answered(&stored(&bundle(
+        &[result(
+            "2865-4",
+            "Curve",
+            json!({"extension": [{
+            "url": "http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value",
+            "valueAttachment": file}]}),
+        )],
+        json!({}),
+        &[],
+    ))?)?;
+    let of = |kind: &str| {
+        let mut found = read.iter().filter(|one| one["resourceType"] == kind);
+        found.next().cloned().ok_or_else(|| format!("a {kind}"))
+    };
+    Ok([of("DiagnosticReport")?, of("Observation")?])
+}
+
+// NOTE: FHIR R4 DiagnosticReport.presentedForm: the "entire result as issued".
+#[test]
+fn an_image_of_one_test_is_no_form_of_the_whole_report() -> Result<(), Box<dyn Error>> {
+    for (media, is_report) in [
+        ("image/png", false),
+        ("application/pdf", true),
+        ("text/html", true),
+    ] {
+        let [report, result] = of_a_file(media)?;
+        let form = report.pointer("/presentedForm/0/contentType");
+        assert_eq!(is_report.then(|| json!(media)).as_ref(), form, "{report}");
+        let extensions = result["extension"].as_array().into_iter().flatten();
+        let mut files = extensions.filter_map(|one| one.pointer("/valueAttachment/contentType"));
+        assert_eq!(Some(&json!(media)), files.next(), "{result}");
+    }
+    Ok(())
+}
+
+// An R4 reader that does not know the extension would find a final result without a value.
+#[test]
+fn a_result_that_is_a_file_says_why_it_shows_no_value() -> Result<(), Box<dyn Error>> {
+    let [_, result] = of_a_file("image/png")?;
+    assert_eq!(
+        json!([{"system": "http://terminology.hl7.org/CodeSystem/data-absent-reason",
+            "code": "unsupported"}]),
+        result["dataAbsentReason"]["coding"],
+        "{result}"
+    );
+    Ok(())
+}

@@ -14,8 +14,9 @@ use serde_json::json;
 
 use super::pending::listing;
 use super::statuses::told;
-use super::{Laboratory, MAPPING, Oru, PANEL, TEMPLATE};
+use super::{CORRECTED, Laboratory, MAPPING, Oru, PANEL, POTASSIUM, TEMPLATE};
 use crate::operations::hl7v2_laboratory::{nodes, text};
+use crate::operations::hl7v2_laboratory_out::answered;
 
 /// `%PDF-1.7`, a line feed and `%%EOF`, in base64.
 const FIRST: &str = "JVBERi0xLjcKJSVFT0Y=";
@@ -28,6 +29,15 @@ const FILE: &str = "openEHR-EHR-CLUSTER.media_file.v1";
 
 /// The archetype a result is stored in.
 const RESULT: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1";
+
+/// What the title of a file begins with that stood before a change of its report.
+const EARLIER: &str = "FerroBRIDGE: from before a later change of this report. ";
+
+/// What the sender is told of a result that changes while a file stands.
+const STAYS: &str = "a file of an earlier message stands in this report";
+
+/// What the sender is told of a file that is replaced alone.
+const ALONE: &str = "this file takes the place of an earlier one";
 
 /// The two results of [`PANEL`] in the message `control` of `minute`, with `more` after them.
 fn with(control: &str, minute: u8, more: &[String]) -> String {
@@ -51,6 +61,38 @@ impl Laboratory {
         let ack = self.serving.send(message.as_bytes()).await?;
         assert!(ack.contains("MSA|AA|"), "{ack}");
         Ok(ack)
+    }
+
+    /// Returns the title of the one file of the one report: in the record, and as a client
+    /// reads it in the report and in the result.
+    async fn titles(&self) -> Result<[String; 3], Box<dyn Error>> {
+        let rows = self
+            .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
+            .await?;
+        let [row] = rows.as_slice() else {
+            return Err(format!("{} compositions, not one", rows.len()).into());
+        };
+        let mut files = Vec::new();
+        nodes(&row[0], FILE, &mut files);
+        let [file] = files.as_slice() else {
+            return Err(format!("{} files, not one", files.len()).into());
+        };
+        let read = answered(&row[0])?;
+        let title = |found: Option<&serde_json::Value>| {
+            let title = found.and_then(|file| file["title"].as_str());
+            title.map(str::to_owned).ok_or("a title")
+        };
+        let form = read.iter().find_map(|one| one.pointer("/presentedForm/0"));
+        let mut extensions = read
+            .iter()
+            .filter(|one| one["resourceType"] == "Observation")
+            .flat_map(|one| one["extension"].as_array().into_iter().flatten());
+        let value = extensions.find_map(|one| one.get("valueAttachment"));
+        Ok([
+            text(file, "at0005", "/value/value")?.to_owned(),
+            title(form)?,
+            title(value)?,
+        ])
     }
 
     /// Returns the version of the one report with the number of its results and the
@@ -101,6 +143,132 @@ async fn a_file_is_stored_with_the_results_beside_it_and_once() -> Result<(), Bo
     Ok(())
 }
 
+/// The potassium of [`PANEL`] alone, corrected or taken back by `status`.
+fn changed(status: &'static str) -> String {
+    let results: &[(&str, &str, &str)] = if status == "C" {
+        &[(POTASSIUM, "4.5", "C")]
+    } else {
+        &[(POTASSIUM, "5.4", "D")]
+    };
+    Oru {
+        results,
+        ..CORRECTED
+    }
+    .message()
+}
+
+#[tokio::test]
+async fn a_file_that_stays_while_a_result_changes_says_so() -> Result<(), Box<dyn Error>> {
+    let pdf = |data: &str, status: &str| file("application^pdf^Base64", data, status);
+    let with_the_same_file = format!("{}{}\r", changed("C"), pdf(FIRST, "F"));
+    for (message, case) in [
+        (changed("C"), "corrected alone"),
+        (with_the_same_file, "corrected beside the same file"),
+        (changed("D"), "taken back"),
+    ] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        let first = with("ORU-1", 10, &[pdf(FIRST, "F")]);
+        let ack = laboratory.taken(&first).await?;
+        assert!(told(&ack, STAYS).is_err(), "{case}: {ack}");
+        let title = "Laboratory report".to_owned();
+        assert_eq!(
+            [title.clone(), title.clone(), title.clone()],
+            laboratory.titles().await?,
+            "{case}"
+        );
+
+        let ack = laboratory.taken(&message).await?;
+        let warned = told(&ack, STAYS)?;
+        assert!(warned.contains("|W|"), "{case}: {warned}");
+        assert!(warned.contains("OBX^1^5"), "{case}: {warned}");
+        let marked = format!("{EARLIER}{title}");
+        assert_eq!(
+            [marked.clone(), marked.clone(), marked],
+            laboratory.titles().await?,
+            "{case}"
+        );
+
+        let new = Oru {
+            control: "ORU-3",
+            minute: 30,
+            results: &[],
+            ..PANEL
+        };
+        let new = format!("{}{}\r", new.message(), pdf(SECOND, "C"));
+        laboratory.taken(&new).await?;
+        assert_eq!(
+            [title.clone(), title.clone(), title],
+            laboratory.titles().await?,
+            "{case}: the mark goes with the old file"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_file_replaced_alone_is_told_of_the_results_beside_it() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let pdf = |data: &str, status: &str| file("application^pdf^Base64", data, status);
+    laboratory
+        .taken(&with("ORU-1", 10, &[pdf(FIRST, "F")]))
+        .await?;
+    let alone = Oru {
+        control: "ORU-2",
+        minute: 20,
+        results: &[],
+        ..PANEL
+    };
+    let ack = laboratory
+        .taken(&format!("{}{}\r", alone.message(), pdf(SECOND, "C")))
+        .await?;
+    let warned = told(&ack, ALONE)?;
+    assert!(warned.contains("|W|"), "{warned}");
+    assert!(warned.contains("OBX^1^5"), "{warned}");
+    let [title, _, _] = laboratory.titles().await?;
+    assert_eq!("Laboratory report", title);
+
+    // With the results sent again beside it, the sender says that they hold.
+    let ack = laboratory
+        .taken(&with("ORU-3", 30, &[pdf(FIRST, "C")]))
+        .await?;
+    assert!(told(&ack, ALONE).is_err(), "{ack}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn two_texts_of_one_test_are_two_results_by_their_sub_id() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let line = |(place, (sub, words)): (usize, (&str, &str))| {
+        format!("OBX|{place}|TX|22634-0^Pathology^LN|{sub}|{words}||||||F")
+    };
+    let lines: Vec<String> = (3..)
+        .zip([
+            ("1", "Macroscopy: 3 cm."),
+            ("1", "Grey."),
+            ("2", "Microscopy:"),
+            ("2", "No malignancy."),
+        ])
+        .map(line)
+        .collect();
+    let ack = laboratory.taken(&with("ORU-1", 10, &lines)).await?;
+    assert!(told(&ack, "lines of one text").is_err(), "{ack}");
+    assert_eq!(
+        (String::from("1"), 4, vec![]),
+        laboratory.with_files().await?
+    );
+    let stored = laboratory.compositions().await?.concat();
+    for words in [r"Macroscopy: 3 cm.\nGrey.", r"Microscopy:\nNo malignancy."] {
+        assert!(stored.contains(words), "{words}: {stored}");
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_file_that_cannot_be_read_is_named_and_holds_back_no_result() -> Result<(), Box<dyn Error>>
 {
@@ -108,6 +276,7 @@ async fn a_file_that_cannot_be_read_is_named_and_holds_back_no_result() -> Resul
         ("AP^PDF^Base64", FIRST, "media_types"),
         ("application^pdf^Zip", FIRST, "ED.4"),
         ("application^pdf^Base64", "not base64!", "ED.5"),
+        ("text^html^A", "<p>Potassium&nbsp;5.4</p>", "not escaped"),
     ] {
         let Some((laboratory, _queue, _state)) = listing().await? else {
             return Ok(());

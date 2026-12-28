@@ -183,6 +183,43 @@ async fn a_file_its_sender_names_by_a_code_needs_the_site_to_name_its_type()
     Ok(())
 }
 
+// NOTE: HL7 v2.5.1 §2.7.1: a separator inside a value is escaped.
+#[tokio::test]
+async fn a_letter_that_a_bare_separator_parts_is_refused_and_never_cut()
+-> Result<(), Box<dyn Error>> {
+    for (words, code) in [
+        ("<p>Potassium&nbsp;5.4</p>", "AE"),
+        ("10^9 cells", "AE"),
+        (r"<p>Potassium\T\nbsp;5.4</p>", "AA"),
+    ] {
+        let letter = format!("OBX|1|ED|1^Letter^L||^text^html^A^{words}||||||F");
+        let running = start(&[]).await?;
+        let ack = running
+            .send(&mdm("DR-1^Dokter^Dana||||", &[&letter]))
+            .await?;
+        assert_eq!(
+            vec![format!("MSA|{code}|MSG-DOC-0001")],
+            segments(&ack, "MSA"),
+            "{ack}"
+        );
+        if code == "AE" {
+            let errors = segments(&ack, "ERR");
+            let named = errors
+                .iter()
+                .any(|error| error.contains("OBX^1^5") && error.contains("not escaped"));
+            assert!(named, "{ack}");
+            assert_eq!(0, running.contributions().await);
+        } else {
+            // `<p>Potassium&nbsp;5.4</p>`, in base64.
+            let whole = "PHA+UG90YXNzaXVtJm5ic3A7NS40PC9wPg==";
+            let stored = committed(&running).await?;
+            assert!(stored.contains(whole), "{stored}");
+        }
+        running.stop().await?;
+    }
+    Ok(())
+}
+
 /// HL7 v2.5.1 §9.5.2 has the order a document is about before its header. The parts after it are no
 /// results of that order, so a part under two sub-ids and one with a corrected status are kept.
 #[tokio::test]
