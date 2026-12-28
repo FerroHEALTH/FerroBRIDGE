@@ -222,17 +222,14 @@ pub(super) fn misnamed(
     (origins, domains): (&BTreeMap<String, Location>, &Domains),
 ) -> Vec<Location> {
     let mut found = Vec::new();
-    for patient in patients(bundle, message, origins) {
-        let Some(pid) = patient.pid else {
-            continue;
-        };
+    for (pid, numbers) in numbered(bundle, message, origins) {
         for field in OF_PATIENT {
             for (place, number) in (1_usize..).zip(repetitions(message, pid, field)) {
                 let Some(domain) = domain_of_id(number, domains) else {
                     continue;
                 };
-                let mut held = patient.identifiers.iter().filter_map(number_of);
-                if held.any(|(system, value)| system != domain && number.text() == Some(value)) {
+                let mut held = numbers.iter();
+                if held.any(|(system, value)| *system != domain && number.text() == Some(*value)) {
                     found.push(place_of(pid, field, place));
                 }
             }
@@ -344,12 +341,11 @@ pub(super) fn foreign(
     (origins, domains): (&BTreeMap<String, Location>, &Domains),
 ) -> Vec<Location> {
     let mut found = Vec::new();
-    for patient in patients(bundle, message, origins) {
-        let Some(pid) = patient.pid else {
-            continue;
-        };
-        let numbers = patient.identifiers.iter().filter_map(number_of);
-        for (_, value) in numbers.filter(|(system, _)| !domains.holds(system)) {
+    for (pid, numbers) in numbered(bundle, message, origins) {
+        for (_, value) in numbers
+            .into_iter()
+            .filter(|(system, _)| !domains.holds(system))
+        {
             let mut listed = places(message, pid, value);
             listed.retain(|at| at.field == Some(3));
             let at = match listed.as_slice() {
@@ -438,6 +434,23 @@ struct Patient<'b> {
     pid: Option<usize>,
     /// Its identifiers.
     identifiers: &'b mut Vec<Value>,
+}
+
+/// Returns the PID of each patient of `bundle` that was written from a known one, with
+/// the system and the value of each number of theirs that has both.
+fn numbered<'b>(
+    bundle: &'b mut Value,
+    message: &Message,
+    origins: &BTreeMap<String, Location>,
+) -> Vec<(usize, Vec<(&'b str, &'b str)>)> {
+    let known = patients(bundle, message, origins).into_iter();
+    let known = known.filter_map(|Patient { pid, identifiers }| Some((pid?, identifiers)));
+    known
+        .map(|(pid, identifiers)| {
+            let identifiers: &'b [Value] = identifiers;
+            (pid, identifiers.iter().filter_map(number_of).collect())
+        })
+        .collect()
 }
 
 /// Returns each `Patient` of `bundle` that has identifiers, with the PID of
