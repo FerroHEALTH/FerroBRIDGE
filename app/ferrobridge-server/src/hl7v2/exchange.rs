@@ -42,8 +42,8 @@ use crate::hl7v2::visit::{encounter, stored};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, administered, answer, beside, control, correction, disposition, document, edit,
-    failed, groups, intake, known, origin, parties, pending, repeat, status, uncoded, undated,
-    unitless, untold, vaccination, wait,
+    failed, file, groups, intake, known, origin, parties, pending, repeat, status, uncoded,
+    undated, unitless, untold, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -562,7 +562,8 @@ impl Face {
             return Err(Settled::Empty(at));
         }
         faults.extend(unstated.map(Fault::Status));
-        let lost = std::mem::take(&mut checked.lost);
+        let mut lost = std::mem::take(&mut checked.lost);
+        faults.extend(file::faults(message, &mut lost, mllp)?);
         faults.extend((!lost.is_empty()).then_some(Fault::Lost(lost)));
         checked.faults = self.leaves_some(message, faults)?;
         status::leave_out_units(&mut checked.bundle);

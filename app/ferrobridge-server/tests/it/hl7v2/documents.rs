@@ -166,6 +166,13 @@ async fn a_file_its_sender_names_by_a_code_needs_the_site_to_name_its_type()
             segments(&ack, "MSA"),
             "{ack}"
         );
+        assert_eq!(
+            code == "AE",
+            segments(&ack, "ERR")
+                .iter()
+                .any(|error| error.contains("media_types")),
+            "{ack}"
+        );
         if code == "AA" {
             let stored = committed(&running).await?;
             assert!(stored.contains(PDF), "{stored}");

@@ -1747,8 +1747,20 @@ as a number of two parts, refuses the message at its OBX-5. The face also holds
 every text it copies, of any field, against the words the sender wrote, and
 refuses the message when one is missing.
 
-A sender that writes each line in an OBX of its own sends as many results, and
-each is stored as one.
+OBX segments of the type `TX` or `FT` that follow one another and differ in
+nothing but OBX-1 and OBX-5 are the lines of one text, and are stored as one
+result with its empty lines. With another sub-ID (OBX-4), another status, a
+comment (NTE) or a number among them, each is stored as a result of its own, and
+the `AA` says so at its OBX-3. HL7 v2.5.1 §7.4.2.4 tells results of one test apart
+by their sub-ID.
+
+A file (`ED`) among the results, such as the report as a PDF, is stored with the
+result it stands in, byte for byte. As FHIR it is the `presentedForm` of the
+report, and the value of its Observation in the extension FHIR names for
+`Observation.value` of R5. A file whose type, encoding or data cannot be read is
+named at its OBX-5 and the other results are stored. ED.2 and ED.3 have to name a
+media type, or `media_types` in the source does it for them. The whole message has
+to fit in `frame_limit`, and Base64 adds a third to the size of a file.
 
 An OBX-5 that repeats a coded answer (`CE`, `CWE`) becomes one Observation with a
 component for each answer, and the laboratory mapping FerroBRIDGE ships stores each

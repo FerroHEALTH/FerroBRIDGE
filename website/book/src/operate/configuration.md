@@ -47,7 +47,7 @@ docker compose exec ferrobridge /usr/local/bin/ferrobridge check
 
 ```text
 ok       CDR: https://cdr.example.org/openehr/v1/ answers, and takes the sign-in
-MISSING  Templates in the CDR: the CDR lacks ferrobridge_laboratory_report.v1.0.0
+MISSING  Templates in the CDR: the CDR lacks ferrobridge_laboratory_report.v1.1.0
          to do: set [mappings] store_templates = true, or load the files of `ferrobridge mapping templates --directory templates hl7v2-laboratory`
 1 thing is missing.
 ```

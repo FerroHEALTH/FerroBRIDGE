@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's context for a laboratory report that came in over HL7 v2
-# (#3079), over ferrobridge_laboratory_report.v1.0.0, whose archetypes are the
+# (#3079), over ferrobridge_laboratory_report.v1.1.0, whose archetypes are the
 # published ones of the CKM. The profile is FerroBRIDGE's own name for the
 # DiagnosticReport the HL7 v2 face builds: an HL7 v2 message lacks what the
 # national and European report profiles require. The project holds no list of
@@ -21,7 +21,7 @@ context:
     url: "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report"
     version: "1.0.0"
   template:
-    id: "ferrobridge_laboratory_report.v1.0.0"
+    id: "ferrobridge_laboratory_report.v1.1.0"
   archetypes:
     - "OBSERVATION.laboratory_test_result.v1"
     - "CLUSTER.laboratory_test_analyte.v1"

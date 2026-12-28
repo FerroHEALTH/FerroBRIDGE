@@ -226,7 +226,7 @@ impl Run<'_> {
     /// Takes away what the guide's rows wrote of the document `resource` where
     /// `gone` holds, a code the terminology server has yet to answer for included,
     /// which is then kept nowhere: this module writes the element itself.
-    fn withdraw(&mut self, resource: usize, gone: impl Fn(&[Slot]) -> bool) {
+    pub(super) fn withdraw(&mut self, resource: usize, gone: impl Fn(&[Slot]) -> bool) {
         if let Some(document) = self.resources.get_mut(resource) {
             document.writes.retain(|write| !gone(&write.slots));
         }
@@ -479,7 +479,7 @@ fn note(segment: &Segment, at: Location, parts: &[Part], delimiters: &Delimiters
 }
 
 /// The name OBX-3 gives a block: its text, else its code.
-fn title(segment: &Segment) -> Option<String> {
+pub(super) fn title(segment: &Segment) -> Option<String> {
     let name = segment.field(3)?.repetitions().first()?;
     [2, 9, 1]
         .into_iter()

@@ -20,6 +20,7 @@ mod encounter;
 mod endpoint;
 mod finish;
 mod grouping;
+mod lines;
 mod lost;
 mod patient;
 mod range;
@@ -36,7 +37,7 @@ mod value;
 mod walk;
 mod write;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use fhir_types::codec::Value;
@@ -436,9 +437,11 @@ pub(in crate::map) struct Run<'a> {
     /// The count of writes recorded over the run, which a rollback leaves as
     /// it is, so its growth shows that a row wrote.
     pushed: usize,
-    /// The lines of a document's text that stand in the attachment an earlier
+    /// The lines of a text that stand in the attachment or the result an earlier
     /// OBX began.
     joined: Vec<lost::Landed>,
+    /// Each further line of a text of several OBX segments, with the first one.
+    further: BTreeMap<usize, usize>,
     /// The elements each field was written to.
     carried: Vec<Carried>,
     /// The media types the site gives the names its sender writes.
@@ -469,6 +472,7 @@ impl<'a> Run<'a> {
             applied: BTreeSet::new(),
             pushed: 0,
             joined: Vec::new(),
+            further: BTreeMap::new(),
             carried: Vec::new(),
             types: MediaTypes::default(),
             reports: Vec::new(),
@@ -513,6 +517,8 @@ impl<'a> Run<'a> {
             self.visit(map, &visit)?;
         }
         self.document();
+        self.files();
+        self.texts();
         self.relations();
         Ok(())
     }

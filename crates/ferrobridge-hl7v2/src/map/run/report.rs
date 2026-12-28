@@ -74,9 +74,16 @@ impl Kind {
 pub(super) struct Finding {
     kind: Kind,
     place: Place,
-    resource: usize,
+    pub(super) resource: usize,
     at: Location,
     row: RowRef,
+}
+
+impl Finding {
+    /// Whether this is the result of the OBX at `sequence`, from one.
+    pub(super) fn is_of_result(&self, sequence: usize) -> bool {
+        self.kind == Kind::Result && self.at.sequence == sequence
+    }
 }
 
 impl Report {

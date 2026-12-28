@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::inbound::Inbound;
+use ferrobridge_hl7v2::map::lines::Lines;
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::map::{Mapped, Outcome};
 use ferrobridge_hl7v2::parse::{Location, Message};
@@ -38,6 +39,9 @@ pub(super) struct Checked {
     /// others.
     pub(super) faults: Vec<Fault>,
 }
+
+/// What the sender is told of a text that is no line of the one before it for certain.
+const TEXTS_APART: &str = "this text has the test (OBX-3) of the text before it and is stored as a result of its own, since nothing says for certain that the two are lines of one text: another field differs (such as the sub-ID, OBX-4), a comment (NTE) stands with one of them, or one holds a number. The lines of one text have everything but OBX-1 and OBX-5 in common";
 
 /// The fields of an OBX that hold its value and what a reader judges it by: the value
 /// (OBX-5), its unit, its range and its flags.
@@ -159,6 +163,14 @@ pub(super) fn checked(
         .extend(times::without_an_hour(mapped.outcomes()));
     tally.asides.extend(pending::told(&texts));
     tally.asides.extend(absent::told(&words, &judged));
+    let apart = Lines::of(message).apart().to_vec();
+    let apart = apart
+        .into_iter()
+        .map(|line| Location::segment("OBX", line).with_field(3));
+    let apart: Vec<Location> = apart.collect();
+    tally
+        .asides
+        .extend((!apart.is_empty()).then_some((apart, TEXTS_APART)));
     tally.pending = texts;
     tally.unread_analyses = times::unread_analyses(message);
     tally.hours = times::hours_alone(mapped.outcomes());

@@ -40,7 +40,7 @@ use crate::support::{PIX_PATH, pseudonym_answer};
 const NAMESPACE: &str = "http://example.org/fhir";
 
 /// The template of the set.
-const TEMPLATE: &str = "ferrobridge_laboratory_report.v1.0.0";
+const TEMPLATE: &str = "ferrobridge_laboratory_report.v1.1.0";
 
 #[tokio::test]
 async fn a_report_is_found_with_its_results_and_each_says_when_and_what()

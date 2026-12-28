@@ -241,13 +241,54 @@ async fn a_result_that_holds_no_value_loses_none() {
     }
 }
 
-// NOTE: `segment-obx-to-observation` writes a Base64 ED into the R5 extension
-// Observation.value[x] Attachment, which an R4 reader may ignore (#3072).
+// NOTE: HL7 v2.5.1 §2.A.24; the bytes are those of "Hello", whatever encodes them.
 #[tokio::test]
-async fn a_document_that_reaches_an_extension_alone_is_named_as_lost() {
-    let result = "OBX|1|ED|1^First^L||^application^pdf^Base64^SGVsbG8=||||||F";
-    let mapped = run("2.5.1", &[result], support::shipped()).await;
-    assert_eq!(lost(&mapped), ["OBX[1]-5(1)"]);
+async fn a_file_is_the_value_of_its_result_in_the_extension_of_r5() {
+    for data in ["Base64^SGVsbG8=", "Hex^48656C6C6F", "A^Hello"] {
+        let result = format!("OBX|1|ED|1^First^L||^application^pdf^{data}||||||F");
+        let mapped = run("2.5.1", &[&result], support::shipped()).await;
+        assert_eq!(lost(&mapped), Vec::<String>::new(), "{data}");
+        let results = resources(mapped.bundle(), "Observation");
+        let extension = results
+            .first()
+            .and_then(|result| result.get("extension"))
+            .expect("the file");
+        let expected = r#"[{"url":"http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value","valueAttachment":{"contentType":"application/pdf","data":"SGVsbG8=","title":"First"}}]"#;
+        let expected: Value = serde_json::from_str(expected).expect("JSON");
+        assert_eq!(*extension, expected, "{data}");
+    }
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_read_and_a_reference_are_named_as_lost() {
+    for result in [
+        "OBX|1|ED|1^First^L||^AP^PDF^Base64^SGVsbG8=||||||F",
+        "OBX|1|ED|1^First^L||^application^pdf^Base64^not base64||||||F",
+        "OBX|1|RP|1^First^L||report-1^DOCS||||||F",
+    ] {
+        let mapped = run("2.5.1", &[result], support::shipped()).await;
+        assert_eq!(lost(&mapped), ["OBX[1]-5(1)"], "{result}");
+    }
+}
+
+#[tokio::test]
+async fn the_lines_of_a_text_are_one_observation_and_its_report_lists_it_once() {
+    let results = [
+        "OBX|1|TX|1^First^L||Heart normal.||||||F",
+        "OBX|2|TX|1^First^L||||||||F",
+        "OBX|3|TX|1^First^L||No infiltrate.||||||F",
+        "OBX|4|NM|2^Second^L||5.4|mmol/L|||||F",
+    ];
+    let mapped = run("2.5.1", &results, support::shipped()).await;
+    assert_eq!(texts(&mapped), ["Heart normal.\n\nNo infiltrate."]);
+    assert_eq!(resources(mapped.bundle(), "Observation").len(), 2);
+    assert_eq!(lost(&mapped), Vec::<String>::new());
+    let reports = resources(mapped.bundle(), "DiagnosticReport");
+    let listed = reports
+        .first()
+        .and_then(|report| report.get("result")?.as_array())
+        .expect("the results");
+    assert_eq!(listed.len(), 2);
 }
 
 // NOTE: HL7 v2.4 §7.3.1: the orders follow the patient group, with and without a visit in it.

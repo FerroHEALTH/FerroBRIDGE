@@ -45,6 +45,7 @@ pub mod edit;
 mod envelope;
 mod exchange;
 mod failed;
+mod file;
 pub mod groups;
 pub mod intake;
 mod kept;

@@ -15,6 +15,7 @@
 //! bridge's credentials, or failing) is `AR`, so the sender resends it later.
 
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
+use ferrobridge_hl7v2::map::encapsulated::EncapsulatedError;
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
@@ -23,6 +24,7 @@ use crate::facade::outcome::Issue;
 use crate::facade::status::is_no_answer;
 use crate::hl7v2::correction;
 use crate::hl7v2::document;
+use crate::hl7v2::file;
 use crate::hl7v2::intake::PID_30;
 use crate::hl7v2::known;
 use crate::hl7v2::number::{self, Why};
@@ -118,6 +120,8 @@ pub enum Settled {
     /// The value of each result named reached no value of the Bundle, so an
     /// accepted message would lose it.
     Lost(Vec<Location>),
+    /// The files at these places cannot be read, for this reason.
+    File(EncapsulatedError, Vec<Location>),
     /// The document of the message has no text and no file, at the field named.
     Empty(Location),
     /// The patient number of the message is missing, or is one its source does
@@ -298,6 +302,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Grouped(at) => (Code::Error, vec![grouped(at)]),
         Settled::Status(fault) => fault.answer(),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
+        Settled::File(why, places) => file::answer(*why, places),
         Settled::Empty(at) => (
             Code::Error,
             vec![Error {
@@ -407,6 +412,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         Settled::Grouped(_) => Some(("result-group-unstored", GROUPED)),
         Settled::Visit(fault) => visits::reason_of_visit(fault),
         Settled::Status(fault) => Some(fault.reason()),
+        Settled::File(why, _) => Some(file::reason(*why)),
         Settled::Empty(_) => Some(("document-empty", NO_CONTENT)),
         Settled::Lost(_) => Some((
             "value-lost",

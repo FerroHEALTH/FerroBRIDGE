@@ -85,7 +85,7 @@ async fn start(origin: &str, profiles: serde_json::Value) -> Result<Running, Box
         None,
         (
             Path::new(PROJECT),
-            "ferrobridge_laboratory_report.v1.0.0",
+            "ferrobridge_laboratory_report.v1.1.0",
             &opt,
         ),
     ))
@@ -113,7 +113,7 @@ async fn a_result_of_a_sender_that_names_no_mapping_is_stored() -> Result<(), Bo
     };
     let stored = std::str::from_utf8(body)?;
     for wanted in [
-        "ferrobridge_laboratory_report.v1.0.0",
+        "ferrobridge_laboratory_report.v1.1.0",
         "2345-7",
         "\"magnitude\":5.4",
         "\"mmol/L\"",
@@ -171,7 +171,7 @@ async fn the_results_an_analyser_sends_by_specimen_are_one_report() -> Result<()
     assert_eq!(
         1,
         stored
-            .matches("\"value\":\"ferrobridge_laboratory_report.v1.0.0\"")
+            .matches("\"value\":\"ferrobridge_laboratory_report.v1.1.0\"")
             .count(),
         "one order is one report: {stored}"
     );

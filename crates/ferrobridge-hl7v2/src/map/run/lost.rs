@@ -17,6 +17,7 @@ use base64::engine::general_purpose::STANDARD;
 use fhir_types::codec::Value;
 
 use crate::map::Outcome;
+use crate::map::run::lines::FILE;
 use crate::map::run::text::{holds_all, is_lined};
 use crate::map::run::{Resource, Run, Write};
 use crate::parse::Field;
@@ -138,16 +139,22 @@ fn text_of_parts(document: &Value) -> Option<String> {
 
 /// Whether an `Observation` holds a value, its own or a component's.
 ///
-/// The guide writes a document of an OBX-5 (`ED`, `RP`) into an extension of
-/// FHIR R5. An R4 reader may ignore an extension it does not know
-/// (<https://hl7.org/fhir/R4/extensibility.html>) and then sees a result
-/// without a value, so an attachment there is no value (#3072).
+/// The file of an `ED` is one, in the extension [`FILE`] with its bytes. The guide writes
+/// the reference of an `RP` into an extension of its own, whose bytes the message does not
+/// have, so that is none.
 fn holds_value(observation: &Value) -> bool {
     let valued = |element: &Value| {
         matches!(element, Value::Object(members)
             if members.keys().any(|name| name.starts_with("value")))
     };
+    let holds_file = |extension: &Value| {
+        let url = extension.get("url").and_then(Value::as_str);
+        let data = || extension.get("valueAttachment")?.get("data")?.as_str();
+        url == Some(FILE) && data().is_some_and(|data| !data.is_empty())
+    };
+    let extensions = observation.get("extension").and_then(Value::as_array);
     valued(observation)
+        || extensions.is_some_and(|extensions| extensions.iter().any(holds_file))
         || observation
             .get("component")
             .and_then(Value::as_array)
@@ -183,6 +190,7 @@ mod tests {
         for held in [
             r#"{"resourceType":"Observation","valueString":"Reactive"}"#,
             r#"{"resourceType":"Observation","component":[{"valueString":"Reactive"}]}"#,
+            r#"{"resourceType":"Observation","extension":[{"url":"http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value","valueAttachment":{"data":"JVBERg=="}}]}"#,
         ] {
             assert!(holds_value(&observation(held)), "{held}");
         }
