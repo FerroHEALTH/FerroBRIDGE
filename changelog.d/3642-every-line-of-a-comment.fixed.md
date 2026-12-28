@@ -1,0 +1,6 @@
+- **Every line of a laboratory's comment is stored.** Of several `NTE` below a result only the first was, and the others got a warning. The comment now has every line in its order, with an empty `NTE` as an empty line, also as FHIR.
+- The `NTE` below an order (OBR) are stored too, as the comment of its report. Before, the sender was told that they are not in the record.
+- The words of a test that gives no result (OBX-11 `X`) stand below the comment of that test and no longer beside it.
+- The lines of a comment that are not from the laboratory follow a line that says so, "From the orderer:" (NTE-2 `P`) or "From another system:" (`O`). Any other code there, and another kind of comment than a remark (NTE-4 other than `RE`), is stored with a warning that names that field.
+- A message that brings a part of an order adds its remark on the order to the one that stands and takes none away. Only a message with the whole order that changes it replaces the remark, and the `AA` says which of the two happened.
+- `ferrobridge-hl7v2`: `map::remark::lines` returns the lines of a comment (NTE-3), with its formatting commands as line breaks.

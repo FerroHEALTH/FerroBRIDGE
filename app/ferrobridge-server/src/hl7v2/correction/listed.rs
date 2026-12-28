@@ -12,7 +12,9 @@ use ferrobridge_hl7v2::parse::Location;
 
 use super::answer::{Aside, VERIFIED_PART_GONE};
 use super::changes::Planned;
-use super::plan::{Plan, Status, verified_gone};
+use super::plan::Plan;
+use super::plan::status::Status;
+use super::plan::verified::verified_gone;
 use super::standing::leaves_none;
 use super::stored::Settling;
 use crate::hl7v2::known::open::Open;
@@ -84,6 +86,7 @@ impl Settling<'_> {
         let leaving = self.leaving_of(report).to_vec();
         note(&mut self.listing, &leaving, planned);
         self.parts_gone.extend(replaced(planned));
+        self.note_units(planned);
     }
 }
 

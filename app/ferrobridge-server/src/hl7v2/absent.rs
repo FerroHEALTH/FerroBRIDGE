@@ -23,6 +23,7 @@ use crate::hl7v2::correction::answer::Aside;
 use crate::hl7v2::correction::read::{Line, lines};
 use crate::hl7v2::edit::{entries_of, resource_of};
 use crate::hl7v2::origin;
+use crate::hl7v2::remarks;
 use crate::hl7v2::status::{ABSENT, NULL};
 
 /// The field of the value.
@@ -219,23 +220,8 @@ pub(super) fn state(
         if let Some(words) = words.get(sequence) {
             // A text that repeats has a component for each.
             result.retain(|name, _| !name.starts_with("value") && name != "component");
-            note(result, words);
+            remarks::add(result, words);
         }
-    }
-}
-
-/// Adds the comment `words` to `result`, unless it has that one.
-fn note(result: &mut BTreeMap<String, Value>, words: &str) {
-    let notes = result
-        .entry(String::from("note"))
-        .or_insert_with(|| Value::Array(Vec::new()));
-    let Value::Array(notes) = notes else {
-        return;
-    };
-    let is_same = |note: &Value| note.get("text").and_then(Value::as_str) == Some(words);
-    if !notes.iter().any(is_same) {
-        let text = (String::from("text"), Value::String(words.to_owned()));
-        notes.push(Value::Object(BTreeMap::from([text])));
     }
 }
 
@@ -388,5 +374,9 @@ mod tests {
             state(&mut stated, &resources, (&words, &judged(&message)));
             assert_eq!(bundle(noted), stated, "{sent}");
         }
+        let mut stated = bundle(r#","note":[{"text":"New sample asked for"}]"#);
+        state(&mut stated, &resources, (&words, &judged(&message)));
+        let both = r#","note":[{"text":"New sample asked for\nHAEMOLYSED"}]"#;
+        assert_eq!(bundle(both), stated, "beside a remark");
     }
 }

@@ -101,8 +101,12 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   of one with a `409` and stores nobody.
 - [Visits from HL7 v2](#visits-from-hl7-v2-0047): 0.0.47 takes A06 and A07, and names the sending system
   as the author of a visit without an operator.
+- [Laboratories over HL7 v2](#laboratories-over-hl7-v2-0047): what to ask, tell and set for each
+  laboratory, before and after the upgrade to 0.0.47.
 - [Messages stored in part](#messages-stored-in-part-0047): from 0.0.47 one laboratory result that
   needs a person no longer holds back the others, and the answer is `AA`.
+- [Local test codes](#local-test-codes-0047): from 0.0.47 a test code with the system `L` stands under
+  its sender, and a query on `L` no longer finds new results.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
 
@@ -110,21 +114,24 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 
 This holds for all of 0.0.47. In this order:
 
-1. Read the sections below for what to set before the upgrade: the search for a `Patient`, and the
-   source of each HL7 v2 sender. Look whether each sender has a queue, since none gets an answer while no
-   replica runs.
+1. Read the sections below for what to set before the upgrade: the search for a `Patient`, the
+   source of each HL7 v2 sender, and [what each laboratory has to
+   know](#laboratories-over-hl7-v2-0047). Look whether each sender has a queue, since none gets an
+   answer while no replica runs.
 2. Erase nobody in the CDR until every replica runs 0.0.47. An older one that follows the change feed
    forgets the patient numbers alone, and the feed does not name the erasure again.
 3. On Kubernetes, give the pod a [`startupProbe`](container.md#the-health-probe) that allows for a long
    first start, or take its `livenessProbe` out for that start. The port opens after the migration, so a
    liveness probe kills the pod while the indexes are built, and the next one begins again.
 4. Stop every older replica, and back up the state store. An older replica cannot read what 0.0.47
-   keeps of a visit. It cannot write during the migration: it answers messages with `AR` and requests
-   with a `5xx`, and their senders have to send them again. Two messages about one patient at one
+   keeps of a visit or a laboratory result. It cannot write during the migration: it answers
+   messages with `AR` and requests with a `5xx`, and their senders have to send them again. Two messages about one patient at one
    moment are kept apart only once the last older replica is gone.
 5. Start the first replica of 0.0.47. It builds indexes over the identity map of the state store,
    which takes a while on a large store, and it serves once that is done. A second new replica waits for
    the first.
+6. Complete the source of each laboratory [before it sends again](#laboratories-over-hl7-v2-0047),
+   where you can hold it back.
 
 To go back, restore the backup: 0.0.46 refuses the store. The backup holds everybody who was erased
 since, so [forget them again](patient-numbers.md#after-a-restore).
@@ -207,6 +214,30 @@ it that the CDR and any proxy before it end a request within five minutes.
 - **An `AA` can have new warnings:** a further doctor in one field of PV1, an event that changes
   no visit, and an order without a readable status.
 
+### Laboratories over HL7 v2 (0.0.47)
+
+This concerns you when laboratories send results over HL7 v2.
+
+Before the upgrade:
+
+1. Ask each laboratory whether its test codes name a coding system (OBX-3, OBR-4), and which of its
+   tests have no unit, such as an INR.
+2. Tell each laboratory to read the `ERR` of an `AA`: from now on it can name a result that was not
+   stored.
+3. Let your other systems read partial reports. A system that takes only final, amended or
+   corrected reports loses the whole report while one value of it is in dispute, with its good
+   results, and also a report it showed before. It sees the report again once the dispute ends.
+
+After it, before the laboratory sends again, since earlier releases do not know these keys:
+
+4. Set `test_code_system` in its source when its codes name no system or `L`
+   ([Local test codes](#local-test-codes-0047)), so the series splits once.
+5. Name its [tests without a unit](hl7v2-face.md#tests-without-a-unit) in the source. A number
+   without a unit was refused, and is now stored as a text until its test is named.
+
+From then on, let somebody read the failures queue every day. A laboratory that acts on `AE` alone no
+longer sees that its correction or withdrawal was not made. The old value then still stands.
+
 ### Messages stored in part (0.0.47)
 
 This concerns you when laboratories send results over HL7 v2 and the bridge keeps a failures queue.
@@ -216,11 +247,28 @@ as a final value that came again with another one. From 0.0.47 the bridge
 [stores the others](hl7v2-face.md#a-message-stored-in-part), answers `AA` with a warning (`W`) at the
 refused result, and lists that one in the failures queue.
 
-- **Let somebody read these entries every day.** A laboratory that acts on `AE` alone no longer sees
-  that its correction or withdrawal was not made. The old value then still stands.
-- **Tell your laboratories** to read the `ERR` of an `AA`.
 - **A report can hold a test as Registered without a value,** with a comment that says that a result
   arrived and was not stored. The report is Partial until the laboratory sends the right one.
+- **A report can say that a value is in dispute.** It is Partial with a comment that names the test, and
+  goes back when the laboratory settles it or a person dismisses the entry. A message that is refused
+  whole for such a value (`AE`) marks the report too, and is listed by its results.
+
+### Local test codes (0.0.47)
+
+This concerns you when a laboratory writes `L` as the coding system of a test (`K^Kalium^L` in OBX-3
+or OBR-4), or none.
+
+Earlier releases stored every such code under the one system `L`, for all senders alike, so the `K` of
+two laboratories was one code. A code without a system refused its report. From 0.0.47 both
+[stand under their sender](hl7v2-face.md#tests-without-a-coding-system): under
+`https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local/` with MSH-3 and MSH-4, or under the
+`test_code_system` of the source.
+
+- **An AQL query on the old address** (`defining_code/terminology_id/value = 'L'`) and a FHIR search on
+  `L|K` give the results that were stored before the upgrade, and none that come after it. Ask for both
+  systems to have the whole series, or for the code with the name of the test.
+- **What is stored stays as it is.** A correction or a withdrawal still finds a result under `L`, and
+  the corrected result then stands under the new system.
 
 ### Laboratory reports with panels (0.0.47)
 

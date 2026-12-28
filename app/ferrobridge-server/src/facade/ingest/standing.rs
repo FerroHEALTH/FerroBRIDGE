@@ -28,6 +28,7 @@ use super::arrived::Arrived;
 use super::entries::{Resolve, Resolved};
 use super::nodes::{self, node_id};
 use super::refusal::store_refusal;
+use super::remarks::{Remarked, archetype_of, became, is_remark, stands};
 use super::transaction::committable;
 use super::{Ingest, Mapped, Provenance, Refused, UnmappedEntries};
 use crate::identity::subject::Subject;
@@ -63,6 +64,8 @@ pub struct Compared {
     /// Whether the composition says what the message says and nothing else, who
     /// wrote it and what it keeps as it was sent aside.
     pub same: bool,
+    /// What becomes of the remarks on the report that stand.
+    pub remarked: Option<Remarked>,
     /// What the composition that stands keeps as it was sent.
     pub original: Option<OriginalContent>,
 }
@@ -92,6 +95,7 @@ pub(super) fn compared(
         };
         !apart(&stood, &told) && !apart(&told, &stood)
     };
+    let remarked = became(standing, merged, said);
     let said = leaves(said);
     let beside = |held: &Value| -> BTreeSet<String> {
         let held = leaves(held);
@@ -107,6 +111,7 @@ pub(super) fn compared(
         unkept,
         new,
         same,
+        remarked,
         original: original(standing),
     }
 }
@@ -183,9 +188,7 @@ fn gather<'v>(
             if let Some(id) = id {
                 place.extend(["[", id, "]"]);
             }
-            let archetype = id
-                .filter(|id| id.starts_with("openEHR-"))
-                .unwrap_or(archetype);
+            let archetype = archetype_of(value, archetype);
             let element = id.filter(|_| is_element(value));
             let element = element.map(|id| format!("{id} of {archetype}"));
             for (member, held) in members {
@@ -240,19 +243,21 @@ fn told_by<'n>(member: &'n str, outer: &'n str) -> &'n str {
 }
 
 /// Returns `said` without each `ELEMENT` that `standing` holds once already, so
-/// that what is laid over `standing` adds to it and replaces nothing.
-pub(super) fn additions(standing: &Value, said: &Value) -> Value {
+/// that what is laid over `standing` adds to it and replaces nothing. A remark on the report
+/// stays unless `standing` has its lines. Both are in the archetype `outer`.
+pub(super) fn additions(standing: &Value, said: &Value, outer: &str) -> Value {
     let (Value::Object(old), Value::Object(new)) = (standing, said) else {
         return said.clone();
     };
+    let archetype = archetype_of(standing, outer);
     new.iter()
         .map(|(name, value)| {
             let kept = match (old.get(name), value) {
                 (Some(Value::Array(stood)), Value::Array(told)) => told
                     .iter()
-                    .filter_map(|item| addition(stood, item))
+                    .filter_map(|item| addition(stood, item, archetype))
                     .collect(),
-                (Some(stood), told) => additions(stood, told),
+                (Some(stood), told) => additions(stood, told, archetype),
                 (None, told) => told.clone(),
             };
             (name.clone(), kept)
@@ -262,8 +267,11 @@ pub(super) fn additions(standing: &Value, said: &Value) -> Value {
 }
 
 /// Returns what the node `told` adds to the list `stood`, `None` for an
-/// `ELEMENT` that has its like there.
-fn addition(stood: &[Value], told: &Value) -> Option<Value> {
+/// `ELEMENT` that has its like there. Both are in `archetype`.
+fn addition(stood: &[Value], told: &Value, archetype: &str) -> Option<Value> {
+    if is_remark(archetype, told) {
+        return (!stands(stood, told)).then(|| told.clone());
+    }
     let mut alike = stood.iter().filter(|item| node_id(item) == node_id(told));
     let Some(first) = alike.next() else {
         return Some(told.clone());
@@ -274,7 +282,7 @@ fn addition(stood: &[Value], told: &Value) -> Option<Value> {
     Some(if alike.next().is_some() {
         told.clone()
     } else {
-        additions(first, told)
+        additions(first, told, archetype)
     })
 }
 
@@ -490,7 +498,7 @@ mod tests {
             "WARD-1",
             &[element("at0073", "final"), element("at0057", "normal")],
         );
-        let added = additions(&stands, &said);
+        let added = additions(&stands, &said, "");
         assert_eq!(
             json!([element("at0057", "normal")]),
             added["content"][0]["items"],

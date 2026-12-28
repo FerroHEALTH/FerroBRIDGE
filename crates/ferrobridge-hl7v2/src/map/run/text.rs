@@ -130,7 +130,7 @@ fn ends_in(text: &str, unit: &str) -> bool {
 }
 
 /// Returns the text of `line`, of the type `kind`.
-pub(super) fn line_of(kind: &str, line: &Repetition, delimiters: &Delimiters) -> String {
+pub(in crate::map) fn line_of(kind: &str, line: &Repetition, delimiters: &Delimiters) -> String {
     if kind == FORMATTED {
         formatted(line, delimiters.subcomponent, delimiters.escape)
     } else {

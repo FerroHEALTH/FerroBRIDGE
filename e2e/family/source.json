@@ -11,6 +11,7 @@
     ],
     "patient_domains": ["urn:oid:2.999.1.1"],
     "facility_identifier_issuer": "urn:oid:2.999.7.1",
+    "tests_without_unit": [{ "code": "34714-6", "system": "LN" }],
     "log_outcomes": true
   }
 }
