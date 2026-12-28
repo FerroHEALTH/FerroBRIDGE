@@ -10,6 +10,7 @@ use super::EntryOutcome;
 use super::Ingested;
 use super::Skipped;
 use super::arrived::Arrived;
+use super::finish::Leftover;
 use crate::cdr::ids::ContributionUid;
 use crate::cdr::ids::EhrId;
 
@@ -54,6 +55,18 @@ impl Ingested {
             EntryOutcome::Committed(committed) => Some(committed),
             EntryOutcome::Skipped(_) | EntryOutcome::Consumed(_) => None,
         })
+    }
+
+    /// Returns what does not fit between the Bundle and the commit of the earlier
+    /// delivery it was finished from, nothing for any other.
+    pub(crate) const fn leftover(&self) -> &Leftover {
+        &self.leftover
+    }
+
+    /// Whether the composition of `committed` was written again after an earlier
+    /// delivery of the Bundle stored it.
+    pub(crate) const fn is_written_since(&self, committed: &Committed) -> bool {
+        committed.change.is_none() && matches!(self.commit, Commit::Contribution(_))
     }
 
     /// Returns the skipped entries, in Bundle order.

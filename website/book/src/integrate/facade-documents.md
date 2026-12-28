@@ -287,10 +287,14 @@ illness came back. So beside one of them none of the rows that end it holds (`re
 a `note` quotes the words, and the summary lists the problem among the current ones.
 A status that says the illness is still there stays.
 
+A `recurrence` that a client sends is stored as Active with Recurrence, since FHIR R4 makes it a child
+of `active`. So an earlier date of resolution can stay beside it, and the problem reads as a current one.
+
 A statement wins over a date, since the archetype's date is one "of resolution or
 remission": an illness that came back after a remission is a current one. The date
 leaves as `abatementDateTime` beside `inactive`, `resolved` or `remission` alone
-(FHIR R4 `Condition`, `con-4`). openEHR and FHIR leave the order open, so it is
+(FHIR R4 `Condition`, `con-4`). Beside any other status, and beside a refuted diagnosis, a `note`
+quotes it: "date of resolution in the record: 2004-05-10". openEHR and FHIR leave the order open, so it is
 FerroBRIDGE's own.
 
 **The side of a body site.** When the record holds the site of a problem, a
@@ -578,7 +582,13 @@ status for is given by a read and a search as `active`, or as `inactive` when it
 valid period has ended, and its narrative says that the record states none.
 `$tofhir` reads no clock: it gives such an alert as `active`, also when its
 `period.end` has passed, and says nothing of the missing status, so look at
-`period.end` yourself. The facade serves the access
+`period.end` yourself. An alert whose status is in words, or in a code of
+another terminology, has no `status` code but the data-absent-reason `unknown`, with
+what the record says beside it in the extension `…/recorded-value` of `status`. The
+narrative says it too, and that the record does not say in a code whether the alert
+is active. So show every `Flag` whose status is not `inactive`. An alert
+the record calls refuted is `inactive`, and its narrative says that it was refuted.
+A write with a status in words answers `422`. The facade serves the access
 directives of the CDR as `Consent` too. A search returns every matching
 `Consent` (FHIR R4 search, §3.1.1), so a `Consent` search without `scope`
 answers the patient's access directives first and then the advance

@@ -307,6 +307,10 @@ impl Store for StateStore {
         self.undecided(versioned_object_uid).await
     }
 
+    async fn is_of_two_persons(&self, versioned_object_uid: &str) -> Result<bool, StoreError> {
+        self.mixed(versioned_object_uid).await
+    }
+
     async fn ehr_of(&self, patient: &PersonId) -> Result<Option<EhrId>, StoreError> {
         let key = self.person_key(patient);
         self.copied(|rows| &rows.ehrs, &key, async {
@@ -444,6 +448,14 @@ impl Store for StateStore {
                 StoreError::from(error)
             }
         })?;
+        Ok(())
+    }
+
+    async fn forget_party(&self, party: &str) -> Result<(), StoreError> {
+        sqlx::query("DELETE FROM party_person WHERE party_uid = $1")
+            .bind(party)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 

@@ -110,12 +110,25 @@ pub(super) fn same_content(sent: &Composition, instant: &str, stored: &Compositi
 
 /// Whether the composition `sent`, mapped at `instant`, and a stored one are of
 /// one entry of a message, whichever release stored it: [`same_content`],
-/// leaving out what says that a time or the composer was filled.
+/// leaving out what says that a time or the composer was filled, and what the bridge
+/// names the item by. That is one for all entries of a message, and it says too what a
+/// time of its visit was read from, which changes with the messages between.
 fn same_entry(sent: &Composition, instant: &str, stored: &Composition) -> bool {
     match (canonical(sent), canonical(stored)) {
-        (Some(sent), Some(held)) => alike(unrecorded(sent), instant, unrecorded(held)),
+        (Some(sent), Some(held)) => alike(of_entry(sent), instant, of_entry(held)),
         _ => false,
     }
+}
+
+/// Returns `composition` with nothing but what tells an entry from the others of its
+/// message.
+fn of_entry(composition: serde_json::Value) -> serde_json::Value {
+    let mut composition = unrecorded(composition);
+    let audit = composition.get_mut("feeder_audit");
+    if let Some(audit) = audit.and_then(serde_json::Value::as_object_mut) {
+        audit.remove("feeder_system_item_ids");
+    }
+    composition
 }
 
 /// Returns `composition` as canonical JSON without its `uid`, without that of an
@@ -253,8 +266,119 @@ pub(super) fn pair(
         .collect()
 }
 
+/// An entry whose version is looked for in an earlier commit of its message.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Sought<'e> {
+    /// The composition as the entry maps to it.
+    pub(super) composition: &'e Composition,
+    /// The instant it was mapped at.
+    pub(super) instant: &'e str,
+    /// The container of the composition the entry changes, when it changes one.
+    pub(super) container: Option<&'e str>,
+}
+
+impl Sought<'_> {
+    /// Whether `version` of `stored` is what an earlier delivery of the entry stored.
+    ///
+    /// What changes a composition was stored as a part of that one, so its container
+    /// tells it. What makes one is told by all it says, never by its message alone.
+    fn is(&self, version: &ObjectVersionId, stored: &Composition) -> bool {
+        self.container.map_or_else(
+            || {
+                AuditKey::of(self.composition) == AuditKey::of(stored)
+                    && same_entry(self.composition, self.instant, stored)
+            },
+            |container| version.object_id_str() == container,
+        )
+    }
+}
+
+/// What of an earlier commit each entry of its message is.
+#[derive(Debug)]
+pub(super) struct Paired {
+    /// The version of each entry, `None` for one the commit does not hold.
+    pub(super) placed: Vec<Option<(ObjectVersionId, Composition)>>,
+    /// The versions that are none of the entries.
+    pub(super) left: Vec<(ObjectVersionId, Composition)>,
+}
+
+/// Pairs each of `entries` with its own version among `stored`, those of an earlier
+/// commit of the message, which can hold more of it and less than is left now.
+pub(super) fn pair_each(
+    entries: &[Sought<'_>],
+    stored: Vec<(ObjectVersionId, Composition)>,
+) -> Paired {
+    let mut placed: Vec<Option<(ObjectVersionId, Composition)>> = vec![None; entries.len()];
+    let mut left = Vec::new();
+    for (version, composition) in stored {
+        let mut open = placed.iter_mut().zip(entries);
+        let own = open.find(|(slot, entry)| slot.is_none() && entry.is(&version, &composition));
+        match own {
+            Some((slot, _)) => *slot = Some((version, composition)),
+            None => left.push((version, composition)),
+        }
+    }
+    Paired { placed, left }
+}
+
 #[cfg(test)]
 mod tests {
+    use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+
+    use super::{Paired, Sought, pair_each};
+
+    /// Returns the first version of the container that ends in `last`.
+    fn version(last: char) -> ObjectVersionId {
+        let uid = format!("3c9d6a70-0000-4000-8000-00000000000{last}::ferrobridge.test::1");
+        ObjectVersionId::new(uid).expect("a version")
+    }
+
+    /// Both are of one message, so nothing but what they say tells them apart.
+    #[test]
+    fn an_entry_never_takes_the_version_of_another_one_of_its_message() {
+        let (penicillin, mut peanut) = (by_one_party(false), by_one_party(false));
+        peanut.archetype_node_id = String::from("openEHR-EHR-COMPOSITION.other.v1");
+        let entry = |composition| Sought {
+            composition,
+            instant: "2026-12-04T10:00:00Z",
+            container: None,
+        };
+        let stored = vec![
+            (version('a'), penicillin.clone()),
+            (version('b'), peanut.clone()),
+        ];
+        let Paired { placed, left } = pair_each(&[entry(&peanut)], stored.clone());
+        let of = |found: &[(ObjectVersionId, _)]| -> Vec<ObjectVersionId> {
+            found.iter().map(|(version, _)| version.clone()).collect()
+        };
+        let placed: Vec<_> = placed.into_iter().flatten().collect();
+        assert_eq!(vec![version('b')], of(&placed), "its own");
+        assert_eq!(vec![version('a')], of(&left), "the other one is named");
+
+        let Paired { placed, left } = pair_each(&[entry(&peanut)], stored[..1].to_vec());
+        assert!(placed[0].is_none(), "alone it is still not its own");
+        assert_eq!(vec![version('a')], of(&left));
+    }
+
+    /// What it changes holds more than the entry says.
+    #[test]
+    fn an_entry_that_changes_a_composition_takes_the_version_of_that_one() {
+        let (sent, stored) = (by_one_party(false), by_one_party(true));
+        let own = version('b');
+        let entry = Sought {
+            composition: &sent,
+            instant: "2026-12-04T10:00:00Z",
+            container: Some(own.object_id_str()),
+        };
+        let found = pair_each(
+            &[entry],
+            vec![(version('a'), sent.clone()), (own.clone(), stored)],
+        );
+        let placed = found.placed[0].as_ref().map(|(version, _)| version);
+        assert_eq!(Some(&own), placed);
+        assert_eq!(1, found.left.len());
+    }
+
     /// A composition by one party, as canonical JSON, whose audit names the
     /// composer as filled when `filled`.
     #[expect(

@@ -26,14 +26,17 @@ use openehr_mapping_core::index::WebTemplateIndex;
 
 use crate::engine::context::CallContext;
 use crate::engine::identity;
+use crate::engine::kept::corrected::corrected;
 use crate::engine::kept::labels;
 use crate::engine::kept::told;
+use crate::engine::kept::turned::Turned;
 use crate::engine::kept::turned::turned;
 use crate::engine::kept::unfit::unfit;
 use crate::engine::origin::Origin;
 use crate::engine::origin::SourceItem;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
+use crate::engine::outcome::Outcome;
 use crate::engine::outcome::SkipReason;
 use crate::engine::outcome::Warning;
 use crate::engine::seam::BundleReferences;
@@ -42,6 +45,7 @@ use crate::engine::seam::identity::ResourceRequest;
 use crate::engine::traverse;
 use crate::engine::traverse::defaults::Defaults;
 use crate::engine::traverse::defaults::language_code;
+use crate::engine::traverse::error::EngineError;
 use crate::operations::contract::CompositionPayload;
 use crate::operations::contract::Format;
 use crate::operations::contract::ToFhirRequest;
@@ -408,7 +412,8 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         references = references.with_referrer(full_url);
     }
     let seams = seams.with_references(&references);
-    let mut noted = Vec::new();
+    let entry = |literal: &str| references.entry(literal);
+    let mut noted = Outcome::clean(());
     let outcome = traverse::inward::to_openehr_noting(
         program,
         table,
@@ -418,22 +423,22 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         (&defaults, &CallContext::new()),
         &mut noted,
     )
-    .map_err(|source| OperationError::Mapping {
-        source: Box::new(source),
-        warnings: noted,
+    .map_err(|source| {
+        let warnings = noted.warnings().to_vec();
+        // A template that requires the element does not build without it, and the sender is
+        // told of the element it sent.
+        if matches!(source, EngineError::Build { .. }) {
+            let turned = turned_in(&document, &entry, &noted, index);
+            if !turned.is_empty() {
+                return OperationError::Turned { turned, warnings };
+            }
+        }
+        OperationError::Mapping {
+            source: Box::new(source),
+            warnings,
+        }
     })?;
-    let turned = turned(
-        &document,
-        &|literal| references.entry(literal),
-        (outcome.arrived(), outcome.displaced()),
-    );
-    let turned = unfit(
-        &document,
-        &|literal| references.entry(literal),
-        (outcome.arrived(), outcome.reads()),
-        index,
-    )
-    .settle(turned);
+    let turned = turned_in(&document, &entry, &outcome, index);
     if !turned.is_empty() {
         return Err(OperationError::Turned {
             turned,
@@ -443,6 +448,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     let serialized = serialize(index, outcome.value(), request.format())?;
     let answer = ToOpenehrResponse::new(serialized);
     let mut warnings = told::beside(outcome.warnings(), &document, outcome.arrived());
+    warnings.extend(corrected(&document, &entry, outcome.arrived()));
     warnings.extend(labels);
     let response = match issues::of_warnings(&warnings) {
         Some(reported) => answer.with_outcome(reported),
@@ -458,6 +464,21 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
             .map(|arrival| arrival.location().clone())
             .collect(),
     })
+}
+
+/// Returns each element of `document`, or of a resource `run` reached, that the record would
+/// hold under another meaning, the results of a report judged by that report.
+fn turned_in<'a, T>(
+    document: &'a Value,
+    entry: &dyn Fn(&str) -> Option<(usize, &'a Value)>,
+    run: &Outcome<T>,
+    index: &WebTemplateIndex,
+) -> Vec<Turned> {
+    unfit(document, entry, (run.arrived(), run.reads()), index).settle(turned(
+        document,
+        entry,
+        (run.arrived(), run.displaced()),
+    ))
 }
 
 /// Returns the loss of each security label of `bundle` and of the resources it

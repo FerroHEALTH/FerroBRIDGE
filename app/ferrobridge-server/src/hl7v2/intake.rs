@@ -37,7 +37,7 @@ const UPSERTS: [&str; 6] = ["A01", "A04", "A05", "A08", "A28", "A31"];
 
 /// The triggers about a visit, whose `Patient` is stored when they state a death
 /// or take one back, so the patient index never says another thing than the visit.
-const VISITS: [&str; 5] = ["A02", "A03", "A11", "A12", "A13"];
+const VISITS: [&str; 7] = ["A02", "A03", "A06", "A07", "A11", "A12", "A13"];
 
 /// The details of a patient beside the death, each with the fields of the PID that
 /// say it and the members of the `Patient` that hold it.

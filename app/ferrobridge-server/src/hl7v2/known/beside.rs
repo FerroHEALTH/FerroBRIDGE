@@ -14,11 +14,11 @@ use ferrobridge_hl7v2::parse::Location;
 use fhir_types::codec::Value;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 
 use super::open::Open;
 use super::underway::Holder;
-use super::{Sent, answer};
-use crate::facade::ingest::Committed;
+use super::{Note, Sent, answer};
 
 /// The reason code such a thing is listed under.
 const CODE: &str = "may-stand-twice";
@@ -32,13 +32,18 @@ pub(super) enum Beside {
     LetGo(Vec<Option<Sent>>),
     /// Another message stored one while this one was stored.
     Another,
+    /// An earlier delivery of the message stored it, which is of this kind, and nobody
+    /// knew when later messages were stored.
+    Unacknowledged(&'static str),
 }
 
-/// Something that is stored and may stand in the record twice.
+/// Something that is stored and that a person has to look at.
 #[derive(Debug)]
-pub(in crate::hl7v2) struct Twice {
+pub(in crate::hl7v2) struct LookAt {
     /// The field that shows it.
     pub(in crate::hl7v2) at: Location,
+    /// What the sender is told of it.
+    pub(in crate::hl7v2) note: Note,
     /// What the failures queue lists of it.
     pub(in crate::hl7v2) open: Open,
 }
@@ -85,15 +90,19 @@ impl Beside {
             Self::Another => format!(
                 "this is stored, and it may stand twice: another message stored one like it at the same time: {COMPARE}"
             ),
+            Self::Unacknowledged(kind) => format!(
+                "the first delivery of this message stored this {kind} and was not acknowledged, and later messages were stored meanwhile without it: look in the record of the patient whether it stands twice, or still says what a later message changed or took away, and delete it by hand then",
+            ),
         }
     }
 
-    /// Returns what is told of `one`, stored for the field `at` shows, which a person
-    /// finds at its sender by `who`.
-    pub(super) fn told(&self, at: Location, who: &str, one: &Committed) -> Twice {
-        let composition = one.version.versioned_object_id().value().to_owned();
-        Twice {
+    /// Returns what is told of the composition of `version`, stored for the field `at`
+    /// shows, which a person finds at its sender by `who`.
+    pub(super) fn told(&self, at: Location, who: &str, version: &ObjectVersionId) -> LookAt {
+        let composition = version.versioned_object_id().value().to_owned();
+        LookAt {
             at,
+            note: Note::Beside,
             open: Open {
                 key: format!("{CODE}/{composition}"),
                 code: CODE,

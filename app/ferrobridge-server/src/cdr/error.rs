@@ -24,6 +24,7 @@ use ferrohealth_smart::client::TokenError;
 use http::HeaderMap;
 use http::StatusCode;
 use openehr_its::rest::client::ClientError;
+use openehr_its::rest::client::TransportError;
 use serde::Deserialize;
 
 use crate::cdr::commit::HeaderError;
@@ -447,12 +448,47 @@ impl CdrError {
         }
     }
 
+    /// Returns whether the CDR may have done what the call asked for all the same: it was
+    /// sent, and no answer says that it was refused.
+    #[must_use]
+    pub fn may_be_done(&self) -> bool {
+        match self {
+            Self::Client { source, .. } => match source.as_ref() {
+                ClientError::Transport { source, .. } => !is_unconnected(source),
+                ClientError::DeadlineElapsed { sent, .. } | ClientError::DpopProof { sent, .. } => {
+                    *sent
+                }
+                ClientError::UndocumentedStatus { status, .. } => !status.is_client_error(),
+                ClientError::ServiceFailure { .. }
+                | ClientError::AnswerTooLarge { .. }
+                | ClientError::Body { .. } => true,
+                _ => false,
+            },
+            Self::Build { .. }
+            | Self::TokenClient(_)
+            | Self::Renewal { .. }
+            | Self::Commit(_)
+            | Self::HeaderValue { .. } => false,
+            _ => true,
+        }
+    }
+
     /// Returns whether asking again may succeed: the call reached no answer,
     /// or the service answered a failure the generated client counts
     /// retryable ([`ClientError::is_retryable`]).
     #[must_use]
     pub fn is_retryable(&self) -> bool {
         matches!(self, Self::Client { source, .. } if source.is_retryable())
+    }
+}
+
+/// Returns whether `error` says that no connection was made, so nothing was sent.
+fn is_unconnected(error: &TransportError) -> bool {
+    match error {
+        TransportError::Timeout { source } | TransportError::Send { source } => source
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(reqwest::Error::is_connect),
+        TransportError::BodyTooLarge { .. } => false,
     }
 }
 

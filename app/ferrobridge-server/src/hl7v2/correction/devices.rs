@@ -86,9 +86,8 @@ fn unclear(unit: &Unit, standing: &[&Stored]) -> Unsettled {
         named.map_or("an earlier message", String::as_str)
     });
     Unsettled::Refused(Refusal {
-        why: Why::WhichDevice,
         devices: devices.map(str::to_owned).collect(),
-        at: ("OBX", unit.segments.first().copied().unwrap_or(1), 18),
+        ..Refusal::of(Why::WhichDevice, &unit.segments, 18)
     })
 }
 
@@ -242,6 +241,24 @@ fn find(units: Vec<&mut Unit>, (reports, gone): (&[Report], &[Report])) -> Resul
     Ok(())
 }
 
+/// Finds which result `unit`, of which only the line is to be stored, is about, among those
+/// of `reports`, which stand, and of `gone`. One that can be about several is of its own.
+fn find_marked(unit: &mut Unit, (reports, gone): (&[Report], &[Report])) {
+    let own = (of_unit(reports, unit).into_iter())
+        .chain(of_unit(gone, unit))
+        .find(|stored| is_by(stored, unit));
+    if let Some(own) = own {
+        take(unit, own);
+    } else if unit.said.apart.is_none() {
+        let held = (of_unit(reports, unit), of_unit(gone, unit));
+        // NOTE: no specification governs this: our own design; the doubt is legitimately no
+        // refusal, since the line changes nothing that stands.
+        if let Ok(Some(stored)) = single(unit, (&held.0, &held.1)) {
+            take(unit, stored);
+        }
+    }
+}
+
 impl Settling<'_> {
     /// Finds which result of the row at `row` each of `units` of the ordered `test` is
     /// about, by its device when several measured it ([`find`]).
@@ -258,6 +275,9 @@ impl Settling<'_> {
         let Some(row) = self.rows.get(row) else {
             return Ok(());
         };
+        let (marked, units): (Vec<&mut Unit>, Vec<&mut Unit>) = units.into_iter().partition(
+            |unit| matches!(unit.segments.first(), Some(first) if self.marked.contains(first)),
+        );
         let ordered = |reports: &[Report]| -> Vec<Report> {
             let reports = reports.iter().filter(|report| report.test == *test);
             reports.cloned().collect()
@@ -270,6 +290,9 @@ impl Settling<'_> {
         }
         let mut gone = ordered(&record.withdrawn);
         gone.extend(ordered(&record.unfound));
+        for unit in marked {
+            find_marked(unit, (&standing, &gone));
+        }
         find(units, (&standing, &gone))
     }
 }

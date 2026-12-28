@@ -8,7 +8,7 @@
   "experimental": false,
   "date": "2026-12-26",
   "publisher": "Cadasto B.V.",
-  "description": "The openEHR path of an element the record holds and the resource does not carry, never its value. It stands on the tag SUBSETTED of the resource, once for each element.",
+  "description": "What the record holds and the resource does not carry, never its value: the openEHR path of an element, the name of an element of the resource, such as hasMember, or, of a laboratory result, words for the result it belongs with. It stands on the tag SUBSETTED of the resource, once for each element.",
   "copyright": "Cadasto B.V., under the Business Source License 1.1.",
   "fhirVersion": "4.0.1",
   "kind": "complex-type",
@@ -28,7 +28,7 @@
         "id": "Extension",
         "path": "Extension",
         "short": "An element of the record the resource does not carry",
-        "definition": "The openEHR path of an element the record holds and the resource does not carry, never its value. It stands on the tag SUBSETTED of the resource, once for each element.",
+        "definition": "What the record holds and the resource does not carry, never its value: the openEHR path of an element, the name of an element of the resource, such as hasMember, or, of a laboratory result, words for the result it belongs with. It stands on the tag SUBSETTED of the resource, once for each element.",
         "min": 0,
         "max": "*"
       },
@@ -46,7 +46,7 @@
         "id": "Extension.value[x]",
         "path": "Extension.value[x]",
         "short": "An element of the record the resource does not carry",
-        "definition": "The openEHR path of an element the record holds and the resource does not carry, never its value. It stands on the tag SUBSETTED of the resource, once for each element.",
+        "definition": "What the record holds and the resource does not carry, never its value: the openEHR path of an element, the name of an element of the resource, such as hasMember, or, of a laboratory result, words for the result it belongs with. It stands on the tag SUBSETTED of the resource, once for each element.",
         "min": 1,
         "type": [
           {

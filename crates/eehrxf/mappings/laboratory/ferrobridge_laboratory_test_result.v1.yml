@@ -20,7 +20,8 @@
 # `ferrobridge_eu_laboratory_result` maps `DiagnosticReport.basedOn` to the
 # test request identifier `protocol[at0004]/items[at0094]/items[at0063]` and
 # back as a `Reference` to a `ServiceRequest`, the type
-# `DiagnosticReport-eu-lab` gives it.
+# `DiagnosticReport-eu-lab` gives it. `eventParent` leaves out the event of a
+# panel, which the EU extension gives out as an Observation of its own.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -40,6 +41,14 @@ mappings:
     with:
       fhir: "$resource"
       openehr: "$archetype/data[at0001]/events[at0002]"
+    # The event of a panel is named so, and goes out as an Observation of its own (`panelsOut`).
+    openehrCondition:
+      targetRoot: "$archetype/data[at0001]/events[at0002]"
+      targetAttribute: "name/value"
+      operator: "not of"
+      criteria:
+        - "Panel of results"
+        - "Result with results of its own"
     followedBy:
       mappings:
         - name: "eventTime"

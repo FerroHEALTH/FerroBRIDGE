@@ -234,7 +234,7 @@ fn in_words(document: &Value) -> Option<Warning> {
 /// Returns the loss of the element `missing` names.
 fn not_stored(missing: &Missing) -> Warning {
     Warning::new(
-        Loss::NotStored,
+        missing.loss(),
         Location::default().with_fhir(missing.path()),
     )
 }

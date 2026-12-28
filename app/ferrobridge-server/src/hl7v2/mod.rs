@@ -68,6 +68,7 @@ pub mod status;
 pub mod tables;
 pub mod times;
 pub mod trial;
+mod uncoded;
 mod undated;
 pub mod untold;
 pub mod vaccination;

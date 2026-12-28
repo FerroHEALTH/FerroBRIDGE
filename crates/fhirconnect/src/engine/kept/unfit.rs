@@ -33,6 +33,7 @@ use super::paths_of;
 use super::settled::agree;
 use super::settled::member;
 use super::turned::Turned;
+use super::turned::is_panel;
 use crate::engine::arrival::Arrival;
 use crate::engine::outcome::Location;
 use crate::engine::seam::ReferenceSource;
@@ -158,7 +159,9 @@ pub fn unfit<'a>(
             if place.is_none() && reference.is_none() {
                 asked.insert(literal);
             }
-            if is_panel(result) {
+            // A mapping stores such a panel as an event with its own time, and its members say
+            // themselves whether they stand.
+            if matches!(result, Value::Object(members) if is_panel(members)) {
                 continue;
             }
             let verified_alone = concluded && !gives_back(result, literal, reads);
@@ -270,15 +273,6 @@ fn is_in_a_cluster(path: &RmPath) -> bool {
         .find(|id| is_archetype_root_node_id(id))
         .and_then(|id| id.split('.').next())
         .is_some_and(|class| class.ends_with("-CLUSTER"))
-}
-
-/// Whether `result` groups other results and has no value of its own.
-///
-/// A mapping stores such a panel as an event with its own time, and its members are
-/// results that say themselves whether they stand, so it is no value of the event of
-/// its report. What it loses of itself is told.
-fn is_panel(result: &Value) -> bool {
-    result.get("hasMember").is_some() && member(result, "value").is_none()
 }
 
 /// Whether `result` and `other` have a code in common and different notes, as a volume
@@ -471,7 +465,8 @@ mod tests {
             (String::from(r#""status":"final""#), false),
         ] {
             let result = read(&format!(r#"{{"resourceType":"Observation",{more}}}"#));
-            assert_eq!(is_panel(&result), panel, "{more}");
+            let found = matches!(&result, Value::Object(members) if is_panel(members));
+            assert_eq!(found, panel, "{more}");
         }
     }
 

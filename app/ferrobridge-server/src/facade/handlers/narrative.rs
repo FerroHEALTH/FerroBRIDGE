@@ -163,7 +163,7 @@ fn holds_more(value: &serde_json::Value) -> bool {
 }
 
 /// Returns what each extension `url` of `extensions` states.
-fn texts<'a>(extensions: Option<&'a Value>, url: &str) -> impl Iterator<Item = &'a str> {
+pub(super) fn texts<'a>(extensions: Option<&'a Value>, url: &str) -> impl Iterator<Item = &'a str> {
     items(extensions)
         .filter(move |extension| text(extension.get("url")) == Some(url))
         .filter_map(stated)

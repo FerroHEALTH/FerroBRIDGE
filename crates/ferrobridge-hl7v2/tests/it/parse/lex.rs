@@ -62,3 +62,20 @@ fn a_truncation_escape_with_no_truncation_character_declared_is_refused() -> Res
     assert_eq!(lexed.refusals[0].code, ErrorCode::DataType);
     Ok(())
 }
+
+#[test]
+fn a_field_is_written_in_a_segment_that_ends_before_it() {
+    let text = "MSH|^~\\&|LAB|NORTHLAB|||20260925||ORU^R01^ORU_R01|M-1|P|2.5.1\rOBR|1\rOBX|1|NM|K^K^L||5.4\rOBX|2|NM|Na^Na^L||128||||||F\r";
+    let parsed = crate::support::parsed(text.as_bytes());
+    let at = |sequence, field| Location::segment("OBX", sequence).with_field(field);
+    let read = parsed.with_text(&[at(1, 11), at(3, 11)], "I");
+    let results: Vec<_> = (read.message().segments().iter())
+        .filter(|one| one.id() == "OBX")
+        .map(|one| (one.text(5), one.text(8), one.text(11)))
+        .collect();
+    let expected = [
+        (Some("5.4"), None, Some("I")),
+        (Some("128"), None, Some("F")),
+    ];
+    assert_eq!(expected, results.as_slice());
+}

@@ -481,3 +481,78 @@ async fn a_search_over_every_other_root_answers_a_searchset() -> Result<(), Box<
     }
     Ok(())
 }
+
+/// The searches for a `Patient` that the book gives.
+const BOOK: &str = include_str!("../../../../website/book/src/operate/configuration.md");
+
+/// Returns the search for a `Patient` of the example in the book.
+fn of_the_book() -> Result<PartySearch, Box<dyn Error>> {
+    let (_, example) = BOOK
+        .split_once("[facade.party_search.types.Patient]\n")
+        .ok_or("the book gives the search")?;
+    let (example, _) = example.split_once("```").ok_or("the example ends")?;
+    let queries: BTreeMap<String, String> = toml::from_str(example)?;
+    let query = |name: &str| queries.get(name).map(String::as_str).ok_or("a query");
+    let identifier = IdentifierSearch::new(query("query")?, Some(query("system_query")?))?;
+    let name = NameSearch::new(query("name_query")?)?;
+    Ok(PartySearch::new(BTreeMap::from([(
+        String::from("Patient"),
+        PartyQueries::new(Some(identifier), Some(name)),
+    )])))
+}
+
+/// The queries of the book find a patient of the shipped mappings by the number and its system,
+/// by the number alone and by the name, and nobody by the number with the system of another one
+/// (#3551).
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn the_queries_of_the_book_find_a_patient_of_the_shipped_mappings()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let identity = wiremock::MockServer::start().await;
+    let facade = crate::facade_party_meaning::facade_over(cdr.base_url(), &identity).await?;
+    let facade = Arc::into_inner(facade).ok_or("nobody else holds the facade")?;
+    let facade = Arc::new(facade.with_party_search(Some(of_the_book()?)));
+    let (own, other) = (crate::support::SOURCE_DOMAIN, SYSTEM);
+    let number = |system: &str, value: &str| {
+        serde_json::json!({
+            "type": {"coding": [{
+                "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                "code": "NI"
+            }]},
+            "system": system,
+            "value": value
+        })
+    };
+    let patient = crate::facade_party_meaning::party(
+        "Patient",
+        &serde_json::json!({
+            "identifier": [number(own, "SYN-0001"), number(other, "SYN-0002")],
+            "name": [{"text": "Sanne Wolderink", "family": "Wolderink", "given": ["Sanne"]}]
+        }),
+    );
+    let id = create(&facade, &patient).await?;
+    for (path, is_found) in [
+        (format!("Patient?identifier={own}%7CSYN-0001"), true),
+        (format!("Patient?identifier={other}%7CSYN-0002"), true),
+        (String::from("Patient?identifier=SYN-0001"), true),
+        (String::from("Patient?name=sanne"), true),
+        (format!("Patient?identifier={own}%7CSYN-0002"), false),
+        (format!("Patient?identifier={own}%7CSYN-0003"), false),
+    ] {
+        let body = searchset(&facade, &path).await?;
+        let expected = if is_found {
+            of("Patient", &[&id])
+        } else {
+            BTreeSet::new()
+        };
+        assert_eq!(expected, found(&body), "{path}: {body}");
+    }
+    Ok(())
+}

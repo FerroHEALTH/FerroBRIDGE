@@ -13,7 +13,7 @@ use ferrobridge_server::hl7v2::visit::plan::{Plan, Refusal, after_the_end, decid
 use ferrobridge_server::hl7v2::visit::read::{
     Edit, NoVisit, Said, Trigger, Unreadable, number, said, trigger,
 };
-use ferrobridge_server::identity::placed::Issuer;
+use ferrobridge_server::identity::placed::{Digest, Issuer};
 use ferrobridge_server::identity::visit::{Holds, Standing, TimeSource, VisitField, VisitRecord};
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use std::error::Error;
@@ -27,19 +27,19 @@ pub(super) struct Adt<'a> {
     /// MSH-7, when the message was made, a fixed time when a case does not say.
     pub(super) made: &'a str,
     /// EVN-2, when the event was recorded.
-    recorded: &'a str,
+    pub(super) recorded: &'a str,
     /// EVN-6, when it occurred.
     pub(super) occurred: &'a str,
     /// PV1-2, the patient class.
-    class: &'a str,
+    pub(super) class: &'a str,
     /// PV1-3, the place.
-    place: &'a str,
+    pub(super) place: &'a str,
     /// PV1-19, the visit number.
-    number: &'a str,
+    pub(super) number: &'a str,
     /// PV1-44, the admit time.
     pub(super) admitted: &'a str,
     /// PV1-45, the discharge time.
-    discharged: &'a str,
+    pub(super) discharged: &'a str,
 }
 
 impl Adt<'_> {
@@ -77,7 +77,11 @@ impl Adt<'_> {
     pub(super) fn said(self, event: &str) -> Result<Said, Box<dyn Error>> {
         let message = self.message(event)?;
         let trigger = trigger(&message).ok_or("a visit trigger")?;
-        Ok(said(&message, trigger, &Zones::of(&message, None))?)
+        let mut said = said(&message, trigger, &Zones::of(&message, None))?;
+        // The store makes the digest of the place, so it is made here as well.
+        let is_named = !self.place.is_empty() && self.place != "\"\"";
+        said.ward = is_named.then(|| Digest::of(self.place.as_bytes()));
+        Ok(said)
     }
 }
 
@@ -173,6 +177,8 @@ fn each_visit_trigger_is_read_and_no_other_message() -> Result<(), Box<dyn Error
         ("A03", Some(Trigger::Discharge)),
         ("A04", Some(Trigger::Open)),
         ("A05", None),
+        ("A06", Some(Trigger::Reclass { admits: true })),
+        ("A07", Some(Trigger::Reclass { admits: false })),
         ("A08", Some(Trigger::Update)),
         ("A11", Some(Trigger::CancelOpen)),
         ("A12", Some(Trigger::CancelTransfer)),
@@ -569,13 +575,13 @@ fn a_death_has_its_time_or_none_and_is_taken_back() -> Result<(), Box<dyn Error>
 }
 
 /// The times of `record`, its start and its end.
-fn period(record: Option<&VisitRecord>) -> (Option<&str>, Option<&str>) {
+pub(super) fn period(record: Option<&VisitRecord>) -> (Option<&str>, Option<&str>) {
     let text = |field| Some(record?.times.of(field)?.text.as_str());
     (text(VisitField::Start), text(VisitField::End))
 }
 
 /// Every order `messages` can arrive in.
-fn orders(messages: &[Said]) -> Vec<Vec<Said>> {
+pub(super) fn orders(messages: &[Said]) -> Vec<Vec<Said>> {
     if messages.len() < 2 {
         return vec![messages.to_vec()];
     }
@@ -592,13 +598,13 @@ fn orders(messages: &[Said]) -> Vec<Vec<Said>> {
 }
 
 /// The hours as the visit holds them.
-const AT_NINE: &str = "2026-03-01T09:00:00+00:00";
-const AT_TEN: &str = "2026-03-01T10:00:00+00:00";
+pub(super) const AT_NINE: &str = "2026-03-01T09:00:00+00:00";
+pub(super) const AT_TEN: &str = "2026-03-01T10:00:00+00:00";
 const AT_NOON: &str = "2026-03-01T12:00:00+00:00";
 
 /// The hour of a second discharge.
-const FIVE: &str = "20260301170000+0000";
-const AT_FIVE: &str = "2026-03-01T17:00:00+00:00";
+pub(super) const FIVE: &str = "20260301170000+0000";
+pub(super) const AT_FIVE: &str = "2026-03-01T17:00:00+00:00";
 
 #[test]
 fn an_admission_after_an_arrival_leaves_the_start_at_the_arrival() -> Result<(), Box<dyn Error>> {
@@ -736,12 +742,9 @@ fn the_first_admission_again_after_the_end_changes_no_time_and_is_named()
     let (record, _) = run(&[first.clone(), discharged.clone(), again.clone()])?;
     assert_eq!((Some(AT_NINE), Some(AT_NOON)), period(record.as_ref()));
 
-    // The late copy alone says that the visit began after its end.
-    let (record, _) = run(std::slice::from_ref(&again))?;
-    assert_eq!(
-        Err(Refusal::EndsBeforeStart),
-        decide(record.as_ref(), &discharged)
-    );
+    // The late copy alone only says when it was entered, and that refuses no end.
+    let (record, _) = run(&[again.clone(), discharged.clone()])?;
+    assert_eq!((Some(AT_NOON), Some(AT_NOON)), period(record.as_ref()));
     let (record, _) = run(&[again, first, discharged])?;
     assert_eq!((Some(AT_NINE), Some(AT_NOON)), period(record.as_ref()));
     Ok(())
