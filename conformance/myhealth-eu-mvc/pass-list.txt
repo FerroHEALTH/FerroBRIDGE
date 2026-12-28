@@ -117,7 +117,21 @@ eehrxf-summary-two-runs.6.AllergyIntolerance AllergyIntolerance.code http://snom
 eehrxf-test-report-ecg-device.0.Composition Composition.section.code http://loinc.org|30954-2
 eehrxf-test-report-ecg-device.5.Observation Observation.category http://terminology.hl7.org/CodeSystem/observation-category|procedure
 eehrxf-test-report-ecg-device.5.Observation Observation.code http://terminology.hl7.org/CodeSystem/v3-NullFlavor|OTH
+eehrxf-test-report-ecg-measured.0.Composition Composition.section.code http://loinc.org|30954-2
+eehrxf-test-report-ecg-measured.10.Observation Observation.category http://terminology.hl7.org/CodeSystem/observation-category|procedure
+eehrxf-test-report-ecg-measured.11.Observation Observation.category http://terminology.hl7.org/CodeSystem/observation-category|procedure
+eehrxf-test-report-ecg-measured.12.Observation Observation.category http://terminology.hl7.org/CodeSystem/observation-category|procedure
+eehrxf-test-report-ecg-measured.13.Observation Observation.category http://terminology.hl7.org/CodeSystem/observation-category|procedure
+eehrxf-test-report-ecg-measured.14.Observation Observation.category http://terminology.hl7.org/CodeSystem/observation-category|procedure
+eehrxf-test-report-ecg-measured.5.Observation Observation.category http://terminology.hl7.org/CodeSystem/observation-category|procedure
+eehrxf-test-report-ecg-measured.6.Observation Observation.category http://terminology.hl7.org/CodeSystem/observation-category|procedure
+eehrxf-test-report-ecg-measured.7.Observation Observation.category http://terminology.hl7.org/CodeSystem/observation-category|procedure
+eehrxf-test-report-ecg-measured.8.Observation Observation.category http://terminology.hl7.org/CodeSystem/observation-category|procedure
+eehrxf-test-report-ecg-measured.9.Observation Observation.category http://terminology.hl7.org/CodeSystem/observation-category|procedure
 eehrxf-test-report-ecg.0.Composition Composition.section.code http://loinc.org|30954-2
+eehrxf-test-report-spirometry-measured.0.Composition Composition.section.code http://loinc.org|30954-2
+eehrxf-test-report-spirometry-measured.5.Observation Observation.category http://terminology.hl7.org/CodeSystem/observation-category|procedure
+eehrxf-test-report-spirometry-measured.6.Observation Observation.category http://terminology.hl7.org/CodeSystem/observation-category|procedure
 eehrxf-test-report-spirometry.0.Composition Composition.section.code http://loinc.org|30954-2
-total 128
-reviewed 6
+total 159
+reviewed 18
