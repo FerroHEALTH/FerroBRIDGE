@@ -56,6 +56,8 @@ pub(in crate::hl7v2::known) struct Step {
     said: String,
     /// Why it may stand in the record twice, when it may.
     pub(super) beside: Option<Beside>,
+    /// The words a person said to be none whose number its sender uses for this one now.
+    pub(super) replaced: Option<Allergy>,
     /// What the queue knows its words by, the same for every patient of the sender, where
     /// they, or the code beside them, may say that there is no allergy.
     in_words: Option<String>,
@@ -100,6 +102,7 @@ impl Step {
             known,
             composition,
             beside: None,
+            replaced: None,
             in_words,
         }
     }

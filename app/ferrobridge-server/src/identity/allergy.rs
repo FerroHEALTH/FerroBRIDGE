@@ -67,6 +67,18 @@ impl Allergy {
         matches!(self.answered, Some(Says::SaysThereIsNone))
     }
 
+    /// Whether its sender uses the number of `words` again for this one: a person said that
+    /// those say that there is no allergy, and this names another allergen.
+    #[must_use]
+    pub fn reuses(&self, words: &Self) -> bool {
+        words.is_said_to_be_none()
+            && self.sender == words.sender
+            && self.number.is_some()
+            && self.number == words.number
+            && self.allergen.is_some()
+            && self.allergen != words.allergen
+    }
+
     /// Whether `other` says all that this states in the fields both segments have.
     #[must_use]
     pub fn adds_nothing_to(&self, other: &Self) -> bool {

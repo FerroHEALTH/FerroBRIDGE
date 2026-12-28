@@ -452,3 +452,127 @@ async fn words_their_sender_replaced_are_no_question_any_more() -> Result<(), Bo
     assert_eq!(State::NeedsDecision, ward.entry(WORDS).await?.summary.state);
     Ok(())
 }
+
+/// Words under the number 77 that a person deleted and said to be none, of a patient whose
+/// penicillin came in a list without a number. Returns where the penicillin stands.
+async fn none_beside_penicillin(ward: &Ward) -> Result<Asked, Box<dyn Error>> {
+    let none = "IAM|1|DA|NKDA^No Known Drug Allergies^L|SV|Rash|A|77^NORTH";
+    ward.sent(10, PATIENT, &[none]).await?;
+    ward.sent(11, PATIENT, &[PENICILLIN]).await?;
+    let entry = ward.entry(WORDS).await?;
+    let asked = only(&entry)?;
+    ward.delete(asked).await?;
+    let answer = (asked.composition.as_str(), NO_ALLERGY);
+    let answered = ward.answer(entry.summary.id, answer).await?;
+    assert_eq!(taken(true, false), answered);
+    let stands = held(&ward.record).await?;
+    let [(version, _)] = stands.as_slice() else {
+        return Err(format!("the penicillin alone: {} allergies", stands.len()).into());
+    };
+    let composition = version.split("::").next().unwrap_or_default().to_owned();
+    Ok(Asked {
+        composition,
+        ..asked.clone()
+    })
+}
+
+/// The number of words that were none comes back with an allergen the patient has already:
+/// it is that one, and not a second one.
+#[tokio::test]
+async fn an_allergen_that_stands_already_takes_the_number() -> Result<(), Box<dyn Error>> {
+    for action in ["A", "U"] {
+        let Some(ward) = Ward::open().await? else {
+            return Ok(());
+        };
+        let penicillin = none_beside_penicillin(&ward).await?;
+        let real = NUMBERED.replace("|A|77", &format!("|{action}|77"));
+        for hour in [12, 13] {
+            ward.sent(hour, PATIENT, &[&real]).await?;
+            let stands = held(&ward.record).await?;
+            let [(version, _)] = stands.as_slice() else {
+                return Err(format!("{action} at {hour}: {} allergies", stands.len()).into());
+            };
+            let next = version.starts_with(&penicillin.composition) && version.ends_with("::2");
+            assert!(next, "{action} at {hour}: {version}");
+        }
+        // The number is that of the penicillin now, so a change under it is one of that.
+        let none = "IAM|1|DA|NKDA^No Known Drug Allergies^L|SV|Rash|U|77^NORTH";
+        ward.sent(14, PATIENT, &[none]).await?;
+        let stands = held(&ward.record).await?;
+        let is_changed = |(version, _): &(String, String)| version.ends_with("::3");
+        assert!(stands.len() == 1 && is_changed(&stands[0]), "{action}");
+        let asked = ward.entry(WORDS).await?;
+        assert_eq!(
+            (State::NeedsDecision, 1),
+            (asked.summary.state, asked.waiting)
+        );
+    }
+    Ok(())
+}
+
+/// The same after a person deleted that allergen by hand: it does not come back, and a person
+/// is told.
+#[tokio::test]
+async fn an_allergen_a_person_deleted_does_not_come_back_by_a_number() -> Result<(), Box<dyn Error>>
+{
+    for action in ["A", "U"] {
+        let Some(ward) = Ward::open().await? else {
+            return Ok(());
+        };
+        let penicillin = none_beside_penicillin(&ward).await?;
+        ward.delete(&penicillin).await?;
+        let real = NUMBERED.replace("|A|77", &format!("|{action}|77"));
+        let told = ward.sent(12, PATIENT, &[&real]).await?;
+        assert!(told.contains("changed or removed"), "{action}: {told}");
+        assert_eq!(0, held(&ward.record).await?.len(), "{action}");
+        let changed = ward.entries("allergy-changed-in-record").await?;
+        assert_eq!(1, changed.len(), "{action}");
+    }
+    Ok(())
+}
+
+/// A message older than the words under a number brings nothing back.
+#[tokio::test]
+async fn an_older_message_under_the_number_stores_nothing() -> Result<(), Box<dyn Error>> {
+    for action in ["A", "U"] {
+        let Some(ward) = Ward::open().await? else {
+            return Ok(());
+        };
+        let penicillin = none_beside_penicillin(&ward).await?;
+        ward.delete(&penicillin).await?;
+        let peanut = "IAM|1|FA|91935009^Allergy to peanut^SCT|MO|Hives|A|77^NORTH";
+        let peanut = peanut.replace("|A|77", &format!("|{action}|77"));
+        let told = ward.sent(9, PATIENT, &[&peanut]).await?;
+        assert!(told.contains("older"), "{action}: {told}");
+        assert_eq!(0, held(&ward.record).await?.len(), "{action}");
+    }
+    Ok(())
+}
+
+/// The number comes back after the patient was merged into another one. The new allergy is of
+/// the record it is stored in, so a person can answer what its words say.
+#[tokio::test]
+async fn an_allergy_after_a_merge_is_answered_where_it_stands() -> Result<(), Box<dyn Error>> {
+    let Some(ward) = Ward::open().await? else {
+        return Ok(());
+    };
+    let none = "IAM|1|DA|NKDA^No Known Drug Allergies^L|SV|Rash|A|77^NORTH";
+    ward.sent(10, PATIENT, &[none]).await?;
+    let entry = ward.entry(WORDS).await?;
+    let first = only(&entry)?;
+    ward.delete(first).await?;
+    let answer = (first.composition.as_str(), NO_ALLERGY);
+    ward.answer(entry.summary.id, answer).await?;
+    ward.sent(11, OTHER, &[PENICILLIN]).await?;
+    let _merge = crate::support::merged(&ward.record.answering.0, (OTHER, PATIENT)).await;
+
+    let local = "IAM|1|DA|LOC-1^Synthetic one^L|SV|Hives|U|77^NORTH";
+    ward.sent(12, OTHER, &[local]).await?;
+    let entry = ward.entry(BESIDE).await?;
+    let asked = only(&entry)?;
+    assert_ne!(first.ehr, asked.ehr, "it is in the record that goes on");
+    let answer = (asked.composition.as_str(), ALLERGEN);
+    let answered = ward.answer(entry.summary.id, answer).await?;
+    assert_eq!(taken(true, true), answered);
+    Ok(())
+}
