@@ -124,6 +124,13 @@ impl PackageTables {
         self
     }
 
+    /// Leaves out the table map `id`, as a server that does not hold it.
+    pub(crate) fn without(mut self, id: &str) -> Self {
+        let url = format!("http://hl7.org/fhir/uv/v2mappings/ConceptMap/{id}");
+        self.answers.retain(|question, _| question.0 != url);
+        self
+    }
+
     /// Mounts the stub on a new server and returns a client of it.
     pub(crate) async fn serve(&self) -> Result<(MockServer, Terminology), Box<dyn Error>> {
         let server = MockServer::builder()
