@@ -12,6 +12,18 @@ use super::Warning;
 /// What [`Loss::Contradicted`] says.
 const CONTRADICTED: &str = "the status of the document and the one of its report contradict each other: the record holds the one that claims less or says that the report was changed, and does not hold this one";
 
+/// What [`Loss::Corrected`] says.
+const CORRECTED: &str = "this result was changed after it was final, and the record has no place for that status: it is stored and reads as a final one. Replace the earlier result with it, since an earlier one that stays beside it still reads as right";
+
+/// What [`Loss::InWords`] says.
+const IN_WORDS: &str = "the allergen is stored in words alone: a program that counts allergies cannot tell an allergy from the statement that there is none, and a check of a prescription against allergies does not recognise it, so send its code";
+
+/// What [`Loss::FurtherAuthor`] says.
+const FURTHER_AUTHOR: &str = "the composition has one composer, the author who attests the document or else the first person among the authors, and holds this author as a participation with the function `author`";
+
+/// What [`Loss::DayKept`] says.
+const DAY_KEPT: &str = "the date of resolution that the record holds stays: when this illness ended on another day, send that day in abatementDateTime";
+
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(&self.loss, f)
@@ -73,20 +85,14 @@ impl fmt::Display for Loss {
             }
             Self::Unlinked(ref entry) => fmt::Display::fmt(entry, f),
             Self::Contradicted => f.write_str(CONTRADICTED),
-            Self::Corrected => f.write_str(
-                "this result was changed after it was final, and the record has no place for that status: it is stored and reads as a final one. Replace the earlier result with it, since an earlier one that stays beside it still reads as right",
-            ),
+            Self::Corrected => f.write_str(CORRECTED),
             Self::PartyParts { ref parts } => write!(
                 f,
                 "the record holds the name and one identifier of this party, and does not hold {}",
                 parts.join(", ")
             ),
-            Self::InWords => f.write_str(
-                "the allergen is stored in words alone: a program that counts allergies cannot tell an allergy from the statement that there is none, and a check of a prescription against allergies does not recognise it, so send its code",
-            ),
-            Self::FurtherAuthor => f.write_str(
-                "the composition has one composer, the author who attests the document or else the first person among the authors, and holds this author as a participation with the function `author`",
-            ),
+            Self::InWords => f.write_str(IN_WORDS),
+            Self::FurtherAuthor => f.write_str(FURTHER_AUTHOR),
             Self::Replaced { ref about } => write!(
                 f,
                 "a note quotes the {about} of the record in words, and this new value takes its place: the words are no longer in the record"
@@ -103,9 +109,7 @@ impl fmt::Display for Loss {
                 f,
                 "the record still holds {about}, which a read does not show, beside what this update changes: check in the application that wrote this that it is still true"
             ),
-            Self::DayKept => f.write_str(
-                "the date of resolution that the record holds stays: when this illness ended on another day, send that day in abatementDateTime",
-            ),
+            Self::DayKept => f.write_str(DAY_KEPT),
             Self::QuoteChanged { ref about } => write!(
                 f,
                 "a line of a note changes what it quotes of the record: the line is stored as a comment, and the {about} stays in the record as it was"
