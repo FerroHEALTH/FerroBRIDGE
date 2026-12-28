@@ -31,6 +31,7 @@ use openehr_mapping_core::steps::Step;
 use crate::engine::library::FUNCTIONS;
 use crate::engine::library::Library;
 use crate::engine::library::refused;
+use crate::engine::outcome::Loss;
 use crate::engine::subject::SubjectIdentifier;
 use crate::engine::terminology;
 use crate::engine::terminology::Terminology;
@@ -120,8 +121,12 @@ impl MappingFunctions for Following<'_> {
         Library.takes_whole_list(code)
     }
 
-    fn chosen(&self, code: &str, entries: &[Value]) -> Option<Vec<usize>> {
-        Library.chosen(code, entries)
+    fn chosen(&self, code: &str, entries: &[Value], resource: &Value) -> Option<Vec<usize>> {
+        Library.chosen(code, entries, resource)
+    }
+
+    fn aside(&self, code: &str, entry: &Value) -> Option<Loss> {
+        Library.aside(code, entry)
     }
 
     fn admits(&self, code: &str, ports: &Ports) -> Result<Option<bool>, MappingCodeError> {
