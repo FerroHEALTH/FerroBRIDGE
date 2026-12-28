@@ -94,6 +94,7 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         | Loss::Beside { .. }
         | Loss::NotStored
         | Loss::Unlisted { .. }
+        | Loss::Contradicted
         | Loss::Corrected
         | Loss::PartyParts { .. }
         | Loss::InWords

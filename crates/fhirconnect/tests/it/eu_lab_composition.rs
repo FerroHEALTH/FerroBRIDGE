@@ -531,14 +531,15 @@ fn document_status(status: &str) -> Result<Option<String>, Box<dyn Error>> {
         .map(str::to_owned))
 }
 
-// NOTE: R4 diagnostic-report-status has `corrected` and `appended` as kinds of `amended` and
-// `preliminary` as a kind of `partial`; composition-status has the wider code of each.
+// NOTE: HL7 Europe Laboratory Report 2.1.0, status-mgmt.html, "DiagnosticReport and Composition
+// status correlation", the table for R4.
 #[test]
 fn a_report_status_a_document_lacks_goes_out_as_the_wider_one() -> Result<(), Box<dyn Error>> {
     for (report, document) in [
         ("final", "final"),
         ("preliminary", "preliminary"),
         ("partial", "preliminary"),
+        ("registered", "preliminary"),
         ("amended", "amended"),
         ("corrected", "amended"),
         ("appended", "amended"),
@@ -555,7 +556,7 @@ fn a_report_status_a_document_lacks_goes_out_as_the_wider_one() -> Result<(), Bo
 
 #[test]
 fn a_report_status_no_document_can_have_is_never_sent_as_another() -> Result<(), Box<dyn Error>> {
-    for report in ["registered", "cancelled", "unknown"] {
+    for report in ["cancelled", "unknown"] {
         assert_eq!(None, document_status(report)?, "{report}");
     }
     Ok(())

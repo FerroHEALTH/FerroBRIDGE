@@ -27,6 +27,7 @@ use crate::engine::bundle::resolve;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::Warning;
+use crate::operations::consistent;
 use crate::operations::error::OperationError;
 use crate::operations::subjects::name_of;
 
@@ -52,14 +53,16 @@ const RESULT: &str = "Observation";
 /// `at`, and in the report each result that only a section names.
 ///
 /// What was sent keeps its place, since both are added behind it. The answer
-/// tells each result of the document that no report has then. A section that names a
+/// tells each result of the document that no report has then, and the status and the
+/// time that the record does not hold ([`consistent`]). A section that names a
 /// report `entries` do not hold leaves them as they are, and the run tells it.
 ///
 /// # Errors
 ///
 /// Returns [`OperationError::NoReport`] when no report is linked to the
 /// `Composition`, [`OperationError::SeveralReports`] when one is that differs from
-/// those the sections name, or several are and no section names them, and
+/// those the sections name, several are and no section names them, or their statuses
+/// differ, and
 /// [`OperationError::ReportNotHeld`] when the extension names one that `entries`
 /// do not hold.
 pub(super) fn join(entries: &mut [Entry], at: usize) -> Result<Vec<Warning>, OperationError> {
@@ -123,7 +126,7 @@ pub(super) fn join(entries: &mut [Entry], at: usize) -> Result<Vec<Warning>, Ope
         _ => Vec::new(),
     };
     held.extend(with_members(entries, &added));
-    let told = (0..entries.len())
+    let mut told: Vec<Warning> = (0..entries.len())
         .filter(|at| is(entries, *at, RESULT) && !held.contains(at))
         .map(|at| {
             let result = name_of(entries, at);
@@ -133,12 +136,20 @@ pub(super) fn join(entries: &mut [Entry], at: usize) -> Result<Vec<Warning>, Ope
             )
         })
         .collect();
+    told.extend(consistent::status(entries, &reports, at)?);
+    let in_its_event: Vec<usize> = own
+        .iter()
+        .chain(&added)
+        .copied()
+        .filter(|&at| is(entries, at, RESULT) && !is_a_panel(entries, at))
+        .collect();
     let added: Vec<Value> = added
         .iter()
         .filter_map(|&result| listed.iter().find(|one| one.at == Some(result)))
         .map(|one| reference_to(&one.literal))
         .collect();
     if let [report] = *reports.as_slice() {
+        told.extend(consistent::time(entries, report, &in_its_event));
         let name = reference_to(&name_of(entries, report));
         if let Some((_, resource)) = entries.get_mut(report) {
             append(resource, "result", added);
@@ -227,6 +238,14 @@ fn is(entries: &[Entry], at: usize, kind: &str) -> bool {
         .and_then(|(_, resource)| resource.get("resourceType"))
         .and_then(Value::as_str)
         == Some(kind)
+}
+
+/// Whether the result at `at` has members: such a panel is an event of its own, with
+/// its own time.
+fn is_a_panel(entries: &[Entry], at: usize) -> bool {
+    entries
+        .get(at)
+        .is_some_and(|(_, result)| !items(result, "hasMember").is_empty())
 }
 
 /// Returns each entry of the type `kind` that `listed` names, once.

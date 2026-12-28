@@ -240,3 +240,121 @@ fn a_member_that_a_section_names_beside_its_panel_is_stored_once() -> Result<(),
     assert_eq!(vec![0, 5], analytes, "the member stands in its panel alone");
     Ok(())
 }
+
+/// The status the composition `stored` holds for the report.
+fn status_of(stored: &Value) -> Option<&str> {
+    stored
+        .pointer("/context/other_context/items")?
+        .as_array()?
+        .iter()
+        .find(|item| item["archetype_node_id"] == "at0005")?
+        .pointer("/value/defining_code/code_string")?
+        .as_str()
+}
+
+/// The path of each status that `mapped` tells as contradicted.
+fn contradicted(mapped: &Mapped) -> Vec<&str> {
+    mapped
+        .warnings
+        .iter()
+        .filter(|warning| matches!(warning.loss(), Loss::Contradicted))
+        .filter_map(|warning| warning.location().fhir())
+        .collect()
+}
+
+// NOTE: Laboratory Report 2.1.0, status-mgmt.html: "the status of the laboratory report is recorded
+// in the DiagnosticReport.status", with a table of the pairs. Of two that are no pair the weaker stands.
+#[test]
+fn the_record_never_claims_more_than_the_report_or_its_document() -> Result<(), Box<dyn Error>> {
+    let told_document = vec!["Composition.status"];
+    let told_report = vec!["DiagnosticReport.status"];
+    for (report, composition, held, told) in [
+        ("registered", "final", "registered", &told_document),
+        ("partial", "final", "partial", &told_document),
+        ("corrected", "final", "corrected", &told_document),
+        ("final", "preliminary", "preliminary", &told_report),
+        (
+            "final",
+            "entered-in-error",
+            "entered-in-error",
+            &told_report,
+        ),
+        ("registered", "preliminary", "registered", &Vec::new()),
+        ("partial", "preliminary", "partial", &Vec::new()),
+        ("appended", "amended", "appended", &Vec::new()),
+        ("cancelled", "final", "cancelled", &Vec::new()),
+        ("unknown", "final", "unknown", &Vec::new()),
+        ("final", "final", "final", &Vec::new()),
+    ] {
+        let mut bundle = example(CHEMISTRY)?;
+        entry(&mut bundle, "DiagnosticReport")?["resource"]["status"] = json!(report);
+        entry(&mut bundle, "Composition")?["resource"]["status"] = json!(composition);
+        let mapped = document(&bundle)?.map_err(|error| {
+            format!(
+                "{report}, {composition}: {}",
+                ferrohealth_server::run::chain(&error)
+            )
+        })?;
+        assert_eq!(
+            Some(held),
+            status_of(&mapped.composition),
+            "{report}, {composition}"
+        );
+        assert_eq!(told, &contradicted(&mapped), "{report}, {composition}");
+    }
+    Ok(())
+}
+
+#[test]
+fn two_reports_of_one_document_with_two_statuses_are_refused() -> Result<(), Box<dyn Error>> {
+    let mut bundle = example(HEPATITIS)?;
+    let first = doubled(&mut bundle, "DiagnosticReport")?;
+    entry(&mut bundle, "DiagnosticReport")?["resource"]["status"] = json!("registered");
+    entry(&mut bundle, "Composition")?["resource"]["section"] =
+        json!([{"entry": [{"reference": first}, {"reference": ADDED}]}]);
+    let (error, told) = refused(&bundle)?;
+    assert!(
+        matches!(error, OperationError::SeveralReports { .. }),
+        "{told}"
+    );
+    Ok(())
+}
+
+/// The time of the first event of `stored`.
+fn time_of(stored: &Value) -> Option<&str> {
+    stored
+        .pointer("/content/0/data/events/0/time/value")
+        .and_then(Value::as_str)
+}
+
+// The report states 19 April and its one result 9 March, and the value is of March.
+#[test]
+fn a_result_keeps_its_own_time_beside_that_of_its_report() -> Result<(), Box<dyn Error>> {
+    let mapped = document(&example(BLOOD_GROUP)?)??;
+    assert_eq!(
+        Some("2023-03-09T13:35:00+01:00"),
+        time_of(&mapped.composition)
+    );
+    assert!(
+        mapped
+            .warnings
+            .iter()
+            .any(|warning| warning.location().fhir() == Some("DiagnosticReport.effective")),
+        "the time of the report is told: {:?}",
+        mapped.warnings
+    );
+    Ok(())
+}
+
+#[test]
+fn results_of_two_times_are_not_given_the_time_of_their_report() -> Result<(), Box<dyn Error>> {
+    let mut bundle = example(CHEMISTRY)?;
+    entry(&mut bundle, "DiagnosticReport")?["resource"]["effectiveDateTime"] =
+        json!("2023-03-27T11:24:26+01:00");
+    assert!(document(&bundle)?.is_ok(), "all of one time");
+    entry(&mut bundle, "Observation")?["resource"]["effectiveDateTime"] =
+        json!("2023-03-28T07:00:00+01:00");
+    let (_, told) = refused(&bundle)?;
+    assert!(told.contains("DiagnosticReport.result["), "{told}");
+    Ok(())
+}

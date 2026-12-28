@@ -555,6 +555,9 @@ pub enum Loss {
         /// The result, by the `fullUrl` of its entry or its type and id.
         result: String,
     },
+    /// The status of a laboratory document or of its report, which contradicts the
+    /// other one, going into openEHR.
+    Contradicted,
     /// The status of a result that was changed after it was final, which the composition has
     /// no place for, so the result reads as a final one ([`crate::engine::kept::corrected`]).
     Corrected,
@@ -671,6 +674,9 @@ impl fmt::Display for Loss {
             Self::Unlisted { ref result } => write!(
                 f,
                 "the document holds the result {result} and no report in it lists it, so the record does not hold it: name it in DiagnosticReport.result"
+            ),
+            Self::Contradicted => f.write_str(
+                "the status of the document and the one of its report contradict each other: the record holds the one that claims less, and does not hold this one",
             ),
             Self::Corrected => f.write_str(
                 "this result was changed after it was final, and the record has no place for that status: it is stored and reads as a final one. Replace the earlier result with it, since an earlier one that stays beside it still reads as right",
