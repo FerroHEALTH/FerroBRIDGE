@@ -750,8 +750,15 @@ mod tests {
 
     /// Returns the fields told of `segment` beside a result and its order.
     fn read_with(segment: &str) -> Vec<String> {
-        let segments =
-            format!("PID|1||1^^^NORTHLAB^MR||Synthetic^Sam\rOBR|1||F-1|P^Panel^L\r{segment}");
+        // NOTE: HL7 v2.5.1 §7.3.1: the ORC of an order stands before its OBR, and one after it
+        // opens another order, which is refused without an OBR of its own.
+        let order = "OBR|1||F-1|P^Panel^L";
+        let order = if segment.starts_with("ORC") {
+            format!("{segment}\r{order}")
+        } else {
+            format!("{order}\r{segment}")
+        };
+        let segments = format!("PID|1||1^^^NORTHLAB^MR||Synthetic^Sam\r{order}");
         told(
             "ORU^R01^ORU_R01",
             &segments,
