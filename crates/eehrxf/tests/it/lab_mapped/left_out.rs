@@ -124,3 +124,46 @@ fn a_panel_lists_a_member_that_was_left_out_no_more() -> Result<(), Box<dyn Erro
     is_stored_without_it(&bundle, "relative")?;
     is_stored_without_it(&by_urn(&bundle)?, "urn:uuid")
 }
+
+// A panel states nothing but its members, so one without any would read as a test with no result.
+#[test]
+fn a_panel_whose_members_are_all_left_out_is_left_out_too() -> Result<(), Box<dyn Error>> {
+    let mut bundle = with_an_unknown(true)?;
+    let entries = bundle["entry"].as_array_mut().ok_or("the entries")?;
+    for entry in entries.iter_mut() {
+        let resource = &mut entry["resource"];
+        if resource["id"] == PANEL {
+            resource["code"]["coding"][0]["display"] = json!("Synthetic emptied panel");
+            resource["hasMember"] = json!([{"reference": format!("Observation/{UNKNOWN}")}]);
+        } else if resource["resourceType"] == "DiagnosticReport" {
+            resource["result"] = json!([
+                {"reference": "Observation/synthetic-cholesterol"},
+                {"reference": format!("Observation/{PANEL}")}
+            ]);
+        }
+    }
+    let panel = entries
+        .iter()
+        .position(|entry| entry["resource"]["id"] == PANEL)
+        .ok_or("the panel")?;
+    for (bundle, why) in [(bundle.clone(), "relative"), (by_urn(&bundle)?, "urn:uuid")] {
+        is_stored_without_it(&bundle, why)?;
+        let document = ReceivedDocument::read(&bundle.to_string())?;
+        let kept = mapping()?.to_openehr(&document, &settings())?;
+        let canonical: Value = serde_json::from_str(kept.composition())?;
+        let held = canonical["content"].to_string();
+        assert!(!held.contains("Synthetic emptied panel"), "{why}: {held}");
+        let at = format!("Bundle.entry[{panel}]");
+        assert!(
+            kept.not_carried().iter().any(|path| path.starts_with(&at)),
+            "{why}: {:?}",
+            kept.not_carried()
+        );
+        let outcome = serde_json::to_string(&kept.outcome().ok_or("the outcome")?)?;
+        assert!(
+            outcome.contains("`Observation.hasMember`"),
+            "{why}: the element is named: {outcome}"
+        );
+    }
+    Ok(())
+}

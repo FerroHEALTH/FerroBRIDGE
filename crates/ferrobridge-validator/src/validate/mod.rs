@@ -83,6 +83,7 @@ pub struct Validator<'set, R: Release = R4> {
     /// expression text and the type.
     checked: Mutex<BTreeMap<(String, String), Result<(), String>>>,
     best_practice: BestPractice,
+    document_entries: DocumentEntries,
     /// The bounds every FHIRPath evaluation of the validation runs within.
     limits: Limits,
 }
@@ -97,6 +98,21 @@ pub enum BestPractice {
     Warning,
     /// As an error: the implementation context enforces best practice.
     Error,
+}
+
+/// Which entries a document Bundle may hold beside its Composition, a stylesheet
+/// `Binary` and the `Provenance` of what it includes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DocumentEntries {
+    /// What the Composition references, directly or indirectly, the rule of R4
+    /// (<https://hl7.org/fhir/R4/documents.html#content>, §3.3.1).
+    #[default]
+    Referenced,
+    /// Every resource of the graph of those that reference the Composition or what
+    /// it holds, or are referenced from there, directly or indirectly, the rule of
+    /// R5 (<https://hl7.org/fhir/R5/documents.html#content>). An R4 guide that takes
+    /// it over ahead says so itself.
+    Linked,
 }
 
 /// Why a validation could not run to the end.
@@ -164,6 +180,7 @@ impl<'set, R: Release> Validator<'set, R> {
             expressions: Mutex::new(BTreeMap::new()),
             checked: Mutex::new(BTreeMap::new()),
             best_practice: BestPractice::Warning,
+            document_entries: DocumentEntries::Referenced,
             limits: Limits::default(),
         }
     }
@@ -173,6 +190,14 @@ impl<'set, R: Release> Validator<'set, R> {
     #[must_use]
     pub const fn with_best_practice(mut self, best_practice: BestPractice) -> Self {
         self.best_practice = best_practice;
+        self
+    }
+
+    /// Sets which entries a document Bundle may hold;
+    /// [`DocumentEntries::Referenced`], the rule of R4, by default.
+    #[must_use]
+    pub const fn with_document_entries(mut self, document_entries: DocumentEntries) -> Self {
+        self.document_entries = document_entries;
         self
     }
 

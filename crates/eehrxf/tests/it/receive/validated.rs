@@ -246,100 +246,59 @@ mod laboratory {
     /// The vendored HL7 Europe Laboratory Report 2.1.0 package.
     const LAB: &str = "eu-hl7-laboratory/hl7.fhir.eu.laboratory-2.1.0.tgz";
 
-    /// The example that breaks R4, held by its own test.
-    const BROKEN: &str = "package/examples/Bundle-BundleLabResultReportPOC.json";
-
     /// The example the planted violation is made in.
     const PLANTED: &str = "package/examples/Bundle-BundleHepatitisPanel.json";
 
-    /// The examples whose `Composition` does not reference their
-    /// `DiagnosticReport` (#2392), each with the entries of the report and of
-    /// what only the report references, held by their own test.
-    const UNREFERENCED: [(&str, &[(usize, &str)]); 4] = [
-        (PLANTED, &[(2, "DiagnosticReport")]),
-        (
-            "package/examples/Bundle-BundleLabResultMicroCultureSusc.json",
-            &[(2, "DiagnosticReport"), (3, "Specimen")],
-        ),
-        (
-            "package/examples/Bundle-IT-CDA2FHIR-17e2cad1-c3e3-4901-adb1-c35a0b82b883.json",
-            &[(2, "DiagnosticReport")],
-        ),
-        (
-            "package/examples/Bundle-SimpleChemistryResultReport.json",
-            &[(15, "ServiceRequest"), (20, "DiagnosticReport")],
-        ),
-    ];
+    /// The document `text` with the entries of the `Bundle` members `stray` behind its own.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    fn with_entry(text: &str, stray: &str) -> Result<String, Box<dyn Error>> {
+        let mut bundle: serde_json::Value = serde_json::from_str(text)?;
+        let mut stray: serde_json::Value = serde_json::from_str(&format!("{{{stray}}}"))?;
+        bundle["entry"]
+            .as_array_mut()
+            .ok_or("the entries")?
+            .append(stray["entry"].as_array_mut().ok_or("the stray entry")?);
+        Ok(bundle.to_string())
+    }
 
+    // NOTE: HL7 Europe Laboratory Report 2.1.0, design-choice.html, "Pre-adoption of R5 Rules for
+    // Document Bundles": a document holds what references its composition set too, "in opposition to
+    // the R4 rules". Four examples hold a report that their Composition does not reference (#2392).
     #[tokio::test]
-    async fn every_conformant_laboratory_report_example_validates() -> Result<(), Box<dyn Error>> {
+    async fn every_laboratory_report_example_validates() -> Result<(), Box<dyn Error>> {
         let Some(set) = profile_set()? else {
             return Ok(());
         };
-        let mut refused = vec![BROKEN];
-        refused.extend(UNREFERENCED.iter().map(|(member, _)| *member));
-        let passed = every_example_passes(set, Category::Laboratory, LAB, &refused).await?;
-        assert_eq!(
-            passed, 0,
-            "every document example of the guide is refused by its own test"
-        );
+        let passed = every_example_passes(set, Category::Laboratory, LAB, &[]).await?;
+        assert_eq!(passed, 5, "the guide's document examples");
         Ok(())
     }
 
-    // NOTE: FHIR R4 documents.html §3.3.1 admits what the Composition references; the report's R5
-    // composition extension references the Composition, so it does not bring the report in.
     #[tokio::test]
-    async fn a_laboratory_report_example_whose_composition_names_no_report_is_refused()
+    async fn a_laboratory_report_with_an_entry_linked_to_nothing_is_refused()
     -> Result<(), Box<dyn Error>> {
-        let Some(set) = profile_set()? else {
-            return Ok(());
-        };
-        let examples = super::examples(LAB)?;
-        for (member, entries) in UNREFERENCED {
-            let (_, text) = examples
-                .iter()
-                .find(|(found, _)| found == member)
-                .ok_or(member)?;
-            let findings = refusals(validated(set, Category::Laboratory, text).await?)?;
-            for (entry, kind) in entries {
-                assert!(
-                    reported(
-                        &findings,
-                        &format!("Bundle.entry[{entry}]"),
-                        &format!("holds a {kind} the Composition does not reference")
-                    ),
-                    "{member} entry {entry}: {findings:?}"
-                );
-            }
-            assert_eq!(findings.len(), entries.len(), "{member}: {findings:?}");
-        }
-        Ok(())
-    }
-
-    // NOTE: FHIR R4 documents.html §3.3.1, "The document bundle SHALL include only" what the
-    // Composition references; the example's ServiceRequest, and the Specimen only it names, are not.
-    #[tokio::test]
-    async fn the_laboratory_report_example_that_breaks_r4_is_refused() -> Result<(), Box<dyn Error>>
-    {
         let Some(set) = profile_set()? else {
             return Ok(());
         };
         let (_, text) = super::examples(LAB)?
             .into_iter()
-            .find(|(member, _)| member == BROKEN)
+            .find(|(member, _)| member == PLANTED)
             .ok_or("the example")?;
-        let findings = refusals(validated(set, Category::Laboratory, &text).await?)?;
-        for (entry, kind) in [(4, "ServiceRequest"), (6, "Specimen")] {
-            assert!(
-                reported(
-                    &findings,
-                    &format!("Bundle.entry[{entry}]"),
-                    &format!("holds a {kind} the Composition does not reference")
-                ),
-                "entry {entry}: {findings:?}"
-            );
-        }
-        assert_eq!(findings.len(), 2, "{findings:?}");
+        let stray = r#""entry":[{"fullUrl":"urn:uuid:5b0c3f7e-0000-4000-8000-00000000d001","resource":{"resourceType":"Organization","name":"Synthetic stray"}}]"#;
+        let findings =
+            refusals(validated(set, Category::Laboratory, &with_entry(&text, stray)?).await?)?;
+        assert!(
+            reported(
+                &findings,
+                "Bundle.entry[11]",
+                "holds a Organization the Composition does not reference"
+            ),
+            "{findings:?}"
+        );
+        assert_eq!(findings.len(), 1, "{findings:?}");
         Ok(())
     }
 

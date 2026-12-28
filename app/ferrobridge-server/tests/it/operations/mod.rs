@@ -18,6 +18,7 @@ mod hl7v2_laboratory_time;
 mod hl7v2_vaccination;
 mod hl7v2_visit;
 pub(crate) mod laboratory;
+mod laboratory_documents;
 mod laboratory_panels;
 mod laboratory_read_back;
 mod laboratory_times;

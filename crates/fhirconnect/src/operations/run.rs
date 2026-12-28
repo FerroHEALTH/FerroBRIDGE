@@ -56,6 +56,7 @@ use crate::operations::occurrences;
 use crate::operations::programs::ProgramSet;
 use crate::operations::provenance;
 use crate::operations::provenance::CompositionSource;
+use crate::operations::reports;
 use crate::operations::subjects;
 use crate::resolve::program::Program;
 use crate::resolve::program::binding::TemplateId;
@@ -338,7 +339,8 @@ fn refuse_duplicates(targets: &[String]) -> Result<(), OperationError> {
 ///
 /// Returns [`OperationError`] when the Bundle references more than one
 /// subject, when no single program answers it, when it carries no single
-/// resource of the mapped type, for any element the mapping cannot carry, and
+/// resource of the mapped type, when it is a laboratory document of HL7 Europe
+/// without its one report, for any element the mapping cannot carry, and
 /// for a resource the composition would hold under another meaning.
 pub fn to_openehr<T: Table + ?Sized>(
     programs: &ProgramSet,
@@ -364,7 +366,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     settings: &Settings,
     request: &ToOpenehrRequest,
 ) -> Result<Transformed<ToOpenehrResponse>, OperationError> {
-    let addressed = bundle_entries(request.bundle())?;
+    let mut addressed = bundle_entries(request.bundle())?;
     let entries = entry_objects(request.bundle())?;
     let mapped = if let Some(focus) = request.focus() {
         let object = entries.get(focus).ok_or(OperationError::Focus {
@@ -390,7 +392,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         .ok_or_else(|| OperationError::UnknownTemplate {
             template: String::from(template.as_str()),
         })?;
-    let document = mapped_resource(mapped, program)?;
+    let mut document = mapped_resource(mapped, program)?;
     let mut origin = Origin::new(settings.device());
     if let Some(source) = SourceItem::of(&document) {
         origin = origin.with_source(source);
@@ -400,10 +402,20 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         &document,
         program,
     )?;
-    let referrer = addressed
+    let place = addressed
         .iter()
-        .find(|&(_, resource)| *resource == document)
-        .and_then(|(full_url, _)| full_url.clone());
+        .position(|(_, resource)| *resource == document);
+    let mut unlisted = Vec::new();
+    if let Some(at) = place
+        && program.profile().url().as_str() == reports::COMPOSITION
+    {
+        unlisted = reports::join(&mut addressed, at)?;
+    }
+    let mut referrer = None;
+    if let Some((full_url, resource)) = place.and_then(|at| addressed.get(at)) {
+        referrer.clone_from(full_url);
+        document.clone_from(resource);
+    }
     let labels = label_losses(request.bundle(), &addressed)?;
     let mut references = BundleReferences::new(addressed, seams.references());
     if let Some(full_url) = referrer {
@@ -447,6 +459,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     let answer = ToOpenehrResponse::new(serialized);
     let mut warnings = told::beside(outcome.warnings(), &document, outcome.arrived());
     warnings.extend(corrected(&document, &entry, outcome.arrived()));
+    warnings.extend(unlisted);
     warnings.extend(labels);
     let response = match issues::of_warnings(&warnings) {
         Some(reported) => answer.with_outcome(reported),

@@ -574,6 +574,9 @@ const fn status_of(error: &OperationError) -> StatusCode {
         | OperationError::DuplicateId { .. }
         | OperationError::SeveralSubjects { .. }
         | OperationError::SeveralSubjectResources { .. }
+        | OperationError::NoReport
+        | OperationError::SeveralReports { .. }
+        | OperationError::ReportNotHeld { .. }
         | OperationError::ReadOnly { .. }
         | OperationError::Turned { .. }
         | OperationError::NoSubjectResource { .. } => StatusCode::UNPROCESSABLE_ENTITY,

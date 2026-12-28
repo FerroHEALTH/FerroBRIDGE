@@ -41,6 +41,8 @@ pub mod programs;
 
 pub mod provenance;
 
+mod reports;
+
 pub mod run;
 
 mod subjects;
