@@ -339,19 +339,21 @@ async fn an_antibiotic_with_a_time_of_its_own_finds_its_organism_again()
     let Some(laboratory) = with_two_times().await? else {
         return Ok(());
     };
-    let steps: [(&str, u8, &str, &str, &str, &[&str]); 4] = [
-        ("ORU-2", 20, CIPRO, "R", "F", &["185-9 R"]),
-        ("ORU-3", 30, CIPRO, "I", "C", &["185-9 I"]),
-        ("ORU-4", 40, OXA, "R", "F", &["185-9 I", "6932-8 R"]),
-        ("ORU-5", 50, CIPRO, "", "D", &["6932-8 R"]),
+    let steps = [
+        ((CIPRO, "1", "R", "F"), vec!["185-9 R"]),
+        ((CIPRO, "1", "I", "C"), vec!["185-9 I"]),
+        ((OXA, "1", "R", "F"), vec!["185-9 I", "6932-8 R"]),
+        ((CIPRO, "1", "", "D"), vec!["6932-8 R"]),
     ];
-    for (control, minute, test, value, status, stands) in steps {
-        let later = culture(control, minute, &[(test, "1", value, status)]);
+    for (place, (result, stands)) in (2_u8..).zip(steps) {
+        let (_, _, _, status) = result;
+        let control = format!("ORU-{place}");
+        let later = culture(&control, place * 10, &[result]);
         let ack = laboratory.took(&timed(&later, &["13"])).await?;
         if status != "D" {
             told(&ack, "the time of this result (OBX-14) is not stored")?;
         }
-        let results = [&["600-7 E. coli #1"][..], stands].concat();
+        let results = [vec!["600-7 E. coli #1"], stands].concat();
         let expected = vec![block(OF_ONE, &results)];
         assert_eq!(expected, laboratory.one_culture().await?, "{control}");
     }
