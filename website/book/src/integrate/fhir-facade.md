@@ -843,9 +843,13 @@ ordering provider (ORC-12, OBR-16) of a message without results. The ordering pr
 the operator who keyed in the event (EVN-5) and a device that sends its own results are not
 ([HL7 v2](../operate/hl7v2-face.md)).
 
-The mappings of the patient summary (`eps`), the hospital discharge report (`hdr`) and the vaccination
-card (`euvac`) do not map a received `Composition.author` into the record. Such a document reads back
-with an `unknown` author, also when it named one.
+A received patient summary (`eps`) or laboratory report is stored with the author it names as its
+composer. Of a person and organisations or devices the person is the composer, and the answer names the
+others as not stored. A document by two persons is refused, since a record has one composer and nothing
+says which of them it is.
+
+The mapping of the hospital discharge report (`hdr`) does not map a received `Composition.author` into
+the record. Such a document reads back with an `unknown` author, also when it named one.
 
 The `feeder_audit` of the composition lists such a composer as `/composer`, with the type
 `defaulted`, and its `other_details` holds the elements `/composer/name`, for each identifier
@@ -1107,8 +1111,15 @@ The facade is that server, so a relative reference, or one under
   participation's performer, whose FLAT keys carry only the reference.
 
 A read turns either back into the same `Reference.reference`. A reference to
-another server keeps that server as its issuer, and a `urn:` reference to an
-entry of the request is refused. The identity shapes are FerroBRIDGE's own
+another server keeps that server as its issuer.
+
+A party that travels in the same Bundle or in `contained` is on no server for
+that reason. FerroBRIDGE finds it as FHIR R4 says for a Bundle
+(`bundle.html#references`): by the `fullUrl`, and a relative reference by the
+address it has beside the `fullUrl` of the resource that holds it. The record
+then holds the name and the identifier the resource states, and no address. A
+resource whose `fullUrl` is under `[facade] base_url` keeps its address, and one
+that states neither a name nor an identifier, and has no address, is refused. The identity shapes are FerroBRIDGE's own
 design. A CDR that refuses identified parties in clinical content answers
 `422`, and the facade passes its words through in `issue.diagnostics`.
 

@@ -70,8 +70,8 @@ const PERSONS: [&str; 4] = [
     "RelatedPerson",
 ];
 
-/// The type an author that is an organisation has.
-const ORGANIZATION: &str = "Organization";
+/// The types an author that is no person has (R4 `Composition.author`).
+const NO_PERSONS: [&str; 2] = ["Organization", "Device"];
 
 /// The uses of an identifier that is not the current one (R4 `Identifier.use`).
 const NOT_CURRENT: [&str; 2] = ["old", "temp"];
@@ -175,7 +175,7 @@ fn device_name(entries: &[Value]) -> Vec<usize> {
 }
 
 /// Returns the place of the one person when every other author is an
-/// organisation, and every place otherwise: `COMPOSITION.composer` is "the
+/// organisation or a device, and every place otherwise: `COMPOSITION.composer` is "the
 /// person primarily responsible for the content" (openEHR RM 1.1.0 ehr), and of
 /// two persons nothing says which one that is.
 ///
@@ -191,8 +191,8 @@ fn person_author(entries: &[Value]) -> Vec<usize> {
             .collect()
     };
     let persons = of(&PERSONS);
-    let organisations = of(&[ORGANIZATION]).len();
-    if persons.len() == 1 && organisations.saturating_add(1) == entries.len() {
+    let others = of(&NO_PERSONS).len();
+    if persons.len() == 1 && others.saturating_add(1) == entries.len() {
         persons
     } else {
         (0..entries.len()).collect()

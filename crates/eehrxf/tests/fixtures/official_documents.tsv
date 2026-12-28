@@ -1,0 +1,3 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# What the official example documents lose through the bridge (tests/it/official.rs): document, path, count, told or #issue.

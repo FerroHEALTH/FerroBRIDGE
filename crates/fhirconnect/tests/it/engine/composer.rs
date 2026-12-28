@@ -14,6 +14,8 @@ use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::demographics::IssuerDemographics;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
+use fhirconnect::engine::seam::BundleReferences;
+use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::defaults::Defaults;
 use fhirconnect::engine::traverse::to_openehr;
@@ -236,6 +238,83 @@ fn a_composer_reference_leaves_another_party_its_own_namespace_and_scheme()
     assert_eq!(
         performer.pointer("/id/scheme"),
         Some(&serde_json::json!("fhir-reference"))
+    );
+    Ok(())
+}
+
+/// Returns the composer of a `Condition` at `referrer` whose recorder is
+/// `Practitioner/12`, beside that practitioner at `full_url`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn composer_beside(referrer: &str, full_url: &str) -> Result<serde_json::Value, Box<dyn Error>> {
+    let practitioner = Value::from_serde_json(serde_json::json!({
+        "resourceType": "Practitioner",
+        "id": "12",
+        "identifier": [{ "system": "urn:oid:2.999.1", "value": "N-12" }],
+        "name": [{ "text": "Synthetic Author" }]
+    }));
+    let references = BundleReferences::new(
+        vec![(Some(String::from(full_url)), practitioner)],
+        &NoReferences,
+    )
+    .with_referrer(referrer);
+    let demographics = IssuerDemographics::new(BASE)?;
+    let outcome = run_with(
+        Some(serde_json::json!({ "reference": "Practitioner/12" })),
+        &Seams::default()
+            .with_demographics(&demographics)
+            .with_references(&references),
+    )?;
+    Ok(composer(outcome))
+}
+
+// NOTE: R4 bundle.html §2.36.4.1: a relative reference is read against the `fullUrl` of the entry
+// that holds it, so this person travels with the request and is not on the bridge's server.
+#[test]
+fn a_relative_reference_to_a_resource_of_the_bundle_names_the_person_and_not_this_server()
+-> Result<(), Box<dyn Error>> {
+    let composer = composer_beside(
+        "http://example.org/fhir/Composition/1",
+        "http://example.org/fhir/Practitioner/12",
+    )?;
+    let written = composer.to_string();
+    assert_eq!(
+        composer.get("name").and_then(serde_json::Value::as_str),
+        Some("Synthetic Author")
+    );
+    assert!(written.contains("N-12"), "{written}");
+    assert!(!written.contains(BASE), "{written}");
+    Ok(())
+}
+
+#[test]
+fn a_person_of_the_bundle_who_is_on_this_server_keeps_the_address() -> Result<(), Box<dyn Error>> {
+    let composer = composer_beside(
+        &format!("{BASE}/Composition/1"),
+        &format!("{BASE}/Practitioner/12"),
+    )?;
+    assert_eq!(
+        composer
+            .pointer("/external_ref/id/value")
+            .and_then(serde_json::Value::as_str),
+        Some("Practitioner/12")
+    );
+    Ok(())
+}
+
+#[test]
+fn a_relative_reference_no_entry_answers_is_not_put_on_this_server() -> Result<(), Box<dyn Error>> {
+    let composer = composer_beside(
+        "http://example.org/fhir/Composition/1",
+        "http://example.org/fhir/Practitioner/13",
+    )?;
+    assert_eq!(
+        composer
+            .pointer("/external_ref/namespace")
+            .and_then(serde_json::Value::as_str),
+        Some("http://example.org/fhir")
     );
     Ok(())
 }

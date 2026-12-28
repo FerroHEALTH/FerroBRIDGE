@@ -24,6 +24,7 @@ use core::fmt;
 use fhir_types::codec::Value;
 
 use crate::engine::bundle::Entry;
+use crate::engine::bundle::absolute;
 use crate::engine::bundle::resolve;
 use crate::engine::demographics::Demographics;
 use crate::engine::demographics::NoDemographics;
@@ -52,6 +53,69 @@ pub trait ReferenceSource: fmt::Debug + Send + Sync {
         reference: &str,
         expected: &ResourceType,
     ) -> Result<Option<Value>, ReferenceError>;
+
+    /// Returns where `reference` points: its address once it is resolved, and
+    /// the resource when that travels with the request itself.
+    ///
+    /// A resource this source gets from a server is none of the request, and
+    /// neither is one it does not hold.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReferenceError`] when the request holds several resources the
+    /// reference names.
+    fn whereabouts(&self, reference: &str) -> Result<Whereabouts, ReferenceError>;
+}
+
+/// Where a reference points ([`ReferenceSource::whereabouts`]).
+#[derive(Clone, PartialEq)]
+pub struct Whereabouts {
+    /// The resolved address, `None` for a resource of the request that states none.
+    address: Option<String>,
+    /// The resource, when the request holds it.
+    member: Option<Value>,
+}
+
+impl fmt::Debug for Whereabouts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Whereabouts")
+            .field("addressed", &self.address.is_some())
+            .field("member", &self.member.is_some())
+            .finish()
+    }
+}
+
+impl Whereabouts {
+    /// Returns the whereabouts of a resource outside the request, at `address`.
+    #[must_use]
+    pub fn outside(address: impl Into<String>) -> Self {
+        Self {
+            address: Some(address.into()),
+            member: None,
+        }
+    }
+
+    /// Returns the whereabouts of `resource`, which the request holds at
+    /// `full_url`.
+    #[must_use]
+    pub const fn within(full_url: Option<String>, resource: Value) -> Self {
+        Self {
+            address: full_url,
+            member: Some(resource),
+        }
+    }
+
+    /// Returns the resolved address.
+    #[must_use]
+    pub fn address(&self) -> Option<&str> {
+        self.address.as_deref()
+    }
+
+    /// Returns the resource of the request, consuming the whereabouts.
+    #[must_use]
+    pub fn into_member(self) -> Option<Value> {
+        self.member
+    }
 }
 
 /// The source of a run that was given none: it refuses every reference.
@@ -75,6 +139,10 @@ impl ReferenceSource for NoReferenceSource {
             source: Box::new(NoSource),
         })
     }
+
+    fn whereabouts(&self, reference: &str) -> Result<Whereabouts, ReferenceError> {
+        Ok(Whereabouts::outside(reference))
+    }
 }
 
 /// The source of a caller that holds every resource it can get already: it
@@ -89,6 +157,10 @@ impl ReferenceSource for NoReferences {
         _expected: &ResourceType,
     ) -> Result<Option<Value>, ReferenceError> {
         Ok(None)
+    }
+
+    fn whereabouts(&self, reference: &str) -> Result<Whereabouts, ReferenceError> {
+        Ok(Whereabouts::outside(reference))
     }
 }
 
@@ -162,6 +234,25 @@ impl ReferenceSource for BundleReferences<'_> {
             }
             [] => self.further.fetch(reference, expected),
             [only] => Ok(self.entries.get(only).map(|(_, resource)| resource.clone())),
+            ref several => Err(ReferenceError::Ambiguous {
+                reference: String::from(reference),
+                count: several.len(),
+            }),
+        }
+    }
+
+    fn whereabouts(&self, reference: &str) -> Result<Whereabouts, ReferenceError> {
+        let referrer = self.referrer.as_deref();
+        match *resolve(&self.entries, referrer, reference).as_slice() {
+            [] => self
+                .further
+                .whereabouts(&absolute(referrer, reference).unwrap_or_else(|| reference.into())),
+            [only] => Ok(match self.entries.get(only) {
+                Some((full_url, resource)) => {
+                    Whereabouts::within(full_url.clone(), resource.clone())
+                }
+                None => Whereabouts::outside(reference),
+            }),
             ref several => Err(ReferenceError::Ambiguous {
                 reference: String::from(reference),
                 count: several.len(),
