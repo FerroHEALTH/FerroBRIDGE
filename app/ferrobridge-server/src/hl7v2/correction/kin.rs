@@ -26,6 +26,8 @@ pub struct Kin {
     pub block: Option<Block>,
     /// The group its sub-ID (OBX-4) is of, `None` without one.
     pub group: Option<Digest>,
+    /// Its sub-ID (OBX-4) as it was sent, `None` without one.
+    pub id: Option<String>,
     /// What its test is known by in a result without a sub-ID.
     pub plain: Option<Digest>,
     /// Whether it answers an antibiotic or is a number, which can be about an organism.
@@ -70,6 +72,8 @@ pub(super) fn each(message: &Message, store: &dyn Store) -> Vec<Kin> {
                             .cloned()
                     })
                     .flatten(),
+                own: Some(plain(store, result)),
+                ordered: None,
                 tie: if placed.is_sure {
                     Tie::Organism
                 } else {
@@ -80,6 +84,7 @@ pub(super) fn each(message: &Message, store: &dyn Store) -> Vec<Kin> {
             Kin {
                 block,
                 group: (result.text(4)).map(|id| digest(store, GROUP, [group_of(id)])),
+                id: result.text(4).map(str::to_owned),
                 plain: Some(plain(store, result)),
                 is_measure: answers || matches!(result.text(2), Some("NM" | "SN")),
                 is_one_line: answers || has_code(result),

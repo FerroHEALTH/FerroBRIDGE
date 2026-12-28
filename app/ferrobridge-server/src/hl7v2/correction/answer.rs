@@ -17,7 +17,7 @@ pub(in crate::hl7v2) const RESULT_UNCLEAR: &str = "this correction was not made;
 
 /// What a person has to do about a message after which an antibiotic would read as one of an
 /// organism it was not tested for.
-pub(in crate::hl7v2) const ORGANISM_UNCLEAR: &str = "nothing of this message is stored: the report in the record has an antibiotic result and does not say which organism it is of, and this message brings another organism, so the result would read as one of both: let the laboratory take back the results that stand (OBX-11 D) and send the whole culture again, each organism and its antibiotics with a sub-ID of their own (OBX-4)";
+pub(in crate::hl7v2) const ORGANISM_UNCLEAR: &str = "nothing of this message is stored: the report in the record has an antibiotic result and does not say which organism it is of, and this message may bring another organism, so the result could read as one of both: let the laboratory take back the results that stand (OBX-11 D) and send the whole culture again, each organism and its antibiotics with a sub-ID of their own (OBX-4)";
 
 /// What the sender is told of results of its message, with the places of them.
 pub(in crate::hl7v2) type Aside = (Vec<Location>, &'static str);

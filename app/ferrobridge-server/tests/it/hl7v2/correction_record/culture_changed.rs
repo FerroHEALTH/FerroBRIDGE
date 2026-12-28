@@ -37,8 +37,8 @@ const UNTIED: [(&str, &str, &str, &str); 4] = [
 /// The blocks of [`TWO`] as they stand.
 fn two() -> Vec<Block> {
     vec![
-        block(OF_ONE, &["600-7 S. aureus", "185-9 S"]),
-        block(OF_ONE, &["600-7 E. coli", "185-9 R"]),
+        block(OF_ONE, &["600-7 S. aureus #1", "185-9 S"]),
+        block(OF_ONE, &["600-7 E. coli #2", "185-9 R"]),
     ]
 }
 
@@ -108,12 +108,12 @@ async fn an_antibiotic_is_corrected_and_taken_back_in_its_own_block() -> Result<
     let corrected = culture("ORU-2", 20, &[(CIPRO, "2", "S", "C")]);
     laboratory.took(&corrected).await?;
     let mut expected = two();
-    expected[1] = block(OF_ONE, &["600-7 E. coli", "185-9 S"]);
+    expected[1] = block(OF_ONE, &["600-7 E. coli #2", "185-9 S"]);
     assert_eq!(expected, laboratory.one_culture().await?);
 
     let gone = culture("ORU-3", 30, &[(CIPRO, "2", "", "D")]);
     laboratory.took(&gone).await?;
-    expected[1] = block(OF_ONE, &["600-7 E. coli"]);
+    expected[1] = block(OF_ONE, &["600-7 E. coli #2"]);
     assert_eq!(expected, laboratory.one_culture().await?);
     Ok(())
 }
@@ -132,7 +132,7 @@ async fn a_second_organism_that_comes_later_has_a_block_of_its_own() -> Result<(
     let yeast = culture("ORU-3", 30, &[(ORGANISM, "3", "C. albicans", "F")]);
     laboratory.took(&yeast).await?;
     let mut expected = two();
-    expected.push(block(OF_ONE, &["600-7 C. albicans"]));
+    expected.push(block(OF_ONE, &["600-7 C. albicans #3"]));
     assert_eq!(expected, laboratory.one_culture().await?);
     Ok(())
 }
@@ -143,7 +143,7 @@ async fn a_second_organism_after_a_report_that_ties_nothing_is_refused()
     let Some(laboratory) = Laboratory::with_culture(&FLAT).await? else {
         return Ok(());
     };
-    let why = "would read as one of both";
+    let why = "could read as one of both";
     let second = [(ORGANISM, "2", "E. coli", "F"), (CIPRO, "2", "R", "F")];
     let second = culture("ORU-2", 20, &second);
     laboratory.refuses_culture(&second, why).await?;
@@ -176,7 +176,7 @@ async fn an_organism_that_stood_alone_moves_to_its_antibiotics() -> Result<(), B
     assert_eq!(
         vec![
             block(REPORT, &["664-3 rods"]),
-            block(OF_ONE, &["600-7 E. coli", "185-9 R"]),
+            block(OF_ONE, &["600-7 E. coli #1", "185-9 R"]),
         ],
         laboratory.one_culture().await?
     );
@@ -193,7 +193,7 @@ async fn a_corrected_name_says_that_the_antibiotics_were_not_sent_again()
     let ack = laboratory.took(&named).await?;
     assert!(told(&ack, "the name of this organism is corrected")?.contains("|W|"));
     let mut expected = two();
-    expected[1] = block(OF_ONE, &["600-7 K. pneumoniae", "185-9 R"]);
+    expected[1] = block(OF_ONE, &["600-7 K. pneumoniae #2", "185-9 R"]);
     assert_eq!(expected, laboratory.one_culture().await?);
     let record = laboratory.compositions().await?.concat();
     let said = "changed the name of this organism after these results";
@@ -227,7 +227,7 @@ async fn the_antibiotics_of_an_organism_taken_back_are_of_no_later_one()
 
     let again = [(ORGANISM, "2", "K. oxytoca", "F"), (CIPRO, "2", "S", "F")];
     laboratory.took(&culture("ORU-3", 30, &again)).await?;
-    expected.push(block(OF_ONE, &["600-7 K. oxytoca", "185-9 S"]));
+    expected.push(block(OF_ONE, &["600-7 K. oxytoca #2", "185-9 S"]));
     assert_eq!(expected, laboratory.one_culture().await?);
     Ok(())
 }
@@ -303,5 +303,118 @@ async fn a_correction_of_one_of_two_untied_answers_waits_and_the_whole_does_not(
     let all = UNTIED.map(|(test, id, _, _)| (test, id, "", "D"));
     laboratory.took(&culture("ORU-5", 40, &all)).await?;
     assert_eq!(Vec::<Vec<Block>>::new(), laboratory.blocks().await?);
+    Ok(())
+}
+
+/// `message` with the hour of 25 September 2026 each of its OBX was measured at (OBX-14).
+fn timed(message: &str, hours: &[&str]) -> String {
+    let mut hours = hours.iter();
+    let lines = message.split_terminator('\r').map(|line| {
+        let is_result = line.starts_with("OBX|");
+        match is_result.then(|| hours.next()).flatten() {
+            Some(hour) => format!("{line}|||20260925{hour}0000+0200\r"),
+            None => format!("{line}\r"),
+        }
+    });
+    lines.collect()
+}
+
+/// One organism, and its antibiotic that is not final and was measured an hour later.
+async fn with_two_times() -> Result<Option<Laboratory>, Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(None);
+    };
+    let first = [(ORGANISM, "1", "E. coli", "F"), (CIPRO, "1", "S", "P")];
+    let first = timed(&culture("ORU-1", 10, &first), &["12", "13"]);
+    let ack = laboratory.took(&first).await?;
+    let warned = told(&ack, "the time of this result (OBX-14) is not stored")?;
+    assert!(warned.contains("OBX^2^14"), "{warned}");
+    Ok(Some(laboratory))
+}
+
+// HL7 v2.5.1 §7.4.2.14: a result can have a time of its own.
+#[tokio::test]
+async fn an_antibiotic_with_a_time_of_its_own_finds_its_organism_again()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = with_two_times().await? else {
+        return Ok(());
+    };
+    let steps: [(&str, u8, &str, &str, &str, &[&str]); 4] = [
+        ("ORU-2", 20, CIPRO, "R", "F", &["185-9 R"]),
+        ("ORU-3", 30, CIPRO, "I", "C", &["185-9 I"]),
+        ("ORU-4", 40, OXA, "R", "F", &["185-9 I", "6932-8 R"]),
+        ("ORU-5", 50, CIPRO, "", "D", &["6932-8 R"]),
+    ];
+    for (control, minute, test, value, status, stands) in steps {
+        let later = culture(control, minute, &[(test, "1", value, status)]);
+        let ack = laboratory.took(&timed(&later, &["13"])).await?;
+        if status != "D" {
+            told(&ack, "the time of this result (OBX-14) is not stored")?;
+        }
+        let results = [&["600-7 E. coli #1"][..], stands].concat();
+        let expected = vec![block(OF_ONE, &results)];
+        assert_eq!(expected, laboratory.one_culture().await?, "{control}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_remark_and_an_antibiotic_join_the_organism_in_either_order() -> Result<(), Box<dyn Error>>
+{
+    let remark = ("ESBL", "2", "positive", "F");
+    let answer = (OXA, "2", "R", "F");
+    for (later, stands) in [
+        ([remark, answer], ["ESBL positive", "6932-8 R"]),
+        ([answer, remark], ["6932-8 R", "ESBL positive"]),
+    ] {
+        let Some(laboratory) = Laboratory::with_culture(&TWO).await? else {
+            return Ok(());
+        };
+        laboratory.took(&culture("ORU-2", 20, &later)).await?;
+        let mut expected = two();
+        expected[1].1.extend(stands.map(str::to_owned));
+        assert_eq!(expected, laboratory.one_culture().await?);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_remark_under_an_unknown_sub_id_is_no_organism() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::with_culture(&TWO).await? else {
+        return Ok(());
+    };
+    let later = [("ESBL", "3", "positive", "F"), (OXA, "3", "R", "F")];
+    let why = "nothing says for certain which organism";
+    let later = culture("ORU-2", 20, &later);
+    laboratory.refuses_culture(&later, why).await
+}
+
+#[tokio::test]
+async fn an_antibiotic_the_organism_has_already_is_not_stored_beside_it()
+-> Result<(), Box<dyn Error>> {
+    for [organism, its, other] in [["1a", "1a", "1b"], ["1.1", "1.2", "1.3"]] {
+        let first = [(ORGANISM, organism, "E. coli", "F"), (CIPRO, its, "S", "F")];
+        let Some(laboratory) = Laboratory::with_culture(&first).await? else {
+            return Ok(());
+        };
+        let later = culture("ORU-2", 20, &[(CIPRO, other, "R", "F")]);
+        let why = "has another result of this test";
+        laboratory.refuses_culture(&later, why).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn antibiotics_of_two_known_organisms_are_no_untied_ones() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::with_culture(&TWO).await? else {
+        return Ok(());
+    };
+    let both = [(CIPRO, "1", "R", "C"), (CIPRO, "2", "S", "C")];
+    let ack = laboratory.took(&culture("ORU-2", 20, &both)).await?;
+    assert!(!ack.contains("more than one organism"), "{ack}");
+    let mut expected = two();
+    expected[0].1[1] = String::from("185-9 R");
+    expected[1].1[1] = String::from("185-9 S");
+    assert_eq!(expected, laboratory.one_culture().await?);
     Ok(())
 }

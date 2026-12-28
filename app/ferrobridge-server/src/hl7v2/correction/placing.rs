@@ -19,6 +19,7 @@ use super::changes::{Planned, alters};
 use super::kin::Kin;
 use super::plan::Plan;
 use super::refusal::{Unsettled, Why};
+use super::sent::Sent;
 use super::stored::Settling;
 use crate::facade::ingest::blocks::Place;
 use crate::facade::ingest::nodes::Part;
@@ -46,6 +47,10 @@ const STILL_STANDS: &str = "the record holds an earlier final result of this tes
 pub enum Doubt {
     /// The report has an organism with results of its own, and the message does not name one.
     Unplaced,
+    /// The organism of its sub-ID has a result of its test already.
+    Twice,
+    /// The message holds results of its report at another time as well.
+    TwoTimes,
     /// The record holds several results of the test, and the message has not as many.
     OneOfSeveral,
 }
@@ -57,6 +62,14 @@ impl Doubt {
             Self::Unplaced => (
                 "organism-unclear",
                 "this result was not stored: the report in the record holds an organism with its own results, and nothing says for certain which organism this one is of: let the laboratory send it with the sub-ID (OBX-4) of its organism, or the whole culture again",
+            ),
+            Self::Twice => (
+                "organism-unclear",
+                "this result was not stored: the organism of its sub-ID (OBX-4) has another result of this test, under a sub-ID that is written in another way, such as 1a and 1b, or from another device (OBX-18), so this one can be of another isolate: let the laboratory give each isolate a number of its own (1, 2) and send the culture again, or correct the other result under the sub-ID it was sent with",
+            ),
+            Self::TwoTimes => (
+                "organism-unclear",
+                "this result was not stored: its message brings results of one report with several times (OBX-14), and the bridge changes a report once for each message: let the laboratory send this result again in a message of its own",
             ),
             Self::OneOfSeveral => (
                 "organism-unclear",
@@ -101,22 +114,30 @@ pub(super) fn places(report: &Report, planned: &[Planned<'_, '_>]) -> Places {
         match stands {
             // A message that changes nothing moves nothing.
             Some(stands) if !is_changed => Ok(stands),
-            _ => place(report, planned, one).ok_or((index, Why::Organism(Doubt::Unplaced))),
+            _ => {
+                let placed = place(report, planned, one);
+                placed.map_err(|doubt| (index, Why::Organism(doubt)))
+            }
         }
     })
     .collect()
 }
 
-/// Returns where `one` of `planned` goes in `report`, `None` when nothing says it.
-fn place(report: &Report, planned: &[Planned<'_, '_>], one: &Planned<'_, '_>) -> Option<Placed> {
+/// Returns where `one` of `planned` goes in `report`.
+///
+/// # Errors
+///
+/// Returns why nothing says it for certain.
+fn place(
+    report: &Report,
+    planned: &[Planned<'_, '_>],
+    one: &Planned<'_, '_>,
+) -> Result<Placed, Doubt> {
     let (sent, stood, plan) = one;
-    let kin = &sent.unit.kin;
-    let told = kin.block.as_ref();
-    let is_of_one = told.is_some_and(|block| block.tie == Tie::Organism);
-    let near: Vec<String> = of_organism(report, kin.group.as_ref())
-        .flat_map(|(stored, _)| stored.nodes.clone())
-        .collect();
+    let told = sent.unit.kin.block.as_ref();
     if let Some(stored) = stood {
+        let stays = (Place::Stays, stored.block.clone());
+        let is_of_one = told.is_some_and(|block| block.tie == Tie::Organism);
         let moves = match &stored.block {
             _ if !is_of_one => false,
             None => true,
@@ -128,40 +149,74 @@ fn place(report: &Report, planned: &[Planned<'_, '_>], one: &Planned<'_, '_>) ->
                 };
                 // The rest would lose the one they may be about.
                 if !all.all(|(stored, _)| is_sent(stored)) {
-                    return None;
+                    return Err(Doubt::Unplaced);
                 }
                 true
             }
             Some(_) => false,
         };
         if !moves {
-            return Some((Place::Stays, stored.block.clone()));
+            return Ok(stays);
         }
         if matches!(plan, Some(Plan::Kept | Plan::Older)) || stored.nodes.is_empty() {
-            return None;
+            return Err(Doubt::Unplaced);
         }
-        let place = if near.is_empty() {
-            Place::Block
-        } else {
-            Place::Beside(near)
-        };
-        return Some((place, told.cloned()));
+        return Ok(with_organism(report, planned, sent)?.unwrap_or(stays));
     }
-    if let Some((_, block)) = of_organism(report, kin.group.as_ref()).next() {
-        // Another test as the organism of a block that has one.
-        if told.is_some_and(|block| block.is_head) || kin.plain == block.test {
-            return None;
-        }
-        let block = Block {
-            is_head: false,
-            ..block.clone()
-        };
-        return Some((Place::Beside(near), Some(block)));
+    if let Some(placed) = with_organism(report, planned, sent)? {
+        return Ok(placed);
     }
     if let Some(block) = told {
-        return Some((Place::Block, Some(block.clone())));
+        return Ok((Place::Block, Some(block.clone())));
     }
-    alone(report, one)
+    alone(report, one).ok_or(Doubt::Unplaced)
+}
+
+/// Returns where the result `sent` goes that joins an organism: the one that stands in
+/// `report` under its sub-ID, or that of its message. `None` when neither has one.
+///
+/// # Errors
+///
+/// Returns [`Doubt::Twice`] when the organism has another result of its test, in the report or
+/// among `planned`, and [`Doubt::Unplaced`] when what leads the results of the message under a
+/// new sub-ID is no organism of this culture, such as a remark (HL7 v2.5.1 §7.5.5.1: "the
+/// observation ID will be identical for all organisms reported").
+fn with_organism(
+    report: &Report,
+    planned: &[Planned<'_, '_>],
+    sent: &Sent<'_>,
+) -> Result<Option<Placed>, Doubt> {
+    let kin = &sent.unit.kin;
+    let near: Vec<(&Stored, &Block)> = of_organism(report, kin.group.as_ref()).collect();
+    let Some((_, block)) = near.first() else {
+        let told = kin.block.as_ref();
+        let Some(told) = told.filter(|block| block.tie == Tie::Organism) else {
+            return Ok(None);
+        };
+        let organisms = in_blocks(report).filter(|(_, block)| block.tie == Tie::Organism);
+        let mut tests = organisms.map(|(_, block)| &block.test).peekable();
+        if tests.peek().is_some() && !tests.any(|test| *test == told.test) {
+            return Err(Doubt::Unplaced);
+        }
+        return Ok(Some((Place::Block, Some(told.clone()))));
+    };
+    let mut others = planned
+        .iter()
+        .filter(|(one, _, _)| one.sequence() != sent.sequence());
+    let is_sent_twice = others.any(|(one, _, _)| {
+        let other = &one.unit.kin;
+        other.group == kin.group && other.plain == kin.plain
+    });
+    if is_sent_twice || near.iter().any(|(_, held)| held.own == kin.plain) {
+        return Err(Doubt::Twice);
+    }
+    let block = Block {
+        own: kin.plain.clone(),
+        is_head: false,
+        ..(*block).clone()
+    };
+    let nodes = near.iter().flat_map(|(stored, _)| stored.nodes.clone());
+    Ok(Some((Place::Beside(nodes.collect()), Some(block))))
 }
 
 /// Returns where a new result goes that its message puts beside no other: an organism in a
@@ -176,6 +231,7 @@ fn alone(report: &Report, (sent, _, _): &Planned<'_, '_>) -> Option<Placed> {
         let block = Block {
             group: group.clone(),
             tie: Tie::Organism,
+            own: kin.plain.clone(),
             is_head: true,
             ..block.clone()
         };
@@ -267,6 +323,10 @@ impl Settling<'_> {
             let is_told = |block: &Block| block.tie == Tie::Organism;
             if block.as_ref().is_some_and(is_told) {
                 self.panels.forget(&one.urls());
+            }
+            let is_head = block.as_ref().is_some_and(|block| block.is_head);
+            if let Some(id) = one.unit.kin.id.as_ref().filter(|_| is_head) {
+                self.panels.number(&one.urls(), id);
             }
             self.blocks.insert(one.sequence(), block);
         }

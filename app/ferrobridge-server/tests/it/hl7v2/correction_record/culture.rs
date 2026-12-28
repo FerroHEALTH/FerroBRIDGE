@@ -31,8 +31,8 @@ pub(super) const OF_ONE: &str = "organism";
 /// The event of results whose organism nobody named.
 pub(super) const OPEN: &str = "open";
 
-/// The kind of an event with its results: the code, the value and, as `?`, whether it says
-/// that its organism is not known.
+/// The kind of an event with its results: the code, the value, as `#` and the sub-ID whether it
+/// says what it was sent with, and as `?` whether it says that its organism is not known.
 pub(super) type Block = (&'static str, Vec<String>);
 
 /// Returns the block `kind` with `results`.
@@ -74,9 +74,17 @@ fn blocks_of(report: &Value) -> Vec<Block> {
             let text = held.first().and_then(|node| node.pointer(at));
             text.and_then(Value::as_str).unwrap_or("-").to_owned()
         };
-        let is_open = analyte.to_string().contains("FerroBRIDGE:");
+        let text = analyte.to_string();
+        let words = [
+            "before you choose an antibiotic",
+            "FerroBRIDGE: result for ",
+        ];
+        let is_open = words.iter().any(|words| text.contains(words));
+        let number = text.split_once("FerroBRIDGE: sent with the sub-ID ");
+        let number = number.and_then(|(_, rest)| rest.split_once('.'));
+        let number = number.map_or_else(String::new, |(id, _)| format!(" #{id}"));
         format!(
-            "{} {}{}",
+            "{} {}{number}{}",
             first("at0024", "/value/defining_code/code_string"),
             first("at0001", "/value/value"),
             if is_open { " ?" } else { "" }
@@ -135,8 +143,8 @@ async fn two_organisms_with_opposite_answers_each_keep_their_own() -> Result<(),
     assert!(!ack.contains("ERR|"), "nothing to say: {ack}");
     assert_eq!(
         vec![vec![
-            block(OF_ONE, &["600-7 S. aureus", "185-9 S"]),
-            block(OF_ONE, &["600-7 E. coli", "185-9 R"]),
+            block(OF_ONE, &["600-7 S. aureus #1", "185-9 S"]),
+            block(OF_ONE, &["600-7 E. coli #2", "185-9 R"]),
         ]],
         laboratory.blocks().await?
     );
@@ -191,8 +199,8 @@ async fn what_no_sub_id_ties_to_one_of_two_organisms_says_so() -> Result<(), Box
     assert_eq!(
         vec![vec![
             block(REPORT, &["664-3 cocci"]),
-            block(OF_ONE, &["600-7 S. aureus", "185-9 S"]),
-            block(OF_ONE, &["600-7 E. coli", "185-9 R"]),
+            block(OF_ONE, &["600-7 S. aureus #1", "185-9 S"]),
+            block(OF_ONE, &["600-7 E. coli #2", "185-9 R"]),
             block(OPEN, &["6932-8 R ?"]),
         ]],
         laboratory.blocks().await?
@@ -278,8 +286,45 @@ async fn the_antibiogram_of_an_absent_culture_stands_beside_no_organism_of_this_
     );
     let record = laboratory.compositions().await?.concat();
     assert!(
-        record.contains("isolate 1 of order FILLED-0. The message does not name the organism."),
+        record.contains("result for the organism sent with the sub-ID 1 of order FILLED-0. The message does not name the organism."),
         "{record}"
     );
+    Ok(())
+}
+
+// HL7 v2.5.1 §7.4.1.26: the culture names its organisms, and the order of each antibiogram the
+// sub-ID of one.
+#[tokio::test]
+async fn an_antibiogram_and_its_organism_give_the_same_sub_id() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let organisms = [
+        (ORGANISM, "1", "E. coli", "F"),
+        (ORGANISM, "2", "E. coli", "F"),
+    ];
+    laboratory.took(&culture("ORU-1", 10, &organisms)).await?;
+    let second = child(2, "FILLED-2", "600-7^2|||^FILLED-1");
+    let head = culture("ORU-2", 20, &[]);
+    let head = head.split("OBR|").next().ok_or("a header")?;
+    let second = format!("{head}{second}OBX|1|ST|{CIPRO}^Synthetic {CIPRO}^LN||R||||||F\r");
+    laboratory.took(&second).await?;
+    assert_eq!(
+        vec![
+            vec![block(REPORT, &["185-9 R ?"])],
+            vec![block(REPORT, &["600-7 E. coli #1", "600-7 E. coli #2"])],
+        ],
+        laboratory.blocks().await?
+    );
+    let record = laboratory.compositions().await?.concat();
+    let same = "sent with the sub-ID 2";
+    assert_eq!(2, record.matches(same).count(), "in both: {record}");
+
+    // A corrected name keeps it.
+    let named = culture("ORU-3", 30, &[(ORGANISM, "2", "K. oxytoca", "C")]);
+    laboratory.took(&named).await?;
+    let culture = laboratory.blocks().await?.pop().ok_or("the culture")?;
+    let expected = ["600-7 E. coli #1", "600-7 K. oxytoca #2"];
+    assert_eq!(vec![block(REPORT, &expected)], culture);
     Ok(())
 }

@@ -10,6 +10,8 @@
 //! one without its minute never takes the hour of another result.
 //! No specification governs how two precisions compare: our own design.
 
+use std::collections::BTreeSet;
+
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Message, Segment};
 use jiff::Timestamp;
@@ -91,9 +93,15 @@ struct Order<'a> {
     specimens: Vec<&'a Segment>,
 }
 
-/// Returns when each OBX of `message` was measured, in message order, `None`
-/// for one nobody states a time of.
-pub(super) fn stated(message: &Message, zones: &Zones<'_>) -> Vec<Option<Stated>> {
+/// Returns the time the OBR `request` states: OBR-7, and OBR-8 when it has an end.
+pub(super) fn ordered(request: &Segment, zones: &Zones<'_>) -> Option<Stated> {
+    let times = (request.text(7), request.text(8));
+    Stated::of(Source::Order, times, zones)
+}
+
+/// Returns when each OBX of `message` was measured, in message order, whatever stands in one
+/// event with it.
+fn of_each(message: &Message, zones: &Zones<'_>) -> Vec<Option<Stated>> {
     let mut orders: Vec<Order<'_>> = vec![Order::default()];
     let layout = Layout::of(message);
     let mut specimen: Option<&Segment> = None;
@@ -121,10 +129,16 @@ pub(super) fn stated(message: &Message, zones: &Zones<'_>) -> Vec<Option<Stated>
             _ => {}
         }
     }
-    let mut times: Vec<Option<Stated>> = orders
+    orders
         .iter()
         .flat_map(|order| order.stated(zones))
-        .collect();
+        .collect()
+}
+
+/// Returns when each OBX of `message` was measured, in message order, `None`
+/// for one nobody states a time of.
+pub(super) fn stated(message: &Message, zones: &Zones<'_>) -> Vec<Option<Stated>> {
+    let mut times = of_each(message, zones);
     // The results of one block are one event of the record, at the time of its first result.
     for (place, first) in Blocks::of(message).firsts() {
         let time = first.checked_sub(1).and_then(|at| times.get(at).cloned());
@@ -134,6 +148,19 @@ pub(super) fn stated(message: &Message, zones: &Zones<'_>) -> Vec<Option<Stated>
         }
     }
     times
+}
+
+/// Returns the place of each OBX of `message`, from one, whose own time (OBX-14) is not that
+/// of the event its block is stored in.
+pub(super) fn unstored(message: &Message, zones: &Zones<'_>) -> BTreeSet<usize> {
+    let times = of_each(message, zones);
+    let at = |place: usize| times.get(place.checked_sub(1)?)?.as_ref();
+    let is_unstored = |(place, first): &(usize, usize)| {
+        let own = at(*place).filter(|own| matches!(own.source, Source::Result(_)));
+        own.is_some_and(|own| at(*first).is_none_or(|time| !(own.agrees(time) || time.agrees(own))))
+    };
+    let firsts = Blocks::of(message).firsts().into_iter();
+    firsts.filter(is_unstored).map(|(place, _)| place).collect()
 }
 
 impl Order<'_> {
@@ -157,10 +184,7 @@ impl Order<'_> {
     /// Returns the time that holds for every result: the order's, or else that
     /// of its one specimen.
     fn shared(&self, zones: &Zones<'_>) -> Option<Stated> {
-        let ordered = self.request.and_then(|request| {
-            let times = (request.text(7), request.text(8));
-            Stated::of(Source::Order, times, zones)
-        });
+        let ordered = self.request.and_then(|request| ordered(request, zones));
         ordered.or_else(|| {
             let [specimen] = self.specimens.as_slice() else {
                 return None;

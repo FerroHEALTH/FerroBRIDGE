@@ -16,7 +16,7 @@ use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use uuid::Uuid;
 
-use super::blocks::{Blocks, words_of};
+use super::blocks::{Blocks, words_of, words_of_number};
 use super::correction::bundle::{Entry, is_of, of_kind, paired};
 use super::correction::read::codes;
 use super::groups::ambiguous;
@@ -41,6 +41,10 @@ pub(in crate::hl7v2) struct Panels {
     panels: Vec<Panel>,
     /// The words that stand beside a result.
     words: BTreeMap<String, String>,
+    /// The sub-ID that stands beside an organism.
+    numbers: BTreeMap<String, String>,
+    /// The results whose organism nobody named, by the place of their OBR.
+    unsaid: BTreeMap<usize, Vec<String>>,
 }
 
 impl Panels {
@@ -77,12 +81,22 @@ impl Panels {
                 panel.results.push(url);
             }
         }
-        let words = blocks.words.iter();
+        let mut unsaid: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+        for place in blocks.words.keys() {
+            if let (Some(order), Some(url)) = (blocks.orders.get(place), url(*place)) {
+                unsaid.entry(*order).or_default().push(url);
+            }
+        }
+        let beside = |said: &BTreeMap<usize, String>| {
+            let said = said.iter();
+            said.filter_map(|(place, text)| Some((url(*place)?, text.clone())))
+                .collect()
+        };
         Some(Self {
             panels: panels.into_values().collect(),
-            words: words
-                .filter_map(|(place, words)| Some((url(*place)?, words.clone())))
-                .collect(),
+            words: beside(&blocks.words),
+            numbers: beside(&blocks.numbers),
+            unsaid,
         })
     }
 
@@ -107,8 +121,8 @@ impl Panels {
         let words =
             words.filter_map(|(_, url, resource)| Some(((*url).to_owned(), told(resource)?)));
         Self {
-            panels: Vec::new(),
             words: words.collect(),
+            ..Self::default()
         }
     }
 
@@ -118,9 +132,23 @@ impl Panels {
         self.words.retain(|url, _| !urls.contains(url));
     }
 
+    /// Has the organism at `urls` say that it was sent with the sub-ID `id`.
+    pub(in crate::hl7v2) fn number(&mut self, urls: &[String], id: &str) {
+        let numbers = urls.iter().map(|url| (url.clone(), id.to_owned()));
+        self.numbers.extend(numbers);
+    }
+
+    /// Returns the place of each OBR whose results did not name their organism and are stored
+    /// with it all the same, since the record knows it.
+    pub(in crate::hl7v2) fn tied(&self) -> BTreeSet<usize> {
+        let orders = self.unsaid.iter();
+        let tied = orders.filter(|(_, urls)| urls.iter().all(|url| !self.words.contains_key(url)));
+        tied.map(|(order, _)| *order).collect()
+    }
+
     /// Whether every result stands in the report itself, and nothing is said of one.
     pub(in crate::hl7v2) fn is_empty(&self) -> bool {
-        self.panels.is_empty() && self.words.is_empty()
+        self.panels.is_empty() && self.words.is_empty() && self.numbers.is_empty()
     }
 
     /// Gives `bundle` an `Observation` for each block of each of its reports, which that
@@ -139,6 +167,9 @@ impl Panels {
             };
             if let Some(words) = self.words.get(&url) {
                 remarks::add(resource, words);
+            }
+            if let Some(id) = self.numbers.get(&url) {
+                remarks::add(resource, &words_of_number(id));
             }
             if let Some(code) = resource.get("code") {
                 codes.insert(url, code.clone());

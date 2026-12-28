@@ -346,7 +346,8 @@ impl<'p> Goes<'p> {
                 .collect::<Vec<_>>()
         };
         let (closing, renamed) = (of(&part.closing), of(&part.renamed));
-        let mut beside = self.beside.into_iter();
+        // Each goes right behind what stands, so the last one goes first.
+        let mut beside = self.beside.into_iter().rev();
         let mut is_placed =
             beside.all(|(near, added)| blocks::add_beside(&mut events, near, added));
         let mut edits = self.edits;

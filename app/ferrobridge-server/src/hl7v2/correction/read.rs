@@ -26,7 +26,7 @@ use super::quantity::{
 use crate::hl7v2::absent;
 use crate::hl7v2::blocks::Blocks;
 use crate::hl7v2::layout::Layout;
-use crate::hl7v2::measured::{Stated, stated};
+use crate::hl7v2::measured::{Stated, ordered, stated};
 use crate::hl7v2::origin;
 use crate::hl7v2::pending;
 use crate::hl7v2::said::{component, digest, named, number};
@@ -142,6 +142,8 @@ pub struct Order<'a> {
     pub number: Option<(Issuer<'a>, &'a str)>,
     /// The test that was ordered (OBR-4).
     pub test: Digest,
+    /// When its specimen was taken (OBR-7), `None` when nobody states it.
+    pub ordered: Option<Measured>,
     /// What its report is known by when it is about a parent result (OBR-26).
     pub child: Option<Child>,
     /// Its results, in message order.
@@ -254,6 +256,7 @@ pub fn orders<'a>(
                     sequence: requests,
                     number,
                     test: digest(store, TEST, [identifier(segment, 4)]),
+                    ordered: ordered(segment, zones).map(|time| measured_at(store, &time)),
                     child: of_a_parent(store, segment).map(|test| Child {
                         test,
                         is_antibiogram: children.contains(&requests),
@@ -319,16 +322,21 @@ pub fn orders<'a>(
 
 /// Has each result of `orders` say what `each` OBX says of the others it belongs to.
 fn relate(orders: &mut [Order<'_>], each: &[Kin]) {
-    for unit in orders.iter_mut().flat_map(|order| &mut order.units) {
-        let places = unit.segments.iter();
-        let lines: Vec<&Kin> = places
-            .filter_map(|place| each.get(place.checked_sub(1)?))
-            .collect();
-        if let Some(first) = lines.first() {
-            unit.kin = Kin {
-                is_one_line: lines.iter().all(|line| line.is_one_line),
-                ..(*first).clone()
-            };
+    for order in orders {
+        for unit in &mut order.units {
+            let places = unit.segments.iter();
+            let lines: Vec<&Kin> = places
+                .filter_map(|place| each.get(place.checked_sub(1)?))
+                .collect();
+            if let Some(first) = lines.first() {
+                unit.kin = Kin {
+                    is_one_line: lines.iter().all(|line| line.is_one_line),
+                    ..(*first).clone()
+                };
+            }
+            if let Some(block) = &mut unit.kin.block {
+                block.ordered.clone_from(&order.ordered);
+            }
         }
     }
 }

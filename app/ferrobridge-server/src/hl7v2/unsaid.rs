@@ -20,7 +20,7 @@ use super::correction::read::{identifier, written};
 use super::groups::{has_code, has_words, is_answer};
 
 /// What the sender is told of such an order.
-const UNSAID: &str = "this order may hold results of more than one organism, and nothing in the message ties a result to its organism for certain: they are stored, and the record says beside each of them that nobody named its organism";
+pub(super) const UNSAID: &str = "this order may hold results of more than one organism, and nothing in the message ties a result to its organism for certain: they are stored, and the record says beside each of them that nobody named its organism";
 
 /// What the sender is told of an order about a parent result.
 const APART: &str = "these results are stored as a report of their own, which says beside each result which parent result the message names (OBR-26, OBR-29): the record does not show them under that organism";

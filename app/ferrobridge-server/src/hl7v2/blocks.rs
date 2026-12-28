@@ -26,12 +26,26 @@ const SEVERAL: &str = "FerroBRIDGE: this report may hold results of more than on
 /// What opens the words beside a result of an order about a parent result.
 const OF_A_PARENT: &str = "FerroBRIDGE: result for ";
 
+/// What opens the words that number an organism, by which an antibiogram in an order of its
+/// own names it.
+const NUMBERED: &str = "FerroBRIDGE: sent with the sub-ID ";
+
 /// The words beside a result whose organism the laboratory took back.
 pub(crate) const TAKEN_BACK: &str = "FerroBRIDGE: the laboratory took back the organism that this result was reported with, so nobody says which organism it is of. Ask the laboratory before you choose an antibiotic.";
 
 /// Whether `line`, of the comment of a result, says that its organism is not known.
 pub(crate) fn is_of_no_organism(line: &str) -> bool {
     line.starts_with(SEVERAL) || line.starts_with(OF_A_PARENT) || line == TAKEN_BACK
+}
+
+/// Whether `line`, of the comment of a result, gives the sub-ID it was sent with.
+pub(crate) fn is_number(line: &str) -> bool {
+    line.starts_with(NUMBERED)
+}
+
+/// Returns what a reader is told of an organism with the sub-ID `id`.
+pub(super) fn words_of_number(id: &str) -> String {
+    format!("{NUMBERED}{id}.")
 }
 
 /// Where a result stands in the report of its order.
@@ -54,6 +68,9 @@ pub(super) struct Blocks {
     pub(super) orders: BTreeMap<usize, usize>,
     /// What a reader of the record is told of an OBX whose organism nobody named.
     pub(super) words: BTreeMap<usize, String>,
+    /// The sub-ID of each OBX that is one organism of several, by which the order of an
+    /// antibiogram can name it (OBR-26).
+    pub(super) numbers: BTreeMap<usize, String>,
     /// The place of each OBR whose results do not all say which organism they are of.
     pub(super) unsaid: BTreeSet<usize>,
     /// The place of each OBR of them that names a parent result (OBR-26).
@@ -223,6 +240,32 @@ impl<'m> Order<'m> {
             blocks.unsaid.insert(self.sequence);
             blocks.children.insert(self.sequence);
         }
+        self.number(blocks);
+    }
+
+    /// Adds to `blocks` the sub-ID of each organism, and of each code or name whose test stands
+    /// under two of them. One whose words give its sub-ID already has no other.
+    // NOTE: HL7 v2.5.1 §7.4.1.26 names the parent result by its sub-ID (OBR-26.2).
+    fn number(&self, blocks: &mut Blocks) {
+        let mut named: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        let subjects = self.lines.iter().filter(|line| line.is_subject());
+        let subjects: Vec<(&Line<'_>, &str)> = subjects
+            .filter_map(|line| Some((line, line.group?)))
+            .collect();
+        for (line, group) in &subjects {
+            named.entry(&line.test).or_default().insert(group);
+        }
+        for (line, _) in subjects {
+            let placed = blocks.placed.get(&line.sequence);
+            // The lines of one text are numbered as well.
+            let is_text = matches!(line.segment.text(2), Some("TX" | "FT"));
+            let is_one_of = !is_text && named.get(&*line.test).is_some_and(|ids| ids.len() > 1);
+            let is_organism = placed.is_some_and(|placed| placed.is_head) || is_one_of;
+            if is_organism && !blocks.words.contains_key(&line.sequence) {
+                let id = written(line.segment, 4).to_owned();
+                blocks.numbers.insert(line.sequence, id);
+            }
+        }
     }
 }
 
@@ -245,9 +288,9 @@ fn words_of_child(order: &Segment) -> String {
         let part = named.component(position)?.subcomponent(1)?;
         (!part.is_empty()).then(|| part.to_owned())
     };
-    let isolate = part(26, 2).map_or_else(
+    let organism = part(26, 2).map_or_else(
         || String::from("the parent result"),
-        |id| format!("isolate {id}"),
+        |id| format!("the organism sent with the sub-ID {id}"),
     );
     let of = part(29, 2).or_else(|| part(29, 1));
     let of = of.map_or_else(
@@ -258,7 +301,7 @@ fn words_of_child(order: &Segment) -> String {
         || String::from("The message does not name the organism."),
         |name| format!("The laboratory wrote with it: {name}."),
     );
-    format!("{OF_A_PARENT}{isolate} of {of}. {name}")
+    format!("{OF_A_PARENT}{organism} of {of}. {name}")
 }
 
 impl Blocks {
@@ -327,7 +370,7 @@ impl Blocks {
 
     /// Whether every result stands in the report itself, and nothing is said of one.
     pub(super) fn is_empty(&self) -> bool {
-        self.placed.is_empty() && self.words.is_empty()
+        self.placed.is_empty() && self.words.is_empty() && self.numbers.is_empty()
     }
 }
 
@@ -338,7 +381,7 @@ mod tests {
     use ferrobridge_hl7v2::decode::Charset;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::Blocks;
+    use super::{Blocks, is_number, is_of_no_organism, words_of_number};
 
     /// The order of a culture.
     const CULTURE: &str = "OBR|1|P|F|600-7^Culture^LN";
@@ -494,20 +537,20 @@ mod tests {
 
     // HL7 v2.5.1 §7.4.1.26: the parent result is named by OBR-26 with OBR-29.
     #[test]
-    fn a_child_order_says_which_isolate_it_is_of_and_looks_up_no_name() {
+    fn a_child_order_says_which_organism_it_is_of_and_looks_up_no_name() {
         let gap = "|".repeat(22);
         for (parent, words) in [
             (
                 "600-7^1|||^C-1",
-                "result for isolate 1 of order C-1. The message does not name the organism.",
+                "result for the organism sent with the sub-ID 1 of order C-1. The message does not name the organism.",
             ),
             (
                 "600-7^2^B|||P-1^C-1",
-                "result for isolate 2 of order C-1. The laboratory wrote with it: B.",
+                "result for the organism sent with the sub-ID 2 of order C-1. The laboratory wrote with it: B.",
             ),
             (
                 "600-7^1",
-                "result for isolate 1 of another order. The message does not name the organism.",
+                "result for the organism sent with the sub-ID 1 of another order. The message does not name the organism.",
             ),
         ] {
             let child = format!("OBR|2||C-9|18769-0^Panel^LN{gap}{parent}");
@@ -528,6 +571,39 @@ mod tests {
             read(&[CULTURE, &reflex, result]).is_empty(),
             "no antibiotic"
         );
+    }
+
+    // The antibiogram of the case above names its organism by the same words.
+    #[test]
+    fn each_of_several_organisms_has_its_sub_id_beside_it() {
+        let numbers = |segments: &[&str]| -> Vec<(usize, String)> {
+            read(segments).numbers.into_iter().collect()
+        };
+        let of = |all: &[(usize, &str)]| -> Vec<(usize, String)> {
+            let all = all.iter();
+            all.map(|(place, id)| (*place, (*id).to_owned())).collect()
+        };
+        let (one, other) = (organism("1", "A"), organism("2", "B"));
+        assert_eq!(
+            of(&[(1, "1"), (2, "2")]),
+            numbers(&[CULTURE, &one, &other]),
+            "groups of one line, whose antibiotics stand in orders of their own"
+        );
+        let (its, second) = (answer("1", "185-9", "S"), answer("2", "185-9", "R"));
+        assert_eq!(
+            of(&[(1, "1"), (3, "2")]),
+            numbers(&[CULTURE, &one, &its, &other, &second])
+        );
+        let lines = [
+            "OBX|1|TX|REPORT^Report^L|1|one line||||||F",
+            "OBX|2|TX|REPORT^Report^L|2|and one more||||||F",
+        ];
+        assert_eq!(of(&[]), numbers(&[CULTURE, lines[0], lines[1]]));
+        assert_eq!(of(&[]), numbers(&[CULTURE, &one]), "one organism alone");
+        let bare = [&organism("", "A"), &organism("", "B")];
+        assert_eq!(of(&[]), numbers(&[CULTURE, bare[0], bare[1]]));
+        assert!(!is_of_no_organism(&words_of_number("2")));
+        assert!(is_number(&words_of_number("2")));
     }
 
     #[test]

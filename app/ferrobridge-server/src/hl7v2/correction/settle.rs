@@ -13,6 +13,7 @@ use fhir_types::codec::Value;
 use super::bundle::{Entry, of_kind, paired};
 use super::fault::Fault;
 use super::held::{self, Held};
+use super::moment;
 use super::patient::Patient;
 use super::read::{Order, STATUS_ALONE, Unit, orders};
 use super::refusal::{Reach, Refusal, Unsettled, Why};
@@ -23,6 +24,7 @@ use crate::facade::Facade;
 use crate::facade::ingest::Ingest;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::local_values::Types;
+use crate::hl7v2::measured::unstored;
 use crate::hl7v2::origin;
 use crate::hl7v2::panels::Panels;
 use crate::identity::message::MessageKey;
@@ -113,6 +115,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
         settling.message.clone_from(&of_message);
         settling.types.clone_from(types);
         settling.panels.clone_from(&panels);
+        settling.unstored_times = unstored(message, zones);
         settling.rows = std::mem::take(&mut rows);
         settling.hold(&held, (bundle, pairs.as_deref()))?;
         let asked = (ingest, bundle, &mut patient);
@@ -235,6 +238,13 @@ impl<'f> Settling<'f> {
                 let row = self.row(facade, key).await?;
                 let row = self.rows.get(row);
                 order.test = order.test_in(row.map_or(&[], |row| &row.record.reports));
+            }
+            if let Some(key) = key.clone() {
+                let row = self.row(facade, key).await?;
+                if let Some(row) = self.rows.get(row) {
+                    let unstored = moment::join(&mut order, &row.record);
+                    self.unstored_times.extend(unstored);
+                }
             }
             self.drop_entries(&order, pairs)?;
             let told = readable(&order, key.clone(), pairs)?;

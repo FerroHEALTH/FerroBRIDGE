@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use super::nodes::{node_id, take, uid};
 use super::remarks::REMARK;
 use crate::hl7v2::absent;
-use crate::hl7v2::blocks::{TAKEN_BACK, is_of_no_organism};
+use crate::hl7v2::blocks::{TAKEN_BACK, is_number, is_of_no_organism};
 use crate::hl7v2::groups::is_answer;
 
 /// The archetype of a laboratory report.
@@ -279,7 +279,7 @@ fn comment(id: &str, words: &str) -> Value {
 
 /// Has the result `node` say `words` about its organism, unless it says that already.
 fn say(node: &mut Value, words: &str) {
-    if of_no_organism(node).any(|line| line == words) {
+    if comments(node).any(|line| line == words) {
         return;
     }
     if let Some(Value::Array(items)) = node.get_mut("items") {
@@ -287,22 +287,22 @@ fn say(node: &mut Value, words: &str) {
     }
 }
 
-/// Returns each line of the comments of the result `node` that says that its organism is not
-/// known.
-fn of_no_organism(node: &Value) -> impl Iterator<Item = &str> {
+/// Returns each line of the comments of the result `node`.
+fn comments(node: &Value) -> impl Iterator<Item = &str> {
     let items = node.get("items").and_then(Value::as_array);
     let comments = items.into_iter().flatten();
     let comments = comments.filter(|item| node_id(item) == Some(COMMENT));
-    let lines = comments.filter_map(text).flat_map(str::lines);
-    lines.filter(|line| is_of_no_organism(line))
+    comments.filter_map(text).flat_map(str::lines)
 }
 
-/// Has `node`, which takes the place of `stood` and says nothing of its organism, say what
-/// that said.
+/// Has `node`, which takes the place of `stood` and says nothing of its organism or not its
+/// sub-ID, say what that said.
 pub(super) fn keep_words(node: &mut Value, stood: &Value) {
-    if of_no_organism(node).next().is_none() {
-        for words in of_no_organism(stood) {
-            say(node, words);
+    for is_kept in [is_of_no_organism, is_number] {
+        if !comments(node).any(is_kept) {
+            for words in comments(stood).filter(|line| is_kept(line)) {
+                say(node, words);
+            }
         }
     }
 }
@@ -361,8 +361,8 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        Added, OF_NOBODY, OF_ONE, REPORT, RESULT, add_beside, close, emptied, lift, made, misreads,
-        put_back, results,
+        Added, OF_NOBODY, OF_ONE, REPORT, RESULT, add_beside, close, comments, emptied, keep_words,
+        lift, made, misreads, put_back, results, say,
     };
     use crate::facade::ingest::nodes::uid;
 
@@ -448,6 +448,17 @@ mod tests {
         for one in results(&block) {
             assert!(one.to_string().contains("took back the organism"), "{one}");
         }
+    }
+
+    #[test]
+    fn a_corrected_organism_keeps_the_sub_id_beside_it() {
+        let number = "FerroBRIDGE: sent with the sub-ID 2.";
+        let mut stood = result("a", "org", "A");
+        say(&mut stood, number);
+        let mut node = result("b", "org", "B");
+        keep_words(&mut node, &stood);
+        keep_words(&mut node, &stood);
+        assert_eq!(vec![number], comments(&node).collect::<Vec<_>>());
     }
 
     #[test]

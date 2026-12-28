@@ -10,6 +10,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::identity::placed::Digest;
+use crate::identity::result::Measured;
 
 /// What the results of one block have to do with each other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +33,10 @@ pub struct Block {
     pub group: Digest,
     /// The test of its organism, `None` when it has none.
     pub test: Option<Digest>,
+    /// The test of the result itself, whatever its sub-ID.
+    pub own: Option<Digest>,
+    /// The time of the order it came with (OBR-7), `None` when nobody states one.
+    pub ordered: Option<Measured>,
     /// What its results have to do with each other.
     pub tie: Tie,
     /// Whether the result is its organism.

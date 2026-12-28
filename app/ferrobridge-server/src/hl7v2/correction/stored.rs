@@ -34,7 +34,7 @@ use super::listed::Replaced;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::meant::{late, stands_beside_lost};
 use super::patient::{Patient, is_its_own, of_nobody_else};
-use super::placing::{places, renew};
+use super::placing::{Doubt, places, renew};
 use super::plan::Plan;
 use super::read::Order;
 use super::recorded::{Row, Set};
@@ -121,6 +121,9 @@ pub struct Settling<'f> {
     /// What became of the results that stood without a time and come again with one,
     /// with the places of them.
     pub(super) again: Vec<Aside>,
+    /// The place of each OBX whose own time (OBX-14) the record does not hold, since it stands
+    /// at the time of its organism.
+    pub(super) unstored_times: BTreeSet<usize>,
     /// What the message does to the remarks on a report that stand, by the entry of the report.
     pub(super) remarked: BTreeMap<usize, Remarked>,
     /// The results that are not final and meet one that is.
@@ -287,6 +290,7 @@ impl<'f> Settling<'f> {
         first.dropped_urls = settled.dropped_urls;
         first.dropped_results = settled.dropped_results;
         first.held = settled.held;
+        first.unstored_times = settled.unstored_times;
         // A report that stays corrected is told as one.
         first.kept = settled.kept;
         let carriers = settled.carriers;
@@ -590,6 +594,11 @@ impl<'f> Settling<'f> {
             return Ok(all());
         }
         is_its_own(asked, (&binding.container(&id)?, Touch::Change)).await?;
+        // One entry changes a report, and the maps made one for each time.
+        if changed && !self.unstored_times.is_empty() {
+            let refused = first.refused(Why::Organism(Doubt::TwoTimes));
+            return Err(refused.of_report());
+        }
         let Some(place) = entry_of(report, reports, sent) else {
             return Err(correction.unwrap_or(first).refused(Why::Unpaired));
         };
@@ -622,8 +631,11 @@ impl<'f> Settling<'f> {
         self.lists(report, &planned);
         self.take_over(&planned, part.is_some());
         self.finish(place, reports, leaves_open(report, &planned));
-        if said.time.is_none() {
+        let is_unstored = |one: &Sent<'_>| self.unstored_times.contains(&one.sequence());
+        if said.time.is_none() || sent.iter().any(is_unstored) {
             self.untimed.insert(place);
+        }
+        if said.time.is_none() {
             if part.is_some() && report.frame.time.is_some() {
                 self.stands_in.insert(place);
             }

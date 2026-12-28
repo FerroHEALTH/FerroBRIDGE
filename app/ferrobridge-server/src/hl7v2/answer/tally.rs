@@ -16,6 +16,7 @@ use crate::hl7v2::correction::held::HeldBack;
 use crate::hl7v2::known::beside::LookAt;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
+use crate::hl7v2::unsaid::UNSAID;
 use crate::hl7v2::untold::fields::SOURCE;
 use crate::hl7v2::{
     absent, answer, collection, correction, known, local_values, remarks, times, units, untold,
@@ -157,6 +158,13 @@ impl Tally {
         // A result that a newer message set, or that is held back, is not stored at all.
         let passed = results.passed_over();
         (self.about.valueless).retain(|sequence, _| !passed.contains(sequence));
+        // The record knows the organism of a result that did not name it.
+        let tied = results.panels.tied();
+        for (places, why) in &mut self.asides {
+            if *why == UNSAID {
+                places.retain(|at| !tied.contains(&at.sequence));
+            }
+        }
         // What stands of a specimen is told by `specimen_unkept` alone when nothing changes it.
         let stores_specimen = self.specimen_unkept.is_none();
         for (places, why) in &mut self.asides {
