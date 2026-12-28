@@ -441,7 +441,7 @@ fn an_end_is_refused_only_against_a_time_a_message_says() -> Result<(), Box<dyn 
     let record = after(&messages)?.1.ok_or("the visit")?;
     assert_eq!(None, begins_at_its_end(&record, &said(ended)?));
 
-    let (record, _) = after(&classed(&[ARRIVED, ADMITTED])?)?;
+    let (_, record) = after(&classed(&[ARRIVED, ADMITTED])?)?;
     let before = said(("A03", ("1100", ""), ("I", "W1"), ("", "0930")))?;
     assert_eq!(
         Err(Refusal::EndsBeforeStart),
