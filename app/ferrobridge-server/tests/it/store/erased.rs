@@ -445,7 +445,13 @@ async fn what_apps_and_links_hold_goes_with_the_patient_and_no_other_one()
         resources
     );
     assert_eq!(vec!["party-a", "pseudonym-1"], links);
+    let person = PersonId::new("urn:oid:2.999.30", "pseudonym-2")?;
+    let other = PersonId::new("urn:oid:2.999.30", "pseudonym-1")?;
+    map.record_party("party-a", &person).await?;
+    map.record_party("party-b", &other).await?;
     map.forget_erased(Erased::Party("party-a")).await?;
+    assert_eq!(None, map.person_of_party("party-a").await?);
+    assert_eq!(Some(other), map.person_of_party("party-b").await?);
     let (resources, links) = left().await?;
     assert_eq!(vec!["clinician", "elsewhere", "longer", "other"], resources);
     assert_eq!(vec!["pseudonym-1"], links);

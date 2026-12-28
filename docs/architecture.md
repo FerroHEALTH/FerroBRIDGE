@@ -3519,6 +3519,16 @@ draft upstream change.
   (`identity::forget`), and when the identity source deletes the patient. A
   composition recorded before has none and is reported so (our own design).
 
+  **An erased patient.** An erasure in the CDR takes every row of the state store that
+  names the composition or the EHR (`identity::state::erased`, #3139), what the facade
+  keeps for apps and links under the patient's address included. It takes no death and no
+  patient event: a patient can have two EHRs and a number a second owner, so those go when
+  the identity source deletes the patient. `placed_names` of `0025_erased.sql` says which
+  ids each kind of `placed` names. A row that cannot be read parks its erasure. Audit
+  records stay whole. `ferrobridge forget` (`erasure`) runs the same for one erased EHR,
+  composition or number where no feed does, after the CDR or the identity source said that
+  it holds nothing (GDPR Art 17; how is our own design).
+
   **After an undone merge.** What came in under the number of the merged patient
   while the merge stood is in the survivor's record. `misfiled` asks the identity
   source who each number of a record is now, and calls a composition another
