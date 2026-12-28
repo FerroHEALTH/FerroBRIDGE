@@ -130,11 +130,10 @@ pub(super) fn all_ordered(message: &Message, orders: &[Order<'_>]) -> Result<(),
             && !ordered.contains(sequence)
     });
     outside.map_or(Ok(()), |(sequence, _)| {
-        Err(Unsettled::Refused(Refusal {
-            why: Why::Withdrawal(Fault::Unnumbered),
-            devices: Vec::new(),
-            at: ("OBX", sequence, 11),
-        }))
+        Err(Unsettled::Refused(Refusal::new(
+            Why::Withdrawal(Fault::Unnumbered),
+            ("OBX", sequence, 11),
+        )))
     })
 }
 
@@ -271,14 +270,26 @@ impl Settling<'_> {
         pairs: Option<&[Option<Entry<'_>>]>,
     ) -> Result<(), Unsettled> {
         let units = order.withdrawn.iter().flat_map(|unit| &unit.segments);
-        for sequence in units.chain(&order.replaced) {
+        self.drop_lines(units.chain(&order.replaced), pairs)
+    }
+
+    /// Leaves the entries of the OBX `sequences`, which are not stored, out of what is.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of entries that are not told apart for certain.
+    pub(super) fn drop_lines<'s>(
+        &mut self,
+        sequences: impl Iterator<Item = &'s usize>,
+        pairs: Option<&[Option<Entry<'_>>]>,
+    ) -> Result<(), Unsettled> {
+        for sequence in sequences {
             self.dropped_results.insert(*sequence);
             let Some(pairs) = pairs else {
-                return Err(Unsettled::Refused(Refusal {
-                    why: Why::Withdrawal(Fault::Unclear),
-                    devices: Vec::new(),
-                    at: ("OBX", *sequence, 11),
-                }));
+                return Err(Unsettled::Refused(Refusal::new(
+                    Why::Withdrawal(Fault::Unclear),
+                    ("OBX", *sequence, 11),
+                )));
             };
             let entry = sequence.checked_sub(1).and_then(|place| *pairs.get(place)?);
             if let Some((place, url, _)) = entry {
@@ -504,13 +515,7 @@ impl Settling<'_> {
         let Some(first) = units.first().copied() else {
             return Ok(());
         };
-        let gone = |()| {
-            Unsettled::Refused(Refusal {
-                why: Why::Gone,
-                devices: Vec::new(),
-                at: ("OBX", first.segments.first().copied().unwrap_or(1), 11),
-            })
-        };
+        let gone = |()| Unsettled::Refused(Refusal::of(Why::Gone, &first.segments, 11));
         let id = FhirResourceId::new(&report.id).map_err(|_illegal| gone(()))?;
         let binding = facade.store().binding_of(&report.kind, &id).await?;
         let binding = binding.ok_or_else(|| gone(()))?;

@@ -226,25 +226,27 @@ fn places(message: &Message, is: impl Fn(&Segment) -> bool) -> Vec<usize> {
 }
 
 impl Fault {
-    /// Returns the answer to a message refused for this.
-    pub(super) fn answer(&self) -> (Code, Vec<Error>) {
-        let (sequences, code, (segment, field)) = match self {
-            Self::PendingWithValue(sequences) | Self::AbsentWithValue(sequences) => {
-                (sequences, ErrorCode::Application, ("OBX", STATUS))
-            }
-            Self::Unstated(sequences) => {
-                (sequences, ErrorCode::RequiredFieldMissing, ("OBX", STATUS))
-            }
-            Self::ReportUnstated(sequences) => (
-                sequences,
-                ErrorCode::RequiredFieldMissing,
-                ("OBR", REPORT_STATUS),
-            ),
+    /// Returns where the message shows it.
+    pub(super) fn places(&self) -> Vec<Location> {
+        let (sequences, segment, field) = match self {
+            Self::PendingWithValue(sequences)
+            | Self::AbsentWithValue(sequences)
+            | Self::Unstated(sequences) => (sequences, "OBX", STATUS),
+            Self::ReportUnstated(sequences) => (sequences, "OBR", REPORT_STATUS),
         };
         let at = |sequence: &usize| Location::segment(segment, *sequence).with_field(field);
+        sequences.iter().map(at).collect()
+    }
+
+    /// Returns the answer to a message refused for this.
+    pub(super) fn answer(&self) -> (Code, Vec<Error>) {
+        let code = match self {
+            Self::PendingWithValue(_) | Self::AbsentWithValue(_) => ErrorCode::Application,
+            Self::Unstated(_) | Self::ReportUnstated(_) => ErrorCode::RequiredFieldMissing,
+        };
         let error = Error {
             severity: Severity::Error,
-            locations: sequences.iter().map(at).collect(),
+            locations: self.places(),
             code,
             text: String::from(self.reason().1),
         };

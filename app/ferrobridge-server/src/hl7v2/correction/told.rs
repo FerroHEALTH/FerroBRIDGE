@@ -117,13 +117,13 @@ impl Settling<'_> {
     }
 
     /// Returns the results of `bundle`, the message's, that are not final and meet no
-    /// final one, by their `fullUrl`.
+    /// final one, by their `fullUrl`. One that is not stored is none of them.
     pub(super) fn open_results<'b>(&self, bundle: &'b Value) -> BTreeSet<&'b str> {
         let mut open = open_results(bundle);
         let outranked = self.outranked.iter().flat_map(|one| &one.places);
         let outranked: BTreeSet<usize> = outranked.copied().collect();
         for (place, url, _) in of_kind(bundle, RESULT) {
-            if outranked.contains(&place) {
+            if outranked.contains(&place) || self.dropped.contains(&place) {
                 open.remove(url);
             }
         }

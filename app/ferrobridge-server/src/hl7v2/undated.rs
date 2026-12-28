@@ -10,12 +10,15 @@
 //! message ([`crate::hl7v2::times`]). So does a list whose every date lies before
 //! the birth: the birth date is wrong there, and the good dates would be dropped.
 //! No specification governs one bad date in a list: our own design.
+//!
+//! A message is read without the time of a result (OBX-14) that is none too, when it has
+//! other results: that one is held back alone ([`crate::hl7v2::correction::held`]).
 
 use std::borrow::Cow;
 
 use ferrobridge_hl7v2::inbound::Inbound;
 use ferrobridge_hl7v2::map::zone::Zones;
-use ferrobridge_hl7v2::parse::{Field, Location, Repetition, Segment};
+use ferrobridge_hl7v2::parse::{Field, Location, Message, Repetition, Segment};
 
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::exchange::local;
@@ -35,8 +38,23 @@ const SOURCES: &str = "NIP001";
 /// The code of [`SOURCES`] for a vaccination that was given now.
 const NEW: &str = "00";
 
+/// Returns the time (OBX-14) of each result of `message` that is none, empty when every
+/// result has such a time or another segment has one.
+fn unread_times(message: &Message) -> Vec<Location> {
+    let unread: Vec<Location> = times::every_unreadable(message).collect();
+    let results = message.segments().iter();
+    let results = results.filter(|segment| segment.id() == "OBX").count();
+    let is_of_results = unread.iter().all(|at| at.segment == "OBX");
+    if is_of_results && unread.len() < results {
+        unread
+    } else {
+        Vec::new()
+    }
+}
+
 /// Returns `inbound` without each date of a vaccination told from history that
-/// cannot be, and notes the places of them in `tally`.
+/// cannot be, and without the time of each result that is none ([`unread_times`]), and
+/// notes the places of them in `tally`.
 ///
 /// The dates before the birth stay when no such vaccination has another date that can
 /// be, so the message is refused for them.
@@ -57,10 +75,12 @@ pub(super) fn read<'i>(inbound: &'i Inbound, mllp: &Mllp, tally: &mut Tally) -> 
         })
         .map(|(sequence, _)| Location::segment("RXA", *sequence).with_field(3))
         .collect();
+    tally.undated.clone_from(&places);
+    tally.unread_times = unread_times(message);
+    let places = [places, tally.unread_times.clone()].concat();
     if places.is_empty() {
         return Cow::Borrowed(inbound);
     }
-    tally.undated.clone_from(&places);
     Cow::Owned(inbound.clone().without(&places))
 }
 

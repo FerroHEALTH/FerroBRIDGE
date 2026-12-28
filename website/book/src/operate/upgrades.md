@@ -85,6 +85,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   before answers `404`.
 - [The patient definition](#the-patient-definition-0045): 0.0.45 writes patients under the
   definition FerroEHR uses.
+- [Messages stored in part](#messages-stored-in-part-0047): from 0.0.47 one laboratory result that
+  needs a person no longer holds back the others, and the answer is `AA`.
 - [Stop every old replica](#stop-every-old-replica-0046): 0.0.46 is not rolled out one replica at a time.
 - [Your own ADL 1.4 files](#your-own-adl-14-files-0046): 0.0.46 does not start the operations with
   a file that does not convert to ADL 2.
@@ -162,6 +164,21 @@ it that the CDR and any proxy before it end a request within five minutes.
   no visit, and an order without a readable status.
 - **Stop every replica of 0.0.46 first,** as [for 0.0.46](#stop-every-old-replica-0046): it cannot read
   what 0.0.47 keeps of a visit.
+
+### Messages stored in part (0.0.47)
+
+This concerns you when laboratories send results over HL7 v2 and the bridge keeps a failures queue.
+
+Earlier releases answered `AE` and stored nothing when one result of a message needed a person, such
+as a final value that came again with another one. From 0.0.47 the bridge
+[stores the others](hl7v2-face.md#a-message-stored-in-part), answers `AA` with a warning (`W`) at the
+refused result, and lists that one in the failures queue.
+
+- **Let somebody read these entries every day.** A laboratory that acts on `AE` alone no longer sees
+  that its correction or withdrawal was not made. The old value then still stands.
+- **Tell your laboratories** to read the `ERR` of an `AA`.
+- **A report can hold a test as Registered without a value,** with a comment that says that a result
+  arrived and was not stored. The report is Partial until the laboratory sends the right one.
 
 ### Stop every old replica (0.0.46)
 
