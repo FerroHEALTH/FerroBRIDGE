@@ -87,6 +87,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   definition FerroEHR uses.
 - [Messages stored in part](#messages-stored-in-part-0047): from 0.0.47 one laboratory result that
   needs a person no longer holds back the others, and the answer is `AA`.
+- [Local test codes](#local-test-codes-0047): from 0.0.47 a test code with the system `L` stands under
+  its sender, and a query on `L` no longer finds new results.
 - [Stop every old replica](#stop-every-old-replica-0046): 0.0.46 is not rolled out one replica at a time.
 - [Your own ADL 1.4 files](#your-own-adl-14-files-0046): 0.0.46 does not start the operations with
   a file that does not convert to ADL 2.
@@ -107,6 +109,24 @@ refused result, and lists that one in the failures queue.
 - **Tell your laboratories** to read the `ERR` of an `AA`.
 - **A report can hold a test as Registered without a value,** with a comment that says that a result
   arrived and was not stored. The report is Partial until the laboratory sends the right one.
+
+### Local test codes (0.0.47)
+
+This concerns you when a laboratory writes `L` as the coding system of a test (`K^Kalium^L` in OBX-3
+or OBR-4), or none.
+
+Earlier releases stored every such code under the one system `L`, for all senders alike, so the `K` of
+two laboratories was one code. A code without a system refused its report. From 0.0.47 both
+[stand under their sender](hl7v2-face.md#tests-without-a-coding-system): under
+`https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local/` with MSH-3 and MSH-4, or under the
+`test_code_system` of the source.
+
+- **An AQL query on the old address** (`defining_code/terminology_id/value = 'L'`) and a FHIR search on
+  `L|K` give the results that were stored before the upgrade, and none that come after it. Ask for both
+  systems to have the whole series, or for the code with the name of the test.
+- **What is stored stays as it is.** A correction or a withdrawal still finds a result under `L`, and
+  the corrected result then stands under the new system.
+- **Set `test_code_system` before you upgrade,** so the series splits once.
 
 ### Stop every old replica (0.0.46)
 

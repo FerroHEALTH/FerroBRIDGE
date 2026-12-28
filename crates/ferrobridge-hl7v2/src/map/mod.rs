@@ -3,16 +3,14 @@
 
 //! The interpreter of the HL7 v2-to-FHIR `ConceptMaps`.
 //!
-//! The maps are the `hl7.fhir.uv.v2mappings` package's, generated at build
-//! time with FerroBRIDGE's corrections beside them ([`maps`]). A parsed
-//! message runs through them in the guide's order: the message map of its
-//! structure names, per segment, the resource it maps to; the segment map for
-//! that segment and resource maps each field; a data type map maps the
-//! components of a complex field; and a table map, named by `mappedVia`, is
-//! answered by `ConceptMap/$translate` on a terminology server loaded with the
-//! guide's table maps and FerroBRIDGE's value package, through the
-//! `ferrobridge-term` client. [`single`] maps one segment to one
-//! resource, and [`inverse`] one resource back to one segment.
+//! The maps are the `hl7.fhir.uv.v2mappings` package's, generated at build time with
+//! FerroBRIDGE's corrections beside them ([`maps`]). A parsed message runs through them in the
+//! guide's order: the message map of its structure names, per segment, the resource it maps to;
+//! the segment map for that segment and resource maps each field; a data type map maps the
+//! components of a complex field; and a table map, named by `mappedVia`, is answered by
+//! `ConceptMap/$translate` on a terminology server loaded with the guide's table maps and
+//! FerroBRIDGE's value package, through the `ferrobridge-term` client. [`single`] maps one
+//! segment to one resource, and [`inverse`] one resource back to one segment.
 //!
 //! The FHIR side is written through `fhirconnect::tree::write` over the
 //! `fhir-types` R4 element table, so every element, cardinality and choice

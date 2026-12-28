@@ -36,7 +36,7 @@ Knowledge Manager.
 | Its value, bound and unit (OBX-5, OBX-6) | Analyte result. A repeated OBX-5 gives one element for each value, each named "Analyte result (one of several)" |
 | Its range (OBX-7) | The words of the sender, in a comment element named "Reference range". Beside a number, a range of numbers such as `3.5-5.6`, `<5` or `>60` is also the normal range of the value, and `<5` leaves 5 out where `<=5` counts it in |
 | The laboratory's comment on it (the NTE lines below the OBX) | Comment, one text with every line in its order. An empty NTE is an empty line between two others, and nothing at the end |
-| Its comment on the whole order (the NTE lines below the OBR) | The Comment of the report, in the same way |
+| Its comment on the whole order (the NTE lines below the OBR) | The Comment of the report, in the same way. A message about a part of the order adds one |
 | Its flag (OBX-8) | Reference range guidance, as the sender wrote it, and the normal status of the value for the flags openEHR has too (`HHH` to `LLL`, and `N`) |
 | Its status (OBX-11) | Result status. A test that is still pending (`I`) stands in the report as **Registered**, without a value, until its result comes |
 | Its method (OBX-17) | Test method |
@@ -54,7 +54,7 @@ line.
 The mapping holds no list of codes. A test name, a unit, a flag and a specimen
 type are stored as the sender wrote them, with the code system the message names.
 A coded name is a coded text and one without a code a text, so a query finds a test
-by its code (`defining_code`). A code whose sender names no coding system stands under
+by its code (`defining_code`). A code whose sender names no coding system, or `L`, stands under
 [one of that sender](../operate/hl7v2-face.md#tests-without-a-coding-system). To store LOINC
 beside a sender's own codes, put a concept map on your terminology server and name it in
 the source.
@@ -98,7 +98,9 @@ Two things to know when you write your own query:
   one answer, name the element: `a/items[at0001 and name/value='Analyte result']`.
 - `a/items[at0003]` finds the laboratory's comments and the range in words. Name the one
   you want: `a/items[at0003 and name/value='Comment']` or
-  `a/items[at0003 and name/value='Reference range']`. A comment can have several lines.
+  `a/items[at0003 and name/value='Reference range']`. A comment can have several lines. Lines that are not the
+  laboratory's own (NTE-2) follow a line that says so: "From the orderer:" (`P`) or "From another
+  system:" (`O`). "From the laboratory:" stands where its own lines go on.
 
 ## Reading a result over FHIR
 
