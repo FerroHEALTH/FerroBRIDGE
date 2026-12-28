@@ -240,8 +240,7 @@ fn events(composition: &Value) -> Vec<Value> {
             .into_iter()
             .flatten()
             .find(|item| item["archetype_node_id"] == code)
-            .map(|item| item["value"].clone())
-            .unwrap_or_default()
+            .map_or_default(|item| item["value"].clone())
     };
     let mut events: Vec<Value> = composition["content"][0]["data"]["events"]
         .as_array()
