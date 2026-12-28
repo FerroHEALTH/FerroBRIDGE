@@ -571,6 +571,9 @@ async fn a_resource_that_is_sent_back_as_it_was_read_changes_nothing_and_says_no
     Ok(())
 }
 
+/// A change of a resource before it is sent back.
+type Change<'a> = &'a dyn Fn(&mut Value);
+
 #[tokio::test]
 async fn the_day_of_the_next_review_stays_beside_a_change() -> Result<(), Box<dyn Error>> {
     // CKM precaution.v1 at0009 is "Review date" and at0004 "Last updated";
@@ -579,23 +582,19 @@ async fn the_day_of_the_next_review_stays_beside_a_change() -> Result<(), Box<dy
     let noted = |consent: &mut Value| {
         consent["extension"][2]["valueAnnotation"]["text"] = json!("Another invented comment");
     };
-    let cases: [(&str, &[&str], &str, &[&str], &dyn Fn(&mut Value)); 2] = [
+    let cases: [((&str, &[&str]), (&str, &[&str]), Change<'_>); 2] = [
         (
-            "EHDSAlert",
-            &["at0009", "at0004"],
-            "review date",
-            &["last updated"],
+            ("EHDSAlert", &["at0009", "at0004"]),
+            ("review date", &["last updated"]),
             &ends,
         ),
         (
-            "EHDSAdvanceDirective",
-            &["at0056"],
-            "review due date",
-            &[],
+            ("EHDSAdvanceDirective", &["at0056"]),
+            ("review due date", &[]),
             &noted,
         ),
     ];
-    for (name, codes, review, gone, change) in cases {
+    for ((name, codes), (review, gone), change) in cases {
         let harness = annex_x().await?;
         let group = group_named(name)?;
         let mut stood = stored(&harness, &group, Holds::Alone)?;
