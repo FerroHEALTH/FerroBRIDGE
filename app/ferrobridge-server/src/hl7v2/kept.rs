@@ -308,25 +308,7 @@ impl Face {
         let of_message = (message, visit.as_ref());
         let made = || ready.ingest((&self.facade, client.clone()), &references, of_message);
         let of_ready = (message, ready);
-        let mut tried = self.attempt(&made, of_ready, routed).await;
-        if cause_of(&tried) == Some(Cause::TakenOver) {
-            // Another message made the record of the patient meanwhile, so it is settled again.
-            self.let_go(&mut tried, ready).await;
-            tried = self.attempt(&made, of_ready, routed).await;
-        }
-        let unknown = cause_of(&tried) == Some(Cause::PatientUnknown);
-        if unknown {
-            self.let_go(&mut tried, ready).await;
-        }
-        match self
-            .since_registered(&ready.bundle, unknown, self.registration_wait)
-            .await
-        {
-            // Another message about the order may have come meanwhile, so it is settled again.
-            Ok(true) => tried = self.attempt(&made, of_ready, routed).await,
-            Ok(false) => {}
-            Err(settled) => return settled,
-        }
+        let mut tried = self.attempts(&made, of_ready, routed).await;
         let parted =
             refusal_of(&tried).and_then(|refused| self.parted((message, routed), ready, refused));
         if let Some(parted) = parted {
@@ -410,6 +392,41 @@ impl Face {
                 settled
             }
         }
+    }
+
+    /// Attempts to commit the `message` that is `ready` through an ingest `made` for each
+    /// question, and once more when another message made the record of the patient meanwhile,
+    /// or its registration arrived.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Face::attempt`] and of `Face::since_registered`.
+    async fn attempts<'i>(
+        &self,
+        made: &(impl Fn() -> Ingest<'i> + Sync),
+        (message, ready): (&Message, &Ready),
+        routed: &Routed,
+    ) -> Result<Attempt<'_, 'i>, Settled> {
+        let mut tried = self.attempt(made, (message, ready), routed).await;
+        if cause_of(&tried) == Some(Cause::TakenOver) {
+            // Another message made the record of the patient meanwhile, so it is settled again.
+            self.let_go(&mut tried, ready).await;
+            tried = self.attempt(made, (message, ready), routed).await;
+        }
+        let unknown = cause_of(&tried) == Some(Cause::PatientUnknown);
+        if unknown {
+            self.let_go(&mut tried, ready).await;
+        }
+        match self
+            .since_registered(&ready.bundle, unknown, self.registration_wait)
+            .await
+        {
+            // Another message about the order may have come meanwhile, so it is settled again.
+            Ok(true) => tried = self.attempt(made, (message, ready), routed).await,
+            Ok(false) => {}
+            Err(settled) => return Err(settled),
+        }
+        tried
     }
 
     /// Lets go of all that `tried`, which committed nothing of the message that is

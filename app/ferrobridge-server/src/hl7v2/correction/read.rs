@@ -303,17 +303,7 @@ fn add<'a>(
     });
     let (number, how) = number_of(store, segment);
     let number = number.filter(|_| valued);
-    let has_unit = segment.field(6).is_some_and(Field::is_valued);
-    let bare = (has_unit && number.is_some()).then(|| {
-        let without = OF_THE_VALUE.map(|field| {
-            if field == 6 {
-                ""
-            } else {
-                written(segment, field)
-            }
-        });
-        digest(store, VALUE, without)
-    });
+    let bare = number.as_ref().and_then(|_| without_unit(store, segment));
     let clears = written(segment, 5) == NULL;
     let comments: Vec<String> = comments
         .flat_map(|comment| named(comment).filter(|(position, _)| *position != 1))
@@ -522,6 +512,20 @@ pub(in crate::hl7v2) fn lines<'m>(message: &'m Message, zones: &Zones<'_>) -> Ve
 fn withdraws(result: &Segment) -> bool {
     let status = result.text(11);
     status.is_some_and(|status| origin::WITHDRAWN.contains(&status))
+}
+
+/// Returns the digest of the value `result` would have without its unit (OBX-6), `None` when
+/// it has none.
+fn without_unit(store: &dyn Store, result: &Segment) -> Option<Digest> {
+    result.field(6).filter(|unit| unit.is_valued())?;
+    let said = OF_THE_VALUE.map(|field| {
+        if field == 6 {
+            ""
+        } else {
+            written(result, field)
+        }
+    });
+    Some(digest(store, VALUE, said))
 }
 
 /// Returns the digest of the number `result` holds without its unit, `None` for
