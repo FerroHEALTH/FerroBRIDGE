@@ -107,7 +107,10 @@ mod tests {
             vec!["Observation.component[1].dataAbsentReason"],
             in_place_of_a_value(&ours)
         );
-        assert!(in_place_of_a_value(&of("The device failed")).is_empty());
+        assert_eq!(
+            Vec::<String>::new(),
+            in_place_of_a_value(&of("The device failed"))
+        );
     }
 
     #[test]
