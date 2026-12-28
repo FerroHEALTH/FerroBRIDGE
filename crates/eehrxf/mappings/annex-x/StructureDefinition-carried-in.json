@@ -8,7 +8,7 @@
   "experimental": false,
   "date": "2026-12-28",
   "publisher": "Cadasto B.V.",
-  "description": "Where to read a laboratory result together with the results it belongs with, such as the report of an organism and its susceptibility, in words that name the resource. It stands on the tag SUBSETTED of the resource, beside the extension not-carried.",
+  "description": "Where to read a laboratory result together with the results it belongs with, such as an organism and its susceptibility: a reference to the DiagnosticReport that lists them, or, where no read gives one, words that name what to read in the openEHR server. It stands on the tag SUBSETTED of the resource, beside the extension not-carried.",
   "copyright": "Cadasto B.V., under the Business Source License 1.1.",
   "fhirVersion": "4.0.1",
   "kind": "complex-type",
@@ -28,7 +28,7 @@
         "id": "Extension",
         "path": "Extension",
         "short": "Where the results a laboratory result belongs with are read",
-        "definition": "Where to read a laboratory result together with the results it belongs with, such as the report of an organism and its susceptibility, in words that name the resource. It stands on the tag SUBSETTED of the resource, beside the extension not-carried.",
+        "definition": "Where to read a laboratory result together with the results it belongs with, such as an organism and its susceptibility: a reference to the DiagnosticReport that lists them, or, where no read gives one, words that name what to read in the openEHR server. It stands on the tag SUBSETTED of the resource, beside the extension not-carried.",
         "min": 0,
         "max": "*"
       },
@@ -46,11 +46,25 @@
         "id": "Extension.value[x]",
         "path": "Extension.value[x]",
         "short": "Where the results a laboratory result belongs with are read",
-        "definition": "Where to read a laboratory result together with the results it belongs with, such as the report of an organism and its susceptibility, in words that name the resource. It stands on the tag SUBSETTED of the resource, beside the extension not-carried.",
+        "definition": "Where to read a laboratory result together with the results it belongs with, such as an organism and its susceptibility: a reference to the DiagnosticReport that lists them, or, where no read gives one, words that name what to read in the openEHR server. It stands on the tag SUBSETTED of the resource, beside the extension not-carried.",
         "min": 1,
         "type": [
           {
+            "code": "Reference",
+            "targetProfile": [
+              "http://hl7.org/fhir/StructureDefinition/DiagnosticReport"
+            ]
+          },
+          {
             "code": "string"
+          }
+        ],
+        "example": [
+          {
+            "label": "The report of an organism",
+            "valueReference": {
+              "reference": "DiagnosticReport/example"
+            }
           }
         ]
       }

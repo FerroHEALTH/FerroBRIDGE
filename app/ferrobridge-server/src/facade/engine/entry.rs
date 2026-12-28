@@ -26,8 +26,9 @@ use std::borrow::Cow;
 use fhirconnect::engine::arrival::Place;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::groups::Standing;
-use fhirconnect::engine::traverse::groups::holds_unnamed_panels;
+use fhirconnect::engine::traverse::groups::Unnamed;
 use fhirconnect::engine::traverse::groups::reads_names;
+use fhirconnect::engine::traverse::groups::unnamed_events;
 use fhirconnect::engine::traverse::occurrence::occurrences;
 use fhirconnect::resolve::program::Program;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -59,9 +60,9 @@ pub struct Entry {
     standing: Option<Standing>,
     /// The standing that makes its resource say less than the record.
     beside: Option<Standing>,
-    /// Whether it is a laboratory report whose panels the record does not tell
-    /// from the report.
-    unnamed_panels: bool,
+    /// What it says of its events, as a laboratory entry with several that no name
+    /// tells apart.
+    unnamed_events: Option<Unnamed>,
 }
 
 /// Why the entries of a composition cannot be named.
@@ -119,12 +120,12 @@ impl Entry {
         self.beside.and_then(Standing::uncarried)
     }
 
-    /// Whether the entry is a laboratory report of several events that no name
-    /// tells apart ([`holds_unnamed_panels`]), where the program reads those names,
-    /// as one with panels that was stored before release 0.0.47.
+    /// Returns what the entry says of its events when it is a laboratory entry with
+    /// several that no name tells apart ([`unnamed_events`]) and the program reads
+    /// those names, as a report with panels that was stored before release 0.0.47.
     #[must_use]
-    pub const fn has_unnamed_panels(&self) -> bool {
-        self.unnamed_panels
+    pub const fn unnamed_events(&self) -> Option<Unnamed> {
+        self.unnamed_events
     }
 
     /// Whether the entry `part` stands in this one, in the same composition.
@@ -351,10 +352,11 @@ pub fn entries_of(
             admitted: occurrence.is_admitted(),
             standing: occurrence.standing(),
             beside: occurrence.beside(),
-            unnamed_panels: composition
+            unnamed_events: composition
                 .value()
                 .pointer(occurrence.pointer())
-                .is_some_and(|entry| holds_unnamed_panels(entry) && reads_names(program)),
+                .and_then(unnamed_events)
+                .filter(|_| reads_names(program)),
         })
         .collect())
 }
@@ -449,7 +451,7 @@ mod tests {
             admitted: true,
             standing: None,
             beside: None,
-            unnamed_panels: false,
+            unnamed_events: None,
         }
     }
 
@@ -609,7 +611,7 @@ mod tests {
             admitted: true,
             standing: None,
             beside: None,
-            unnamed_panels: false,
+            unnamed_events: None,
         };
         assert_eq!("/", root.identity_path());
         assert_eq!(Some(held.value()), root.item(&held));

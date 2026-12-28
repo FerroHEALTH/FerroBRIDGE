@@ -25,6 +25,8 @@ use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::defaults::Defaults;
 use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::groups::Unnamed;
+use fhirconnect::engine::traverse::groups::unnamed_events;
 use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::engine::traverse::to_openehr;
 use fhirconnect::model::load::load_set;
@@ -409,6 +411,8 @@ fn two_reports_of_one_section_are_each_an_event_of_their_own() -> Result<(), Box
     )?;
     assert!(into.displaced().is_empty(), "{:?}", into.displaced());
     let stored = into.value().document();
+    // Nothing in the record says which of the two is a report, and no release is to be named.
+    assert_eq!(Some(Unnamed::Every), unnamed_events(stored));
     let events: Vec<String> = stored
         .get("content")
         .and_then(serde_json::Value::as_array)

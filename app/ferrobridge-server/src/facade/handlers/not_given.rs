@@ -13,11 +13,13 @@
 //! value. No specification says what such an answer holds: our own design.
 
 use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::groups::Unnamed;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
 
 use crate::facade::engine::entry::Entry;
+use crate::facade::handlers::laboratory_group::unread;
 use crate::facade::ingest::Cause;
 use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
@@ -52,9 +54,9 @@ pub(crate) struct NotGiven {
     entry: String,
     /// The path of the values, where they are below the entry.
     values: Option<String>,
-    /// Whether it is a laboratory report whose panels the record does not tell from
-    /// the report.
-    unnamed_panels: bool,
+    /// What the record says of the groups of results of a laboratory report that it
+    /// does not tell apart.
+    unnamed: Option<Unnamed>,
 }
 
 impl NotGiven {
@@ -89,7 +91,7 @@ impl NotGiven {
             day: day_of(composition),
             entry: entry.path().to_owned(),
             values: values.cloned(),
-            unnamed_panels: entry.has_unnamed_panels(),
+            unnamed: entry.unnamed_events(),
         })
     }
 
@@ -99,13 +101,17 @@ impl NotGiven {
         let of = |before: &str, held: Option<&String>| {
             held.map_or_default(|held| format!(" {before} {held}"))
         };
-        if self.unnamed_panels {
-            return issue.diagnosing(format!(
-                "{} is not given: it is of a laboratory report with panels, and the record does not say which of its results belong to which panel. A report is like this when it was stored before release 0.0.47. To make it readable, send the whole report again with PUT to the DiagnosticReport id it has: a POST would store a second report beside this one. Until then, read the entry {} of the composition {}{} in the CDR{more}",
-                self.named.join(", "),
+        if let Some(unnamed) = self.unnamed {
+            let place = format!(
+                "the entry {} of the composition {}{}",
                 self.entry,
                 self.composition,
                 of("of", self.day.as_ref()),
+            );
+            return issue.diagnosing(format!(
+                "{} is not given: {}{more}",
+                self.named.join(", "),
+                unread(unnamed, "the DiagnosticReport id it has", &place),
             ));
         }
         issue.diagnosing(format!(

@@ -151,7 +151,7 @@ fn names_no_organism(resource: &Value) -> bool {
     untold(resource)
         .0
         .iter()
-        .any(|one| one.starts_with("the organism of a susceptibility result"))
+        .any(|one| one.starts_with("which organism the susceptibility results"))
 }
 
 /// The culture as a release before 0.0.47 stored it, with no name on a group.
@@ -260,10 +260,23 @@ fn untold(resource: &Value) -> (Vec<&str>, Vec<&str>) {
             .filter_map(|tag| tag["extension"].as_array())
             .flatten()
             .filter(|one| one["url"].as_str().is_some_and(|url| url.ends_with(name)))
-            .filter_map(|one| one["valueString"].as_str())
+            .filter_map(|one| {
+                let words = one["valueString"].as_str();
+                words.or_else(|| one["valueReference"]["reference"].as_str())
+            })
             .collect::<Vec<&str>>()
     };
     (of("/not-carried"), of("/carried-in"))
+}
+
+/// The note of `resource` that says that other results belong to it.
+fn belonging(resource: &Value) -> Option<&str> {
+    let mut texts = resource["note"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|note| note["text"].as_str());
+    texts.find(|text| text.starts_with("Susceptibility or other results"))
 }
 
 /// The first report `words` name.
@@ -338,7 +351,10 @@ async fn an_organism_found_or_read_alone_says_that_its_antibiotics_are_in_its_re
     let organism = match_of(&body, "organism-a")?;
     let (missing, place) = untold(organism);
     assert!(missing.contains(&"hasMember"), "{organism}");
-    assert_eq!(report, report_in(&place.join("\n"))?, "{organism}");
+    assert_eq!(vec![report.as_str()], place, "a reference: {organism}");
+    let told =
+        format!("Susceptibility or other results belong to this one. Read them in {report}.");
+    assert_eq!(Some(told.as_str()), belonging(organism), "{organism}");
 
     mount_read(&harness.cdr, VERSION_ONE, &composition).await;
     let id = id_of(&body, "organism-a")?;
@@ -346,7 +362,8 @@ async fn an_organism_found_or_read_alone_says_that_its_antibiotics_are_in_its_re
     assert_eq!(StatusCode::OK, status, "{read}");
     let (missing, place) = untold(&read);
     assert!(missing.contains(&"hasMember"), "{read}");
-    assert_eq!(report, report_in(&place.join("\n"))?, "{read}");
+    assert_eq!(vec![report.as_str()], place, "a reference: {read}");
+    assert_eq!(Some(told.as_str()), belonging(&read), "{read}");
     let (status, given) = get(&harness, &report).await?;
     assert_eq!(StatusCode::OK, status, "{given}");
     Ok(())
@@ -375,6 +392,7 @@ async fn an_organism_without_antibiotics_says_nothing_of_them() -> Result<(), Bo
     assert!(!words(&body).contains("results of its own"), "{body}");
     let organism = match_of(&body, "organism-a")?;
     assert!(!untold(organism).0.contains(&"hasMember"), "{organism}");
+    assert_eq!(None, belonging(organism), "{organism}");
     mount_read(&harness.cdr, VERSION_ONE, &composition).await;
     let id = id_of(&body, "organism-a")?;
     let (status, read) = get(&harness, &format!("Observation/{id}")).await?;
@@ -398,7 +416,8 @@ async fn a_record_from_before_the_names_gives_no_antibiotic_without_a_word()
         "2 matching laboratory results are not given",
         "they may belong to another result",
         "stored before release 0.0.47",
-        "sent again with PUT",
+        "it holds more than one report",
+        "Only when it is one report, send that whole report again with PUT",
         &format!("read the composition {VERSION_ONE} in the CDR"),
     ] {
         assert!(said.contains(part), "{part}: {said}");
@@ -421,7 +440,7 @@ async fn a_panel_without_a_value_warns_only_when_a_result_is_a_susceptibility()
         let said = words(&body);
         assert_eq!(
             warned,
-            said.contains("does not name with them the organism"),
+            said.contains("does not say which organism"),
             "{flag:?}: {said}"
         );
         let antibiotic = match_of(&body, "resistant")?;
@@ -471,7 +490,7 @@ async fn the_id_of_an_antibiotic_from_before_says_where_its_result_is() -> Resul
     assert_eq!(StatusCode::NOT_FOUND, status, "{body}");
     let said = body["issue"][0]["diagnostics"].as_str().ok_or("words")?;
     for part in [
-        "sent again with PUT",
+        "send that whole report again with PUT",
         &format!("read the composition {VERSION_ONE} in the CDR"),
     ] {
         assert!(said.contains(part), "{part}: {said}");
@@ -499,7 +518,7 @@ async fn a_report_from_before_the_names_is_readable_once_it_is_put_to_its_id()
     assert!(matches(&body).is_empty(), "{body}");
     let said = words(&body);
     for part in [
-        "panels",
+        "several groups of results",
         "before release 0.0.47",
         "with PUT",
         "a POST would",
@@ -552,5 +571,71 @@ async fn an_earlier_report_that_its_put_cannot_change_says_where_to_read_it()
         assert!(said.contains(part), "{part}: {said}");
     }
     assert!(!said.contains("as the server gives it"), "{said}");
+    Ok(())
+}
+
+/// Adds to the entry of `composition` the report of another laboratory with one
+/// result, as a document with two reports is stored.
+fn with_another_report(mut composition: Value) -> Result<Value, Box<dyn Error>> {
+    let events = composition["content"][0]["data"]["events"]
+        .as_array_mut()
+        .ok_or("the events")?;
+    let mut other = events.first().ok_or("the report")?.clone();
+    let (mut said, mut nodes) = (false, Vec::new());
+    analytes(&other, &mut nodes);
+    assert_eq!(1, nodes.len(), "the report has one result of its own");
+    for item in other["data"]["items"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .filter(|item| item["archetype_node_id"] == ANALYTE)
+        .filter_map(|item| item["items"].as_array_mut())
+        .flatten()
+        .filter(|item| item["archetype_node_id"] == "at0024")
+    {
+        item["value"]["defining_code"]["code_string"] = "another-test".into();
+        said = true;
+    }
+    assert!(said, "the result has a name");
+    events.push(other);
+    Ok(composition)
+}
+
+#[tokio::test]
+async fn one_of_two_reports_in_an_entry_is_told_as_such_and_never_replaces_the_other()
+-> Result<(), Box<dyn Error>> {
+    // A panel with its name shows that this release or a later one stored the entry.
+    for (group, is_named) in [(diagnostic_report(), false), (culture()?, true)] {
+        let harness = annex_x().await?;
+        let stood = with_another_report(composition_of(&harness, &group))?;
+        mount_rows(&harness.cdr, &[entry_row(&stood, group.archetype)?]).await;
+        mount_read(&harness.cdr, VERSION_ONE, &stood).await;
+        let (status, body) = get(&harness, &format!("{REPORTS}{SUBJECT}")).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        assert!(matches(&body).is_empty(), "{body}");
+        let said = words(&body);
+        assert!(said.contains("holds more than one report"), "{said}");
+        for part in ["0.0.47", "PUT"] {
+            assert_eq!(!is_named, said.contains(part), "{part}: {said}");
+        }
+        let named = report_in(&said)?;
+        let (status, read) = get(&harness, &named).await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{read}");
+
+        let (status, body) = put(&harness, &named, group.resource.clone()).await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+        let said = body["issue"][0]["diagnostics"].as_str().ok_or("words")?;
+        for part in [
+            "one of another laboratory",
+            &format!("Read the composition {VERSION_ONE} in the CDR"),
+        ] {
+            assert!(said.contains(part), "{part}: {said}");
+        }
+        let requests = harness.cdr.received_requests().await.unwrap_or_default();
+        assert!(
+            requests.iter().all(|one| one.method.as_str() != "PUT"),
+            "nothing is written"
+        );
+    }
     Ok(())
 }

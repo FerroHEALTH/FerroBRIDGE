@@ -158,7 +158,7 @@ impl Groups {
                 &self.susceptible,
                 IssueType::Incomplete,
                 format!(
-                    "susceptibility results are given here, and the record does not name with them the organism they are of. {}",
+                    "results given here are of a panel or a report with susceptibility results, and the record does not say which organism those are of. {}",
                     read_in(&self.susceptible),
                 ),
             ),

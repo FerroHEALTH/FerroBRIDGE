@@ -29,7 +29,7 @@ use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::identity::ROOT_PATH;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::traverse::error::EngineError;
-use fhirconnect::engine::traverse::groups::holds_unnamed_panels;
+use fhirconnect::engine::traverse::groups::unnamed_events;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -251,7 +251,8 @@ impl Ingest<'_> {
     /// Returns a `404` when the standing version no longer holds the entry, or
     /// when it is about somebody else than the patient ([`about_another`]) or is
     /// no resource of the mapping ([`not_admitted`]); a `422` when the entry
-    /// answers as more than one resource ([`super::several::refuse`]); the
+    /// answers as more than one resource ([`super::several::refuse`]) or can hold
+    /// another report than the one sent ([`super::several::refuse_left_out`]); the
     /// refusal of [`next`]; that of [`stays_itself`]; a `422` naming each element the resource would
     /// change outside its entry, where other content shares it; and one naming
     /// each it leaves out that the record states and that cannot be removed here
@@ -284,19 +285,24 @@ impl Ingest<'_> {
         if !target.is_admitted() {
             if target.standing().is_some() {
                 let report = String::from("the DiagnosticReport of the same composition");
-                let place = if holds_unnamed_panels(standing.value()) {
-                    Place::Earlier {
+                let place = match unnamed_events(standing.value()) {
+                    Some(unnamed) => Place::Unread {
                         report,
                         composition: revision.preceding.value().to_owned(),
-                    }
-                } else {
-                    Place::Report(report)
+                        unnamed,
+                    },
+                    None => Place::Report(report),
                 };
                 return Err(of_another_result("the resource to update", &place));
             }
             return Err(not_admitted("the resource to update"));
         }
         super::several::refuse(program, &target, &standing)?;
+        super::several::refuse_left_out(
+            program,
+            (&standing, &target, revision.preceding),
+            sent.built,
+        )?;
         let kept = self
             .with_quoted(program, (&standing, &target), sent)
             .await?;
@@ -444,14 +450,14 @@ const SHARED: &str = "belongs to the whole composition, and other content of it 
 /// Returns why an update of `target` cannot change or leave out an element other
 /// content of the composition `version` shares.
 ///
-/// A report whose panels the record does not tell apart is read by nobody, so the
-/// server gives no value to send again.
+/// A report whose groups of results the record does not tell apart is read by nobody,
+/// so the server gives no value to send again.
 fn shared(target: &Entry, version: &ObjectVersionId) -> Cow<'static, str> {
-    if !target.has_unnamed_panels() {
+    if target.unnamed_events().is_none() {
         return Cow::Borrowed(SHARED);
     }
     Cow::Owned(format!(
-        "is not as the record has it, and other content of the composition shares it, so nothing is changed. This report was stored before release 0.0.47, and it cannot be made readable this way: read it in the CDR, in the composition {}, or have the application that wrote it change the record",
+        "is not as the record has it, and other content of the composition shares it, so nothing is changed. The record does not say which of its groups of results is this report, and the report cannot be made readable this way: read it in the CDR, in the composition {}, or have the application that wrote it change the record",
         version.value()
     ))
 }

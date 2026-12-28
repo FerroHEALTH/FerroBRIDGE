@@ -6,15 +6,12 @@
 //!
 //! No specification governs the split between the two: our own design.
 
-use std::collections::BTreeSet;
-
 use fhirconnect::engine::library::request::Standing;
 
 use crate::cdr::CdrClient;
 use crate::facade::Facade;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::laboratory_group::Place;
-use crate::facade::handlers::laboratory_group::read_in;
 use crate::facade::handlers::not_given::NotGiven;
 use crate::facade::handlers::read::binding;
 use crate::facade::handlers::render;
@@ -118,9 +115,8 @@ impl Mapped {
         let Some(uncarried) = entry.uncarried() else {
             return;
         };
-        let place = place.map(|place| read_in(&BTreeSet::from([place])));
         for found in matches {
-            subset::mark_beside(&mut found.resource, uncarried, place.clone());
+            subset::mark_beside(&mut found.resource, uncarried, place.as_ref());
         }
     }
 }

@@ -35,9 +35,11 @@ const PANEL: &str = "Panel of results";
 /// The element of a FHIR `Observation` that lists the results that belong to it.
 pub const HAS_MEMBER: &str = "hasMember";
 
-/// The code systems of a flag of a result whose codes [`SUSCEPTIBILITIES`] are.
-const FLAG_SYSTEMS: [&str; 2] = [
+/// The code systems of a flag of a result whose codes [`SUSCEPTIBILITIES`] are, the
+/// one of HL7 v3 by its URL and by the OID a CDA document names it by.
+const FLAG_SYSTEMS: [&str; 3] = [
     "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+    "urn:oid:2.16.840.1.113883.5.83",
     "http://terminology.hl7.org/CodeSystem/v2-0078",
 ];
 
@@ -96,7 +98,7 @@ impl Standing {
                 Some("the result this one may belong to, which the record does not name")
             }
             Self::Susceptibility => Some(
-                "the organism of a susceptibility result, which the record does not name with it",
+                "which organism the susceptibility results of this panel or report are of, which the record does not say",
             ),
             Self::Alone | Self::Member | Self::Untold => None,
         }
@@ -163,13 +165,69 @@ pub(super) fn beside(standings: &BTreeMap<String, Standing>, place: &str) -> Opt
         .filter(|standing| standing.uncarried().is_some())
 }
 
-/// Whether a laboratory report in `node` has several events that no name tells
-/// apart, so nothing says which of them is the report and which a panel.
+/// What a laboratory entry with several events that no name tells apart says of
+/// where it comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Unnamed {
+    /// No event has the name of a panel. Release 0.0.46 or an earlier one stored a report
+    /// with panels so, another application may write one so, and several reports
+    /// of one document are stored so. The record does not tell the three apart.
+    Every,
+    /// Another event has the name of a panel, so the entry was stored with names, and
+    /// the events without one are no panels of one report.
+    Beside,
+}
+
+/// Returns what the laboratory reports in `node` say of their events when one has
+/// several that no name tells apart, so nothing says which of them the report is;
+/// `None` when none has.
 #[must_use]
-pub fn holds_unnamed_panels(node: &Value) -> bool {
+pub fn unnamed_events(node: &Value) -> Option<Unnamed> {
     reports(node)
         .into_iter()
-        .any(|(_, report)| has_several_unnamed(report))
+        .filter(|(_, report)| has_several_unnamed(report))
+        .map(|(_, report)| {
+            if events(report).iter().any(is_panel) {
+                Unnamed::Beside
+            } else {
+                Unnamed::Every
+            }
+        })
+        .max()
+}
+
+/// Whether the laboratory entry `standing` holds an event or a result that `next`
+/// does not, each known by its code and counted, so putting `next` in its place takes
+/// that out of the record.
+#[must_use]
+pub fn leaves_out(standing: &Value, next: &Value) -> bool {
+    let next = counted(next);
+    counted(standing)
+        .iter()
+        .any(|(held, count)| next.get(held).is_none_or(|sent| sent < count))
+}
+
+/// The code of an element with its code system, or its words.
+type Coded<'v> = (Option<&'v str>, &'v str);
+
+/// Returns how often the laboratory entries in `node` hold each event, by its test
+/// name, and each result, by that and its analyte name.
+fn counted(node: &Value) -> BTreeMap<(Option<Coded<'_>>, Option<Option<Coded<'_>>>), usize> {
+    let mut found = BTreeMap::new();
+    for (_, report) in reports(node) {
+        for event in events(report) {
+            let test = code_in(items(event), "at0005");
+            let results = items(event)
+                .iter()
+                .filter(|item| holds(item, ANALYTE))
+                .map(|result| Some(code_in(items_of(result), "at0024")));
+            for held in std::iter::once(None).chain(results) {
+                let count: &mut usize = found.entry((test, held)).or_default();
+                *count = count.saturating_add(1);
+            }
+        }
+    }
+    found
 }
 
 /// Whether `program` tells the event of a panel from the one of its report by the
@@ -266,10 +324,15 @@ fn name_of(event: &Value) -> Option<&str> {
     event.pointer("/name/value").and_then(Value::as_str)
 }
 
+/// Whether the name of `event` is one of a panel.
+fn is_panel(event: &Value) -> bool {
+    matches!(name_of(event), Some(GROUP | PANEL))
+}
+
 /// Whether several events of the entry `report` have no name of a panel.
 fn has_several_unnamed(report: &Value) -> bool {
-    let unnamed = |event: &&Value| !matches!(name_of(event), Some(GROUP | PANEL));
-    events(report).iter().filter(unnamed).count() > 1
+    let unnamed = events(report).iter().filter(|event| !is_panel(event));
+    unnamed.count() > 1
 }
 
 /// Returns the place of the one result among `results` that carries the code of
@@ -322,7 +385,7 @@ fn is_susceptibility(flag: &Value) -> bool {
 
 /// Returns the code the element `node_id` among `items` states with its code
 /// system, or its words where it has no code.
-fn code_in<'v>(items: &'v [Value], node_id: &str) -> Option<(Option<&'v str>, &'v str)> {
+fn code_in<'v>(items: &'v [Value], node_id: &str) -> Option<Coded<'v>> {
     let value = items
         .iter()
         .find(|item| item.get("archetype_node_id").and_then(Value::as_str) == Some(node_id))?
@@ -345,11 +408,63 @@ mod tests {
     use super::FLAG_SYSTEMS;
     use super::GROUP;
     use super::PANEL;
+    use super::SUSCEPTIBILITIES;
     use super::Standing;
-    use super::holds_unnamed_panels;
+    use super::Unnamed;
+    use super::leaves_out;
     use super::standings;
+    use super::unnamed_events;
     use serde_json::Value;
     use serde_json::json;
+    use std::collections::BTreeSet;
+
+    /// The codes below `heading` in `system`, at any depth.
+    fn below(system: &Value, heading: &str) -> BTreeSet<String> {
+        let concepts = system["concept"].as_array().expect("the concepts");
+        let mut found = BTreeSet::new();
+        let mut headings = vec![heading.to_owned()];
+        while let Some(heading) = headings.pop() {
+            for concept in concepts {
+                let is_below = concept["property"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|one| one["code"] == "subsumedBy" && one["valueCode"] == heading.as_str());
+                let code = concept["code"].as_str().expect("a code").to_owned();
+                if is_below && found.insert(code.clone()) {
+                    headings.push(code);
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn the_susceptibilities_are_the_codes_of_the_value_set_of_hl7() {
+        let vendored = |name: &str| -> Value {
+            let path = format!(
+                "{}/../../tools/fhir-codegen/vendor/hl7.terminology/package/{name}.json",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let text = std::fs::read_to_string(path).expect("the vendored file is there");
+            serde_json::from_str(&text).expect("the vendored file is JSON")
+        };
+        let set = vendored("ValueSet-v3-ObservationInterpretationSusceptibility");
+        let include = &set["compose"]["include"];
+        assert_eq!(FLAG_SYSTEMS[0], include[0]["system"]);
+        let filter = &include[0]["filter"][0];
+        assert_eq!(
+            (&json!("concept"), &json!("is-a")),
+            (&filter["property"], &filter["op"])
+        );
+        let heading = filter["value"].as_str().expect("the heading");
+        let codes = below(
+            &vendored("CodeSystem-v3-ObservationInterpretation"),
+            heading,
+        );
+        let held: BTreeSet<String> = SUSCEPTIBILITIES.map(String::from).into();
+        assert_eq!(codes, held);
+    }
 
     /// An element `node_id` that states the code `code`.
     fn coded(node_id: &str, code: &str) -> Value {
@@ -477,14 +592,51 @@ mod tests {
             ],
             standing(&events)
         );
-        assert!(holds_unnamed_panels(&composition(&events)));
+        assert_eq!(Some(Unnamed::Every), unnamed_events(&composition(&events)));
+    }
+
+    #[test]
+    fn a_named_panel_beside_several_unnamed_events_shows_that_names_were_stored() {
+        let report = || event("Any event", "report", &["potassium"]);
+        let panel = event(PANEL, "panel", &["one"]);
+        let held = |events: &[Value]| unnamed_events(&composition(events));
+        assert_eq!(
+            Some(Unnamed::Beside),
+            held(&[report(), report(), panel.clone()])
+        );
+        assert_eq!(None, held(&[report(), panel]));
+    }
+
+    #[test]
+    fn an_entry_leaves_out_an_event_or_a_result_that_the_other_holds_more_often() {
+        let one = event("Any event", "report", &["potassium"]);
+        let panel = event("Any event", "panel", &["one", "other"]);
+        let fewer = event("Any event", "panel", &["one"]);
+        let stood = composition(&[one.clone(), panel.clone()]);
+        let mut named = panel.clone();
+        named["name"]["value"] = json!(PANEL);
+        for (next, expected) in [
+            (vec![panel.clone(), one.clone()], false),
+            (vec![one.clone(), named], false),
+            (vec![one.clone()], true),
+            (vec![one.clone(), fewer], true),
+        ] {
+            assert_eq!(
+                expected,
+                leaves_out(&stood, &composition(&next)),
+                "{next:?}"
+            );
+        }
+        // Two laboratories can report one test, each with a result of its own.
+        let twice = composition(&[one.clone(), one.clone()]);
+        assert!(leaves_out(&twice, &composition(&[one])));
     }
 
     #[test]
     fn a_report_of_one_event_says_nothing_of_a_group() {
         let events = [event("Any event", "culture", &["culture", "antibiotic"])];
         assert_eq!(Vec::<Standing>::new(), standing(&events));
-        assert!(!holds_unnamed_panels(&composition(&events)));
+        assert_eq!(None, unnamed_events(&composition(&events)));
     }
 
     #[test]

@@ -168,26 +168,40 @@ when the report is withdrawn or cancelled.
 
 The event of a panel is told from the one of the report by its name, `Panel of results`, or
 `Result with results of its own` where the panel has a value. A report with panels that was stored
-before v0.0.47 has no such names. A read refuses it, and the answer says why and names its id. To
-make it readable, send the whole report again with `PUT` to that id. A second `POST` stores another
-report and leaves the old one, with its results, as it is. The `PUT` is refused when the composition holds
-other content too and the report as sent changes a value they share. The report cannot be made readable
-that way: read it in the CDR, or have the application that wrote it change the record.
+before v0.0.47 has no such names.
+
+An entry with several groups of results and no such names can also be of another application, or hold
+several reports: a document with two reports stores each as an event of one entry. The record does not
+tell these apart, so a read refuses the entry, and the answer says so and names the id of the report.
+
+- When it is one report, send that whole report again with `PUT` to that id. It can then be read. A
+  second `POST` stores another report and leaves the old one, with its results, as it is.
+- When it holds more than one report, read the composition the answer names in the CDR. The answer does not
+  advise a `PUT` when a panel in the entry has its name, since the entry then holds more than one report
+  or is of another application.
+
+A `PUT` takes the place of the whole entry, so FerroBRIDGE refuses one that leaves out a result
+that stands there: it may be of the report of another laboratory. It also refuses the `PUT` when the
+composition holds other content too and the report as sent changes a value they share. Read such a report
+in the CDR, or have the application that wrote it change the record.
 
 A search for `Observation` with the set `annex-x` gives an organism and leaves out its antibiotic
 results, since such a result alone does not say which organism it is about. The answer says how many
 it left out and names their `DiagnosticReport`. A read of the id of an antibiotic result that an
 earlier release gave out answers `404` and names the report too.
 
-An organism found by a search or read by its id has no `hasMember`. When it has antibiotic results, it
-carries the tag `SUBSETTED`, whose extensions name `hasMember` and the report that lists them
+An organism found by a search or read by its id has no `hasMember`. When it has antibiotic results, a
+`note` says so and names the report that lists them. FerroBRIDGE takes that note out when the resource is
+sent back, so it is never stored as a comment of the laboratory. The resource also
+carries the tag `SUBSETTED`, whose extensions name `hasMember` and refer to that report
 ([when the record holds more](../integrate/fhir-facade.md#when-the-record-holds-more)). A search
 also warns of it.
 
 Two more kinds of results are given with the same tag, and with a warning in a search:
 
-- results of a report with panels that was stored before v0.0.47, where nothing shows that they
-  belong to an organism. The organisms of such a report are known by their code too, so their
+- results of an entry with several groups that have no names, such as a report with panels from
+  before v0.0.47, where nothing shows that they
+  belong to an organism. The organisms of such an entry are known by their code too, so their
   antibiotic results are left out as above;
 - susceptibility results of which the record does not name the organism: those of a panel without a
   value, and those the report lists by themselves. The `DiagnosticReport` that holds them carries the tag
@@ -199,7 +213,7 @@ such as `S`, `I`, `R`, `NS` or `SDD`. In a panel one such result is enough for a
 that code is missed, such as an MIC that has a value and no interpretation, or `resistant` as the value
 alone. Nothing warns of it then.
 
-Until a report from before v0.0.47 is sent again, each of these answers names the composition to read in the CDR.
+Where no read gives the report, each of these answers names the composition to read in the CDR.
 
 `_include=DiagnosticReport:result` gives the groups and not the results they list. Read those by the
 references in `hasMember`.

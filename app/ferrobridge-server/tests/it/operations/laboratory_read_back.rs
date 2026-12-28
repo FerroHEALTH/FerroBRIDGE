@@ -369,7 +369,7 @@ fn a_susceptibility_of_a_panel_without_a_value_is_told_beside_the_report()
         for (set, files, context) in SETS {
             let mut stored = store(set, &bundle)?;
             let grouped = outcome(&answered(files, context, &stored)?)?;
-            assert!(!grouped.contains("the organism of"), "{set}: {grouped}");
+            assert!(!grouped.contains("which organism"), "{set}: {grouped}");
             for event in stored["content"][0]["data"]["events"]
                 .as_array_mut()
                 .ok_or("the events")?
@@ -381,7 +381,7 @@ fn a_susceptibility_of_a_panel_without_a_value_is_told_beside_the_report()
             let said = outcome(&answered(files, context, &stored)?)?;
             assert_eq!(
                 told,
-                said.contains("the organism of a susceptibility result"),
+                said.contains("which organism the susceptibility results"),
                 "{set} {flag}: {said}"
             );
         }

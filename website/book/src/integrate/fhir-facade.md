@@ -459,7 +459,7 @@ To see what is missing, read the extensions of the tag:
 | Extension | What it says |
 |---|---|
 | `https://ferrobridge.eu/fhir/StructureDefinition/not-carried` | what the resource does not carry, never its value: the openEHR path of one element, or `hasMember` or words for a laboratory result that belongs with others |
-| `https://ferrobridge.eu/fhir/StructureDefinition/carried-in` | where to read a laboratory result together with the results it belongs with: the name of the `DiagnosticReport`, or the composition when no read gives that report |
+| `https://ferrobridge.eu/fhir/StructureDefinition/carried-in` | where to read a laboratory result together with the results it belongs with: a `valueReference` to the `DiagnosticReport`, or a `valueString` that names the composition when no read gives that report |
 | `https://ferrobridge.eu/fhir/StructureDefinition/later-draft` | an unfinished version stands above the one you read |
 
 To read the value itself, ask the openEHR server for the version in `meta.source`.

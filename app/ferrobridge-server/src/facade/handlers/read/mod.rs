@@ -38,7 +38,6 @@ use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::Body;
 use crate::facade::handlers::laboratory_group::Held;
-use crate::facade::handlers::laboratory_group::read_in;
 use crate::facade::handlers::laboratory_group::report_of;
 use crate::facade::handlers::not_given::NotGiven;
 use crate::facade::handlers::render;
@@ -498,8 +497,7 @@ impl Placed {
             )
         })?;
         if let Some(uncarried) = entry.uncarried() {
-            let place = place.map(|place| read_in(&BTreeSet::from([place])));
-            subset::mark_beside(&mut rendered.body, uncarried, place);
+            subset::mark_beside(&mut rendered.body, uncarried, place.as_ref());
         }
         if read.later_draft {
             subset::mark_later_draft(&mut rendered.body);

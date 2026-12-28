@@ -101,9 +101,14 @@ refused, and the answer names its id. To make it readable, send the whole report
 that id. A second `POST` stores another report and leaves the old one as it is. Until then, read the
 report in the CDR, in the composition the answer names.
 
+A document with two reports is refused in the same way, whichever release stored it, and the record
+does not show the difference. Send a `PUT` only for an entry that is one report. A `PUT` that leaves out a
+result the entry holds is refused, so it cannot take the report of another laboratory out of
+the record.
+
 With `annex-x`, a search for `Observation` still gives an organism, and no longer gives its
 antibiotic results by themselves. The answer says how many it left out and names their
-`DiagnosticReport`. An organism that has antibiotic results says so with the tag
+`DiagnosticReport`. An organism that has antibiotic results says so in a `note` and with the tag
 `SUBSETTED`. A client that reads antibiotic results that way has to read the report
 ([Laboratory reports](../evaluate/laboratory-mapping.md#a-panel-and-its-results)).
 
