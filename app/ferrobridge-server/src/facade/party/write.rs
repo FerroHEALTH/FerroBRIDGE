@@ -245,15 +245,6 @@ async fn kept(
         .await
         .map_err(|error| Refusal::from(party::unrendered(&error, &accepted)))?;
     party::ehds::typed_identifiers(loaded, document, Some(shown.value()))?;
-    let mut ended = party::ended::issues(document, Some(shown.value()), missing, now);
-    let party::ended::TakenOut {
-        refused: held,
-        stays,
-    } = party::ended::taken_out(document, shown.value(), missing, now);
-    ended.extend(held);
-    if !ended.is_empty() {
-        return Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, ended).into());
-    }
     let base = facade
         .translator()
         .run(Direction::ToOpenehr, |terminology| {
@@ -273,6 +264,21 @@ async fn kept(
             }
             refused(ferrohealth_server::run::chain(&error))
         })?;
+    let unkept = self::missing(facade, loaded, shown.value(), &base).await?;
+    let sent = party::ended::Party { document, missing };
+    let given = party::ended::Party {
+        document: shown.value(),
+        missing: &unkept,
+    };
+    let mut ended = party::ended::issues(sent, Some(given), now);
+    let party::ended::TakenOut {
+        refused: held,
+        stays,
+    } = party::ended::taken_out(sent, given, now);
+    ended.extend(held);
+    if !ended.is_empty() {
+        return Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, ended).into());
+    }
     let base = sourced(loaded, base.value(), uid)?;
     let merged = merged(
         loaded.index(),
@@ -494,9 +500,11 @@ async fn prepared(
     let mut unkept = party::unkept::issues(inbound.document(), &missing);
     if id.is_none() {
         unkept.extend(party::ended::issues(
-            inbound.document(),
+            party::ended::Party {
+                document: inbound.document(),
+                missing: &missing,
+            },
             None,
-            &missing,
             now,
         ));
     }

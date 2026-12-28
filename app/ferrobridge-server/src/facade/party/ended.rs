@@ -32,22 +32,26 @@ const LISTS: [(&str, &str); 2] = [("address", "address"), ("telecom", "number")]
 /// The members of an address or a number that do not say where it is.
 const ABOUT: [&str; 3] = ["period", "use", "extension"];
 
-/// Returns an issue for each address and number of the party `document` whose
+/// A party resource with the elements of it that the record has no place for.
+#[derive(Clone, Copy)]
+pub(crate) struct Party<'a> {
+    /// The resource, as a client sent it or as the server gives it.
+    pub(crate) document: &'a Value,
+    /// What the mapping stores nothing of when that resource is written.
+    pub(crate) missing: &'a [Missing],
+}
+
+/// Returns an issue for each address and number of the party `sent` whose
 /// `period` is over at `now`, but for the ones an update repeats from `shown`, the
-/// resource as the server gives it before the update, and the ones of which `missing`,
-/// what the record has no place for, leaves nothing.
-pub(crate) fn issues(
-    document: &Value,
-    shown: Option<&Value>,
-    missing: &[Missing],
-    now: &Timestamp,
-) -> Vec<Issue> {
-    let kind = kind(document);
+/// resource as the server gives it before the update, and the ones of which the record
+/// holds nothing.
+pub(crate) fn issues(sent: Party<'_>, shown: Option<Party<'_>>, now: &Timestamp) -> Vec<Issue> {
+    let kind = sent.kind();
     let mut found = Vec::new();
     for (list, what) in LISTS {
-        let sent = held(document, list, missing);
-        let shown = shown.map_or_default(|shown| items(shown, list));
-        for (place, item) in unrepeated(&sent, shown) {
+        let sent = sent.held(list);
+        let shown = shown.map_or_default(|shown| shown.held(list));
+        for (place, item) in unrepeated(&sent, &shown) {
             let path = format!("{kind}.{list}[{place}].period");
             if says_where(item) {
                 found.extend(issue(item, &path, what, now));
@@ -67,22 +71,16 @@ pub(crate) struct TakenOut {
     pub(crate) stays: Vec<Warning>,
 }
 
-/// Returns what `document`, an update of `shown`, says otherwise of the `period` of an
-/// address or a number that it repeats, at `now`, `missing` being what the record has no
-/// place for.
-pub(crate) fn taken_out(
-    document: &Value,
-    shown: &Value,
-    missing: &[Missing],
-    now: &Timestamp,
-) -> TakenOut {
-    let kind = kind(document);
+/// Returns what `sent`, an update of `shown`, says otherwise of the `period` of an
+/// address or a number that it repeats, at `now`.
+pub(crate) fn taken_out(sent: Party<'_>, shown: Party<'_>, now: &Timestamp) -> TakenOut {
+    let kind = sent.kind();
     let mut found = TakenOut::default();
     for (list, what) in LISTS {
-        let sent = held(document, list, missing);
-        for (place, item, period) in reopened(&sent, items(shown, list), now) {
+        let (sent, shown) = (sent.held(list), shown.held(list));
+        for (place, item, period) in reopened(&sent, &shown, now) {
             let path = format!("{kind}.{list}[{place}].period");
-            if is_over(item.get("period"), now) != Some(false) {
+            if !says_where(item) || is_over(item.get("period"), now) != Some(false) {
                 continue;
             }
             if is_over(Some(period), now) == Some(true) {
@@ -102,14 +100,6 @@ pub(crate) fn taken_out(
     found
 }
 
-/// Returns the type of the resource `document`.
-fn kind(document: &Value) -> &str {
-    document
-        .get("resourceType")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-}
-
 /// Returns the items of the list `name` of `resource`.
 fn items<'v>(resource: &'v Value, name: &str) -> &'v [Value] {
     resource
@@ -118,30 +108,44 @@ fn items<'v>(resource: &'v Value, name: &str) -> &'v [Value] {
         .unwrap_or_default()
 }
 
-/// Returns each item of the list `name` of `document` with its `period` and what the
-/// record holds of the rest, `missing` naming what it does not.
-///
-/// A program fills in members that the record has no place for, such as the `use` `home`
-/// or a `rank`. The server never gives those, so an item is held against the shown ones
-/// without them.
-fn held(document: &Value, name: &str, missing: &[Missing]) -> Vec<Value> {
-    let kind = kind(document);
-    let kept = |(place, item): (usize, &Value)| {
-        let path = format!("{kind}.{name}[{place}]");
-        let is_missing = missing.iter().any(|missing| missing.path() == path);
-        let members = item.as_object().into_iter().flatten();
-        let kept = members.filter_map(|(member, value)| match member.as_str() {
-            "period" => Some((member.clone(), value.clone())),
-            "id" => None,
-            _ if is_missing => None,
-            _ => Some((
-                member.clone(),
-                stored(value, &format!("{path}.{member}"), missing)?,
-            )),
-        });
-        Value::Object(kept.collect())
-    };
-    items(document, name).iter().enumerate().map(kept).collect()
+impl Party<'_> {
+    /// Returns the type of the resource.
+    fn kind(&self) -> &str {
+        self.document
+            .get("resourceType")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    }
+
+    /// Returns each item of the list `name` with its `period` and what the record holds
+    /// of the rest.
+    ///
+    /// A program fills in members that the record has no place for, such as the `use`
+    /// `home` or a `rank`, and the server gives one itself, the `use` `mobile`. So what
+    /// is sent and what was shown are held against each other without them.
+    fn held(&self, name: &str) -> Vec<Value> {
+        let (kind, missing) = (self.kind(), self.missing);
+        let kept = |(place, item): (usize, &Value)| {
+            let path = format!("{kind}.{name}[{place}]");
+            let is_missing = missing.iter().any(|missing| missing.path() == path);
+            let members = item.as_object().into_iter().flatten();
+            let kept = members.filter_map(|(member, value)| match member.as_str() {
+                "period" => Some((member.clone(), value.clone())),
+                "id" => None,
+                _ if is_missing => None,
+                _ => Some((
+                    member.clone(),
+                    stored(value, &format!("{path}.{member}"), missing)?,
+                )),
+            });
+            Value::Object(kept.collect())
+        };
+        items(self.document, name)
+            .iter()
+            .enumerate()
+            .map(kept)
+            .collect()
+    }
 }
 
 /// Returns what the record holds of `value`, at `path`, `None` when it holds nothing.
@@ -282,6 +286,7 @@ mod tests {
     use fhir_types::codec::Value;
     use jiff::Timestamp;
 
+    use super::Party;
     use super::issues;
     use super::taken_out;
 
@@ -317,10 +322,18 @@ mod tests {
         "2026-12-27T12:00:00Z".parse().expect("a moment")
     }
 
+    /// The party `document`, of which the record holds everything.
+    fn whole(document: &Value) -> Party<'_> {
+        Party {
+            document,
+            missing: &[],
+        }
+    }
+
     /// The paths refused of `sent` on 27 December 2026 over `shown`.
     fn refused(sent: Vec<Value>, shown: Option<Vec<Value>>) -> Vec<String> {
         let shown = shown.map(patient);
-        issues(&patient(sent), shown.as_ref(), &[], &noon())
+        issues(whole(&patient(sent)), shown.as_ref().map(whole), &noon())
             .iter()
             .flat_map(|issue| issue.locations().to_vec())
             .collect()
@@ -377,7 +390,7 @@ mod tests {
             "RelatedPerson",
         ] {
             let sent = party(kind, vec![address("Oudstede", Some("2019"))]);
-            let paths: Vec<_> = issues(&sent, None, &[], &noon())
+            let paths: Vec<_> = issues(whole(&sent), None, &noon())
                 .iter()
                 .flat_map(|issue| issue.locations().to_vec())
                 .collect();
@@ -392,7 +405,7 @@ mod tests {
             address("Nieuwstede", Some("2999")),
         ]);
         let told = |sent: Vec<Value>| {
-            let said = taken_out(&patient(sent), &shown, &[], &noon());
+            let said = taken_out(whole(&patient(sent)), whole(&shown), &noon());
             let refused = said.refused.iter();
             let refused = refused.flat_map(|issue| issue.locations().to_vec());
             let stays = said.stays.iter();
@@ -420,9 +433,13 @@ mod tests {
         if let Value::Object(ref mut members) = again {
             members.insert(String::from("period"), Value::Object(since));
         }
-        let said = taken_out(&patient(vec![again]), &twice, &[], &noon());
+        let said = taken_out(whole(&patient(vec![again])), whole(&twice), &noon());
         assert!(said.refused.is_empty(), "the one that holds is meant");
-        let said = taken_out(&patient(vec![open(), open()]), &twice, &[], &noon());
+        let said = taken_out(
+            whole(&patient(vec![open(), open()])),
+            whole(&twice),
+            &noon(),
+        );
         assert_eq!(1, said.refused.len(), "one of the two lost its end");
     }
 }

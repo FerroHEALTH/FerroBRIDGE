@@ -532,3 +532,40 @@ async fn an_address_that_stands_twice_is_taken_out_whole_or_not_at_all()
     }
     Ok(())
 }
+
+/// The `use` of a mobile number is the server's own word: the record holds the number and
+/// no `use`. One that ended is the same number with it, without it and with another one
+/// (#3515).
+#[tokio::test]
+async fn the_end_of_a_mobile_number_is_not_taken_out_unseen() -> Result<(), Box<dyn Error>> {
+    let mut person = standing();
+    person["contacts"][1]["time_validity"] = until("2019", true);
+    for with_use in [Some("mobile"), Some("home"), None] {
+        let (status, answer, sent) = updated(&person, |resource| {
+            let mobile = resource["telecom"][1].as_object_mut()?;
+            mobile.remove("period")?;
+            let given = mobile.remove("use")?;
+            assert_eq!("mobile", given, "the server gives it");
+            if let Some(code) = with_use {
+                mobile.insert(String::from("use"), json!(code));
+            }
+            Some(())
+        })
+        .await?;
+        assert_eq!(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            status,
+            "{with_use:?}: {answer}"
+        );
+        assert_eq!(
+            vec!["Patient.telecom[1].period"],
+            refused(&answer),
+            "{with_use:?}: {answer}"
+        );
+        assert_eq!(None, sent, "nothing is written");
+    }
+    let (status, answer, sent) = updated(&person, |_resource| Some(())).await?;
+    assert_eq!(StatusCode::OK, status, "{answer}");
+    assert_eq!(Some(unversioned(person)), sent, "nothing changed");
+    Ok(())
+}
