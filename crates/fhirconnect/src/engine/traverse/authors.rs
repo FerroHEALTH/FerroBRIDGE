@@ -131,7 +131,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let Some(literal) = text("reference") else {
             return Ok(true);
         };
-        let named = self.named_party(mapping, literal, || Ok(nobody()))?;
+        let named = self.named_party(mapping, literal, || {
+            Ok(Self::logical_party(mapping, Some(entry))?.unwrap_or_else(nobody))
+        })?;
         Ok(matches!(named, Named::Party(..)))
     }
 }
