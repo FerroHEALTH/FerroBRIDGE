@@ -17,6 +17,7 @@ use crate::engine::outcome::Warning;
 use crate::engine::recurrence::Cardinality;
 use crate::engine::recurrence::Placement;
 use crate::engine::rm::RmValue;
+use crate::model::ast::keyword::DataType;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::derive;
 use crate::resolve::program::mapping::Derived;
@@ -346,7 +347,14 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let joins = self.direction == Direction::OpenehrToFhir
             && matches!(*mapping.method(), Method::Programmed { ref code, .. }
                 if self.seams.functions().joins(code));
-        if placement.lossy() && !joins {
+        // Each participation is one of its own in the list the context holds.
+        let is_listed = mapping.data_type() == Some(DataType::None)
+            && !mapping.followed_by().is_empty()
+            && mapping
+                .followed_by()
+                .iter()
+                .all(|inner| matches!(*inner.method(), Method::Participation { .. }));
+        if placement.lossy() && !joins && !is_listed {
             let location = self.locate(mapping, &parent.fhir);
             self.warnings.push(Warning::new(
                 Loss::LastOfMany {
@@ -361,7 +369,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             let taken = placement.slots().get(position).copied().flatten();
             bindings.push(self.bind(mapping, parent, input, &axes, taken)?);
         }
-        if placement.lossy() && self.direction == Direction::FhirToOpenehr {
+        if placement.lossy() && !is_listed && self.direction == Direction::FhirToOpenehr {
             self.shares(mapping, inputs, &bindings);
         }
         Ok(bindings)

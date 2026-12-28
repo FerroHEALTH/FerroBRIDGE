@@ -26,6 +26,7 @@ use fhir_types::codec::Value;
 use openehr_its::json::JsonParseError;
 
 use crate::engine::lens::LensError;
+use crate::engine::outcome::Loss;
 use crate::engine::subject::SubjectIdentifier;
 use crate::engine::terminology::TerminologyError;
 
@@ -244,13 +245,18 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     fn takes_whole_list(&self, code: &str) -> bool;
 
     /// Returns the places in `entries` of those the function `code` names
-    /// takes, `None` for a function that chooses none.
+    /// takes, `None` for a function that chooses none. `resource` is the one that holds
+    /// the list, for a function that asks what it says of an entry elsewhere.
     ///
     /// Such a function converts nothing itself: the row converts what it chose
     /// as one with no `mappingCode` does, in both directions, and the other
     /// entries are left out by name. Of several references each states its
     /// `type`, where the reference or the resource it names says one.
-    fn chosen(&self, code: &str, entries: &[Value]) -> Option<Vec<usize>>;
+    fn chosen(&self, code: &str, entries: &[Value], resource: &Value) -> Option<Vec<usize>>;
+
+    /// Returns what the run tells of `entry`, which the function `code` names does not
+    /// take among the entries [`Self::chosen`] gave it, `None` where another row does.
+    fn aside(&self, code: &str, entry: &Value) -> Option<Loss>;
 
     /// Returns whether the row of a guard, the function `code` names, runs over the
     /// values its ports hold, `None` for a function that is no guard.
@@ -342,8 +348,12 @@ impl MappingFunctions for NoMappingFunctions {
         false
     }
 
-    fn chosen(&self, _code: &str, _entries: &[Value]) -> Option<Vec<usize>> {
+    fn chosen(&self, _code: &str, _entries: &[Value], _resource: &Value) -> Option<Vec<usize>> {
         None
+    }
+
+    fn aside(&self, _code: &str, _entry: &Value) -> Option<Loss> {
+        Some(Loss::NotStored)
     }
 
     fn admits(&self, _code: &str, _ports: &Ports) -> Result<Option<bool>, MappingCodeError> {

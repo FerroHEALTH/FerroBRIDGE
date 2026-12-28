@@ -58,6 +58,9 @@ pub(super) struct Shared {
     data: Vec<Datum>,
 }
 
+/// The inputs a function that chooses takes, and the loss of each other one it tells of.
+type Chosen = (Vec<Occurrence>, Vec<(Occurrence, Loss)>);
+
 /// What a function told of one input going out of openEHR.
 struct Told {
     /// The FHIR element, `None` when the function writes nothing.
@@ -80,10 +83,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
         if let Some(taken) = self.admitted(mapping, (code, ports), inputs)? {
             return self.values(mapping, parent, &taken);
         }
-        if let Some(taken) = self.chosen(mapping, code, inputs)? {
-            for input in inputs.iter().filter(|input| !taken.contains(input)) {
-                let location = self.locate(mapping, input);
-                self.warnings.push(Warning::new(Loss::NotStored, location));
+        if let Some((taken, aside)) = self.chosen(mapping, code, inputs)? {
+            for (input, loss) in aside {
+                let location = self.locate(mapping, &input);
+                self.warnings.push(Warning::new(loss, location));
             }
             return self.values(mapping, parent, &taken);
         }
@@ -267,19 +270,20 @@ impl<T: Table + ?Sized> Run<'_, T> {
     }
 
     /// Returns the `inputs` a function that chooses among the entries of a list
-    /// takes, every one coming out, and `None` for any other function.
+    /// takes, every one coming out, with the loss of each other one it tells of, and `None`
+    /// for any other function.
     fn chosen(
         &self,
         mapping: &Mapping,
         code: &str,
         inputs: &[Occurrence],
-    ) -> Result<Option<Vec<Occurrence>>, EngineError> {
+    ) -> Result<Option<Chosen>, EngineError> {
         let functions = self.seams.functions();
-        if functions.chosen(code, &[]).is_none() {
+        if functions.chosen(code, &[], &Value::Null).is_none() {
             return Ok(None);
         }
         let (Direction::FhirToOpenehr, Some(target)) = (self.direction, mapping.fhir()) else {
-            return Ok(Some(inputs.to_vec()));
+            return Ok(Some((inputs.to_vec(), Vec::new())));
         };
         let mut entries = Vec::with_capacity(inputs.len());
         let mut held = Vec::with_capacity(inputs.len());
@@ -294,12 +298,18 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 self.state_type(mapping, entry)?;
             }
         }
-        Ok(functions.chosen(code, &entries).map(|places| {
-            places
-                .into_iter()
-                .filter_map(|place| held.get(place).map(|input| (*input).clone()))
-                .collect()
-        }))
+        let Some(places) = functions.chosen(code, &entries, self.document_for(target)) else {
+            return Ok(None);
+        };
+        let (mut taken, mut aside) = (Vec::new(), Vec::new());
+        for (place, (input, entry)) in held.into_iter().zip(&entries).enumerate() {
+            if places.contains(&place) {
+                taken.push(input.clone());
+            } else if let Some(loss) = functions.aside(code, entry) {
+                aside.push((input.clone(), loss));
+            }
+        }
+        Ok(Some((taken, aside)))
     }
 
     /// Runs a function that takes a whole list: over every entry of `inputs` at
