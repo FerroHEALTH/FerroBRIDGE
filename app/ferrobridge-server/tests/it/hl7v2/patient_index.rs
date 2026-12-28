@@ -11,15 +11,20 @@
 )]
 
 use std::error::Error;
+use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ferrobridge_operator_api::sources::{Kind, Write};
 use ferrobridge_server::failures::queue::{Filter, Queue};
+use ferrobridge_server::identity::death::DeathRecord;
+use ferrobridge_server::identity::placed::{self, Issuer, Key, Record};
 use ferrobridge_server::inbound::store::{InboxStore, WorkKey};
+use ferrobridge_server::sources::Sources;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Running, segments};
+use super::{Running, Serving, segments};
 
 /// The number of the patient in the domain of the sender.
 const PATIENT: &str = "synthetic-subject-0001";
@@ -36,6 +41,8 @@ struct Desk {
     inbox: InboxStore,
     /// What a person has to look at.
     queue: Arc<Queue>,
+    /// The senders the face knows.
+    sources: Arc<Sources>,
     /// The state store and its secrets, held so they stay.
     _state: Box<dyn std::any::Any + Send>,
 }
@@ -80,7 +87,7 @@ impl Desk {
         let running = Box::pin(Running::start_wired(
             (
                 super::listeners(),
-                sources,
+                Arc::<Sources>::clone(&sources),
                 Some(inbox.clone()),
                 Some(Arc::clone(&queue)),
             ),
@@ -93,38 +100,31 @@ impl Desk {
             running,
             inbox,
             queue,
+            sources,
             _state: Box::new((postgres, store, secrets)),
         }))
     }
 
+    /// Returns what another face over the same intake is wired with.
+    fn wiring(&self) -> super::Wiring {
+        (
+            super::listeners(),
+            Arc::<Sources>::clone(&self.sources),
+            Some(self.inbox.clone()),
+            Some(Arc::clone(&self.queue)),
+        )
+    }
+
+    /// Starts a second replica over the same state store and intake.
+    async fn replica(&self) -> Result<Serving, Box<dyn Error>> {
+        self.running
+            .replica(self.wiring(), Path::new(super::FIXTURES))
+            .await
+    }
+
     /// Sends `adt` and returns the answer.
     async fn send(&self, adt: Adt<'_>) -> Result<String, Box<dyn Error>> {
-        let Adt {
-            event,
-            minute,
-            born,
-            died,
-            visit,
-        } = adt;
-        let structure = match event {
-            "A03" => "ADT_A03",
-            "A31" => "ADT_A05",
-            _ => "ADT_A01",
-        };
-        let at = format!("2026092514{minute:02}00+0200");
-        let message = [
-            format!(
-                "MSH|^~\\&|ADT|NORTHLAB|EHR|SOUTHCLINIC|{at}||ADT^{event}^{structure}|MSG-{minute}|P|2.5.1"
-            ),
-            format!("EVN||{at}"),
-            format!(
-                "PID|1||{PATIENT}^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||{born}{}{died}",
-                "|".repeat(22_usize.saturating_sub(born.matches('|').count()))
-            ),
-            format!("PV1|1|I{}{visit}", "|".repeat(17)),
-        ]
-        .join("\r");
-        self.running.send(message.as_bytes()).await
+        self.running.send(adt.message().as_bytes()).await
     }
 
     /// Returns whether a person is asked to look for the reason `code`.
@@ -443,6 +443,127 @@ async fn a_death_older_than_its_denial_is_told_and_not_taken() -> Result<(), Box
         let (events, patient) = desk.handed().await?;
         assert_eq!(1, events, "{event} {visit}: the denial stands");
         assert_eq!(json!(false), patient["deceasedBoolean"], "{patient}");
+        desk.running.stop().await?;
+    }
+    Ok(())
+}
+
+impl Adt<'_> {
+    /// Returns the message.
+    fn message(self) -> String {
+        let Self {
+            event,
+            minute,
+            born,
+            died,
+            visit,
+        } = self;
+        let structure = match event {
+            "A03" => "ADT_A03",
+            "A31" => "ADT_A05",
+            _ => "ADT_A01",
+        };
+        let at = format!("2026092514{minute:02}00+0200");
+        [
+            format!(
+                "MSH|^~\\&|ADT|NORTHLAB|EHR|SOUTHCLINIC|{at}||ADT^{event}^{structure}|MSG-{minute}|P|2.5.1"
+            ),
+            format!("EVN||{at}"),
+            format!(
+                "PID|1||{PATIENT}^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||{born}{}{died}",
+                "|".repeat(22_usize.saturating_sub(born.matches('|').count()))
+            ),
+            format!("PV1|1|I{}{visit}", "|".repeat(17)),
+        ]
+        .join("\r")
+    }
+}
+
+/// A message about the patient that another replica is storing is known by its claim
+/// alone, so nothing of the second one is stored when its wait ends. The face of the case
+/// waits for no other message.
+#[tokio::test]
+async fn a_patient_another_replica_is_storing_is_not_stored_beside_it() -> Result<(), Box<dyn Error>>
+{
+    /// What a message holds in the state store, as its row says it.
+    #[derive(serde::Serialize, serde::Deserialize)]
+    #[serde(transparent)]
+    struct Underway(Value);
+
+    impl Record for Underway {
+        const KIND: &'static str = "underway";
+    }
+
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    let facade = Arc::clone(&desk.running.facade);
+    let at_once = Serving::start_as(facade, desk.wiring(), None, |face| {
+        face.with_order_wait(Duration::ZERO)
+    })
+    .await?;
+    let update = UPDATE.message();
+    let store = desk.running.facade.store();
+    let issuer = Issuer::Universal {
+        id: super::PATIENTS,
+        kind: "system",
+    };
+    let patient = Key::of::<DeathRecord>(store, issuer, PATIENT).claim();
+    let claim = Key::of_name::<Underway>(store, &patient);
+    let holder = Underway(json!({
+        "by": {
+            "contribution": "7b0a4c2e-0000-4000-8000-00000000000c",
+            "since": "2026-09-25T12:00:00Z",
+            "held": { "secs": 0, "nanos": 0 },
+            "ehrs": [],
+            "message": null
+        },
+        "let_go": []
+    }));
+    assert!(placed::write(store, &claim, &holder, None).await?);
+    let ack = at_once.send(update.as_bytes()).await?;
+    assert!(ack.contains("MSA|AR"), "it is sent again: {ack}");
+    assert!(
+        ack.contains("another message about this patient is still being stored"),
+        "{ack}"
+    );
+    assert!(desk.handed().await.is_err(), "nothing of it is stored");
+
+    let free = Underway(json!({ "by": null, "let_go": [] }));
+    assert!(placed::write(store, &claim, &free, Some(1)).await?);
+    let ack = at_once.send(update.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA"), "the claim is gone: {ack}");
+    desk.handed().await?;
+    at_once.stop().await?;
+    desk.running.stop().await
+}
+
+#[tokio::test]
+async fn a_death_and_an_update_at_two_replicas_lose_no_death() -> Result<(), Box<dyn Error>> {
+    let died = format!("{DIED}|Y");
+    for is_death_first in [true, false] {
+        let Some(desk) = Desk::open().await? else {
+            return Ok(());
+        };
+        let other = desk.replica().await?;
+        let (first, second) = if is_death_first {
+            (discharge(&died), UPDATE)
+        } else {
+            (UPDATE, discharge(&died))
+        };
+        let second = second.message();
+        let (one, two) = tokio::join!(desk.send(first), other.send(second.as_bytes()));
+        let acks = [one?, two?];
+        assert!(
+            acks.iter().any(|ack| ack.contains("MSA|AA|MSG-20")),
+            "the update is taken: {acks:?}"
+        );
+        let (_, patient) = desk.handed().await?;
+        assert!(
+            patient["deceasedDateTime"] == json!(DIED_AT)
+                || desk.listed("death-not-in-index").await?,
+            "{patient}"
+        );
         desk.running.stop().await?;
     }
     Ok(())

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The operator action record: every change an operator makes through the
-//! operator API, and every console sign-in, kept in the state store.
+//! operator API or `ferrobridge forget`, and every console sign-in, kept in the state
+//! store.
 //!
 //! `operator::guard::audited!` writes each action's audit line and
 //! hands it to [`note`], which records it in the journal the request runs
@@ -141,9 +142,13 @@ impl Journal {
         }
     }
 
-    /// Stores `noted`, logging a refusal.
-    async fn store(&self, noted: &Noted) {
-        let stored = sqlx::query(
+    /// Stores `noted`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`sqlx::Error`] when the row cannot be written.
+    pub async fn keep(&self, noted: &Noted) -> Result<(), sqlx::Error> {
+        sqlx::query(
             "INSERT INTO operator_action (actor, action, object, reason, status) \
              VALUES ($1, $2, $3, $4, $5)",
         )
@@ -153,8 +158,13 @@ impl Journal {
         .bind(noted.reason.as_deref())
         .bind(i32::from(noted.status.as_u16()))
         .execute(&self.pool)
-        .await;
-        if let Err(error) = stored {
+        .await?;
+        Ok(())
+    }
+
+    /// Stores `noted`, logging a refusal.
+    async fn store(&self, noted: &Noted) {
+        if let Err(error) = self.keep(noted).await {
             tracing::warn!(
                 action = noted.action,
                 reason = %crate::indicators::reason(&error),
