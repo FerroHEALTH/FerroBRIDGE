@@ -371,6 +371,15 @@ pub enum EngineError {
         /// The reference the chain reaches again.
         reference: String,
     },
+    /// The resource a reference points at was refused.
+    #[error("the resource at {reference} is refused")]
+    Referenced {
+        /// The literal reference to the resource.
+        reference: String,
+        /// Why it was refused.
+        #[source]
+        source: Box<Self>,
+    },
     /// A `link` target that no `DV_EHR_URI` can carry.
     ///
     /// `LINK.target` is a `DV_EHR_URI`, "a `DV_URI` which has the scheme name
@@ -584,6 +593,54 @@ pub enum EngineError {
 }
 
 impl EngineError {
+    /// Returns the literal reference of each resource the run had entered when it refused, the
+    /// outermost first; none for a refusal of the resource the run was given.
+    #[must_use]
+    pub fn referenced(&self) -> Vec<&str> {
+        let mut references = Vec::new();
+        let mut refused = self;
+        while let Self::Referenced { reference, source } = refused {
+            references.push(reference.as_str());
+            refused = source;
+        }
+        references
+    }
+
+    /// Returns why the run refused without a value or a code of the input, for a reader who may
+    /// not see one; `None` when the refusal cannot be told apart from what it refused.
+    #[must_use]
+    pub fn without_value(&self) -> Option<String> {
+        match self {
+            Self::Referenced { source, .. } => source.without_value(),
+            Self::Cell { source, .. } => Some(source.without_value()),
+            Self::MappingCode { source, .. } => match &**source {
+                MappingCodeError::Cell { source, .. } => Some(source.without_value()),
+                _ => None,
+            },
+            Self::Untranslated { conceptmap, .. } => {
+                Some(format!("a code has no translation through {conceptmap}"))
+            }
+            Self::UnknownDisplay { system, .. } => {
+                Some(format!("a code has no display in {system}"))
+            }
+            _ => None,
+        }
+    }
+
+    /// Returns this refusal as one of the resource at `reference`. One of several resources, or of
+    /// a chain of references, is not of that one alone and stays as it is.
+    pub(crate) fn of_referenced(self, reference: String) -> Self {
+        match self {
+            Self::SeveralInOne { .. }
+            | Self::SeveralForResource { .. }
+            | Self::ReferenceCycle { .. } => self,
+            refused => Self::Referenced {
+                reference,
+                source: Box::new(refused),
+            },
+        }
+    }
+
     /// Returns the refusal of the cell that converts `target` for `mapping`.
     pub(crate) fn cell<'run>(
         mapping: &'run Mapping,

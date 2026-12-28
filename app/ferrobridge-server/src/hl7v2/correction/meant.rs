@@ -399,6 +399,7 @@ mod tests {
             timed,
             noted: false,
             written: Written::Whole,
+            bare: None,
             said: Said {
                 status: Status::Final,
                 what: Digest::of(b"potassium"),
@@ -603,6 +604,21 @@ mod tests {
             found(&text, &[], &said, &words),
             "a text stands, and this is another"
         );
+    }
+
+    #[test]
+    fn a_number_that_stands_without_a_unit_is_the_one_a_withdrawal_names_with_it() {
+        let stands = [report(frame("08", ""), "5.4", 10)];
+        let with_unit = |number: &str| {
+            let mut unit = unit(&format!("{number} mmol/L"), 20, false);
+            (unit.bare, unit.said.number) = (digest(number), digest(number));
+            unit
+        };
+        let said = frame("08", "");
+        let taken_back = found(&stands, &[], &said, &with_unit("5.4"));
+        assert_eq!(Ok(About::Standing(0)), taken_back);
+        let another = found(&stands, &[], &said, &with_unit("9.8"));
+        assert_eq!(Err(Fault::Unclear), another, "another number");
     }
 
     #[test]

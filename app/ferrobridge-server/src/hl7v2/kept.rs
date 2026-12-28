@@ -90,14 +90,18 @@ pub(super) struct Attempt<'f, 'i> {
     pub(super) arrived: Arrived,
 }
 
-/// Returns the cause for which `tried` was refused.
-fn cause_of(tried: &Result<Attempt<'_, '_>, Settled>) -> Option<Cause> {
-    let refused = match tried {
+/// Returns the refusal `tried` ended in, `None` without one of the ingest.
+fn refusal_of<'t>(tried: &'t Result<Attempt<'_, '_>, Settled>) -> Option<&'t Refused> {
+    match tried {
         Ok(attempt) => attempt.outcome.as_ref().err(),
         Err(Settled::Refused(refused)) => Some(refused),
         Err(_) => None,
-    };
-    refused.and_then(Refused::cause)
+    }
+}
+
+/// Returns the cause for which `tried` was refused.
+fn cause_of(tried: &Result<Attempt<'_, '_>, Settled>) -> Option<Cause> {
+    refusal_of(tried).and_then(Refused::cause)
 }
 
 /// Returns how a message settles whose rows were not `recorded`, `None` when they
@@ -304,24 +308,15 @@ impl Face {
         let of_message = (message, visit.as_ref());
         let made = || ready.ingest((&self.facade, client.clone()), &references, of_message);
         let of_ready = (message, ready);
-        let mut tried = self.attempt(&made, of_ready, routed).await;
-        if cause_of(&tried) == Some(Cause::TakenOver) {
-            // Another message made the record of the patient meanwhile, so it is settled again.
+        let mut tried = Box::pin(self.attempts(&made, of_ready, routed)).await;
+        let parted =
+            refusal_of(&tried).and_then(|refused| self.parted((message, routed), ready, refused));
+        if let Some(parted) = parted {
+            // Nothing of the message is stored, so it is settled again without that result.
             self.let_go(&mut tried, ready).await;
-            tried = self.attempt(&made, of_ready, routed).await;
-        }
-        let unknown = cause_of(&tried) == Some(Cause::PatientUnknown);
-        if unknown {
-            self.let_go(&mut tried, ready).await;
-        }
-        match self
-            .since_registered(&ready.bundle, unknown, self.registration_wait)
-            .await
-        {
-            // Another message about the order may have come meanwhile, so it is settled again.
-            Ok(true) => tried = self.attempt(&made, of_ready, routed).await,
-            Ok(false) => {}
-            Err(settled) => return settled,
+            drop((tried, place));
+            let delivery = (message, peer, routed);
+            return Box::pin(self.taken(delivery, (&parted, visit), client, tally)).await;
         }
         let Attempt {
             results,
@@ -397,6 +392,41 @@ impl Face {
                 settled
             }
         }
+    }
+
+    /// Attempts to commit the `message` that is `ready` through an ingest `made` for each
+    /// question, and once more when another message made the record of the patient meanwhile,
+    /// or its registration arrived.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Face::attempt`] and of `Face::since_registered`.
+    async fn attempts<'i>(
+        &self,
+        made: &(impl Fn() -> Ingest<'i> + Sync),
+        (message, ready): (&Message, &Ready),
+        routed: &Routed,
+    ) -> Result<Attempt<'_, 'i>, Settled> {
+        let mut tried = self.attempt(made, (message, ready), routed).await;
+        if cause_of(&tried) == Some(Cause::TakenOver) {
+            // Another message made the record of the patient meanwhile, so it is settled again.
+            self.let_go(&mut tried, ready).await;
+            tried = self.attempt(made, (message, ready), routed).await;
+        }
+        let unknown = cause_of(&tried) == Some(Cause::PatientUnknown);
+        if unknown {
+            self.let_go(&mut tried, ready).await;
+        }
+        match self
+            .since_registered(&ready.bundle, unknown, self.registration_wait)
+            .await
+        {
+            // Another message about the order may have come meanwhile, so it is settled again.
+            Ok(true) => tried = self.attempt(made, (message, ready), routed).await,
+            Ok(false) => {}
+            Err(settled) => return Err(settled),
+        }
+        tried
     }
 
     /// Lets go of all that `tried`, which committed nothing of the message that is

@@ -5,6 +5,7 @@
 //! through the ingest service, recorded and acknowledged.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ferrobridge_hl7v2::ack::{self, Code, Header, Reply, Severity};
@@ -111,10 +112,29 @@ pub(super) struct Ready {
     /// The identifier of the message in the bridge.
     control: ItemId,
     /// What the message holds in every replica while it is stored.
-    pub(super) underway: Held,
+    pub(super) underway: Arc<Held>,
 }
 
 impl Ready {
+    /// Returns this message with the results `faults` name as their lines alone
+    /// ([`marker::state`]).
+    pub(super) fn without(&self, read: (&Message, &Zones<'_>), faults: Vec<Fault>) -> Self {
+        let mut bundle = self.bundle.clone();
+        marker::state(&mut bundle, read, &faults);
+        Self {
+            bundle,
+            provenance: self.provenance.clone(),
+            event: self.event,
+            settings: self.settings.clone(),
+            responsible: self.responsible.clone(),
+            beside: self.beside.clone(),
+            faults,
+            allergies: self.allergies.clone(),
+            control: self.control.clone(),
+            underway: Arc::clone(&self.underway),
+        }
+    }
+
     /// Returns whether the intake stores a patient event of the message.
     pub(super) fn stores_patient(&self) -> bool {
         matches!(self.event, Registration::Stored | Registration::Death)
@@ -137,7 +157,7 @@ impl Ready {
         let ingest = facade
             .ingest_under(client, &self.settings)
             .with_references(references)
-            .with_hold(&self.underway)
+            .with_hold(self.underway.as_ref())
             .with_original_contents(contents);
         let responsible = self.responsible.clone();
         attributed(ingest, message, responsible, (self.control.clone(), visit))
@@ -705,12 +725,12 @@ impl Face {
         settings.subject = settings.subject.accepting(mllp.domains());
         let ready = Ready {
             bundle,
-            underway: Held::new(
+            underway: Arc::new(Held::new(
                 (key.contribution(self.facade.store()), sent),
                 self.facade.store_handle(),
                 self.failures.clone(),
                 self.order_wait,
-            ),
+            )),
             provenance: Provenance::Message {
                 item: SourceItem::message(control, message_type),
                 key,

@@ -56,6 +56,8 @@ pub enum Fault {
     Time(Vec<Location>),
     /// Their value or a code of theirs reaches no resource.
     Lost(Vec<Location>),
+    /// The mapping cannot convert them, with why when it says so without a value.
+    Unconverted(Vec<Location>, Option<String>),
 }
 
 impl Fault {
@@ -67,7 +69,9 @@ impl Fault {
                 let at = |place: &usize| Location::segment("OBX", *place).with_field(11);
                 results.iter().map(at).collect()
             }
-            Self::Time(places) | Self::Lost(places) => places.clone(),
+            Self::Time(places) | Self::Lost(places) | Self::Unconverted(places, _) => {
+                places.clone()
+            }
         }
     }
 
@@ -84,13 +88,13 @@ impl Fault {
                 let first = first.unwrap_or_else(|| Location::segment("OBX", 1));
                 Settled::Time(times::Fault::Unreadable(first))
             }
-            Self::Lost(places) => Settled::Lost(places),
+            Self::Lost(places) | Self::Unconverted(places, _) => Settled::Lost(places),
         }
     }
 
     /// Returns the reason code and the reason of one result that is held back for it.
-    const fn reason(&self) -> (&'static str, &'static str) {
-        match self {
+    fn reason(&self) -> (&'static str, Cow<'static, str>) {
+        let (code, reason) = match self {
             Self::Status(status::Fault::AbsentWithValue(_)) => of_held(Why::AbsentWithValue),
             Self::Status(status::Fault::PendingWithValue(_)) => (
                 "result-pending-with-value",
@@ -109,7 +113,18 @@ impl Fault {
                 "value-lost",
                 "it holds a value or a code this receiver cannot store: read this result at the laboratory",
             ),
-        }
+            Self::Unconverted(_, None) => (
+                "value-lost",
+                "it holds a value, a unit, a code or a device this receiver cannot store: read this result at the laboratory",
+            ),
+            Self::Unconverted(_, Some(why)) => {
+                let reason = format!(
+                    "it holds a value, a unit, a code or a device this receiver cannot store ({why}): read this result at the laboratory"
+                );
+                return ("value-lost", Cow::Owned(reason));
+            }
+        };
+        (code, Cow::Borrowed(reason))
     }
 }
 
@@ -402,7 +417,7 @@ impl<'o, 'a> Held<'o, 'a> {
         let places = fault.places();
         let sequences: BTreeSet<usize> = places.iter().map(|at| at.sequence).collect();
         let (code, reason) = fault.reason();
-        self.add(&sequences, &places, (code, &Cow::Borrowed(reason)), None)
+        self.add(&sequences, &places, (code, &reason), None)
     }
 
     /// Holds back the results of `refusal`, and answers whether there was one and the

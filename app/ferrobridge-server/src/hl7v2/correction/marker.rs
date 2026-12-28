@@ -53,6 +53,7 @@ pub(super) fn of(unit: &Unit, key: Option<&str>) -> Unit {
         timed: unit.timed,
         noted: true,
         written: Written::Whole,
+        bare: None,
         said: Said {
             status: Status::Open,
             what: said.what.clone(),

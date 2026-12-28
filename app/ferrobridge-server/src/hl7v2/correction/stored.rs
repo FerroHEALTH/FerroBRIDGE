@@ -54,7 +54,7 @@ use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord, S
 use crate::identity::store::StoreError;
 
 /// The R4 type a result is mapped as.
-pub(super) const RESULT: &str = "Observation";
+pub(in crate::hl7v2) const RESULT: &str = "Observation";
 
 /// The R4 type a report is mapped as.
 pub(super) const REPORT: &str = "DiagnosticReport";
