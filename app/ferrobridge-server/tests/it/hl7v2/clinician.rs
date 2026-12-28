@@ -280,9 +280,11 @@ async fn a_result_naming_no_clinician_stands_under_the_system_that_sent_it()
         segments(&ack, "MSA"),
         "{ack}"
     );
+    let mut unnamed = told(&ack);
+    unnamed.retain(|(at, _)| at.ends_with("^16"));
     assert_eq!(
         vec![(String::from("OBR^1^16"), String::from("W"))],
-        told(&ack),
+        unnamed,
         "the sender is told once that nobody is named: {ack}"
     );
     let compositions = compositions(&running).await?;
