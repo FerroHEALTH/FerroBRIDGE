@@ -149,6 +149,7 @@ async fn nothing_but_the_two_answers_closes_the_entry() -> Result<(), Box<dyn Er
     };
     ward.sent(10, PATIENT, &[NONE]).await?;
     let entry = ward.entry(WORDS).await?;
+    assert_eq!((&None, 1), (&entry.composition, entry.waiting));
     let asked = only(&entry)?;
     let id = entry.summary.id;
     let facade = &ward.record.facade;
@@ -243,7 +244,11 @@ async fn an_answer_for_one_patient_stores_nothing_more_for_another() -> Result<(
     assert!(told.contains("look whether it names an allergen"), "{told}");
     let hives = local.replace("Rash", "Hives");
     let told = ward.sent(13, PATIENT, &[&hives]).await?;
-    assert_eq!("", told);
+    let fields = "these fields are not in the record as data";
+    assert!(
+        !told.is_empty() && told.lines().all(|one| one.contains(fields)),
+        "{told}"
+    );
     assert_eq!(2, held(&ward.record).await?.len());
     assert_eq!(State::Dismissed, ward.entry(WORDS).await?.summary.state);
 

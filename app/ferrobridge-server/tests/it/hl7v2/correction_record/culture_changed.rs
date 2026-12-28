@@ -158,6 +158,18 @@ async fn a_second_organism_after_a_report_that_ties_nothing_is_refused()
     Ok(())
 }
 
+// A culture on the wrong patient.
+#[tokio::test]
+async fn a_culture_of_two_organisms_is_taken_back_whole() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::with_culture(&TWO).await? else {
+        return Ok(());
+    };
+    let all = TWO.map(|(test, id, _, _)| (test, id, "", "D"));
+    laboratory.took(&culture("ORU-2", 20, &all)).await?;
+    assert_eq!(Vec::<Vec<Block>>::new(), laboratory.blocks().await?);
+    Ok(())
+}
+
 #[tokio::test]
 async fn an_organism_that_stood_alone_moves_to_its_antibiotics() -> Result<(), Box<dyn Error>> {
     let first = [
