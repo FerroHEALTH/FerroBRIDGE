@@ -69,6 +69,10 @@ impl Doubt {
 /// Where one result goes, and the block it stands in then.
 pub(super) type Placed = (Place, Option<Block>);
 
+/// Where each result of a message goes, or the place among them of one that has none for certain,
+/// with why.
+pub(super) type Places = Result<Vec<Placed>, (usize, Why)>;
+
 /// The results of `report` that stand in the block `group` with an organism.
 fn of_organism<'r>(
     report: &'r Report,
@@ -92,7 +96,7 @@ fn in_blocks(report: &Report) -> impl Iterator<Item = (&Stored, &Block)> {
 pub(super) fn places(
     report: &Report,
     planned: &[Planned<'_, '_>],
-) -> Result<Vec<Placed>, (usize, Why)> {
+) -> Places {
     let is_changed = planned.iter().any(alters);
     let each = planned.iter().enumerate();
     each.map(|(index, one)| {
@@ -250,7 +254,7 @@ impl Settling<'_> {
         &mut self,
         report: &Report,
         planned: &[Planned<'_, '_>],
-        (placed, part): (Result<Vec<Placed>, (usize, Why)>, Option<&mut Part>),
+        (placed, part): (Places, Option<&mut Part>),
     ) -> Result<(), Unsettled> {
         let Some(part) = part else {
             return Ok(());
