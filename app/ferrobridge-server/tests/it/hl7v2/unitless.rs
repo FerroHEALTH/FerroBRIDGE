@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! A number without a unit (OBX-6 empty) from the message to the record and back (#3055): an
-//! INR, a pH and a ratio have none, and a potassium lost its own on the way.
+//! INR and a pH have none, and a potassium and an albumin/creatinine ratio lost theirs on the
+//! way.
 //!
 //! HL7 v2.5.1 §7.4.2.6 asks a unit of a value "measured on a continuous scale" alone, and the
 //! message does not say which of the two it is. Every person, number and result here is
@@ -36,6 +37,7 @@ fn results() -> Vec<String> {
         format!("OBX|5|SN|1988-5^CRP^LN||<^0.8|||{when}"),
         format!("OBX|6|NM|2951-2^Sodium^LN||140|mmol/L|135-145|N{when}"),
         format!("OBX|7|SN|22461-8^Synthetic titre^LN||^1^:^80|||{when}"),
+        format!("OBX|8|NM|6301-6^INR^LN||1.10|^^UCUM|0.8-1.2|N{when}"),
     ]
 }
 
@@ -69,8 +71,8 @@ async fn a_number_without_a_unit_is_stored_as_a_text_that_says_so() -> Result<()
             .map_or(Value::Null, |node| node["value"].clone())
     };
     let values: Vec<Value> = analytes.iter().map(|one| first(one, "at0001")).collect();
-    let [inr, ph, ratio, potassium, crp, sodium, titre] = values.as_slice() else {
-        return Err(format!("{} values, not seven: {report}", values.len()).into());
+    let [inr, ph, ratio, potassium, crp, sodium, titre, named] = values.as_slice() else {
+        return Err(format!("{} values, not eight: {report}", values.len()).into());
     };
     for (value, text) in [
         (inr, "2.4 (no unit given)"),
@@ -78,6 +80,8 @@ async fn a_number_without_a_unit_is_stored_as_a_text_that_says_so() -> Result<()
         (ratio, "1.8 (no unit given)"),
         (potassium, "5.40 (no unit given)"),
         (crp, "<0.8 (no unit given)"),
+        // A coding system without a unit names none.
+        (named, "1.10 (no unit given)"),
     ] {
         assert_eq!(Some(text), value["value"].as_str(), "{value}");
         assert!(value.get("units").is_none(), "no unit is made up: {value}");
@@ -98,7 +102,7 @@ async fn a_number_without_a_unit_is_stored_as_a_text_that_says_so() -> Result<()
     assert_eq!(Some("0.8-1.2"), first(inr, "at0003")["value"].as_str());
     assert_ne!(Value::Null, first(inr, "at0004"), "its flag: {inr}");
 
-    let places = [1, 2, 3, 4, 5].map(|place| format!("OBX^{place}^6"));
+    let places = [1, 2, 3, 4, 5, 8].map(|place| format!("OBX^{place}^6"));
     assert_eq!(places.to_vec(), told(&ack), "{ack}");
     let errors = segments(&ack, "ERR");
     assert!(
@@ -139,7 +143,7 @@ async fn a_trial_tells_of_a_number_without_a_unit_too() -> Result<(), Box<dyn Er
         .map(|loss| loss.at.as_str())
         .collect();
     assert_eq!(
-        vec!["OBX[1]-6, OBX[2]-6, OBX[3]-6, OBX[4]-6, OBX[5]-6"],
+        vec!["OBX[1]-6, OBX[2]-6, OBX[3]-6, OBX[4]-6, OBX[5]-6, OBX[8]-6"],
         losses
     );
     running.stop().await

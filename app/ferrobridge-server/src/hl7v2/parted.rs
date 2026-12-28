@@ -23,11 +23,16 @@ use crate::hl7v2::exchange::{Ready, local};
 use crate::hl7v2::{Face, Routed, origin};
 
 /// Returns the value (OBX-5) of each result of `message`, whose maps wrote `bundle`, that
-/// `refused` is about; `None` when something of it is about anything else.
-fn unconverted(message: &Message, bundle: &Value, refused: &Refused) -> Option<Vec<Location>> {
+/// `refused` is about, by each reason it has; `None` when something of it is about anything
+/// else.
+fn unconverted(
+    message: &Message,
+    bundle: &Value,
+    refused: &Refused,
+) -> Option<Vec<(Vec<Location>, Option<String>)>> {
     let results = of_kind(bundle, RESULT);
     let pairs = paired(message, &results)?;
-    let mut places = Vec::new();
+    let mut found = Vec::new();
     for issue in refused.issues() {
         let is_mapping = [IssueType::Processing, IssueType::NotSupported].contains(&issue.code());
         let named = |url: &&str| issue.locations().iter().any(|at| at == url);
@@ -37,13 +42,13 @@ fn unconverted(message: &Message, bundle: &Value, refused: &Refused) -> Option<V
             let is_it = pair.is_some_and(|(_, own, _)| own == url);
             is_it.then(|| Location::segment("OBX", sequence).with_field(5))
         });
-        let before = places.len();
-        places.extend(of_it);
-        if places.len() == before {
+        let places: Vec<Location> = of_it.collect();
+        if places.is_empty() {
             return None;
         }
+        found.push((places, issue.why().map(String::from)));
     }
-    (!places.is_empty()).then_some(places)
+    (!found.is_empty()).then_some(found)
 }
 
 impl Face {
@@ -60,18 +65,18 @@ impl Face {
         if is_document || !origin::carries_results(message) {
             return None;
         }
-        let mut places = unconverted(message, &ready.bundle, refused)?;
+        let found = unconverted(message, &ready.bundle, refused)?;
         let is_held = |at: &Location| {
             let mut held = ready.faults.iter().flat_map(Fault::places);
             held.any(|one| one.sequence == at.sequence)
         };
-        places.retain(|at| !is_held(at));
-        if places.is_empty() {
-            return None;
-        }
+        let new = found.into_iter().filter_map(|(mut places, why)| {
+            places.retain(|at| !is_held(at));
+            (!places.is_empty()).then_some(Fault::Unconverted(places, why))
+        });
         let mut faults = ready.faults.clone();
-        faults.push(Fault::Lost(places));
-        if !self.takes_part(message, &faults) {
+        faults.extend(new);
+        if faults.len() == ready.faults.len() || !self.takes_part(message, &faults) {
             return None;
         }
         let zone = routed.mllp().zone();
@@ -102,17 +107,22 @@ mod tests {
         .expect("JSON");
         let issues = issues.iter().map(|(code, places)| {
             let issue = Issue::error(*code);
+            let issue = issue.because(Some(String::from("why")));
             places.iter().fold(issue, |issue, place| issue.at(*place))
         });
         let refused = Refused::of(StatusCode::UNPROCESSABLE_ENTITY, issues.collect());
-        let places = unconverted(&message, &bundle, &refused)?;
-        Some(places.iter().map(ToString::to_string).collect())
+        let found = unconverted(&message, &bundle, &refused)?;
+        let named = found.iter().flat_map(|(places, why)| {
+            let why = why.as_deref().unwrap_or_default();
+            places.iter().map(move |at| format!("{at}: {why}"))
+        });
+        Some(named.collect())
     }
 
     #[test]
     fn a_refusal_of_one_result_names_its_value_and_any_other_none() {
         let sodium = (IssueType::Processing, &["urn:report", "urn:na"][..]);
-        assert_eq!(Some(vec![String::from("OBX[2]-5")]), blamed(&[sodium]));
+        assert_eq!(Some(vec![String::from("OBX[2]-5: why")]), blamed(&[sodium]));
         let report = (IssueType::Processing, &["urn:report"][..]);
         assert_eq!(None, blamed(&[report]), "the report itself");
         assert_eq!(None, blamed(&[sodium, report]), "the report as well");

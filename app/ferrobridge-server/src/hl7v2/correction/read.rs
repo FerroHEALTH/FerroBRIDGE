@@ -25,6 +25,7 @@ use crate::hl7v2::pending;
 use crate::hl7v2::said::{component, digest, named, number};
 use crate::hl7v2::status::NULL;
 use crate::hl7v2::times;
+use crate::hl7v2::units;
 use crate::identity::placed::{Digest, Issuer};
 use crate::identity::result::{Apart, Mark, Measured, Stored};
 use crate::identity::store::Store;
@@ -294,13 +295,7 @@ fn add<'a>(
     let measured = time.map(|time| measured_at(store, time));
     let what = digest(store, WHAT, test_of(segment));
     let valued = segment.field(5).is_some_and(Field::is_valued) && !line.has_words;
-    let value = valued.then(|| {
-        digest(
-            store,
-            VALUE,
-            OF_THE_VALUE.map(|field| written(segment, field)),
-        )
-    });
+    let value = valued.then(|| digest(store, VALUE, value_of(segment)));
     let (number, how) = number_of(store, segment);
     let number = number.filter(|_| valued);
     let bare = number.as_ref().and_then(|_| without_unit(store, segment));
@@ -514,18 +509,19 @@ fn withdraws(result: &Segment) -> bool {
     status.is_some_and(|status| origin::WITHDRAWN.contains(&status))
 }
 
+/// Returns the fields of `result` that are its value, as they are written. A number whose unit
+/// names a coding system alone has none.
+fn value_of(result: &Segment) -> [&str; 3] {
+    let [kind, value, unit] = OF_THE_VALUE.map(|field| written(result, field));
+    let is_bare = kind == "NM" && !units::is_given(result);
+    [kind, value, if is_bare { "" } else { unit }]
+}
+
 /// Returns the digest of the value `result` would have without its unit (OBX-6), `None` when
 /// it has none.
 fn without_unit(store: &dyn Store, result: &Segment) -> Option<Digest> {
-    result.field(6).filter(|unit| unit.is_valued())?;
-    let said = OF_THE_VALUE.map(|field| {
-        if field == 6 {
-            ""
-        } else {
-            written(result, field)
-        }
-    });
-    Some(digest(store, VALUE, said))
+    let [kind, value, _] = value_of(result);
+    units::is_given(result).then(|| digest(store, VALUE, [kind, value, ""]))
 }
 
 /// Returns the digest of the number `result` holds without its unit, `None` for
@@ -536,7 +532,7 @@ fn number_of(store: &dyn Store, result: &Segment) -> (Option<Digest>, Written) {
     let number = ["NM", "ST"].contains(&kind).then(|| canonical(value));
     let number = number.flatten();
     let is_text = ["NM", "ST", "TX", "FT"].contains(&kind);
-    let how = if number.is_some() && !result.field(6).is_some_and(Field::is_valued) {
+    let how = if number.is_some() && !units::is_given(result) {
         Written::Bare
     } else if is_text && !value.is_empty() && !value.contains(char::is_numeric) {
         Written::Words

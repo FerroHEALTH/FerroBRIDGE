@@ -14,7 +14,7 @@ use ferrobridge_operator_api::failures::State;
 
 use super::pending::{listed_as, listing};
 use super::statuses::{line, told};
-use super::{CHLORIDE, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte};
+use super::{CHLORIDE, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, segments};
 use crate::operations::hl7v2_laboratory::nodes;
 
 /// What the sender is told of a message that is stored in part.
@@ -178,7 +178,7 @@ async fn a_result_the_message_itself_speaks_against_stands_by_its_name_alone()
     Ok(())
 }
 
-// The unit names a code system and no code, which only the mapping finds out.
+// A ratio of two units has no class in openEHR, which only the mapping finds out.
 #[tokio::test]
 async fn a_result_the_mapping_cannot_convert_holds_back_no_other_one() -> Result<(), Box<dyn Error>>
 {
@@ -186,9 +186,12 @@ async fn a_result_the_mapping_cannot_convert_holds_back_no_other_one() -> Result
         return Ok(());
     };
     let results = [(POTASSIUM, "5.4", "F"), (SODIUM, "128", "F")];
-    let faulty = of("ORU-1", 10, &results, "").replacen("|mmol/L|", "|^^UCUM|", 1);
+    let faulty = of("ORU-1", 10, &results, "");
+    let faulty = faulty.replacen("OBX|1|NM|", "OBX|1|SN|", 1);
+    let faulty = faulty.replacen("|5.4|", "|^5^/^731|", 1);
     let warned = laboratory.stored_in_part(&faulty, 1).await?;
     assert!(warned.contains("OBX^1^5"), "{warned}");
+    assert!(warned.contains("with Ratio"), "why: {warned}");
     let expected = (
         String::from("Partial"),
         vec![
@@ -202,6 +205,8 @@ async fn a_result_the_mapping_cannot_convert_holds_back_no_other_one() -> Result
         return Err(format!("one entry: {open:?}").into());
     };
     assert!(reason.starts_with("OBX[1]-5: "), "{reason}");
+    assert!(reason.contains("with Ratio"), "why: {reason}");
+    assert!(!reason.contains("731"), "and no value: {reason}");
 
     let right = of("ORU-2", 20, &results, "");
     let ack = laboratory.serving.send(right.as_bytes()).await?;
@@ -209,6 +214,59 @@ async fn a_result_the_mapping_cannot_convert_holds_back_no_other_one() -> Result
     assert!(!ack.contains(IN_PART), "{ack}");
     let expected = vec![line(POTASSIUM, true, "Final"), line(SODIUM, true, "Final")];
     assert_eq!((String::from("Final"), expected), laboratory.lines().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn each_result_the_mapping_cannot_convert_is_held_back() -> Result<(), Box<dyn Error>> {
+    let Some((laboratory, queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    let results = [
+        (POTASSIUM, "5.4", "F"),
+        (SODIUM, "128", "F"),
+        (CHLORIDE, "101", "F"),
+    ];
+    let mut faulty = of("ORU-1", 10, &results, "");
+    for (place, value) in [(1, "5.4"), (3, "101")] {
+        let number = format!("OBX|{place}|NM|");
+        faulty = faulty.replacen(&number, &format!("OBX|{place}|SN|"), 1);
+        faulty = faulty.replacen(&format!("|{value}|"), "|^5^/^731|", 1);
+    }
+    let ack = laboratory.serving.send(faulty.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    let (_, mut lines) = laboratory.lines().await?;
+    lines.sort();
+    let mut expected = vec![
+        line(POTASSIUM, false, "Registered"),
+        line(SODIUM, true, "Final"),
+        line(CHLORIDE, false, "Registered"),
+    ];
+    expected.sort();
+    assert_eq!(expected, lines);
+    assert_eq!(2, listed_as(&queue, "value-lost").await?.len(), "{ack}");
+    Ok(())
+}
+
+// What is said of a number without a unit is that it is stored, and this one is not.
+#[tokio::test]
+async fn a_result_that_is_held_back_is_never_called_stored() -> Result<(), Box<dyn Error>> {
+    let Some((laboratory, _queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    let first = of("ORU-1", 10, &[(POTASSIUM, "5.4", "F")], "");
+    let ack = laboratory.serving.send(first.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    let results = [(POTASSIUM, "4.5", "F"), (SODIUM, "128", "F")];
+    let other = of("ORU-2", 20, &results, "").replacen("|mmol/L|", "||", 1);
+    let ack = laboratory.serving.send(other.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    assert!(ack.contains(IN_PART), "{ack}");
+    let errors = segments(&ack, "ERR");
+    let of_it = errors.iter().filter(|error| error.contains("OBX^1^"));
+    assert_eq!(1, of_it.count(), "{ack}");
+    assert!(!ack.contains("OBX^1^6"), "{ack}");
+    assert!(!ack.contains("this number has no unit"), "{ack}");
     Ok(())
 }
 

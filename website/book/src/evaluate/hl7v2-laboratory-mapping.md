@@ -72,7 +72,8 @@ the status of each result (`at0005`) when you query for values.
 
 This AQL query lists the results of one record: the time and the name
 of its event, which says when the time is not stated, the code and its system, the value
-and the unit, the two ends of its normal range and its normal status.
+and the unit, the two ends of its normal range and its normal status, and for a result that
+is no quantity its text and its flag.
 
 ```sql
 SELECT o/data[at0001]/events[at0002]/time/value AS time,
@@ -83,15 +84,22 @@ SELECT o/data[at0001]/events[at0002]/time/value AS time,
   a/items[at0001]/value/units AS unit,
   a/items[at0001]/value/normal_range/lower/magnitude AS low,
   a/items[at0001]/value/normal_range/upper/magnitude AS high,
-  a/items[at0001]/value/normal_status/code_string AS normal_status
+  a/items[at0001]/value/normal_status/code_string AS normal_status,
+  a/items[at0001]/value/value AS text,
+  a/items[at0004]/value/value AS flag
 FROM EHR e CONTAINS COMPOSITION c
   CONTAINS OBSERVATION o[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]
   CONTAINS CLUSTER a[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]
 WHERE e/ehr_id/value = $ehr_id
 ```
 
-Two things to know when you write your own query:
+Three things to know when you write your own query:
 
+- **A row with a text and no number is a result.** An INR that came without a unit reads
+  `8.0 (no unit given)`, and `value`, `unit`, `low`, `high` and `normal_status` are empty.
+  Show the text, and read the flag in `flag`: only a quantity has a `normal_status`. A
+  condition on `magnitude` does not find such a row. Never take a number out of the text:
+  the unit may have been forgotten.
 - A result with several answers gives a row for each of them. To take only results with
   one answer, name the element: `a/items[at0001 and name/value='Analyte result']`.
 - `a/items[at0003]` finds the laboratory's comments and the range in words. Name the one

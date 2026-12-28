@@ -593,6 +593,7 @@ fn entry_refusal(error: &EngineError, full_url: &str) -> Issue {
     };
     let issue = Issue::error(code)
         .diagnosing(chain(error))
+        .because(error.without_value())
         .at(String::from(full_url));
     let entered = error.referenced().into_iter();
     entered.fold(issue, Issue::at)

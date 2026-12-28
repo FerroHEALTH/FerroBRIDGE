@@ -12,6 +12,7 @@ use fhir_types::codec::Value;
 use crate::facade::ingest::Ingested;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::trial::Trial;
+use crate::hl7v2::correction::held::HeldBack;
 use crate::hl7v2::known::beside::Twice;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
@@ -77,7 +78,7 @@ pub struct Tally {
     /// with one.
     pub again: Vec<correction::answer::Aside>,
     /// The results that are not stored while others of the message are.
-    pub(in crate::hl7v2) held: Vec<correction::held::HeldBack>,
+    pub(in crate::hl7v2) held: Vec<HeldBack>,
     /// The reports that are final or corrected while a result is not final, by their
     /// `fullUrl`, each with what the sender is told and the places that say why.
     pub unfinished: Vec<(String, correction::answer::Aside)>,
@@ -133,9 +134,12 @@ impl Tally {
         // A result that a newer message set is not stored without a value.
         let passed = results.passed_over();
         (self.about.valueless).retain(|sequence, _| !passed.contains(sequence));
+        // Nor is one that is held back, so nothing is said of how it is stored.
+        let held = self.held.iter().flat_map(HeldBack::segments);
+        let unstored: BTreeSet<usize> = passed.iter().chain(held).copied().collect();
         for (places, why) in &mut self.asides {
             if [absent::WORDS, units::NO_UNIT].contains(why) {
-                places.retain(|at| !passed.contains(&at.sequence));
+                places.retain(|at| !unstored.contains(&at.sequence));
             }
         }
         self.asides.retain(|(places, _)| !places.is_empty());

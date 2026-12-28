@@ -14,12 +14,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::map::carried::Carried;
-use ferrobridge_hl7v2::parse::{Field, Location, Message};
+use ferrobridge_hl7v2::parse::{Location, Message, Segment};
 use fhir_types::codec::Value;
 
 use crate::hl7v2::correction::answer::Aside;
 use crate::hl7v2::edit::{entries_of, resource_of};
-use crate::hl7v2::status::NULL;
+use crate::hl7v2::said::component;
 use crate::hl7v2::{absent, origin};
 
 /// The field of the unit.
@@ -29,10 +29,22 @@ const UNIT: usize = 6;
 const NOT_GIVEN: &str = "(no unit given)";
 
 /// What the sender is told of such a number.
-pub(super) const NO_UNIT: &str = "this number has no unit (OBX-6 is empty), so it is stored as a text that says so and not as a quantity. When the test has a unit, send the result again as a correction (OBX-11 `C`) with it. When it has none, such as a ratio, nothing is wrong";
+pub(super) const NO_UNIT: &str = "this number has no unit (OBX-6 is empty), so it is stored as a text that says so and not as a quantity. When the test has a unit, send the result again as a correction (OBX-11 `C`) with it. When it has none, such as an INR or a pH, nothing is wrong";
+
+/// The components of OBX-6 that say a unit: its identifier and its text, the alternate ones
+/// and the original text. A coding system alone names none.
+// NOTE: HL7 v2.5.1 chapter 2A: components 3 and 6 of a `CE` are its coding systems, and the
+// ninth of a `CWE` is the original text.
+const OF_THE_FIELD: [usize; 5] = [1, 2, 4, 5, 9];
 
 /// The elements of a quantity that say its unit.
 const OF_A_UNIT: [&str; 3] = ["unit", "system", "code"];
+
+/// Whether `result`, an OBX, says a unit.
+pub(super) fn is_given(result: &Segment) -> bool {
+    let mut parts = OF_THE_FIELD.iter();
+    parts.any(|part| component(result, UNIT, *part).is_some())
+}
 
 /// Returns the place of the OBX, from one, of each resource of `carried` that comes from a
 /// result of `message` without a unit, by its `fullUrl`.
@@ -44,10 +56,9 @@ pub(super) fn not_given(message: &Message, carried: &[Carried]) -> BTreeMap<Stri
         return BTreeMap::new();
     }
     let results = message.segments().iter().filter(|one| one.id() == "OBX");
-    let is_given = |unit: &Field| unit.is_valued() && unit.written() != NULL;
     let bare: BTreeSet<usize> = (1_usize..)
         .zip(results)
-        .filter(|(_, result)| !result.field(UNIT).is_some_and(is_given))
+        .filter(|(_, result)| !is_given(result))
         .map(|(sequence, _)| sequence)
         .collect();
     absent::resources(|sequence| bare.contains(sequence), carried)
