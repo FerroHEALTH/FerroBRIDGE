@@ -476,6 +476,17 @@ impl<'f> Settling<'f> {
         is_of_change && self.turn_away_changes(Word::NotChanged, |_, _| true)
     }
 
+    /// Whether an allergy of the message is stored, a new one or one that changes.
+    pub(in crate::hl7v2) const fn stores_an_allergy(&self) -> bool {
+        !self.allergies.pending.is_empty()
+    }
+
+    /// Whether an allergy of the message is stored that the record did not hold.
+    pub(in crate::hl7v2) fn adds_an_allergy(&self) -> bool {
+        let updates = &self.allergies.updates;
+        (self.allergies.pending.iter()).any(|step| !updates.contains_key(&step.position))
+    }
+
     /// Returns the segments the answer names already or that ask for nothing more.
     pub(in crate::hl7v2) fn handled(&self) -> &[(String, usize)] {
         &self.allergies.handled

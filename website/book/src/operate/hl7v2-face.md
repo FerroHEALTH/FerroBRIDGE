@@ -82,7 +82,7 @@ read and committed. Its document:
 |---|---|---|
 | `routes` | none, at least one | Each sender: `sending_application` (MSH-3) and `sending_facility` (MSH-4), each a namespace id (HD.1) or `^<universal id>^<type>` (HD.2 and HD.3), bound to the `certificate_subject` its client certificate carries in its subject alternative name, to `source_cidrs` (networks in CIDR notation) for a device on the plain listener, or to both, in which case a connection must prove both. Leave `sending_facility` out for a sender that sends MSH-4 empty, as many analysers do: the route then takes the messages with an empty MSH-4 and no other. A sender is routed by one source at a time; a facility a composition names is one of the routes' facilities |
 | `origin` | `clinician` | `device` for an analyser feed with no human, whose results commit as acts of the device |
-| `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`. Required with `origin = "device"`. For another sender it names the sending system as the author of [a visit](#a-visit-that-names-no-clinician) or [a result](#a-result-that-names-no-clinician) that names no clinician |
+| `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`. Required with `origin = "device"`. For another sender it names the sending system as the author of [a visit](#a-visit-that-names-no-clinician), [an allergy](#an-allergy-that-names-no-clinician) or [a result](#a-result-that-names-no-clinician) that names no clinician |
 | `profiles` | `{}` | Each R4 resource type to the profile a resource of that type claims in `meta.profile` when the guide's maps wrote none. Empty, the resources go to the [shipped HL7 v2 sets](#what-a-site-needs-before-a-message-is-stored) this bridge runs |
 | `patient_domains` | none, at least one | The identifier systems the senders' patients are numbered in, each an absolute URI, in the order a patient's identifiers are chosen by. They count for this source alone |
 | `unmapped_entries` | `skip_and_count` | What an entry no program maps does: `skip_and_count` commits the others, `refuse` refuses the message |
@@ -1057,6 +1057,26 @@ refused content (`allergy-refused`) closes by itself when a later message of the
 that allergy and it is stored, and one for an allergy that waited for a decision or was not
 changed when the record says what the sender says. The entry of another allergy that is not stored waits for a
 person. A CDR that does not answer is another matter: the message is answered `AR` and sent again whole.
+
+#### An allergy that names no clinician
+
+An `AL1` and the `IAM` fields that FerroBRIDGE reads name nobody who recorded the allergy. When the
+message names an operator (EVN-5), that person is the author. When it names none, the system that
+sent it (MSH-3) stands in the place of the author, as it does for
+[the visit](#a-visit-that-names-no-clinician) of the same message. No clinician is made up: the record
+says that nobody stated the author, and a read over FHIR shows none. The attending doctor (PV1-7)
+is not taken for the author.
+
+The message is answered `AA`, with one warning (`W`) at EVN-5 when it stores a new allergy. A list that
+only repeats the allergies the record holds gets none. An allergy that a later message changes
+keeps the author it has.
+
+A CDR that asks for a professional needs the same two settings as for a visit: the
+`commit_composition` grant with the origin `device` in FerroEHR first, and then
+`device_identifier_issuer` in the source with the issuer of that grant. When such a CDR refuses the
+allergy for its content (400 or 422), the visit is stored and the queue lists the allergy as
+`allergy-refused`. When the grant is missing (403), the message is answered `AE` and listed as
+`clinician-not-named`.
 
 **Over FHIR it is different.** An `AllergyIntolerance` that is written to the
 [FHIR facade](../integrate/fhir-facade.md#what-a-write-must-keep) is stored as sent, also in

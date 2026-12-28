@@ -708,7 +708,8 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
     };
     errors.splice(0..0, lacking);
     if code == Code::Accept {
-        errors.splice(0..0, answer::unnamed::warned(tally));
+        let unnamed = answer::unnamed::told(tally).into_iter();
+        errors.splice(0..0, unnamed.map(|(at, why)| answer::left_aside(at, why)));
         // First, so that nobody reads the answer as one to a message that is stored whole.
         errors.splice(0..0, tally.held.iter().map(HeldBack::told));
         errors.extend(answer::vaccinations::kept_as_text(&tally.beside));

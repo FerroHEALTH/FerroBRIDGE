@@ -12,6 +12,7 @@ mod apart;
 mod kept_out;
 mod replicas;
 mod unbound;
+mod unnamed;
 
 use std::error::Error;
 use std::sync::Arc;

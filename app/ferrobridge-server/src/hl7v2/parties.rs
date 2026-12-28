@@ -21,6 +21,7 @@ use crate::facade::engine::Attribution;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::author::{About, Authors, about, authors, beside_a_device, is_mapped};
+use crate::hl7v2::known::allergies::ALLERGY;
 use crate::hl7v2::origin::{self, Facility};
 use crate::sources::document::{Mllp, Origin};
 
@@ -39,6 +40,9 @@ pub(super) struct Responsible {
     /// Where each order whose results name no clinician has none: its OBR-16, or the
     /// OBX-16 of a result that stands in no order.
     pub(super) unnamed: Vec<Location>,
+    /// Whether the allergies of the message name no clinician, so that the system which sent it
+    /// is their composer.
+    pub(super) are_allergies_unnamed: bool,
 }
 
 impl Responsible {
@@ -47,14 +51,15 @@ impl Responsible {
         tally.other_observers.clone_from(&self.others);
         tally.other_laboratories.clone_from(&self.laboratories);
         tally.unnamed.clone_from(&self.unnamed);
+        tally.are_allergies_unnamed = self.are_allergies_unnamed;
     }
 }
 
 /// Returns who is responsible for what the entries of `bundle` become, which the
 /// maps made of `parsed` from the segments `origins` has, as the source `mllp`
 /// reads it. An act of a device has that device as its composer and as the
-/// system it originated in. A visit whose message names nobody has the system that
-/// sent it as its composer, and so has a result whose order names nobody
+/// system it originated in. A visit and an allergy whose message names nobody have the
+/// system that sent it as their composer, and so has a result whose order names nobody
 /// ([`Responsible::unnamed`]).
 ///
 /// # Errors
@@ -114,6 +119,7 @@ pub(super) fn responsible(
         None => authors(parsed, bundle, origins),
     };
     let mut unnamed = BTreeSet::new();
+    let mut are_allergies_unnamed = false;
     let by_entry = entries
         .iter()
         .map(|one| {
@@ -130,13 +136,16 @@ pub(super) fn responsible(
                 composer.clone_from(&registering);
                 unnamed.extend(unnamed_at(message, one).filter(|_| is_mapped(one.resource)));
             }
+            if composer.is_none() && is_registered(one.resource) {
+                composer.clone_from(&registering);
+                are_allergies_unnamed |= composer.is_some() && is_of(one.resource, ALLERGY);
+            }
             let attribution = Attribution {
                 place_filled: facility.as_ref().is_some_and(Facility::only_sent),
                 facility: facility.map(|facility| facility.party),
                 provider: origin::performing_organisation(&segments),
                 originating,
-                composer: composer
-                    .or_else(|| registering.clone().filter(|_| is_visit(one.resource))),
+                composer,
             };
             (one.url.to_owned(), attribution)
         })
@@ -149,6 +158,7 @@ pub(super) fn responsible(
             .into_iter()
             .map(|place| parsed.location(place).with_field(16))
             .collect(),
+        are_allergies_unnamed,
     })
 }
 
@@ -172,9 +182,16 @@ fn unnamed_at(message: &Message, one: &About<'_>) -> Option<usize> {
     first("OBR").or_else(|| first("OBX"))
 }
 
-/// Whether `resource` is a visit, which its system registers when nobody is named.
-fn is_visit(resource: &Value) -> bool {
-    resource.get("resourceType").and_then(Value::as_str) == Some("Encounter")
+/// Whether `resource` is a visit or an allergy, which its system registers when nobody is named.
+// NOTE: HL7 v2.5.1 §3.4.6: an AL1 has no field for who recorded the allergy; that the sending
+// system stands in the place of its author is our own design.
+fn is_registered(resource: &Value) -> bool {
+    is_of(resource, "Encounter") || is_of(resource, ALLERGY)
+}
+
+/// Whether `resource` is of the type `kind`.
+fn is_of(resource: &Value, kind: &str) -> bool {
+    resource.get("resourceType").and_then(Value::as_str) == Some(kind)
 }
 
 /// Returns where the reports among `entries`, which are of `parsed`, name each
