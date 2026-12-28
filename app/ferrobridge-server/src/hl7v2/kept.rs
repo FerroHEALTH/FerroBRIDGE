@@ -373,8 +373,7 @@ impl Face {
                 match visit {
                     Some(visit) => {
                         let (stored, sent) = ((&ingest, &ready.bundle), (place, message, peer));
-                        let settled = self.visited(visit, stored, sent, &refused).await;
-                        told_after(is_part, settled)
+                        told_after(is_part, self.visited(visit, stored, sent, &refused).await)
                     }
                     None => settled,
                 }
