@@ -571,8 +571,13 @@ async fn a_resource_that_is_sent_back_as_it_was_read_changes_nothing_and_says_no
     Ok(())
 }
 
-/// A change of a resource before it is sent back.
-type Change<'a> = &'a dyn Fn(&mut Value);
+/// A group with the days its record holds, the one that stays with the names of those that go,
+/// and a change of the resource.
+type Reviewed<'a> = (
+    (&'a str, &'a [&'a str]),
+    (&'a str, &'a [&'a str]),
+    &'a dyn Fn(&mut Value),
+);
 
 #[tokio::test]
 async fn the_day_of_the_next_review_stays_beside_a_change() -> Result<(), Box<dyn Error>> {
@@ -582,7 +587,7 @@ async fn the_day_of_the_next_review_stays_beside_a_change() -> Result<(), Box<dy
     let noted = |consent: &mut Value| {
         consent["extension"][2]["valueAnnotation"]["text"] = json!("Another invented comment");
     };
-    let cases: [((&str, &[&str]), (&str, &[&str]), Change<'_>); 2] = [
+    let cases: [Reviewed<'_>; 2] = [
         (
             ("EHDSAlert", &["at0009", "at0004"]),
             ("review date", &["last updated"]),
