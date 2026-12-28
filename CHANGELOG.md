@@ -157,7 +157,8 @@ Tell the people who run your sending systems before you upgrade.
 **FHIR**
 
 - An alert whose status stands in words does not reach a search (#3477). An allergy without a coded clinical status stands in the text of the patient summary, and not as an entry for software (#3420).
-- An update that leaves out a note in which FerroBRIDGE quotes a status in words takes that status out of the record, without a word (#3497). An update can also lose a part inside the entry that no mapping reads (#3262). The version before still holds both.
+- An update that leaves out a note in which FerroBRIDGE quotes a status in words takes that status out of the record, without a word. A resolution and its date in words go the same way, so a healed problem reads as an open one (#3497). An update can also lose a part inside the entry that no mapping reads (#3262). The version before still holds both.
+- `If-None-Exist` on a new `Patient` is ignored, and nobody is told, so it does not keep a person from being registered twice (#3546). Two creates of one patient at the same moment store two persons on one health record (#3551). Both only with `[cdr] demographic` on. Search for the person first, and send a create once.
 - A laboratory record with panels is stored, and cannot be read back over FHIR (#3489). A report without a time of its own is refused when its panels state different times. v0.0.44 stored it (#3506).
 - A laboratory result has one id in a search and another beside its report (#3397). The id of a report is still made of its place in the composition (#3463).
 - The medicines of one order carry no identifier that lasts, so a client that syncs can keep a stopped one. Search again each time (#3415).
