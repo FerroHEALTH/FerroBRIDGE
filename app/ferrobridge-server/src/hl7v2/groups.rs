@@ -456,7 +456,7 @@ mod tests {
         for (kind, value) in [("NM", "5.4"), ("ST", "< 5.4 mmol/L")] {
             let of = results(&line(kind, "K", value));
             assert_eq!(
-                [vec![], vec![]],
+                [Vec::<usize>::new(), Vec::new()],
                 of,
                 "{kind}: one sub-ID on every result of an order"
             );

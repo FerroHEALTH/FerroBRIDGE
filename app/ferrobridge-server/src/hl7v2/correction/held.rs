@@ -315,7 +315,7 @@ impl<'o, 'a> Held<'o, 'a> {
         for (is_subject, mut head) in heads {
             let own: BTreeSet<usize> = head.segments.iter().copied().collect();
             let with = groups::with(self.message, &own, is_subject);
-            let others = self.along(&mut head, with.difference(&met).copied().collect());
+            let others = self.along(&mut head, &with.difference(&met).copied().collect());
             met.extend(others.iter().flat_map(|other| &other.segments));
             self.results.push(head);
             self.results.extend(others);
@@ -325,9 +325,9 @@ impl<'o, 'a> Held<'o, 'a> {
 
     /// Returns the results with an OBX among `with` as held back with `head`, which names
     /// them from now on.
-    fn along(&self, head: &mut HeldBack, with: BTreeSet<usize>) -> Vec<HeldBack> {
+    fn along(&self, head: &mut HeldBack, with: &BTreeSet<usize>) -> Vec<HeldBack> {
         let mut others = Vec::new();
-        for (_, unit) in self.units(&with) {
+        for (_, unit) in self.units(with) {
             head.beside.push(first_of(unit));
             others.push(HeldBack {
                 segments: unit.segments.clone(),
@@ -369,8 +369,8 @@ impl<'o, 'a> Held<'o, 'a> {
                 }
             }
             let with = groups::with(self.message, &own, true);
-            let new = with.difference(&self.segments()).copied().collect();
-            let mut others = self.along(&mut head, new);
+            let new: BTreeSet<usize> = with.difference(&self.segments()).copied().collect();
+            let mut others = self.along(&mut head, &new);
             is_any |= !others.is_empty();
             for other in &mut others {
                 other.is_marked = false;
