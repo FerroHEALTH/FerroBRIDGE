@@ -628,7 +628,7 @@ fn the_annex_x_report_takes_its_results_time_and_groups_a_panel() -> Result<(), 
 
 /// The document `bundle` with one section that lists its report, as the set
 /// `laboratory` writes a document.
-fn listing_its_report(mut bundle: Value) -> Result<Value, Box<dyn Error>> {
+pub(super) fn listing_its_report(mut bundle: Value) -> Result<Value, Box<dyn Error>> {
     let entries = bundle["entry"].as_array_mut().ok_or("the entries")?;
     let report = entries
         .iter()

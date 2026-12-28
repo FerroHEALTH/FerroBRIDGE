@@ -305,6 +305,10 @@ const CROWDED: &[&str] = &[
     "ferrobridge_eu_laboratory.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] to one resource",
     "ferrobridge_hl7v2_laboratory.context: event gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002] to one resource",
     "ferrobridge_spirometry_report.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.spirometry_result.v2]/data[at0001]/events[at0002] to one resource",
+    // The analytes of a panel, of which the engine marks one at most as the result the panel is about.
+    "ferrobridge_ehds_diagnostic_report.context: panelsOut.panelReference.groupResult gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] to one resource",
+    "ferrobridge_eu_lab_composition.context: panelsOut.panelReference.groupResult gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] to one resource",
+    "ferrobridge_eu_laboratory.context: panelsOut.panelReference.groupResult gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] to one resource",
     // A node its template lets repeat and a sender gives once: a status, the numbers of an order,
     // the place of a vaccination.
     "ferrobridge_eu_imaging.context: eventParent.status gives several /content[openEHR-EHR-OBSERVATION.imaging_exam_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[at0072]/value to one resource",

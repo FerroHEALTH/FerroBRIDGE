@@ -9,6 +9,7 @@ program ferrobridge_eu_laboratory.context
   start OBSERVATION.laboratory_test_result.v1
   model OBSERVATION.laboratory_test_result.v1 version 0.0.1-alpha archetype openEHR-EHR-OBSERVATION.laboratory_test_result.v1 revision 1.2.5
     extension ferrobridge_eu_laboratory_result
+    extension ferrobridge_eu_laboratory_panels
   model CLUSTER.specimen.v1 version 0.0.1-alpha archetype openEHR-EHR-CLUSTER.specimen.v1 revision 1.1.2
     extension ferrobridge_eu_laboratory_specimen
   model CLUSTER.laboratory_test_analyte.v1 version 0.0.1-alpha archetype openEHR-EHR-CLUSTER.laboratory_test_analyte.v1 revision 1.1.8
@@ -621,41 +622,41 @@ program ferrobridge_eu_laboratory.context
       unidirectional openehr->fhir
       manual serviceRequest
         fhir $resource.basedOn.type -> Reference.type primitive writable = ServiceRequest
-  mapping panels from ferrobridge_eu_laboratory_result
+  mapping panels from ferrobridge_eu_laboratory_panels
     fhir $resource.result -> DiagnosticReport.result complex writable
     unidirectional fhir->openehr
     reference Observation
-      mapping panels.resultPerformer from ferrobridge_eu_laboratory_result
+      mapping panels.resultPerformer from ferrobridge_eu_laboratory_panels
         fhir $resource.performer -> Observation.performer complex writable
         unidirectional fhir->openehr
         mappingCode leftOut
-      mapping panels.resultSpecimen from ferrobridge_eu_laboratory_result
+      mapping panels.resultSpecimen from ferrobridge_eu_laboratory_panels
         fhir $resource.specimen -> Observation.specimen complex writable
         unidirectional fhir->openehr
         mappingCode leftOut
-      mapping panels.resultComponent from ferrobridge_eu_laboratory_result
+      mapping panels.resultComponent from ferrobridge_eu_laboratory_panels
         fhir $resource.component -> Observation.component complex writable
         unidirectional fhir->openehr
         mappingCode leftOut
-      mapping panels.resultDataAbsentReason from ferrobridge_eu_laboratory_result
+      mapping panels.resultDataAbsentReason from ferrobridge_eu_laboratory_panels
         fhir $resource.dataAbsentReason -> Observation.dataAbsentReason complex writable
         unidirectional fhir->openehr
         mappingCode leftOut
-      mapping panels.panelEvent from ferrobridge_eu_laboratory_result
+      mapping panels.panelEvent from ferrobridge_eu_laboratory_panels
         fhir $resource -> Observation complex writable
         openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT occurrences [laborbericht/laborbefund/any_event]
         derived anchor
         unidirectional fhir->openehr
         fhirCondition not empty [] on fhir $resource -> Observation complex writable (element)
           attribute fhir $resource.hasMember -> Observation.hasMember complex writable
-        mapping panels.panelEvent.panelMark from ferrobridge_eu_laboratory_result
+        mapping panels.panelEvent.panelMark from ferrobridge_eu_laboratory_panels
           fhir $resource -> Observation complex writable
           openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT occurrences [laborbericht/laborbefund/any_event]
           type NONE
           unidirectional fhir->openehr
           fhirCondition empty [] on fhir $resource -> Observation complex writable (element)
             attribute fhir $resource.value -> Observation.value[x] choice writable
-          mapping panels.panelEvent.panelMark.ofResults from ferrobridge_eu_laboratory_result
+          mapping panels.panelEvent.panelMark.ofResults from ferrobridge_eu_laboratory_panels
             fhir $resource -> Observation complex writable
             openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT occurrences [laborbericht/laborbefund/any_event]
             unidirectional fhir->openehr
@@ -663,7 +664,7 @@ program ferrobridge_eu_laboratory.context
               attribute fhir $resource.dataAbsentReason.text -> CodeableConcept.text primitive writable
             manual noValue
               openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/name/value -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT tail name/value occurrences [laborbericht/laborbefund/any_event] = Panel of results
-          mapping panels.panelEvent.panelMark.ofAnUntoldResult from ferrobridge_eu_laboratory_result
+          mapping panels.panelEvent.panelMark.ofAnUntoldResult from ferrobridge_eu_laboratory_panels
             fhir $resource -> Observation complex writable
             openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT occurrences [laborbericht/laborbefund/any_event]
             unidirectional fhir->openehr
@@ -671,7 +672,7 @@ program ferrobridge_eu_laboratory.context
               attribute fhir $resource.dataAbsentReason.text -> CodeableConcept.text primitive writable
             manual untoldValue
               openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/name/value -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT tail name/value occurrences [laborbericht/laborbefund/any_event] = Result with results of its own
-        mapping panels.panelEvent.valuedPanelMark from ferrobridge_eu_laboratory_result
+        mapping panels.panelEvent.valuedPanelMark from ferrobridge_eu_laboratory_panels
           fhir $resource -> Observation complex writable
           openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT occurrences [laborbericht/laborbefund/any_event]
           unidirectional fhir->openehr
@@ -679,24 +680,24 @@ program ferrobridge_eu_laboratory.context
             attribute fhir $resource.value -> Observation.value[x] choice writable
           manual ofAResult
             openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/name/value -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT tail name/value occurrences [laborbericht/laborbefund/any_event] = Result with results of its own
-        mapping panels.panelEvent.panelTime from ferrobridge_eu_laboratory_result
+        mapping panels.panelEvent.panelTime from ferrobridge_eu_laboratory_panels
           fhir $resource.effective.as(DateTime) -> Observation.effective[x] primitive writable
           openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/time -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/time DV_DATE_TIME occurrences [laborbericht/laborbefund/any_event]
           derived dateTime
           unidirectional fhir->openehr
-        mapping panels.panelEvent.panelName from ferrobridge_eu_laboratory_result
+        mapping panels.panelEvent.panelName from ferrobridge_eu_laboratory_panels
           fhir $resource.code -> Observation.code complex writable
           openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[at0005] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[at0005,'Labortest-Bezeichnung']/value DV_CODED_TEXT occurrences [laborbericht/laborbefund/any_event]
           derived CodeableConcept
           unidirectional fhir->openehr
-        mapping panels.panelEvent.panelValue from ferrobridge_eu_laboratory_result
+        mapping panels.panelEvent.panelValue from ferrobridge_eu_laboratory_panels
           fhir $resource -> Observation complex writable
           openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
           type NONE
           unidirectional fhir->openehr
           fhirCondition not empty [] on fhir $resource -> Observation complex writable (element)
             attribute fhir $resource.value -> Observation.value[x] choice writable
-          mapping panels.panelEvent.panelValue.valued from ferrobridge_eu_laboratory_result
+          mapping panels.panelEvent.panelValue.valued from ferrobridge_eu_laboratory_panels
             fhir $resource -> Observation complex writable
             openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
             unidirectional fhir->openehr
@@ -1051,36 +1052,36 @@ program ferrobridge_eu_laboratory.context
                 manual unknown
                   fhir $resource.performer.extension.url -> Extension.url attribute writable = http://hl7.org/fhir/StructureDefinition/data-absent-reason
                   fhir $resource.performer.extension.valueCode -> Extension.value[x] primitive writable = unknown
-        mapping panels.panelEvent.panelMembers from ferrobridge_eu_laboratory_result
+        mapping panels.panelEvent.panelMembers from ferrobridge_eu_laboratory_panels
           fhir $resource.hasMember -> Observation.hasMember complex writable
           openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
           derived anchor
           unidirectional fhir->openehr
-          mapping panels.panelEvent.panelMembers.memberReference from ferrobridge_eu_laboratory_result
+          mapping panels.panelEvent.panelMembers.memberReference from ferrobridge_eu_laboratory_panels
             fhir $resource.hasMember -> Observation.hasMember complex writable
             unidirectional fhir->openehr
             reference Observation
-              mapping panels.panelEvent.panelMembers.memberReference.membersOfAMember from ferrobridge_eu_laboratory_result
+              mapping panels.panelEvent.panelMembers.memberReference.membersOfAMember from ferrobridge_eu_laboratory_panels
                 fhir $resource.hasMember -> Observation.hasMember complex writable
                 unidirectional fhir->openehr
                 mappingCode noNestedResults
-              mapping panels.panelEvent.panelMembers.memberReference.memberPerformer from ferrobridge_eu_laboratory_result
+              mapping panels.panelEvent.panelMembers.memberReference.memberPerformer from ferrobridge_eu_laboratory_panels
                 fhir $resource.performer -> Observation.performer complex writable
                 unidirectional fhir->openehr
                 mappingCode leftOut
-              mapping panels.panelEvent.panelMembers.memberReference.memberSpecimen from ferrobridge_eu_laboratory_result
+              mapping panels.panelEvent.panelMembers.memberReference.memberSpecimen from ferrobridge_eu_laboratory_panels
                 fhir $resource.specimen -> Observation.specimen complex writable
                 unidirectional fhir->openehr
                 mappingCode leftOut
-              mapping panels.panelEvent.panelMembers.memberReference.memberComponent from ferrobridge_eu_laboratory_result
+              mapping panels.panelEvent.panelMembers.memberReference.memberComponent from ferrobridge_eu_laboratory_panels
                 fhir $resource.component -> Observation.component complex writable
                 unidirectional fhir->openehr
                 mappingCode leftOut
-              mapping panels.panelEvent.panelMembers.memberReference.memberDataAbsentReason from ferrobridge_eu_laboratory_result
+              mapping panels.panelEvent.panelMembers.memberReference.memberDataAbsentReason from ferrobridge_eu_laboratory_panels
                 fhir $resource.dataAbsentReason -> Observation.dataAbsentReason complex writable
                 unidirectional fhir->openehr
                 mappingCode leftOut
-              mapping panels.panelEvent.panelMembers.memberReference.memberAnalyte from ferrobridge_eu_laboratory_result
+              mapping panels.panelEvent.panelMembers.memberReference.memberAnalyte from ferrobridge_eu_laboratory_panels
                 fhir $resource -> Observation complex writable
                 openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
                 unidirectional fhir->openehr
@@ -1435,25 +1436,25 @@ program ferrobridge_eu_laboratory.context
                     manual unknown
                       fhir $resource.performer.extension.url -> Extension.url attribute writable = http://hl7.org/fhir/StructureDefinition/data-absent-reason
                       fhir $resource.performer.extension.valueCode -> Extension.value[x] primitive writable = unknown
-  mapping panelsOut from ferrobridge_eu_laboratory_result
+  mapping panelsOut from ferrobridge_eu_laboratory_panels
     fhir $resource.result -> DiagnosticReport.result complex writable
     openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT occurrences [laborbericht/laborbefund/any_event]
     derived anchor
     unidirectional openehr->fhir
     openehrCondition one of [Panel of results, Result with results of its own] on openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT occurrences [laborbericht/laborbefund/any_event] (element)
       attribute openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/name/value -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT tail name/value occurrences [laborbericht/laborbefund/any_event]
-    mapping panelsOut.panelReference from ferrobridge_eu_laboratory_result
+    mapping panelsOut.panelReference from ferrobridge_eu_laboratory_panels
       fhir $resource.result -> DiagnosticReport.result complex writable
       unidirectional openehr->fhir
       reference Observation
-        mapping panelsOut.panelReference.groupResult from ferrobridge_eu_laboratory_result
+        mapping panelsOut.panelReference.groupResult from ferrobridge_eu_laboratory_panels
           fhir $resource -> Observation complex writable
           openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
           type NONE
           unidirectional openehr->fhir
           openehrCondition one of [ferrobridge:result-of-its-group] on openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt] (element)
             attribute openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/uid/value -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER tail uid/value occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
-          mapping panelsOut.panelReference.groupResult.groupValued from ferrobridge_eu_laboratory_result
+          mapping panelsOut.panelReference.groupResult.groupValued from ferrobridge_eu_laboratory_panels
             fhir $resource -> Observation complex writable
             openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
             unidirectional openehr->fhir
@@ -1808,14 +1809,14 @@ program ferrobridge_eu_laboratory.context
                 manual unknown
                   fhir $resource.performer.extension.url -> Extension.url attribute writable = http://hl7.org/fhir/StructureDefinition/data-absent-reason
                   fhir $resource.performer.extension.valueCode -> Extension.value[x] primitive writable = unknown
-        mapping panelsOut.panelReference.panelHeld from ferrobridge_eu_laboratory_result
+        mapping panelsOut.panelReference.panelHeld from ferrobridge_eu_laboratory_panels
           fhir $resource -> Observation complex writable
           openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT occurrences [laborbericht/laborbefund/any_event]
           type NONE
           unidirectional openehr->fhir
           openehrCondition not of [ferrobridge:result-of-its-group] on openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT occurrences [laborbericht/laborbefund/any_event] (element)
             attribute openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/uid/value -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER tail uid/value occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
-          mapping panelsOut.panelReference.panelHeld.panelProfile from ferrobridge_eu_laboratory_result
+          mapping panelsOut.panelReference.panelHeld.panelProfile from ferrobridge_eu_laboratory_panels
             fhir $resource -> Observation complex writable
             unidirectional openehr->fhir
             manual panelIs
@@ -1832,7 +1833,7 @@ program ferrobridge_eu_laboratory.context
               fhir $resource.dataAbsentReason.text -> CodeableConcept.text primitive writable = The record does not say which of these results the others belong to
               openehrCondition one of [Result with results of its own] on openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT occurrences [laborbericht/laborbefund/any_event] (element)
                 attribute openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/name/value -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] EVENT tail name/value occurrences [laborbericht/laborbefund/any_event]
-          mapping panelsOut.panelReference.panelHeld.panelOfAWithdrawnReport from ferrobridge_eu_laboratory_result
+          mapping panelsOut.panelReference.panelHeld.panelOfAWithdrawnReport from ferrobridge_eu_laboratory_panels
             fhir $resource -> Observation complex writable
             unidirectional openehr->fhir
             manual cancelledReport
@@ -1843,28 +1844,28 @@ program ferrobridge_eu_laboratory.context
               fhir $resource.status -> Observation.status primitive writable = entered-in-error
               openehrCondition one of [entered-in-error] on openehr /context/other_context[at0001]/items[at0005] -> /context/other_context[at0001]/items[at0005]/value DV_CODED_TEXT (unrelated)
                 attribute openehr /context/other_context[at0001]/items[at0005]/defining_code/code_string -> /context/other_context[at0001]/items[at0005]/value DV_CODED_TEXT tail defining_code/code_string
-          mapping panelsOut.panelReference.panelHeld.panelCode from ferrobridge_eu_laboratory_result
+          mapping panelsOut.panelReference.panelHeld.panelCode from ferrobridge_eu_laboratory_panels
             fhir $resource.code -> Observation.code complex writable
             openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[at0005] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[at0005,'Labortest-Bezeichnung']/value DV_CODED_TEXT occurrences [laborbericht/laborbefund/any_event]
             derived CodeableConcept
             unidirectional openehr->fhir
-          mapping panelsOut.panelReference.panelHeld.panelEffective from ferrobridge_eu_laboratory_result
+          mapping panelsOut.panelReference.panelHeld.panelEffective from ferrobridge_eu_laboratory_panels
             fhir $resource.effective.as(DateTime) -> Observation.effective[x] primitive writable
             openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/time -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/time DV_DATE_TIME occurrences [laborbericht/laborbefund/any_event]
             derived dateTime
             unidirectional openehr->fhir
-        mapping panelsOut.panelReference.panelResults from ferrobridge_eu_laboratory_result
+        mapping panelsOut.panelReference.panelResults from ferrobridge_eu_laboratory_panels
           fhir $resource.hasMember -> Observation.hasMember complex writable
           openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
           derived anchor
           unidirectional openehr->fhir
           openehrCondition not of [ferrobridge:result-of-its-group] on openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt] (element)
             attribute openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/uid/value -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER tail uid/value occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
-          mapping panelsOut.panelReference.panelResults.panelResultReference from ferrobridge_eu_laboratory_result
+          mapping panelsOut.panelReference.panelResults.panelResultReference from ferrobridge_eu_laboratory_panels
             fhir $resource.hasMember -> Observation.hasMember complex writable
             unidirectional openehr->fhir
             reference Observation
-              mapping panelsOut.panelReference.panelResults.panelResultReference.panelResult from ferrobridge_eu_laboratory_result
+              mapping panelsOut.panelReference.panelResults.panelResultReference.panelResult from ferrobridge_eu_laboratory_panels
                 fhir $resource -> Observation complex writable
                 openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
                 unidirectional openehr->fhir
@@ -2219,16 +2220,16 @@ program ferrobridge_eu_laboratory.context
                     manual unknown
                       fhir $resource.performer.extension.url -> Extension.url attribute writable = http://hl7.org/fhir/StructureDefinition/data-absent-reason
                       fhir $resource.performer.extension.valueCode -> Extension.value[x] primitive writable = unknown
-    mapping panelsOut.panelSpecimen from ferrobridge_eu_laboratory_result
+    mapping panelsOut.panelSpecimen from ferrobridge_eu_laboratory_panels
       fhir $resource.specimen -> DiagnosticReport.specimen complex writable
       openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1,'Probenmaterial'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/probenmaterial]
       derived anchor
       unidirectional openehr->fhir
-      mapping panelsOut.panelSpecimen.panelSpecimenReference from ferrobridge_eu_laboratory_result
+      mapping panelsOut.panelSpecimen.panelSpecimenReference from ferrobridge_eu_laboratory_panels
         fhir $resource.specimen -> DiagnosticReport.specimen complex writable
         unidirectional openehr->fhir
         reference Specimen
-          mapping panelsOut.panelSpecimen.panelSpecimenReference.panelSpecimenHeld from ferrobridge_eu_laboratory_result
+          mapping panelsOut.panelSpecimen.panelSpecimenReference.panelSpecimenHeld from ferrobridge_eu_laboratory_panels
             fhir $resource -> Specimen complex writable
             openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1,'Probenmaterial'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/probenmaterial]
             unidirectional openehr->fhir

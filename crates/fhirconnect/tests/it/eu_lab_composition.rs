@@ -48,6 +48,7 @@ const FILES: &[&str] = &[
     "ferrobridge_report_result.v1.Composition.yml",
     "ferrobridge_eu_lab_composition.yml",
     "ferrobridge_eu_lab_composition_report.yml",
+    "ferrobridge_eu_laboratory_panels.yml",
     "ferrobridge_laboratory_test_result.v1.yml",
     "ferrobridge_laboratory_test_analyte.v1.yml",
     "ferrobridge_specimen.v1.yml",

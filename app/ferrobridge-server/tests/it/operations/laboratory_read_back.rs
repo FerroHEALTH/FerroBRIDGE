@@ -24,7 +24,8 @@ use openehr_mapping_core::template::TemplateSource;
 use serde_json::Value;
 
 use super::laboratory::{
-    ANNEX_X, EEHRXF_TEMPLATES, PROJECT, annex_x_report, example, map_report, to_fhir_in,
+    ANNEX_X, EEHRXF_TEMPLATES, PROJECT, annex_x_report, example, listing_its_report, map_in,
+    map_report, to_fhir_in,
 };
 use super::laboratory_panels::two_organisms;
 
@@ -142,9 +143,23 @@ fn a_panel_comes_back_as_one_result_that_lists_its_members() -> Result<(), Box<d
     Ok(())
 }
 
+/// The resources a document that lists the report of `bundle` is read back as, once
+/// stored with the set `laboratory`.
+fn document_read_back(bundle: Value) -> Result<Vec<Value>, Box<dyn Error>> {
+    let (_, files, _) = SETS[0];
+    let document = listing_its_report(bundle)?;
+    let stored = map_in(PROJECT, PROJECT, (&document, "Composition"))?
+        .map_err(|error| ferrohealth_server::run::chain(&error))?
+        .composition;
+    let context = "ferrobridge_eu_lab_composition.context";
+    resources(&answered(files, context, &stored)?)
+}
+
 #[test]
 fn two_organisms_come_back_each_with_its_own_antibiotic_result() -> Result<(), Box<dyn Error>> {
-    for (set, read) in read_back(&two_organisms()?)? {
+    let mut each = read_back(&two_organisms()?)?;
+    each.push(("document", document_read_back(two_organisms()?)?));
+    for (set, read) in each {
         let mut groups = Vec::new();
         for group in named(&read, &report(&read)?["result"])? {
             // The status of an organism was stored, and is that of its group.
