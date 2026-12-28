@@ -18,6 +18,9 @@
 //!   change what the others share is refused by name ([`outside`]). A resource
 //!   that is a part of an entry, such as a specimen, always shares it.
 //!
+//! What the entry itself holds and no read shows stays in both, or the update is refused and
+//! names it ([`unread`]).
+//!
 //! No specification governs how one entry is put into a composition: our own
 //! design.
 
@@ -26,6 +29,7 @@ use std::collections::BTreeSet;
 use fhir_types::codec::Value;
 use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::identity::ROOT_PATH;
+use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
@@ -55,6 +59,7 @@ use super::refusal::not_admitted;
 mod merge;
 mod outside;
 pub(super) mod quoted;
+mod unread;
 
 use merge::ENTRIES;
 use merge::Mapped;
@@ -234,7 +239,8 @@ fn next(
 impl Ingest<'_> {
     /// Returns the composition an update of one entry commits: the standing one
     /// of `revision` with that entry replaced by the one of `sent`, and what is said of each
-    /// quote of the record that it replaces ([`quoted`]).
+    /// quote of the record that it replaces ([`quoted`]) and of each element no read shows
+    /// that could not stay ([`unread`]).
     ///
     /// The standing `uid` names the version the update follows, so the new
     /// composition leaves it out, as a built one carries none (no specification
@@ -247,7 +253,7 @@ impl Ingest<'_> {
     /// when it is about somebody else than the patient ([`about_another`]) or is
     /// no resource of the mapping ([`not_admitted`]); a `422` when the entry
     /// answers as more than one resource ([`super::several::refuse`]); the
-    /// refusal of [`next`]; that of [`stays_itself`]; a `422` naming each element the resource would
+    /// refusal of [`next`]; those of [`unread::kept`] and [`stays_itself`]; a `422` naming each element the resource would
     /// change outside its entry, where other content shares it; and one naming
     /// each it leaves out that the record states and that cannot be removed here
     /// ([`unstated`]).
@@ -280,17 +286,37 @@ impl Ingest<'_> {
             return Err(not_admitted("the resource to update"));
         }
         super::several::refuse(program, &target, &standing)?;
+        let view = target.isolate(&standing);
+        let shown = self.shown(program, &view).await?;
+        let read = shown.as_ref().map(Outcome::value);
         let kept = self
-            .with_quoted(program, (&standing, &target), sent)
+            .with_quoted(program, (&standing, &target), read, sent)
             .await?;
         let (kept, replaced) = kept.unzip();
-        let built = kept.as_ref().unwrap_or(sent.built);
+        let sent = Sent {
+            built: kept.as_ref().unwrap_or(sent.built),
+            ..sent
+        };
+        let mapped = Mapped::of(program.program());
+        let whole = match &shown {
+            Some(shown) => {
+                let view = (&view, shown);
+                unread::kept(program, &mapped, (&standing, &target), view, sent)?
+            }
+            None => None,
+        };
+        let (whole, unseen) = whole.unzip();
+        let built = whole.as_ref().unwrap_or(sent.built);
+        let mut told = replaced.unwrap_or_default();
+        told.extend(unseen.unwrap_or_default());
+        if shown.is_none() {
+            told.push(unread::unreadable());
+        }
         let named = identified(program, built, target.item(&standing))?;
         let sent = Sent {
             built: named.as_ref().unwrap_or(built),
             ..sent
         };
-        let mapped = Mapped::of(program.program());
         let unsaid = self.unsaid(&mapped, &standing, (sent.built, sent.place_filled));
         let next = next(
             program,
@@ -320,7 +346,7 @@ impl Ingest<'_> {
         if target.is_identified() {
             stays_itself(program, &next, revision.entry_path)?;
         }
-        Ok((without_uid(&next), replaced.unwrap_or_default()))
+        Ok((without_uid(&next), told))
     }
 
     /// Returns what an update of the entry `target` of `standing` by `sent`

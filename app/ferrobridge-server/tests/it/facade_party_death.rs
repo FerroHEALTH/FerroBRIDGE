@@ -346,3 +346,52 @@ async fn a_new_birth_date_keeps_the_death_and_who_told_of_it() -> Result<(), Box
     assert_eq!(death_of(&person), death_of(&sent));
     Ok(())
 }
+
+/// A death that turns out to be a mistake, or gets its exact day, is one update (#3500).
+#[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+async fn a_corrected_death_takes_one_update_and_leaves_nothing_of_the_old_one()
+-> Result<(), Box<dyn Error>> {
+    let mut near = date("DV_DATE", "2026-12-01");
+    near["value"]["magnitude_status"] = json!("~");
+    let source = || {
+        node(
+            "ELEMENT",
+            "id70",
+            json!({"value": coded("at54", "Registry")}),
+        )
+    };
+    for (items, element, value, expected) in [
+        (
+            json!([flag(true), source()]),
+            "deceasedBoolean",
+            json!(false),
+            json!([flag(false)]),
+        ),
+        (
+            json!([flag(true), near.clone()]),
+            "deceasedBoolean",
+            json!(false),
+            json!([flag(false)]),
+        ),
+        (
+            json!([flag(true), near.clone(), source()]),
+            "deceasedDateTime",
+            json!("2026-12-02"),
+            json!([flag(true), date("DV_DATE", "2026-12-02"), source()]),
+        ),
+    ] {
+        let person = died(&items).ok_or("the details have items")?;
+        let (status, answer, sent) = updated(&person, |resource| {
+            resource.as_object_mut()?.remove("deceasedBoolean");
+            resource[element] = value.clone();
+            Some(())
+        })
+        .await?;
+        assert_eq!(StatusCode::OK, status, "{items}: {answer}");
+        let sent = sent.ok_or("the CDR was sent a version")?;
+        let expected = died(&expected).ok_or("the details have items")?;
+        assert_eq!(death_of(&expected), death_of(&sent), "{items}");
+    }
+    Ok(())
+}

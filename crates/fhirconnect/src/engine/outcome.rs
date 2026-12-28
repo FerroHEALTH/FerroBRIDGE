@@ -548,6 +548,12 @@ pub enum Loss {
         /// What went out of the record: the name a note calls the value by, or the element.
         about: String,
     },
+    /// What the record held and no read shows, which an update took the place of or took out
+    /// with what it belonged to.
+    Unseen {
+        /// The name of the element.
+        about: String,
+    },
     /// The day an illness ended, which the record holds beside words, stays beside a new status
     /// that ends it, the element the loss is located at. The words can say that it came back.
     DayKept,
@@ -639,6 +645,10 @@ impl fmt::Display for Loss {
             Self::LeftOut { ref about } => write!(
                 f,
                 "the update leaves this status out, so the {about} is no longer in the record: send the status to keep it"
+            ),
+            Self::Unseen { ref about } => write!(
+                f,
+                "the record held {about}, which a read does not show, in what this update takes out or gives another value: it is no longer in the record, and the version before still holds it"
             ),
             Self::DayKept => f.write_str(
                 "the date of resolution that the record holds stays: when this illness ended on another day, send that day in abatementDateTime",

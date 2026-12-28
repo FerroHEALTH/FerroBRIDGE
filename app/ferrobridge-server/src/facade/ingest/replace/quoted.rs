@@ -187,7 +187,7 @@ pub(in crate::facade::ingest) fn without(
 
 impl Ingest<'_> {
     /// Returns the composition of `sent` with each value of the entry `target` of
-    /// `standing` that the standing resource quotes, where the resource states no other
+    /// `standing` that `read`, what that entry alone reads as, quotes, where the resource states no other
     /// one, with what is said of each that another one took the place of; `None` when
     /// there is none to put back or to name.
     ///
@@ -203,6 +203,7 @@ impl Ingest<'_> {
         &self,
         program: &Loaded,
         (standing, target): (&CanonicalComposition, &Entry),
+        read: Option<&Value>,
         sent: Sent<'_>,
     ) -> Result<Option<(CanonicalComposition, Vec<Warning>)>, Refused> {
         let Some(stood) = target.item(standing) else {
@@ -213,8 +214,7 @@ impl Ingest<'_> {
             return Ok(None);
         }
         let resource_type = program.program().resource().as_str();
-        let read = self.readable(program, &target.isolate(standing)).await?;
-        let mut shown = read.as_ref().and_then(Value::as_object).cloned();
+        let mut shown = read.and_then(Value::as_object).cloned();
         let shown = shown.as_mut().map_or_default(|shown| {
             subset::quote(shown, resource_type);
             take_out(
@@ -231,7 +231,7 @@ impl Ingest<'_> {
         for (element, _) in STANDS_FOR {
             let is_quoted = |quote: &Quote| quote.stated_by() == Some(element) && counts(quote);
             if quotes.iter().any(is_quoted) {
-                spoken.insert(element, said(read.as_ref(), (sent.document, element)));
+                spoken.insert(element, said(read, (sent.document, element)));
             }
         }
         let entry = engine::entry::entry_of(program.program(), program.index(), sent.built)?;
@@ -241,8 +241,8 @@ impl Ingest<'_> {
         }) else {
             return Ok(None);
         };
-        let outdated = outdates_the_end(read.as_ref(), sent.document);
-        let is_ended = outdated.is_none() && ends(read.as_ref(), sent.document);
+        let outdated = outdates_the_end(read, sent.document);
+        let is_ended = outdated.is_none() && ends(read, sent.document);
         let mut told = Vec::new();
         for quote in quotes.iter().filter(|quote| counts(quote)) {
             let element = quote.stated_by();
@@ -275,7 +275,7 @@ impl Ingest<'_> {
                         let at = Location::default().with_fhir(at);
                         told.push(Warning::new(Loss::DayKept, at));
                     }
-                    if is_changed(quote, read.as_ref(), sent.document) {
+                    if is_changed(quote, read, sent.document) {
                         let about = quote.name.clone();
                         let at = Location::default().with_fhir(format!("{resource_type}.note"));
                         told.push(Warning::new(Loss::QuoteChanged { about }, at));

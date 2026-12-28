@@ -145,7 +145,7 @@ impl Mapped {
     }
 
     /// Whether the program maps the archetype `id`.
-    fn knows(&self, id: &str) -> bool {
+    pub(super) fn knows(&self, id: &str) -> bool {
         self.archetypes
             .iter()
             .any(|known| node_id_matches(known, id))
@@ -154,6 +154,17 @@ impl Mapped {
     /// Whether a row writes what stands at `path` or below it.
     pub(super) fn writes(&self, path: &str) -> bool {
         self.rows(path).next().is_some()
+    }
+
+    /// Whether a row writes `participation`, one of the list at `path`: one of its function,
+    /// or the whole list where no row names a function.
+    pub(super) fn writes_participation(
+        &self,
+        path: &str,
+        participation: &serde_json::Value,
+    ) -> bool {
+        let named = self.functions.contains(function_of(participation));
+        self.writes(path) && (named || self.functions.is_empty())
     }
 
     /// Returns the element of the resource that the mandatory node at the openEHR
@@ -167,7 +178,7 @@ impl Mapped {
 
     /// Returns the element of the resource each row that writes at `path` or
     /// below it takes, `None` for a row that names none.
-    fn rows<'a>(&'a self, path: &'a str) -> impl Iterator<Item = Option<&'a String>> {
+    pub(super) fn rows<'a>(&'a self, path: &'a str) -> impl Iterator<Item = Option<&'a String>> {
         self.paths
             .iter()
             .filter(move |(mapped, _)| {

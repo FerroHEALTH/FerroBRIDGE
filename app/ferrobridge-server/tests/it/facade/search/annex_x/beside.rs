@@ -504,3 +504,80 @@ async fn each_of_two_medicines_is_updated_where_it_stands() -> Result<(), Box<dy
     }
     Ok(())
 }
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_diagnosis_keeps_the_cause_no_mapping_shows_until_it_is_another_diagnosis()
+-> Result<(), Box<dyn Error>> {
+    // `at0078` of openEHR-EHR-EVALUATION.problem_diagnosis.v1 is "Cause".
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let (_pix, facade) = shipped_facade(&cdr).await?;
+    let mut sent = resource(&group_condition());
+    let (status, created) = send(&facade, "POST", "/Condition", &sent).await?;
+    assert_eq!(StatusCode::CREATED, status, "{created}");
+    let id = created["id"].as_str().ok_or("an id")?.to_owned();
+    let source = created["meta"]["source"].as_str().ok_or("the source")?;
+    let (compositions, version) = source.rsplit_once('/').ok_or("an address")?;
+    let container = version.split("::").next().ok_or("a container")?;
+    let address = format!("{compositions}/{container}");
+    let mut whole = composition(source).await?;
+    whole["content"][0]["items"][0]["data"]["items"]
+        .as_array_mut()
+        .ok_or("the items of the diagnosis")?
+        .push(serde_json::json!({
+            "_type": "ELEMENT",
+            "archetype_node_id": "at0078",
+            "name": { "_type": "DV_TEXT", "value": "Cause" },
+            "value": { "_type": "DV_TEXT", "value": "Invented cause" }
+        }));
+    let stored = reqwest::Client::new()
+        .put(&address)
+        .header("Content-Type", "application/json")
+        .header("If-Match", format!("\"{version}\""))
+        .body(whole.to_string())
+        .send()
+        .await?;
+    let status = stored.status();
+    let answer = stored.text().await?;
+    assert!(status.is_success(), "{status}: {answer}");
+
+    let path = format!("/Condition/{id}");
+    sent["id"] = serde_json::json!(id);
+    sent["onsetDateTime"] = serde_json::json!("2026-01-12");
+    let (status, body) = send(&facade, "PUT", &path, &sent).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(Some("2026-01-12"), body["onsetDateTime"].as_str(), "{body}");
+    let corrected = composition(&address).await?;
+    assert!(
+        corrected["content"][0]
+            .to_string()
+            .contains("Invented cause"),
+        "the cause stands: {corrected}"
+    );
+
+    sent["code"]["coding"][0]["code"] = serde_json::json!("73211009");
+    sent["code"]["coding"][0]["display"] = serde_json::json!("Diabetes mellitus");
+    let (status, body) = send(&facade, "PUT", &path, &sent).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    assert!(
+        body["issue"][0]["diagnostics"]
+            .as_str()
+            .is_some_and(
+                |said| said.contains("names something else than the record does")
+                    && said.contains("which a read does not show")
+            ),
+        "{body}"
+    );
+    assert_eq!(
+        corrected,
+        composition(&address).await?,
+        "nothing is written"
+    );
+    Ok(())
+}

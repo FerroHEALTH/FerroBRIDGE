@@ -22,6 +22,7 @@ use fhirconnect::engine::arrival::Place;
 use fhirconnect::engine::kept::settled::agree;
 use fhirconnect::engine::kept::settled::member;
 use fhirconnect::engine::kept::settled::one_instant;
+use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::seam::identity::DerivedIdentity;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::model::ast::keyword::Direction;
@@ -72,9 +73,10 @@ impl Ingest<'_> {
             return Ok(Vec::new());
         }
         let after = self
-            .read_back(program, &target.isolate(next))
+            .read_out(program, &target.isolate(next))
             .await
-            .map_err(|error| engine_refusal(&error))?;
+            .map_err(|error| engine_refusal(&error))?
+            .into_value();
         let read = Read {
             sent: sent.document,
             before: self.readable(program, &target.isolate(standing)).await?,
@@ -112,16 +114,16 @@ impl Ingest<'_> {
         Ok(changed.into_iter().collect())
     }
 
-    /// Returns the resource `composition` reads as.
+    /// Runs `composition` out to FHIR.
     ///
     /// The status of an order is not in it, and was held against the record
     /// before ([`crate::facade::ingest::order`]), so each reads as an order no
     /// step names.
-    async fn read_back(
+    async fn read_out(
         &self,
         program: &Loaded,
         composition: &CanonicalComposition,
-    ) -> Result<Value, EngineError> {
+    ) -> Result<Outcome<Value>, EngineError> {
         self.translator
             .run(crate::terminology::Direction::ToFhir, |terminology| {
                 engine::outbound(
@@ -134,7 +136,6 @@ impl Ingest<'_> {
                 )
             })
             .await
-            .map(fhirconnect::engine::outcome::Outcome::into_value)
     }
 
     /// Returns the resource `composition` reads as, or nothing when it does not
@@ -148,8 +149,23 @@ impl Ingest<'_> {
         program: &Loaded,
         composition: &CanonicalComposition,
     ) -> Result<Option<Value>, Refused> {
-        match self.read_back(program, composition).await {
-            Ok(value) => Ok(Some(value)),
+        let shown = self.shown(program, composition).await?;
+        Ok(shown.map(Outcome::into_value))
+    }
+
+    /// Returns the run that reads `composition` out to FHIR, with what it left unread, or
+    /// nothing when it does not map back.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a terminology server that did not answer.
+    pub(super) async fn shown(
+        &self,
+        program: &Loaded,
+        composition: &CanonicalComposition,
+    ) -> Result<Option<Outcome<Value>>, Refused> {
+        match self.read_out(program, composition).await {
+            Ok(shown) => Ok(Some(shown)),
             Err(error) if failed_upstream(&error) => Err(engine_refusal(&error)),
             // NOTE: no specification governs this: our own design; the caller refuses what it
             // cannot show to stand, so a composition no reader can read is no error of its own.
@@ -319,7 +335,7 @@ fn written(
 
 /// Returns the element of a resource that `path`, a FHIRPath from the type of
 /// the resource on, stands in, without its index.
-fn element_of(path: &str) -> Option<&str> {
+pub(super) fn element_of(path: &str) -> Option<&str> {
     path.split('.').nth(1)?.split('[').next()
 }
 

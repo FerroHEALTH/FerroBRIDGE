@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
+use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::resolve::select::SelectError;
@@ -74,20 +75,42 @@ fn local_subject(
 /// One entry's `fullUrl`, its resource and what mapping it produced.
 type EntryResult<'e> = (String, Option<&'e Value>, Result<Mapping, Issue>);
 
-/// Returns, for each literal reference a mapped entry's `slotContext`
-/// consumed, the `fullUrl` of the first entry that consumed it.
+/// Returns, for each literal reference to a resource that a mapped entry holds with its own,
+/// the `fullUrl` of the first entry that does.
+///
+/// An entry that says there is no such thing, such as a statement about a `Device` that says
+/// "no known devices", is refused as a whole ([`super::meaning::all_kept`]), so what it refers
+/// to is named by that refusal and by no other one.
 fn consumers_of(results: &[EntryResult<'_>]) -> BTreeMap<String, String> {
     let mut consumers = BTreeMap::new();
     for (_, _, result) in results {
         if let Ok(Mapping::Mapped(one, _)) = result {
-            for literal in &one.consumed {
+            let mut taken = one.consumed.clone();
+            if one.missing.iter().any(Missing::is_excluded) {
+                references_of(one.inbound.document(), &mut taken);
+            }
+            for literal in taken {
                 consumers
-                    .entry(literal.clone())
+                    .entry(literal)
                     .or_insert_with(|| one.full_url.clone());
             }
         }
     }
     consumers
+}
+
+/// Adds each literal reference of `value` to `found`.
+fn references_of(value: &Value, found: &mut Vec<String>) {
+    if let Some(literal) = value.get("reference").and_then(Value::as_str) {
+        found.push(literal.to_owned());
+    }
+    match value {
+        Value::Object(members) => members
+            .iter()
+            .for_each(|(_, member)| references_of(member, found)),
+        Value::Array(items) => items.iter().for_each(|item| references_of(item, found)),
+        _ => {}
+    }
 }
 
 /// Returns each literal reference that names the entry at `full_url`.
