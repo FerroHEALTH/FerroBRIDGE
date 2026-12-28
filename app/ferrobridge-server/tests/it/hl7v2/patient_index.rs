@@ -13,6 +13,7 @@
 use std::error::Error;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ferrobridge_operator_api::sources::{Kind, Write};
 use ferrobridge_server::failures::queue::{Filter, Queue};
@@ -104,16 +105,20 @@ impl Desk {
         }))
     }
 
-    /// Starts a second replica over the same state store and intake.
-    async fn replica(&self) -> Result<Serving, Box<dyn Error>> {
-        let wiring: super::Wiring = (
+    /// Returns what another face over the same intake is wired with.
+    fn wiring(&self) -> super::Wiring {
+        (
             super::listeners(),
             Arc::<Sources>::clone(&self.sources),
             Some(self.inbox.clone()),
             Some(Arc::clone(&self.queue)),
-        );
+        )
+    }
+
+    /// Starts a second replica over the same state store and intake.
+    async fn replica(&self) -> Result<Serving, Box<dyn Error>> {
         self.running
-            .replica(wiring, Path::new(super::FIXTURES))
+            .replica(self.wiring(), Path::new(super::FIXTURES))
             .await
     }
 
@@ -475,7 +480,8 @@ impl Adt<'_> {
 }
 
 /// A message about the patient that another replica is storing is known by its claim
-/// alone, so the second one waits, and nothing of it is stored when that takes too long.
+/// alone, so nothing of the second one is stored when its wait ends. The face of the case
+/// waits for no other message.
 #[tokio::test]
 async fn a_patient_another_replica_is_storing_is_not_stored_beside_it() -> Result<(), Box<dyn Error>>
 {
@@ -491,6 +497,12 @@ async fn a_patient_another_replica_is_storing_is_not_stored_beside_it() -> Resul
     let Some(desk) = Desk::open().await? else {
         return Ok(());
     };
+    let facade = Arc::clone(&desk.running.facade);
+    let at_once = Serving::start_as(facade, desk.wiring(), None, |face| {
+        face.with_order_wait(Duration::ZERO)
+    })
+    .await?;
+    let update = UPDATE.message();
     let store = desk.running.facade.store();
     let issuer = Issuer::Universal {
         id: super::PATIENTS,
@@ -509,7 +521,7 @@ async fn a_patient_another_replica_is_storing_is_not_stored_beside_it() -> Resul
         "let_go": []
     }));
     assert!(placed::write(store, &claim, &holder, None).await?);
-    let ack = desk.send(UPDATE).await?;
+    let ack = at_once.send(update.as_bytes()).await?;
     assert!(ack.contains("MSA|AR"), "it is sent again: {ack}");
     assert!(
         ack.contains("another message about this patient is still being stored"),
@@ -519,9 +531,10 @@ async fn a_patient_another_replica_is_storing_is_not_stored_beside_it() -> Resul
 
     let free = Underway(json!({ "by": null, "let_go": [] }));
     assert!(placed::write(store, &claim, &free, Some(1)).await?);
-    let ack = desk.send(UPDATE).await?;
+    let ack = at_once.send(update.as_bytes()).await?;
     assert!(ack.contains("MSA|AA"), "the claim is gone: {ack}");
     desk.handed().await?;
+    at_once.stop().await?;
     desk.running.stop().await
 }
 

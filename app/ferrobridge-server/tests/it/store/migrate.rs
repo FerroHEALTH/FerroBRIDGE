@@ -71,8 +71,8 @@ async fn a_migration_outlasts_the_timeouts_of_the_pool() -> Result<(), Box<dyn E
     let release = async {
         loop {
             let has_waited: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' \
-                 AND query LIKE '%placed_named%' AND pid <> pg_backend_pid() \
+                "SELECT EXISTS (SELECT 1 FROM pg_locks JOIN pg_stat_activity USING (pid) \
+                 WHERE NOT granted AND relation = 'placed'::regclass \
                  AND clock_timestamp() - query_start > interval '2 seconds')",
             )
             .fetch_one(older.pool())

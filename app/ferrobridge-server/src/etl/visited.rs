@@ -92,7 +92,7 @@ impl Visited {
 /// it derives.
 ///
 /// Under [`VisitScope::Ehrs`] the query is narrowed to those EHRs
-/// ([`CheckedQuery::narrowed`]); an empty list reads nothing and answers no
+/// ([`narrowed`](crate::aql::CheckedQuery::narrowed)); an empty list reads nothing and answers no
 /// visit.
 pub(crate) async fn read_visits(
     settings: &EtlSettings,
