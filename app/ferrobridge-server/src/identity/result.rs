@@ -132,20 +132,16 @@ pub struct Stored {
 }
 
 impl Stored {
+    /// Returns how it is worded.
+    #[must_use]
+    pub const fn wording(&self) -> Wording<'_> {
+        Wording::new(&self.value, &self.quantities, &self.content)
+    }
+
     /// Returns the test and its sub-ID, whichever device measured it.
     #[must_use]
     pub fn test(&self) -> &Digest {
         (self.apart.as_ref()).map_or(&self.what, |apart| &apart.test)
-    }
-
-    /// Returns how it is worded.
-    #[must_use]
-    pub const fn wording(&self) -> Wording<'_> {
-        Wording {
-            value: self.value.as_ref(),
-            quantities: self.quantities.as_ref(),
-            content: &self.content,
-        }
     }
 }
 

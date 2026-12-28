@@ -133,11 +133,7 @@ impl Said {
     /// Returns how it is worded.
     #[must_use]
     pub const fn wording(&self) -> Wording<'_> {
-        Wording {
-            value: self.value.as_ref(),
-            quantities: self.quantities.as_ref(),
-            content: &self.content,
-        }
+        Wording::new(&self.value, &self.quantities, &self.content)
     }
 }
 

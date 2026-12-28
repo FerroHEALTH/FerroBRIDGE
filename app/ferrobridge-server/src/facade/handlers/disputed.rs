@@ -28,8 +28,8 @@ pub(crate) fn note(body: &mut Object, sentences: &BTreeSet<String>) {
     let test = body.get("code").and_then(concept).unwrap_or_default();
     let own = sentences.iter().filter(|sentence| is_about(sentence, test));
     let own = own.map(|sentence| {
-        let text = (String::from("text"), Value::String(sentence.clone()));
-        Value::Object(std::iter::once(text).collect())
+        let member = (String::from("text"), Value::String(sentence.clone()));
+        Value::Object(std::iter::once(member).collect())
     });
     let own: Vec<Value> = own.collect();
     if own.is_empty() {

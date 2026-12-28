@@ -36,10 +36,25 @@ pub struct Wording<'r> {
     pub content: &'r BTreeSet<Digest>,
 }
 
-impl Wording<'_> {
+impl<'r> Wording<'r> {
+    /// Returns the wording of `value` with its `quantities`, and all that is told with it, the
+    /// `content`.
+    #[must_use]
+    pub const fn new(
+        value: &'r Option<Digest>,
+        quantities: &'r Option<Quantities>,
+        content: &'r BTreeSet<Digest>,
+    ) -> Self {
+        Self {
+            value: value.as_ref(),
+            quantities: quantities.as_ref(),
+            content,
+        }
+    }
+
     /// Whether both have the same value, or none.
     #[must_use]
-    pub fn is_same_value(self, other: Self) -> bool {
+    pub fn is_same_value(self, other: Wording<'_>) -> bool {
         let is_one = |(one, other): (&Quantities, &Quantities)| one.value == other.value;
         self.value == other.value || self.quantities.zip(other.quantities).is_some_and(is_one)
     }
@@ -47,7 +62,7 @@ impl Wording<'_> {
     /// Whether this says something that `other` does not. The same value written otherwise
     /// is nothing else.
     #[must_use]
-    pub fn adds_to(self, other: Self) -> bool {
+    pub fn adds_to(self, other: Wording<'_>) -> bool {
         let is_same = self.is_same_value(other);
         let is_number = |one| (self.quantities).is_some_and(|own| own.written.contains(one));
         let mut new = self.content.difference(other.content);
@@ -56,7 +71,11 @@ impl Wording<'_> {
 
     /// Whether one of `values`, the parts of this value, is the part `value` of `other`.
     #[must_use]
-    pub fn has_part(self, values: &BTreeSet<Digest>, (other, value): (Self, &Digest)) -> bool {
+    pub fn has_part(
+        self,
+        values: &BTreeSet<Digest>,
+        (other, value): (Wording<'_>, &Digest),
+    ) -> bool {
         let meant = other.quantities.and_then(|other| other.parts.get(value));
         let is_meant = |own: &Quantities| own.parts.values().any(|part| Some(part) == meant);
         values.contains(value) || self.quantities.is_some_and(is_meant)
@@ -91,7 +110,7 @@ mod tests {
     fn wording(number: &(Digest, Quantities, BTreeSet<Digest>), is_old: bool) -> Wording<'_> {
         Wording {
             value: Some(&number.0),
-            quantities: Some(&number.1).filter(|_| !is_old),
+            quantities: (!is_old).then_some(&number.1),
             content: &number.2,
         }
     }
