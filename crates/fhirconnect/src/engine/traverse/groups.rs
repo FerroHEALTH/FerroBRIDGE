@@ -104,8 +104,10 @@ impl Standing {
 }
 
 /// Returns how each result of the laboratory reports in `composition` stands to
-/// the others of its event, by its JSON pointer. One of which that says nothing, such
-/// as a potassium in the report itself or in a panel, is not among them.
+/// the others of its event, by its JSON pointer.
+///
+/// One of which that says nothing, such as a potassium in the report itself or in a
+/// panel, is not among them.
 #[must_use]
 pub fn standings(composition: &Value) -> BTreeMap<String, Standing> {
     let mut found = BTreeMap::new();

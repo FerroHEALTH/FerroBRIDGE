@@ -13,6 +13,8 @@
 //! latest version is a draft gives the finished version below it
 //! ([`crate::cdr::drafts`]).
 
+use std::collections::BTreeSet;
+
 use fhir_types::codec::Value;
 use http::HeaderMap;
 use http::StatusCode;
@@ -223,7 +225,7 @@ pub(crate) async fn assemble(
     if later_draft {
         subset::mark_later_draft(&mut own.body);
     }
-    let kinds: std::collections::BTreeSet<&str> = created
+    let kinds: BTreeSet<&str> = created
         .iter()
         .filter_map(|rendered| rendered.body.get("resourceType").and_then(Value::as_str))
         .collect();
