@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! An alert whose record states no status.
+//! An alert whose record states no status, or one that no code of FHIR says.
 //!
 //! R4 has `Flag.status` 1..1 and the precaution archetype leaves its Status
 //! out where nobody gave one. The mapping gives such an alert as `active`, on
@@ -10,7 +10,12 @@
 //! ended is `inactive`: "Date/time after which the 'Condition' is regarded as
 //! inactive" (CKM `precaution.v1`, at0024). The narrative, which every reader
 //! shows (<https://hl7.org/fhir/R4/domainresource.html>), says that the status
-//! is not from the record. No specification governs this: our own design.
+//! is not from the record.
+//!
+//! A status in words, or in a code of another terminology, may say that the alert holds
+//! or that it is over. The mapping gives it as it is recorded and no code, and the
+//! narrative says it to a reader who does not know the extension it stands in. No
+//! specification governs this: our own design.
 
 #![expect(
     clippy::disallowed_types,
@@ -27,6 +32,8 @@ use openehr_mapping_core::composition::CanonicalComposition;
 
 use super::narrative::ADDITIONAL;
 use super::narrative::concept;
+use super::narrative::texts;
+use super::subset::RECORDED;
 use crate::facade::party::names::ended;
 
 /// The archetype of an alert, any minor version of it.
@@ -37,10 +44,27 @@ const STATUS: &str = "at0014";
 
 /// Settles the status of `body` at `now` and says in its narrative that the
 /// record states none, when it is a `Flag` whose alert in `composition` has no
-/// status. Any other resource is left as it is.
+/// status, or what the record states where no code says it. Any other resource is left
+/// as it is.
 pub(crate) fn settle(body: &mut Object, composition: &CanonicalComposition, now: &Timestamp) {
-    if body.get("resourceType").and_then(Value::as_str) != Some("Flag")
-        || body.get("status").and_then(Value::as_str) != Some("active")
+    if body.get("resourceType").and_then(Value::as_str) != Some("Flag") {
+        return;
+    }
+    let extensions = body
+        .get("_status")
+        .and_then(|status| status.get("extension"));
+    let said: Vec<String> = texts(extensions, RECORDED)
+        .map(|status| {
+            format!(
+                "Status in the record: {status}. The record does not say in a code whether this alert is active."
+            )
+        })
+        .collect();
+    if !said.is_empty() {
+        tell(body, said);
+        return;
+    }
+    if body.get("status").and_then(Value::as_str) != Some("active")
         || alert_in(composition.value()).is_none_or(states_a_status)
     {
         return;
@@ -59,18 +83,19 @@ pub(crate) fn settle(body: &mut Object, composition: &CanonicalComposition, now:
     } else {
         "active, so that it is not missed"
     };
+    let line = format!("The record states no status for this alert. It is given as {shown}.");
+    tell(body, vec![line]);
+}
+
+/// Writes the narrative of `body`, an alert that has none: what it is about, and then
+/// what `said` tells of its status.
+fn tell(body: &mut Object, said: Vec<String>) {
     if body.get("text").is_some() {
         return;
     }
-    let mut lines: Vec<String> = body
-        .get("code")
-        .and_then(concept)
-        .map(|words| format!("Alert: {words}"))
-        .into_iter()
-        .collect();
-    lines.push(format!(
-        "The record states no status for this alert. It is given as {shown}."
-    ));
+    let about = body.get("code").and_then(concept);
+    let about = about.map(|words| format!("Alert: {words}"));
+    let lines: Vec<String> = about.into_iter().chain(said).collect();
     let narrative = Narrative {
         status: ADDITIONAL.into(),
         ..narrative("Alert", &lines)
