@@ -219,6 +219,12 @@ struct Leaving<'u> {
     units: Vec<&'u Unit>,
 }
 
+/// Returns the results of `report` that `units` take back, and those that stay.
+fn parted<'r>(report: &'r Report, units: &[&Unit]) -> (Vec<&'r Stored>, Vec<&'r Stored>) {
+    let is_leaving = |stored: &&Stored| units.iter().any(|unit| unit.said.what == stored.what);
+    report.results.iter().partition(is_leaving)
+}
+
 /// What an order takes back, found before anything else of the order is judged.
 #[derive(Debug)]
 pub(super) struct Withdrawal<'u> {
@@ -478,6 +484,14 @@ impl Settling<'_> {
         Ok(())
     }
 
+    /// Returns the place of the entry with which the message changes the report `id`, `None`
+    /// when it changes nothing of it.
+    fn changed_at(&self, id: &FhirResourceId) -> Option<usize> {
+        let mut corrected = self.corrected.iter();
+        let changed = corrected.find(|(_, (update, _))| update.id == *id);
+        changed.map(|(place, _)| *place)
+    }
+
     /// Takes the results `leaving` out of `report`, one of the row at `row`: in a
     /// new version, or with the whole composition when none is left.
     async fn leave(
@@ -501,14 +515,9 @@ impl Settling<'_> {
         let binding = facade.store().binding_of(&report.kind, &id).await?;
         let binding = binding.ok_or_else(|| gone(()))?;
         let (ehr_id, container) = (binding.ehr(&id)?, binding.container(&id)?);
-        let is_leaving = |stored: &&Stored| units.iter().any(|unit| unit.said.what == stored.what);
-        let changed = self
-            .corrected
-            .iter()
-            .find(|(_, (update, _))| update.id == id)
-            .map(|(place, _)| *place);
-        let is_emptied = changed.is_none() && report.results.iter().all(|one| is_leaving(&one));
-        let what = if is_emptied {
+        let changed = self.changed_at(&id);
+        let (leaves, stays) = parted(report, &units);
+        let what = if stays.is_empty() && changed.is_none() {
             Touch::Withdrawal
         } else {
             Touch::Change
@@ -558,9 +567,7 @@ impl Settling<'_> {
         if !is_own {
             return Err(Fault::Shared.of(first));
         }
-        let (leaves, stays): (Vec<&Stored>, Vec<&Stored>) =
-            report.results.iter().partition(is_leaving);
-        if is_emptied {
+        if what == Touch::Withdrawal {
             if self.emptied.iter().any(|one| one.ehr_id != ehr_id) {
                 return Err(Fault::Unclear.of(first));
             }

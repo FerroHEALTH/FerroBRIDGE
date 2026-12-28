@@ -316,6 +316,19 @@ fn readable<'b>(
     Ok((!sent.is_empty()).then_some((sent, key)))
 }
 
+/// Returns the place among the entries of the message of the one that changes `report`: its
+/// report among `reports` that lists the results `sent`, or the one result that stands alone.
+fn entry_of(report: &Report, reports: &[Entry<'_>], sent: &[Sent<'_>]) -> Option<usize> {
+    if report.kind == REPORT {
+        let urls: Vec<String> = sent.iter().flat_map(Sent::urls).collect();
+        return report_of(reports, &urls);
+    }
+    match sent.first()?.entries.as_slice() {
+        [(place, _, _)] => Some(*place),
+        _ => None,
+    }
+}
+
 impl<'f> Settling<'f> {
     /// Returns what a message does whose maps wrote `bundle` and that changes no
     /// result the bridge knows.
@@ -670,16 +683,7 @@ impl<'f> Settling<'f> {
             return Ok(all());
         }
         is_its_own(asked, (&binding.container(&id)?, Touch::Change)).await?;
-        let place = if report.kind == REPORT {
-            let urls: Vec<String> = sent.iter().flat_map(Sent::urls).collect();
-            report_of(reports, &urls)
-        } else {
-            match first.entries.as_slice() {
-                [(place, _, _)] => Some(*place),
-                _ => None,
-            }
-        };
-        let Some(place) = place else {
+        let Some(place) = entry_of(report, reports, sent) else {
             return Err(correction.unwrap_or(first).refused(Why::Unpaired));
         };
         let planned = planned(report, sent)?;
