@@ -140,12 +140,163 @@ pub fn ambiguous(message: &Message) -> Option<Location> {
         .map(|(_, order)| Location::segment("OBR", order.sequence).with_field(26))
 }
 
+/// The types of a value that is a code (OBX-2).
+const CODES: [&str; 4] = ["CE", "CWE", "CNE", "CF"];
+
+/// Whether one of the OBX of `message` at `results`, from one, has a code as its value.
+///
+/// A code can be what the other results of its order are about, such as the organism of a
+/// culture. No specification says so: our own design.
+pub(super) fn is_code(message: &Message, results: &BTreeSet<usize>) -> bool {
+    let lines = message.segments().iter().filter(|one| one.id() == "OBX");
+    let mut held = (1_usize..).zip(lines);
+    held.any(|(sequence, line)| {
+        results.contains(&sequence)
+            && line.text(2).is_some_and(|kind| CODES.contains(&kind))
+            && line.field(5).is_some_and(Field::is_valued)
+    })
+}
+
+/// One OBX as [`with`] reads it.
+struct Line<'m> {
+    /// Its place among those of the message, from one.
+    sequence: usize,
+    /// The place of its order among those of the message, from one.
+    order: usize,
+    /// The code of its test.
+    code: Option<&'m str>,
+    /// Its sub-ID.
+    id: Option<&'m str>,
+    /// The code and the sub-ID of the parent result its order names (OBR-26).
+    parent: (Option<&'m str>, Option<&'m str>),
+}
+
+impl Line<'_> {
+    /// Whether this one means something only with `other`: the two are of one group, or its
+    /// order is about that result.
+    fn hangs_on(&self, other: &Self) -> bool {
+        let is_one = |one: Option<&str>, its: Option<&str>| match (one, its) {
+            (Some(one), Some(its)) => group_of(one) == group_of(its),
+            _ => false,
+        };
+        if self.order == other.order {
+            return is_one(self.id, other.id);
+        }
+        let (code, id) = self.parent;
+        let is_named = code.is_some() && code == other.code;
+        let is_same = id.is_none() || other.id.is_none() || is_one(id, other.id);
+        (is_named && is_same) || (code.is_none() && is_one(id, other.id))
+    }
+}
+
+/// Returns the place of each other OBX of `message`, from one, that would read as about
+/// another result without those at `held`: the ones of their group (OBX-4), and the orders
+/// whose parent result (OBR-26) is one of them. When the message ties nothing to them and
+/// `is_subject` says that the others can be about them, it is their whole order.
+// NOTE: HL7 v2.5.1 §7.4.2.4 (OBX-4) and §7.4.1.26 (OBR-26) say what belongs together; what a
+// receiver does with the rest of a group is our own design.
+pub(super) fn with(message: &Message, held: &BTreeSet<usize>, is_subject: bool) -> BTreeSet<usize> {
+    let mut lines: Vec<Line<'_>> = Vec::new();
+    let (mut order, mut sequence) = (0_usize, 0_usize);
+    let mut parent = (None, None);
+    for segment in message.segments() {
+        match segment.id() {
+            "OBR" => {
+                order = order.saturating_add(1);
+                let named = segment.field(26).and_then(|one| one.repetitions().first());
+                let part = |position| {
+                    let part = named?.component(position)?.subcomponent(1);
+                    part.filter(|part| !part.is_empty())
+                };
+                parent = (part(1), part(2));
+            }
+            "OBX" => {
+                sequence = sequence.saturating_add(1);
+                lines.push(Line {
+                    sequence,
+                    order,
+                    code: segment.text(3),
+                    id: segment.text(4),
+                    parent,
+                });
+            }
+            _ => {}
+        }
+    }
+    let hanging = |from: &BTreeSet<usize>| {
+        let mut all = from.clone();
+        loop {
+            let of: Vec<&Line<'_>> = (lines.iter())
+                .filter(|line| all.contains(&line.sequence))
+                .collect();
+            let more: Vec<usize> = (lines.iter())
+                .filter(|line| !all.contains(&line.sequence))
+                .filter(|line| of.iter().any(|other| line.hangs_on(other)))
+                .map(|line| line.sequence)
+                .collect();
+            if more.is_empty() {
+                return all;
+            }
+            all.extend(more);
+        }
+    };
+    let mut all = hanging(held);
+    let own = || lines.iter().filter(|line| held.contains(&line.sequence));
+    if is_subject && all == *held && own().all(|line| line.id.is_none()) {
+        let orders: BTreeSet<usize> = own().map(|line| line.order).collect();
+        let of_order = lines.iter().filter(|line| orders.contains(&line.order));
+        all.extend(of_order.map(|line| line.sequence));
+        all = hanging(&all);
+    }
+    all.difference(held).copied().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use ferrobridge_hl7v2::decode::Charset;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::ambiguous;
+    use super::{ambiguous, with};
+
+    /// What is held back with the first OBX of `segments`, which can be what the others are
+    /// about.
+    fn beside_the_first(segments: &[&str]) -> Vec<usize> {
+        let text = format!("MSH|^~\\&|LAB|NORTHLAB\r{}\r", segments.join("\r"));
+        let lexed = lex(&text, Charset::Ascii).expect("the message lexes");
+        let held = std::collections::BTreeSet::from([1]);
+        with(&lexed.message, &held, true).into_iter().collect()
+    }
+
+    #[test]
+    fn an_antibiogram_goes_with_its_organism() {
+        let organism = |id: &str| format!("OBX|1|CWE|600-7^Organism^LN|{id}|A^Synthetic^L||||||F");
+        let oxacillin = |id: &str| format!("OBX|2|ST|6932-8^Oxacillin^LN|{id}|R||||||F");
+        let count = "OBX|3|NM|6690-2^Count^LN||9||||||F";
+        let order = "OBR|1|P|F|600-7^Culture^LN";
+        let child = |parent: &str| format!("OBR|2|P|F2|18769-0^Panel^LN{}{parent}", "|".repeat(22));
+        assert_eq!(
+            vec![2],
+            beside_the_first(&[order, &organism("1"), &oxacillin("1.1"), count]),
+            "one group"
+        );
+        for parent in ["600-7^1", "600-7", "^1"] {
+            assert_eq!(
+                vec![3],
+                beside_the_first(&[order, &organism("1"), count, &child(parent), &oxacillin("")]),
+                "the order of {parent}"
+            );
+        }
+        assert_eq!(
+            Vec::<usize>::new(),
+            beside_the_first(&[order, &organism("1"), &child("600-7^2"), &oxacillin("")]),
+            "another parent"
+        );
+        assert_eq!(
+            vec![2, 3],
+            beside_the_first(&[order, &organism(""), &oxacillin(""), count]),
+            "nothing says what is about it"
+        );
+    }
 
     /// Where a report of `segments` is ambiguous.
     fn place(segments: &[&str]) -> Option<String> {

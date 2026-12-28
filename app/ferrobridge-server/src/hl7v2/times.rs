@@ -179,15 +179,21 @@ pub fn without_zone(outcomes: &[Outcome]) -> Option<Location> {
 }
 
 /// Returns where the first of the `TIMED` fields is that holds something and
+/// is no time ([`every_unreadable`]).
+#[must_use]
+pub fn unreadable(message: &Message) -> Option<Location> {
+    every_unreadable(message).next()
+}
+
+/// Returns where each segment first has one of the `TIMED` fields that holds something and
 /// is no time.
 ///
 /// A time that lacks only its zone is one ([`without_zone`]), and an empty
 /// field says nothing. An OBX beside a vaccination or in a document is no result,
 /// and nothing reads its time.
-#[must_use]
-pub fn unreadable(message: &Message) -> Option<Location> {
+pub(super) fn every_unreadable(message: &Message) -> impl Iterator<Item = Location> {
     let results = holds_results(message);
-    counted(message).find_map(|(sequence, segment)| {
+    counted(message).filter_map(move |(sequence, segment)| {
         let (_, position, _) = TIMED.iter().find(|(id, position, parts)| {
             let field = segment
                 .field(*position)

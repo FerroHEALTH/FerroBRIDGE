@@ -36,6 +36,8 @@ pub struct Tally {
     /// The date (RXA-3) of each vaccination told from history that cannot be, which
     /// the message is read without.
     pub undated: Vec<Location>,
+    /// The time (OBX-14) of each result that is none, which the message is read without.
+    pub unread_times: Vec<Location>,
     /// The places of what the record does not hold of where a vaccination was given.
     pub places: Vec<Location>,
     /// Why the visit the message tells of is not kept, when it is not.

@@ -17,6 +17,7 @@ mod devices;
 pub mod fault;
 pub mod held;
 pub(super) mod listed;
+pub(super) mod marker;
 mod matching;
 mod meant;
 mod patient;

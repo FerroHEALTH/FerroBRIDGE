@@ -15,6 +15,7 @@ use ferrobridge_operator_api::failures::State;
 use super::pending::{listed_as, listing};
 use super::statuses::{line, told};
 use super::{CHLORIDE, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte};
+use crate::operations::hl7v2_laboratory::nodes;
 
 /// What the sender is told of a message that is stored in part.
 const IN_PART: &str = "only a part of this message is stored";
@@ -109,41 +110,198 @@ async fn one_result_for_a_person_holds_back_no_other_one() -> Result<(), Box<dyn
 }
 
 #[tokio::test]
-async fn a_result_that_contradicts_itself_or_cannot_be_read_holds_back_no_other_one()
+async fn a_result_the_message_itself_speaks_against_stands_by_its_name_alone()
 -> Result<(), Box<dyn Error>> {
-    for (value, status, field, code) in [
-        ("5.4", "X", 11, "result-absent-with-value"),
-        ("5.4", "I", 11, "result-pending-with-value"),
-        ("5.4", "", 11, "result-status-missing"),
-        ("5.4&6.1", "F", 5, "value-lost"),
+    // The first potassium line, and what stands in OBX-14 of it.
+    for (value, status, time, field, code) in [
+        ("5.4", "X", "", 11, "result-absent-with-value"),
+        ("5.4", "I", "", 11, "result-pending-with-value"),
+        ("5.4", "", "", 11, "result-status-missing"),
+        ("5.4&6.1", "F", "", 5, "value-lost"),
+        ("5.4", "F", "unknown", 14, "time-unreadable"),
     ] {
         let Some((laboratory, queue, _state)) = listing().await? else {
             return Ok(());
         };
         let results = [(POTASSIUM, value, status), (SODIUM, "128", "F")];
-        let message = of("ORU-1", 10, &results, "");
-        let warned = laboratory.stored_in_part(&message, 1).await?;
+        let end = format!("|mmol/L|||||{status}|||");
+        let faulty = |control, minute| {
+            of(control, minute, &results, "").replacen(&end, &format!("{end}{time}"), 1)
+        };
+        let warned = laboratory.stored_in_part(&faulty("ORU-1", 10), 1).await?;
         assert!(warned.contains(&format!("OBX^1^{field}")), "{warned}");
-        let sodium = vec![line(SODIUM, true, "Final")];
-        assert_eq!(sodium, laboratory.lines().await?.1, "{code}");
-        assert_eq!(1, listed_as(&queue, code).await?.len(), "{code}");
+        let expected = (
+            String::from("Partial"),
+            vec![
+                line(POTASSIUM, false, "Registered"),
+                line(SODIUM, true, "Final"),
+            ],
+        );
+        assert_eq!(expected, laboratory.lines().await?, "{code}");
+        let rows = laboratory.compositions().await?;
+        assert!(
+            rows.concat().contains("arrived and was not stored"),
+            "{code}: the line says who speaks"
+        );
+        let states = |open: Vec<(String, State, String)>| -> Vec<State> {
+            open.into_iter().map(|(_, state, _)| state).collect()
+        };
+        let open = listed_as(&queue, code).await?;
+        assert_eq!(vec![State::NeedsDecision], states(open), "{code}");
+
+        // The same faulty line in a later report changes nothing.
+        let before = laboratory.report_versions().await?;
+        laboratory.stored_in_part(&faulty("ORU-2", 15), 1).await?;
+        assert_eq!(before, laboratory.report_versions().await?, "{code}");
 
         // The laboratory sends the whole report again with the result put right.
         let right = [(POTASSIUM, "5.4", "F"), (SODIUM, "128", "F")];
-        let right = of("ORU-2", 20, &right, "");
+        let right = of("ORU-3", 20, &right, "");
         let ack = laboratory.serving.send(right.as_bytes()).await?;
         assert!(ack.contains("MSA|AA|"), "{code}: {ack}");
         assert!(!ack.contains(IN_PART), "{code}: {ack}");
-        let (_, mut stands) = laboratory.report().await?;
-        stands.sort_by(|one, other| one.0.cmp(&other.0));
-        assert_eq!(
-            vec![
-                analyte(POTASSIUM, 5.4, "Final"),
-                analyte(SODIUM, 128.0, "Final")
-            ],
-            stands,
-            "{code}: each of them once"
+        let expected = (
+            String::from("Final"),
+            vec![line(POTASSIUM, true, "Final"), line(SODIUM, true, "Final")],
         );
+        assert_eq!(expected, laboratory.lines().await?, "{code}: each once");
+        let rows = laboratory.compositions().await?;
+        assert!(
+            !rows.concat().contains("arrived and was not stored"),
+            "{code}: the comment goes with the line"
+        );
+        let open = listed_as(&queue, code).await?;
+        assert_eq!(vec![State::Resolved], states(open), "{code}: it is closed");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_that_cannot_be_read_touches_no_value_that_stands() -> Result<(), Box<dyn Error>> {
+    let Some((laboratory, _queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    let first = of("ORU-1", 10, &[(POTASSIUM, "5.4", "F")], "");
+    let ack = laboratory.serving.send(first.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    let results = [(POTASSIUM, "4.5", ""), (SODIUM, "128", "F")];
+    let faulty = of("ORU-2", 20, &results, "");
+    laboratory.stored_in_part(&faulty, 1).await?;
+    let (_, mut stands) = laboratory.report().await?;
+    stands.sort_by(|one, other| one.0.cmp(&other.0));
+    assert_eq!(
+        vec![
+            analyte(POTASSIUM, 5.4, "Final"),
+            analyte(SODIUM, 128.0, "Final")
+        ],
+        stands
+    );
+    Ok(())
+}
+
+/// The code of an organism, of a susceptibility and of a count.
+const ORGANISM: &str = "600-7";
+/// Oxacillin.
+const OXACILLIN: &str = "6932-8";
+/// A count of leucocytes.
+const COUNT: &str = "6690-2";
+
+/// An order of its own with the filler number `filler`, whose parent result is `parent`.
+fn order(place: usize, filler: &str, parent: &str) -> String {
+    format!(
+        "OBR|{place}|PLACED-{place}|{filler}|OTHER^Synthetic other^L|||20260925120000+0200|||||||||DR-1^Doctor^Dana^^^^^^NORTHLAB|||||||||F|{parent}\r"
+    )
+}
+
+/// The culture `control` of `minute` with `organism`, a line from its type to its status
+/// whose sub-ID is `ID`: with the oxacillin in the same group, in an order about the
+/// organism, or in one order with it and nothing that ties the two. A count beside them is
+/// of neither.
+fn culture(control: &str, minute: u8, organism: &str, shape: &str) -> String {
+    let id = if shape == "neither" { "" } else { "1" };
+    let head = of(control, minute, &[], "");
+    let organism = format!("OBX|1|{}\r", organism.replace("ID", id));
+    let oxacillin = |id: &str| format!("OBX|1|ST|{OXACILLIN}^Oxacillin^LN|{id}|R||||||F\r");
+    let count = format!("OBX|1|NM|{COUNT}^Leucocytes^LN||9||||||F\r");
+    match shape {
+        "group" => format!("{head}{organism}{}{count}", oxacillin("1")),
+        "parent" => {
+            let child = order(2, "FILLED-2", &format!("{ORGANISM}^1"));
+            format!("{head}{organism}{count}{child}{}", oxacillin(""))
+        }
+        _ => {
+            let other = order(2, "FILLED-2", "");
+            format!("{head}{organism}{}{other}{count}", oxacillin(""))
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_antibiogram_never_stands_beside_another_organism() -> Result<(), Box<dyn Error>> {
+    let organism = |name: &str| format!("ST|{ORGANISM}^Organism^LN|ID|{name}||||||F");
+    for shape in ["group", "parent", "neither"] {
+        let Some((laboratory, queue, _state)) = listing().await? else {
+            return Ok(());
+        };
+        let id = if shape == "neither" { "" } else { "1" };
+        let line = organism("S. epidermidis").replace("ID", id);
+        let first = format!("{}OBX|1|{line}\r", of("ORU-1", 10, &[], ""));
+        let ack = laboratory.serving.send(first.as_bytes()).await?;
+        assert!(ack.contains("MSA|AA|"), "{shape}: {ack}");
+
+        let second = culture("ORU-2", 20, &organism("S. aureus"), shape);
+        let ack = laboratory.serving.send(second.as_bytes()).await?;
+        assert!(ack.contains("MSA|AA|"), "{shape}: {ack}");
+        let beside = told(&ack, "it belongs to another result")?;
+        assert!(beside.contains("|W|"), "{shape}: {beside}");
+        let record = laboratory.compositions().await?.concat();
+        assert!(record.contains("S. epidermidis"), "{shape}: it stands");
+        assert!(!record.contains("S. aureus"), "{shape}: {record}");
+        assert!(!record.contains(OXACILLIN), "{shape}: {record}");
+        assert!(record.contains(COUNT), "{shape}: the count is stored");
+        let open = listed_as(&queue, FINAL).await?;
+        let [(_, State::NeedsDecision, reason)] = open.as_slice() else {
+            return Err(format!("{shape}: one entry for the group: {open:?}").into());
+        };
+        assert!(reason.contains("Held back with it: OBX["), "{reason}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_antibiogram_goes_with_an_organism_that_cannot_be_read() -> Result<(), Box<dyn Error>> {
+    let unread = format!("CWE|{ORGANISM}^Organism^LN|ID|SA^S. aureus^L||||||");
+    for shape in ["group", "parent", "neither"] {
+        let Some((laboratory, _queue, _state)) = listing().await? else {
+            return Ok(());
+        };
+        let message = culture("ORU-1", 10, &unread, shape);
+        let ack = laboratory.serving.send(message.as_bytes()).await?;
+        assert!(ack.contains("MSA|AA|"), "{shape}: {ack}");
+        told(&ack, "it belongs to another result")?;
+        let mut found = Vec::new();
+        for row in laboratory
+            .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
+            .await?
+        {
+            let mut held = Vec::new();
+            nodes(
+                &row[0],
+                "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+                &mut held,
+            );
+            for analyte in held {
+                let mut values = Vec::new();
+                nodes(analyte, "at0001", &mut values);
+                let text = analyte.to_string();
+                let codes = [ORGANISM, OXACILLIN, COUNT].into_iter();
+                let code = codes.filter(|code| text.contains(&format!("\"{code}\"")));
+                found.extend(code.map(|code| (code, !values.is_empty())));
+            }
+        }
+        found.sort_unstable();
+        let expected = [(ORGANISM, false), (COUNT, true), (OXACILLIN, false)];
+        assert_eq!(expected, found.as_slice(), "{shape}: names and no value");
     }
     Ok(())
 }
@@ -227,6 +385,14 @@ async fn the_queue_lists_a_result_that_stands_twice_once() -> Result<(), Box<dyn
 }
 
 impl Laboratory {
+    /// Returns each standing composition as text.
+    async fn compositions(&self) -> Result<Vec<String>, Box<dyn Error>> {
+        let rows = self
+            .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
+            .await?;
+        Ok(rows.iter().map(|row| row[0].to_string()).collect())
+    }
+
     /// Returns the version of each standing composition.
     async fn report_versions(&self) -> Result<Vec<String>, Box<dyn Error>> {
         let rows = self

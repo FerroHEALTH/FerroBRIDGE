@@ -97,7 +97,7 @@ fn words_of(result: &Segment) -> Option<String> {
 }
 
 /// Returns the whole of a text.
-fn text_of(text: &Repetition) -> Option<String> {
+pub(super) fn text_of(text: &Repetition) -> Option<String> {
     let parts = text.components().iter().flat_map(Component::subcomponents);
     let parts: Vec<&str> = parts
         .map(String::as_str)
@@ -120,7 +120,7 @@ fn name_of(code: &Repetition) -> Option<String> {
 /// Whether the whole of `text` reads as a number: digits with or without what compares
 /// them, then one unit at most, attached or apart, and one of [`FLAGS`] at most. Digits and
 /// signs without a letter are one too, such as a range.
-fn is_number(text: &str) -> bool {
+pub(super) fn is_number(text: &str) -> bool {
     if !text.contains(char::is_alphabetic) {
         return text.contains(char::is_numeric);
     }

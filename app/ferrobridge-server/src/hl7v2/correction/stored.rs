@@ -156,6 +156,8 @@ pub struct Settling<'f> {
     arrived: Option<Arrived>,
     /// The results that are not stored while the others are.
     pub(super) held: Vec<HeldBack>,
+    /// The first OBX of each of them of which a line is stored.
+    pub(super) marked: BTreeSet<usize>,
     /// The results that are stored beside one the bridge does not find again.
     pub(super) beside: Vec<Beside>,
     /// The claim on the numbers, so no other message changes them meanwhile.
@@ -355,6 +357,12 @@ impl<'f> Settling<'f> {
         others.extend(patient.others(facade, (ingest, bundle), &mut lost).await?);
         for mut one in sent {
             let said = frame_of(Some(&one));
+            if self.marked.contains(&one.sequence()) {
+                if self.takes_line((&known, &lost, &gone), (&order.test, &said), &one) {
+                    groups.entry(None).or_default().push(one);
+                }
+                continue;
+            }
             let report = holding(&known, (&order.test, &said), &one)?;
             let stands = report.and_then(|place| known.get(place));
             self.keep_none(stands.filter(|report| report.frame.takes(&said)), &mut one);

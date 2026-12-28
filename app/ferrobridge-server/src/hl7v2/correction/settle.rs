@@ -65,7 +65,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
     let found = orders(message, sender, facade.store(), zones);
     let results = of_kind(bundle, RESULT);
     let pairs = paired(message, &results);
-    let mut held = Held::new(&found, facade.store());
+    let mut held = Held::new(message, &found, facade.store());
     let is_parted = is_parted && held.is_possible(pairs.as_deref());
     let mut first = None;
     if let Some(fault) = faults.first() {
@@ -104,7 +104,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
         settling.rows = std::mem::take(&mut rows);
         settling.hold(&held, (bundle, pairs.as_deref()))?;
         let asked = (ingest, bundle, &mut patient);
-        let settled = settling.pass(facade, asked, held.left(), pairs.as_deref());
+        let settled = settling.pass(facade, asked, held.settled(), pairs.as_deref());
         match (Box::pin(settled).await, first.take()) {
             // Another copy of what the bridge does not find again would come with each message.
             (Ok(()), Some(first)) if !settling.beside.is_empty() => return Err(first),

@@ -118,6 +118,9 @@ pub(super) fn checked(
         bundle,
         origins,
         lost,
-        faults: Vec::new(),
+        faults: (!tally.unread_times.is_empty())
+            .then(|| Fault::Time(tally.unread_times.clone()))
+            .into_iter()
+            .collect(),
     })
 }

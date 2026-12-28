@@ -281,7 +281,7 @@ counts each such time as `clock-change`.
 | A time of the message | Answer | In the failures queue |
 |---|---|---|
 | It names no zone, and neither does MSH-7 or the source | `AR` at that field, so the sender keeps the message. Set `time_zone` and let it send again | `time-zone-missing` |
-| OBX-14, OBR-7, OBR-8 or SPM-17 of a result, RXA-3 of a vaccination, or TXA-4 or TXA-6 of a document holds something that is no date or time that exists, such as a month 13, or a year that stands for no date, such as `9999` (before 1800 or from 9999 on) | `AE` at that field, and nothing of the message is stored. Correct it at the sender, or leave the field empty | `time-unreadable` |
+| OBX-14, OBR-7, OBR-8 or SPM-17 of a result, RXA-3 of a vaccination, or TXA-4 or TXA-6 of a document holds something that is no date or time that exists, such as a month 13, or a year that stands for no date, such as `9999` (before 1800 or from 9999 on) | `AE` at that field, and nothing of the message is stored. Correct it at the sender, or leave the field empty. One OBX-14 in a message with other results holds back [its own result alone](#a-message-stored-in-part) | `time-unreadable` |
 | OBX-14 or OBX-19 lies after MSH-7 | `AE` at that field. The clock of the device or the `time_zone` is wrong | `result-time-after-message` |
 | RXA-3 of a vaccination lies after MSH-7 | `AE` at that field, and nothing of the message is stored: nobody gave it yet | `vaccination-time-after-message` |
 | TXA-4 of a document lies after MSH-7 | `AE` at that field, and nothing of the message is stored | `document-time-after-message` |
@@ -1079,7 +1079,7 @@ ERR-8.
 | A patient trigger names no identifier its event can be keyed by, or MRG-1 names another assigning authority than PID-3 | `AE` | `101` at PID-3 or MRG-1 |
 | MSH-10 empty | `AE` | `101` at MSH-10 |
 | A result whose message names no clinician, from a sender that is no device | `AE` | `101` at OBX^1^16 |
-| The time of a result, its order or its specimen (OBX-14, OBR-7, OBR-8, SPM-17) is there and is no time | `AE` | `102` at that field |
+| The time of a result, its order or its specimen (OBX-14, OBR-7, OBR-8, SPM-17) is there and is no time | `AE` | `102` at that field. One OBX-14 beside other results holds back [its own result alone](#a-message-stored-in-part) |
 | A result, a vaccination or a document is dated after its message, or a vaccination before the birth of the patient ([times](#times-without-a-time-zone)) | `AE` | `207` at that field, and nothing is committed |
 | A health care facility no listed sender names | `AE` | `207` at its field |
 | A condition of the guide that stops the mapper, a Bundle with no `MessageHeader` | `AE` | `101` or `207` |
@@ -1674,6 +1674,11 @@ A laboratory sends thirty results and one of them needs a person: a final value 
 with another one, or a test gives no result (OBX-11 `X`) and holds a number. The other
 twenty-nine are stored, and that one is not.
 
+**Read these entries of the failures queue every day.** The answer is `AA`, so a laboratory
+that does not read the `ERR` takes a correction (`C`) or a withdrawal (`D`, `W`) in it as
+made. It was not made: the old value still stands, and the queue alone says so at the
+hospital.
+
 - **The sender** gets `AA` with a warning (`W`) at that OBX, before any other `ERR`. HL7
   v2.5.1 has one code for a whole message (§2.9.2.2). After an `AE` many senders send the
   message again or stop their queue, although a repeat would change nothing. The warning
@@ -1683,6 +1688,18 @@ twenty-nine are stored, and that one is not.
   the message, the OBX and the reason, and no value: ask the laboratory for that. The same
   result in a later report counts one more try on the same entry.
 - **The record** keeps what it held of that test. A result of several OBX is held back whole.
+- **A test the record holds nothing of** stands by its name when the message alone shows what
+  is wrong: `X` or `I` with a value, no status, OBX-11 `U`, a value or a code that cannot be
+  stored, or a time (OBX-14) that is none. It has no value, the status Registered and the
+  comment "FerroBRIDGE: a result of this test arrived and was not stored. Ask the
+  laboratory.", so the report is Partial. The right result takes its place without `C` and
+  closes the entry. Any other entry stays open until a person closes it.
+- **What belongs to the held result** is held back with it: the results of its group (OBX-4),
+  and each order whose parent result (OBR-26) it is. When the message fills neither and the
+  held result is a code, or a text with another value than the one that stands, that is its
+  whole order. An antibiogram so never stands beside another organism. The sender is told at
+  each of them, and the queue has one entry that names them all. A laboratory that gives
+  every result of an order the same OBX-4 has them all held back with one.
 - **A repeat** of the message gets the same warning. When the laboratory sends the whole
   report again with that result put right, the result is stored and the others stay as they
   are, once.
@@ -1690,11 +1707,12 @@ twenty-nine are stored, and that one is not.
 The message is still refused whole, with `AE`, when
 
 - it has no other result, or each of them is refused;
-- the fault is of the message: another patient's result, one test in two groups, a time that
-  is none or lies after the message, a report without a status, an order that is busy (`AR`);
+- the fault is of the message: another patient's result, one test in two groups, a time
+  that lies after the message, a time of an order or a specimen that is none, a report without a status, an order that is busy (`AR`);
 - an order of it has no filler number (OBR-3), or a mapping of your own puts a result where
   the bridge does not find it again: the results that were stored would be stored once more
   with the next report;
+- a mapping of your own stores no status, so a line without a value would read as final;
 - the bridge keeps no failures queue, so nobody at the hospital would hear of the result.
 
 When a correction names another specimen or time than the report that stands, or the whole

@@ -139,8 +139,7 @@ pub(super) async fn held(
     (control, kind): (&str, &str),
     held: &[HeldBack],
 ) -> Result<(), sqlx::Error> {
-    for one in held {
-        let open = one.open();
+    for open in held.iter().filter_map(HeldBack::open) {
         let failed = brought(&open, (control, Some(kind)));
         queue.brought_again(&failed).await?;
     }

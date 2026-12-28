@@ -30,6 +30,7 @@ use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::beside::Beside;
 use crate::hl7v2::checked::{Checked, checked};
 use crate::hl7v2::correction::held::{self, Fault, HeldBack};
+use crate::hl7v2::correction::marker;
 use crate::hl7v2::kept::{attributed, sender_of};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::known::underway::{Ended, Held};
@@ -496,7 +497,8 @@ impl Face {
         let message = parsed.message();
         let zone = mllp.zone();
         let zones = Zones::of(message, local(zone.as_ref()));
-        let mut faults = contradictions(message, &zones);
+        let mut faults = std::mem::take(&mut checked.faults);
+        faults.extend(contradictions(message, &zones));
         let unstated = status::unstated(message, &checked.lost);
         if unstated.is_none()
             && let Some(at) = document::without_content(message, &checked.lost)
@@ -508,6 +510,7 @@ impl Face {
         faults.extend((!lost.is_empty()).then_some(Fault::Lost(lost)));
         checked.faults = self.leaves_some(message, faults)?;
         status::leave_out_units(&mut checked.bundle);
+        marker::state(&mut checked.bundle, (message, &zones), &checked.faults);
         let bundle = &mut checked.bundle;
         if mllp.profiles.is_empty() {
             let shipped = messages::profiles(&self.facade.programs());
