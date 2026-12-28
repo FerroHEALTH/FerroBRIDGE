@@ -267,7 +267,7 @@ impl Programs {
     /// several, `None` when no program does.
     #[must_use]
     pub(crate) fn resource_on(&self, template: &str) -> Option<&str> {
-        let mut loaded = self.loaded.iter().map(|loaded| loaded.program());
+        let mut loaded = self.loaded.iter().map(Loaded::program);
         let program = loaded.find(|program| program.template().id().as_str() == template)?;
         Some(program.resource().as_str())
     }
