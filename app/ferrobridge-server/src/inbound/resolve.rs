@@ -271,7 +271,7 @@ fn call_url(base: &url::Url, path: &str, entity: &str) -> Option<url::Url> {
 
 /// Returns `text` with every byte outside the RFC 3986 §2.3 unreserved set,
 /// and `.`, percent-encoded (RFC 3986 §2.1).
-fn encoded(text: &str) -> String {
+pub(crate) fn encoded(text: &str) -> String {
     text.bytes()
         .map(|byte| {
             if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'~') {

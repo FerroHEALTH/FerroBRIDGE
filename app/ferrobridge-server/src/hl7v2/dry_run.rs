@@ -119,6 +119,8 @@ impl Face {
         let message = inbound.parsed().message();
         let lost = lost_in(message, mapped.outcomes(), routed.mllp());
         let mut checked = checked(inbound, (mapped, lost), routed.mllp(), tally)?;
+        self.own_tests(message, &routed, &mut checked, tally)
+            .await?;
         self.edited(&mut checked, inbound.parsed(), routed.mllp())?;
         // The record is not asked, so nothing says yet that the other results are stored.
         if let Some(fault) = checked.faults.into_iter().next() {

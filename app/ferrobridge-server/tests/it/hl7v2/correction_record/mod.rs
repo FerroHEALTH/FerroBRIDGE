@@ -22,12 +22,15 @@ mod disputed;
 mod doctors;
 mod ended;
 mod ids;
+mod inr;
 mod kept;
+mod local_codes;
 mod merged;
 mod moved;
 mod none;
 mod partly;
 mod pending;
+mod remarked;
 mod resent;
 mod specimens;
 mod statuses;
@@ -67,6 +70,9 @@ const TEMPLATE: &str = include_str!(
 
 /// The profile the face claims for a laboratory report.
 const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report";
+
+/// The concept map of the tests of a site, which the stub terminology server holds.
+const MAPPED: &str = "https://example.org/fhir/ConceptMap/local-tests";
 
 /// The test codes of the cases.
 const POTASSIUM: &str = "2823-3";

@@ -140,25 +140,23 @@ mappings:
             fhir: "conclusion"
             openehr: "data[at0003]/items[at0057]"
 
-        # NOTE: FHIR R5 DiagnosticReport.note, 0..*, "Comments about the diagnostic report", which R4 lacks,
-        # so it goes out as the extension FHIR R5 versions.html names for an element of another version.
-        - name: "comment"
-          unidirectional: "openehr->fhir"
+        # NOTE: HL7 v2.5.1 §7.3.1: an NTE behind the OBR is a comment on the order. R4 DiagnosticReport has
+        # no note, so the face writes that of R5 in the extension FHIR names for it. The sentence of
+        # timeNotStated stands in the same element and is no comment of the laboratory. That on a value in
+        # dispute goes out as a comment of its own.
+        - name: "remark"
           with:
-            fhir: "$resource.extension"
+            fhir: "$resource.extension('http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note')"
             openehr: "data[at0003]/items[at0101]"
             type: "NONE"
+          openehrCondition:
+            targetRoot: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+            targetAttribute: "value"
+            operator: "not of"
+            criteria: "The sender did not state when the specimen was taken. The time in this record is the latest it can be."
           followedBy:
             mappings:
-              - name: "noteUrl"
-                with:
-                  fhir: "$fhirRoot"
-                manual:
-                  - name: "note"
-                    fhir:
-                      - path: "url"
-                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
-              - name: "noteText"
+              - name: "remarkText"
                 with:
                   fhir: "value.as(Annotation).text"
                   openehr: "$openehrRoot"

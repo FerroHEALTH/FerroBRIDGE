@@ -9,10 +9,10 @@
 //! number alone says which result it means.
 
 use std::error::Error;
-use std::sync::Arc;
 
-use super::{Laboratory, Oru, PANEL, POTASSIUM, PROFILE, nodes, segments};
-use crate::hl7v2::{Serving, face_settings};
+use serde_json::{Value, json};
+
+use super::{Laboratory, Oru, PANEL, POTASSIUM, nodes, segments};
 
 /// The value of a potassium without a unit in the record.
 const BARE: &str = "5.4 (no unit given)";
@@ -52,7 +52,7 @@ impl Laboratory {
     }
 
     /// Returns every value the record holds: a text, or a number with its unit.
-    async fn held_values(&self) -> Result<Vec<String>, Box<dyn Error>> {
+    pub(super) async fn held_values(&self) -> Result<Vec<String>, Box<dyn Error>> {
         let rows = self
             .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
             .await?;
@@ -157,14 +157,11 @@ impl Laboratory {
     /// Has the source of this laboratory name `tests`, LOINC codes, as the ones without a unit
     /// from now on.
     async fn name(&mut self, tests: &[&str]) -> Result<(), Box<dyn Error>> {
-        let mut lane = face_settings(false);
-        lane.source()["profiles"] = serde_json::json!({ "DiagnosticReport": PROFILE });
-        let tests = tests.iter();
-        lane.source()["tests_without_unit"] = tests
-            .map(|code| serde_json::json!({ "code": code, "system": "LN" }))
+        let tests: Vec<Value> = (tests.iter())
+            .map(|code| json!({ "code": code, "system": "LN" }))
             .collect();
-        let facade = Arc::clone(&self.facade);
-        self.serving = Serving::start(facade, lane, None).await?;
+        let named = |source: &mut Value| source["tests_without_unit"] = Value::Array(tests);
+        self.serving = self.beside(named, None).await?;
         Ok(())
     }
 }

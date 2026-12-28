@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
+use crate::facade::ingest::remarks::REMARK;
 use crate::identity::dispute::{Sign, Term};
 
 /// How a sentence of the sign begins, before the name of the test.
@@ -29,8 +30,6 @@ const REPORT: &str = "openEHR-EHR-OBSERVATION.laboratory_test_result.";
 const RESULT: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte.";
 /// The name of the test of a result.
 const NAME: &str = "at0024";
-/// The comment of a report, which occurs 0..*.
-const COMMENT: &str = "at0101";
 /// The status of a report.
 const STATUS: &str = "at0073";
 /// The status Partial.
@@ -132,9 +131,14 @@ fn text_of(item: &Value) -> Option<&str> {
     item.pointer("/value/value").and_then(Value::as_str)
 }
 
+/// Whether `text`, a comment of a report, is a sentence of the sign.
+pub(crate) fn is_said(text: &str) -> bool {
+    text.starts_with(ANOTHER)
+}
+
 /// Whether `item` of a report is a sentence of the sign.
 fn is_sign(item: &Value) -> bool {
-    is_node(item, COMMENT) && text_of(item).is_some_and(|text| text.starts_with(ANOTHER))
+    is_node(item, REMARK) && text_of(item).is_some_and(is_said)
 }
 
 /// Returns what a report says while something else of `test` waits for a person, and of what
@@ -170,7 +174,7 @@ pub(super) fn put(
     items.extend(left.into_iter().map(|text| {
         json!({
             "_type": "ELEMENT",
-            "archetype_node_id": COMMENT,
+            "archetype_node_id": REMARK,
             "name": {"_type": "DV_TEXT", "value": "Comment"},
             "value": {"_type": "DV_TEXT", "value": text},
         })

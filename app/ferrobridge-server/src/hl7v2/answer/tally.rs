@@ -117,6 +117,8 @@ impl Tally {
         self.specimen_unkept = results.unkept();
         self.left_out = correction::answer::left_out(results.left_out());
         self.again = results.again();
+        let remarked = self.remarked_of(results, bundle);
+        self.again.extend(remarked);
         self.held = results.held().to_vec();
         self.unfinished = self.unfinished_of(results, bundle);
         self.untimed = collection::is_untimed(&results.stated(bundle));
@@ -144,6 +146,24 @@ impl Tally {
         let undated = &self.undated;
         (self.notes).retain(|(at, note)| *note != known::Note::Undated || !undated.contains(at));
         self.open.extend(known.open().iter().cloned());
+    }
+
+    /// Returns what the sender is told of the remarks on its orders that change which ones
+    /// stand, each at the OBR of the order. `bundle` is what the maps wrote.
+    fn remarked_of(
+        &self,
+        results: &correction::stored::Settling<'_>,
+        bundle: &Value,
+    ) -> Vec<correction::answer::Aside> {
+        let order_of = |url: &str| {
+            let mut carried = self.about.carried.iter();
+            let order = carried.find(|one| &*one.segment == "OBR" && &*one.full_url == url);
+            Location::segment("OBR", order.map_or(1, |one| one.sequence))
+        };
+        let remarked = results.remarked(bundle).into_iter();
+        remarked
+            .map(|(url, why)| (vec![order_of(url)], why))
+            .collect()
     }
 
     /// Returns the reports of `bundle` that are final or corrected while a result is

@@ -77,6 +77,12 @@ pub(super) const PRELIMINARY_ENDED: &str = "this test gives no result (OBX-11 `X
 /// says that the one that stands is in dispute.
 const SHOWN: &str = ". The report in the record is marked: it says that the laboratory sent something else and that it was not stored, until the laboratory settles it or a person closes it";
 
+/// What the sender is told of a remark on an order that joins the one of an earlier message.
+pub(super) const REMARK_BESIDE: &str = "the record holds a remark (NTE) on this order from an earlier message, and this message brings a part of the order alone: both remarks stand. When the earlier one does not hold, correct the record by hand";
+
+/// What the sender is told of an order whose earlier remark goes with the report it replaces.
+pub(super) const REMARK_REPLACED: &str = "this message has the whole order and its report takes the place of the earlier one, so a remark (NTE) on the order that is not in this message no longer stands: the version before this one still shows it. When it still holds, send it with the order";
+
 /// Returns the reason code and the reason of results refused for `why`.
 pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str) {
     match why {
