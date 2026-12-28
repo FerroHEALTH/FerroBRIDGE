@@ -8,6 +8,8 @@
 //! carries the test's code and references the `DiagnosticReport-eu-lab`, which
 //! references its results and specimens.
 
+mod authors;
+
 use core::error::Error;
 use std::sync::Arc;
 
@@ -565,11 +567,26 @@ fn authored(
     authors: &[serde_json::Value],
     members: Vec<(&str, serde_json::Value)>,
 ) -> Result<Outcome<CanonicalComposition>, Box<dyn Error>> {
+    attested(authors, &[], members)
+}
+
+/// Runs the synthetic document into openEHR as [`authored`] does, attested by
+/// `attesters`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn attested(
+    authors: &[serde_json::Value],
+    attesters: &[serde_json::Value],
+    members: Vec<(&str, serde_json::Value)>,
+) -> Result<Outcome<CanonicalComposition>, Box<dyn Error>> {
     let (mut composition, mut referenced) = document();
-    composition
-        .as_object_mut()
-        .ok_or("the composition")?
-        .insert(String::from("author"), authors.into());
+    let held = composition.as_object_mut().ok_or("the composition")?;
+    held.insert(String::from("author"), authors.into());
+    if !attesters.is_empty() {
+        held.insert(String::from("attester"), attesters.into());
+    }
     referenced.extend(
         members
             .into_iter()
@@ -672,34 +689,6 @@ fn of_a_person_and_an_organisation_the_person_is_the_composer() -> Result<(), Bo
             assert_eq!(left, [named], "{authors:?}");
         }
     }
-    Ok(())
-}
-
-/// Nothing says which of two persons is the one responsible for the content, so
-/// the one that lost its place is named and the caller refuses the document.
-#[test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
-fn of_two_persons_none_is_chosen_as_the_composer() -> Result<(), Box<dyn Error>> {
-    let stored = authored(
-        &[
-            serde_json::json!({ "reference": DOCTOR, "display": "Synthetic Doctor" }),
-            serde_json::json!({ "reference": "Practitioner/second", "display": "Synthetic Second" }),
-        ],
-        both(),
-    )?;
-    let lost: Vec<&str> = stored
-        .displaced()
-        .iter()
-        .filter_map(|arrival| arrival.location().fhir())
-        .collect();
-    assert!(
-        lost.iter()
-            .any(|path| path.starts_with("Composition.author")),
-        "{lost:?}"
-    );
     Ok(())
 }
 
