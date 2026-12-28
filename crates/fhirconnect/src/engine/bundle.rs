@@ -62,6 +62,21 @@ pub(crate) fn resolve(entries: &[Entry], referrer: Option<&str>, reference: &str
     })
 }
 
+/// Returns the absolute address of the relative `reference`, written in the
+/// entry whose `fullUrl` is `referrer`, `None` for a reference that is absolute
+/// already and for a `referrer` that is on no server (bundle.html §2.36.4.1).
+#[must_use]
+pub(crate) fn absolute(referrer: Option<&str>, reference: &str) -> Option<String> {
+    let unversioned = reference
+        .split_once(HISTORY)
+        .map_or(reference, |(head, _)| head);
+    if is_absolute(unversioned) {
+        return None;
+    }
+    relative_parts(unversioned)?;
+    Some(format!("{}/{reference}", restful_root(referrer?)?))
+}
+
 /// Returns whether `resource` is the version `version` names, any version
 /// when it names none.
 fn versioned(resource: &Value, version: Option<&str>) -> bool {
@@ -113,6 +128,7 @@ fn restful_root(full_url: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::Entry;
+    use super::absolute;
     use super::is_absolute;
     use super::relative_parts;
     use super::resolve;
@@ -146,6 +162,22 @@ mod tests {
             None
         );
         assert_eq!(restful_root("http://example.org/condition/2"), None);
+    }
+
+    #[test]
+    fn a_relative_reference_has_the_address_its_referrer_gives_it() {
+        let referrer = Some("http://example.org/fhir/Composition/1");
+        assert_eq!(
+            absolute(referrer, "Practitioner/12").as_deref(),
+            Some("http://example.org/fhir/Practitioner/12")
+        );
+        assert_eq!(absolute(Some("urn:uuid:7a1c"), "Practitioner/12"), None);
+        assert_eq!(absolute(None, "Practitioner/12"), None);
+        assert_eq!(
+            absolute(referrer, "http://example.net/fhir/Practitioner/12"),
+            None
+        );
+        assert_eq!(absolute(referrer, "#author"), None);
     }
 
     /// Returns a synthetic entry of `kind` and `id` at `full_url`, at

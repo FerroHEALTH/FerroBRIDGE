@@ -20,6 +20,7 @@ use crate::engine::family;
 use crate::engine::outcome::Outcome;
 use crate::engine::outcome::Warning;
 use crate::engine::seam::Seams;
+use crate::engine::sections::Lifted;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::composition_program;
 use crate::engine::traverse::defaults::Defaults;
@@ -35,6 +36,8 @@ use crate::tree::element::Table;
 /// A run that builds its composition carries its losses itself
 /// ([`Outcome::warnings`]) and adds none.
 ///
+/// A section inside another one is read like any section ([`Lifted`]).
+///
 /// # Errors
 ///
 /// Returns [`EngineError`] exactly where [`super::to_openehr`] does.
@@ -49,16 +52,26 @@ pub fn to_openehr_noting<T: Table + ?Sized>(
 ) -> Result<Outcome<CanonicalComposition>, EngineError> {
     composition_program(program)?;
     times::required(program.profile().url().as_str(), document)?;
-    let mut run = Run::inbound(program, table, index, seams, context, document);
+    let lifted = Lifted::of(document);
+    let read = lifted.as_ref().map_or(document, Lifted::document);
+    let mut run = Run::inbound(program, table, index, seams, context, read);
     let (built, reached) = match composed(&mut run, document, defaults) {
         Ok(composed) => composed,
         Err(error) => {
-            noted.append(&mut run.warnings);
+            let warnings = core::mem::take(&mut run.warnings);
+            noted.extend(match lifted {
+                Some(ref lifted) => lifted.warnings(warnings),
+                None => warnings,
+            });
             return Err(error);
         }
     };
     let resolved = core::mem::take(&mut run.resolved);
     let outcome = run.finished(built);
+    let outcome = match lifted {
+        Some(ref lifted) => lifted.told(outcome),
+        None => outcome,
+    };
     let held = (outcome.arrived(), outcome.displaced());
     if let Err(error) = results::check(document, &resolved, held) {
         noted.extend_from_slice(outcome.warnings());

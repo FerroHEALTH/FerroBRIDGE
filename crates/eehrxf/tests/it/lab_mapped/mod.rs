@@ -111,6 +111,14 @@ fn mapping() -> Result<Mapping, Box<dyn Error>> {
         .accounting(LABORATORY.accounted()))
 }
 
+/// The shipped mapping of a whole laboratory document.
+pub(crate) fn document_mapping() -> Result<Mapping, Box<dyn Error>> {
+    Ok(Mapping::compile_project(
+        &TemplateSource::opt14(LAB_TEMPLATE)?,
+        &LABORATORY.with_context(COMPOSITION_CONTEXT)?,
+    )?)
+}
+
 /// The run settings: a synthetic engine device, a fixed instant and the
 /// composition defaults a received document does not state.
 fn settings() -> Settings {
