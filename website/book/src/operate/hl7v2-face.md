@@ -1058,26 +1058,6 @@ that allergy and it is stored, and one for an allergy that waited for a decision
 changed when the record says what the sender says. The entry of another allergy that is not stored waits for a
 person. A CDR that does not answer is another matter: the message is answered `AR` and sent again whole.
 
-#### An allergy that names no clinician
-
-An `AL1` and the `IAM` fields that FerroBRIDGE reads name nobody who recorded the allergy. When the
-message names an operator (EVN-5), that person is the author. When it names none, the system that
-sent it (MSH-3) stands in the place of the author, as it does for
-[the visit](#a-visit-that-names-no-clinician) of the same message. No clinician is made up: the record
-says that nobody stated the author, and a read over FHIR shows none. The attending doctor (PV1-7)
-is not taken for the author.
-
-The message is answered `AA`, with one warning (`W`) at EVN-5 when it stores a new allergy. A list that
-only repeats the allergies the record holds gets none. An allergy that a later message changes
-keeps the author it has.
-
-A CDR that asks for a professional needs the same two settings as for a visit: the
-`commit_composition` grant with the origin `device` in FerroEHR first, and then
-`device_identifier_issuer` in the source with the issuer of that grant. When such a CDR refuses the
-allergy for its content (400 or 422), the visit is stored and the queue lists the allergy as
-`allergy-refused`. When the grant is missing (403), the message is answered `AE` and listed as
-`clinician-not-named`.
-
 **Over FHIR it is different.** An `AllergyIntolerance` that is written to the
 [FHIR facade](../integrate/fhir-facade.md#what-a-write-must-keep) is stored as sent, also in
 words or in a code nobody knows, since that resource states an allergy by itself. An `AL1` is
@@ -1136,6 +1116,26 @@ of them. Two senders that state one allergy give two
 statements, each with its source. HL7 leaves it to the two parties whether a list replaces
 the one before it. That a left-out allergy stays is FerroBRIDGE's own design, since a missing
 allergy is the more dangerous mistake.
+
+### An allergy that names no clinician
+
+An `AL1` and the `IAM` fields that FerroBRIDGE reads name nobody who recorded the allergy. When the
+message names an operator (EVN-5), that person is the author. When it names none, the system that
+sent it (MSH-3) stands in the place of the author, as it does for
+[the visit](#a-visit-that-names-no-clinician) of the same message. No clinician is made up: the record
+says that nobody stated the author, and a read over FHIR shows none. The attending doctor (PV1-7)
+is not taken for the author.
+
+The message is answered `AA`, with one warning (`W`) at EVN-5 when it stores a new allergy. A list that
+only repeats the allergies the record holds gets none. An allergy that a later message changes
+keeps the author it has, and one that stood under FerroBRIDGE gets the system.
+
+A CDR that asks for a professional needs the same two settings as for a visit: the
+`commit_composition` grant with the origin `device` in FerroEHR first, and then
+`device_identifier_issuer` in the source with the issuer of that grant. When such a CDR refuses the
+allergy for its content (400 or 422), the visit is stored and the queue lists the allergy as
+`allergy-refused`. When the grant is missing (403), the message is answered `AE` and listed as
+`clinician-not-named`.
 
 ## Devices without TLS
 
