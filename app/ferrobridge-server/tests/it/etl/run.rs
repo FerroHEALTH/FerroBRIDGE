@@ -462,8 +462,8 @@ async fn a_first_run_writes_what_came_before_its_person_and_the_visits()
         json!([
             ehr,
             "encounter-1",
-            "2026-06-01T08:00:00+02:00",
-            "2026-06-30T12:00:00+02:00",
+            "2026-09-01T08:00:00+02:00",
+            "2026-09-30T12:00:00+02:00",
             version,
             "532"
         ])

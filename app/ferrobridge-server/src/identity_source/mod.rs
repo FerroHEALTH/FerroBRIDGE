@@ -242,6 +242,15 @@ pub enum PseudonymError {
         #[source]
         source: Undecided,
     },
+    /// The identity source names other pseudonyms of the patient beside the one they
+    /// were named by, and marks none as old.
+    #[error(
+        "the patient was merged, and the identity source does not say which of their identifiers in {domain} is current: name the patient by a number of theirs"
+    )]
+    Unmarked {
+        /// The pseudonym domain.
+        domain: String,
+    },
     /// The exchange did not end in a cross-reference.
     #[error("the identity source did not answer the pseudonym query")]
     Upstream(#[source] Box<PixmError>),
@@ -270,6 +279,7 @@ impl PseudonymError {
             | Self::DomainUnknown { .. }
             | Self::NotOne { .. }
             | Self::Undecided { .. }
+            | Self::Unmarked { .. }
             | Self::Unaskable(_)
             | Self::Subject(_) => false,
         }
@@ -545,6 +555,50 @@ impl IdentitySource {
             cache.put(changes, &source, &person);
         }
         Ok(person)
+    }
+
+    /// Asks the identity source which pseudonym the person of `pseudonym` is written
+    /// under now: their own, or after a merge the survivor's.
+    ///
+    /// A merge is asked about from the other side too: the current pseudonym is the
+    /// one whose others are all `old`. A read covers every record of the person and
+    /// needs no such answer, and a write that guesses lands in the record of the
+    /// wrong one (no specification says how the current one is told: our own
+    /// design). One the identity source does not know stands for itself.
+    ///
+    /// # Errors
+    /// Returns the errors of [`IdentitySource::person_of`], and
+    /// [`PseudonymError::Unmarked`] when it names others and marks none as old.
+    pub async fn written_under(
+        &self,
+        pseudonym: &PersonId,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<Person, PseudonymError> {
+        let person = self.person_of(pseudonym, on_behalf).await?;
+        if person.merged().is_empty() {
+            return Ok(person);
+        }
+        let domain = self.pseudonym_domain.as_str();
+        let current = SourceIdentifier::new(domain, SecretString::from(person.current().id()))
+            .map_err(PseudonymError::Unaskable)?;
+        let targets = std::slice::from_ref(&self.pseudonym_domain);
+        let answer = self
+            .pixm
+            .cross_reference(&current, targets, on_behalf, self.timeout)
+            .await
+            .map_err(|error| PseudonymError::Upstream(Box::new(error)))?;
+        let is_current = matches!(
+            answer,
+            CrossReference::Matched(ref found)
+                if matches!(found.current_in(domain), Err(Undecided::OnlyOld { .. }))
+        );
+        if is_current {
+            Ok(person)
+        } else {
+            Err(PseudonymError::Unmarked {
+                domain: domain.to_owned(),
+            })
+        }
     }
 
     /// Whether the identity source answers a question about a pseudonym in its

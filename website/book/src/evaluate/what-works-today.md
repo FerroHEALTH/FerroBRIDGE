@@ -177,8 +177,9 @@ open:
   result is answered `AR` until somebody makes that EHR in the CDR
   ([Results of a merged patient](../operate/hl7v2-face.md#results-of-a-merged-patient)).
 - One message that changes something in both records is refused.
-- The FHIR address of the merged patient keeps writing to the old EHR
-  ([#3092](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3092)).
+- A write to the FHIR address of the merged patient goes to the survivor's EHR when
+  the patient index marks the older pseudonym as `old`, as FerroPIX does from v0.0.74.
+  With an index that marks none, such a write is refused with `422`.
 
 ## How this page stays true
 

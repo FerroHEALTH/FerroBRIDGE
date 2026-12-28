@@ -958,6 +958,13 @@ does from v0.0.74.
 | `404`, or a `200` with an empty Bundle | covers the EHR the CDR holds under that pseudonym, and an `OperationOutcome` entry in the answer warns that the patient index does not know it, so another record cannot be ruled out |
 | `400`, `403`, a `5xx`, no answer, or one that cannot be read | fails with `502` or `503` |
 
+A write to `Patient/<pseudonym>` asks the same question. It goes to the EHR of the
+pseudonym the person has now, so after a merge to the survivor's, and after the undo
+to their own again. The bridge takes the pseudonym whose others are all marked `old`.
+When the index names others and marks none, the write is refused with `422`: name the
+patient by a number then. An index that refuses the question or does not answer refuses
+the write as it does the search.
+
 At its start the bridge asks this once with a pseudonym it makes up, and logs a
 warning when the identity source refuses the question. Let the bridge's client ask it
 then, or load a `Patient` party context, under which the bridge asks by number.
