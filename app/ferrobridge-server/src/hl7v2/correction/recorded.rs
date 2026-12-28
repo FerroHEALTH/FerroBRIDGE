@@ -4,16 +4,19 @@
 //! What a row remembers of the results a message was stored with: where each
 //! stands and what it said.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 
+use super::plan::Said;
 use super::read::Unit;
 use super::stored::Settling;
 use super::withdrawn::is_own;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
-use crate::facade::ingest::{Committed, Ingest, Ingested};
+use crate::facade::ingest::nodes::Correction;
+use crate::facade::ingest::{Committed, Ingest, Ingested, Update};
+use crate::identity::dispute::{self, Disputes};
 use crate::identity::placed::{self, Digest, Key};
 use crate::identity::result::{Finality, Frame, Report, ResultRecord, Stored};
 use crate::identity::store::StoreError;
@@ -84,6 +87,15 @@ pub(super) fn holder<'i>(ingested: &'i Ingested, urls: &[String]) -> Option<&'i 
     found.or_else(|| unfound(ingested, urls))
 }
 
+/// Whether one of `corrected`, the changes of a message, wrote `entry` with what the message
+/// says of the report itself, such as its status.
+fn restates(corrected: &BTreeMap<usize, (Update, Correction)>, entry: &Committed) -> bool {
+    corrected.values().any(|(update, change)| {
+        let part = change.part.as_ref();
+        update.id == entry.id && part.is_none_or(|part| part.restates)
+    })
+}
+
 /// Whether `entry`, which an earlier delivery of a message stored, holds `result` of it
 /// and `record` does not say so yet. A later message that set the result is not undone.
 fn is_unnoted(record: &ResultRecord, entry: &Committed, result: &Stored) -> bool {
@@ -105,12 +117,14 @@ fn is_unnoted(record: &ResultRecord, entry: &Committed, result: &Stored) -> bool
 }
 
 /// Puts `result` of the ordered `test`, which `entry` holds, in `record`. `frame`
-/// is what its message says of the report, the `whole` of it or a part.
+/// is what its message says of the report, the `whole` of it or a part, and `said` what it says
+/// of the result. One that corrects, says something else of the value, or is final where that
+/// was not, settles what was in dispute of it. A unit alone settles nothing.
 fn place(
     record: &mut ResultRecord,
     (entry, test): (&Committed, &Digest),
     (frame, whole): (Frame, bool),
-    mut result: Stored,
+    (mut result, said): (Stored, &Said),
 ) {
     let id = entry.id.as_str();
     record.find_again((&entry.resource_type, id), &result.what);
@@ -126,6 +140,7 @@ fn place(
             id: id.to_owned(),
             frame,
             version: None,
+            sign: None,
             results: vec![result],
             withdrawn_by: BTreeSet::new(),
         });
@@ -145,9 +160,20 @@ fn place(
         .find(|stored| stored.what == result.what)
     {
         Some(stood) => {
-            if stood.value == result.value && stood.finality == Finality::Final {
+            let is_same = said.wording().is_one_value(stood.wording());
+            let corrects = said.status.corrects();
+            if is_same && stood.finality == Finality::Final {
                 result.told = stood.told.or(stood.at);
             }
+            let is_absent =
+                result.finality == Finality::Absent && stood.finality != Finality::Absent;
+            let is_final = result.finality == Finality::Final && stood.finality.is_open();
+            let disputed = std::mem::take(&mut stood.disputed);
+            result.disputed = if corrects || is_absent || is_final || !is_same {
+                dispute::settled(disputed, result.at)
+            } else {
+                disputed
+            };
             *stood = result;
         }
         None => report.results.push(result),
@@ -222,19 +248,22 @@ impl Settling<'_> {
             };
             let found = stored(ingested, &set.urls);
             let own = set.unit.pending.map(|(text, _)| text);
+            let said = set.unit.said;
             let pending = self.listing.texts_of(set.unit.segments.first(), own);
             let mut result = Stored {
-                what: set.unit.said.what,
-                apart: set.unit.said.apart,
-                value: set.unit.said.value,
-                number: set.unit.said.number,
-                content: set.unit.said.content,
-                verified: set.unit.said.verified,
+                what: said.what.clone(),
+                apart: said.apart.clone(),
+                value: said.value.clone(),
+                number: said.number.clone(),
+                quantities: said.quantities.clone(),
+                content: said.content.clone(),
+                verified: said.verified.clone(),
                 pending,
-                mark: set.unit.said.mark,
-                finality: set.unit.said.status.finality(),
+                disputed: Disputes::new(),
+                mark: said.mark.clone(),
+                finality: said.status.finality(),
                 corrected: set.corrected,
-                at: set.unit.said.at,
+                at: said.at,
                 told: None,
                 of_one_device: true,
                 nodes: Vec::new(),
@@ -257,7 +286,7 @@ impl Settling<'_> {
                 &mut row.record,
                 (entry, &set.test),
                 (set.frame, set.whole),
-                result,
+                (result, &said),
             );
         }
         for one in self.taken_again {
@@ -278,6 +307,10 @@ impl Settling<'_> {
                         continue;
                     };
                     let begins = begins_own(ingest, (ingested.ehr_id(), report), entry).await;
+                    // What the message says of the report took the place of the status the sign set.
+                    if restates(&self.corrected, entry) && row.record.restate((kind, id)) {
+                        changed.insert(index);
+                    }
                     if row
                         .record
                         .written((kind, id), entry.version.value(), begins)

@@ -25,14 +25,16 @@ use fhir_types::codec::Value;
 use super::answer::of_result;
 use super::bundle::{Entry, listed, of_kind, unfinished, without};
 use super::marker;
+use super::plan::Said;
 use super::read::{Order, Unit};
 use super::refusal::{Refusal, Unsettled, Why};
+use super::signed::ENTRY;
 use super::stored::{REPORT, Settling};
 use crate::hl7v2::answer::{Settled, left_aside};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::{Face, failed, groups, status, times};
 use crate::identity::placed::{Digest, Key};
-use crate::identity::result::ResultRecord;
+use crate::identity::result::{ResultRecord, Stored};
 use crate::identity::store::Store;
 
 /// What the sender is told before the reason a result is held back.
@@ -42,7 +44,17 @@ const IN_PART: &str = "only a part of this message is stored, and this result is
 const BESIDE: &str = "it belongs to another result of this message that is not stored (OBX-4, OBR-26, OBR-29 or their one order), and without that one it would read as about something else";
 
 /// What a person is told after that reason.
-const ASK: &str = "The other results of its message are handled on their own. No value is named here: the laboratory has the message, by its number (MSH-10)";
+const ASK: &str = "No value is named here: the laboratory has the message, by its number (MSH-10)";
+
+/// What a person is told of a result that is refused for the one that stands, after that.
+const DISMISS: &str = ". Dismiss it only when what the record says of the test holds";
+
+/// What a person is told of the rest of a message that is stored in part.
+pub(in crate::hl7v2) const OTHERS_KEPT: &str =
+    "The other results of its message are handled on their own";
+
+/// What a person is told of the rest of a message that is refused whole.
+pub(super) const NOTHING_KEPT: &str = "Nothing of its message is stored";
 
 /// What the message alone shows to be wrong with some of its results.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +68,8 @@ pub enum Fault {
     Time(Vec<Location>),
     /// Their value or a code of theirs reaches no resource.
     Lost(Vec<Location>),
+    /// The mapping cannot convert them, with why when it says so without a value.
+    Unconverted(Vec<Location>, Option<String>),
 }
 
 impl Fault {
@@ -67,7 +81,9 @@ impl Fault {
                 let at = |place: &usize| Location::segment("OBX", *place).with_field(11);
                 results.iter().map(at).collect()
             }
-            Self::Time(places) | Self::Lost(places) => places.clone(),
+            Self::Time(places) | Self::Lost(places) | Self::Unconverted(places, _) => {
+                places.clone()
+            }
         }
     }
 
@@ -84,13 +100,13 @@ impl Fault {
                 let first = first.unwrap_or_else(|| Location::segment("OBX", 1));
                 Settled::Time(times::Fault::Unreadable(first))
             }
-            Self::Lost(places) => Settled::Lost(places),
+            Self::Lost(places) | Self::Unconverted(places, _) => Settled::Lost(places),
         }
     }
 
     /// Returns the reason code and the reason of one result that is held back for it.
-    const fn reason(&self) -> (&'static str, &'static str) {
-        match self {
+    fn reason(&self) -> (&'static str, Cow<'static, str>) {
+        let (code, reason) = match self {
             Self::Status(status::Fault::AbsentWithValue(_)) => of_held(Why::AbsentWithValue),
             Self::Status(status::Fault::PendingWithValue(_)) => (
                 "result-pending-with-value",
@@ -109,7 +125,18 @@ impl Fault {
                 "value-lost",
                 "it holds a value or a code this receiver cannot store: read this result at the laboratory",
             ),
-        }
+            Self::Unconverted(_, None) => (
+                "value-lost",
+                "it holds a value, a unit, a code or a device this receiver cannot store: read this result at the laboratory",
+            ),
+            Self::Unconverted(_, Some(why)) => {
+                let reason = format!(
+                    "it holds a value, a unit, a code or a device this receiver cannot store ({why}): read this result at the laboratory"
+                );
+                return ("value-lost", Cow::Owned(reason));
+            }
+        };
+        (code, Cow::Borrowed(reason))
     }
 }
 
@@ -166,9 +193,20 @@ pub(in crate::hl7v2) struct HeldBack {
 }
 
 impl HeldBack {
+    /// Returns the place of each of its OBX, from one.
+    pub(in crate::hl7v2) fn results(&self) -> &[usize] {
+        &self.segments
+    }
+
     /// Returns the warning its sender gets.
     pub(in crate::hl7v2) fn told(&self) -> Error {
         left_aside(self.at.clone(), &self.text())
+    }
+
+    /// Returns what the failures queue knows it by, `None` for one that is held back with
+    /// another.
+    pub(super) fn entry(&self) -> Option<&str> {
+        (!self.is_beside).then_some(self.key.as_str())
     }
 
     /// Returns where it is, and what its sender is told of it.
@@ -182,8 +220,8 @@ impl HeldBack {
     }
 
     /// Returns what the failures queue lists of it, `None` for one that is held back with
-    /// another: the entry of that one names it.
-    pub(in crate::hl7v2) fn open(&self) -> Option<Open> {
+    /// another: the entry of that one names it. `rest` is what became of the others.
+    pub(in crate::hl7v2) fn open(&self, rest: &str) -> Option<Open> {
         let places: Vec<String> = self.at.iter().map(ToString::to_string).collect();
         let beside: Vec<String> = self.beside.iter().map(ToString::to_string).collect();
         let beside = if beside.is_empty() {
@@ -191,11 +229,12 @@ impl HeldBack {
         } else {
             format!(". Held back with it: {}", beside.join(", "))
         };
+        let dismiss = self.refusal.as_ref().map_or("", |_| DISMISS);
         (!self.is_beside).then(|| Open {
             key: self.key.clone(),
             code: self.code,
             reason: Cow::Owned(format!(
-                "{}: this result was not stored from this message: {}{beside}. {ASK}",
+                "{}: this result was not stored from this message: {}{beside}. {rest}. {ASK}{dismiss}",
                 places.join(", "),
                 self.reason
             )),
@@ -209,7 +248,7 @@ pub(super) struct Held<'o, 'a> {
     /// The message.
     message: &'o Message,
     /// The orders of it.
-    orders: &'o [Order<'a>],
+    pub(super) orders: &'o [Order<'a>],
     /// What takes the digests.
     store: &'o dyn Store,
     /// Those that are held back.
@@ -255,8 +294,7 @@ impl<'o, 'a> Held<'o, 'a> {
         results.flat_map(|one| &one.segments).copied().collect()
     }
 
-    /// Returns each result with an OBX among `sequences`, with what the row of its order is
-    /// claimed by.
+    /// Returns each result with an OBX among `sequences`, with the row of its order.
     fn units(&self, sequences: &BTreeSet<usize>) -> Vec<(String, &'o Unit)> {
         let mut found = Vec::new();
         for order in self.orders {
@@ -265,8 +303,8 @@ impl<'o, 'a> Held<'o, 'a> {
             };
             let units = order.units.iter().chain(&order.withdrawn);
             let meant = units.filter(|unit| unit.segments.iter().any(|at| sequences.contains(at)));
-            let claim = Key::of::<ResultRecord>(self.store, issuer, number).claim();
-            found.extend(meant.map(|unit| (claim.clone(), unit)));
+            let row = Key::of::<ResultRecord>(self.store, issuer, number).claim();
+            found.extend(meant.map(|unit| (row.clone(), unit)));
         }
         found
     }
@@ -288,7 +326,7 @@ impl<'o, 'a> Held<'o, 'a> {
             .flat_map(|(_, unit)| unit.segments.clone())
             .collect();
         let mut heads = Vec::new();
-        for (claim, unit) in units {
+        for (row, unit) in units {
             let is_own =
                 |at: &&Location| at.segment == "OBX" && unit.segments.contains(&at.sequence);
             let mut places: Vec<Location> = at.iter().filter(is_own).cloned().collect();
@@ -303,7 +341,7 @@ impl<'o, 'a> Held<'o, 'a> {
                     at: places,
                     code,
                     reason: reason.clone(),
-                    key: format!("result-not-stored/{claim}/{key}"),
+                    key: format!("{ENTRY}{row}/{key}"),
                     refusal: refusal.cloned(),
                     is_marked: refusal.is_none(),
                     is_beside: false,
@@ -344,21 +382,26 @@ impl<'o, 'a> Held<'o, 'a> {
     /// Holds back what can be about a code or a text that the message alone shows to be
     /// wrong, such as an organism, when the record holds something else of its test: that
     /// stays, and the others would read as about it. No line of them is stored either, which
-    /// would read so as well. `stood` has the values that stand by the first OBX of each
+    /// would read so as well. `stood` has the results that stand by the first OBX of each
     /// line that is not stored for them. Answers whether there was one.
-    pub(super) fn meets(&mut self, stood: &BTreeMap<usize, Vec<Option<Digest>>>) -> bool {
+    pub(super) fn meets(&mut self, stood: &BTreeMap<usize, Vec<Stored>>) -> bool {
         let mut is_any = false;
         for mut head in self.results.clone() {
             let own: BTreeSet<usize> = head.segments.iter().copied().collect();
             let of_one = own.first().and_then(|first| stood.get(first));
             let is_word =
                 groups::is_code(self.message, &own) || groups::is_text(self.message, &own);
-            let Some(values) = of_one.filter(|_| is_word && !head.is_beside) else {
+            let Some(stands) = of_one.filter(|_| is_word && !head.is_beside) else {
                 continue;
             };
             let units = self.units(&own);
-            let said = units.iter().find_map(|(_, unit)| unit.said.value.as_ref());
-            if (values.iter()).all(|value| value.is_some() && value.as_ref() == said) {
+            let mut said = units.iter().map(|(_, unit)| &unit.said);
+            let said = said.find(|said| said.value.is_some());
+            let is_same = |stored: &Stored| {
+                let is_one = |said: &Said| stored.wording().is_same_value(said.wording());
+                stored.value.is_some() && said.is_some_and(is_one)
+            };
+            if stands.iter().all(is_same) {
                 continue;
             }
             for other in &mut self.results {
@@ -402,7 +445,7 @@ impl<'o, 'a> Held<'o, 'a> {
         let places = fault.places();
         let sequences: BTreeSet<usize> = places.iter().map(|at| at.sequence).collect();
         let (code, reason) = fault.reason();
-        self.add(&sequences, &places, (code, &Cow::Borrowed(reason)), None)
+        self.add(&sequences, &places, (code, &reason), None)
     }
 
     /// Holds back the results of `refusal`, and answers whether there was one and the
@@ -474,6 +517,20 @@ impl<'o, 'a> Held<'o, 'a> {
         left
     }
 
+    /// Returns what the failures queue knows `unit` by when it is held back, and whether
+    /// others are held back with it. One that is held back with another alone has no entry.
+    pub(super) fn of(&self, unit: &Unit) -> Option<(&str, bool)> {
+        let mut own = self.results.iter().filter(|one| !one.is_beside);
+        let one = own.find(|one| one.segments == unit.segments)?;
+        Some((one.key.as_str(), !one.beside.is_empty()))
+    }
+
+    /// Leaves those alone of which it is known which result that stands they speak against.
+    pub(super) fn keep_disputing(&mut self) {
+        let why = |one: &HeldBack| one.refusal.as_ref().map(|refusal| refusal.why);
+        (self.results).retain(|one| why(one).is_some_and(Why::names_what_stands));
+    }
+
     /// Returns the first OBX of each result of which a line is stored.
     fn marked(&self) -> BTreeSet<usize> {
         let units = self.settled();
@@ -494,7 +551,11 @@ fn first_of(unit: &Unit) -> Location {
 /// one question to the laboratory whatever it says, for each time it was measured at.
 fn named(unit: &Unit, is_refused: bool) -> String {
     let told: Vec<String> = if is_refused {
-        unit.said.content.iter().map(Digest::to_string).collect()
+        let numbers = unit.said.quantities.as_ref();
+        let is_number = |one: &&Digest| numbers.is_some_and(|own| own.written.contains(*one));
+        let told = unit.said.content.iter().filter(|one| !is_number(one));
+        let numbers = numbers.map(|numbers| &numbers.value);
+        told.chain(numbers).map(Digest::to_string).collect()
     } else {
         let times = unit
             .measured
@@ -585,8 +646,9 @@ impl Face {
         Ok((before, since))
     }
 
-    /// Lists what `results` holds back of `message` in the failures queue. That comes
-    /// before the others are stored, so none is missing from the record and the queue both.
+    /// Lists what is `held` back of `message` in the failures queue, `rest` being what became
+    /// of its other results. That comes before anything is stored or changed for it, so none is
+    /// missing from the record and the queue both.
     ///
     /// # Errors
     ///
@@ -594,7 +656,7 @@ impl Face {
     pub(in crate::hl7v2) async fn list_held(
         &self,
         message: &Message,
-        results: &Settling<'_>,
+        (held, rest): (&[HeldBack], &str),
     ) -> Result<(), Settled> {
         let Some(queue) = self.failures.as_deref() else {
             return Ok(());
@@ -602,9 +664,10 @@ impl Face {
         let control = message.control_id().unwrap_or_default();
         let kind = [message.message_type(1), message.message_type(2)];
         let kind: Vec<&str> = kind.into_iter().flatten().collect();
-        let listed = failed::held(queue, (control, &kind.join("^")), results.held()).await;
+        let open: Vec<Open> = held.iter().filter_map(|one| one.open(rest)).collect();
+        let listed = failed::held(queue, (control, &kind.join("^")), &open).await;
         listed.map_err(|error| {
-            tracing::warn!(reason = %crate::indicators::reason(&error), "a message is not stored: a result that is held back could not be kept in the failures queue");
+            tracing::warn!(reason = %crate::indicators::reason(&error), "a result that is held back could not be kept in the failures queue");
             Settled::Unstored
         })
     }
@@ -618,7 +681,7 @@ mod tests {
     use ferrobridge_hl7v2::parse::{Location, Message};
     use fhir_types::codec::Value;
 
-    use super::{Fault, Held, leaves_some};
+    use super::{Fault, Held, OTHERS_KEPT, leaves_some};
     use crate::hl7v2::correction::read::orders;
     use crate::hl7v2::correction::refusal::{Reach, Refusal, Why};
     use crate::hl7v2::status;
@@ -677,7 +740,7 @@ mod tests {
             one.text()
                 .starts_with("only a part of this message is stored")
         );
-        let open = one.open().expect("it is listed");
+        let open = one.open(OTHERS_KEPT).expect("it is listed");
         assert_eq!("result-already-final", open.code);
         assert!(open.reason.starts_with("OBX[1]-11: "), "{}", open.reason);
         assert!(!open.reason.contains("5.4"), "{}", open.reason);

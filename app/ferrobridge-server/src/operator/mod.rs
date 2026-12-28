@@ -216,21 +216,27 @@ impl Operator {
     }
 }
 
+/// What the failures are settled through: the queue, what moves a composition to another
+/// record, and the facade a report in dispute is changed through.
+type Settling = (
+    Option<Arc<crate::failures::queue::Queue>>,
+    Option<Arc<crate::misfiled::Misfiled>>,
+    Option<Arc<crate::facade::Facade>>,
+);
+
 /// Returns the operator routes, every one guarded by the gate of `smart` and its
 /// operator scope.
 ///
 /// They read `sources`, the `concept_maps` of the HL7 v2 face, the ETL
-/// `launcher`, the failures `queue` with what `misfiled` moves, and the
+/// `launcher`, the failures `queue` with what `misfiled` moves and the
+/// facade a report in `disputed` is changed through, and the
 /// `connections`.
 pub fn routes(
     sources: overview::Sources,
     smart: &crate::smart::Smart,
     concept_maps: Option<Arc<crate::hl7v2::directory::Directory>>,
     launcher: Option<Arc<crate::etl::launch::Launcher>>,
-    (queue, misfiled): (
-        Option<Arc<crate::failures::queue::Queue>>,
-        Option<Arc<crate::misfiled::Misfiled>>,
-    ),
+    (queue, misfiled, disputed): Settling,
     connections: crate::connections::Listing,
 ) -> Router {
     let operator = Arc::clone(&sources.operator);
@@ -259,6 +265,7 @@ pub fn routes(
         queue,
         launcher: launcher.clone(),
         misfiled,
+        facade: disputed,
     });
     let cdm = omop::routes(etl_history.clone());
     let history = etl::routes(etl::Etl {
@@ -541,6 +548,7 @@ pub(crate) fn mounted(
                 .store()
                 .map(|store| Arc::new(crate::failures::queue::Queue::new(store.pool().clone()))),
             state.misfiled().cloned(),
+            state.facade().cloned(),
         ),
         state.connections(),
     )

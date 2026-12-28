@@ -20,13 +20,14 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use axum::routing::get;
-use ferrobridge_operator_api::sources::{Sources as Listing, Versions, Write};
+use ferrobridge_operator_api::sources::{Sources as Listing, UnitlessTests, Versions, Write};
 use uuid::Uuid;
 
 use super::guard;
 use super::lane::{Lane, Optional as _};
 use super::refused::Refused;
 use super::save::{reason, subject_of};
+use crate::hl7v2::unitless::Test;
 use crate::problem::Kind;
 use crate::sources::Sources;
 use crate::sources::document::Document;
@@ -44,6 +45,10 @@ pub fn routes(sources: Option<Arc<Sources>>, smart: &crate::smart::Smart) -> Rou
             get(one).put(change).delete(remove),
         )
         .route("/operator/sources/{id}/versions", get(versions))
+        .route(
+            "/operator/sources/{id}/tests-without-unit",
+            get(tests_without_unit),
+        )
         .with_state(sources)
         .route_layer(guard::layer(smart))
 }
@@ -200,6 +205,29 @@ async fn versions(State(sources): Held, Path(id): Path<String>) -> Result<Respon
         return Err(NO_SOURCE);
     }
     Ok(axum::Json(Versions { versions }).into_response())
+}
+
+/// `GET /operator/sources/{id}/tests-without-unit`: the tests the source sent a number of
+/// without a unit and does not name yet.
+async fn tests_without_unit(
+    State(sources): Held,
+    Path(id): Path<String>,
+) -> Result<Response, Refused> {
+    let (sources, id) = held(sources, &id)?;
+    let store = sources.store();
+    let source = store.get(id).await.map_err(|error| unavailable(&error))?;
+    let source = source.ok_or(NO_SOURCE)?;
+    let named = match &source.parsed {
+        Document::Mllp(mllp) => mllp.tests_without_unit.as_slice(),
+        Document::Webhook(_) | Document::FhirSubscription(_) => &[],
+    };
+    let seen = store.unitless_tests().of(id).await;
+    let mut tests = seen.map_err(|error| unavailable(&error))?;
+    tests.retain(|test| {
+        let is_it = |one: &Test| (&one.system, &one.code) == (&test.system, &test.code);
+        !named.iter().any(is_it)
+    });
+    Ok(axum::Json(UnitlessTests { tests }).into_response())
 }
 
 /// `POST /operator/sources`: creates a source as version 1; `201` with its

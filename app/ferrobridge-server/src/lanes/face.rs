@@ -120,6 +120,11 @@ pub(super) async fn start(
                 .store()
                 .map(|store| Arc::new(crate::failures::queue::Queue::new(store.pool().clone()))),
         )
+        .with_unitless_tests(
+            state
+                .sources()
+                .map(|sources| sources.store().unitless_tests()),
+        )
         .with_access_log(state.access_log().cloned(), lane.listen)
         .with_switches(
             state

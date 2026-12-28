@@ -5,6 +5,7 @@
 //! through the ingest service, recorded and acknowledged.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ferrobridge_hl7v2::ack::{self, Code, Header, Reply, Severity};
@@ -36,13 +37,13 @@ use crate::hl7v2::known::open::Open;
 use crate::hl7v2::known::underway::{Ended, Held};
 use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
-use crate::hl7v2::times::{self, SenderZone};
+use crate::hl7v2::times::SenderZone;
 use crate::hl7v2::visit::{encounter, stored};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, administered, answer, beside, control, correction, disposition, document, edit,
     failed, groups, intake, known, origin, parties, pending, repeat, status, uncoded, undated,
-    untold, vaccination, wait,
+    unitless, untold, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -111,10 +112,29 @@ pub(super) struct Ready {
     /// The identifier of the message in the bridge.
     control: ItemId,
     /// What the message holds in every replica while it is stored.
-    pub(super) underway: Held,
+    pub(super) underway: Arc<Held>,
 }
 
 impl Ready {
+    /// Returns this message with the results `faults` name as their lines alone
+    /// ([`marker::state`]).
+    pub(super) fn without(&self, read: (&Message, &Zones<'_>), faults: Vec<Fault>) -> Self {
+        let mut bundle = self.bundle.clone();
+        marker::state(&mut bundle, read, &faults);
+        Self {
+            bundle,
+            provenance: self.provenance.clone(),
+            event: self.event,
+            settings: self.settings.clone(),
+            responsible: self.responsible.clone(),
+            beside: self.beside.clone(),
+            faults,
+            allergies: self.allergies.clone(),
+            control: self.control.clone(),
+            underway: Arc::clone(&self.underway),
+        }
+    }
+
     /// Returns whether the intake stores a patient event of the message.
     pub(super) fn stores_patient(&self) -> bool {
         matches!(self.event, Registration::Stored | Registration::Death)
@@ -140,7 +160,7 @@ impl Ready {
         let ingest = facade
             .ingest_under(client, &self.settings)
             .with_references(references)
-            .with_hold(&self.underway)
+            .with_hold(self.underway.as_ref())
             .changing_its_own()
             .with_original_contents(contents);
         let responsible = self.responsible.clone();
@@ -166,6 +186,8 @@ pub(super) struct Answered {
     pub(super) reason: Option<(&'static str, &'static str)>,
     /// What of the message the queue lists for a person, whatever its code.
     pub(super) open: Vec<Open>,
+    /// Whether the queue lists each result of a refused message already, and not the message.
+    pub(super) is_listed: bool,
     /// What the queue lists of earlier messages that this one settles.
     pub(super) settled: Vec<String>,
     /// What it lists of the patient, beside the message itself when that is refused.
@@ -184,6 +206,7 @@ impl Answered {
             reply,
             reason,
             open: Vec::new(),
+            is_listed: false,
             settled: Vec::new(),
             patient: Vec::new(),
         }
@@ -302,13 +325,31 @@ impl Face {
         } else {
             (Settled::TableMaps, Tally::default())
         };
-        Self::acknowledge(
+        let answered = Self::acknowledge(
             inbound,
             &settled,
             &tally,
             stamped,
             routed.mllp().log_outcomes,
-        )
+        )?;
+        if answered.code == Code::Accept {
+            let tests = unitless::seen(inbound.parsed().message(), &tally);
+            self.saw(routed, &tests).await;
+        }
+        Some(answered)
+    }
+
+    /// Keeps `tests`, of which a message from the source of `routed` has a number without a
+    /// unit, for the person who names those that have none.
+    async fn saw(&self, routed: &Routed, tests: &[unitless::Test]) {
+        let Some(kept) = self.unitless.as_ref().filter(|_| !tests.is_empty()) else {
+            return;
+        };
+        if let Err(error) = kept.seen(routed.source.id, tests).await {
+            // NOTE: no specification governs this: our own design; the message is stored and its
+            // sender is told, so the next one with these tests brings them again.
+            tracing::warn!(reason = %crate::indicators::reason(&error), "the tests that came without a unit could not be kept");
+        }
     }
 
     /// Returns whether the terminology server holds the table maps a message
@@ -364,6 +405,7 @@ impl Face {
                 code,
                 reply,
                 open,
+                is_listed: matches!(settled, Settled::Results(refusal) if refusal.is_listed()),
                 settled: brought
                     .iter()
                     .filter(|_| code == Code::Accept)
@@ -550,7 +592,7 @@ impl Face {
     ) -> (Settled, Tally) {
         let mllp = routed.mllp();
         let mut tally = Tally::default();
-        let inbound = &*undated::read(inbound, mllp, &mut tally);
+        let inbound = &*unitless::read(undated::read(inbound, mllp, &mut tally), mllp);
         let message = inbound.parsed().message();
         let guided = match self.guided(inbound, mllp).await {
             Ok(guided) => guided,
@@ -656,6 +698,7 @@ impl Face {
         let message = inbound.parsed().message();
         let mapped = self.named(inbound, mapped, mllp).await?;
         let mut checked = self.held(inbound, mapped, mllp, tally)?;
+        self.own_tests(message, routed, &mut checked, tally).await?;
         let (key, patient) = self
             .admitted(
                 message,
@@ -678,7 +721,6 @@ impl Face {
         tally
             .other_laboratories
             .clone_from(&responsible.laboratories);
-        tally.unread_analyses = times::unread_analyses(message);
         let Checked {
             message_type,
             mut bundle,
@@ -731,12 +773,12 @@ impl Face {
         settings.subject = settings.subject.accepting(mllp.domains());
         let ready = Ready {
             bundle,
-            underway: Held::new(
+            underway: Arc::new(Held::new(
                 (key.contribution(self.facade.store()), sent),
                 self.facade.store_handle(),
                 self.failures.clone(),
                 self.order_wait,
-            ),
+            )),
             provenance: Provenance::Message {
                 item: SourceItem::message(control, message_type),
                 key,

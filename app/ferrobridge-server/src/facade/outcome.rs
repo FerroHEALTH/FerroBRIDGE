@@ -143,6 +143,8 @@ pub struct Issue {
     details: Option<String>,
     /// The elements, parameters and entries the issue is about.
     locations: Vec<String>,
+    /// Why, without a value of the input. It is for the operator and stands in no answer.
+    why: Option<String>,
 }
 
 impl Issue {
@@ -173,6 +175,7 @@ impl Issue {
             diagnostics: None,
             details: None,
             locations: Vec::new(),
+            why: None,
         }
     }
 
@@ -196,6 +199,19 @@ impl Issue {
     pub fn at(mut self, path: impl Into<String>) -> Self {
         self.locations.push(path.into());
         self
+    }
+
+    /// Returns this issue with `why` it is one, which names no value of the input.
+    #[must_use]
+    pub fn because(mut self, why: Option<String>) -> Self {
+        self.why = why;
+        self
+    }
+
+    /// Returns why it is one without a value of the input, when that is known.
+    #[must_use]
+    pub fn why(&self) -> Option<&str> {
+        self.why.as_deref()
     }
 
     /// Returns the severity of this issue.

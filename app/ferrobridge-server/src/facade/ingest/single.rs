@@ -126,7 +126,7 @@ impl Ingest<'_> {
                     Some((whole, entry)) => standing.replayed(whole, Some(entry)),
                     None => standing.written(&built)?,
                 };
-                return Ok(Recognised::Replayed(written));
+                return Ok(Recognised::Replayed(Box::new(written)));
             }
             known
         } else {
@@ -185,7 +185,8 @@ impl Ingest<'_> {
             return Ok(Recognised::Revised(known));
         };
         if same_content(&committed, &instant, &standing.composition) {
-            return Ok(Recognised::Replayed(standing.replayed(whole, Some(entry))));
+            let written = standing.replayed(whole, Some(entry));
+            return Ok(Recognised::Replayed(Box::new(written)));
         }
         Ok(Recognised::Revised(known))
     }

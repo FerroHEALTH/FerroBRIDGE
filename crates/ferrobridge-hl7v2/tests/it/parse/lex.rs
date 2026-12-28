@@ -79,3 +79,15 @@ fn a_field_is_written_in_a_segment_that_ends_before_it() {
     ];
     assert_eq!(expected, results.as_slice());
 }
+
+#[test]
+fn a_value_the_sender_left_out_is_none_it_wrote() {
+    let text = "MSH|^~\\&|LAB|NORTHLAB|||20260925||ORU^R01^ORU_R01|M-1|P|2.5.1\rOBR|1\rOBX|1|NM|INR^INR^L||2.4\r";
+    let parsed = crate::support::parsed(text.as_bytes());
+    let unit = Location::segment("OBX", 1).with_field(6);
+    let read = parsed.with_unwritten(&[unit], "1");
+    let results = read.message().segments().iter();
+    let result = results.rev().find(|one| one.id() == "OBX");
+    let unit = result.and_then(|one| one.field(6)).expect("a unit");
+    assert_eq!((Some("1"), ""), (unit.text(), unit.written()));
+}

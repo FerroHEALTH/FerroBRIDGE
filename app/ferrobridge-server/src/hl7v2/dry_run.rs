@@ -26,7 +26,7 @@ use crate::hl7v2::answer::{self, Settled};
 use crate::hl7v2::checked::{checked, lost_in};
 use crate::hl7v2::exchange::{charset_of, printable};
 use crate::hl7v2::stamped::Stamped;
-use crate::hl7v2::{Face, Routed, undated};
+use crate::hl7v2::{Face, Routed, undated, unitless};
 
 /// Why a dry run answers no document.
 #[derive(Debug, thiserror::Error)]
@@ -113,11 +113,14 @@ impl Face {
             Ok(None) => return Err(Settled::Sender),
             Err(()) => return Err(Settled::Routes),
         };
-        let inbound = &*undated::read(inbound, routed.mllp(), tally);
+        let read = undated::read(inbound, routed.mllp(), tally);
+        let inbound = &*unitless::read(read, routed.mllp());
         let (_control, mapped) = self.guided(inbound, routed.mllp()).await?;
         let message = inbound.parsed().message();
         let lost = lost_in(message, mapped.outcomes(), routed.mllp());
         let mut checked = checked(inbound, (mapped, lost), routed.mllp(), tally)?;
+        self.own_tests(message, &routed, &mut checked, tally)
+            .await?;
         self.edited(&mut checked, inbound.parsed(), routed.mllp())?;
         // The record is not asked, so nothing says yet that the other results are stored.
         if let Some(fault) = checked.faults.into_iter().next() {
