@@ -912,8 +912,9 @@ the operator who keyed in the event (EVN-5) and a device that sends its own resu
 ([HL7 v2](../operate/hl7v2-face.md)).
 
 A received laboratory report is stored with the author it names as its composer. Of a person and
-organisations or devices the person is the composer, and the answer names the others as not stored. A
-document by two persons is refused, since a record has one composer and nothing says which of them it is. A
+organisations or devices the person is the composer, and the answer names the others as not stored. Of
+several persons the one who also attests the report is the composer, or else the first, and each other
+one is stored as a participation of the context with the function `author`; the answer names them. A
 received patient summary (`eps`) or vaccination card (`euvac`) is refused whole: these mappings only read a
 record.
 
