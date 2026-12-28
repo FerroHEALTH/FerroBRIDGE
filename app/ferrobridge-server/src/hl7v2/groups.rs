@@ -583,7 +583,7 @@ mod tests {
 
     #[test]
     fn the_sample_messages_hold_back_what_the_list_says() {
-        let list = include_str!("../../tests/fixtures/hl7v2/goes-along.tsv").lines();
+        let list = include_str!("goes-along.tsv").lines();
         let expected: BTreeMap<_, _> = (list.filter(|line| !line.starts_with('#')))
             .map(listed)
             .collect();
