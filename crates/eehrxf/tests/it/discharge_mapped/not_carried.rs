@@ -357,3 +357,41 @@ fn a_date_of_an_entry_that_is_not_stored_is_named() -> Result<(), Box<dyn Error>
     }
     Ok(())
 }
+
+// NOTE: R4 Condition.code: words do not say whether they are a problem or that there is none (#3641).
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_received_problem_in_words_is_stored_and_told() -> Result<(), Box<dyn Error>> {
+    let coded = noted()?;
+    let mut document: Value = serde_json::from_str(&coded)?;
+    let condition = document["entry"]
+        .as_array_mut()
+        .ok_or("the entries")?
+        .iter_mut()
+        .map(|entry| &mut entry["resource"])
+        .find(|resource| resource["resourceType"] == "Condition")
+        .ok_or("the Condition")?;
+    condition["code"] = serde_json::json!({"text": "No known synthetic problem"});
+    for (text, count) in [(serde_json::to_string(&document)?, 1), (coded, 0)] {
+        let composition = received(&text)?;
+        let canonical: Value = serde_json::from_str(composition.composition())?;
+        let content = canonical["content"].to_string();
+        assert_eq!(
+            count == 1,
+            content.contains("No known synthetic problem"),
+            "it is stored: {content}"
+        );
+        let told = composition
+            .outcome()
+            .into_iter()
+            .flat_map(|outcome| &outcome.issue)
+            .filter_map(|issue| issue.details.as_ref()?.text.as_ref()?.value.as_deref())
+            .filter(|said| said.contains("stored in words alone"))
+            .count();
+        assert_eq!(count, told, "{:?}", composition.outcome());
+    }
+    Ok(())
+}

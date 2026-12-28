@@ -167,3 +167,38 @@ fn a_panel_whose_members_are_all_left_out_is_left_out_too() -> Result<(), Box<dy
     }
     Ok(())
 }
+
+// NOTE: R4 Specimen.status is a modifier element, and KDS_Laborbericht has no place for it (#3599).
+#[test]
+fn a_specimen_that_does_not_stand_is_left_out_and_named_and_the_result_is_kept()
+-> Result<(), Box<dyn Error>> {
+    for (status, stands) in [
+        ("available", true),
+        ("unavailable", true),
+        ("unsatisfactory", false),
+        ("entered-in-error", false),
+    ] {
+        let mut bundle: Value = serde_json::from_str(&received_text_of(&result(), &report())?)?;
+        let entries = bundle["entry"].as_array_mut().ok_or("the entries")?;
+        let place = entries
+            .iter()
+            .position(|entry| entry["resource"]["resourceType"] == "Specimen")
+            .ok_or("the specimen")?;
+        entries[place]["resource"]["status"] = json!(status);
+        let kept = mapping()?
+            .to_openehr(&ReceivedDocument::read(&bundle.to_string())?, &settings())
+            .map_err(|error| format!("{status}: {error:?}"))?;
+        let canonical: Value = serde_json::from_str(kept.composition())?;
+        let held = canonical["content"].to_string();
+        assert!(held.contains(r#""magnitude":182"#), "{status}: {held}");
+        assert_eq!(stands, held.contains("119364003"), "{status}: {held}");
+        let at = format!("Bundle.entry[{place}]");
+        assert_eq!(
+            !stands,
+            kept.not_carried().contains(&at),
+            "{status}: {:?}",
+            kept.not_carried()
+        );
+    }
+    Ok(())
+}
