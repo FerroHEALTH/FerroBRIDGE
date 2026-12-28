@@ -103,6 +103,19 @@ impl Standing {
             Self::Alone | Self::Member | Self::Untold => None,
         }
     }
+
+    /// Returns the words for a reader of the resource on what the record holds beside it.
+    pub(crate) const fn beside_words(self) -> &'static str {
+        match self {
+            Self::Own => {
+                "other results belong to this one, such as the susceptibility of an organism, and hasMember does not list them"
+            }
+            other => match other.uncarried() {
+                Some(words) => words,
+                None => "the results it belongs with",
+            },
+        }
+    }
 }
 
 /// Returns how each result of the laboratory reports in `composition` stands to

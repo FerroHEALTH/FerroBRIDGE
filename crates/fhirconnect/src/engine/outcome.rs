@@ -661,10 +661,7 @@ impl fmt::Display for Loss {
             Self::Beside { standing } => write!(
                 f,
                 "the record holds more than this resource says: {}",
-                match standing {
-                    Standing::Own => "other results belong to this one, such as the susceptibility of an organism, and hasMember does not list them",
-                    other => other.uncarried().unwrap_or("the results it belongs with"),
-                }
+                standing.beside_words()
             ),
             Self::NotStored => {
                 f.write_str("the record does not hold this element, and it is stored without it")
