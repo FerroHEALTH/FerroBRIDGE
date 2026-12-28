@@ -14,10 +14,10 @@ use std::error::Error;
 
 use serde_json::{Value, json};
 
-use super::local_codes::answered_to;
-use super::local_values::{WITHOUT_SYSTEM, coded, own, warned};
-use super::reports::order;
-use super::{face_settings, segments};
+use super::{WITHOUT_SYSTEM, coded, own, warned};
+use crate::hl7v2::local_codes::answered_to;
+use crate::hl7v2::reports::order;
+use crate::hl7v2::{face_settings, segments};
 
 /// What the sender is told of a component that is not stored.
 const NOT_STORED: &str = "these fields are not in the record as data";
