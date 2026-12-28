@@ -3,11 +3,13 @@
 
 //! What the value in an OBX is, and what a number in one is however it is written.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrobridge_hl7v2::parse::Segment;
+use ferrobridge_hl7v2::parse::{Delimiters, Segment, valued};
 
-use super::read::{Written, written};
+use super::read::{LOCAL, Written, written};
+use crate::hl7v2::local_values::CODED;
 use crate::hl7v2::said::{component, digest};
 use crate::hl7v2::units::{self, Given};
 use crate::identity::placed::Digest;
@@ -38,19 +40,54 @@ const UCUM: &str = "UCUM";
 /// What a unit is that no sender wrote.
 const NOT_SENT: &str = "not sent";
 
-/// Returns the digest of the value of `result`: as it is written when its sender gives it a
-/// unit, and as [`with_unit`] has it for a number without one.
-pub(super) fn value_of(store: &dyn Store, result: &Segment) -> Digest {
-    match units::given(result) {
-        Given::Named => with_unit(store, result, OF_THE_SOURCE),
-        Given::No if units::is_measured(result) => with_unit(store, result, ""),
-        Given::Sent | Given::No => with_unit(store, result, written(result, 6)),
+/// Returns the value of `result` (OBX-5) as it is written, with [`LOCAL`] as the coding system
+/// of each code that names none: `X^Name` and `X^Name^L` are one value, as they are one test
+/// ([`super::read::identifier`]).
+// NOTE: HL7 v2.5.1 chapter 2A, `CWE`: components 1 and 4 are the codes, and 3 and 6 their coding
+// systems. HL7 table 0396, `L`: "Locally defined codes for purpose of sender or receiver".
+pub(super) fn value_with_system<'m>(result: &'m Segment, by: &Delimiters) -> Cow<'m, str> {
+    let value = written(result, 5);
+    if !result.text(2).is_some_and(|kind| CODED.contains(&kind)) {
+        return Cow::Borrowed(value);
     }
+    let mut values = Vec::new();
+    for one in value.split(by.repetition) {
+        let mut parts: Vec<&str> = one.split(by.component).collect();
+        for (code, system) in [(0, 2), (3, 5)] {
+            let is_valued = |place: usize| {
+                let part = parts.get(place);
+                let first = part.and_then(|part| part.split(by.subcomponent).next());
+                first.is_some_and(valued)
+            };
+            if !is_valued(code) || is_valued(system) {
+                continue;
+            }
+            while parts.len() <= system {
+                parts.push("");
+            }
+            if let Some(named) = parts.get_mut(system) {
+                *named = LOCAL;
+            }
+        }
+        values.push(parts.join(&by.component.to_string()));
+    }
+    Cow::Owned(values.join(&by.repetition.to_string()))
 }
 
-/// Returns the digest of the value of `result` with `unit` in the place of its own.
-fn with_unit(store: &dyn Store, result: &Segment, unit: &str) -> Digest {
-    digest(store, VALUE, [written(result, 2), written(result, 5), unit])
+/// Returns the digest of the `value` of `result` ([`value_with_system`]): with its unit as it
+/// is written when its sender gives it one, and as [`with_unit`] has it for a number without.
+pub(super) fn value_of(store: &dyn Store, result: &Segment, value: &str) -> Digest {
+    let unit = match units::given(result) {
+        Given::Named => OF_THE_SOURCE,
+        Given::No if units::is_measured(result) => "",
+        Given::Sent | Given::No => written(result, 6),
+    };
+    with_unit(store, (result, value), unit)
+}
+
+/// Returns the digest of the `value` of `result` with `unit` in the place of its own.
+fn with_unit(store: &dyn Store, (result, value): (&Segment, &str), unit: &str) -> Digest {
+    digest(store, VALUE, [written(result, 2), value, unit])
 }
 
 /// Returns the values the number of `result` takes the place of by its unit alone
@@ -75,7 +112,7 @@ pub(super) fn fills(store: &dyn Store, result: &Segment) -> Vec<Digest> {
         } else {
             ""
         };
-        fills.push(with_unit(store, result, unit));
+        fills.push(with_unit(store, (result, written(result, 5)), unit));
         let meant = number.as_ref();
         fills.extend(meant.map(|number| digest(store, QUANTITY, [number, NOT_SENT, unit])));
     }
@@ -211,7 +248,7 @@ mod tests {
     use ferrobridge_hl7v2::decode::Charset;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::{canonical, quantity_of};
+    use super::{canonical, quantity_of, value_with_system};
     use crate::identity::placed::Digest;
     use crate::identity::store::MemoryStore;
 
@@ -240,6 +277,40 @@ mod tests {
         let value = (&Digest::of(value.as_bytes()), BTreeSet::new());
         let found = quantity_of(&MemoryStore::default(), result.expect("an OBX"), value);
         found.map(|one| one.value)
+    }
+
+    #[test]
+    fn a_code_without_a_system_is_the_one_that_names_a_local_one() {
+        for (kind, value, expected) in [
+            ("CWE", "SA^S. aureus", "SA^S. aureus^L"),
+            ("CE", "POS", "POS^^L"),
+            ("CWE", "SA^S. aureus^L", "SA^S. aureus^L"),
+            ("CWE", "SA^S. aureus^\"\"", "SA^S. aureus^L"),
+            ("CWE", "SA^S. aureus^99LAB", "SA^S. aureus^99LAB"),
+            (
+                "CWE",
+                "SA^S. aureus~EC^E. coli^L",
+                "SA^S. aureus^L~EC^E. coli^L",
+            ),
+            (
+                "CWE",
+                "1^^^260385009^Negative^SCT",
+                "1^^L^260385009^Negative^SCT",
+            ),
+            ("CWE", "1^^^N^Negatief", "1^^L^N^Negatief^L"),
+            ("CWE", "^Geen groei", "^Geen groei"),
+            ("CWE", "\"\"", "\"\""),
+            ("ST", "SA^S. aureus", "SA^S. aureus"),
+        ] {
+            let text = format!("MSH|^~\\&|LAB|NORTHLAB\rOBX|1|{kind}|O^O^L||{value}||||||F\r");
+            let message = lex(&text, Charset::Ascii)
+                .expect("the message lexes")
+                .message;
+            let results = message.segments();
+            let result = results.iter().find(|segment| segment.id() == "OBX");
+            let read = value_with_system(result.expect("an OBX"), message.delimiters());
+            assert_eq!(expected, read, "{kind} {value}");
+        }
     }
 
     #[test]

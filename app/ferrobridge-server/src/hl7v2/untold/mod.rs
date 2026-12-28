@@ -9,24 +9,26 @@
 //! is not named, and why, is in the lists here and in the book. No specification
 //! governs this: our own design.
 
-mod fields;
+pub(super) mod fields;
 pub mod queue;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::map::carried::Carried;
-use ferrobridge_hl7v2::parse::{Component, Field, Location, Message, Segment};
+use ferrobridge_hl7v2::parse::{Component, Field, Location, Message, Repetition, Segment};
 use fhirconnect::engine::origin::OriginalContent;
 
 use crate::facade::ingest::arrived::Arrived;
 use crate::hl7v2::beside::{FORMALISM, written};
 use crate::hl7v2::disposition::Disposition;
 use crate::hl7v2::labels;
+use crate::hl7v2::layout::Layout;
+use crate::hl7v2::said;
 use crate::hl7v2::status::Absence;
 use crate::hl7v2::times;
 use crate::hl7v2::untold::fields::{
-    ADMINISTRATIVE, BILLING, CARE, ENVELOPE, OF_A_SOURCE, ORDER, SOURCE, VISIT, is_ordinary,
-    is_passed_over, lists,
+    ADMINISTRATIVE, BILLING, CARE, ENVELOPE, IN_AN_SPM, OF_A_SOURCE, ORDER, SOURCE, VISIT,
+    is_ordinary, is_passed_over, lists,
 };
 use crate::hl7v2::visit::read::is_read;
 
@@ -57,6 +59,8 @@ pub enum Why {
     NoValueOfDevice,
     /// A field without a place.
     Field,
+    /// A type or a body site in the order that is another than its SPM names.
+    OtherSpecimen,
     /// A code without a translation, for want of which something the message brings
     /// beside the rest is left out.
     Uncoded,
@@ -100,6 +104,9 @@ impl Why {
                 "this result says that it is final and has no value, and another device (OBX-18) has one for this test, which stands. This one is stored without a value: when its device has one, send it as a correction (OBX-11 `C`) that names this device in OBX-18, and send OBX-11 `X` with this device when it has none"
             }
             Self::Field => "these fields are not in the record as data",
+            Self::OtherSpecimen => {
+                "the order (OBR-15) names another specimen type or body site than its SPM segment does. The record has that of the SPM (SPM-4, SPM-8), and this one is not in it: look which of the two is right, and send the report again as a correction when it is this one"
+            }
             Self::Uncoded => {
                 "the terminology server has no translation for this code, and what it is the status of, such as the order of a result, is not in the record without it"
             }
@@ -137,7 +144,7 @@ impl Why {
                 Some("result-without-value")
             }
             Self::ValueDeleted => Some("result-value-deleted"),
-            Self::Field => Some("field-not-in-record"),
+            Self::Field | Self::OtherSpecimen => Some("field-not-in-record"),
             Self::Uncoded => Some("status-not-translated"),
             Self::Disposition | Self::DispositionOfDeath => Some("disposition-not-in-record"),
             Self::Death | Self::DeathUnread | Self::DeathOfAccident => Some("death-not-in-record"),
@@ -295,6 +302,8 @@ struct Asked<'a> {
     is_dead: bool,
     /// Why the segment, a result that is final, has no value.
     absence: Option<Absence>,
+    /// The SPM segments of the segment, an order.
+    specimens: Vec<&'a Segment>,
 }
 
 impl<'a> Asked<'a> {
@@ -333,15 +342,52 @@ impl<'a> Asked<'a> {
                     (self.written().filter(|one| one.field == SOURCE))
                         .any(|one| self.arrived.holds_element(&one.full_url, path))
                 });
-                if is_valued && !is_held {
+                if !is_valued || is_held {
+                    continue;
+                }
+                if let Some(why) = self.beside_the_specimens(value, component) {
                     let mut at = self.at(SOURCE);
                     at.repetition = Some(repetition);
                     at.component = Some(component);
-                    told.push((Why::Field, at));
+                    told.push((why, at));
                 }
             }
         }
         told
+    }
+
+    /// Returns why `component` of `source`, the specimen source of an order, is told when the
+    /// record does not hold it, `None` when an SPM of the order says the same.
+    // NOTE: HL7 v2.5.1 §7.4.1.15 keeps OBR-15 for older systems, and §7.4.3 has the SPM describe
+    // the specimen: which of two that differ is stored is our own design.
+    fn beside_the_specimens(&self, source: &Repetition, component: usize) -> Option<Why> {
+        let field = IN_AN_SPM.iter().find(|(own, _)| *own == component);
+        let Some(&(_, field)) = field else {
+            return Some(Why::Field);
+        };
+        // The code and the name.
+        let source = source.component(component);
+        let own = [1, 2].map(|part| source.and_then(|source| source.subcomponent(part)));
+        let own: Vec<&str> = own.into_iter().flatten().collect();
+        let is_stated = |specimen: &&&Segment| {
+            said::component(specimen, field, 1).is_some()
+                || said::component(specimen, field, 2).is_some()
+        };
+        let mut stated = self.specimens.iter().filter(is_stated).peekable();
+        if stated.peek().is_none() {
+            return Some(Why::Field);
+        }
+        let is_same = stated.any(|specimen| {
+            let theirs = [1, 2].map(|part| said::component(specimen, field, part));
+            let mut theirs = theirs.into_iter().flatten();
+            theirs.any(|theirs| own.iter().any(|own| own.eq_ignore_ascii_case(theirs)))
+        });
+        match component {
+            _ if is_same => None,
+            // The method is free text, so two ways to write it are not two methods.
+            3 => Some(Why::Field),
+            _ => Some(Why::OtherSpecimen),
+        }
     }
 
     /// Returns each field that is filled in and not in the record, but those of which nobody
@@ -500,6 +546,7 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
     let mut sequences: BTreeMap<&str, usize> = BTreeMap::new();
     let is_document = message.message_type(1) == Some("MDM");
     let is_dead = message.segments().iter().any(says_death);
+    let layout = Layout::of(message);
     for (index, segment) in message.segments().iter().enumerate() {
         let id = segment.id();
         let sequence = sequences.entry(id).or_default();
@@ -514,6 +561,11 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
                 .get(sequence)
                 .copied()
                 .filter(|_| id == "OBX"),
+            specimens: if id == "OBR" {
+                layout.specimens_of(message, index)
+            } else {
+                Vec::new()
+            },
         };
         if let Some(field) = labels::restricting(segment) {
             let restricted = asides.entry(Why::Restriction).or_default();
@@ -897,11 +949,51 @@ mod tests {
             "PID|1||1^^^NORTHLAB^MR||Synthetic^Sam\r{order}\rOBX|1|NM|T^Test^L||5.4||||||F"
         );
         let found = told("ORU^R01^ORU_R01", &segments, &About::default());
-        let places = at(&["OBR^1^15^1^2", "OBR^1^15^1^5", "OBR^1^15^1^6"]);
+        let places = at(&[
+            "OBR^1^15^1^1",
+            "OBR^1^15^1^2",
+            "OBR^1^15^1^4",
+            "OBR^1^15^1^5",
+            "OBR^1^15^1^6",
+        ]);
         assert!(found.contains(&(places, Why::Field)), "{found:?}");
 
-        let plain = segments.replace("^ADDITIVE^^FOOT^LEFT^TOURNIQUET^P", "^^^FOOT^^^P");
+        // Nothing is said of a component that is empty, or of the role (OBR-15.7).
+        let plain = segments.replace("^ADDITIVE^^FOOT^LEFT^TOURNIQUET^P", "^^VENOUS^^^^P");
         let found = told("ORU^R01^ORU_R01", &plain, &About::default());
-        assert!(found.iter().all(|(_, why)| *why != Why::Field), "{found:?}");
+        let places = at(&["OBR^1^15^1^1", "OBR^1^15^1^3"]);
+        assert!(found.contains(&(places, Why::Field)), "{found:?}");
+    }
+
+    /// Returns what is told of the specimen source `source` of an order beside `specimen`.
+    fn beside(source: &str, specimen: &str) -> Vec<(Vec<String>, Why)> {
+        let order = with("OBR", 15, source);
+        let segments = format!(
+            "PID|1||1^^^NORTHLAB^MR||Synthetic^Sam\r{order}\rOBX|1|NM|T^Test^L||5.4||||||F\r{specimen}"
+        );
+        let mut found = told("ORU^R01^ORU_R01", &segments, &About::default());
+        found.retain(|(places, _)| places.iter().any(|at| at.starts_with("OBR^1^15")));
+        found
+    }
+
+    #[test]
+    fn a_specimen_source_that_differs_from_the_specimen_is_told() {
+        let of = |place: &str, why| vec![(at(&[place]), why)];
+        let blood = "SPM|1|||BLD^Whole blood^HL70487|||VENOUS|ARM^Left arm";
+        let (kind, site) = ("OBR^1^15^1^1", "OBR^1^15^1^4");
+        for (source, expected) in [
+            ("UR&Urine", of(kind, Why::OtherSpecimen)),
+            ("^^^LEG&Left leg", of(site, Why::OtherSpecimen)),
+            ("^^By hand", of("OBR^1^15^1^3", Why::Field)),
+            ("BLD", Vec::new()),
+            ("B&whole blood&L^^VENOUS^ARM", Vec::new()),
+        ] {
+            assert_eq!(expected, beside(source, blood), "{source}");
+        }
+        // The SPM names no type, so nothing contradicts that of the order, which is lost.
+        assert_eq!(of(kind, Why::Field), beside("UR", "SPM|1|SPC-1"));
+        // The specimen of the next order says nothing of this one.
+        let next = "OBR|2\rOBX|1|NM|T^Test^L||5.4||||||F\rSPM|1|||UR";
+        assert_eq!(of(kind, Why::Field), beside("BLD", next));
     }
 }

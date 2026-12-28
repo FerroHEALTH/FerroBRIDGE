@@ -124,6 +124,79 @@ bridge asks about the number as it came: whether the domain and the number
 exist is the identity source's to say, and one it does not know is answered
 `AE` too.
 
+### More than one number of a patient
+
+PID-3 repeats, so a patient can come with the number of an insurer, a national
+register or another hospital beside your own. **The number in the first of the
+`patient_domains` that PID-3 has one in says who the patient is**, wherever it
+stands in the field. The others never do, and they refuse the message in two cases
+alone, [a name without its OID](#a-registered-name-without-its-oid) and
+[an OID without its type](#an-oid-without-its-type):
+
+| The other number | What happens to it |
+|---|---|
+| Of another domain in `patient_domains` | Handed on to the patient index with a registration |
+| Of a registered authority outside `patient_domains` | Not handed on. A registration is answered with a warning at its place in PID-3 |
+| Of an authority the terminology server does not register, or registers for more than one system by its name or its universal id | Not stored and asked of nobody. A warning at its place in PID-3 |
+| Without an authority | The same, when the source names no `patient_number_system` or PID-3 has a number of that system already |
+| A second number in the same domain | The first in the field decides, and a registration hands on both |
+| The same number twice, such as once as `PI` and once as `MR` | One number: its type (CX.5) decides nothing |
+
+**PID-2 and PID-4 count too.** HL7 v2 keeps these two older fields beside PID-3, and
+their numbers are identifiers of the patient like those of PID-3. Of two numbers in
+one domain, the one of PID-2 comes first, then PID-3, then PID-4. A merge alone takes
+the number that goes on from PID-3.
+
+A warning names the place and never the number. With no number in
+`patient_domains`, the message is answered `AE` and names each authority that is
+not registered. To take the numbers of an authority, load an identifier
+`NamingSystem` for it on the terminology server and add its system to
+`patient_domains`, after your own: a domain listed there can say who a patient is.
+**Do that only for an authority that gives each number to one person alone.** The number
+of an insurance policy can be of a whole family, and such a domain would bring the
+results of one of them into the record of another.
+
+#### An OID without its type
+
+An OID says whose number it is only with the type `ISO`
+(`123^^^HOSPITAL&2.999.1.1&ISO`). With another type or none the name decides, and the
+answer warns at the place. When the terminology server registers that OID for another
+system than the name, neither decides, and the number is one of an authority that is
+not registered.
+
+When the `patient_domains` of the source list that OID itself, as `urn:oid:2.999.1.1`, and
+the name is registered for another system, the message is answered `AE`, whatever other
+numbers it has: the name would put the number of one hospital in the record of a patient
+of the other. The failures queue lists it as `authority-id-of-wrong-type`. Have the
+sender write `ISO` behind the OID. A UUID with another type than `UUID` is answered the same,
+and so is a whole `urn:oid:2.999.1.1` or `urn:uuid:` in the place of the id.
+
+A whole domain of `patient_domains` in the place of the id is read as that domain, whatever its
+type says, when no name is registered for another one. Capitals in a UUID make no difference.
+
+#### A registered name without its OID
+
+A sender writes `123^^^HOSPITAL&2.999.1.1&ISO`. The terminology server registers
+`HOSPITAL` for a system in the `patient_domains` of the source, and nobody registered
+`2.999.1.1`, or its only entry holds nothing but the OID, with the `uri` `urn:oid:2.999.1.1`. Then the number is of your hospital, or of another one that uses the same
+name, and the bridge cannot tell which. The message is answered `AR`, whatever other
+numbers it has, and enters the failures queue as `authority-without-universal-id`. The
+sender keeps it, and its messages wait until you do one of two things:
+
+- **Both are of one authority**, as they mostly are: add the OID to the `NamingSystem` of
+  the name, as a `uniqueId` of the type `oid` ([an example](upgrades.md#an-authority-with-a-name-and-an-oid-0047)),
+  and take it out of an entry that holds it alone.
+- **They are of two**: register the OID in a `NamingSystem` of its own, with a `uri` of
+  its own that is not `urn:oid:2.999.1.1`. The number is then one of a registered authority outside `patient_domains`.
+
+The messages are taken when they are sent again, at most `authority_max_age` (10 minutes
+unless set) after the change. **Do not add `urn:oid:2.999.1.1` to `patient_domains`.**
+The messages would be taken, and every patient would be registered a second time, under
+the OID.
+
+A terminology server that cannot be reached refuses the message with `AR`, since
+the number it was asked about can be the one that decides.
+
 A source that a release before v0.0.44 stored has no `patient_domains`. Each of
 its messages is answered `AR` and enters the failures queue as
 `patient-domains-missing`, so the sender keeps the message and sends it again.
@@ -218,7 +291,9 @@ analyser sends the bare number somebody typed or scanned.
 The number is asked of the identity source in that system, as it came. Only
 trailing blanks are left out, since they say nothing in HL7 v2 (`ST`, "trailing
 blanks optional", v2.5.1 §2.A.1.74). A number that names its authority is read as the
-message says, and the setting leaves it alone.
+message says, and the setting leaves it alone. Set it only for a source whose bare
+numbers are all of that system: beside a number of an authority nobody registered, the
+bare one decides. For an engine that sends for two hospitals, leave it empty.
 
 | PID-3 | Answer | In the failures queue |
 |---|---|---|
@@ -292,6 +367,69 @@ you added since. `K^Kalium` and `K^Kalium^L` are one test there. A test with a n
 (`^Kalium`) is stored by its name as a text, and a query by code does not find it. A code whose
 system is another than `L` is stored as sent, also beside one that has none
 (`K^Kalium^^2823-3^Potassium^LN`).
+
+### Values and specimens without a coding system
+
+A coded value (OBX-5 of the types `CE`, `CWE`, `CNE` and `CF`) and a specimen type (SPM-4) can
+come without a coding system too, such as `SA^S. aureus`. The report is stored: the name is the
+text, or the code when there is no name, and the code stands under the address of the sender,
+also when the source names a `test_code_system`, which is of tests. A code with the system `L`
+stands there as well. `SA^S. aureus` and `SA^S. aureus^L` are one value and one specimen type, so
+a laboratory that begins to send `L` changes no result.
+
+**What the sender is told,** one thing at most for each field:
+
+- A code that names no coding system has a warning, until the source names a `test_code_system`.
+  Set that once and the warning ends.
+- A code without a name (`ND`, `1`) has one after that too, also with `L`, because a doctor sees
+  the code alone. The laboratory ends it by sending the name.
+- A specimen code that begins or ends with a space or has two in a row (`WANG ^Wangslijmvlies`)
+  is not stored, and its name is.
+
+**Nothing is read from such a code.** An `S`, a `POS` or a blood group stays the word that was
+sent, no concept map translates it, and no flag is made of it. A doctor reads the name, so let
+the laboratory send one.
+
+**A specimen type is a code of HL7 table 0487 only when the laboratory says so:** `HL70487` in the
+third component, the address of the table, or an OID your terminology server knows for it.
+`LIQ^Liquor` is cerebrospinal fluid to a Dutch laboratory and "Liquid, Unspecified" in that table.
+Without a system, or with `L`, the name of the laboratory is shown and the code is its own. With
+another system (`LIQ^Liquor^99LAB`) the name, the code and that system are stored as sent. A code of
+table 0487 in the second triplet, behind one of the laboratory, is not stored.
+
+- **A second code with a coding system** (`SA^S. aureus^^3092008^Staphylococcus aureus^SCT`) has
+  no warning. The laboratory's own code is the `defining_code` and the other stands in
+  `mappings`, so an AQL query has to ask both. When the first code has no name, the name of the
+  second is the text.
+- **A sender that gets another name** (MSH-3, MSH-4) gets another address for its values and its
+  specimen types, also when `test_code_system` keeps the one of its tests: ask for both.
+- **A code means something only with its field and its test.** `K` can be potassium as a test and
+  Klebsiella as a value.
+
+#### The specimen in the order itself (OBR-15)
+
+An order without an `SPM` segment can name its specimen in OBR-15, as older laboratories do:
+`BLD&Whole blood^^Venous^ARM&Left arm`. The type (OBR-15.1), the collection method (OBR-15.3) and
+the body site (OBR-15.4) are stored, and a type or a site without a coding system is stored as the
+one of SPM-4 above: the name of the laboratory is shown, and its code stands under the sender.
+
+- **The parts of the type stand between `&`.** `BLD^Whole blood^HL70070` says that whole blood is
+  the additive (OBR-15.2), so a doctor sees `BLD`, and the sender is told that OBR-15.2 and
+  OBR-15.3 are not stored. Let the laboratory send `BLD&Whole blood&HL70487`.
+- **Another spelling is the same specimen.** `Liquor`, `liquor` and `Liquor ` are one type, here and
+  in SPM-4, so an order sent again gives no second report. Another word is another specimen.
+- **A type that says more is the same specimen,** here and in SPM-4: a name where the code stood
+  alone, or `HL70487` where no system or `L` stood. The report keeps the type it has, and the `AA`
+  says that the addition is not stored. Another name for the same code, such as `LIQ&Ascites` after
+  `LIQ&Liquor`, is another specimen. With `HL70487` the code alone counts, so
+  `LIQ&Ascites&HL70487` after `LIQ&Liquor&HL70487` is the same specimen. A laboratory with
+  several specimens in one order sends a specimen number (SPM-2).
+- **An `SPM` goes first.** Nothing of OBR-15 is stored beside one. The sender is told when the
+  order names another type or body site than the `SPM`, and when it says something the `SPM`
+  leaves out.
+- **A report that an earlier release stored has no type.** The same report sent again is the one
+  that stands: no second report, and nothing in the failures queue. The `AA` says that the type is
+  not stored. It comes with a correction (OBX-11 `C`) that holds the whole report.
 
 ## Try a message before a sender goes live
 
@@ -463,9 +601,20 @@ the patient with the identity source and ensure its one EHR
   - The bridge knows what the index holds only from the messages it handed on itself.
 - A40 and A47 store the source's merge statement: the prior identifier in
   MRG-1 is replaced by the identifier in PID-3, which reaches the identity
-  source as a Resolve Duplicate. MRG-1 must name the same assigning
-  authority as PID-3; otherwise the message is answered `AE` at MRG-1. The
-  first identifier of PID-3 must be in the source's `patient_domains`.
+  source as a Resolve Duplicate. The bridge merges the two numbers of one
+  assigning authority: the first of the source's `patient_domains` that has a
+  number in both fields, whatever other numbers stand beside them. Without such a
+  pair the message is answered `AE` at MRG-1, or at PID-3 when that has no number
+  in `patient_domains`, and nobody is merged. A warning names each other number in
+  MRG-1, which is not merged.
+  - Two authorities are one when their ISO or UUID universal ids are the same. Without
+    such an id the name, the universal id and its type all have to be the same.
+  - A number that PID-2, PID-3 and PID-4 have from two authorities merges nobody.
+  - A number is never merged into itself: the next pair is taken, or none.
+- An A06 or A07 changes a visit and merges nobody, also when its MRG-1 names another patient
+  number. PID says who the patient is, and a warning at MRG-1 tells the sender. Send an A40.
+- A24, A30, A37 and A43, which link, merge, unlink or move patients, are answered `AR`
+  and change nothing. Do in the patient index by hand what they ask.
 - A [repeated message](#a-repeated-message) stores nothing again. Another
   message under the same MSH-10 is an event of its own. An event stamped
   (EVN-2, or MSH-7 when EVN-2 has no time) before the one its patient already applied or waits on is
@@ -877,7 +1026,13 @@ accepts again; it never stops the bridge.
 3. The guide's message, segment and data type maps, with FerroBRIDGE's
    corrections over them, write an R4 message Bundle, and each table value is
    translated by `ConceptMap/$translate` on the terminology server. A PID-3
-   assigning authority with no ISO or UUID universal id takes its identifier
+   assigning authority with an ISO or UUID universal id has the system of that id
+   (`urn:oid:` or `urn:uuid:`), also when a name stands beside it (`HD`, HL7 v2.5
+   §2.A.33). When the server holds the name for another system, the universal id
+   still counts and the answer warns. The one exception is a name of the source's own
+   domains beside an id nobody registered, which is answered `AR`
+   ([a registered name without its OID](#a-registered-name-without-its-oid)). When one `NamingSystem` holds the name and
+   the id, its `uri` is the system. An authority with a name alone takes its identifier
    system from the terminology server's identifier registry,
    `NamingSystem?kind=identifier&value=<authority>`. The answer (one system,
    none, or more than one) is held for `authority_max_age`, 10 minutes by
@@ -1117,6 +1272,7 @@ The structure corrections built into the bridge:
 | `segment-pid-to-appointment` | override | Writes PID-2, PID-3 and PID-4 into the identifier of the Appointment's patient references, so the message keeps one Patient where the guide's `(Patient)` rows would create one per row (#336) |
 | `message-adt-a05-to-bundle`, `message-adt-a09-to-bundle` | override | Names the PD1 row `ADT_A05.PD1` and `ADT_A09.PD1`, where the guide names it `ADT_A01.PD1`, which leaves ADT_A05 and ADT_A09 with no message map (#332) |
 | `message-adt-a03-to-bundle` | added | ADT_A03 (A03 discharge), from the rows of the guide's ADT_A01 map at the same paths (#256) |
+| `message-adt-a12-to-bundle` | added | ADT_A12 (A12 cancel transfer from v2.5 on, where v2.4 sends ADT_A09), from the rows of the ADT_A09 map, whose segments and paths it shares (#3643) |
 | `message-bar-p01-to-bundle` | added | BAR_P01 (P01 add patient accounts), from the ADT_A01 rows for the segments the two share, the visit segments under `VISIT`; GT1, UB1, UB2, ACC and DRG have no segment map in the guide and are counted unmapped (#256) |
 | `message-orl-o22-to-bundle` | added | ORL_O22 (the laboratory order response), from the guide's OML_O21 rows under `RESPONSE`, with the MSA row into `MessageHeader.response` (#256) |
 | `message-oul-r22-to-bundle` | added | OUL_R22 (the specimen-oriented observation), from the guide's ORU_R01 rows at the OUL_R22 paths; the OBR row into a Specimen is left out, since SPM carries the specimen (#256) |
@@ -1232,6 +1388,8 @@ ERR-8.
 | Another delivery of the same message is still being stored | `AR` | `207`, naming the entries |
 | Somebody has a draft of the composition open that the message would change | `AE` | `207`. Nothing is wrong with the message, but a draft can stay open for days, and a sender that repeats would hold up its other messages |
 | A patient trigger names no identifier its event can be keyed by, or MRG-1 names another assigning authority than PID-3 | `AE` | `101` at PID-3 or MRG-1 |
+| The name of the assigning authority is registered for a system in `patient_domains`, and its OID or UUID is registered nowhere ([a name without its OID](#a-registered-name-without-its-oid)) | `AR` | `207` at the number |
+| The OID of the assigning authority is in `patient_domains` and has no type `ISO`, and its name is registered for another system ([an OID without its type](#an-oid-without-its-type)) | `AE` | `207` at the number |
 | MSH-10 empty | `AE` | `101` at MSH-10 |
 | A result whose message names no clinician, from a sender that is no device | `AE` | `101` at OBX^1^16 |
 | The time of a result, its order or its specimen (OBX-14, OBR-7, OBR-8, SPM-17) is there and is no time | `AE` | `102` at that field. One OBX-14 beside other results holds back [its own result alone](#a-message-stored-in-part) |
@@ -1291,7 +1449,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | A reference range (OBX-7) | Its result is stored without it |
 | Fields of an order that change how its result is read: the volume (OBR-9), the danger code (OBR-12), the clinical information (OBR-13), the reason (OBR-31), the comment of the collector (OBR-39), the modifier of the procedure (OBR-45), and what the placer and the filler add to the test, such as its side or the position of the patient (OBR-46, OBR-47) | The record does not hold the field, also when the rest of the segment is stored |
 | Who a comment is from (NTE-2) in a code that is none of HL7 table 0105 (`L`, `P`, `O`), and the kind of comment (NTE-4) other than a remark (`RE`) | As above. The text of the comment is stored |
-| The additives, the modifier of the body site, such as the side, and the modifier of the collection method in the specimen source of an order (OBR-15.2, OBR-15.5, OBR-15.6) | As above. The warning names the component |
+| The additives, the modifier of the body site, such as the side, and the modifier of the collection method in the specimen source of an order (OBR-15.2, OBR-15.5, OBR-15.6), and its type, method and body site (OBR-15.1, OBR-15.3, OBR-15.4) when they are not stored | As above. The warning names the component. [Beside an `SPM`](#the-specimen-in-the-order-itself-obr-15) it says when the order names another type or body site |
 | Fields of a result that change how it is read: its probability (OBX-9), the kind of normal range it is held against, such as one of an age or a sex (OBX-10), the site that was observed (OBX-20) and its mood, such as a goal (OBX-22) | As above |
 | Fields of a specimen that change how its results are read: the modifier of its type (SPM-5), the additives (SPM-6), the modifier of the source site, such as the side (SPM-9), the collection site (SPM-10), the amount (SPM-12), the description (SPM-14), the risk (SPM-16), the availability (SPM-20), the reject reason (SPM-21), the quality (SPM-22), the appropriateness (SPM-23), the condition (SPM-24), and the type and the condition of the container (SPM-27, SPM-28) | As above |
 | Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
@@ -1303,6 +1461,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | A death (PID-29, PID-30) | In a message that is no ADT message |
 | A death indicator (PID-30) other than `Y`, `N` and the explicit null | Beside a PID-29, which is read. Without a PID-29 the message is refused with `AE`, since the terminology server has no translation for the code |
 | A death in an accident (ACC-6 `Y`) | PID-29 and PID-30 do not tell the death |
+| What the record held and the message took out with something else, such as the comment of another application on a death that is taken back. The warning names the element by its name in the template, at the segment of the message | FerroBRIDGE does not show the element, so the sender cannot know of it. The version before still holds it. A message that is sent again does not get this warning. The day the entry was last updated is left out, since every change takes it out |
 
 These are not named, so that a sender does not get a warning for each message:
 
@@ -1762,6 +1921,16 @@ The group is what stands before the first point or letter of the sub-id, so `1.1
 such as one of two organisms, is refused as well. So is a radiology report with an
 impression and a description under each number, until such reports are stored as the
 document they are (#3201).
+
+The results of two organisms can also come with nothing that ties them, such as without any
+sub-id. The report is then stored as one list, which does not show which result is of which
+organism, and the answer has a warning (`W`) at the OBR. The record itself does not say so, and
+a correction of one result can take the place of both. Read such a culture at the laboratory.
+The warning comes when one antibiotic is answered twice in an order with `S`, `I` or `R`, or when
+one test has two codes beside such an answer or beside a number that stands twice. It does not
+come for organisms written as text without an `S`, `I` or `R` for one antibiotic of both, for two
+organisms followed by another finding before the first antibiotic, or for antibiotics in an order
+of their own that names no parent.
 
 ### Results of several lines
 

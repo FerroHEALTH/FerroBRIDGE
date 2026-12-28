@@ -19,8 +19,6 @@
 //! round-trip tests assert the set exactly. Every [`Warning`] pairs its loss
 //! with the [`Location`] it happened at.
 
-use core::fmt;
-
 use fhir_types::codec::Value;
 use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 
@@ -30,6 +28,8 @@ use crate::engine::lens::term_mapping::Cause;
 use crate::engine::lens::term_mapping::Withheld;
 use crate::engine::subject::SubjectIdentifier;
 use crate::engine::traverse::groups::Standing;
+
+mod words;
 
 /// A produced document with the losses the run declared.
 ///
@@ -359,7 +359,7 @@ impl Location {
 /// [`Warning::location`] for where. The location never carries a value, so a
 /// consumer can log it without clinical content: its paths name elements and
 /// nodes, and its resource the logical id the resource is addressed by. The
-/// [`fmt::Display`] text is the loss's own.
+/// [`Display`](core::fmt::Display) text is the loss's own.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Warning {
     loss: Loss,
@@ -440,12 +440,6 @@ impl Warning {
     #[must_use]
     pub fn into_parts(self) -> (Loss, Location) {
         (self.loss, self.location)
-    }
-}
-
-impl fmt::Display for Warning {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.loss, f)
     }
 }
 
@@ -572,10 +566,22 @@ pub enum Loss {
         /// What the note calls the value.
         about: String,
     },
-    /// What the record held beside a status that the update leaves out, the element the loss
-    /// is located at.
+    /// What the record held as, or beside, an element that a read shows and the update leaves
+    /// out, such as a status or the number of an order: the element the loss is located at.
     LeftOut {
         /// What went out of the record: the name a note calls the value by, or the element.
+        about: String,
+    },
+    /// What the record held and no read shows, which an update took the place of or took out
+    /// with what it belonged to.
+    Unseen {
+        /// The name of the element.
+        about: String,
+    },
+    /// What the record holds and no read shows, and what stays in it beside something an
+    /// update changed.
+    StillHeld {
+        /// The names of the elements.
         about: String,
     },
     /// The day an illness ended, which the record holds beside words, stays beside a new status
@@ -606,101 +612,14 @@ pub enum Loss {
     },
 }
 
-impl fmt::Display for Loss {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Loss {
+    /// Returns the name of what an update took out of the record and no read showed, `None` for
+    /// any other loss.
+    #[must_use]
+    pub fn taken_out(&self) -> Option<&str> {
         match *self {
-            Self::Skipped {
-                ref mapping,
-                ref reason,
-            } => write!(f, "the mapping {mapping} did not run: {reason}"),
-            Self::Defaulted { ref field } => write!(f, "the engine filled {field}"),
-            Self::LastOfMany { ref path, dropped } => write!(
-                f,
-                "{path} holds one value, so the write dropped {dropped} earlier occurrences"
-            ),
-            Self::OneWayFallback {
-                ref cell,
-                ref field,
-            } => write!(f, "{cell} filled {field} by a rule that runs one way"),
-            Self::UnmappedOccurrences {
-                ref archetype,
-                count,
-            } => write!(
-                f,
-                "the composition holds {archetype} {count} more times, which this run over its first occurrence did not map"
-            ),
-            Self::InapplicableOccurrences {
-                ref archetype,
-                count,
-            } => write!(
-                f,
-                "the context's condition does not hold at {count} occurrences of {archetype}, so no resource maps them"
-            ),
-            Self::AnotherSubject {
-                ref archetype,
-                count,
-            } => write!(
-                f,
-                "{count} entries of {archetype} are about somebody else than the patient, so no resource carries them"
-            ),
-            Self::Absent { ref reason } => write!(
-                f,
-                "the element is written absent, data-absent-reason `{reason}`"
-            ),
-            Self::Unread { ref node } => write!(
-                f,
-                "the composition holds the element {node}, which no mapping carries into the resource"
-            ),
-            Self::Beside { standing } => write!(
-                f,
-                "the record holds more than this resource says: {}",
-                match standing {
-                    Standing::Own => "other results belong to this one, such as the susceptibility of an organism, and hasMember does not list them",
-                    other => other.uncarried().unwrap_or("the results it belongs with"),
-                }
-            ),
-            Self::NotStored => {
-                f.write_str("the record does not hold this element, and it is stored without it")
-            }
-            Self::Corrected => f.write_str(
-                "this result was changed after it was final, and the record has no place for that status: it is stored and reads as a final one. Replace the earlier result with it, since an earlier one that stays beside it still reads as right",
-            ),
-            Self::PartyParts { ref parts } => write!(
-                f,
-                "the record holds the name and one identifier of this party, and does not hold {}",
-                parts.join(", ")
-            ),
-            Self::InWords => f.write_str(
-                "the allergen is stored in words alone: a program that counts allergies cannot tell an allergy from the statement that there is none, and a check of a prescription against allergies does not recognise it, so send its code",
-            ),
-            Self::FurtherAuthor => f.write_str(
-                "the composition has one composer, the author who attests the document or else the first person among the authors, and holds this author as a participation with the function `author`",
-            ),
-            Self::Replaced { ref about } => write!(
-                f,
-                "a note quotes the {about} of the record in words, and this new value takes its place: the words are no longer in the record"
-            ),
-            Self::LeftOut { ref about } => write!(
-                f,
-                "the update leaves this status out, so the {about} is no longer in the record: send the status to keep it"
-            ),
-            Self::DayKept => f.write_str(
-                "the date of resolution that the record holds stays: when this illness ended on another day, send that day in abatementDateTime",
-            ),
-            Self::QuoteChanged { ref about } => write!(
-                f,
-                "a line of a note changes what it quotes of the record: the line is stored as a comment, and the {about} stays in the record as it was"
-            ),
-            Self::DisplayWarned {
-                ref mapping,
-                ref system,
-                ref code,
-                ref warnings,
-            } => write!(
-                f,
-                "the mapping {mapping} took the display of {code} in {system} from an answer the terminology server sent with a warning: {}",
-                warnings.join("; ")
-            ),
+            Self::Unseen { ref about } => Some(about),
+            _ => None,
         }
     }
 }
@@ -831,78 +750,6 @@ pub enum SkipReason {
     /// back only "if exists and matches fhir code", and the extension carries
     /// a `code` alone, so the reason's text was not written; the code was.
     NullReasonUncarried,
-}
-
-impl fmt::Display for SkipReason {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Self::Unidirectional => {
-                f.write_str("its unidirectional marker names the other direction")
-            }
-            Self::PreprocessorGate { ref model } => {
-                write!(
-                    f,
-                    "the preprocessor gate of {model} did not admit the input"
-                )
-            }
-            Self::UnresolvedReference { ref reference } => {
-                write!(f, "the reference {reference} resolves to no resource")
-            }
-            Self::EmptyReference => f.write_str("the Reference names no resource"),
-            Self::NoPlace => f.write_str(
-                "the record has no place for what that resource states, such as that there is none, so it is left out and the rest is kept",
-            ),
-            Self::UnmappedLink { ref reference } => {
-                write!(f, "no context mapping maps the resource {reference} links")
-            }
-            Self::LinkedResource { ref target } => write!(
-                f,
-                "the resource stands in the linked composition {target}, so no copy is created"
-            ),
-            Self::Untranslated { ref conceptmap } => {
-                write!(
-                    f,
-                    "{conceptmap} translates its code to no equivalent concept"
-                )
-            }
-            Self::TermMappingMatch {
-                match_code,
-                ref terminology,
-                ref code,
-            } => write!(
-                f,
-                "its TERM_MAPPING `{match_code}` to {code} of {terminology} is no equivalence, \
-                 and only `=` maps to a Coding"
-            ),
-            Self::TermMappingUncarried {
-                ref terminology,
-                ref code,
-            } => write!(
-                f,
-                "its TERM_MAPPING to {code} of {terminology} has no place in an element \
-                 that carries no coding"
-            ),
-            Self::DefiningCodeUncarried {
-                ref terminology,
-                ref code,
-            } => write!(
-                f,
-                "its defining_code {code} of {terminology} has no place in a string, \
-                 which carries the rubric only"
-            ),
-            Self::EhrStatusSubject => f.write_str(
-                "it writes the subject of the EHR, which the EHR_STATUS holds and no composition does",
-            ),
-            Self::EventFunctionUncarried { ref code } => write!(
-                f,
-                "the math_function {code} of its interval event has no place in a Period"
-            ),
-            Self::NullReasonUncarried => f.write_str(
-                "its null_reason names no data-absent-reason code, and the extension has no \
-                 place for text",
-            ),
-        }
-    }
 }
 
 #[cfg(test)]

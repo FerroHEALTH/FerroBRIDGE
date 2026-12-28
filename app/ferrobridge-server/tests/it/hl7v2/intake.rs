@@ -14,18 +14,18 @@ use ferrobridge_server::identity_source::domains::Domains;
 use fhir_types::codec::Value;
 
 /// The identifier system the registry settles the assigning authority in.
-const SYSTEM: &str = "http://example.org/fhir/sid/northhosp-mrn";
+pub(super) const SYSTEM: &str = "http://example.org/fhir/sid/northhosp-mrn";
 
 /// The identifier system of another sender's patients.
 const OTHER: &str = "http://example.org/fhir/sid/southhosp-mrn";
 
 /// Returns the domains of the source ADMIT is routed to: [`SYSTEM`] alone.
-fn domains() -> Domains {
+pub(super) fn domains() -> Domains {
     Domains::new(vec![String::from(SYSTEM)], "the source's patient_domains")
 }
 
 /// Returns the key of a message of ADMIT whose content has `digest`.
-fn key(digest: u8) -> MessageKey {
+pub(super) fn key(digest: u8) -> MessageKey {
     let sender = MessageSender {
         application: "ADMIT",
         facility: "NORTHHOSP",
@@ -35,7 +35,7 @@ fn key(digest: u8) -> MessageKey {
 }
 
 /// Returns the message `segments` form, lexed.
-fn message(segments: &[&str]) -> Message {
+pub(super) fn message(segments: &[&str]) -> Message {
     let text = segments.join("\r");
     let decoded = decode::decode(text.as_bytes(), Charset::Ascii).expect("the message decodes");
     ferrobridge_hl7v2::parse::lex::lex(&decoded.text, decoded.charset)
@@ -284,7 +284,7 @@ fn a_prior_identifier_of_another_authority_is_unidentified_at_mrg_1() {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn numbered(identifiers: &[(&str, &str)]) -> Value {
+pub(super) fn numbered(identifiers: &[(&str, &str)]) -> Value {
     let identifiers: Vec<serde_json::Value> = identifiers
         .iter()
         .map(|(system, value)| serde_json::json!({"system": system, "value": value}))
@@ -311,7 +311,7 @@ fn a_patient_named_in_another_senders_domain_is_unidentified_at_pid_3() {
             &key(1)
         )
     );
-    // MRG-1 is paired with the first PID-3, so a later one of its own does not save the merge.
+    // PID-3 does not say which authority gave the number of the source's domain.
     let merge = adt("A40", &["MRG|PAT-0001^^^NORTHHOSP^MR"]);
     let second = numbered(&[(OTHER, "PAT-0002"), (SYSTEM, "PAT-0003")]);
     assert_eq!(

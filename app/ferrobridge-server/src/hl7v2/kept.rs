@@ -227,7 +227,7 @@ impl Face {
         let settled = Box::pin(correction::settle::settle(
             &self.facade,
             &ingest,
-            (message, &ready.bundle, &zones),
+            (message, (&ready.bundle, &ready.types), &zones),
             (sender_of(routed), key, run),
             (&ready.faults, self.failures.is_some()),
         ))

@@ -291,9 +291,29 @@ pub(crate) async fn updated(
     updated_as("Patient", person, change).await
 }
 
+/// [`updated`] for a client that asks what became of the update.
+#[expect(clippy::disallowed_types, reason = "the wire assertions are JSON")]
+pub(crate) async fn updated_and_told(
+    person: &serde_json::Value,
+    change: impl FnOnce(&mut serde_json::Value) -> Option<()>,
+) -> Result<(StatusCode, serde_json::Value, Option<serde_json::Value>), Box<dyn Error>> {
+    updated_preferring("return=OperationOutcome", "Patient", person, change).await
+}
+
 /// [`updated`] for the `resource_type` the person is served as.
 #[expect(clippy::disallowed_types, reason = "the wire assertions are JSON")]
 async fn updated_as(
+    resource_type: &str,
+    person: &serde_json::Value,
+    change: impl FnOnce(&mut serde_json::Value) -> Option<()>,
+) -> Result<(StatusCode, serde_json::Value, Option<serde_json::Value>), Box<dyn Error>> {
+    updated_preferring("return=representation", resource_type, person, change).await
+}
+
+/// [`updated_as`] with the return preference `prefer`.
+#[expect(clippy::disallowed_types, reason = "the wire assertions are JSON")]
+async fn updated_preferring(
+    prefer: &'static str,
     resource_type: &str,
     person: &serde_json::Value,
     change: impl FnOnce(&mut serde_json::Value) -> Option<()>,
@@ -304,8 +324,10 @@ async fn updated_as(
     let (status, mut resource) = call(app(&facade), read).await?;
     assert_eq!(StatusCode::OK, status, "{resource}");
     change(&mut resource).ok_or("the resource reads with what the case changes")?;
-    let (status, answer) =
-        call(app(&facade), with_body(Method::PUT, &at, &resource, None)?).await?;
+    let mut request = with_body(Method::PUT, &at, &resource, None)?;
+    let prefer = http::HeaderValue::from_static(prefer);
+    request.headers_mut().insert("prefer", prefer);
+    let (status, answer) = call(app(&facade), request).await?;
     let asked = cdr.received_requests().await.unwrap_or_default();
     let sent = asked.iter().find(|request| request.method == Method::PUT);
     let mut sent: Option<serde_json::Value> = sent

@@ -371,3 +371,38 @@ async fn a_patient_class_only_the_status_took_is_still_kept_as_the_class() {
     assert_eq!(r#""in-progress""#, held(&mapped, "Encounter", "status"));
     assert_eq!(r#"{"display":"I"}"#, held(&mapped, "Encounter", "class"));
 }
+
+/// `LIQ` is a code of HL7 table 0487, and of a laboratory that has its own meaning for it.
+#[tokio::test]
+async fn a_specimen_type_is_one_of_the_table_only_when_it_names_no_other_system() {
+    for (sent, is_of_the_table) in [
+        ("LIQ^Liquor^HL70487", true),
+        (
+            "LIQ^Liquor^http://terminology.hl7.org/CodeSystem/v2-0487",
+            true,
+        ),
+        ("LIQ^Liquor", true),
+        ("LIQ^Liquor^99LAB", false),
+        ("LIQ^Liquor^L", false),
+        ("LIQ^Liquor^LN", false),
+    ] {
+        let mapped = mapped(
+            "ORU^R01^ORU_R01",
+            &[
+                &patient("M"),
+                "OBR|1|PLC-1|FIL-1|1^First^L",
+                &result("H", "F"),
+                &format!("SPM|1|SPC-1||{sent}"),
+            ],
+        )
+        .await
+        .expect("the message maps");
+        let kept: String = resources(mapped.bundle(), "Specimen")
+            .into_iter()
+            .filter_map(|specimen| specimen.get("type"))
+            .map(|value| serde_json::to_string(value).expect("JSON"))
+            .collect();
+        assert_eq!(is_of_the_table, kept.contains("v2-0487"), "{sent}: {kept}");
+        assert_eq!(!is_of_the_table, kept.contains("Liquor"), "{sent}: {kept}");
+    }
+}

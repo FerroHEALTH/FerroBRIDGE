@@ -329,7 +329,9 @@ one number, so compare `system` and `value`.
 
 Coming in, a `MedicationStatement.basedOn` gives the order its number only when its `type` is
 `MedicationRequest`. One that names a care plan, or does not say what it names, is not stored, and the
-answer says so.
+answer says so. An update that leaves `basedOn` out takes the number out of the record, and the answer names
+it with `Prefer: return=OperationOutcome`: send `basedOn` back as you read it. A `uid` that comes back is
+not stored as a number.
 
 A client that keeps medicines by id finds what became of one as follows. Search for the medicines of
 the patient again, and compare by `id`:
@@ -912,8 +914,9 @@ the operator who keyed in the event (EVN-5) and a device that sends its own resu
 ([HL7 v2](../operate/hl7v2-face.md)).
 
 A received laboratory report is stored with the author it names as its composer. Of a person and
-organisations or devices the person is the composer, and the answer names the others as not stored. A
-document by two persons is refused, since a record has one composer and nothing says which of them it is. A
+organisations or devices the person is the composer, and the answer names the others as not stored. Of
+several persons the one who also attests the report is the composer, or else the first, and each other
+one is stored as a participation of the context with the function `author`; the answer names them. A
 received patient summary (`eps`) or vaccination card (`euvac`) is refused whole: these mappings only read a
 record.
 
@@ -1010,6 +1013,40 @@ was filled in and stays is still listed so, and one that was corrected in the
 record since counts as stated. The healthcare provider
 of the caller never replaces the place of care; a mapping or an HL7 v2 message
 that names one does. Who made the update is in the commit audit.
+
+What the entry itself holds and no read shows stays where it stood while it is still true, such as
+the cause of a diagnosis that another application stored. Each element that goes is named in the
+answer with `Prefer: return=OperationOutcome`, and by name and version in the log at `warn`. The
+version before still holds it. A resource that is sent back as it was read changes none of it, and the
+answer then says nothing of it.
+
+| The update | What happens to what a read does not show |
+|---|---|
+| changes something else in the entry | it stays, and one line of the answer names all of it, so that a person can check that it is still true |
+| takes a part out, such as a reaction | it goes with that part |
+| makes the entry about something else, such as another diagnosis or another medicine | it goes: what was said of the one is not said of the other |
+| gives a new dosage | the old amount of a day, the directions for a machine, the specific directions and the reason for the dose go |
+| gives another status, or leaves it out | every part of the status that stood goes with it, such as "active" beside a recurrence |
+| changes anything | the day the entry was last updated goes. The day of its next review stays |
+
+An entry is about something else when none of the codes a read gave for it is still sent, or, where it
+has no code, when its words differ. Another display, one more code, other capitals or spaces, or a
+comma or full stop around a word change nothing. A hyphen does. A correction of a typing error in a
+diagnosis without a code therefore takes out what was said of it, by name. A part, such as a reaction,
+is held member by member: the same route does not make two reactions one, and a reaction by another
+route is another one.
+
+An update of one of several parts, such as one of two reactions, is about the part it still names. When
+it may be about two of them and the record holds more about one than a read shows, the answer is `422`
+and nothing is saved. Change one at a time, and send the others as you read them. The names of the
+elements in these answers are those of the template, in English.
+
+An element that a read shows and that no mapping writes, such as the severity of a diagnosis, stays when
+it comes back as it was read. An update reads the standing entry out first, so with a terminology server
+it fails when that server does not answer, also for a resource that needs no translation itself.
+
+A term mapping or a normal range that stands with a value goes when the update writes that value
+again, and no answer says so ([#3597](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3597)).
 
 A requester or author that other content shares and that has the same
 identifier is the same person: when the update writes another `display` beside

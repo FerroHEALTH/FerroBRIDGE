@@ -22,6 +22,7 @@ use super::withdrawn::{all_ordered, changed_before, message_of};
 use crate::facade::Facade;
 use crate::facade::ingest::Ingest;
 use crate::hl7v2::exchange::Run;
+use crate::hl7v2::local_values::Types;
 use crate::hl7v2::origin;
 use crate::identity::message::MessageKey;
 use crate::identity::placed::Key;
@@ -58,7 +59,7 @@ pub(in crate::hl7v2) fn status_alone(message: &Message) -> Option<held::Fault> {
 pub(in crate::hl7v2) async fn settle<'f>(
     facade: &'f Facade,
     ingest: &Ingest<'_>,
-    (message, bundle, zones): (&Message, &Value, &Zones<'_>),
+    (message, (bundle, types), zones): (&Message, (&Value, &Types), &Zones<'_>),
     (sender, key, run): ((&str, &str), Option<&MessageKey>, Run),
     (faults, is_parted): (&[held::Fault], bool),
 ) -> Result<Settling<'f>, Unsettled> {
@@ -106,6 +107,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
         let mut settling = Settling::new(bundle);
         settling.changed_before.clone_from(&before);
         settling.message.clone_from(&of_message);
+        settling.types.clone_from(types);
         settling.rows = std::mem::take(&mut rows);
         settling.hold(&held, (bundle, pairs.as_deref()))?;
         let asked = (ingest, bundle, &mut patient);
