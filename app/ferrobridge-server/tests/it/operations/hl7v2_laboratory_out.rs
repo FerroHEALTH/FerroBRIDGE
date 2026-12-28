@@ -560,3 +560,130 @@ fn several_answers_come_back_as_the_components_they_were() -> Result<(), Box<dyn
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     Ok(())
 }
+
+/// Gives each quantity in `composition` the duration `held` as its value instead, as another
+/// application can store a bleeding time.
+pub(crate) fn as_duration(composition: &mut Value, held: &Value) {
+    match composition {
+        Value::Object(members) => {
+            let is_quantity = members
+                .get("value")
+                .is_some_and(|value| value["_type"] == "DV_QUANTITY");
+            if members.get("archetype_node_id") == Some(&json!("at0001")) && is_quantity {
+                members.insert(String::from("value"), held.clone());
+                return;
+            }
+            members
+                .values_mut()
+                .for_each(|member| as_duration(member, held));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| as_duration(item, held)),
+        _ => {}
+    }
+}
+
+// NOTE: R4 `Observation.value[x]` has no `Duration`, and `obs-6` has a reason stand only where no
+// value does.
+#[test]
+fn a_duration_goes_alone_with_its_reason_and_the_other_results_stay() -> Result<(), Box<dyn Error>>
+{
+    let minutes = |status: &str| json!({"_type": "DV_DURATION", "value": "PT4M30S", "magnitude_status": status});
+    let texts = [
+        (
+            "=",
+            "The record holds 4 minutes 30 seconds, which FHIR R4 has no form for here",
+        ),
+        (
+            "<",
+            "The record holds < 4 minutes 30 seconds, which FHIR R4 has no form for here",
+        ),
+    ];
+    for (status, text) in texts {
+        let mut composition = stored(&bundle(
+            &[
+                result(
+                    "",
+                    "Bleeding time",
+                    json!({"valueQuantity": quantity(270.0, "s")}),
+                ),
+                result("", "Culture", json!({"valueString": "No growth"})),
+            ],
+            json!({}),
+            &[],
+        ))?;
+        as_duration(&mut composition, &minutes(status));
+        let read = answered(&composition)?;
+        let of = |name: &str| read.iter().find(|one| one["code"]["text"] == name);
+        let bleeding = of("Bleeding time").ok_or("the result comes back")?;
+        assert_eq!(
+            Vec::<String>::new(),
+            differs(
+                bleeding,
+                &[
+                    ("/dataAbsentReason/coding/0/code", json!("unsupported")),
+                    ("/dataAbsentReason/text", json!(text)),
+                    ("/status", json!("final")),
+                ]
+            )
+        );
+        let has_value = bleeding
+            .as_object()
+            .is_some_and(|members| members.keys().any(|name| name.starts_with("value")));
+        assert!(!has_value, "no other value is made of it: {bleeding}");
+        let culture = of("Culture").ok_or("the other result comes back")?;
+        assert_eq!(json!("No growth"), culture["valueString"], "{culture}");
+        assert!(culture.get("dataAbsentReason").is_none(), "{culture}");
+        let told = read
+            .iter()
+            .find(|one| one["resourceType"] == "OperationOutcome")
+            .ok_or("the reader is told")?
+            .to_string();
+        assert!(told.contains("Observation.value"), "{told}");
+        assert!(told.contains("at0001"), "{told}");
+        assert!(
+            !told.contains("4 minutes") && !told.contains("PT4M30S"),
+            "what is told holds no value: {told}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_duration_among_several_answers_goes_alone_in_its_component() -> Result<(), Box<dyn Error>> {
+    let mut composition = stored(&bundle(
+        &[result(
+            "",
+            "Times",
+            json!({"component": [
+                {"code": {"text": "Times"}, "valueString": "Clotted"},
+                {"code": {"text": "Times"}, "valueQuantity": quantity(270.0, "s")}]}),
+        )],
+        json!({}),
+        &[],
+    ))?;
+    as_duration(
+        &mut composition,
+        &json!({"_type": "DV_DURATION", "value": "PT4M30S"}),
+    );
+    let read = observations_of(&composition)?;
+    let one = read.first().ok_or("the result comes back")?;
+    assert_eq!(
+        Vec::<String>::new(),
+        differs(
+            one,
+            &[
+                ("/component/0/valueString", json!("Clotted")),
+                (
+                    "/component/1/dataAbsentReason/coding/0/code",
+                    json!("unsupported")
+                ),
+            ]
+        )
+    );
+    assert!(
+        one.pointer("/component/0/dataAbsentReason").is_none(),
+        "{one}"
+    );
+    assert!(one.get("dataAbsentReason").is_none(), "{one}");
+    Ok(())
+}

@@ -18,6 +18,7 @@
 //! which [`settled::settled`] tells. No specification governs it: our own
 //! design.
 
+pub(crate) mod alone;
 pub mod corrected;
 pub mod entered;
 mod excluded;

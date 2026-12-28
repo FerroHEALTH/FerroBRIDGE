@@ -68,9 +68,11 @@ pub(super) fn mark(body: &mut Object, losses: &[Warning]) {
         })
         .filter_map(|warning| {
             let location = warning.location();
-            location.openehr().or_else(|| location.fhir())
+            let path = location.openehr().or_else(|| location.fhir())?;
+            // An element of the resource that has no value is told, wherever that value stands.
+            let is_of_an_element = location.fhir().is_some();
+            (is_of_an_element || !tells_of_the_method(path)).then_some(path)
         })
-        .filter(|path| !tells_of_the_method(path))
         .map(|path| extension(NOT_CARRIED, "valueString", Value::String(path.to_owned())))
         .collect();
     if !missing.is_empty() {
@@ -505,6 +507,18 @@ mod tests {
             )
         );
         assert_eq!(None, at(&body, &["meta", "tag", "1"]), "one tag");
+    }
+
+    #[test]
+    fn a_value_left_out_of_an_element_is_named_though_it_tells_of_the_method() {
+        let path = "/content[openEHR-EHR-EVALUATION.synthetic.v1]/protocol[at0002]/items[at0003]";
+        let mut body = Object::default();
+        mark(&mut body, &[unread(path)]);
+        assert!(!is_marked(&body));
+        let (loss, location) = unread(path).into_parts();
+        let left = Warning::new(loss, location.with_fhir("Condition.recordedDate"));
+        mark(&mut body, &[left]);
+        assert!(is_marked(&body));
     }
 
     #[test]

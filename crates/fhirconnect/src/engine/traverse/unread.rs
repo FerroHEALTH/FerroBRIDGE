@@ -54,6 +54,9 @@ pub(super) struct Read {
     pub(super) nodes: BTreeSet<Instance>,
     /// Each cluster instance the run read with all it holds.
     pub(super) whole: Vec<Instance>,
+    /// Each element instance whose value FHIR has no form for, with the element of the resource
+    /// it belongs in.
+    pub(super) left: BTreeMap<Instance, String>,
 }
 
 impl Read {
@@ -155,6 +158,10 @@ pub(super) fn unread(
             path.push('/');
             path.push_str(attribute);
         }
+        let mut location = Location::default().with_openehr(path);
+        if let Some(element) = read.left.get(&(node.flat_id().clone(), held.1.clone())) {
+            location = location.with_fhir(element.clone());
+        }
         let ordinal = ordinals.get(node.flat_id()).copied().unwrap_or(usize::MAX);
         warnings.push((
             (ordinal, held.1.clone()),
@@ -162,7 +169,7 @@ pub(super) fn unread(
                 Loss::Unread {
                     node: String::from(node_id),
                 },
-                Location::default().with_openehr(path),
+                location,
             ),
         ));
     }

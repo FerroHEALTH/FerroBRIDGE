@@ -45,14 +45,10 @@ const TEXT: &str = "DV_TEXT";
 pub fn duration_to_fhir(ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
     let held = port_value::<DvDuration>(QUOTED_DURATION, ports, SELF_PORT)?;
     Ok(held.map(|held| {
-        let said = in_words(&held.value).unwrap_or(held.value);
-        let said = match held.magnitude_status.as_deref() {
-            Some(status) if status != "=" => format!("{status} {said}"),
-            _ => said,
-        };
         Value::String(format!(
-            "{said} in the record, which does not say whether this is the age at the onset or the \
-             time since the onset"
+            "{} in the record, which does not say whether this is the age at the onset or the \
+             time since the onset",
+            said(held)
         ))
     }))
 }
@@ -91,6 +87,15 @@ pub fn age_to_openehr(element: &Value) -> Result<Ports, MappingCodeError> {
         encoding: None,
     });
     Ok(Ports::new().with(SELF_PORT, datum(TEXT, &text)))
+}
+
+/// Says `held` in words, with its status when that is another than "=": `< 5 years`.
+pub(in crate::engine) fn said(held: DvDuration) -> String {
+    let said = in_words(&held.value).unwrap_or(held.value);
+    match held.magnitude_status.as_deref() {
+        Some(status) if status != "=" => format!("{status} {said}"),
+        _ => said,
+    }
 }
 
 /// Says each component of an ISO 8601 duration (`1 year 10 days`), `None` for a

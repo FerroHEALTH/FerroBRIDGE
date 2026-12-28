@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! An entry of the record that holds several values where the resource takes
-//! one, and what a search and a read say of it.
+//! An entry of the record of which no resource is given, and what a search and a
+//! read say of it.
 //!
-//! The engine refuses such an entry, since no value may win unseen
-//! ([`EngineError::SeveralForResource`]). One such entry must not take the
+//! The engine refuses an entry that holds several values where the resource takes
+//! one, since no value may win unseen ([`EngineError::SeveralForResource`]), and one
+//! with a value the resource has no form for and would say something else without
+//! ([`EngineError::NoForm`]). One such entry must not take the
 //! others of a search with it, so a search gives the others and names this one
 //! in "an `OperationOutcome` that provides additional information about the
 //! processing of a search" (R4 valueset-search-entry-mode, `outcome`). A read of
@@ -27,7 +29,7 @@ use crate::facade::outcome::IssueType;
 use crate::identity::FhirResourceId;
 
 /// Returns `refused`, the refusal of the run that `error` ended, as one a
-/// search passes over when `error` says that the entry holds several values.
+/// search passes over when `error` says what the entry holds that no resource gives.
 ///
 /// It then stands at the path of the values, which is the template's own.
 pub(crate) fn marked(refused: Refused, error: &EngineError) -> Refused {
@@ -35,6 +37,7 @@ pub(crate) fn marked(refused: Refused, error: &EngineError) -> Refused {
         EngineError::SeveralForResource { node, .. } => {
             refused.with_cause(Cause::SeveralValues).at(node)
         }
+        EngineError::NoForm { node, .. } => refused.with_cause(Cause::NoForm).at(node),
         _ => refused,
     }
 }
@@ -54,6 +57,8 @@ pub(crate) struct NotGiven {
     entry: String,
     /// The path of the values, where they are below the entry.
     values: Option<String>,
+    /// Whether it is one value that no resource has a form for.
+    is_without_form: bool,
     /// What the record says of the groups of results of a laboratory report that it
     /// does not tell apart.
     unnamed: Option<Unnamed>,
@@ -62,7 +67,7 @@ pub(crate) struct NotGiven {
 impl NotGiven {
     /// Returns the entry `entry` of the composition `version` that was refused
     /// as the resources of `resource_type` with the ids `named`, or `refused`
-    /// itself when it was refused for anything but several values.
+    /// itself when it was refused for anything but what the entry holds.
     ///
     /// The refusal ends the whole run over the entry, so an entry of several
     /// resources gives none of them, and the words say so.
@@ -77,9 +82,11 @@ impl NotGiven {
         (version, composition): (&ObjectVersionId, &CanonicalComposition),
         entry: &Entry,
     ) -> Result<Self, Refused> {
-        if refused.cause() != Some(Cause::SeveralValues) {
-            return Err(refused);
-        }
+        let is_without_form = match refused.cause() {
+            Some(Cause::SeveralValues) => false,
+            Some(Cause::NoForm) => true,
+            _ => return Err(refused),
+        };
         let values = refused.issues().iter().flat_map(Issue::locations).next();
         Ok(Self {
             resource_type: resource_type.to_owned(),
@@ -91,6 +98,7 @@ impl NotGiven {
             day: day_of(composition),
             entry: entry.path().to_owned(),
             values: values.cloned(),
+            is_without_form,
             unnamed: entry.unnamed_events(),
         })
     }
@@ -112,6 +120,17 @@ impl NotGiven {
                 "{} is not given: {}{more}",
                 self.named.join(", "),
                 unread(unnamed, "the DiagnosticReport id it has", &place),
+            ));
+        }
+        if self.is_without_form {
+            return issue.diagnosing(format!(
+                "{} is not given: the entry {} of the composition {}{} holds a value{} that FHIR has no form for there, and without it the {} would say something else than the record. Read the whole entry in the CDR{more}",
+                self.named.join(", "),
+                self.entry,
+                self.composition,
+                of("of", self.day.as_ref()),
+                of("at", self.values.as_ref()),
+                self.resource_type,
             ));
         }
         issue.diagnosing(format!(
@@ -160,9 +179,32 @@ mod tests {
     use fhirconnect::engine::traverse::error::EngineError;
     use http::StatusCode;
 
-    use super::marked;
+    use super::{NotGiven, marked};
     use crate::facade::ingest::{Cause, Refused};
     use crate::facade::outcome::{Issue, IssueType};
+
+    #[test]
+    fn an_entry_with_a_value_fhir_has_no_form_for_is_named_by_its_place() {
+        let entry = NotGiven {
+            resource_type: String::from("Condition"),
+            named: vec![String::from("Condition/synthetic")],
+            composition: String::from("synthetic::cdr::1"),
+            day: None,
+            entry: String::from("/content[1]"),
+            values: Some(String::from("/content[1]/data[at0001]/items[at0030]")),
+            is_without_form: true,
+            unnamed: None,
+        };
+        let said = "Condition/synthetic is not given: the entry /content[1] of the composition synthetic::cdr::1 holds a value at /content[1]/data[at0001]/items[at0030] that FHIR has no form for there, and without it the Condition would say something else than the record. Read the whole entry in the CDR";
+        let read = entry.refusal();
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, read.status());
+        assert_eq!(Some(said), read.issues()[0].diagnostics());
+        let hinted = entry.issue();
+        assert_eq!(
+            Some(format!("{said}. The total of the search counts the entry as one").as_str()),
+            hinted.diagnostics()
+        );
+    }
 
     #[test]
     fn a_refusal_for_several_values_is_marked_and_any_other_is_not() {
@@ -181,6 +223,14 @@ mod tests {
         assert_eq!(Some(Cause::SeveralValues), one.cause());
         assert_eq!(["/content[at0001]"], one.issues()[0].locations());
         assert_eq!(StatusCode::INTERNAL_SERVER_ERROR, one.status());
+        let form = EngineError::NoForm {
+            mapping: String::from("abatement"),
+            element: String::from("Condition.abatement[x]"),
+            node: String::from("/content[at0001]"),
+        };
+        let one = marked(refused(), &form);
+        assert_eq!(Some(Cause::NoForm), one.cause());
+        assert_eq!(["/content[at0001]"], one.issues()[0].locations());
         let other = EngineError::NotApplicable {
             context: String::from("synthetic.context"),
         };

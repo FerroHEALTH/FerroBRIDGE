@@ -25,6 +25,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
+use fhirconnect::engine::absent::in_place_of_a_value;
 use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::identity::ROOT_PATH;
 use fhirconnect::engine::outcome::Warning;
@@ -69,6 +70,9 @@ use merge::defaulted;
 use merge::framed;
 use merge::unstated;
 use merge::whole;
+
+/// Why an update is refused that sends back a reason in the place of a value.
+const UNSEEN: &str = "stands in the place of a value that the record holds and FHIR has no form for, so this update would take that value out of the record, and nothing is changed: change it in the application that wrote it";
 
 /// The path of the place of care of a composition.
 const FACILITY: &str = "/context/health_care_facility";
@@ -256,13 +260,18 @@ impl Ingest<'_> {
     /// refusal of [`next`]; that of [`stays_itself`]; a `422` naming each element the resource would
     /// change outside its entry, where other content shares it; and one naming
     /// each it leaves out that the record states and that cannot be removed here
-    /// ([`unstated`]).
+    /// ([`unstated`]); and one naming each reason it sends back in the place of a value
+    /// ([`in_place_of_a_value`]).
     pub(super) async fn replaced(
         &self,
         program: &Loaded,
         revision: &Revision<'_>,
         sent: Sent<'_>,
     ) -> Result<(CanonicalComposition, Vec<Warning>), Refused> {
+        let unseen = in_place_of_a_value(sent.document);
+        if !unseen.is_empty() {
+            return Err(refused(unseen, UNSEEN));
+        }
         let standing = canonical_of(revision.standing, sent.built)?;
         let target = engine::entry::entry_named(
             program.program(),

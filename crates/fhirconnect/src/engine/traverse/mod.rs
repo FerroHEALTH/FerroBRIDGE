@@ -26,6 +26,7 @@
     reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
 )]
 
+mod alone;
 pub mod build;
 pub mod convert;
 pub mod defaults;
@@ -576,6 +577,7 @@ fn read_out<T: Table + ?Sized>(
         let read = unread::Read {
             nodes: run.carried.take(),
             whole: run.whole.take(),
+            left: run.left.take(),
         };
         let unread = unread::unread(
             (program, root),
@@ -599,7 +601,10 @@ fn read_out<T: Table + ?Sized>(
                 .is_none_or(|path| !named.contains(path))
         }));
     }
-    let created = core::mem::take(&mut run.created);
+    let mut created = core::mem::take(&mut run.created);
+    for document in core::iter::once(&mut run.fhir).chain(&mut created) {
+        alone::settle(document);
+    }
     for document in core::iter::once(&run.fhir).chain(&created) {
         invariant::check(document).map_err(|breach| EngineError::Invariant {
             context: String::from(program.context().as_str()),
@@ -715,6 +720,10 @@ struct Run<'a, T: Table + ?Sized> {
     /// The template node instances whose value the run read going out of
     /// openEHR.
     carried: core::cell::RefCell<std::collections::BTreeSet<unread::Instance>>,
+    /// The instances whose value goes alone, each with the element it belongs in.
+    left: core::cell::RefCell<BTreeMap<unread::Instance, String>>,
+    /// The bindings of the mapping that runs whose result has a reason and no value.
+    reasoned: Vec<Binding>,
     /// The cluster instances a `mappingCode` function read with all they hold.
     whole: core::cell::RefCell<Vec<unread::Instance>>,
     /// What the elements of the resource stated so far for each node a
@@ -807,6 +816,8 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             entered: Vec::new(),
             resolved: results::Resolved::new(),
             carried: core::cell::RefCell::default(),
+            left: core::cell::RefCell::default(),
+            reasoned: Vec::new(),
             whole: core::cell::RefCell::default(),
             shared: Vec::new(),
         }

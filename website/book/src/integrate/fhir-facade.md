@@ -432,10 +432,11 @@ number. A read of such an entry answers `404`.
 A record can hold what a resource has no place for. The resource then has the tag
 `SUBSETTED` (system `http://terminology.hl7.org/CodeSystem/v3-ObservationValue`) in
 `meta.tag`. FHIR R4 defines the tag for a resource "that only contains a subset of
-the data" (`http.html` §3.1.0.2). It marks three kinds of loss:
+the data" (`http.html` §3.1.0.2). It marks four kinds of loss:
 
 - an element of the entry that no mapping reads;
 - a value left out because the element of FHIR takes one and the entry holds more;
+- a value whose kind the element of FHIR has no form for ([below](#when-fhir-has-no-form-for-a-value));
 - laboratory results that belong together and are not given together, such as an organism without its
   antibiotic results ([a panel and its results](../evaluate/laboratory-mapping.md#a-panel-and-its-results)).
 
@@ -506,6 +507,27 @@ of a problem that is active, relapsed or recurrent, the status goes, as R4 repla
 date goes with it: alone it would read as an illness that is over. The answer names both, so always send `clinicalStatus` back. Another
 `abatementDateTime` replaces the date. FHIR has no element for the occurrence, so
 correct that one in the CDR.
+
+### When FHIR has no form for a value
+
+A record can hold a value of a kind the element of FHIR does not take, such as a bleeding time as a
+duration, for which `Observation.value[x]` has no form. One such value does not make the rest
+unreadable:
+
+| The value belongs in | What you get |
+|---|---|
+| The value of a result, or of a component of one | The `Observation`, with the `dataAbsentReason` `unsupported`. Its text quotes a duration or a ratio of the record: "The record holds 4 minutes 30 seconds, which FHIR R4 has no form for here" |
+| Another optional element of the resource itself, such as the onset of a diagnosis | The resource without it, with the tag `SUBSETTED` that names the path |
+| Anything the rest would read differently without | No resource. A read answers `422`, and a search gives the others and names this one in its `OperationOutcome` |
+
+The last row holds for a modifier element (a status, a certainty, "do not perform"), a required
+element, what the resource is about, of whom and when, the end of an illness or a period, and a part
+of a value, such as a unit, a comparator or a limit. An order (`ServiceRequest`) and a `Consent` are
+given whole or not at all. The tag, an `OperationOutcome` and the log name the place and never the
+value.
+
+An update that sends such a `dataAbsentReason` back is refused with `422`, because it would take the
+value out of the record. Change the result in the application that wrote it.
 
 ### When a resource would need one of several values
 
