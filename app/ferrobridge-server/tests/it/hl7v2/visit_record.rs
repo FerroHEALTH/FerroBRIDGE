@@ -12,6 +12,7 @@
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 
+mod cancelled;
 mod draft;
 mod told;
 mod untold;
