@@ -23,6 +23,7 @@ mod laboratory_times;
 mod lane;
 mod refusals;
 mod round_trip;
+mod standing;
 mod terminology;
 mod vaccination_facts;
 

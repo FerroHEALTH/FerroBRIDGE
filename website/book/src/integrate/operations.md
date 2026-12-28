@@ -166,6 +166,12 @@ but lost something reports each loss as an issue beside the result:
 `information` for a composition field the engine filled, `warning` for content
 that did not reach the output.
 
+A resource the composition would hold under another meaning is refused whole with
+`422` and the issue code `not-supported`, which names the element and never its value: a
+medicine that is not to be given, a refuted diagnosis, an illness that is over, or an
+observation, an alert or a device statement entered in error, where the mapping has no place
+for the element that says so. A status in words alone counts as one of those.
+
 Every error is an `OperationOutcome` in `application/fhir+json`, with the R4
 issue code that fits: `required` for a missing parameter, `structure` for a
 parameter the operation does not declare or one given twice, `value` for the

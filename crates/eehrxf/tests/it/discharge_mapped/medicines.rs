@@ -152,6 +152,22 @@ fn diagnosed(name: &str, code: &str) -> impl Fn(&mut Value) {
     }
 }
 
+/// The diagnosis of `composition`, as a reader gets it once it is committed.
+fn read_again(mut composition: Value) -> Result<Value, Box<dyn Error>> {
+    composition["uid"] = json!({
+        "_type": "OBJECT_VERSION_ID",
+        "value": "5b0c3f7e-0000-4000-8000-00000000d211::ferrobridge.example::1"
+    });
+    let run = mapping()?.to_fhir_with(
+        &composition.to_string(),
+        &settings(),
+        CallContext::new()
+            .with_patient(reference("Patient/synthetic-patient"))
+            .with_who(reference("Device/gateway")),
+    )?;
+    only(run.bundle(), "Condition")
+}
+
 #[test]
 fn a_diagnosis_that_is_not_established_keeps_its_status_both_ways() -> Result<(), Box<dyn Error>> {
     for (code, node, words, identifier) in [
@@ -176,7 +192,7 @@ fn a_diagnosis_that_is_not_established_keeps_its_status_both_ways() -> Result<()
         let received = received(&text)?;
         let place = format!("Bundle.entry[{at}]");
         assert!(!received.not_carried().contains(&place), "{code} is stored");
-        let mut composition: Value = serde_json::from_str(received.composition())?;
+        let composition: Value = serde_json::from_str(received.composition())?;
         assert_eq!(
             held(&composition["content"], "at0004").as_deref(),
             Some(words),
@@ -187,23 +203,101 @@ fn a_diagnosis_that_is_not_established_keeps_its_status_both_ways() -> Result<()
             content.contains("Synthetic embolism") && content.contains(&format!("\"{node}\"")),
             "{code}: {content}"
         );
-        composition["uid"] = json!({
-            "_type": "OBJECT_VERSION_ID",
-            "value": "5b0c3f7e-0000-4000-8000-00000000d211::ferrobridge.example::1"
-        });
-        let run = mapping()?.to_fhir_with(
-            &composition.to_string(),
-            &settings(),
-            CallContext::new()
-                .with_patient(reference("Patient/synthetic-patient"))
-                .with_who(reference("Device/gateway")),
-        )?;
-        let condition = only(run.bundle(), "Condition")?;
+        let condition = read_again(composition)?;
         assert_eq!(
             condition["verificationStatus"]["coding"][0]["code"], code,
             "{condition}"
         );
     }
+    Ok(())
+}
+
+/// The `clinicalStatus` `code`.
+fn clinical(code: &str) -> Value {
+    json!({"coding": [{
+        "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+        "code": code
+    }]})
+}
+
+#[test]
+fn how_a_received_diagnosis_stands_is_stored_and_comes_back() -> Result<(), Box<dyn Error>> {
+    for (number, (code, node, words, ended)) in [
+        ("active", "at0026", "Active", None),
+        (
+            "inactive",
+            "at0027",
+            "Inactive",
+            Some("2026-10-01T00:00:00Z"),
+        ),
+        ("recurrence", "at0096", "Recurrence", None),
+        ("relapse", "at0097", "Relapsed", None),
+        (
+            "remission",
+            "at0090",
+            "In remission",
+            Some("2026-10-01T00:00:00Z"),
+        ),
+        ("resolved", "at0084", "Resolved", None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (text, at) = changed_of(
+            "Condition",
+            &format!("urn:uuid:5b0c3f7e-0000-4000-8000-00000000d22{number}"),
+            |condition| {
+                condition["code"] = json!({"text": "Synthetic pneumonia"});
+                condition["clinicalStatus"] = clinical(code);
+                if let Some(ended) = ended {
+                    condition["abatementDateTime"] = json!(ended);
+                }
+            },
+        )?;
+        let received = received(&text)?;
+        let named = received.not_carried();
+        let is_named = (named.iter()).any(|path| {
+            path == "Condition.clinicalStatus" || *path == format!("Bundle.entry[{at}]")
+        });
+        assert!(!is_named, "{code} is stored: {named:?}");
+        let composition: Value = serde_json::from_str(received.composition())?;
+        let content = composition["content"].to_string();
+        assert!(
+            content.contains(&format!("\"{node}\"")) && content.contains(&format!("\"{words}\"")),
+            "{code}: {content}"
+        );
+        let condition = read_again(composition)?;
+        assert_eq!(condition["clinicalStatus"], clinical(code), "{condition}");
+        assert_eq!(
+            condition["abatementDateTime"].as_str(),
+            ended,
+            "{condition}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_diagnosis_whose_status_is_in_words_is_left_out_and_named() -> Result<(), Box<dyn Error>> {
+    let (text, at) = changed_of(
+        "Condition",
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d229",
+        |condition| {
+            condition["code"] = json!({"text": "Synthetic pneumonia"});
+            condition["clinicalStatus"] = json!({"text": "Over since May"});
+        },
+    )?;
+    let received = received(&text)?;
+    let composition: Value = serde_json::from_str(received.composition())?;
+    let content = composition["content"].to_string();
+    assert!(!content.contains("Synthetic pneumonia"), "{content}");
+    let place = format!("Bundle.entry[{at}]");
+    assert!(received.not_carried().contains(&place));
+    let comment = composition["context"]["other_context"].to_string();
+    assert!(
+        comment.contains("Not in the list: Synthetic pneumonia, Over since May"),
+        "{comment}"
+    );
     Ok(())
 }
 
