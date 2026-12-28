@@ -21,7 +21,6 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 use openehr_its::rest::generated::ehr::client::CompositionUpdateOutcome;
 use openehr_rm::v1_2::common::generic::audit_details::AuditDetails;
 use openehr_rm::v1_2::composition::composition::Composition;
-use openehr_rm::v1_2::data_types::text::dv_text::DvText;
 use serde_json::{Value, json};
 
 use super::disputed::Disputing;
@@ -336,15 +335,7 @@ async fn is_own(
 
 /// Returns the version `audit` says a sign was brought up to date after.
 fn followed(audit: &AuditDetails) -> Option<&str> {
-    let description = match audit {
-        AuditDetails::AuditDetails(audit) => audit.description.as_deref(),
-        AuditDetails::Attestation(attestation) => attestation.description.as_deref(),
-    }?;
-    let text = match description {
-        DvText::DvText(text) => text.value.as_str(),
-        DvText::DvCodedText(coded) => coded.value.as_str(),
-    };
-    text.strip_prefix(FOLLOWS)
+    commit::described(audit)?.strip_prefix(FOLLOWS)
 }
 
 /// Commits `value` as the version after `preceding`, and returns the new one.

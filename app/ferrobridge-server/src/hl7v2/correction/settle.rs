@@ -98,7 +98,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
     let mut patient = Patient::Unasked(run);
     let mut rows = Vec::new();
     // Each pass holds more back or is the last.
-    loop {
+    let (mut settling, refused) = loop {
         let mut settling = Settling::new(bundle);
         settling.changed_before.clone_from(&before);
         settling.message.clone_from(&of_message);
@@ -112,13 +112,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
                 // Another copy of what the bridge does not find again would come with each message.
                 let is_whole = !settling.beside.is_empty() || (is_met && held.left().is_empty());
                 match refused {
-                    Some(refused) if is_whole => {
-                        if run == Run::Trial {
-                            return Err(refused);
-                        }
-                        let asked = (ingest, bundle, &mut patient);
-                        return Err(Box::pin(settling.refuse(facade, asked, held, refused)).await);
-                    }
+                    Some(refused) if is_whole => break (settling, refused),
                     refused => first = refused,
                 }
                 if is_met {
@@ -140,18 +134,22 @@ pub(in crate::hl7v2) async fn settle<'f>(
                 let refusal = Unsettled::Refused(refusal);
                 if !is_held {
                     let refused = refused.unwrap_or(refusal);
-                    if is_of_message || run == Run::Trial {
+                    if is_of_message {
                         return Err(refused);
                     }
-                    let asked = (ingest, bundle, &mut patient);
-                    return Err(Box::pin(settling.refuse(facade, asked, held, refused)).await);
+                    break (settling, refused);
                 }
                 first = Some(refused.unwrap_or(refusal));
                 rows = std::mem::take(&mut settling.rows);
             }
             (Err(error), _) => return Err(error),
         }
+    };
+    if run == Run::Trial {
+        return Err(refused);
     }
+    let asked = (ingest, bundle, &mut patient);
+    Err(Box::pin(settling.refuse(facade, asked, held, refused)).await)
 }
 
 /// Returns what the row of `order` is found by, `None` without a filler number.

@@ -26,6 +26,7 @@ use ferrohealth_smart::resource::Access;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
 use openehr_its::rest::generated::common::UpdateAudit;
 use openehr_its::rest::generated::common::UpdateAuditData;
+use openehr_rm::v1_2::common::generic::audit_details::AuditDetails;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentified;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -266,6 +267,19 @@ pub fn context_for(
         }));
     }
     Ok(context)
+}
+
+/// Returns the reason of the change `audit` gives (RM Common IM, `AUDIT_DETAILS.description`).
+#[must_use]
+pub fn described(audit: &AuditDetails) -> Option<&str> {
+    let description = match audit {
+        AuditDetails::AuditDetails(audit) => audit.description.as_deref(),
+        AuditDetails::Attestation(attestation) => attestation.description.as_deref(),
+    }?;
+    Some(match description {
+        DvText::DvText(text) => text.value.as_str(),
+        DvText::DvCodedText(coded) => coded.value.as_str(),
+    })
 }
 
 /// Returns the `UpdateAudit` a contribution entry carries.
