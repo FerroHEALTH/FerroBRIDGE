@@ -136,6 +136,9 @@ pub enum Settled {
     /// The patient event could not be stored in the inbound intake, or the state
     /// of what was stored before could not be read, so the message may be sent again.
     Unstored,
+    /// Another message about the same patient is still being stored, so this one may be
+    /// sent again.
+    PatientBusy,
     /// A patient trigger names no identifier its event can be keyed by.
     Unidentified(crate::hl7v2::intake::Unidentified),
 }
@@ -285,7 +288,8 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         | Settled::Paused
         | Settled::TableMaps
         | Settled::Unrecorded
-        | Settled::Unstored => receiver::of_receiver(settled),
+        | Settled::Unstored
+        | Settled::PatientBusy => receiver::of_receiver(settled),
         Settled::Unregistered(unsettled) => (
             Code::Error,
             unsettled.iter().map(Unsettled::error).collect(),

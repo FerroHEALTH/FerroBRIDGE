@@ -274,6 +274,24 @@ impl StateStore {
         .await?)
     }
 
+    /// Returns whether the composition `container` is on its way to another record, as
+    /// `connection` sees it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`sqlx::Error`] when the store cannot be read.
+    pub(crate) async fn is_moving(
+        connection: &mut sqlx::PgConnection,
+        container: &str,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM composition_move WHERE versioned_object_uid = $1)",
+        )
+        .bind(container)
+        .fetch_one(connection)
+        .await
+    }
+
     /// Returns the move of the composition `container`, when one is under
     /// way.
     ///

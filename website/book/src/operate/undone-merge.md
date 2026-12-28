@@ -47,7 +47,8 @@ The compositions stand in the failures queue of the operator console, in the lan
 | `number-not-kept` | Other compositions in the same record have no number: they are from before FerroBRIDGE kept it, or somebody else wrote them in the CDR. The entry counts them, and its history names the newest 20 | Look at them by hand |
 
 *Leave it here* dismisses the entry and changes nothing in the CDR. It comes back
-only when the patient index names yet another person.
+only when the patient index names yet another person. A move that stopped half way is
+ended with *Move*: the entry is not dismissed while the composition is on its way.
 
 ## What a move does
 
