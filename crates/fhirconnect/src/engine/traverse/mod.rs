@@ -301,7 +301,7 @@ pub fn to_openehr<T: Table + ?Sized>(
         document,
         seams,
         (defaults, context),
-        &mut Vec::new(),
+        &mut Outcome::clean(()),
     )
 }
 

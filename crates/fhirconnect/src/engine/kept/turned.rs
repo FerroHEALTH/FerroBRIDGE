@@ -19,9 +19,11 @@ use std::collections::BTreeSet;
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 
+use super::REFERENCE_RANGE;
 use super::Walk;
 use super::Weight;
 use super::contained;
+use super::covers;
 use super::excluded::Excluded;
 use super::local;
 use super::paths_of;
@@ -235,9 +237,13 @@ fn of_resource(
         excluded: &excluded,
     }
     .resource(members, None, &mut missing);
+    // NOTE: R4 BackboneElement.modifierExtension "modifies the understanding of the element in which
+    // it is contained", so one of a range says how to read the range and leaves the result as it is.
+    let range = format!("Observation.{REFERENCE_RANGE}");
     missing
         .into_iter()
         .filter(|missing| missing.weight() == Weight::Meaning)
+        .filter(|missing| !covers(&range, missing.path()))
         .filter(|missing| {
             let name = missing
                 .path()
@@ -607,6 +613,32 @@ mod tests {
                 turns_of(&text, &["Observation.value", "Observation.status"]).is_empty(),
                 "the record holds the status: {text}"
             );
+        }
+    }
+
+    #[test]
+    fn a_modifier_of_a_range_leaves_the_result_and_one_of_the_result_does_not() {
+        let modifier =
+            r#""modifierExtension":[{"url":"https://example.org/limit","valueCode":"<"}]"#;
+        let range = r#""referenceRange":[{"high":{"value":5}"#;
+        for (more, named) in [
+            (format!("{range},{modifier}}}]"), None),
+            (
+                format!("{range}}}],{modifier}"),
+                Some("Observation.modifierExtension[0]"),
+            ),
+        ] {
+            let text = format!(
+                r#"{{"resourceType":"Observation","status":"final",
+                    "code":{{"text":"invented"}},"valueString":"a",{more}}}"#
+            );
+            let stored = [
+                "Observation.status",
+                "Observation.code",
+                "Observation.value",
+                "Observation.referenceRange[0].high",
+            ];
+            assert_eq!(turns_of(&text, &stored), Vec::from_iter(named), "{text}");
         }
     }
 
