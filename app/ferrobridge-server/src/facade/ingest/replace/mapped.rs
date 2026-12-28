@@ -90,15 +90,39 @@ impl Mapped {
             for entry in mapping.manual().iter().flat_map(Manual::openehr) {
                 if let Target::Openehr(target) = entry.target() {
                     self.name(target, element.as_ref(), written);
-                    if let ManualValue::Literal(words) = entry.value()
-                        && written
-                        && target.tail().segments.is_empty()
-                    {
-                        let path = unnamed(target.node().aql_path().as_str());
-                        let path = path.strip_suffix("/value").unwrap_or(&path);
-                        self.words.insert((path.to_owned(), words.clone()));
-                    }
                 }
+            }
+            if written {
+                mapping.manual().iter().for_each(|own| self.words_of(own));
+            }
+        }
+    }
+
+    /// Adds each text that `manual` writes by itself. One beside a code is the label of that code.
+    fn words_of(&mut self, manual: &Manual) {
+        let entries = manual.openehr().iter();
+        let written: Vec<(&OpenehrTarget, &ManualValue)> = entries
+            .filter_map(|entry| match entry.target() {
+                Target::Openehr(target) => Some((target.as_ref(), entry.value())),
+                Target::Fhir(_) => None,
+            })
+            .collect();
+        let has = |target: &OpenehrTarget, attribute: &str| {
+            let mut tail = target.tail().segments.iter();
+            tail.any(|step| step.attribute == attribute)
+        };
+        if written
+            .iter()
+            .any(|(target, _)| has(target, "defining_code"))
+        {
+            return;
+        }
+        for (target, value) in written {
+            let is_value = target.tail().segments.is_empty() || has(target, "value");
+            if let (ManualValue::Literal(words), true) = (value, is_value) {
+                let path = unnamed(target.node().aql_path().as_str());
+                let path = path.strip_suffix("/value").unwrap_or(&path);
+                self.words.insert((path.to_owned(), words.clone()));
             }
         }
     }
