@@ -92,6 +92,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+- [Stop every older replica](#stop-every-older-replica-0048): 0.0.48 is not rolled out one replica at
+  a time either. Begin here.
 - [Patient numbers with blanks behind them](#patient-numbers-with-blanks-behind-them-0048): 0.0.48
   leaves the blanks out. With an index that keeps them, act before the upgrade.
 - [A new laboratory template](#a-new-laboratory-template-0048): 0.0.48 needs it in the CDR before
@@ -119,6 +121,23 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   its sender, and a query on `L` no longer finds new results.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
+
+### Stop every older replica (0.0.48)
+
+This holds for all of 0.0.48, with one replica or several. In this order:
+
+1. While the old release runs, do what has to be done before: the [patient numbers with
+   blanks](#patient-numbers-with-blanks-behind-them-0048) and the [laboratory
+   template](#a-new-laboratory-template-0048), its steps 1 and 2.
+2. **Stop every older replica, and only then start the first new one.** Back up the state store in
+   between. An older replica cannot read what 0.0.48 keeps of the allergies of a patient, so it answers
+   that patient's next allergy message with `AR`. It does not find a laboratory report 0.0.48 stored.
+   And it does not start again, since the store holds a migration it does not know. Senders keep their
+   messages until a replica answers.
+3. Start 0.0.48. Its migration adds one column to the list of tests without a unit and takes no time.
+
+To go back, stop every replica of 0.0.48 and restore the backup: 0.0.47 refuses the store. What 0.0.48
+stored in the CDR stays there ([what that means for reports](#a-new-laboratory-template-0048)).
 
 ### Patient numbers with blanks behind them (0.0.48)
 
@@ -192,7 +211,7 @@ Do this in order:
 2. **Run `ferrobridge check` of 0.0.48** with your configuration. It says whether the CDR holds the
    template. With `store_templates = true` it is still missing here, and that alone is no reason
    to stop.
-3. **Stop every older replica.** Senders keep their messages until one answers again.
+3. **[Stop every older replica](#stop-every-older-replica-0048)** and back up the state store.
 4. **Start 0.0.48.**
 5. **Look at `/health/readiness`.** `shipped_templates` must not be degraded. If it is, the log and
    `GET /operator/templates` say why. The server looks again every 15 seconds and needs no
