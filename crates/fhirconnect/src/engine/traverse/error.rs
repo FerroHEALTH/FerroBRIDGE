@@ -667,7 +667,7 @@ impl EngineError {
         mapping: &'run Mapping,
         element: &'run str,
     ) -> impl Fn(LensError) -> Self + Copy + 'run {
-        |source| Self::Cell {
+        move |source| Self::Cell {
             mapping: String::from(mapping.name()),
             element: String::from(element),
             source: Box::new(source),
