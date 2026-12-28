@@ -3,16 +3,19 @@
 
 //! The party a reference names, on a server or in the request itself.
 //!
-//! The demographics endpoint is asked first. It keeps no identity for a
-//! resource that travels with the request, as the author of a document does by
-//! its `urn:uuid`, so the party then takes the name and the identifier that
-//! resource states ([`crate::engine::member`]).
+//! A resource that travels with the request, as the author of a document does,
+//! is on no server the demographics endpoint speaks for, so the party takes the
+//! name and the identifier that resource states ([`crate::engine::member`]). Any
+//! other reference, and one to a resource of the request that has its address on
+//! the endpoint's own server, has the identity the endpoint keeps.
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 
+use crate::engine::demographics::DemographicsError;
 use crate::engine::demographics::PartyIdentity;
+use crate::engine::demographics::Unresolvable;
 use crate::engine::member::identifier_of;
 use crate::engine::member::is_of_request;
 use crate::engine::member::name_of;
@@ -47,29 +50,51 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ///
     /// Returns [`EngineError::Demographics`] when the endpoint refuses the
     /// reference and the request holds no resource for it that has a name or an
-    /// identifier.
+    /// identifier, and [`EngineError::Reference`] when the request holds several
+    /// resources the reference names.
     pub(super) fn named_party(
         &self,
         mapping: &Mapping,
         literal: &str,
         stated: impl FnOnce() -> Result<PartyIdentifiedData, EngineError>,
     ) -> Result<Named, EngineError> {
-        let refused = match self.identity_of(mapping, literal) {
-            Ok(identity) => return Ok(Named::Identity(identity)),
-            Err(refused) => refused,
+        let found = self
+            .seams
+            .references()
+            .whereabouts(literal)
+            .map_err(|source| EngineError::Reference {
+                mapping: String::from(mapping.name()),
+                source: Box::new(source),
+            })?;
+        // NOTE: R4 bundle.html#references: a resource of the request with no `fullUrl` has no address.
+        let kept = match found.address() {
+            Some(address) => self.identity_of(mapping, address),
+            None => Err(EngineError::Demographics {
+                mapping: String::from(mapping.name()),
+                source: Box::new(DemographicsError::Unresolvable {
+                    reference: String::from(literal),
+                    reason: Unresolvable::NotOnAServer,
+                }),
+            }),
         };
-        if !is_of_request(literal) {
-            return Err(refused);
-        }
-        // NOTE: R4 bundle.html#references: such a reference has no other place to be read from, so a
-        // request without the resource is refused as the endpoint refuses it, by the reference.
-        let Ok(Some(member)) = self.target_of(mapping, literal, &ResourceType::new("Resource"))
-        else {
-            return Err(refused);
+        let ours =
+            |identity: &PartyIdentity| self.seams.demographics().reference_of(identity).is_some();
+        let member = match (found.into_member(), &kept) {
+            (Some(_), Ok(identity)) if ours(identity) => None,
+            (Some(member), _) => Some(member),
+            // NOTE: R4 bundle.html#references: such a reference has no other place to be read from, so a
+            // request without the resource is refused as the endpoint refuses it, by the reference.
+            (None, Err(_)) if is_of_request(literal) => self
+                .target_of(mapping, literal, &ResourceType::new("Resource"))
+                .unwrap_or_default(),
+            (None, _) => None,
+        };
+        let Some(member) = member else {
+            return kept.map(Named::Identity);
         };
         let (party, read) = self.stated_by(mapping, member, stated()?)?;
         if party.name.is_none() && party.identifiers.is_none() {
-            return Err(refused);
+            return kept.map(Named::Identity);
         }
         let left = Self::left_of(mapping, &read, &party)?;
         Ok(Named::Party(party, left))

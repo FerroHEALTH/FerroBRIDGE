@@ -63,6 +63,7 @@ use super::refusal::of_another_result;
 
 mod mapped;
 mod merge;
+mod named;
 mod outside;
 pub(super) mod quoted;
 pub(super) mod unread;

@@ -114,12 +114,12 @@ impl<T: Table + ?Sized> Run<'_, T> {
     }
 
     /// Writes `party`, which names no resource, as a logical reference at the
-    /// mapping's FHIR side.
+    /// mapping's FHIR side, of the type `kind` where one is known.
     pub(super) fn write_logical_party(
         &mut self,
         mapping: &Mapping,
         binding: &Binding,
-        party: &PartyIdentifiedData,
+        (party, kind): (&PartyIdentifiedData, Option<String>),
     ) -> Result<(), EngineError> {
         let Some(target) = mapping.fhir() else {
             return Ok(());
@@ -127,9 +127,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
         if FhirKind::at(target.resolved().location()) != Some(FhirKind::Reference) {
             return Ok(());
         }
-        let reference = PartyLens
+        let mut reference = PartyLens
             .get(party)
             .map_err(EngineError::cell(mapping, target))?;
+        reference.r#type = kind.map(primitives::Uri::from);
         let element = target.resolved().leaf();
         let value = FhirValue::Reference(Box::new(reference))
             .write(element)

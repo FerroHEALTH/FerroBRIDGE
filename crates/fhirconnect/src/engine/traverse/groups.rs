@@ -138,7 +138,7 @@ pub fn standings(composition: &Value) -> BTreeMap<String, Standing> {
             let results: Vec<(usize, &Value)> = items(event)
                 .iter()
                 .enumerate()
-                .filter(|(_, item)| holds(item, ANALYTE))
+                .filter(|(_, item)| holds(item, ANALYTE, "v1"))
                 .collect();
             let own = own_of(event, &results);
             for (at, result) in &results {
@@ -232,7 +232,7 @@ fn counted(node: &Value) -> BTreeMap<Vec<Option<Coded<'_>>>, usize> {
             let test = code_in(items(event), "at0005");
             let results = items(event)
                 .iter()
-                .filter(|item| holds(item, ANALYTE))
+                .filter(|item| holds(item, ANALYTE, "v1"))
                 .map(|result| vec![test, code_in(items_of(result), "at0024")]);
             for held in std::iter::once(vec![test]).chain(results) {
                 let count: &mut usize = found.entry(held).or_default();
@@ -300,7 +300,7 @@ fn reports(node: &Value) -> Vec<(String, &Value)> {
     let mut found = Vec::new();
     let mut stack = vec![(String::new(), node)];
     while let Some((pointer, node)) = stack.pop() {
-        if holds(node, RESULT) {
+        if holds(node, RESULT, "v1") {
             found.push((pointer, node));
             continue;
         }

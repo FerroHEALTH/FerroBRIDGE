@@ -181,7 +181,8 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns the refusal of a terminology server that did not answer.
+    /// Returns the refusal of a terminology server that did not answer, and a `500` when the
+    /// entries of a composition cannot be named.
     pub(super) async fn shown_after(
         &self,
         program: &Loaded,
@@ -192,7 +193,8 @@ impl Ingest<'_> {
         if !warnings.any(|warning| matches!(*warning.loss(), Loss::Unread { .. })) {
             return Ok(None);
         }
-        self.shown(program, &alike(standing, built)).await
+        let built = under_its_name(program, standing, alike(standing, built))?;
+        self.shown(program, &built).await
     }
 }
 
@@ -356,6 +358,33 @@ fn written(
 /// the resource on, stands in, without its index.
 pub(super) fn element_of(path: &str) -> Option<&str> {
     path.split('.').nth(1)?.split('[').next()
+}
+
+/// Returns `built` with its entry under the `uid` of that of `standing`, which it keeps
+/// ([`super::unread`]) and which goes out as an identifier where the entry has no number.
+///
+/// # Errors
+///
+/// Returns a `500` when the entries of a composition cannot be named.
+fn under_its_name(
+    program: &Loaded,
+    standing: &CanonicalComposition,
+    built: CanonicalComposition,
+) -> Result<CanonicalComposition, Refused> {
+    let entry_of = |composition: &CanonicalComposition| {
+        engine::entry::entry_of(program.program(), program.index(), composition)
+    };
+    let (Some(stood), Some(entry)) = (entry_of(standing)?, entry_of(&built)?) else {
+        return Ok(built);
+    };
+    let uid = stood.item(standing).and_then(|item| item.get("uid"));
+    let (Some(uid), Some(mut item)) = (uid, entry.item(&built).cloned()) else {
+        return Ok(built);
+    };
+    if let Some(members) = item.as_object_mut() {
+        members.insert(String::from("uid"), uid.clone());
+    }
+    Ok(entry.replaced(&built, item).unwrap_or(built))
 }
 
 /// Returns `built` as it is read beside `standing`: under the `uid` of that, and

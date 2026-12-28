@@ -347,15 +347,17 @@ impl Outbound {
         if (!delivery.resources.is_empty() || !retracted.is_empty())
             && let Err(refused) = self.post(&delivery.resources, &retracted).await
         {
-            if retracted.is_empty() || !refuses(&refused) {
+            if retracted.is_empty() || !answered(&refused) {
                 return Err(refused);
             }
             // NOTE: R4 http.html#delete lets a server refuse a delete for referential integrity, and a
-            // transaction then fails whole; nothing else of the event waits for that.
+            // transaction then fails whole; nothing else of the event waits for that, whatever the status.
             if !delivery.resources.is_empty() {
                 self.post(&delivery.resources, &[]).await?;
             }
-            (kept, refusal) = self.retract_each(retracted).await?;
+            (kept, refusal) = self
+                .retract_each(retracted, !delivery.resources.is_empty())
+                .await?;
         }
         for (ehr_id, vo_id, mut standing) in delivery.standing {
             if !kept.is_empty() {
@@ -377,21 +379,43 @@ impl Outbound {
     /// refused to delete with its last refusal.
     ///
     /// A refused one is tried again as long as others went, since one of those
-    /// may be what referred to it.
+    /// may be what referred to it. A `5xx` refuses a deletion once the endpoint
+    /// `took` a write of this event. Before that a failure that says "not now"
+    /// ([`SinkError::is_unable`]) leaves the event waiting, whatever a read says,
+    /// and any other `5xx` counts when the endpoint answers a read of the resource.
+    /// One it says is gone needs no deletion.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutboundError::Sink`] when the endpoint takes no write, so the
+    /// event is read again and never charged.
     async fn retract_each(
         &self,
         mut retracted: Vec<&String>,
+        mut took: bool,
     ) -> Result<(BTreeSet<String>, Option<SinkError>), OutboundError> {
         loop {
             let mut kept = Vec::new();
             let mut refusal = None;
             for reference in &retracted {
                 match self.post(&[], &[reference]).await {
-                    Err(OutboundError::Sink(source)) if !source.is_transient() => {
+                    Err(OutboundError::Sink(source)) if source.is_answer() => {
+                        if source.is_transient() && !took {
+                            if source.is_unable() {
+                                return Err(OutboundError::Sink(source));
+                            }
+                            let gone = self.sink.is_gone(reference).await;
+                            if gone.map_err(OutboundError::Sink)? {
+                                continue;
+                            }
+                        }
                         kept.push(*reference);
                         refusal = Some(source);
                     }
-                    done => done?,
+                    done => {
+                        done?;
+                        took = true;
+                    }
                 }
             }
             if kept.is_empty() || kept.len() == retracted.len() {
@@ -409,9 +433,10 @@ impl Outbound {
     }
 }
 
-/// Whether `error` is the endpoint's refusal of the content.
-fn refuses(error: &OutboundError) -> bool {
-    matches!(error, OutboundError::Sink(source) if !source.is_transient())
+/// Whether `error` is the endpoint's answer to the Bundle, which one entry of it
+/// alone may have caused.
+fn answered(error: &OutboundError) -> bool {
+    matches!(error, OutboundError::Sink(source) if source.is_answer())
 }
 
 /// Returns the `transaction` Bundle that writes `resources` and retracts

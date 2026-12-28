@@ -73,6 +73,12 @@ impl Arrival {
         }
     }
 
+    /// Returns the arrival of the same element, found at `location`.
+    #[must_use]
+    pub(crate) fn at(self, location: Location) -> Self {
+        Self { location, ..self }
+    }
+
     /// Returns the literal reference the run reached the element's resource
     /// through, as the document wrote it; `None` for an element of the
     /// resource the run mapped.

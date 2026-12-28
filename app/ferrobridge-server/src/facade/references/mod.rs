@@ -56,6 +56,7 @@ use ferrohealth_smart::config::endpoint::{EndpointSection, RetrySection};
 use fhir_types::codec::Value;
 use fhirconnect::engine::seam::ReferenceError;
 use fhirconnect::engine::seam::ReferenceSource;
+use fhirconnect::engine::seam::Whereabouts;
 use fhirconnect::resolve::program::binding::ResourceType;
 use futures_util::StreamExt;
 use http::StatusCode;
@@ -255,6 +256,10 @@ impl ReferenceSource for Resolved {
             });
         }
         Ok(self.held.get(reference).cloned())
+    }
+
+    fn whereabouts(&self, reference: &str) -> Result<Whereabouts, ReferenceError> {
+        Ok(Whereabouts::outside(reference))
     }
 }
 
