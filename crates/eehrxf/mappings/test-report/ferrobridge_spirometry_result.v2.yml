@@ -127,6 +127,8 @@ mappings:
               - "data[at0001]/events[at0002]/data[at0003]/items[at0013]"
               - "data[at0001]/events[at0002]/data[at0003]/items[at0101]"
               - "data[at0001]/events[at0002]/state[at0031]/items[at0098]"
+              - "data[at0001]/events[at0002]/state[at0031]/items[at0115]"
+              - "protocol[at0029]/items[at0196]"
             operator: "not empty"
           manual:
             - name: "moreOfChallenge"
@@ -161,7 +163,7 @@ mappings:
                 targetRoot: "$archetype"
                 targetAttribute: "protocol[at0029]/items[at0192]/defining_code/code_string"
                 operator: "not of"
-                criteria: 
+                criteria:
                   - "at0194"
                   - "at0195"
 
@@ -181,9 +183,11 @@ mappings:
               - "corrected"
               - "appended"
 
-        # NOTE: openEHR-EHR-OBSERVATION.spirometry_result.v2 term_bindings SNOMED-CT: the code of each name the
-        # archetype binds; a name it binds none for goes out as its text. A predicted value is a component and no
-        # referenceRange, since it is no normal range, and a component says which kind of test each value is of.
+        # NOTE: LOINC (loinc.org/<code>): 19868-9 is "Forced vital capacity [Volume] Respiratory system by
+        # Spirometry" in L, 20150-9 "FEV1" in L and 19926-5 "FEV1/FVC" in %. Every other name has the SNOMED CT code
+        # the archetype binds in its term_bindings, and one it binds none for goes out as its text.
+        # A predicted value is one expected value and no normal range, so it is a component and never a
+        # referenceRange, and a component says which kind of test each value is of.
         - name: "volume"
           with:
             fhir: "result"
@@ -208,14 +212,14 @@ mappings:
                           - "code.text"
                         operator: "one of"
                         criteria:
-                          - "50834005"
+                          - "19868-9"
                           - "83411002"
                           - "FIVC"
                           - "251913009"
                           - "29533001"
                           - "FEV0.5"
                           - "251910007"
-                          - "59328004"
+                          - "20150-9"
                           - "FEV2"
                           - "FEV3"
                           - "878869001"
@@ -256,16 +260,16 @@ mappings:
                               - name: "FVC"
                                 fhir:
                                   - path: "code.coding.system"
-                                    value: "http://snomed.info/sct"
+                                    value: "http://loinc.org"
                                   - path: "code.coding.code"
-                                    value: "50834005"
+                                    value: "19868-9"
                                   - path: "code.text"
                                     value: "FVC"
                                 fhirCondition:
                                   targetRoot: "$fhirRoot"
                                   targetAttribute: "code.coding.code"
                                   operator: "one of"
-                                  criteria: "50834005"
+                                  criteria: "19868-9"
                                 openehr:
                                   - path: "name/defining_code/terminology_id/value"
                                     value: "local"
@@ -423,16 +427,16 @@ mappings:
                               - name: "FEV1"
                                 fhir:
                                   - path: "code.coding.system"
-                                    value: "http://snomed.info/sct"
+                                    value: "http://loinc.org"
                                   - path: "code.coding.code"
-                                    value: "59328004"
+                                    value: "20150-9"
                                   - path: "code.text"
                                     value: "FEV1"
                                 fhirCondition:
                                   targetRoot: "$fhirRoot"
                                   targetAttribute: "code.coding.code"
                                   operator: "one of"
-                                  criteria: "59328004"
+                                  criteria: "20150-9"
                                 openehr:
                                   - path: "name/defining_code/terminology_id/value"
                                     value: "local"
@@ -640,6 +644,20 @@ mappings:
                             with:
                               fhir: "code.text"
                               openehr: "name"
+
+                          - name: "category"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "category.coding"
+                            manual:
+                              - name: "procedure"
+                                fhir:
+                                  - path: "system"
+                                    value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                                  - path: "code"
+                                    value: "procedure"
+                                  - path: "display"
+                                    value: "Procedure"
 
                           - name: "recorded"
                             unidirectional: "openEHR->fhir"
@@ -1107,6 +1125,20 @@ mappings:
                               fhir: "code.text"
                               openehr: "name"
 
+                          - name: "category"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "category.coding"
+                            manual:
+                              - name: "procedure"
+                                fhir:
+                                  - path: "system"
+                                    value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                                  - path: "code"
+                                    value: "procedure"
+                                  - path: "display"
+                                    value: "Procedure"
+
                           - name: "recorded"
                             unidirectional: "openEHR->fhir"
                             with:
@@ -1347,6 +1379,20 @@ mappings:
                               fhir: "code.text"
                               openehr: "name"
 
+                          - name: "category"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "category.coding"
+                            manual:
+                              - name: "procedure"
+                                fhir:
+                                  - path: "system"
+                                    value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                                  - path: "code"
+                                    value: "procedure"
+                                  - path: "display"
+                                    value: "Procedure"
+
                           - name: "recorded"
                             unidirectional: "openEHR->fhir"
                             with:
@@ -1476,7 +1522,7 @@ mappings:
                           - "code.text"
                         operator: "one of"
                         criteria:
-                          - "251944000"
+                          - "19926-5"
                           - "FEV1/SVC ratio"
                           - "702534005"
                           - "FEV1/IVC ratio"
@@ -1512,16 +1558,16 @@ mappings:
                               - name: "FEV1/FVC ratio"
                                 fhir:
                                   - path: "code.coding.system"
-                                    value: "http://snomed.info/sct"
+                                    value: "http://loinc.org"
                                   - path: "code.coding.code"
-                                    value: "251944000"
+                                    value: "19926-5"
                                   - path: "code.text"
                                     value: "FEV1/FVC ratio"
                                 fhirCondition:
                                   targetRoot: "$fhirRoot"
                                   targetAttribute: "code.coding.code"
                                   operator: "one of"
-                                  criteria: "251944000"
+                                  criteria: "19926-5"
                                 openehr:
                                   - path: "name/defining_code/terminology_id/value"
                                     value: "local"
@@ -1608,6 +1654,20 @@ mappings:
                             with:
                               fhir: "code.text"
                               openehr: "name"
+
+                          - name: "category"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "category.coding"
+                            manual:
+                              - name: "procedure"
+                                fhir:
+                                  - path: "system"
+                                    value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                                  - path: "code"
+                                    value: "procedure"
+                                  - path: "display"
+                                    value: "Procedure"
 
                           - name: "recorded"
                             unidirectional: "openEHR->fhir"

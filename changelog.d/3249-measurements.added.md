@@ -1,1 +1,5 @@
-- The measurements of an electrocardiogram and a spirometry are in their reports. Each global value of the ECG (rates, PR, QRS, QT, QTc with its algorithm, RR and the axes) and each finding is a result with its unit and the time of its event, coded by ISO/IEEE 11073 as DICOM's ECG report has it. Each volume, flow, pressure and ratio of the spirometry is a result with the SNOMED CT code its archetype binds, and carries its predicted value, its share of that value and whether the test was a challenge or a reversibility test. All of them come back in a received report (#3249).
+- The report of an electrocardiogram and of a spirometry holds the measurements. Each global value of the ECG (rates, PR,
+  QRS, QT, QTc with its algorithm, RR and the axes) and each finding is a result of its own, with its unit, its code
+  and its time. So is each volume, flow, pressure and ratio of a spirometry, with the predicted value, the share of it
+  and the kind of test beside it. A predicted value is never given as a normal range. A measurement is `final` only
+  when a person has judged the test, and `preliminary` otherwise. All of them come back in a received report (#3249).

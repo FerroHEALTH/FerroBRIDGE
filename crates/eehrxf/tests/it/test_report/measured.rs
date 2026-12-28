@@ -13,21 +13,18 @@ use super::super::support::emit;
 use super::judged::{electrocardiogram_of, quantity, received_as};
 use super::{ECG_CONTEXT, document_of, only, text};
 
-/// Each global value: its node, its name, a magnitude, its unit and its MDC
-/// code.
-///
-/// The codes are those of DICOM PS3.16 TID 3713 and CID 3229, as R4 writes
-/// them: 65536 times the partition 2, plus the term code.
+/// Each global value: its node, its name, a magnitude, its unit and its LOINC
+/// code (<https://loinc.org/8634-8> and its like), whose method is `EKG`.
 const VALUES: &[(&str, &str, &str, &str, &str)] = &[
-    ("at0094", "Atrial heart rate", "71", "/min", "147092"),
-    ("at0013", "Ventricular heart rate", "72", "/min", "147088"),
-    ("at0012", "PR interval global", "160", "ms", "146944"),
-    ("at0014", "QRS duration global", "90", "ms", "147228"),
-    ("at0007", "QT interval global", "430", "ms", "147232"),
-    ("at0008", "QTc interval global", "520", "ms", "146948"),
-    ("at0020", "P axis", "45", "deg", "147200"),
-    ("at0021", "QRS axis", "60", "deg", "147204"),
-    ("at0022", "T axis", "30", "deg", "147208"),
+    ("at0094", "Atrial heart rate", "71", "/min", "8894-8"),
+    ("at0013", "Ventricular heart rate", "72", "/min", "8897-1"),
+    ("at0012", "PR interval global", "160", "ms", "8625-6"),
+    ("at0014", "QRS duration global", "90", "ms", "8633-0"),
+    ("at0007", "QT interval global", "430", "ms", "8634-8"),
+    ("at0008", "QTc interval global", "520", "ms", "8636-3"),
+    ("at0020", "P axis", "45", "deg", "8626-4"),
+    ("at0021", "QRS axis", "60", "deg", "8632-2"),
+    ("at0022", "T axis", "30", "deg", "8638-9"),
 ];
 
 /// An element of each of [`VALUES`].
@@ -69,10 +66,7 @@ fn holds_the_values(bundle: &Value) -> Result<(), Box<dyn Error>> {
     for (_, name, magnitude, units, code) in VALUES {
         let measured = result(bundle, name)?;
         let coding = &measured["code"]["coding"][0];
-        assert_eq!(
-            coding["system"], "urn:iso:std:iso:11073:10101",
-            "{measured}"
-        );
+        assert_eq!(coding["system"], "http://loinc.org", "{measured}");
         assert_eq!(coding["code"], *code, "{measured}");
         let value = &measured["valueQuantity"];
         assert_eq!(
@@ -92,7 +86,6 @@ fn holds_the_values(bundle: &Value) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-// NOTE: DICOM PS3.16 TID 3713: 2:15876 is "QTc interval global".
 #[test]
 fn every_global_value_of_a_judged_ecg_is_a_final_result() -> Result<(), Box<dyn Error>> {
     let mut items = values();
@@ -139,6 +132,26 @@ fn the_qtc_of_an_unjudged_ecg_is_preliminary_and_names_its_algorithm() -> Result
     assert_eq!(corrected["method"]["text"], "Bazett", "{corrected}");
     let measured = result(&bundle, "QT interval global")?;
     assert!(measured.get("method").is_none(), "{measured}");
+    Ok(())
+}
+
+// NOTE: DICOM PS3.16 TID 3713: "RR interval global" is 2:16168, and R4 mdc.html writes 65536 times the
+// partition plus the term code.
+#[test]
+fn an_rr_interval_has_the_code_of_the_device_nomenclature() -> Result<(), Box<dyn Error>> {
+    let bundle = document_of(
+        ECG_CONTEXT,
+        &electrocardiogram_of(&[quantity("at0105", "RR interval global", "833", "ms")]),
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f024",
+    )?;
+    let measured = result(&bundle, "RR interval global")?;
+    let coding = &measured["code"]["coding"][0];
+    assert_eq!(
+        coding["system"], "urn:iso:std:iso:11073:10101",
+        "{measured}"
+    );
+    assert_eq!(coding["code"], "147240", "{measured}");
+    assert_eq!(measured["category"][0]["coding"][0]["code"], "procedure");
     Ok(())
 }
 

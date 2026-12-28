@@ -107,11 +107,8 @@ fn component<'a>(measured: &'a Value, name: &str) -> Option<&'a Value> {
 )]
 fn holds_both_volumes(bundle: &Value) -> Result<(), Box<dyn Error>> {
     let first = result(bundle, "FEV1")?;
-    assert_eq!(
-        first["code"]["coding"][0]["system"],
-        "http://snomed.info/sct"
-    );
-    assert_eq!(first["code"]["coding"][0]["code"], "59328004", "{first}");
+    assert_eq!(first["code"]["coding"][0]["system"], "http://loinc.org");
+    assert_eq!(first["code"]["coding"][0]["code"], "20150-9", "{first}");
     assert_eq!(first["valueQuantity"]["value"], 2.1, "{first}");
     let predicted = component(first, "Predicted result").ok_or("the predicted value")?;
     assert_eq!(predicted["valueQuantity"]["value"], 3.4, "{first}");
@@ -124,14 +121,13 @@ fn holds_both_volumes(bundle: &Value) -> Result<(), Box<dyn Error>> {
     assert_eq!(ratio["valueQuantity"]["code"], "%", "{first}");
     assert!(first.get("referenceRange").is_none(), "{first}");
     let second = result(bundle, "FVC")?;
-    assert_eq!(second["code"]["coding"][0]["code"], "50834005", "{second}");
+    assert_eq!(second["code"]["coding"][0]["code"], "19868-9", "{second}");
     assert_eq!(second["valueQuantity"]["value"], 4.2, "{second}");
     assert!(component(second, "Predicted result").is_none(), "{second}");
     Ok(())
 }
 
-// NOTE: openEHR-EHR-OBSERVATION.spirometry_result.v2 term_bindings SNOMED-CT: at0067 (FEV1) is
-// 59328004 and at0065 (FVC) 50834005.
+// NOTE: LOINC 20150-9 is "FEV1", a volume, and 19868-9 the forced vital capacity "by Spirometry", both in L.
 #[test]
 fn two_volumes_are_two_results_each_with_its_own_numbers() -> Result<(), Box<dyn Error>> {
     let bundle = document_of(

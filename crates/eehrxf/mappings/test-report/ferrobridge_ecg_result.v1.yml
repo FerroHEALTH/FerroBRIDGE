@@ -261,9 +261,9 @@ mappings:
                         operator: "one of"
                         criteria: "Device interpretation"
 
-        # NOTE: DICOM PS3.16 TID 3713 "ECG Global Measurements" and CID 3229 "ECG Axis Measurement" name these
-        # items with their MDC codes (ISO/IEEE 11073), 2:15876 for "QTc interval global"; R4 (mdc.html) writes a
-        # code as the partition times 65536 plus the term code. The archetype binds none.
+        # NOTE: LOINC (loinc.org/<code>), each `:Pt:Heart:Qn:EKG`: 8625-6 "PR interval", 8633-0 "QRS duration",
+        # 8634-8 "QT interval" and 8636-3 "Q-T interval corrected", a Time; 8626-4, 8632-2 and 8638-9 the axes,
+        # an Angle; 8894-8 the P waves of the atria and 8897-1 the QRS complexes of the ventricles, an NRat.
         - name: "atrialHeartRate"
           with:
             fhir: "result"
@@ -310,11 +310,25 @@ mappings:
                         - name: "item"
                           fhir:
                             - path: "code.coding.system"
-                              value: "urn:iso:std:iso:11073:10101"
+                              value: "http://loinc.org"
                             - path: "code.coding.code"
-                              value: "147092"
+                              value: "8894-8"
                             - path: "code.text"
                               value: "Atrial heart rate"
+
+                    - name: "category"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "category.coding"
+                      manual:
+                        - name: "procedure"
+                          fhir:
+                            - path: "system"
+                              value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                            - path: "code"
+                              value: "procedure"
+                            - path: "display"
+                              value: "Procedure"
 
                     - name: "recorded"
                       unidirectional: "openEHR->fhir"
@@ -330,7 +344,7 @@ mappings:
                         targetRoot: "$fhirRoot"
                         targetAttribute: "code.coding.code"
                         operator: "one of"
-                        criteria: "147092"
+                        criteria: "8894-8"
 
         - name: "ventricularHeartRate"
           with:
@@ -378,11 +392,25 @@ mappings:
                         - name: "item"
                           fhir:
                             - path: "code.coding.system"
-                              value: "urn:iso:std:iso:11073:10101"
+                              value: "http://loinc.org"
                             - path: "code.coding.code"
-                              value: "147088"
+                              value: "8897-1"
                             - path: "code.text"
                               value: "Ventricular heart rate"
+
+                    - name: "category"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "category.coding"
+                      manual:
+                        - name: "procedure"
+                          fhir:
+                            - path: "system"
+                              value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                            - path: "code"
+                              value: "procedure"
+                            - path: "display"
+                              value: "Procedure"
 
                     - name: "recorded"
                       unidirectional: "openEHR->fhir"
@@ -398,7 +426,7 @@ mappings:
                         targetRoot: "$fhirRoot"
                         targetAttribute: "code.coding.code"
                         operator: "one of"
-                        criteria: "147088"
+                        criteria: "8897-1"
 
         - name: "prInterval"
           with:
@@ -446,11 +474,25 @@ mappings:
                         - name: "item"
                           fhir:
                             - path: "code.coding.system"
-                              value: "urn:iso:std:iso:11073:10101"
+                              value: "http://loinc.org"
                             - path: "code.coding.code"
-                              value: "146944"
+                              value: "8625-6"
                             - path: "code.text"
                               value: "PR interval global"
+
+                    - name: "category"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "category.coding"
+                      manual:
+                        - name: "procedure"
+                          fhir:
+                            - path: "system"
+                              value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                            - path: "code"
+                              value: "procedure"
+                            - path: "display"
+                              value: "Procedure"
 
                     - name: "recorded"
                       unidirectional: "openEHR->fhir"
@@ -466,7 +508,7 @@ mappings:
                         targetRoot: "$fhirRoot"
                         targetAttribute: "code.coding.code"
                         operator: "one of"
-                        criteria: "146944"
+                        criteria: "8625-6"
 
         - name: "qrsDuration"
           with:
@@ -514,11 +556,25 @@ mappings:
                         - name: "item"
                           fhir:
                             - path: "code.coding.system"
-                              value: "urn:iso:std:iso:11073:10101"
+                              value: "http://loinc.org"
                             - path: "code.coding.code"
-                              value: "147228"
+                              value: "8633-0"
                             - path: "code.text"
                               value: "QRS duration global"
+
+                    - name: "category"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "category.coding"
+                      manual:
+                        - name: "procedure"
+                          fhir:
+                            - path: "system"
+                              value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                            - path: "code"
+                              value: "procedure"
+                            - path: "display"
+                              value: "Procedure"
 
                     - name: "recorded"
                       unidirectional: "openEHR->fhir"
@@ -534,7 +590,7 @@ mappings:
                         targetRoot: "$fhirRoot"
                         targetAttribute: "code.coding.code"
                         operator: "one of"
-                        criteria: "147228"
+                        criteria: "8633-0"
 
         - name: "qtInterval"
           with:
@@ -582,11 +638,25 @@ mappings:
                         - name: "item"
                           fhir:
                             - path: "code.coding.system"
-                              value: "urn:iso:std:iso:11073:10101"
+                              value: "http://loinc.org"
                             - path: "code.coding.code"
-                              value: "147232"
+                              value: "8634-8"
                             - path: "code.text"
                               value: "QT interval global"
+
+                    - name: "category"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "category.coding"
+                      manual:
+                        - name: "procedure"
+                          fhir:
+                            - path: "system"
+                              value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                            - path: "code"
+                              value: "procedure"
+                            - path: "display"
+                              value: "Procedure"
 
                     - name: "recorded"
                       unidirectional: "openEHR->fhir"
@@ -602,7 +672,7 @@ mappings:
                         targetRoot: "$fhirRoot"
                         targetAttribute: "code.coding.code"
                         operator: "one of"
-                        criteria: "147232"
+                        criteria: "8634-8"
 
         - name: "qtcInterval"
           with:
@@ -650,11 +720,25 @@ mappings:
                         - name: "item"
                           fhir:
                             - path: "code.coding.system"
-                              value: "urn:iso:std:iso:11073:10101"
+                              value: "http://loinc.org"
                             - path: "code.coding.code"
-                              value: "146948"
+                              value: "8636-3"
                             - path: "code.text"
                               value: "QTc interval global"
+
+                    - name: "category"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "category.coding"
+                      manual:
+                        - name: "procedure"
+                          fhir:
+                            - path: "system"
+                              value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                            - path: "code"
+                              value: "procedure"
+                            - path: "display"
+                              value: "Procedure"
 
                     - name: "recorded"
                       unidirectional: "openEHR->fhir"
@@ -670,7 +754,7 @@ mappings:
                         targetRoot: "$fhirRoot"
                         targetAttribute: "code.coding.code"
                         operator: "one of"
-                        criteria: "146948"
+                        criteria: "8636-3"
 
                     - name: "algorithm"
                       with:
@@ -680,8 +764,10 @@ mappings:
                         targetRoot: "$fhirRoot"
                         targetAttribute: "code.coding.code"
                         operator: "one of"
-                        criteria: "146948"
+                        criteria: "8636-3"
 
+        # NOTE: DICOM PS3.16 TID 3713 "RR interval global" is 2:16168 of ISO/IEEE 11073-10101, which R4 (mdc.html)
+        # writes as the partition times 65536 plus the term code.
         - name: "rrInterval"
           with:
             fhir: "result"
@@ -733,6 +819,20 @@ mappings:
                               value: "147240"
                             - path: "code.text"
                               value: "RR interval global"
+
+                    - name: "category"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "category.coding"
+                      manual:
+                        - name: "procedure"
+                          fhir:
+                            - path: "system"
+                              value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                            - path: "code"
+                              value: "procedure"
+                            - path: "display"
+                              value: "Procedure"
 
                     - name: "recorded"
                       unidirectional: "openEHR->fhir"
@@ -801,11 +901,25 @@ mappings:
                         - name: "item"
                           fhir:
                             - path: "code.coding.system"
-                              value: "urn:iso:std:iso:11073:10101"
+                              value: "http://loinc.org"
                             - path: "code.coding.code"
-                              value: "147200"
+                              value: "8626-4"
                             - path: "code.text"
                               value: "P axis"
+
+                    - name: "category"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "category.coding"
+                      manual:
+                        - name: "procedure"
+                          fhir:
+                            - path: "system"
+                              value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                            - path: "code"
+                              value: "procedure"
+                            - path: "display"
+                              value: "Procedure"
 
                     - name: "recorded"
                       unidirectional: "openEHR->fhir"
@@ -821,7 +935,7 @@ mappings:
                         targetRoot: "$fhirRoot"
                         targetAttribute: "code.coding.code"
                         operator: "one of"
-                        criteria: "147200"
+                        criteria: "8626-4"
 
         - name: "qrsAxis"
           with:
@@ -874,11 +988,25 @@ mappings:
                         - name: "item"
                           fhir:
                             - path: "code.coding.system"
-                              value: "urn:iso:std:iso:11073:10101"
+                              value: "http://loinc.org"
                             - path: "code.coding.code"
-                              value: "147204"
+                              value: "8632-2"
                             - path: "code.text"
                               value: "QRS axis"
+
+                    - name: "category"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "category.coding"
+                      manual:
+                        - name: "procedure"
+                          fhir:
+                            - path: "system"
+                              value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                            - path: "code"
+                              value: "procedure"
+                            - path: "display"
+                              value: "Procedure"
 
                     - name: "recorded"
                       unidirectional: "openEHR->fhir"
@@ -894,7 +1022,7 @@ mappings:
                         targetRoot: "$fhirRoot"
                         targetAttribute: "code.coding.code"
                         operator: "one of"
-                        criteria: "147204"
+                        criteria: "8632-2"
 
         - name: "tAxis"
           with:
@@ -947,11 +1075,25 @@ mappings:
                         - name: "item"
                           fhir:
                             - path: "code.coding.system"
-                              value: "urn:iso:std:iso:11073:10101"
+                              value: "http://loinc.org"
                             - path: "code.coding.code"
-                              value: "147208"
+                              value: "8638-9"
                             - path: "code.text"
                               value: "T axis"
+
+                    - name: "category"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "category.coding"
+                      manual:
+                        - name: "procedure"
+                          fhir:
+                            - path: "system"
+                              value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                            - path: "code"
+                              value: "procedure"
+                            - path: "display"
+                              value: "Procedure"
 
                     - name: "recorded"
                       unidirectional: "openEHR->fhir"
@@ -967,7 +1109,7 @@ mappings:
                         targetRoot: "$fhirRoot"
                         targetAttribute: "code.coding.code"
                         operator: "one of"
-                        criteria: "147208"
+                        criteria: "8638-9"
 
         # The archetype on at0101: "a significant finding in the ECG result"; the device has an element of its
         # own, so a finding stands as the report does.
@@ -1018,6 +1160,35 @@ mappings:
                           fhir:
                             - path: "code.text"
                               value: "Finding"
+
+                    - name: "category"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "category.coding"
+                      manual:
+                        - name: "procedure"
+                          fhir:
+                            - path: "system"
+                              value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                            - path: "code"
+                              value: "procedure"
+                            - path: "display"
+                              value: "Procedure"
+
+                    # NOTE: HL7 v3-NullFlavor: `OTH` where no concept of the value set is the one meant.
+                    - name: "notInTheValueSet"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "code.coding"
+                      manual:
+                        - name: "other"
+                          fhir:
+                            - path: "system"
+                              value: "http://terminology.hl7.org/CodeSystem/v3-NullFlavor"
+                            - path: "code"
+                              value: "OTH"
+                            - path: "display"
+                              value: "other"
 
                     - name: "recorded"
                       unidirectional: "openEHR->fhir"
