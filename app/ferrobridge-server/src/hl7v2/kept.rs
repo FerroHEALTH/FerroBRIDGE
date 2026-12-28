@@ -21,7 +21,6 @@ use crate::hl7v2::correction;
 use crate::hl7v2::death::Outcome;
 use crate::hl7v2::exchange::{Ready, Run, alone, local, references_of, registered};
 use crate::hl7v2::known;
-use crate::hl7v2::known::beside::Twice;
 use crate::hl7v2::known::underway::Ended;
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, origin, parties, sending_facility};
@@ -322,11 +321,8 @@ impl Face {
                 tally.stored(&ingested);
                 tally.compare(message, &arrived);
                 tally.again.extend(results.unfound(&ingested));
-                let mut twice = Vec::new();
-                let stored = (visit, results, known, &mut twice);
-                let settled = self.kept((&ingest, ingested), stored, sent).await;
-                tally.twice(twice);
-                settled
+                let known = (visit, results, known);
+                (self.kept((&ingest, ingested), known, sent, tally)).await
             }
             Err(refused)
                 if (results.whole() || known.whole())
@@ -540,17 +536,17 @@ impl Face {
     }
 
     /// Records what `ingested` committed through `ingest`, and what it did to the visit.
-    /// Tells in `twice` what of it may stand in the record twice.
+    /// Notes in `tally` what of it may stand in the record twice.
     pub(super) async fn kept(
         &self,
         (ingest, ingested): (&Ingest<'_>, Ingested),
-        (visit, results, known, twice): (
+        (visit, results, known): (
             Option<stored::Due>,
             correction::stored::Settling<'_>,
             known::Settling<'_>,
-            &mut Vec<Twice>,
         ),
         (place, message, peer): (Place, &Message, Option<SocketAddr>),
+        tally: &mut Tally,
     ) -> Settled {
         let stored = Stored::of(&ingested);
         if let Err(error) = self.record(place, message, peer, stored).await {
@@ -558,13 +554,15 @@ impl Face {
             return Settled::Unrecorded;
         }
         let settled = known.settled(Some(&ingested));
+        let mut twice = Vec::new();
         let recorded = match results
             .record((&self.facade, ingest), Some(&ingested))
             .await
         {
-            Ok(true) => known.record(&self.facade, &ingested, twice).await,
+            Ok(true) => known.record(&self.facade, &ingested, &mut twice).await,
             other => other,
         };
+        tally.twice(twice);
         if let Some(settled) = unrecorded(recorded) {
             return settled;
         }
