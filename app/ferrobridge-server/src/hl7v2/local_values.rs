@@ -56,7 +56,7 @@ pub(super) fn name(
     let mut places = values(message);
     for entry in entries_of(bundle).into_iter().flatten() {
         let url = entry.get("fullUrl").and_then(Value::as_str);
-        let url = url.map(str::to_owned).unwrap_or_default();
+        let url = url.map_or_default(str::to_owned);
         let Some(resource) = resource_of(entry) else {
             continue;
         };

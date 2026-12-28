@@ -19,7 +19,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrobridge_hl7v2::parse::{Location, Message, Segment};
+use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use fhir_types::r4::coding::Coding;
 use fhir_types::r4::primitives::{Code, Uri};
