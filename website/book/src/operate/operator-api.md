@@ -381,7 +381,9 @@ missing reason answers `400`
 
 Settles each selected failure without running it again, through its lane:
 a change-feed failure discards its dead letter and an inbound failure its
-work item. The body and the answer are those of a retry.
+work item. The body and the answer are those of a retry. An entry of the lane
+`patient-record` whose move stopped half way answers `needs-decision` and stays open: move
+it again to end the move.
 
 ### `POST /operator/failures/assign`
 

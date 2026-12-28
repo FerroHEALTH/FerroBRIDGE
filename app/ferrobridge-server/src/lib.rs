@@ -26,6 +26,7 @@ pub mod config;
 pub mod connections;
 pub mod consent;
 pub mod credentials;
+pub mod erasure;
 pub mod etl;
 pub mod events;
 pub mod facade;
@@ -340,6 +341,7 @@ impl Job {
                 directory: directory.clone(),
                 names: names.clone(),
             },
+            cli::Command::Forget { command } => Job::Forget(command.clone()),
         }
     }
 
@@ -421,6 +423,7 @@ impl Job {
                     Err(error) => failed("etl fhir", &error),
                 }
             }
+            Job::Forget(command) => Box::pin(forget_command(&settings, &command)).await,
             Job::MappingCheck { format, vocabulary } => {
                 match jobs::mapping_check_command(&settings, format, vocabulary).await {
                     Ok(true) => ExitCode::SUCCESS,
@@ -435,6 +438,26 @@ impl Job {
                     }
                 }
             }
+        }
+    }
+}
+
+/// `ferrobridge forget`: succeeds only when what `command` names was removed.
+#[expect(
+    clippy::print_stderr,
+    reason = "a missing section and a refusal are reported on stderr, outside the report on stdout"
+)]
+async fn forget_command(settings: &Settings, command: &cli::Forget) -> ExitCode {
+    if let Some(missing) = erasure::missing_section(settings, command) {
+        eprintln!("ferrobridge: cannot start: `forget` needs {missing}");
+        return ExitCode::from(EXIT_CONFIG.get());
+    }
+    match jobs::forget_command(settings, command).await {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("ferrobridge forget: {}", chain(&error));
+            ExitCode::FAILURE
         }
     }
 }
@@ -491,6 +514,8 @@ enum Job {
         /// Whether the OMOCL literals are checked against the vocabulary.
         vocabulary: bool,
     },
+    /// `forget`.
+    Forget(cli::Forget),
     /// `mapping templates`, which reads no configuration.
     MappingTemplates {
         /// The directory the templates are written into.

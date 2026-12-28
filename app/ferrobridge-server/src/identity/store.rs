@@ -34,6 +34,7 @@ use crate::cdr::ids::EhrId;
 use crate::identity::ExternalResourceId;
 use crate::identity::FhirResourceId;
 use crate::identity::PersonId;
+use crate::identity::erased::Forgets;
 use crate::identity::placed::{Key, Row, Rows};
 use crate::identity::record::CommittedSource;
 use crate::identity::record::CompositionBinding;
@@ -166,7 +167,7 @@ pub enum NumbersOf<'a> {
 
 /// The identity map the facade resolves every request through.
 #[async_trait::async_trait]
-pub trait Store: fmt::Debug + Send + Sync + Rows {
+pub trait Store: fmt::Debug + Send + Sync + Rows + Forgets {
     /// Returns the EHR recorded for `patient`, when one is.
     ///
     /// # Errors
@@ -375,7 +376,7 @@ pub trait Store: fmt::Debug + Send + Sync + Rows {
         number: &SourceIdentifier,
     ) -> Result<(), StoreError>;
 
-    /// Returns at most `limit` compositions a number is kept for, each as its
+    /// Returns at most `limit` compositions something is kept of, each as its
     /// EHR and its versioned object, ordered by versioned object after `after`.
     ///
     /// # Errors
