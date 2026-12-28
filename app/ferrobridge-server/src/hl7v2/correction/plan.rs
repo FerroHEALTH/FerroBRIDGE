@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
 
+use super::completed::by_unit;
 use crate::identity::placed::Digest;
 use crate::identity::result::{Apart, Finality, Mark, Stored};
 
@@ -130,20 +131,6 @@ impl Said {
     pub fn test(&self) -> &Digest {
         (self.apart.as_ref()).map_or(&self.what, |apart| &apart.test)
     }
-
-    /// Whether it is the number of `stored`, which stands without a unit, with its unit.
-    #[must_use]
-    pub fn completes(&self, stored: &Stored) -> bool {
-        let value = stored.value.as_ref();
-        value.is_some_and(|value| self.fills.contains(value))
-    }
-
-    /// Whether it is the number of `stored` and leaves the unit out that stands with it.
-    #[must_use]
-    pub fn leaves_unit_out(&self, stored: &Stored) -> bool {
-        let is_one = self.number.is_some() && self.number == stored.number;
-        self.is_bare && is_one && self.value != stored.value && !self.completes(stored)
-    }
 }
 
 /// What a result does to the one that stands.
@@ -236,21 +223,8 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
             _ => Plan::Same,
         });
     }
-    // NOTE: HL7 v2.5.1 §2.5.3: an empty field says nothing of what stands. So a unit that comes
-    // later for the same number corrects nothing, and one that is missing takes none away.
-    // What a reader judges the value by is not changed with it.
-    let (stands, comes) = (&stored.mark.read, &said.mark.read);
-    let is_same_kind = stored.finality == said.status.finality() && !corrects;
-    if is_same_kind && said.leaves_unit_out(stored) && comes.is_subset(stands) {
-        return Ok(if adds { Plan::Kept } else { Plan::Same });
-    }
-    let is_final = is_same_kind && said.status == Status::Final;
-    if is_final && said.completes(stored) && stands.is_subset(comes) {
-        return Ok(if older {
-            Plan::Older
-        } else {
-            Plan::Replace { corrects: false }
-        });
+    if let Some(plan) = by_unit(stored, said, older).filter(|_| !corrects) {
+        return Ok(plan);
     }
     // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result"; HL7 v2.5.1 §2.5.3:
     // `""` deletes, which is a change too.
@@ -384,40 +358,6 @@ mod tests {
     /// which is empty for none, and no comment.
     fn said(status: &str, value: &str, minute: u8) -> Said {
         commented(status, (value, &[]), minute)
-    }
-
-    /// Has `said` be a number whose sender gives it a unit, or gives none when it `is_bare`.
-    fn numbered(mut said: Said, is_bare: bool) -> Said {
-        said.number = Some(Digest::of(b"the number"));
-        said.is_bare = is_bare;
-        if !is_bare {
-            said.fills = vec![Digest::of(b"5.4")];
-        }
-        said
-    }
-
-    #[test]
-    fn a_unit_alone_is_filled_in_and_never_taken_away() {
-        let bare = |minute| numbered(said("F", "5.4", minute), true);
-        let whole = |minute| numbered(said("F", "5.4 mmol/L", minute), false);
-        let of_another = |mut said: Said| {
-            said.mark.read.insert(Digest::of(b"another range"));
-            said
-        };
-        let filled = Ok(Plan::Replace { corrects: false });
-        assert_eq!(filled, decide(&stored(&bare(10)), &whole(20)));
-        assert_eq!(Ok(Plan::Older), decide(&stored(&bare(10)), &whole(5)));
-        assert_eq!(0, verified_gone(&stored(&bare(10)), &whole(20)).count());
-        assert_eq!(Ok(Plan::Kept), decide(&stored(&whole(10)), &bare(20)));
-        let ranged = stored(&of_another(bare(10)));
-        assert_eq!(Err(Refusal::AlreadyFinal), decide(&ranged, &whole(20)));
-        let other = numbered(said("F", "4.5 mmol/L", 20), false);
-        let other = Said {
-            fills: vec![Digest::of(b"4.5")],
-            ..other
-        };
-        let refused = decide(&stored(&bare(10)), &other);
-        assert_eq!(Err(Refusal::AlreadyFinal), refused);
     }
 
     /// What a message of `minute` says with the OBX-11 `status`, `value` and

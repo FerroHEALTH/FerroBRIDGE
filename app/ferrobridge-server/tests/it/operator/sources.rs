@@ -675,6 +675,10 @@ fn mllp(tests: &serde_json::Value) -> serde_json::Value {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_list_of_tests_without_a_unit_names_code_and_system_once() -> Result<(), Box<dyn Error>> {
     let Some(Sourced { case, _kept, .. }) = sourced().await? else {
         return Ok(());
@@ -705,6 +709,10 @@ async fn a_list_of_tests_without_a_unit_names_code_and_system_once() -> Result<(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_source_shows_the_tests_that_came_without_a_unit_until_they_are_named()
 -> Result<(), Box<dyn Error>> {
     let Some(Sourced { case, store, _kept }) = sourced().await? else {

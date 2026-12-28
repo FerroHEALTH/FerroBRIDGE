@@ -175,9 +175,17 @@ async fn named(results: &[String]) -> Result<(String, Value), Box<dyn Error>> {
     Ok((ack, reports.remove(0)))
 }
 
+/// The magnitude, the unit, the bound and the text of a value.
+type Held<'r> = (
+    Option<f64>,
+    Option<&'r str>,
+    Option<&'r str>,
+    Option<&'r str>,
+);
+
 /// Returns the magnitude, the unit, the bound and the text of the value of each analyte of
 /// `report`.
-fn values(report: &Value) -> Vec<(Option<f64>, Option<&str>, Option<&str>, Option<&str>)> {
+fn values(report: &Value) -> Vec<Held<'_>> {
     let mut found = Vec::new();
     nodes(report, "at0001", &mut found);
     let values = found.iter().filter(|node| node["_type"] == "ELEMENT");
