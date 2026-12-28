@@ -88,11 +88,14 @@ fn stored(index: &WebTemplateIndex, class: &str, sent: Value) -> Result<Value, B
 
 /// A quantity of `magnitude` in `units`, sent with `places` decimal places.
 fn sent(magnitude: f64, units: &str, places: Option<i32>) -> Value {
-    let mut quantity = json!({"_type": "DV_QUANTITY", "magnitude": magnitude, "units": units});
-    if let Some(places) = places {
-        quantity["precision"] = json!(places);
-    }
-    quantity
+    places.map_or_else(
+        || json!({"_type": "DV_QUANTITY", "magnitude": magnitude, "units": units}),
+        |places| {
+            json!({
+                "_type": "DV_QUANTITY", "magnitude": magnitude, "units": units, "precision": places
+            })
+        },
+    )
 }
 
 #[test]
@@ -138,16 +141,14 @@ fn each_bound_of_an_interval_is_held_to_its_own_constraint() -> Result<(), Box<d
                      <upper_included>true</upper_included><lower_unbounded>false</lower_unbounded>\
                      <upper_unbounded>false</upper_unbounded><lower>0</lower><upper>1</upper>\
                      </existence><match_negated>false</match_negated>";
-    let bounds: String = [("lower", 0), ("upper", 1)]
-        .into_iter()
-        .map(|(side, places)| {
-            format!(
-                "<attributes xsi:type=\"C_SINGLE_ATTRIBUTE\"><rm_attribute_name>{side}\
+    let bound = |side: &str, places: u8| {
+        format!(
+            "<attributes xsi:type=\"C_SINGLE_ATTRIBUTE\"><rm_attribute_name>{side}\
                  </rm_attribute_name>{existence}{}</attributes>",
-                quantity(&entry("L", places))
-            )
-        })
-        .collect();
+            quantity(&entry("L", places))
+        )
+    };
+    let bounds = [bound("lower", 0), bound("upper", 1)].concat();
     let class = "DV_INTERVAL<DV_QUANTITY>";
     let index = index_of(&child(
         "C_COMPLEX_OBJECT",
