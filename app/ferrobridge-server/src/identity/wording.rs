@@ -41,13 +41,13 @@ impl<'r> Wording<'r> {
     /// `content`.
     #[must_use]
     pub const fn new(
-        value: &'r Option<Digest>,
-        quantities: &'r Option<Quantities>,
+        value: Option<&'r Digest>,
+        quantities: Option<&'r Quantities>,
         content: &'r BTreeSet<Digest>,
     ) -> Self {
         Self {
-            value: value.as_ref(),
-            quantities: quantities.as_ref(),
+            value,
+            quantities,
             content,
         }
     }

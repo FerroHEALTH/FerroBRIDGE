@@ -14,7 +14,7 @@ use axum::body::Body;
 use axum::extract::Request;
 use axum::response::Response;
 use ferrobridge_server::hl7v2::correction::signed::{self, Unaligned};
-use http::{Method, StatusCode};
+use http::{Method, StatusCode, header};
 
 use super::disputed::{disputed, open, settled};
 use super::partly::{culture, of};
@@ -148,37 +148,40 @@ async fn a_correction_ends_its_dispute_beside_another_in_a_changed_report()
     Ok(())
 }
 
-/// Starts what passes every request on to the CDR at `base` but a new version of a
-/// composition, which it refuses, and returns its address.
+/// Passes `request` on to the server at `base` and returns its answer. A `PUT` is refused.
 // NOTE: openEHR ITS-REST 1.1.0, EHR API, "Update composition": 422 is for content that does not
 // fit its template.
-async fn refusing(base: &str) -> Result<String, Box<dyn Error>> {
-    let base = base.trim_end_matches('/').to_owned();
+async fn pass(
+    client: reqwest::Client,
+    base: String,
+    request: Request,
+) -> Result<Response, StatusCode> {
+    let (mut parts, body) = request.into_parts();
+    if parts.method == Method::PUT {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let body = axum::body::to_bytes(body, 4 * 1024 * 1024).await;
+    let body = body.map_err(|_error| StatusCode::BAD_GATEWAY)?;
+    parts.headers.remove(header::HOST);
+    let failed = |_error: reqwest::Error| StatusCode::BAD_GATEWAY;
+    let sent = client
+        .request(parts.method, format!("{base}{}", parts.uri))
+        .headers(parts.headers)
+        .body(body);
+    let answered = sent.send().await.map_err(failed)?;
+    let (status, mut headers) = (answered.status(), answered.headers().clone());
+    headers.remove(header::TRANSFER_ENCODING);
+    let mut answer = Response::new(Body::from(answered.bytes().await.map_err(failed)?));
+    *answer.status_mut() = status;
+    *answer.headers_mut() = headers;
+    Ok(answer)
+}
+
+/// Starts what passes every request on to the server at `base` but a new version of a
+/// composition, which it refuses, and returns its address.
+async fn refusing(base: String) -> Result<String, Box<dyn Error>> {
     let client = reqwest::Client::new();
-    let passed = async move |request: Request| -> Result<Response, StatusCode> {
-        let (parts, body) = request.into_parts();
-        if parts.method == Method::PUT {
-            return Err(StatusCode::UNPROCESSABLE_ENTITY);
-        }
-        let failed = |_| StatusCode::BAD_GATEWAY;
-        let body = axum::body::to_bytes(body, 4 * 1024 * 1024).await;
-        let mut headers = parts.headers;
-        headers.remove(http::header::HOST);
-        let sent = client
-            .request(parts.method, format!("{base}{}", parts.uri))
-            .headers(headers)
-            .body(body.map_err(|_error| StatusCode::BAD_GATEWAY)?)
-            .send()
-            .await
-            .map_err(failed)?;
-        let (status, mut headers) = (sent.status(), sent.headers().clone());
-        headers.remove(http::header::TRANSFER_ENCODING);
-        let bytes = sent.bytes().await.map_err(failed)?;
-        let mut answer = Response::new(Body::from(bytes));
-        *answer.status_mut() = status;
-        *answer.headers_mut() = headers;
-        Ok(answer)
-    };
+    let passed = move |request: Request| pass(client.clone(), base.clone(), request);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = format!("http://{}", listener.local_addr()?);
     let app = Router::new().fallback(passed);
@@ -196,7 +199,7 @@ async fn a_dispute_ends_beside_another_when_the_cdr_refuses_the_sentence()
     let base = laboratory.cdr.base_url().trim_end_matches('/').to_owned();
     let origin = url::Url::parse(&base)?.origin().ascii_serialization();
     let path = base.strip_prefix(&origin).ok_or("the path of the CDR")?;
-    let refusing = format!("{}{path}", refusing(&origin).await?);
+    let refusing = format!("{}{path}", refusing(origin.clone()).await?);
     let facade = Arc::new(laboratory.replica(&refusing).await?);
     let (serving, _source) =
         Laboratory::serve(Arc::clone(&facade), Some(Arc::clone(&queue))).await?;
