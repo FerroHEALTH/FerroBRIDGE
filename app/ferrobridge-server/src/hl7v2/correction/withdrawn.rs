@@ -615,17 +615,14 @@ impl Settling<'_> {
             return Err(Fault::Shared.of(first));
         }
         if what == Touch::Withdrawal {
-            if self.emptied.iter().any(|one| one.ehr_id != ehr_id) {
-                return Err(Fault::Unclear.of(first));
-            }
-            self.pass_emptied(reports, place);
-            self.emptied.push(Emptied {
+            let emptied = Emptied {
                 ehr_id,
                 container,
                 template_id: binding.template_id.clone(),
                 version: latest,
-            });
-            return Ok(());
+            };
+            let whole = self.leave_whole(reports, place, emptied);
+            return whole.map_err(|fault| fault.of(first));
         }
         self.tell_gone(report, &units, &closing);
         let is_open = stays.iter().any(|stored| stored.finality.is_open());
@@ -650,6 +647,26 @@ impl Settling<'_> {
         self.kept.insert(place, CORRECTED.to_owned());
         let still_open = changed.is_some() && self.unfinished.contains(&place);
         self.finish(place, reports, is_open || still_open);
+        Ok(())
+    }
+
+    /// Takes the whole composition `emptied` of the report at `place` among `reports`
+    /// back, since none of its results is left.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Fault::Unclear`] when another composition taken back is in another EHR.
+    fn leave_whole(
+        &mut self,
+        reports: &[Entry<'_>],
+        place: Option<usize>,
+        emptied: Emptied,
+    ) -> Result<(), Fault> {
+        if self.emptied.iter().any(|one| one.ehr_id != emptied.ehr_id) {
+            return Err(Fault::Unclear);
+        }
+        self.pass_emptied(reports, place);
+        self.emptied.push(emptied);
         Ok(())
     }
 
