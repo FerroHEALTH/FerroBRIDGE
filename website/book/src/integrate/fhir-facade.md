@@ -311,8 +311,8 @@ No specification governs this: it is FerroBRIDGE's own design.
 
 One `INSTRUCTION.medication_order.v3` can hold several medicines, each an activity. Each is a
 `MedicationRequest` or a `MedicationStatement` of its own. Its id is made of the composition uid, the
-place of the order in the composition, the number of the order (`at0004`) where it has one, and the
-medicine: its code, or its name where it has no code. The `Medication` it references has an id made in
+place of the order in the composition, the number of the order (`at0004`) or else the `uid` of its entry,
+and the medicine: its code with the words beside it, or its name where it has no code. The `Medication` it references has an id made in
 the same way.
 
 Each medicine also names its order:
@@ -321,10 +321,15 @@ Each medicine also names its order:
 |---|---|
 | A `MedicationRequest` of an order of several | `groupIdentifier`, the same on each of them, and no `identifier` |
 | A `MedicationRequest` of an order of one | `identifier` |
-| A `MedicationStatement` | `basedOn.identifier` |
+| A `MedicationStatement` | `basedOn.identifier`, with the `type` `MedicationRequest` |
 
 An order without a number is named by the `uid` of its entry where the record gives it one, and in a
-prescription (MPD) by the composition. With neither, the resource names no order.
+prescription (MPD) by the composition. With neither, the resource names no order. Two hospitals can use
+one number, so compare `system` and `value`.
+
+Coming in, a `MedicationStatement.basedOn` gives the order its number only when its `type` is
+`MedicationRequest`. One that names a care plan, or does not say what it names, is not stored, and the
+answer says so.
 
 A client that keeps medicines by id finds what became of one as follows. Search for the medicines of
 the patient again, and compare by `id`:
@@ -333,11 +338,13 @@ the patient again, and compare by `id`:
   again: its dose may have changed.
 - **The id is there with the `status` `stopped` or `completed`:** the medicine ended. Only a
   `MedicationStatement` tells this. A `MedicationRequest` made from an order has the `status`
-  `unknown`, since the record states none.
+  `unknown`, also when the medicine is stopped ([#1401](https://github.com/FerroHEALTH/FerroBRIDGE/issues/1401)).
+  In a discharge report the planned stop of the order is `dosageInstruction.timing.repeat.boundsPeriod.end`.
 - **The id is no longer there, and a read of it answers `404`:** the medicine is no longer in the
   record under that id. Take it out of the list, and take what the search gives in its place.
 
-An id gets lost, and the medicine a new one, when its code or name changes, when the number of the
+An id gets lost, and the medicine a new one, when its code, its name or the words beside its code change,
+when the number of the
 order changes, when the same medicine is added to the order a second time, and when an order of one
 gets a second medicine or an order of several is left with one. Two lines of one medicine, such as a
 dose that is built up, have ids made of all they hold, so a changed line gets a new id.

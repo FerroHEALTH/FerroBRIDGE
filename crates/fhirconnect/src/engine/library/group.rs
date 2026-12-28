@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The identifier several requests share, on its way into an order.
+//! The identifier several requests share, on its way into an order and out of it.
 //!
 //! R4 `MedicationRequest.groupIdentifier` is "a shared identifier common to all
 //! requests that were authorized more or less simultaneously by a single
@@ -10,19 +10,24 @@
 //! own, so the shared one says what it is by its type, `PGN` of HL7 v2-0203
 //! ("Placer Group Number", "Unique identifier assigned to a group of orders by
 //! the placer application"), and never comes back as the identifier of one
-//! medicine. No specification defines the function: our own design.
+//! medicine. The type is the record's own mark: `groupIdentifier` says the same
+//! by its name, so it goes out without one nobody may have stated. No
+//! specification defines the function: our own design.
 
 use fhir_types::codec::Value;
 use fhir_types::r4::identifier::Identifier;
+use openehr_rm::v1_2::data_types::basic::dv_identifier::DvIdentifier;
 
 use crate::engine::lens::Lens as _;
 use crate::engine::lens::party::IdentifierLens;
 use crate::engine::library::datum;
+use crate::engine::library::encode;
+use crate::engine::library::port_value;
 use crate::engine::traverse::functions::MappingCodeError;
 use crate::engine::traverse::functions::Ports;
 use crate::engine::traverse::functions::SELF_PORT;
 
-/// The function that stores the identifier several requests share.
+/// The function of the identifier several requests share.
 pub const GROUP_IDENTIFIER: &str = "groupIdentifier";
 
 /// The one port, the identifier of the order.
@@ -34,6 +39,30 @@ pub const GROUP_TYPE: &str = "http://terminology.hl7.org/CodeSystem/v2-0203::PGN
 
 /// The class of the identifier of an order.
 const CLASS: &str = "DV_IDENTIFIER";
+
+/// Returns the identifier of the order as the one its requests share: that of an
+/// order of several, or one that came in as shared. `None` for any other, which is
+/// the identifier of the one request.
+///
+/// # Errors
+///
+/// Returns [`MappingCodeError::Cell`] when the cell refuses the identifier.
+pub fn to_fhir(ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
+    let Some(mut held) = port_value::<DvIdentifier>(GROUP_IDENTIFIER, ports, SELF_PORT)? else {
+        return Ok(None);
+    };
+    let typed_as_shared = held.r#type.as_deref() == Some(GROUP_TYPE);
+    if !typed_as_shared && !ports.is_one_of_several() {
+        return Ok(None);
+    }
+    if typed_as_shared {
+        held.r#type = None;
+    }
+    let shared = IdentifierLens
+        .get(&held)
+        .map_err(|source| super::cell(GROUP_IDENTIFIER, source))?;
+    encode(GROUP_IDENTIFIER, &shared).map(Some)
+}
 
 /// Stores a shared identifier as one, typed [`GROUP_TYPE`].
 ///
@@ -71,7 +100,10 @@ mod tests {
     use serde_json::json;
 
     use super::GROUP_TYPE;
+    use super::to_fhir;
     use super::to_openehr;
+    use crate::engine::traverse::functions::Datum;
+    use crate::engine::traverse::functions::Ports;
     use crate::engine::traverse::functions::SELF_PORT;
 
     #[test]
@@ -93,5 +125,33 @@ mod tests {
         let typed = json!({ "type": { "text": "requisition" }, "value": "synthetic-1" });
         assert_eq!(None, stored(typed));
         assert_eq!(None, stored(json!({ "system": system })));
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    fn a_shared_identifier_goes_out_without_the_type_that_marks_it() {
+        let given = |kind: Option<&str>, several: bool| {
+            let mut held = json!({ "_type": "DV_IDENTIFIER", "id": "synthetic-1" });
+            if let Some(kind) = kind {
+                held["type"] = json!(kind);
+            }
+            let ports = Ports::new()
+                .with(SELF_PORT, Datum::new("DV_IDENTIFIER", held))
+                .of_several(several);
+            to_fhir(&ports).expect("it reads")
+        };
+        let shared = Some(Value::from_serde_json(json!({ "value": "synthetic-1" })));
+        assert_eq!(shared, given(Some(GROUP_TYPE), false));
+        assert_eq!(shared, given(Some(GROUP_TYPE), true));
+        assert_eq!(shared, given(None, true));
+        assert_eq!(None, given(None, false), "it is the one request's own");
+        let typed = json!({ "type": { "text": "requisition" }, "value": "synthetic-1" });
+        assert_eq!(
+            Some(Value::from_serde_json(typed)),
+            given(Some("requisition"), true)
+        );
     }
 }

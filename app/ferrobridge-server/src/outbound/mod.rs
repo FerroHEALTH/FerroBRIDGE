@@ -379,18 +379,20 @@ impl Outbound {
     /// refused to delete with its last refusal.
     ///
     /// A refused one is tried again as long as others went, since one of those
-    /// may be what referred to it. A `5xx` refuses a deletion only where the
-    /// endpoint is known to be `up`: it took something else of the event, or it
-    /// answers a read of the resource.
+    /// may be what referred to it. A `5xx` refuses a deletion once the endpoint
+    /// `took` a write of this event. Before that a failure that says "not now"
+    /// ([`SinkError::is_unable`]) leaves the event waiting, whatever a read says,
+    /// and any other `5xx` counts when the endpoint answers a read of the resource.
+    /// One it says is gone needs no deletion.
     ///
     /// # Errors
     ///
-    /// Returns [`OutboundError::Sink`] when the endpoint is down, so the event is
-    /// read again and never charged.
+    /// Returns [`OutboundError::Sink`] when the endpoint takes no write, so the
+    /// event is read again and never charged.
     async fn retract_each(
         &self,
         mut retracted: Vec<&String>,
-        mut up: bool,
+        mut took: bool,
     ) -> Result<(BTreeSet<String>, Option<SinkError>), OutboundError> {
         loop {
             let mut kept = Vec::new();
@@ -398,16 +400,23 @@ impl Outbound {
             for reference in &retracted {
                 match self.post(&[], &[reference]).await {
                     Err(OutboundError::Sink(source)) if source.is_answer() => {
-                        if source.is_transient() && !up {
-                            let read = self.sink.answers(reference).await;
-                            read.map_err(OutboundError::Sink)?;
+                        if source.is_transient() && !took {
+                            if source.is_unable() {
+                                return Err(OutboundError::Sink(source));
+                            }
+                            let gone = self.sink.is_gone(reference).await;
+                            if gone.map_err(OutboundError::Sink)? {
+                                continue;
+                            }
                         }
                         kept.push(*reference);
                         refusal = Some(source);
                     }
-                    done => done?,
+                    done => {
+                        done?;
+                        took = true;
+                    }
                 }
-                up = true;
             }
             if kept.is_empty() || kept.len() == retracted.len() {
                 return Ok((kept.into_iter().cloned().collect(), refusal));

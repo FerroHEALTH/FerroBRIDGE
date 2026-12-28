@@ -91,6 +91,11 @@ fn a_stopped_medicine_is_found_under_its_id_and_names_its_order() -> Result<(), 
                     object["basedOn"][0]["identifier"]["value"].as_str(),
                     "{object}"
                 );
+                assert_eq!(
+                    Some("MedicationRequest"),
+                    object["basedOn"][0]["type"].as_str(),
+                    "R4 lets basedOn name a CarePlan too: {object}"
+                );
                 let text = |member: &str| object[member].as_str().unwrap_or_default().to_owned();
                 Ok((text("id"), text("status")))
             })
@@ -104,5 +109,42 @@ fn a_stopped_medicine_is_found_under_its_id_and_names_its_order() -> Result<(), 
     assert_eq!(ids(&before), ids(&after));
     let said: Vec<&str> = after.iter().map(|(_, status)| status.as_str()).collect();
     assert_eq!(vec!["unknown", "stopped", "unknown"], said);
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn an_order_without_a_number_is_named_by_its_uid_or_not_at_all() -> Result<(), Box<dyn Error>> {
+    let based_on = |order: &serde_json::Value| -> Result<serde_json::Value, Box<dyn Error>> {
+        let resources = run(
+            &summary()?,
+            &composition(&[section(MEDICATION_SUMMARY, &[order.to_string()])]),
+            call("Patient/synthetic-subject", "Device/gateway"),
+        )?;
+        let statements = section_entries(&resources, MEDICATIONS)?;
+        let statement = statements.first().ok_or("a statement")?;
+        Ok(serde_json::to_value(statement)?["basedOn"].clone())
+    };
+    let mut one: serde_json::Value = serde_json::from_str(&order(MEDICINE))?;
+    if let Some(members) = one.as_object_mut() {
+        members.remove("uid");
+    }
+    assert!(based_on(&one)?.is_null(), "nothing names the order");
+    one["uid"] = serde_json::json!({
+        "_type": "HIER_OBJECT_ID", "value": "0b7d5c3e-0000-4000-8000-000000000002"
+    });
+    assert_eq!(
+        serde_json::json!([{
+            "type": "MedicationRequest",
+            "identifier": {
+                "system": "urn:ietf:rfc:3986",
+                "value": "urn:uuid:0b7d5c3e-0000-4000-8000-000000000002"
+            }
+        }]),
+        based_on(&one)?
+    );
     Ok(())
 }

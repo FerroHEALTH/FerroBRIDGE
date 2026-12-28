@@ -184,6 +184,42 @@ async fn a_deletion_alone_waits_for_an_endpoint_that_is_down() -> Result<(), Box
 }
 
 #[tokio::test]
+async fn a_deletion_alone_waits_for_an_endpoint_that_reads_and_cannot_write()
+-> Result<(), Box<dyn Error>> {
+    // RFC 9110 15.6.3 to 15.6.5: a gateway failure, or a server that is "currently unable".
+    for status in [502, 503, 504] {
+        let Some(lane) = deleted(status, &[COPY]).await? else {
+            return Ok(());
+        };
+        reads(&lane, COPY, 200).await;
+        let error = lane
+            .outbound
+            .process(&event(2, "523", false)?)
+            .await
+            .expect_err("the deletion is not done");
+        assert_eq!(
+            Failure::Transient,
+            error.failure(),
+            "a {status} is read again and never counted: {error}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_deletion_of_a_resource_that_is_gone_is_done() -> Result<(), Box<dyn Error>> {
+    let Some(lane) = deleted(200, &[COPY]).await? else {
+        return Ok(());
+    };
+    refuse(&lane, COPY, 500).await;
+    reads(&lane, COPY, 410).await;
+    lane.outbound.process(&event(2, "523", false)?).await?;
+    lane.commit().await?;
+    assert!(lane.recorded().await?.is_empty(), "nothing stays there");
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_correction_with_a_deletion_waits_for_an_endpoint_that_is_down()
 -> Result<(), Box<dyn Error>> {
     let harness = harness().await;

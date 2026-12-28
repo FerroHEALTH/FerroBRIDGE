@@ -259,8 +259,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             let before = self.carried.take();
             let values = self.held_at(mapping, ports, input);
             self.carried.replace(before);
-            let values = values?.of_several(self.is_one_of_several());
-            if admits(&values)? == Some(true) {
+            if admits(&values?)? == Some(true) {
                 taken.push(input.clone());
             }
         }
@@ -578,7 +577,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         ports: &[Port],
         input: &Occurrence,
     ) -> Result<Ports, EngineError> {
-        let mut values = Ports::new();
+        let mut values = Ports::new().of_several(self.is_one_of_several());
         if let Some(anchor) = mapping.openehr() {
             let positions = Self::positions_of(mapping, input, anchor)?;
             for port in ports {

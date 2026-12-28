@@ -314,7 +314,7 @@ const FUNCTIONS: &[Function] = &[
         code: group::GROUP_IDENTIFIER,
         ports: group::PORTS,
         repeating: &[],
-        to_fhir: |_ports| Ok(None),
+        to_fhir: group::to_fhir,
         to_openehr: group::to_openehr,
         subject: None,
         join: None,

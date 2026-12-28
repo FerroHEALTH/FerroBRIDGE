@@ -5,4 +5,7 @@
   medicine keep their ids (#3415).
 - The medicines of one order no longer share one `MedicationRequest.identifier`. The number of the order is in
   `groupIdentifier`, in a prescription and in a discharge report, and in `basedOn.identifier` of a
-  `MedicationStatement`. A `groupIdentifier` that comes in with a prescription is stored and given back (#3415).
+  `MedicationStatement`, which says that it names a `MedicationRequest`. A `groupIdentifier` that comes in with a
+  prescription is stored and given back. A prescription that is read and sent back unchanged gets no number (#3415).
+- A discharge report says in the dosage when a medicine is planned to stop (`boundsPeriod.end`). The date was left out
+  (#3415).

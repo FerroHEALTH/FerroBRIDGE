@@ -409,16 +409,8 @@ fn an_identifier_several_requests_share_comes_back_as_the_shared_one() -> Result
         let Outbound { resource, .. } =
             round_trip(&program, &index, input.clone(), "MedicationRequest")?;
         assert_eq!(input["identifier"], resource["identifier"], "{resource}");
-        for member in ["system", "value"] {
-            assert_eq!(
-                shared[member], resource["groupIdentifier"][member],
-                "{resource}"
-            );
-        }
-        assert_eq!(
-            "PGN", resource["groupIdentifier"]["type"]["coding"][0]["code"],
-            "{resource}"
-        );
+        // The type that marks it in the record is one nobody stated, so it does not go out.
+        assert_eq!(shared, resource["groupIdentifier"], "{resource}");
     }
     Ok(())
 }

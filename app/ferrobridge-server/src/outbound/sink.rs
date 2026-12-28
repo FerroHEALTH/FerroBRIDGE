@@ -90,6 +90,22 @@ impl SinkError {
             Self::Transport(_) | Self::Token(_) => false,
         }
     }
+
+    /// Returns whether the endpoint said that it, or a server behind it, cannot
+    /// do the work now, which says nothing of the content (RFC 9110 §15.6.3 to
+    /// §15.6.5: `502`, `503` and `504`).
+    #[must_use]
+    pub const fn is_unable(&self) -> bool {
+        matches!(
+            *self,
+            Self::Unavailable {
+                status: StatusCode::BAD_GATEWAY
+                    | StatusCode::SERVICE_UNAVAILABLE
+                    | StatusCode::GATEWAY_TIMEOUT,
+                ..
+            }
+        )
+    }
 }
 
 /// The endpoint: the family's outbound client of `[fhir_outbound.endpoint]`,
@@ -137,15 +153,17 @@ impl Sink {
         Err(refusal(status, OutcomeExcerpt::of_answer(answer).await))
     }
 
-    /// Reads `reference`, a `[type]/[id]`, to learn whether the endpoint is up.
+    /// Reads `reference`, a `[type]/[id]`, and returns whether it was deleted: R4
+    /// answers a `410` for one that was
+    /// (<https://hl7.org/fhir/R4/http.html#read>).
     ///
-    /// The resource itself says so, and so does a `4xx` about it, as the `404`
-    /// and the `410` of one that is gone
-    /// (<https://hl7.org/fhir/R4/http.html#read>). The content is left unread.
+    /// Every other answer about the resource, a `404` too, says that the endpoint is
+    /// up and no more, since a gateway answers a `404` as well. The content is left
+    /// unread.
     ///
     /// # Errors
     /// Returns [`SinkError`] for every answer that may pass, and for no answer.
-    pub async fn answers(&self, reference: &str) -> Result<(), SinkError> {
+    pub async fn is_gone(&self, reference: &str) -> Result<bool, SinkError> {
         let mut url = self.client.url().clone();
         if let Ok(mut path) = url.path_segments_mut() {
             path.pop_if_empty().extend(reference.split('/'));
@@ -159,7 +177,7 @@ impl Sink {
             .map_err(unsent)?;
         let status = answer.status();
         if status.is_success() || STATUSES.failure(status) == Failure::Poisoned {
-            return Ok(());
+            return Ok(status == StatusCode::GONE);
         }
         Err(refusal(status, OutcomeExcerpt::of_answer(answer).await))
     }
@@ -209,5 +227,19 @@ mod tests {
             assert!(!refusal(status, None).is_answer(), "{status}");
         }
         assert!(refusal(StatusCode::INTERNAL_SERVER_ERROR, None).is_answer());
+    }
+
+    #[test]
+    fn a_server_that_cannot_now_is_told_from_one_that_failed() {
+        for status in [
+            StatusCode::BAD_GATEWAY,
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::GATEWAY_TIMEOUT,
+        ] {
+            assert!(refusal(status, None).is_unable(), "{status}");
+        }
+        for status in [StatusCode::INTERNAL_SERVER_ERROR, StatusCode::CONFLICT] {
+            assert!(!refusal(status, None).is_unable(), "{status}");
+        }
     }
 }

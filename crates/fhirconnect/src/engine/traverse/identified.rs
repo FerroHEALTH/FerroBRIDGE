@@ -31,8 +31,8 @@
 //!
 //! A medicine of an order that has several is an activity of
 //! `INSTRUCTION.medication_order`, and is named in the same way: by the item
-//! ordered, its code or its words, and the identifiers the order states. Its id
-//! stays when its dose is changed or it is stopped, and goes with it when it is
+//! ordered, its code with its words, and the identifiers the order states, or
+//! else the `uid` of the order. Its id stays when its dose is changed or it is stopped, and goes with it when it is
 //! taken out. An order of one medicine is named by its entry, as any other part
 //! that stands alone ([`super::parts`]), and gives no name here.
 //!
@@ -296,17 +296,26 @@ fn medicine(activity: &Value, order: &Value) -> String {
     digest.frame(ORDER.as_bytes());
     // NOTE: INSTRUCTION.medication_order.v3: at0004 is "Order identifier", of the whole order, and
     // at0070 "Medication item", the "Name of the medication ... being ordered".
-    if let Some(protocol) = order.get("protocol") {
-        frame(&mut digest, protocol, "at0004");
+    let numbered = order
+        .get("protocol")
+        .is_some_and(|protocol| frame(&mut digest, protocol, "at0004"));
+    if !numbered && let Some(uid) = order.pointer("/uid/value").and_then(Value::as_str) {
+        digest.frame(b"uid");
+        digest.frame(uid.as_bytes());
     }
-    let named = activity
-        .get("description")
-        .is_some_and(|description| frame(&mut digest, description, "at0070"));
-    if named {
-        base32(&digest.finish())
-    } else {
-        whole(activity)
+    let Some(description) = activity.get("description") else {
+        return whole(activity);
+    };
+    if !frame(&mut digest, description, "at0070") {
+        return whole(activity);
     }
+    // One code can stand for each medicine that is in no list, and the words beside it then say
+    // which one is meant.
+    for value in values(description, "at0070") {
+        let words = value.get("value").and_then(Value::as_str);
+        digest.frame(words.unwrap_or_default().as_bytes());
+    }
+    base32(&digest.finish())
 }
 
 /// Returns the digest of what identifies the analyte `cluster`, which stands
@@ -368,6 +377,21 @@ fn said(cluster: &Value) -> String {
     said.to_string()
 }
 
+/// Returns the value of each element `code` of `cluster`.
+fn values<'v>(cluster: &'v Value, code: &str) -> impl Iterator<Item = &'v Value> {
+    let items = cluster.get("items").and_then(Value::as_array);
+    items
+        .into_iter()
+        .flatten()
+        .filter(move |item| {
+            item.get("archetype_node_id")
+                .and_then(Value::as_str)
+                .and_then(|node_id| node_id.strip_prefix(code))
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        })
+        .filter_map(|item| item.get("value"))
+}
+
 /// Adds to `digest` what each element `code` of `cluster` says, and returns
 /// whether one says anything.
 ///
@@ -375,18 +399,7 @@ fn said(cluster: &Value) -> String {
 /// still means the same.
 fn frame(digest: &mut FramedDigest, cluster: &Value, code: &str) -> bool {
     let mut said = false;
-    let items = cluster.get("items").and_then(Value::as_array);
-    for value in items
-        .into_iter()
-        .flatten()
-        .filter(|item| {
-            item.get("archetype_node_id")
-                .and_then(Value::as_str)
-                .and_then(|node_id| node_id.strip_prefix(code))
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-        })
-        .filter_map(|item| item.get("value"))
-    {
+    for value in values(cluster, code) {
         let text = |pointer: &str| value.pointer(pointer).and_then(Value::as_str);
         let coded = text("/defining_code/code_string");
         let fields = if coded.is_some() {
@@ -701,6 +714,38 @@ mod tests {
         let left = medicines("O-1", &[second, other]);
         assert!(!both[..2].contains(&left[0]), "{left:?} was in {both:?}");
         assert_eq!(both[2], left[1]);
+    }
+
+    #[test]
+    fn one_code_with_other_words_is_another_medicine() {
+        let named = |words: &str| {
+            json!({
+                "archetype_node_id": "at0001",
+                "description": { "items": [element("at0070", &coded("not-in-list", words))] }
+            })
+        };
+        let other = activity("b", "1");
+        let before = medicines("O-1", &[named("Preparation A"), other.clone()]);
+        let after = medicines("O-1", &[named("Preparation B"), other]);
+        assert_ne!(before[0], after[0]);
+        assert_eq!(before[1], after[1]);
+    }
+
+    #[test]
+    fn an_order_without_a_number_is_told_from_another_by_its_uid() {
+        let named = |uid: &str| {
+            let composition = json!({ "content": [{
+                "archetype_node_id": "openEHR-EHR-INSTRUCTION.medication_order.v3",
+                "uid": { "_type": "HIER_OBJECT_ID", "value": uid },
+                "activities": [activity("a", "1"), activity("b", "1")]
+            }] });
+            Names::below(&composition, "")
+                .at("/content/0/activities/0")
+                .cloned()
+        };
+        assert!(named("synthetic-1").is_some());
+        assert_eq!(named("synthetic-1"), named("synthetic-1"));
+        assert_ne!(named("synthetic-1"), named("synthetic-2"));
     }
 
     #[test]

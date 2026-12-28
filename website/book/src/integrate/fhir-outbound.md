@@ -87,10 +87,12 @@ sequenceDiagram
   the resources of the event without the deletions, and then each deletion on its own, also when
   the event has deletions alone. When one is refused again, the event is parked, and its cause
   names each resource that stays at the endpoint. Remove what refers to it there, then retry the
-  event; the next version of the composition tries the deletion again too. A `5xx`
-  counts as such a refusal only when the endpoint is up: it took something else of the event, or
-  it answers a read (`GET [type]/[id]`) of the resource with anything but a failure that may pass.
-  Otherwise the endpoint is down, and the event is read again.
+  event; the next version of the composition tries the deletion again too.
+- **A `5xx` to a deletion** is a refusal once the endpoint took something else of the event. When it
+  took nothing, a `502`, `503` or `504` leaves the event waiting, as a server that is down does. After any
+  other `5xx`, such as a `500`, the lane reads the resource (`GET [type]/[id]`): a `410` says that it is
+  gone already, another answer that the endpoint is up and refused, and a failure that may pass leaves
+  the event waiting.
 - **Nothing missed goes unsaid:** when the reference CDR [removed events the
   lane had not read](change-feed.md#when-events-were-removed-unread), the lane
   delivers what was committed since and retracts what was deleted.

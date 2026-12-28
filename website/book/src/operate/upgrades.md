@@ -105,13 +105,21 @@ medicine was stopped. A client that syncs by id then kept the old one as an acti
 0.0.47 the id is made of [the medicine and its order](../integrate/fhir-facade.md#medicines-of-one-order)
 and stays. Every id from before answers `404`.
 
-- **Clients:** search for the medicines of each patient again, take the ones you kept from such an
-  order out of your list, and keep the new ids. A medicine that was stopped before the upgrade may
-  still stand as active in a client: this is the moment to find it.
+- **Clients that keep ids:** read each id you keep. Take out every one that answers `404`, search the
+  medicines of that patient again, and store the new ids. Do both in one step, so the list is never
+  empty. A medicine that was stopped before the upgrade may still stand as active in a client: this is
+  the moment to find it.
+- **Clients that show a `MedicationRequest`:** it does not show that a medicine was stopped. Its `status`
+  is `unknown` before and after ([#1401](https://github.com/FerroHEALTH/FerroBRIDGE/issues/1401)). A
+  `MedicationStatement` does show it.
 - **Clients that read `MedicationRequest.identifier`:** the medicines of an order of several no longer
-  have the number of the order there. It is in `groupIdentifier`.
-- **A FHIR server that FerroBRIDGE [sends to](../integrate/fhir-outbound.md):** nothing to do. With the
-  next version of a composition the lane sends its medicines under the new ids and deletes the old ones.
+  have the number of the order there, or the `uid` of its entry. The number is in `groupIdentifier`,
+  which held the identifier of the composition up to 0.0.46. An order of several without a number still
+  has the composition there in a prescription.
+- **A FHIR server that FerroBRIDGE [sends to](../integrate/fhir-outbound.md):** with the next version of a
+  composition the lane sends its medicines under the new ids and deletes the old ones. A server that
+  refuses such a deletion shows the medicine twice, under the old and the new id, until somebody acts on
+  the parked event. Look at the parked events after the upgrade.
 
 ### Your own ADL 1.4 files (0.0.46)
 

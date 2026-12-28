@@ -61,7 +61,7 @@ mappings:
   # NOTE: R4 MedicationRequest.groupIdentifier is "A shared identifier common to all requests that were
   # authorized more or less simultaneously by a single author", and at0004 identifies the whole order.
   # So the medicines of an order that has several share it there, and never as their own identifier.
-  # The type `PGN` of HL7 v2-0203 marks one that came in as a shared one.
+  # The type `PGN` of HL7 v2-0203 marks one that came in as a shared one, and stays in the record.
   - name: "identifier"
     with:
       fhir: "$resource.identifier"
@@ -74,26 +74,6 @@ mappings:
       criteria: "http://terminology.hl7.org/CodeSystem/v2-0203::PGN"
 
   - name: "sharedIdentifier"
-    unidirectional: "openEHR->fhir"
-    with:
-      fhir: "$resource.groupIdentifier"
-      openehr: "$archetype/protocol[at0005]/items[at0004]"
-    mappingCode: "oneOfSeveral"
-
-  - name: "sharedIdentifierOfOne"
-    unidirectional: "openEHR->fhir"
-    with:
-      fhir: "$resource.groupIdentifier"
-      openehr: "$archetype/protocol[at0005]/items[at0004]"
-    mappingCode: "aloneInEntry"
-    openehrCondition:
-      targetRoot: "$archetype/protocol[at0005]/items[at0004]"
-      targetAttribute: "type"
-      operator: "one of"
-      criteria: "http://terminology.hl7.org/CodeSystem/v2-0203::PGN"
-
-  - name: "sharedIdentifierReceived"
-    unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.groupIdentifier"
       openehr: "$archetype/protocol[at0005]/items[at0004]"

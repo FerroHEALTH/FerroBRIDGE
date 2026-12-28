@@ -36,7 +36,7 @@ mappings:
     mappingCode: "aloneInEntry"
 
   # The prescription is the composition, unless the order says which identifier its medicines share
-  # ("sharedIdentifier" and "sharedIdentifierOfOne").
+  # ("sharedIdentifier").
   - name: "groupIdentifier"
     extension: "add"
     unidirectional: "openEHR->fhir"
