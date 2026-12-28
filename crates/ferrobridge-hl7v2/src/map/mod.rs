@@ -835,7 +835,7 @@ pub async fn map<'a>(
         .in_zones(message.zones())
         .with_media_types(types);
     run.message()?;
-    let translations = run.translate(terminology.map(Terminology::client)).await?;
+    let translations = run.translate(terminology).await?;
     run.register(terminology).await?;
     let applied = run.take_applied();
     let clock_changes = run.take_clock_changes();

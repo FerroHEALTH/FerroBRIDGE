@@ -315,10 +315,12 @@ a laboratory that begins to send `L` changes no result.
 sent, no concept map translates it, and no flag is made of it. A doctor reads the name, so let
 the laboratory send one.
 
-**A specimen type is a code of HL7 table 0487 only when the laboratory says so** (`HL70487` in
-the third component). `LIQ^Liquor` is cerebrospinal fluid to a Dutch laboratory and "Liquid,
-Unspecified" in that table, so without a system, or with `L`, the name of the laboratory is shown
-and the code is its own.
+**A specimen type is a code of HL7 table 0487 only when the laboratory says so:** `HL70487` in the
+third component, the address of the table, or an OID your terminology server knows for it.
+`LIQ^Liquor` is cerebrospinal fluid to a Dutch laboratory and "Liquid, Unspecified" in that table.
+Without a system, or with `L`, the name of the laboratory is shown and the code is its own. With
+another system (`LIQ^Liquor^99LAB`) the name, the code and that system are stored as sent. A code of
+table 0487 in the second triplet, behind one of the laboratory, is not stored.
 
 - **A second code with a coding system** (`SA^S. aureus^^3092008^Staphylococcus aureus^SCT`) has
   no warning. The laboratory's own code is the `defining_code` and the other stands in

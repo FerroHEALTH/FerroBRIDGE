@@ -249,3 +249,49 @@ async fn an_order_and_an_appointment_without_a_translated_status_are_named() {
         assert!(named, "{event} {place:?}: {:?}", mapped.outcomes());
     }
 }
+
+/// `LIQ` and `VENIP` are codes of HL7 tables 0487 and 0488, and of a laboratory that has its
+/// own meaning for them.
+#[tokio::test]
+async fn a_code_of_a_specimen_is_one_of_the_table_only_when_it_names_no_other_system() {
+    for (system, is_of_the_table) in [
+        ("HL7", true),
+        ("http://terminology.hl7.org/CodeSystem/v2-", true),
+        ("", true),
+        ("99LAB", false),
+        ("L", false),
+        ("LN", false),
+    ] {
+        let named = |table: &str| match system {
+            "" => String::new(),
+            "HL7" | "http://terminology.hl7.org/CodeSystem/v2-" => format!("^{system}{table}"),
+            _ => format!("^{system}"),
+        };
+        let specimen = format!(
+            "SPM|1|SPC-1||LIQ^Liquor{}|||VENIP^Eigen naam{}",
+            named("0487"),
+            named("0488")
+        );
+        let mapped = mapped(
+            "ORU^R01^ORU_R01",
+            &[
+                &patient("M"),
+                "OBR|1|PLC-1|FIL-1|1^First^L",
+                &result("H", "F"),
+                &specimen,
+            ],
+        )
+        .await
+        .expect("the message maps");
+        let kept: String = resources(mapped.bundle(), "Specimen")
+            .into_iter()
+            .flat_map(|specimen| [specimen.get("type"), specimen.get("collection")])
+            .flatten()
+            .map(|value| serde_json::to_string(value).expect("JSON"))
+            .collect();
+        for (table, name) in [("v2-0487", "Liquor"), ("v2-0488", "Eigen naam")] {
+            assert_eq!(is_of_the_table, kept.contains(table), "{system}: {kept}");
+            assert_eq!(!is_of_the_table, kept.contains(name), "{system}: {kept}");
+        }
+    }
+}

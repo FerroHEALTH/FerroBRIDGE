@@ -88,6 +88,7 @@ async fn a_specimen_type_with_and_without_l_is_one_type() -> Result<(), Box<dyn 
         ["WANG^Wangslijmvlies", "WANG^Wangslijmvlies^L"],
         ["WANG^Wangslijmvlies^L", "WANG^Wangslijmvlies"],
         ["LIQ^Liquor", "LIQ^Liquor^L"],
+        ["LIQ^Liquor^L", "LIQ^Liquor"],
     ] {
         let Some(laboratory) = Laboratory::open().await? else {
             return Ok(());
