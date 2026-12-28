@@ -199,6 +199,30 @@ fn entry_of(report: &Report, reports: &[Entry<'_>], sent: &[Sent<'_>]) -> Option
     }
 }
 
+/// Returns the place among `known` of the report a new result of a message joins, which says
+/// `said` of the ordered `test` and has results in the reports `met`: one the bridge knows,
+/// when only one can be meant.
+fn joined_by_new(
+    known: &[Report],
+    mut met: BTreeSet<Option<usize>>,
+    (test, said): (&Digest, &Frame),
+) -> Option<usize> {
+    if met.is_empty() {
+        let takes = |report: &Report| report.test == *test && report.frame.takes(said);
+        let places = known.iter().enumerate();
+        met.extend(
+            places
+                .filter(|(_, one)| takes(one))
+                .map(|(place, _)| Some(place)),
+        );
+    }
+    let (1, Some(Some(place))) = (met.len(), met.first()) else {
+        return None;
+    };
+    let report = known.get(*place)?;
+    (report.kind == REPORT).then_some(*place)
+}
+
 impl<'f> Settling<'f> {
     /// Returns what a message does whose maps wrote `bundle` and that changes no
     /// result the bridge knows.
@@ -413,24 +437,9 @@ impl<'f> Settling<'f> {
             groups.entry(report).or_default().push(one);
         }
         let said = frame_of(None);
-        // A new result of a report the bridge knows joins it, when only one can be meant.
         let new = groups.remove(&None).unwrap_or_default();
-        let mut joined: BTreeSet<Option<usize>> = groups.keys().copied().collect();
-        if joined.is_empty() {
-            joined.extend(
-                known
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, report)| report.test == order.test && report.frame.takes(&said))
-                    .map(|(place, _)| Some(place)),
-            );
-        }
-        let joins = match (joined.len(), joined.first()) {
-            (1, Some(Some(place))) if known.get(*place).is_some_and(|one| one.kind == REPORT) => {
-                Some(*place)
-            }
-            _ => None,
-        };
+        let met = groups.keys().copied().collect();
+        let joins = joined_by_new(&known, met, (&order.test, &said));
         groups.entry(joins).or_default().extend(new);
         // The message's report is one entry, so it changes one report that stands or is new.
         let several = groups.values().filter(|sent| !sent.is_empty()).count() > 1;
