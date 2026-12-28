@@ -51,6 +51,7 @@ use super::binding::strict_read;
 use super::order::identified;
 use super::refusal::about_another;
 use super::refusal::not_admitted;
+use super::refusal::of_another_result;
 
 mod merge;
 mod outside;
@@ -277,6 +278,10 @@ impl Ingest<'_> {
             return Err(about_another("the resource to update"));
         }
         if !target.is_admitted() {
+            if target.standing().is_some() {
+                let report = "the DiagnosticReport of the same composition";
+                return Err(of_another_result("the resource to update", report));
+            }
             return Err(not_admitted("the resource to update"));
         }
         super::several::refuse(program, &target, &standing)?;

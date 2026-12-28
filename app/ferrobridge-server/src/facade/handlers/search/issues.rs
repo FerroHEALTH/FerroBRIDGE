@@ -34,20 +34,6 @@ pub(super) fn not_admitted_issue(resource_type: &str, count: usize) -> Option<Is
     })
 }
 
-/// Returns the warning that `count` laboratory results that match belong to
-/// another result, such as an antibiotic to its organism, and do not say to which;
-/// nothing for none.
-///
-/// The report gives them beside that result (no specification governs this: our
-/// own design).
-pub(super) fn of_a_group_issue(count: usize) -> Option<Issue> {
-    (count > 0).then(|| {
-        Issue::warning(IssueType::Suppressed).diagnosing(format!(
-            "the record holds {count} matching laboratory results that belong together with another result, such as an antibiotic with the organism it was tested on, and alone they do not say with which: they are not given here. Read them in their DiagnosticReport, where each group is one Observation with its results in hasMember"
-        ))
-    })
-}
-
 /// Returns the warning that `count` entries that match stand at a step of their
 /// activity that is no resource of the type, such as a completed course of a
 /// medicine or a dose that is put off; nothing for none.

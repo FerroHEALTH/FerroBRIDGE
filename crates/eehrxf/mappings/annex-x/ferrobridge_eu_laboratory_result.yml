@@ -480,15 +480,43 @@ mappings:
                 with:
                   fhir: "$fhirRoot"
                   openehr: "$openehrRoot"
+                  type: "NONE"
                 fhirCondition:
                   targetRoot: "$fhirRoot"
                   targetAttribute: "value"
                   operator: "empty"
-                manual:
-                  - name: "ofResults"
-                    openehr:
-                      - path: "name/value"
-                        value: "Panel of results"
+                followedBy:
+                  mappings:
+                    - name: "ofResults"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "dataAbsentReason.text"
+                        operator: "not of"
+                        criteria: "The record does not say which of these results the others belong to"
+                      manual:
+                        - name: "noValue"
+                          openehr:
+                            - path: "name/value"
+                              value: "Panel of results"
+                    # A group this mapping gave out without its own result (`groupUntold`) is stored as
+                    # the group it was, so its results are not found alone.
+                    - name: "ofAnUntoldResult"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "dataAbsentReason.text"
+                        operator: "one of"
+                        criteria: "The record does not say which of these results the others belong to"
+                      manual:
+                        - name: "untoldValue"
+                          openehr:
+                            - path: "name/value"
+                              value: "Result with results of its own"
               - name: "valuedPanelMark"
                 with:
                   fhir: "$fhirRoot"
@@ -565,10 +593,15 @@ mappings:
                               openehr: "$openehrRoot"
                             slotArchetype: "CLUSTER.laboratory_test_analyte.v1"
 
-  # A panel goes out as an Observation that lists every result of its event. A panel with a result of
-  # its own, such as an organism, lists that one beside those that belong to it: the record keeps
-  # them together and does not say which of them is its own. Its status was not stored, so it is
-  # `unknown`, and that of the report when the report is withdrawn or cancelled.
+  # A panel goes out as an Observation that lists the results of its event. One with a result of its
+  # own, such as an organism, goes out as that result, and lists the others. The record does not mark
+  # that result, but it alone has the code of the panel: its analyte name (at0024) is the test name
+  # (at0005) of the event. The engine compares the two and says so in the `uid` a run reads of each
+  # analyte (fhirconnect, engine::traverse::groups). No record is written with such a `uid`, and no
+  # specification governs it: our own design.
+  # Where no result has that code, or several have, the panel lists them all and says that the record
+  # does not tell. The status of a panel that is no result was not stored, so it is `unknown`, and that
+  # of the report when the report is withdrawn or cancelled.
   - name: "panelsOut"
     extension: "add"
     unidirectional: "openEHR->fhir"
@@ -591,54 +624,90 @@ mappings:
           reference:
             resourceType: "Observation"
             mappings:
-              - name: "panelProfile"
+              - name: "groupResult"
                 with:
                   fhir: "$fhirRoot"
-                manual:
-                  - name: "panelIs"
-                    fhir:
-                      - path: "meta.profile"
-                        value: "http://hl7.eu/fhir/laboratory/StructureDefinition/Observation-resultslab-eu-lab"
-                      - path: "status"
-                        value: "unknown"
-                      - path: "category.coding.system"
-                        value: "http://terminology.hl7.org/CodeSystem/observation-category"
-                      - path: "category.coding.code"
-                        value: "laboratory"
-                      - path: "category.coding.display"
-                        value: "Laboratory"
-                      - path: "performer.extension.url"
-                        value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
-                      - path: "performer.extension.valueCode"
-                        value: "unknown"
-              - name: "panelOfAWithdrawnReport"
-                with:
-                  fhir: "$fhirRoot"
-                manual:
-                  - name: "cancelledReport"
-                    fhir:
-                      - path: "status"
-                        value: "cancelled"
-                    openehrCondition:
-                      targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
-                      targetAttribute: "defining_code/code_string"
-                      operator: "one of"
-                      criteria: "cancelled"
-                  - name: "reportInError"
-                    fhir:
-                      - path: "status"
-                        value: "entered-in-error"
-                    openehrCondition:
-                      targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
-                      targetAttribute: "defining_code/code_string"
-                      operator: "one of"
-                      criteria: "entered-in-error"
+                  openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
+                  type: "NONE"
+                openehrCondition:
+                  targetRoot: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
+                  targetAttribute: "uid/value"
+                  operator: "one of"
+                  criteria: "ferrobridge:result-of-its-group"
+                followedBy:
+                  mappings:
+                    - name: "groupValued"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                      slotArchetype: "CLUSTER.laboratory_test_analyte.v1"
               - name: "panelHeld"
                 with:
                   fhir: "$fhirRoot"
                   openehr: "$openehrRoot"
+                  type: "NONE"
+                openehrCondition:
+                  targetRoot: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
+                  targetAttribute: "uid/value"
+                  operator: "not of"
+                  criteria: "ferrobridge:result-of-its-group"
                 followedBy:
                   mappings:
+                    - name: "panelProfile"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "panelIs"
+                          fhir:
+                            - path: "meta.profile"
+                              value: "http://hl7.eu/fhir/laboratory/StructureDefinition/Observation-resultslab-eu-lab"
+                            - path: "status"
+                              value: "unknown"
+                            - path: "category.coding.system"
+                              value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                            - path: "category.coding.code"
+                              value: "laboratory"
+                            - path: "category.coding.display"
+                              value: "Laboratory"
+                            - path: "performer.extension.url"
+                              value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+                            - path: "performer.extension.valueCode"
+                              value: "unknown"
+                        - name: "groupUntold"
+                          fhir:
+                            - path: "dataAbsentReason.coding.system"
+                              value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+                            - path: "dataAbsentReason.coding.code"
+                              value: "unknown"
+                            - path: "dataAbsentReason.text"
+                              value: "The record does not say which of these results the others belong to"
+                          openehrCondition:
+                            targetRoot: "$archetype/data[at0001]/events[at0002]"
+                            targetAttribute: "name/value"
+                            operator: "one of"
+                            criteria: "Result with results of its own"
+                    - name: "panelOfAWithdrawnReport"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "cancelledReport"
+                          fhir:
+                            - path: "status"
+                              value: "cancelled"
+                          openehrCondition:
+                            targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+                            targetAttribute: "defining_code/code_string"
+                            operator: "one of"
+                            criteria: "cancelled"
+                        - name: "reportInError"
+                          fhir:
+                            - path: "status"
+                              value: "entered-in-error"
+                          openehrCondition:
+                            targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+                            targetAttribute: "defining_code/code_string"
+                            operator: "one of"
+                            criteria: "entered-in-error"
                     - name: "panelCode"
                       with:
                         fhir: "code"
@@ -647,24 +716,29 @@ mappings:
                       with:
                         fhir: "effective.as(DateTime)"
                         openehr: "time"
-                    - name: "panelResults"
+              - name: "panelResults"
+                with:
+                  fhir: "hasMember"
+                  openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
+                openehrCondition:
+                  targetRoot: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
+                  targetAttribute: "uid/value"
+                  operator: "not of"
+                  criteria: "ferrobridge:result-of-its-group"
+                followedBy:
+                  mappings:
+                    - name: "panelResultReference"
                       with:
-                        fhir: "hasMember"
-                        openehr: "data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
-                      followedBy:
+                        fhir: "$fhirRoot"
+                        openehr: "$reference"
+                      reference:
+                        resourceType: "Observation"
                         mappings:
-                          - name: "panelResultReference"
+                          - name: "panelResult"
                             with:
                               fhir: "$fhirRoot"
-                              openehr: "$reference"
-                            reference:
-                              resourceType: "Observation"
-                              mappings:
-                                - name: "panelResult"
-                                  with:
-                                    fhir: "$fhirRoot"
-                                    openehr: "$openehrRoot"
-                                  slotArchetype: "CLUSTER.laboratory_test_analyte.v1"
+                              openehr: "$openehrRoot"
+                            slotArchetype: "CLUSTER.laboratory_test_analyte.v1"
         # The bridge stores no specimen in the event of a panel; one that another application put there
         # goes out with the report.
         - name: "panelSpecimen"

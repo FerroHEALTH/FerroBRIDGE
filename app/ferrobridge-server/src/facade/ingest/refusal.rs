@@ -176,6 +176,21 @@ pub(crate) fn not_admitted(named: &str) -> Refused {
     )
 }
 
+/// Returns the refusal of the laboratory result `named`, which belongs to another
+/// one, such as an antibiotic to the organism it was tested on, and does not say
+/// to which by itself. `report` names what gives the two together.
+///
+/// It is a `404`, since the record holds no such resource by itself (no
+/// specification governs this: our own design).
+pub(crate) fn of_another_result(named: &str, report: &str) -> Refused {
+    Refused::new(
+        StatusCode::NOT_FOUND,
+        Issue::error(IssueType::Suppressed).diagnosing(format!(
+            "{named} is not given by itself: it belongs to another laboratory result, such as an antibiotic to the organism it was tested on, and alone it does not say to which. Read it or change it in {report}, where the result it belongs to lists it in hasMember"
+        )),
+    )
+}
+
 /// Returns the refusal of a committed contribution whose answer cannot bind
 /// its entries, naming the contribution so it can be reconciled.
 pub(super) fn unbound(contribution: &ContributionUid, why: &str) -> Refused {

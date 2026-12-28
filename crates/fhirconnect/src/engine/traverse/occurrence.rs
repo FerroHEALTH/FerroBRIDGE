@@ -23,6 +23,8 @@ use crate::engine::outcome::Outcome;
 use crate::engine::seam::Seams;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::groups;
+use crate::engine::traverse::groups::Standing;
 use crate::engine::traverse::identified::{Name, Names, is_identified};
 use crate::engine::traverse::others::Others;
 use crate::engine::traverse::times;
@@ -50,6 +52,8 @@ pub struct StartOccurrence {
     another: bool,
     /// Whether the context's own condition holds at the occurrence.
     admitted: bool,
+    /// How it stands to the results beside it, as an analyte of a panel.
+    standing: Option<Standing>,
 }
 
 impl StartOccurrence {
@@ -81,6 +85,13 @@ impl StartOccurrence {
     #[must_use]
     pub const fn is_admitted(&self) -> bool {
         self.admitted
+    }
+
+    /// Returns how the occurrence stands to the results beside it, `None` for
+    /// one that is no analyte of a panel ([`groups`]).
+    #[must_use]
+    pub const fn standing(&self) -> Option<Standing> {
+        self.standing
     }
 
     /// Returns the path of the occurrence in the composition
@@ -138,6 +149,8 @@ pub fn occurrences<T: Table + ?Sized>(
     super::composition_program(program)?;
     let others = Others::of(program.context().as_str(), index, composition)?;
     let names = names(program, index, composition)?;
+    let told = groups::told(composition);
+    let standings = groups::standings(composition.value());
     let mut found = Vec::new();
     for (place, root, instance) in root_instances(program, index, composition)? {
         // NOTE: an instance of the axes that holds no start archetype root is
@@ -151,10 +164,11 @@ pub fn occurrences<T: Table + ?Sized>(
             root: place,
             positions: instance.iter().map(|position| position.get()).collect(),
             name: names.at(&pointer).map(Name::as_path),
+            standing: standings.get(&pointer).copied(),
             path,
             pointer,
             another: about_another(root, &others, &instance),
-            admitted: admitted((program, root), table, index, composition, &instance)?,
+            admitted: admitted((program, root), table, index, &told, &instance)?,
         });
     }
     Ok(found)
@@ -299,7 +313,7 @@ pub fn to_fhir_at<T: Table + ?Sized>(
         root,
         table,
         index,
-        &composition.shown(),
+        &groups::told(composition).shown(),
         Some(composition),
         seams,
         context,

@@ -50,13 +50,13 @@ use crate::engine::identity::base32;
 use crate::engine::seam::identity::FramedDigest;
 
 /// The archetype of an analyte, less its version.
-const ANALYTE: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte";
+pub(super) const ANALYTE: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte";
 
 /// The archetype of a specimen, less its version.
 const SPECIMEN: &str = "openEHR-EHR-CLUSTER.specimen";
 
 /// The archetype of a laboratory result, less its version.
-const RESULT: &str = "openEHR-EHR-OBSERVATION.laboratory_test_result";
+pub(super) const RESULT: &str = "openEHR-EHR-OBSERVATION.laboratory_test_result";
 
 /// The attributes of the openEHR RM that hold the structure of a composition,
 /// down to its clusters.
@@ -248,7 +248,7 @@ fn walk<'v>(
 }
 
 /// Whether `value` is of `archetype`.
-fn holds(value: &Value, archetype: &str) -> bool {
+pub(super) fn holds(value: &Value, archetype: &str) -> bool {
     value
         .get("archetype_node_id")
         .and_then(Value::as_str)

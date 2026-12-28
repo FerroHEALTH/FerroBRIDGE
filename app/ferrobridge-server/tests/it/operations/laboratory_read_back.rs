@@ -34,41 +34,63 @@ const KDS: &str = "kds-laborbericht/KDS_Laborbericht.opt";
 /// The name of a set and the resources it reads a report back as.
 type Read = (&'static str, Vec<Value>);
 
-/// The resources each set reads the report of `bundle` back as, once stored.
-fn read_back(bundle: &Value) -> Result<Vec<Read>, Box<dyn Error>> {
-    let sets = [
-        (
-            "laboratory",
-            map_report(bundle)?,
-            (PROJECT, PROJECT, "ferrobridge_laborbericht.opt"),
-            "ferrobridge_eu_laboratory.context",
-        ),
-        (
-            "annex-x",
-            annex_x_report(bundle)?,
-            (ANNEX_X, EEHRXF_TEMPLATES, KDS),
-            "ferrobridge_ehds_diagnostic_report.context",
-        ),
-    ];
-    let mut read = Vec::new();
-    for (set, stored, files, context) in sets {
-        let stored = stored.map_err(|error| ferrohealth_server::run::chain(&error))?;
-        read.push((set, resources(files, context, &stored.composition)?));
-    }
-    Ok(read)
+/// The project, the templates and the template file of a set.
+type Files = (&'static str, &'static str, &'static str);
+
+/// The files of a set and the context that reads a report with it.
+type Set = (&'static str, Files, &'static str);
+
+/// The two sets that store a laboratory report with panels.
+const SETS: [Set; 2] = [
+    (
+        "laboratory",
+        (PROJECT, PROJECT, "ferrobridge_laborbericht.opt"),
+        "ferrobridge_eu_laboratory.context",
+    ),
+    (
+        "annex-x",
+        (ANNEX_X, EEHRXF_TEMPLATES, KDS),
+        "ferrobridge_ehds_diagnostic_report.context",
+    ),
+];
+
+/// The composition `set` stores the report of `bundle` as.
+fn store(set: &str, bundle: &Value) -> Result<Value, Box<dyn Error>> {
+    let stored = if set == "laboratory" {
+        map_report(bundle)?
+    } else {
+        annex_x_report(bundle)?
+    };
+    let stored = stored.map_err(|error| ferrohealth_server::run::chain(&error))?;
+    Ok(stored.composition)
 }
 
-/// The resources `composition` is read as through `context`.
-fn resources(
+/// The resources each set reads the report of `bundle` back as, once stored.
+fn read_back(bundle: &Value) -> Result<Vec<Read>, Box<dyn Error>> {
+    SETS.into_iter()
+        .map(|(set, files, context)| {
+            let answer = answered(files, context, &store(set, bundle)?)?;
+            Ok((set, resources(&answer)?))
+        })
+        .collect()
+}
+
+/// The Bundle `composition` is read as through `context`.
+fn answered(
     files: (&str, &str, &str),
     context: &str,
     composition: &Value,
-) -> Result<Vec<Value>, Box<dyn Error>> {
+) -> Result<Value, Box<dyn Error>> {
     let answer = to_fhir_in(files, context, composition)?
         .map_err(|error| ferrohealth_server::run::chain(&error))?;
-    let answer =
+    Ok(
         fhir_types::codec::Value::Object(fhir_types::codec::Json::to_json(answer.bundle())?)
-            .to_serde_json(&mut fhir_types::codec::Path::root("Bundle"))?;
+            .to_serde_json(&mut fhir_types::codec::Path::root("Bundle"))?,
+    )
+}
+
+/// The resources of the Bundle `answer`.
+fn resources(answer: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
     Ok(answer["entry"]
         .as_array()
         .ok_or("the answer has entries")?
@@ -124,42 +146,39 @@ fn a_panel_comes_back_as_one_result_that_lists_its_members() -> Result<(), Box<d
 fn two_organisms_come_back_each_with_its_own_antibiotic_result() -> Result<(), Box<dyn Error>> {
     for (set, read) in read_back(&two_organisms()?)? {
         let mut groups = Vec::new();
-        for panel in named(&read, &report(&read)?["result"])? {
-            let mut group: Vec<String> = named(&read, &panel["hasMember"])?
-                .iter()
-                .filter_map(|member| member["valueCodeableConcept"]["coding"][0]["code"].as_str())
-                .map(String::from)
+        for group in named(&read, &report(&read)?["result"])? {
+            // The status of an organism was stored, and is that of its group.
+            assert_eq!("final", group["status"], "{set}: {group}");
+            let value = |one: &Value| one["valueCodeableConcept"]["coding"][0]["code"].clone();
+            let members: Vec<Value> = named(&read, &group["hasMember"])?
+                .into_iter()
+                .map(value)
                 .collect();
-            group.sort();
-            groups.push(group);
+            groups.push(serde_json::json!([value(group), members]).to_string());
         }
         groups.sort();
         assert_eq!(
             groups,
-            [["organism-a", "resistant"], ["organism-b", "susceptible"]],
+            [
+                r#"["organism-a",["resistant"]]"#,
+                r#"["organism-b",["susceptible"]]"#
+            ],
             "{set}"
         );
     }
     Ok(())
 }
 
-/// The ids of the panels the set `annex-x` reads out of `composition`, by the
-/// organism each holds.
+/// The id of the group of `organism` the set `annex-x` reads out of `composition`.
 fn panel_of(composition: &Value, organism: &str) -> Result<String, Box<dyn Error>> {
-    let read = resources(
-        (ANNEX_X, EEHRXF_TEMPLATES, KDS),
-        "ferrobridge_ehds_diagnostic_report.context",
-        composition,
-    )?;
+    let (_, files, context) = SETS[1];
+    let read = resources(&answered(files, context, composition)?)?;
     for panel in named(&read, &report(&read)?["result"])? {
-        let holds = named(&read, &panel["hasMember"])?
-            .iter()
-            .any(|member| member["valueCodeableConcept"]["coding"][0]["code"] == organism);
-        if holds {
+        if panel["valueCodeableConcept"]["coding"][0]["code"] == organism {
             return Ok(panel["id"].as_str().ok_or("an id")?.to_owned());
         }
     }
-    Err(format!("no panel holds {organism}").into())
+    Err(format!("no group is of {organism}").into())
 }
 
 #[test]
@@ -201,13 +220,110 @@ fn alone(bundle: &Value) -> Result<(usize, usize), Box<dyn Error>> {
 }
 
 #[test]
-fn a_result_of_an_organism_is_not_given_alone_and_one_of_a_panel_is() -> Result<(), Box<dyn Error>>
-{
+fn an_organism_and_a_result_of_a_panel_are_given_alone_and_an_antibiotic_is_not()
+-> Result<(), Box<dyn Error>> {
     // An antibiotic result by itself does not name its organism.
-    assert_eq!((0, 4), alone(&two_organisms()?)?);
+    assert_eq!((2, 4), alone(&two_organisms()?)?);
     assert_eq!(
         (5, 5),
         alone(&example("Bundle-BundleHepatitisPanel.json")?)?
     );
+    Ok(())
+}
+
+/// What each event of `composition` says it is: its name, the code of its test,
+/// and the code, the value and the status of each result, sorted.
+fn events(composition: &Value) -> Vec<Value> {
+    let element = |items: &Value, code: &str| {
+        items
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|item| item["archetype_node_id"] == code)
+            .map(|item| item["value"].clone())
+            .unwrap_or_default()
+    };
+    let mut events: Vec<Value> = composition["content"][0]["data"]["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|event| {
+            let items = &event["data"]["items"];
+            let mut results: Vec<String> = items
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|item| item["archetype_node_id"] == ANALYTE)
+                .map(|item| {
+                    ["at0024", "at0001", "at0005"]
+                        .map(|code| element(&item["items"], code)["defining_code"].to_string())
+                        .join(" ")
+                })
+                .collect();
+            results.sort();
+            let test = element(items, "at0005")["defining_code"].clone();
+            serde_json::json!([event["name"]["value"], test, results])
+        })
+        .collect();
+    events.sort_by_cached_key(Value::to_string);
+    events
+}
+
+/// The archetype of one result.
+const ANALYTE: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1";
+
+#[test]
+fn a_report_read_out_and_stored_again_is_the_same_record() -> Result<(), Box<dyn Error>> {
+    for bundle in [
+        two_organisms()?,
+        example("Bundle-BundleHepatitisPanel.json")?,
+    ] {
+        for (set, files, context) in SETS {
+            let first = store(set, &bundle)?;
+            let again = store(set, &answered(files, context, &first)?)?;
+            assert!(events(&first).len() > 1, "{set}: {first}");
+            assert_eq!(events(&first), events(&again), "{set}");
+        }
+    }
+    Ok(())
+}
+
+/// The report of [`two_organisms`] as `set` stores it, with a test name for each
+/// group that none of its results has, as another application may write it.
+fn untold(set: &str) -> Result<Value, Box<dyn Error>> {
+    let mut stored = store(set, &two_organisms()?)?;
+    let events = stored["content"][0]["data"]["events"]
+        .as_array_mut()
+        .ok_or("the events")?;
+    for event in events.iter_mut().skip(1) {
+        let name = event["data"]["items"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .find(|item| item["archetype_node_id"] == "at0005")
+            .ok_or("a test name")?;
+        name["value"]["defining_code"]["code_string"] = Value::from("another-test");
+    }
+    Ok(stored)
+}
+
+#[test]
+fn a_group_whose_own_result_is_not_told_says_so_and_stays_a_group() -> Result<(), Box<dyn Error>> {
+    for (set, files, context) in SETS {
+        let stored = untold(set)?;
+        let answer = answered(files, context, &stored)?;
+        let read = resources(&answer)?;
+        for group in named(&read, &report(&read)?["result"])? {
+            assert!(group["valueCodeableConcept"].is_null(), "{set}: {group}");
+            assert_eq!("unknown", group["status"], "{set}: {group}");
+            assert_eq!(
+                "The record does not say which of these results the others belong to",
+                group["dataAbsentReason"]["text"],
+                "{set}: {group}"
+            );
+            assert_eq!(2, named(&read, &group["hasMember"])?.len(), "{set}");
+        }
+        assert_eq!(events(&stored), events(&store(set, &answer)?), "{set}");
+    }
     Ok(())
 }

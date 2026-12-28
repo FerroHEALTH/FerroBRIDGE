@@ -25,6 +25,9 @@ use std::borrow::Cow;
 
 use fhirconnect::engine::arrival::Place;
 use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::groups::Standing;
+use fhirconnect::engine::traverse::groups::holds_unnamed_panels;
+use fhirconnect::engine::traverse::groups::reads_names;
 use fhirconnect::engine::traverse::occurrence::occurrences;
 use fhirconnect::resolve::program::Program;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -52,6 +55,11 @@ pub struct Entry {
     about_patient: bool,
     /// Whether the condition of the program's context holds at the entry.
     admitted: bool,
+    /// How the entry stands to the results beside it, as a result of a panel.
+    standing: Option<Standing>,
+    /// Whether it is a laboratory report whose panels the record does not tell
+    /// from the report.
+    unnamed_panels: bool,
 }
 
 /// Why the entries of a composition cannot be named.
@@ -93,6 +101,29 @@ impl Entry {
     #[must_use]
     pub const fn is_admitted(&self) -> bool {
         self.admitted
+    }
+
+    /// Returns how the entry stands to the results beside it, `None` for one that
+    /// is no result of a panel.
+    #[must_use]
+    pub const fn standing(&self) -> Option<Standing> {
+        self.standing
+    }
+
+    /// Whether the entry is a laboratory report of several events that no name
+    /// tells apart ([`holds_unnamed_panels`]), where the program reads those names,
+    /// as one with panels that was stored before release 0.0.47.
+    #[must_use]
+    pub const fn has_unnamed_panels(&self) -> bool {
+        self.unnamed_panels
+    }
+
+    /// Whether the entry `part` stands in this one, in the same composition.
+    #[must_use]
+    pub fn surrounds(&self, part: &Self) -> bool {
+        part.pointer
+            .strip_prefix(&self.pointer)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     }
 
     /// Returns the path of the entry.
@@ -309,6 +340,11 @@ pub fn entries_of(
             root: occurrence.root(),
             about_patient: occurrence.is_about_patient(),
             admitted: occurrence.is_admitted(),
+            standing: occurrence.standing(),
+            unnamed_panels: composition
+                .value()
+                .pointer(occurrence.pointer())
+                .is_some_and(|entry| holds_unnamed_panels(entry) && reads_names(program)),
         })
         .collect())
 }
@@ -401,6 +437,8 @@ mod tests {
             root: 0,
             about_patient: true,
             admitted: true,
+            standing: None,
+            unnamed_panels: false,
         }
     }
 
@@ -558,6 +596,8 @@ mod tests {
             root: 0,
             about_patient: true,
             admitted: true,
+            standing: None,
+            unnamed_panels: false,
         };
         assert_eq!("/", root.identity_path());
         assert_eq!(Some(held.value()), root.item(&held));

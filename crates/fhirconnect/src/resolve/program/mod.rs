@@ -379,7 +379,7 @@ impl Program {
                     self.roots().any(|root| {
                         let mut found = Vec::new();
                         let wanted = (&other.resource, node);
-                        creations(root.mappings(), wanted, &shared, None, &mut found);
+                        creations(root.mappings(), wanted, &shared, (false, &[]), &mut found);
                         unconditional(root.preprocessors()) && cover(&found)
                     })
                 })
@@ -413,42 +413,41 @@ fn unconditional(preprocessors: &[Preprocessor]) -> bool {
         .all(|preprocessor| preprocessor.openehr_condition().is_none())
 }
 
-/// Whether a mapping runs out of openEHR whatever the record holds.
-fn always_goes_out(mapping: &Mapping) -> bool {
-    mapping.direction() != Some(Direction::FhirToOpenehr) && mapping.openehr_condition().is_none()
-}
-
-/// Adds to `found` the condition under which each of `mappings`, or a mapping
-/// under one, creates a `resource` of the template node `node` by a model
-/// mapping that is `shared`: `None` where it always does.
+/// Adds to `found` the conditions of the record under which each of `mappings`,
+/// or a mapping under one, hands the template node `node` over to a model mapping
+/// that is `shared` as a `resource`: none where it always does.
 ///
-/// `gate` is the condition around `mappings`. One that stands under two is
-/// passed over, since [`cover`] weighs one.
+/// `gates` are the conditions around `mappings`, and `inside` says whether they
+/// make such a resource.
 fn creations<'m>(
     mappings: &'m [Mapping],
     (resource, node): (&ResourceType, &FlatId),
     shared: &dyn Fn(&MappingName) -> bool,
-    gate: Option<&'m Condition>,
-    found: &mut Vec<Option<&'m Condition>>,
+    (inside, gates): (bool, &[&'m Condition]),
+    found: &mut Vec<Vec<&'m Condition>>,
 ) {
     for mapping in mappings {
         if mapping.direction() == Some(Direction::FhirToOpenehr) {
             continue;
         }
-        let gate = match (gate, mapping.openehr_condition()) {
-            (Some(_), Some(_)) => continue,
-            (around, own) => around.or(own),
-        };
+        let mut gates = gates.to_vec();
+        gates.extend(mapping.openehr_condition());
+        if inside && slots(mapping, node, shared) {
+            found.push(gates);
+            continue;
+        }
+        let wanted = (resource, node);
         match mapping.method() {
             Method::Reference {
                 resource: created,
                 mappings,
-            } => {
-                if created == resource && mappings.iter().any(|held| slots(held, node, shared)) {
-                    found.push(gate);
-                }
-                creations(mappings, (resource, node), shared, gate, found);
-            }
+            } => creations(
+                mappings,
+                wanted,
+                shared,
+                (created == resource, &gates),
+                found,
+            ),
             Method::Slot {
                 preprocessors,
                 mappings,
@@ -460,7 +459,7 @@ fn creations<'m>(
                 ..
             } => {
                 if unconditional(preprocessors) {
-                    creations(mappings, (resource, node), shared, gate, found);
+                    creations(mappings, wanted, shared, (false, &gates), found);
                 }
             }
             Method::Value
@@ -468,42 +467,74 @@ fn creations<'m>(
             | Method::Programmed { .. }
             | Method::Participation { .. } => {}
         }
-        creations(mapping.followed_by(), (resource, node), shared, gate, found);
+        creations(
+            mapping.followed_by(),
+            wanted,
+            shared,
+            (inside, &gates),
+            found,
+        );
     }
 }
 
-/// Whether one of the conditions `found` holds whatever the record says: one is
-/// none at all, or two ask one attribute for the same values, one that it holds
-/// one of them and the other that it holds none.
-fn cover(found: &[Option<&Condition>]) -> bool {
+/// Whether one list of the conditions `found` holds whatever the record says: one
+/// asks nothing, or two conditions share the record between them and the lists
+/// cover each half.
+///
+/// Two do when they ask one attribute for the same values, one that it holds one
+/// of them and the other that it holds none.
+fn cover(found: &[Vec<&Condition>]) -> bool {
+    if found.iter().any(Vec::is_empty) {
+        return true;
+    }
     let of = |operator: ConditionOperator| {
         found
             .iter()
             .flatten()
+            .copied()
             .filter(move |condition| condition.operator() == operator)
     };
-    found.contains(&None)
-        || of(ConditionOperator::OneOf).any(|holds| {
-            of(ConditionOperator::NotOf).any(|holds_none| {
-                holds.attributes() == holds_none.attributes()
-                    && holds.criteria() == holds_none.criteria()
-            })
+    of(ConditionOperator::OneOf).any(|holds| {
+        of(ConditionOperator::NotOf).any(|holds_none| {
+            holds.attributes() == holds_none.attributes()
+                && holds.criteria() == holds_none.criteria()
+                && cover(&given(found, holds, holds_none))
+                && cover(&given(found, holds_none, holds))
         })
+    })
 }
 
-/// Whether `mapping` always hands the template node `node` over to a model
-/// mapping that is `shared`.
+/// Returns the lists of `found` that can hold where `holds` does and `fails` does
+/// not, each with what is left to ask.
+fn given<'m>(
+    found: &[Vec<&'m Condition>],
+    holds: &Condition,
+    fails: &Condition,
+) -> Vec<Vec<&'m Condition>> {
+    found
+        .iter()
+        .filter(|gates| !gates.contains(&fails))
+        .map(|gates| {
+            gates
+                .iter()
+                .copied()
+                .filter(|gate| *gate != holds)
+                .collect()
+        })
+        .collect()
+}
+
+/// Whether `mapping` hands the template node `node` over to a model mapping that
+/// is `shared`, where its own condition holds.
 fn slots(mapping: &Mapping, node: &FlatId, shared: &dyn Fn(&MappingName) -> bool) -> bool {
-    always_goes_out(mapping)
-        && matches!(
-            mapping.method(),
-            Method::Slot { model, preprocessors, .. }
-            | Method::SlotContext { model, preprocessors, .. }
-                if unconditional(preprocessors) && shared(model)
-        )
-        && mapping
-            .openehr()
-            .is_some_and(|target| target.node().flat_id() == node)
+    matches!(
+        mapping.method(),
+        Method::Slot { model, preprocessors, .. }
+        | Method::SlotContext { model, preprocessors, .. }
+            if unconditional(preprocessors) && shared(model)
+    ) && mapping
+        .openehr()
+        .is_some_and(|target| target.node().flat_id() == node)
 }
 
 /// Walks a mapping tree, parents first, through every nesting a method has.

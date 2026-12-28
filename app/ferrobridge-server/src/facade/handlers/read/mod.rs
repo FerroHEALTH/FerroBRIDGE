@@ -35,6 +35,8 @@ use crate::facade::draft;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::Body;
+use crate::facade::handlers::laboratory_group;
+use crate::facade::handlers::laboratory_group::Held;
 use crate::facade::handlers::not_given::NotGiven;
 use crate::facade::handlers::render;
 use crate::facade::handlers::subset;
@@ -44,6 +46,7 @@ use crate::facade::ingest::Refused;
 use crate::facade::ingest::refusal;
 use crate::facade::ingest::refusal::about_another;
 use crate::facade::ingest::refusal::not_admitted;
+use crate::facade::ingest::refusal::of_another_result;
 use crate::facade::orders;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -441,6 +444,16 @@ impl Placed {
         read.goes_out(resource_type, id)?;
         let version = &read.version;
         let entry = entry_named(&self.program, &read.composition, binding, id)?;
+        if !entry.is_admitted() {
+            let held = Held {
+                ehr_id: &self.ehr_id,
+                version,
+                composition: &read.composition,
+            };
+            let named = format!("{resource_type}/{}", id.as_str());
+            let report = laboratory_group::report_of(facade, client, held, &entry).await?;
+            return Err(of_another_result(&named, &report).into());
+        }
         let order = orders::standing_of(
             facade,
             client,
@@ -677,7 +690,8 @@ pub(crate) fn program_of(facade: &Facade, binding: &CompositionBinding) -> Resul
 /// A version that no longer holds the entry holds no such resource, so it is
 /// `404`, and so is an entry about somebody else than the patient or one the
 /// condition of its context does not admit (no specification governs the entry
-/// identity: our own design).
+/// identity: our own design). A laboratory result that belongs to another one is
+/// returned and not admitted, and [`Placed::render`] refuses it by its report.
 fn entry_named(
     program: &Loaded,
     composition: &CanonicalComposition,
@@ -705,7 +719,7 @@ fn entry_named(
         let named = format!("{}/{}", binding.resource_type, id.as_str());
         return Err(about_another(&named).into());
     }
-    if !entry.is_admitted() {
+    if !entry.is_admitted() && entry.standing().is_none() {
         let named = format!("{}/{}", binding.resource_type, id.as_str());
         return Err(not_admitted(&named).into());
     }

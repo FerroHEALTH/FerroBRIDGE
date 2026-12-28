@@ -52,6 +52,9 @@ pub(crate) struct NotGiven {
     entry: String,
     /// The path of the values, where they are below the entry.
     values: Option<String>,
+    /// Whether it is a laboratory report whose panels the record does not tell from
+    /// the report.
+    unnamed_panels: bool,
 }
 
 impl NotGiven {
@@ -86,6 +89,7 @@ impl NotGiven {
             day: day_of(composition),
             entry: entry.path().to_owned(),
             values: values.cloned(),
+            unnamed_panels: entry.has_unnamed_panels(),
         })
     }
 
@@ -95,6 +99,15 @@ impl NotGiven {
         let of = |before: &str, held: Option<&String>| {
             held.map_or_default(|held| format!(" {before} {held}"))
         };
+        if self.unnamed_panels {
+            return issue.diagnosing(format!(
+                "{} is not given: it is of a laboratory report with panels, and the record does not say which of its results belong to which panel. A report is like this when it was stored before release 0.0.47. To make it readable, send the whole report again with PUT to the DiagnosticReport id it has: a POST would store a second report beside this one. Until then, read the entry {} of the composition {}{} in the CDR{more}",
+                self.named.join(", "),
+                self.entry,
+                self.composition,
+                of("of", self.day.as_ref()),
+            ));
+        }
         issue.diagnosing(format!(
             "{} is not given, and no other {} of the same entry is: the entry {} of the composition {}{} holds several values where a resource takes one{}, and nothing says which one holds. Read the whole entry in the CDR{more}",
             self.named.join(", "),

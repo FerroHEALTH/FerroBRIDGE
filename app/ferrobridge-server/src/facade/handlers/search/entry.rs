@@ -98,6 +98,13 @@ pub(super) enum Mapped {
     NotGiven(NotGiven),
 }
 
+impl Mapped {
+    /// Whether the entry answers a resource.
+    pub(super) const fn gives(&self) -> bool {
+        matches!(self, Self::Given(matches) if !matches.is_empty())
+    }
+}
+
 /// Whether every `_id` occurrence of `plan` names `id`.
 pub(super) fn is_asked(plan: &Plan<'_>, id: &FhirResourceId) -> bool {
     plan.named.iter().all(|named| named.contains(id.as_str()))

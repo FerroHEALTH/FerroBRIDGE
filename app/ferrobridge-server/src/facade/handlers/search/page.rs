@@ -6,13 +6,14 @@
 
 use std::collections::BTreeSet;
 
+use fhirconnect::engine::traverse::groups::Standing;
 use fhirconnect::resolve::program::target::Target;
 
 use crate::cdr::CdrClient;
 use crate::facade::Facade;
 use crate::facade::engine::entry::Entry;
+use crate::facade::handlers::laboratory_group::{Groups, Held};
 use crate::facade::handlers::not_given::NotGiven;
-use crate::facade::handlers::search::Plan;
 use crate::facade::handlers::search::drafts;
 use crate::facade::handlers::search::drafts::Drafts;
 use crate::facade::handlers::search::drafts::Known;
@@ -22,6 +23,7 @@ use crate::facade::handlers::search::orders_of;
 use crate::facade::handlers::search::read_row;
 use crate::facade::handlers::search::rows::matched;
 use crate::facade::handlers::search::rows_of;
+use crate::facade::handlers::search::{Plan, Row};
 use crate::facade::reply::Refusal;
 use crate::facade::search::aql;
 use crate::facade::search::bundle::Match;
@@ -37,6 +39,9 @@ pub(super) struct Page {
     pub(super) next: Option<Position>,
     /// The entries its rows hold that match and are not in it.
     pub(super) left_out: LeftOut,
+    /// The laboratory results its rows hold that match and say too little by
+    /// themselves.
+    pub(super) groups: Groups,
     /// The entries that match and are not given, each holding several values where
     /// its resource takes one.
     pub(super) not_given: Vec<NotGiven>,
@@ -53,9 +58,6 @@ pub(super) struct LeftOut {
     pub(super) somebody_else: usize,
     /// Those at a step of their activity that is none their context maps.
     pub(super) another_step: usize,
-    /// Those of a laboratory report that say what they belong to in the report
-    /// alone.
-    pub(super) of_a_group: usize,
     /// Those that are no resource of the type, by any other condition of their
     /// context.
     pub(super) not_admitted: usize,
@@ -69,10 +71,11 @@ impl LeftOut {
             &mut self.somebody_else
         } else if entry.is_admitted() {
             return false;
-        } else if asks(plan, "ism_transition") {
+        } else if matches!(entry.standing(), Some(Standing::Member | Standing::Untold)) {
+            // Counted with the report it is in ([`Groups`]).
+            return true;
+        } else if by_step(plan) {
             &mut self.another_step
-        } else if asks(plan, "laboratory_test_result") {
-            &mut self.of_a_group
         } else {
             &mut self.not_admitted
         };
@@ -84,7 +87,6 @@ impl LeftOut {
     fn add(&mut self, other: Self) {
         self.somebody_else = self.somebody_else.saturating_add(other.somebody_else);
         self.another_step = self.another_step.saturating_add(other.another_step);
-        self.of_a_group = self.of_a_group.saturating_add(other.of_a_group);
         self.not_admitted = self.not_admitted.saturating_add(other.not_admitted);
     }
 }
@@ -134,6 +136,7 @@ async fn page(
         skip: start.skip,
     };
     let mut left_out = LeftOut::default();
+    let mut groups = Groups::default();
     let mut seen = Known::new();
     let mut offset = start.offset;
     for (index, plan) in plans.iter().enumerate().skip(start.declaration) {
@@ -183,10 +186,18 @@ async fn page(
                     if !held.insert((current.version.clone(), entry.ordinal())) {
                         continue;
                     }
+                    let standing = standing_of(plan, &entry);
                     if left_out.takes(plan, &entry) {
+                        groups
+                            .take((facade, client), held_in(&read), (&entry, standing))
+                            .await?;
                         continue;
                     }
                     let mapped = render_entry(facade, client, plan, &read, &entry, &orders).await?;
+                    let standing = standing.filter(|_| mapped.gives());
+                    groups
+                        .take((facade, client), held_in(&read), (&entry, standing))
+                        .await?;
                     if !tally.hold(mapped, &mut current) {
                         return Ok(Page {
                             matches: tally.matches,
@@ -196,6 +207,7 @@ async fn page(
                                 skip: current.answered,
                             }),
                             left_out,
+                            groups,
                             not_given: tally.not_given,
                             seen,
                         });
@@ -214,6 +226,7 @@ async fn page(
         matches: tally.matches,
         next: None,
         left_out,
+        groups,
         not_given: tally.not_given,
         seen,
     })
@@ -260,6 +273,7 @@ pub(super) async fn page_below_drafts<'a>(
             ..position
         });
         answered.left_out.add(last.left_out);
+        answered.groups.add(last.groups);
     }
     Ok(Answered {
         page: answered,
@@ -409,18 +423,37 @@ impl Reading {
     }
 }
 
-/// Whether the condition the context of `plan` takes the entries of its archetype
-/// by reads the `part` of a path: the step of an activity, so one it leaves out is
-/// at another step or at none, or the laboratory result an analyte stands in.
-fn asks(plan: &Plan<'_>, part: &str) -> bool {
+/// Whether the context of `plan` takes the entries of its archetype by the step
+/// of their activity, so one it leaves out is at another step or at none.
+fn by_step(plan: &Plan<'_>) -> bool {
     let condition = plan.program.program().openehr_condition();
     condition.is_some_and(|condition| {
         condition
             .attributes()
             .iter()
             .any(|attribute| match attribute {
-                Target::Openehr(target) => target.path().to_string().contains(part),
+                Target::Openehr(target) => target.path().to_string().contains("ism_transition"),
                 Target::Fhir(_) => false,
             })
     })
+}
+
+/// Returns how `entry` stands to the results beside it where that makes a
+/// difference to the answer: `plan` leaves out the results that belong to another
+/// one, and `entry` is not the one they belong to.
+fn standing_of(plan: &Plan<'_>, entry: &Entry) -> Option<Standing> {
+    entry
+        .standing()
+        .filter(|standing| *standing != Standing::Own)
+        .filter(|_| plan.program.program().openehr_condition().is_some())
+        .filter(|_| entry.is_about_patient())
+}
+
+/// Returns the composition of the row `read`.
+fn held_in(read: &Row) -> Held<'_> {
+    Held {
+        ehr_id: &read.ehr_id,
+        version: &read.version,
+        composition: &read.composition,
+    }
 }

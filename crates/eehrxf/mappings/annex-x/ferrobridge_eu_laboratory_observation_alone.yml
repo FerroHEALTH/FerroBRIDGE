@@ -4,7 +4,9 @@
 # that is found or read by itself, with no report around it. A result that
 # belongs to another one, such as an antibiotic to the organism it was tested
 # on, does not say which, so it is not given alone: the DiagnosticReport gives
-# it beside that organism (no specification governs this: our own design).
+# it beside that organism. The organism is given. The engine finds the two by
+# their code and says so in the `uid` a run reads of an analyte (fhirconnect,
+# engine::traverse::groups; no specification governs this: our own design).
 grammar: FHIRConnect/v1.0.0
 type: extension
 metadata:
@@ -17,9 +19,9 @@ spec:
 
 preprocessor:
   openehrCondition:
-    targetRoot: "$archetype/../.."
-    targetAttribute: "name/value"
+    targetRoot: "$archetype"
+    targetAttribute: "uid/value"
     operator: "not of"
-    criteria: "Result with results of its own"
+    criteria: "ferrobridge:belongs-to-another-result"
 
 mappings: []
