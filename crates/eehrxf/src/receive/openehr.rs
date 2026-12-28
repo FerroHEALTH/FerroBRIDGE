@@ -70,13 +70,13 @@ use openehr_rm::v1_2::data_types::encapsulated::dv_encapsulated::DvEncapsulated;
 use openehr_rm::v1_2::data_types::encapsulated::dv_parsable::DvParsable;
 
 use crate::mapping::Mapping;
-use crate::mappings::Note;
 use crate::receive::ReceivedDocument;
 use crate::receive::ReceivedResources;
 use crate::receive::accounted;
+use crate::receive::comment::comment;
+use crate::receive::comment::commented;
 use crate::receive::left_out::LeftOut;
 use crate::receive::left_out::Standing;
-use crate::receive::reference;
 
 /// The media type of FHIR JSON (<https://hl7.org/fhir/R4/json.html>), the
 /// `DV_PARSABLE.formalism` the original document is kept under.
@@ -90,6 +90,12 @@ pub const DECLARATION: &str = "Elements of the received document this compositio
 /// follows it, separated by `"; "`.
 pub const COMMENT_LEAD: &str = "This composition does not carry these elements of the received \
                                 document, which FEEDER_AUDIT.original_content keeps: ";
+
+/// The status of a document, which a project may account for.
+pub(super) const DOCUMENT_STATUS: &str = "Composition.status";
+
+/// The status of a report.
+const REPORT_STATUS: &str = "DiagnosticReport.status";
 
 /// The value of each declared element.
 pub const NOT_CARRIED: &str = "The composition carries this element of the received document in no \
@@ -243,12 +249,17 @@ impl Mapping {
         whole(transformed.displaced())?;
         let received: Value = serde_json::from_str(original)
             .map_err(|source| ReceiveMappingError::Original { source })?;
-        let not_carried = accounted::not_carried(
+        let mut not_carried = accounted::not_carried(
             &received,
             self.accounted(),
             self.followed(),
             transformed.reads(),
         );
+        let overruled = overruled(transformed.warnings());
+        if overruled.as_deref() == Some(REPORT_STATUS) {
+            // The record holds the status of the document, and not the one of its report.
+            not_carried.retain(|issue| !is_of(issue, DOCUMENT_STATUS));
+        }
         let not_carried: Vec<OperationOutcomeIssue> = left_out
             .iter()
             .map(|one| one.issue(self.note().is_some()))
@@ -256,6 +267,7 @@ impl Mapping {
             .collect();
         let mut lost = self::left_out(transformed.warnings());
         lost.extend(lost_paths(&not_carried));
+        lost.extend(overruled.filter(|path| !lost.contains(path)));
         let response = transformed.into_response();
         let mut outcome = response.outcome().cloned();
         if !not_carried.is_empty() {
@@ -319,6 +331,22 @@ impl Mapping {
             }
         }
     }
+}
+
+/// Whether `issue` names the element at `path`.
+fn is_of(issue: &OperationOutcomeIssue, path: &str) -> bool {
+    let named = issue.expression.first();
+    named.and_then(|named| named.value.as_deref()) == Some(path)
+}
+
+/// Returns the status that `warnings` say the record does not hold, of a document and a report
+/// whose two contradict each other. The run told its sender of it, and the record has to
+/// name it too.
+fn overruled(warnings: &[Warning]) -> Option<String> {
+    warnings
+        .iter()
+        .find(|warning| matches!(*warning.loss(), Loss::Contradicted))
+        .and_then(|warning| warning.location().fhir().map(str::to_owned))
 }
 
 /// Returns the FHIRPath of each entry of a document that `warnings` say was left
@@ -485,84 +513,6 @@ fn declaration(lost: &[String], filled: Vec<Item>) -> Result<ItemStructure, Rece
     .map_err(|source| ReceiveMappingError::Encode { source })?;
     tree.items.get_or_insert_with(Vec::new).extend(filled);
     Ok(ItemStructure::from(tree))
-}
-
-/// Returns the comment of a composition: what a clinician reads of each
-/// resource of `received` that was left out, and each element of `lost` by its
-/// FHIRPath.
-fn commented(left_out: &[LeftOut], lost: &[String], received: &Value) -> String {
-    let entries = received.as_object().map_or_default(reference::entries);
-    let mut lines: Vec<String> = left_out.iter().map(|one| one.told(&entries)).collect();
-    let paths: Vec<String> = lost
-        .iter()
-        .map(|path| {
-            left_out
-                .iter()
-                .find(|one| one.at() == *path)
-                .map_or_else(|| typed(path, received), LeftOut::words)
-        })
-        .collect();
-    lines.push(format!("{COMMENT_LEAD}{}", paths.join("; ")));
-    lines.join("\n")
-}
-
-/// Returns `path`, that of an entry of `received` with the type of its resource:
-/// `Bundle.entry[7] (DocumentReference)`.
-fn typed(path: &str, received: &Value) -> String {
-    let kind = path
-        .strip_prefix("Bundle.entry[")
-        .and_then(|rest| rest.strip_suffix(']')?.parse::<usize>().ok())
-        .and_then(|place| {
-            let entry = received.get("entry")?.as_array()?.get(place)?;
-            entry.get("resource")?.get("resourceType")?.as_str()
-        });
-    kind.map_or_else(|| path.to_owned(), |kind| format!("{path} ({kind})"))
-}
-
-/// Writes the comment `note` declares into `composition`'s
-/// `context/other_context`, saying `text`.
-fn comment(
-    composition: &mut Composition,
-    note: &Note,
-    text: &str,
-) -> Result<(), ReceiveMappingError> {
-    let element: Item = serde_json::from_value(serde_json::json!({
-        "_type": "ELEMENT",
-        "name": {"_type": "DV_TEXT", "value": note.element_name},
-        "archetype_node_id": note.element,
-        "value": {"_type": "DV_TEXT", "value": text},
-    }))
-    .map_err(|source| ReceiveMappingError::Encode { source })?;
-    let context = composition
-        .context
-        .as_deref_mut()
-        .ok_or(ReceiveMappingError::Uncontexted)?;
-    match context.other_context.as_mut() {
-        None => {
-            let mut tree: ItemTree = serde_json::from_value(serde_json::json!({
-                "_type": "ITEM_TREE",
-                "name": {"_type": "DV_TEXT", "value": note.tree_name},
-                "archetype_node_id": note.tree,
-            }))
-            .map_err(|source| ReceiveMappingError::Encode { source })?;
-            tree.items = Some(vec![element]);
-            context.other_context = Some(ItemStructure::from(tree));
-            Ok(())
-        }
-        Some(ItemStructure::ItemTree(tree)) if tree.archetype_node_id == note.tree => {
-            let items = tree.items.get_or_insert_with(Vec::new);
-            let taken = items.iter().any(|item| match item {
-                Item::Element(held) => held.archetype_node_id == note.element,
-                Item::Cluster(held) => held.archetype_node_id == note.element,
-            });
-            if taken {
-                return Err(ReceiveMappingError::CommentTaken);
-            }
-            items.push(element);
-            Ok(())
-        }
-        Some(_) => Err(ReceiveMappingError::CommentTaken),
-    }
 }
 
 impl ReceivedComposition {

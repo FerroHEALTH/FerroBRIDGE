@@ -20,6 +20,10 @@ use crate::engine::traverse::error::EngineError;
 use crate::operations::issues;
 use crate::resolve::select::SelectError;
 
+/// What the sender of a withdrawn resource has to do, which a refusal does not do for it.
+const STILL_STANDS: &str = "; an earlier version that is in the record still stands, so take it \
+                            back there";
+
 /// Why an operation did not answer.
 #[derive(Debug, thiserror::Error)]
 pub enum OperationError {
@@ -120,8 +124,9 @@ pub enum OperationError {
     /// refuted or is only considered.
     #[error(
         "the composition has no place for {}, and without it would say something else than \
-         what was sent, so nothing is stored",
-        turned.iter().map(|one| format!("`{}`", one.path())).collect::<Vec<_>>().join(", ")
+         what was sent, so nothing is stored{}",
+        turned.iter().map(|one| format!("`{}`", one.path())).collect::<Vec<_>>().join(", "),
+        if turned.iter().any(Turned::is_withdrawn) { STILL_STANDS } else { "" }
     )]
     Turned {
         /// Each element that says so.

@@ -350,6 +350,17 @@ fn a_document_that_claims_less_than_its_report_gives_the_record_its_status()
         with_status(document, "DiagnosticReport", "final");
     })?;
     let received = mapping()?.to_openehr(&ReceivedDocument::read(&text)?, &settings())?;
+    for (path, is_named) in [
+        ("DiagnosticReport.status", true),
+        ("Composition.status", false),
+    ] {
+        let named = received.not_carried().contains(&String::from(path));
+        assert_eq!(is_named, named, "{path}: {:?}", received.not_carried());
+        let context = serde_json::from_str::<Value>(received.composition())?["context"].to_string();
+        assert_eq!(is_named, context.contains(path), "{path}: {context}");
+    }
+    let told = serde_json::to_string(&received.outcome())?;
+    assert!(told.contains("contradict each other"), "{told}");
     let content = serde_json::from_str::<Value>(received.composition())?["content"].to_string();
     assert!(content.contains("at0075"), "it is preliminary: {content}");
     assert!(!content.contains("at0076"), "it is not final: {content}");

@@ -52,12 +52,24 @@ const MODIFIER_EXTENSION: &str = "modifierExtension";
 pub struct Turned {
     entry: Option<usize>,
     path: String,
+    is_withdrawn: bool,
 }
 
 impl Turned {
     /// Creates the element at `path` of the resource at the place `entry` of the Bundle.
     pub(super) const fn new(entry: Option<usize>, path: String) -> Self {
-        Self { entry, path }
+        Self {
+            entry,
+            path,
+            is_withdrawn: false,
+        }
+    }
+
+    /// Whether it says that the resource was entered in error, so that an earlier version of
+    /// it should stand no more.
+    #[must_use]
+    pub const fn is_withdrawn(&self) -> bool {
+        self.is_withdrawn
     }
 
     /// Returns the place in the Bundle of the resource the element is of,
@@ -96,7 +108,9 @@ pub fn turned<'a>(
             if said.is_some() && said == status_of(one.resource) {
                 paths.retain(|path| path != REPORT_STATUS);
             }
-            paths.into_iter().map(|path| Turned {
+            let is_in_error = status_of(one.resource) == Some("entered-in-error");
+            paths.into_iter().map(move |path| Turned {
+                is_withdrawn: is_in_error && path.ends_with(".status"),
                 entry: one.entry,
                 path,
             })

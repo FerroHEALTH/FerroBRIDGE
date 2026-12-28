@@ -150,6 +150,7 @@ fn are_a_pair(report: &str, document: &str) -> bool {
         "amended" | "corrected" | "appended" => document == "amended",
         "final" | "cancelled" => document == "final",
         "entered-in-error" => document == "entered-in-error",
+        "unknown" => document != "entered-in-error",
         _ => true,
     }
 }

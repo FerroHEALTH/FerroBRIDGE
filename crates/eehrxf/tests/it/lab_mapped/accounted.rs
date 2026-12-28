@@ -473,3 +473,32 @@ fn a_signer_of_a_received_document_is_named_and_none_names_nothing() -> Result<(
     }
     Ok(())
 }
+
+// NOTE: HL7 Europe Laboratory Report 2.1.0, Observation-resultslab-eu-lab: effective[x] is a dateTime
+// or a Period, and the event of the report holds one point in time (#3631).
+#[test]
+fn the_period_of_a_result_is_named_and_the_time_of_its_report_is_not() -> Result<(), Box<dyn Error>>
+{
+    let mut collected = result();
+    let members = collected.as_object_mut().ok_or("the result")?;
+    members.remove("effectiveDateTime");
+    members.insert(
+        String::from("effectivePeriod"),
+        serde_json::json!({
+            "start": "2026-03-01T07:00:00+01:00", "end": "2026-03-02T07:00:00+01:00"
+        }),
+    );
+    for (sent, count) in [(collected, 1), (result(), 0)] {
+        let composition = received(&sent, &report())?;
+        let canonical: Value = serde_json::from_str(composition.composition())?;
+        let named = (composition.not_carried().iter())
+            .filter(|path| *path == "Observation.effective")
+            .count();
+        assert_eq!(count, named, "{:?}", composition.not_carried());
+        let told = (comments(&canonical).iter())
+            .filter(|comment| comment.to_string().contains("Observation.effective"))
+            .count();
+        assert_eq!(count, told, "the reader is told: {canonical}");
+    }
+    Ok(())
+}

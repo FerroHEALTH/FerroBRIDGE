@@ -37,7 +37,7 @@ pub(super) const ASSUMED: [(&str, &[&str]); 11] = [
 /// clinical status reads as one that is there now, so each code that ends it does too.
 /// A visit that is still to come reads as one that took place. A specimen that is used up was one,
 /// and what was found in it stands.
-pub(super) const NEGATED: [(&str, &[&str]); 10] = [
+pub(super) const NEGATED: [(&str, &[&str]); 11] = [
     (
         "AllergyIntolerance.clinicalStatus",
         &["inactive", "resolved"],
@@ -46,6 +46,7 @@ pub(super) const NEGATED: [(&str, &[&str]); 10] = [
         "AllergyIntolerance.verificationStatus",
         &["refuted", "entered-in-error"],
     ),
+    ("Composition.status", &["entered-in-error"]),
     (
         "Condition.clinicalStatus",
         &["inactive", "remission", "resolved"],

@@ -91,8 +91,12 @@ fn about<'a>(
             document.get("code")?,
             None,
         )),
-        "MedicationStatement" => {
-            let path = "MedicationStatement.medication";
+        kind @ ("MedicationRequest" | "MedicationStatement") => {
+            let path = if kind == "MedicationRequest" {
+                "MedicationRequest.medication"
+            } else {
+                "MedicationStatement.medication"
+            };
             if let Some(concept) = document.get("medicationCodeableConcept") {
                 return Some((path, worded("medicine"), concept, None));
             }
@@ -157,6 +161,13 @@ mod tests {
                 (
                     format!(r#"{{"resourceType":"AllergyIntolerance","code":{concept}}}"#),
                     "AllergyIntolerance.code",
+                ),
+                (
+                    format!(
+                        r#"{{"resourceType":"MedicationRequest",
+                            "medicationCodeableConcept":{concept}}}"#
+                    ),
+                    "MedicationRequest.medication",
                 ),
                 (
                     format!(

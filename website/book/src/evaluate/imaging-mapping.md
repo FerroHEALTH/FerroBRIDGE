@@ -100,6 +100,14 @@ to. `Mapping::to_openehr` maps the document's report into one composition
 of the imaging template and keeps the document as received in the
 composition's `FEEDER_AUDIT.original_content`.
 
+The record holds one status, for the document and its report. When the two contradict each other
+it takes the one that claims less, so a `preliminary` document around a `final` report is stored
+as a preliminary report. The answer and the comment of the record name the status that is not
+held. A document or a report that is `entered-in-error` is refused, and so is a `cancelled` report.
+
+The other elements of the document's header, its key images and its PDF stay in the original
+content alone. The answer and the comment name each one.
+
 The archetype holds one report identifier. A report in a
 `BundleReportEuImaging` that the assembly wrote carries the document's
 identifier beside its own, so the run keeps one, declares the other lost,

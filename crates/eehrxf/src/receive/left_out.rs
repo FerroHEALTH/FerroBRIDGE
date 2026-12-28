@@ -211,7 +211,8 @@ impl Standing {
     }
 
     /// Takes the entry at `at` out of the sections, the reports and the panels that
-    /// list it, and returns the place of each panel it was the last member of.
+    /// list it, out of the reports it is the specimen of and the document it is the stay
+    /// of, and returns the place of each panel it was the last member of.
     ///
     /// Any other reference to it stays, so a resource that needs it is not
     /// stored as if it had never named it.
@@ -231,10 +232,12 @@ impl Standing {
                 for section in &mut composition.section {
                     unlisted(section, &url);
                 }
+                composition.encounter.take_if(|stay| names(stay, &url));
             }
             match entry.resource {
                 Some(Resource::DiagnosticReport(ref mut report)) => {
                     report.result.retain(|result| !names(result, &url));
+                    report.specimen.retain(|specimen| !names(specimen, &url));
                 }
                 Some(Resource::Observation(ref mut panel)) => {
                     let listed = !panel.has_member.is_empty();

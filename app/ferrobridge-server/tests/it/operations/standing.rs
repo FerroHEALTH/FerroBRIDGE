@@ -20,7 +20,7 @@ use fhirconnect::engine::outcome::Loss;
 use fhirconnect::operations::error::OperationError;
 use serde_json::{Value, json};
 
-use super::laboratory::{ANNEX_X, EEHRXF_TEMPLATES, Mapped, map_in};
+use super::laboratory::{ANNEX_X, EEHRXF_TEMPLATES, Mapped, each_way, example, map_in};
 
 /// A weight.
 fn weight() -> Value {
@@ -327,6 +327,35 @@ fn a_problem_and_a_medicine_in_words_are_stored_and_told() -> Result<(), Box<dyn
                 assert!(!said.contains("synthetic"), "a value is told: {said}");
             }
         }
+    }
+    Ok(())
+}
+
+/// R4 specimen-status: an `unsatisfactory` specimen "cannot be used because of a quality issue",
+/// and the template has a place that says so (#3599).
+#[test]
+fn a_report_of_an_unsatisfactory_specimen_is_stored_with_it() -> Result<(), Box<dyn Error>> {
+    let with = |status: &str| -> Result<Value, Box<dyn Error>> {
+        let mut bundle = example("Bundle-SimpleChemistryResultReport.json")?;
+        for entry in bundle["entry"].as_array_mut().ok_or("the entries")? {
+            if entry["resource"]["resourceType"] == "Specimen" {
+                entry["resource"]["status"] = json!(status);
+            }
+        }
+        Ok(bundle)
+    };
+    for (way, run) in each_way(&with("unsatisfactory")?)? {
+        let composition = run
+            .map_err(|error| format!("{way}: {}", ferrohealth_server::run::chain(&error)))?
+            .composition
+            .to_string();
+        assert!(
+            composition.contains(r#""code_string":"unsatisfactory""#),
+            "{way}: {composition}"
+        );
+    }
+    for (way, run) in each_way(&with("entered-in-error")?)? {
+        refused_for(run, "Specimen.status", way)?;
     }
     Ok(())
 }
