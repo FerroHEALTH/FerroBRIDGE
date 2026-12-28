@@ -369,7 +369,7 @@ impl Face {
         for error in &mut errors {
             error.text = printable(&error.text);
         }
-        let reason = answer::reason(settled);
+        let reason = answer::reason(settled).or_else(|| answer::unnamed::reason(settled, tally));
         tracing::info!(
             ack = code.as_str(),
             reason = reason.map(|(reason, _)| reason),
@@ -708,9 +708,21 @@ pub(super) fn printable(text: &str) -> String {
 /// kept as text is named beside an `AA` too.
 pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
     let (code, mut errors) = answer::acknowledgment(settled);
-    errors.splice(0..0, answer::visits::unattended(settled, tally));
-    errors.splice(0..0, answer::unnamed::told(code, settled, tally));
+    let results = answer::unnamed::refused(settled, tally);
+    let lacking = results.into_iter();
+    let lacking: Vec<ack::Error> = lacking
+        .chain(answer::visits::unattended(settled, tally))
+        .collect();
+    // NOTE: HL7 v2.5.1 §2.9.2.2: a sender repeats what is answered AR, and what lacks a clinician
+    // is refused each time, so it is an AE and holds up no other message.
+    let code = if lacking.is_empty() {
+        code
+    } else {
+        Code::Error
+    };
+    errors.splice(0..0, lacking);
     if code == Code::Accept {
+        errors.splice(0..0, answer::unnamed::warned(tally));
         // First, so that nobody reads the answer as one to a message that is stored whole.
         errors.splice(0..0, tally.held.iter().map(HeldBack::told));
         errors.extend(answer::vaccinations::kept_as_text(&tally.beside));

@@ -833,32 +833,51 @@ you connect the sender:
   `commit_composition` grant with the origin `device` and that same issuer. The system then
   stands as the composer with MSH-3 as its identifier, and the visit is stored.
 
-When the CDR refuses a visit all the same, the message is answered `AE` with code `101` at
-EVN-5 and PV1-7, followed by what the CDR said. A death the message tells still reaches the
+Make the grant first and set `device_identifier_issuer` after it. With the setting alone, FerroEHR
+takes the system for a health professional when the client has a grant with the origin `relay`.
+When the client has only a grant with the origin `device`, it refuses the visit until the issuer
+is that of the grant.
+
+When the CDR refuses a visit all the same, for its content or since the grant is missing (`403`),
+the message is answered `AE` with code `101` at
+EVN-5 and PV1-7, followed by what the CDR said, and the failures queue lists it as
+`clinician-not-named`. Send it again once the grant and the setting are there. A death the message tells still reaches the
 patient index.
 
 ### A result that names no clinician
 
-HL7 makes the responsible observer (OBX-16) and the ordering provider (ORC-12, OBR-16) of a
+HL7 makes the interpreter of a report (OBR-32), the responsible observer (OBX-16) and the ordering
+provider (ORC-12, OBR-16) of a
 result optional. When the order of a result names none of them and the message names no operator
 (EVN-5), the result is stored with the system that sent it (MSH-3) in the place of its composer.
 No clinician is made up: the record says that nobody stated the author, and a read over FHIR
 shows none. The performing organisation (OBX-23) is stored when the message names it.
 
 The message is answered `AA`, with one warning (`W`) that names the OBR-16 of each such order, or
-the OBX-16 of a result that stands in no order.
+the OBX-16 of a result that stands in no order. Somebody named in a PRT segment is not read, so
+such a message counts as one that names nobody.
+
+Set `device_identifier_issuer` in the source also when your CDR asks for no professional. Without it
+somebody who reads the CDR directly sees a name alone, such as `LAB`, and nothing that says it is a
+system and no person.
 
 - A correction, a repeat and a result in dispute find such a report by its order numbers, as they
   find any other.
 - A report keeps the composer it has. A correction that names nobody takes no clinician away, and
-  an ordering provider in a later message does not take the place of the system. A responsible
-  observer (OBX-16) does, since the message then states who is responsible.
+  an ordering provider in a later message does not take the place of the system. An interpreter
+  (OBR-32) or a responsible observer (OBX-16) does, since the message then states who is responsible.
+- So a responsible observer stays the author of a report whose value a later message without a name
+  corrects, although they did not report the new value.
+- HL7 does not say whether a person wrote the text of a result. A conclusion of pathology or
+  imaging sent as `ORU` without a name is stored under the system too, so let the sender fill OBR-32.
 
 Which settings a CDR that asks for a professional needs is the same as for
 [a visit](#a-visit-that-names-no-clinician): `device_identifier_issuer` in the source, and in
-FerroEHR a `commit_composition` grant with the origin `device` and that issuer. Without them such a
-CDR refuses the result, and the message is answered `AE` with code `101` at the same fields,
-followed by what the CDR said.
+FerroEHR a `commit_composition` grant with the origin `device` and that issuer, the grant first.
+Without the grant or without the setting such a CDR refuses the result. The message is then
+answered `AE` with code `101` at the same fields, followed by what the CDR said, and listed as
+`clinician-not-named`. With the setting and a `relay` grant alone, FerroEHR stores the system as if
+it were the health professional.
 
 This holds for a result alone. A letter (`MDM`), and an order with an `OBX`, that name nobody are
 answered `AE`: a person writes the one and asks for the other. That the system stands in is
@@ -1112,7 +1131,7 @@ accepts again; it never stops the bridge.
    every place that names it, without the name, and the record does not hold it. Let the
    laboratory send the results of each in an order (OBR) of its own.
    The composer is the person the message names, from the first of TXA-9,
-   RXA-10, OBX-16, TXA-5, ORC-12, OBR-16 and EVN-5 (`XCN`: the given and family name, XCN.1 as
+   RXA-10, OBR-32, OBX-16, TXA-5, ORC-12, OBR-16 and EVN-5 (`XCN`: the given and family name, XCN.1 as
    the identifier in the namespace XCN.9: its namespace id, or its universal id such as
    `urn:oid:2.999.8` when it names none), never the committer. With an
    assigning authority (XCN.9) the composer also carries XCN.1 as an
@@ -1120,8 +1139,13 @@ accepts again; it never stops the bridge.
    for the professional finds one. An answer over FHIR names them as the
    author only when the message says that they are responsible for its content:
    who wrote a document (TXA-9), who gave a vaccination (RXA-10), the
-   responsible observer of a result (OBX-16), or in an order (`ORM`, `OML`, `RDE`
+   principal interpreter of a report (OBR-32) or else the responsible observer of a result
+   (OBX-16), or in an order (`ORM`, `OML`, `RDE`
    and the other orders of chapter 4) the ordering provider (ORC-12, OBR-16).
+   OBR-32 names a person in the subcomponents of its first component
+   (`INT-1&Interpreter&Ines&&&&&&NORTHLAB`), and it is read in a report alone: HL7 calls who stands
+   there responsible for the report content (v2.5.1 §7.4.1.32), and an observer responsible for one
+   observation (§7.4.2.16).
    A letter (`MDM`) reads TXA-5 before OBX-16, and neither states its author: who observed
    a part of a letter did not write it.
    The ordering provider of a result, a letter or a vaccination asked for it,
@@ -1147,8 +1171,8 @@ accepts again; it never stops the bridge.
    further one, without the name.
    Without one, a letter or a visit takes the names of the one order in its message, and with
    several orders of none. None of those is the author of the letter.
-   A report has one author: the first responsible observer (OBX-16) among its results.
-   For each other person those results name, in a repetition of the field too, the `AA`
+   A report has one author: its interpreter (OBR-32), or else the first responsible observer
+   (OBX-16) among its results. For each other person those results name, in a repetition of the field too, the `AA`
    carries one `ERR` of severity `W`, whose ERR-2 repeats for every place that names them
    (HL7 v2.5.1 §2.15.5.2), and the record does not hold that name. Results of
    another time become a report of their own, with the observer of those results.
@@ -1412,7 +1436,7 @@ ERR-8.
 | The OID of the assigning authority is in `patient_domains` and has no type `ISO`, and its name is registered for another system ([an OID without its type](#an-oid-without-its-type)) | `AE` | `207` at the number |
 | MSH-10 empty | `AE` | `101` at MSH-10 |
 | A letter (`MDM`) or an order with an `OBX` whose message names no clinician, from a sender that is no device | `AE` | `101` at OBX^1^16 |
-| A [result that names no clinician](#a-result-that-names-no-clinician), which the CDR refuses for its content | `AE` | `101` at the OBR-16 of its order |
+| A [result that names no clinician](#a-result-that-names-no-clinician), which the CDR refuses for its content or for a missing grant (`400`, `403`, `422`) | `AE` | `101` at the OBR-16 of its order, with the setting and the grant to make. A [visit](#a-visit-that-names-no-clinician) is answered the same at EVN-5 and PV1-7 |
 | The time of a result, its order or its specimen (OBX-14, OBR-7, OBR-8, SPM-17) is there and is no time | `AE` | `102` at that field. One OBX-14 beside other results holds back [its own result alone](#a-message-stored-in-part) |
 | A result, a vaccination or a document is dated after its message, or a vaccination before the birth of the patient ([times](#times-without-a-time-zone)) | `AE` | `207` at that field, and nothing is committed |
 | A health care facility no listed sender names | `AE` | `207` at its field |
@@ -1421,7 +1445,7 @@ ERR-8.
 | The status of a report or a vaccination, or the yes or no of PID-24 or PID-30, that the terminology server has no translation for | `AE` | `103` at its field |
 | The terminology server refused or did not answer a translation | `AR` | `207` |
 | The terminology server holds none of HL7's table maps, or has not said so yet | `AR` | `207` |
-| The CDR failed, was unreachable, timed out, or refused the bridge's credentials (`5xx`, `401`, `403`, `407`, `408`, `429`) | `AR` | `207` |
+| The CDR failed, was unreachable, timed out, or refused the bridge's credentials (`5xx`, `401`, `403`, `407`, `408`, `429`), but for a `403` to a message that names no clinician | `AR` | `207` |
 
 An `AR` asks the sender to resend later; an `AE` says the message itself cannot
 be taken as it is. The ERR-8 text is printable ASCII,

@@ -35,6 +35,9 @@ const OMAR: &str = "OBS-7^Observer^Omar^^^^^^NORTHLAB";
 /// The observer of another one.
 const EVA: &str = "OBS-8^Observer^Eva^^^^^^NORTHLAB";
 
+/// Who interpreted a report, as the first component of an `NDL` names one.
+const INES: &str = "INT-1&Interpreter&Ines&&&&&&NORTHLAB";
+
 /// The operator who keyed the event in.
 const OPERATOR: &str = "EVN||20260925143000+0200|||OP-1^Operator^Olive";
 
@@ -49,6 +52,11 @@ pub(super) fn request(filler: &str, provider: &str) -> String {
     format!(
         "OBR|1|PLACED-1|{filler}|PANEL^Synthetic panel^L|||20260925120000+0200|||||||||{provider}|||||||||F"
     )
+}
+
+/// The OBR of [`request`] whose principal result interpreter (OBR-32) is `interpreter`.
+fn interpreted(filler: &str, provider: &str, interpreter: &str) -> String {
+    format!("{}|||||||{interpreter}", request(filler, provider))
 }
 
 /// An OBX of the test `code` at the `minute` of one o'clock, whose responsible
@@ -500,6 +508,40 @@ async fn a_report_that_names_nobody_reads_as_having_no_author() -> Result<(), Bo
             assert!(!read.contains(shown), "a read shows no {shown}: {read}");
         }
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn who_interpreted_a_report_is_its_author() -> Result<(), Box<dyn Error>> {
+    let (ack, reports) = answered(&[
+        interpreted("FILLED-1", "", &format!("{INES}^20260925130000+0200")),
+        result("1111-1", "30000", ""),
+        interpreted("FILLED-2", DANA, INES),
+        result("2222-2", "30000", OMAR),
+        interpreted("FILLED-3", DANA, INES),
+        result("3333-3", "30000", "INT-1^Interpreter^Ines^^^^^^NORTHLAB"),
+    ])
+    .await?;
+    let ines = |filler| (Some(filler), Some("Ines Interpreter"), true);
+    assert_eq!(
+        vec![ines("FILLED-1"), ines("FILLED-2"), ines("FILLED-3")],
+        recorded(&reports)
+    );
+    for report in &reports {
+        assert_eq!(
+            json!([{"_type": "DV_IDENTIFIER", "issuer": "NORTHLAB", "id": "INT-1", "type": "XCN"}]),
+            report["composer"]["identifiers"],
+            "her number and who gave it"
+        );
+    }
+    let errors = segments(&ack, "ERR");
+    let [error] = errors.as_slice() else {
+        return Err(format!("one warning: {ack}").into());
+    };
+    assert!(
+        error.contains("|OBX^2^16|") && error.contains("|W|"),
+        "the observer of the second report is another person: {ack}"
+    );
     Ok(())
 }
 

@@ -19,6 +19,7 @@ use ferrobridge_hl7v2::parse::Field;
 use ferrobridge_hl7v2::parse::Location;
 use ferrobridge_hl7v2::parse::Message;
 use ferrobridge_hl7v2::parse::Parsed;
+use ferrobridge_hl7v2::parse::Repetition;
 use ferrobridge_hl7v2::parse::Segment;
 use ferrobridge_hl7v2::parse::authority::Authority;
 use fhirconnect::engine::origin::ItemId;
@@ -246,10 +247,7 @@ pub fn performing_organisation(segments: &[&Segment]) -> Option<Party> {
 /// (XON.10, or XON.3 where an older sender puts it), with the facility names
 /// the identifier gives, issued by its assigning authority (XON.6) or, when it
 /// names none, by `fallback_issuer`.
-fn organisation(
-    xon: &ferrobridge_hl7v2::parse::Repetition,
-    fallback_issuer: Option<&str>,
-) -> Option<(Party, Vec<Sender>)> {
+fn organisation(xon: &Repetition, fallback_issuer: Option<&str>) -> Option<(Party, Vec<Sender>)> {
     let part = |position: usize| {
         xon.component(position)
             .and_then(|component| component.subcomponent(1))
@@ -326,18 +324,26 @@ const NAMESPACE: &str = "namespace";
 /// is responsible for its content before who only stands in for them.
 ///
 /// The first are the originator of a document (TXA-9), who gave a vaccination
-/// (RXA-10) and the responsible observer of a result (OBX-16). Then come who
-/// performed what a document describes (TXA-5), the ordering provider (ORC-12,
-/// OBR-16) and the operator of the event (EVN-5). Each is an `XCN`.
-const CLINICIANS: [(&str, usize); 7] = [
+/// (RXA-10), who interpreted a report ([`INTERPRETER`]) and the responsible observer of a
+/// result (OBX-16). Then come who performed what a document describes (TXA-5), the ordering
+/// provider (ORC-12, OBR-16) and the operator of the event (EVN-5). Each is an `XCN`, but for
+/// the interpreter.
+// NOTE: HL7 v2.5.1 §7.4.1.32, OBR-32 "is responsible for the report content", as the composer of
+// openEHR RM EHR IM is; §7.4.2.16, OBX-16 is responsible for one observation, so it comes after.
+const CLINICIANS: [(&str, usize); 8] = [
     ("TXA", 9),
     ("RXA", 10),
+    INTERPRETER,
     ("OBX", 16),
     ("TXA", 5),
     ("ORC", 12),
     ("OBR", 16),
     ("EVN", 5),
 ];
+
+/// The principal result interpreter of a report (OBR-32), an `NDL` whose first component
+/// names them. An order asks for a report and holds none, so nobody reads it there.
+const INTERPRETER: (&str, usize) = ("OBR", 32);
 
 /// The fields a document message names its composer in, in the order they are read.
 ///
@@ -379,22 +385,23 @@ pub(super) fn is_order(message: &Message) -> bool {
 // own design.
 fn is_author(segment: &str, position: usize, code: &str) -> bool {
     match (segment, position) {
-        ("TXA", 9) | ("RXA", 10) => true,
+        ("TXA", 9) | ("RXA", 10) | INTERPRETER => true,
         ("OBX", 16) => code != DOCUMENT,
         ("ORC" | "OBR", _) => ORDERS.contains(&code),
         _ => false,
     }
 }
 
-/// The `GENERIC_ID.scheme` a clinician's identifier is written under, the
-/// `XCN` data type it was read from (our own design).
+/// The `GENERIC_ID.scheme` a clinician's identifier is written under, the `XCN` data type.
+/// The `CNN` of an interpreter has the same parts, and one person has one identifier
+/// whichever field names them (our own design).
 const XCN: &str = "XCN";
 
-/// Returns the clinician `message` names, from the first of TXA-9, RXA-10,
+/// Returns the clinician `message` names, from the first of TXA-9, RXA-10, OBR-32,
 /// OBX-16, TXA-5, ORC-12, OBR-16 and EVN-5 that names one. A document message
-/// (`MDM`) has TXA-5 before OBX-16.
+/// (`MDM`) has TXA-5 before OBX-16, and neither it nor an order has OBR-32.
 ///
-/// Only the first three, or in an order ORC-12 or OBR-16, state the composer; any
+/// Only the first four, or in an order ORC-12 or OBR-16, state the composer; any
 /// other of them fills it in ([`Composer::stated`]), and so does OBX-16 in a
 /// document message. An OBX beside an RXA is no
 /// result ([`carries_results`]), so its observer is never the composer of the
@@ -418,6 +425,7 @@ pub fn clinician(message: &Message) -> Option<Composer> {
 pub(super) fn clinician_of(message: &Message, segments: &[&Segment]) -> Option<Composer> {
     let code = message.message_type(1).unwrap_or_default();
     let results = carries_results(message);
+    let is_order = is_order(message);
     let read: &[(&str, usize)] = if code == DOCUMENT {
         &OF_A_DOCUMENT
     } else {
@@ -425,12 +433,18 @@ pub(super) fn clinician_of(message: &Message, segments: &[&Segment]) -> Option<C
     };
     read.iter()
         .filter(|(id, _)| results || *id != "OBX")
+        .filter(|field| !is_order || **field != INTERPRETER)
         .find_map(|(id, position)| {
+            let one = if (*id, *position) == INTERPRETER {
+                interpreter
+            } else {
+                person
+            };
             let named = segments
                 .iter()
                 .filter(|segment| segment.id() == *id)
                 .filter_map(|segment| segment.field(*position)?.repetitions().first())
-                .find_map(person)?;
+                .find_map(one)?;
             Some(Composer {
                 stated: is_author(id, *position, code),
                 ..named
@@ -440,13 +454,30 @@ pub(super) fn clinician_of(message: &Message, segments: &[&Segment]) -> Option<C
 
 /// Returns the clinician an `XCN` names, stated as nothing: which field it is
 /// says what they are responsible for.
-pub(super) fn person(xcn: &ferrobridge_hl7v2::parse::Repetition) -> Option<Composer> {
-    let part = |component: usize, sub: usize| {
-        xcn.component(component)
-            .and_then(|component| component.subcomponent(sub))
-    };
-    let id = part(1, 1);
-    let name = [part(3, 1), part(2, 1)]
+pub(super) fn person(xcn: &Repetition) -> Option<Composer> {
+    let part = |component: usize, sub: usize| xcn.component(component)?.subcomponent(sub);
+    let authority = authority(|sub| part(9, sub));
+    party([part(1, 1), part(2, 1), part(3, 1)], authority, part(13, 1))
+}
+
+/// Returns the clinician the first component of an `NDL` names, stated as nothing.
+// NOTE: HL7 v2.5.1 §7.4.1.32: the parts of the name are subcomponents, the number first and the
+// authority from the ninth on, and every version from 2.3 to 2.8.2 has them in the same places.
+fn interpreter(ndl: &Repetition) -> Option<Composer> {
+    let named = ndl.component(1)?;
+    let part = |sub: usize| named.subcomponent(sub);
+    let authority = authority(|sub| part(sub.checked_add(8)?));
+    party([part(1), part(2), part(3)], authority, None)
+}
+
+/// Returns the clinician with the number, the family name and the given name of `parts`,
+/// whose number `authority` gave and has the identifier type code `kind`.
+fn party(
+    [id, family, given]: [Option<&str>; 3],
+    authority: Option<String>,
+    kind: Option<&str>,
+) -> Option<Composer> {
+    let name = [given, family]
         .into_iter()
         .flatten()
         .collect::<Vec<&str>>()
@@ -456,7 +487,6 @@ pub(super) fn person(xcn: &ferrobridge_hl7v2::parse::Repetition) -> Option<Compo
     } else {
         name
     };
-    let authority = authority(|sub| part(9, sub));
     Some(Composer {
         name,
         stated: false,
@@ -469,7 +499,7 @@ pub(super) fn person(xcn: &ferrobridge_hl7v2::parse::Repetition) -> Option<Compo
             .zip(authority)
             .map(|(id, authority)| ItemId {
                 id: id.to_owned(),
-                kind: part(13, 1).unwrap_or(XCN).to_owned(),
+                kind: kind.unwrap_or(XCN).to_owned(),
                 issuer: Some(authority),
             })
             .into_iter()

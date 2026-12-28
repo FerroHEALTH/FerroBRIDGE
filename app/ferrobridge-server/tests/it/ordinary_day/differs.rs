@@ -9,14 +9,6 @@ use super::Differs;
 /// never add one to get a change through.
 pub(super) const DIFFERS: &[Differs] = &[
     Differs {
-        name: "lab-no-requester",
-        issue: 3645,
-        because: "names no clinician",
-        answer: "AE E@OBX-16",
-        record: &[],
-        person: "",
-    },
-    Differs {
         name: "lab-text-in-lines",
         issue: 3646,
         because: "",

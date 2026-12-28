@@ -48,6 +48,20 @@ impl Laboratory {
     }
 }
 
+/// Checks that `ack` has one warning, that nobody is named, and calls nothing stored.
+fn only_told_that_nobody_is_named(ack: &str) -> Result<(), Box<dyn Error>> {
+    let errors = segments(ack, "ERR");
+    let [error] = errors.as_slice() else {
+        return Err(format!("one warning: {ack}").into());
+    };
+    assert!(
+        error.contains("|OBR^1^16|") && error.contains("|W|"),
+        "{ack}"
+    );
+    assert!(!error.contains("they are stored"), "{ack}");
+    Ok(())
+}
+
 /// The potassium of [`PANEL`] corrected, beside the sodium as it was.
 fn corrected() -> Vec<super::Analyte> {
     vec![
@@ -78,14 +92,56 @@ async fn a_correction_that_names_nobody_takes_no_clinician_away() -> Result<(), 
         return Ok(());
     };
     laboratory.accepted(PANEL).await?;
-    laboratory.takes_unnamed(CORRECTED).await?;
+    let ack = laboratory.takes_unnamed(CORRECTED).await?;
     assert_eq!((String::from("2"), corrected()), laboratory.report().await?);
     assert_eq!(
         (String::from("Dana Doctor"), false),
         laboratory.author().await?,
         "who ordered it still stands in for the author"
     );
-    Ok(())
+    only_told_that_nobody_is_named(&ack)
+}
+
+#[tokio::test]
+async fn an_observer_stays_the_author_of_what_a_correction_without_a_name_changed()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory
+        .accepted(Oru {
+            observer: "OBS-1^Observer^Olga^^^^^^NORTHLAB",
+            ..PANEL
+        })
+        .await?;
+    let ack = laboratory.takes_unnamed(CORRECTED).await?;
+    assert_eq!((String::from("2"), corrected()), laboratory.report().await?);
+    assert_eq!(
+        (String::from("Olga Observer"), true),
+        laboratory.author().await?,
+        "the report keeps the author it has, also for the new value"
+    );
+    only_told_that_nobody_is_named(&ack)
+}
+
+#[tokio::test]
+async fn a_result_taken_back_without_a_name_is_not_said_to_be_stored() -> Result<(), Box<dyn Error>>
+{
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.takes_unnamed(PANEL).await?;
+    let ack = laboratory
+        .takes_unnamed(Oru {
+            results: &[(POTASSIUM, "5.4", "D")],
+            ..CORRECTED
+        })
+        .await?;
+    assert_eq!(
+        vec![analyte(SODIUM, 140.0, "Final")],
+        laboratory.report().await?.1
+    );
+    only_told_that_nobody_is_named(&ack)
 }
 
 #[tokio::test]

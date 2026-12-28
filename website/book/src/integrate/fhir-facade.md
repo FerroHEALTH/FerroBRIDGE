@@ -908,7 +908,8 @@ resource has to name them. A create without a requester is stored and not refuse
 has an element for the author, the outcome of the write and of `$validate` holds an informational
 issue that names it, says that nobody stated it and that the resource can name it.
 
-The responsible observer an HL7 v2 message names (OBX-16) is stated, and is answered, and so is the
+The interpreter (OBR-32) or else the responsible observer (OBX-16) of a report that an HL7 v2 message
+names is stated, and is answered, and so is the
 ordering provider (ORC-12, OBR-16) of a message without results. The ordering provider of a result,
 the operator who keyed in the event (EVN-5), a device that sends its own results and the system that
 stands in when a result or a visit names nobody are not

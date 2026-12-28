@@ -1,5 +1,10 @@
 - **A laboratory result that names no clinician is stored, and no longer refused.** The system that
   sent it (MSH-3) stands in the place of its author, no clinician is made up, and the `AA` has one
-  warning that says so. A CDR that asks for a professional, such as FerroEHR, needs
-  `device_identifier_issuer` in the source and a `device` grant for the same issuer. A letter or an
-  order that names nobody is still refused.
+  warning that says so. A CDR that asks for a professional, such as FerroEHR, needs a
+  `commit_composition` grant with the origin `device`, and after it `device_identifier_issuer` in the
+  source with the issuer of that grant. A letter or an order that names nobody is still refused.
+- **Who interpreted a report (OBR-32) is its author,** before the observer of a single result
+  (OBX-16) and who ordered it. An observer who is another person is named in a warning.
+- **A result or a visit that names no clinician and that the CDR may not take (`403`) is answered
+  `AE`,** so the sender does not repeat it without end. The answer names the grant and the setting,
+  and the failures queue lists the message as `clinician-not-named`.

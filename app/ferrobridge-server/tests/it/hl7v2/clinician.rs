@@ -131,9 +131,10 @@ fn who_ordered_or_keyed_in_is_an_author_only_where_the_message_says_so()
     const REQUEST: &str = "OBR|1|PLC-1||2345-7^Glucose^LN||||||||||||DR-1^Doctor^Dana";
     const RESULT: &str = "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F";
     const OBSERVED: &str = "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F|||||OBS-7^Observer^Omar";
+    const INTERPRETED: &str = "OBR|1|PLC-1||2345-7^Glucose^LN||||||||||||DR-1^Doctor^Dana||||||||||||||||INT-1&Interpreter&Ines^20260925";
     const LETTER: &str = "TXA|1|CN|TX|20260925120000+0200|DR-3^Performer^Pia";
     const WRITTEN: &str = "TXA|1|CN|TX|20260925120000+0200|DR-3^Performer^Pia||||DR-2^Writer^Wim";
-    let cases: [(&str, &[&str], Named); 17] = [
+    let cases: [(&str, &[&str], Named); 21] = [
         (
             "ADT^A01^ADT_A01",
             &[OPERATOR],
@@ -182,6 +183,27 @@ fn who_ordered_or_keyed_in_is_an_author_only_where_the_message_says_so()
             "ORU^R01^ORU_R01",
             &[OPERATOR, OBSERVED],
             Some(("Omar Observer", true)),
+        ),
+        // Who interpreted a report is responsible for it, and an observer for one result of it.
+        (
+            "ORU^R01^ORU_R01",
+            &[ORDER, INTERPRETED, RESULT],
+            Some(("Ines Interpreter", true)),
+        ),
+        (
+            "ORU^R01^ORU_R01",
+            &[OPERATOR, INTERPRETED, OBSERVED],
+            Some(("Ines Interpreter", true)),
+        ),
+        (
+            "OML^O21^OML_O21",
+            &[ORDER, INTERPRETED, RESULT],
+            Some(("Dana Doctor", true)),
+        ),
+        (
+            "MDM^T02^MDM_T02",
+            &[INTERPRETED, "TXA|1|CN|TX"],
+            Some(("Dana Doctor", false)),
         ),
         ("VXU^V04^VXU_V04", &[ORDER], Some(("Dana Doctor", false))),
         (
@@ -338,6 +360,53 @@ async fn the_system_of_such_a_result_is_identified_as_a_device_by_the_issuer_of_
         );
     }
     running.stop().await
+}
+
+/// Sends `message` to a face whose CDR answers a contribution `403`, and returns the answer.
+async fn ungranted(message: &[u8]) -> Result<String, Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    let contribution = format!("/ehr/{EHR_ID}/contribution");
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(contribution))
+        .respond_with(ResponseTemplate::new(403))
+        .with_priority(1)
+        .mount(&running.cdr)
+        .await;
+    let ack = running.send(message).await?;
+    running.stop().await?;
+    Ok(ack)
+}
+
+#[tokio::test]
+async fn a_cdr_that_grants_no_act_of_a_system_is_told_as_that() -> Result<(), Box<dyn Error>> {
+    let ack = ungranted(&edited("MSG-CLIN-403", |text| text.replace(ORDERING, ""))?).await?;
+    assert_eq!(
+        vec![String::from("MSA|AE|MSG-CLIN-403")],
+        segments(&ack, "MSA"),
+        "a sender does not repeat an AE: {ack}"
+    );
+    let errors = segments(&ack, "ERR");
+    let first = errors.first().ok_or("an error")?;
+    for part in [
+        "|OBR^1^16|",
+        "commit_composition",
+        "device_identifier_issuer",
+    ] {
+        assert!(first.contains(part), "the first error has {part}: {ack}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_403_to_a_message_that_names_a_clinician_stays_an_ar() -> Result<(), Box<dyn Error>> {
+    let ack = ungranted(&oru_r01("MSG-CLIN-NAMED")).await?;
+    assert_eq!(
+        vec![String::from("MSA|AR|MSG-CLIN-NAMED")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    assert!(!ack.contains("commit_composition"), "{ack}");
+    Ok(())
 }
 
 #[tokio::test]

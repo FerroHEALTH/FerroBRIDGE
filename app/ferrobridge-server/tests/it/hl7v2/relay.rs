@@ -499,3 +499,33 @@ async fn a_result_that_names_no_clinician_commits_as_an_act_of_the_system_that_s
     );
     serving.stop().await
 }
+
+#[tokio::test]
+async fn a_cdr_whose_grant_lacks_the_system_refuses_it_once_and_the_answer_names_the_grant()
+-> Result<(), Box<dyn Error>> {
+    if !ferrobridge_testkit::containers::e2e_enabled() {
+        return Ok(());
+    }
+    let (provider, access) = issuing().await?;
+    let cdr = node(&provider, &["device"]).await?;
+    // The source names no issuer, so the CDR sees no device in the composer.
+    let (serving, _pix) = face(&cdr, &provider, std::collections::BTreeMap::new()).await?;
+    let message = String::from_utf8(result(
+        "NORTHLAB",
+        "MSG-UNGRANTED-N1",
+        "synthetic-north-0004",
+        "NORTHWARD",
+        "DR-N",
+    ))?
+    .replace("DR-N^Doctor^Dana^^^^^^NORTHLAB", "");
+    let ack = send_as(&serving, &NORTHLAB, message.as_bytes()).await?;
+    assert_eq!(Some("MSA|AE|MSG-UNGRANTED-N1"), msa(&ack), "{ack}");
+    for named in ["`commit_composition`", "`device_identifier_issuer`"] {
+        assert!(ack.contains(named), "the answer names {named}: {ack}");
+    }
+    assert!(
+        device_acts(cdr.base_url(), &access).await?.is_empty(),
+        "nothing is stored"
+    );
+    serving.stop().await
+}
