@@ -211,8 +211,8 @@ pub fn leaves_out(standing: &Value, next: &Value) -> bool {
 type Coded<'v> = (Option<&'v str>, &'v str);
 
 /// Returns how often the laboratory entries in `node` hold each event, by its test
-/// name, and each result, by that and its analyte name.
-fn counted(node: &Value) -> BTreeMap<(Option<Coded<'_>>, Option<Option<Coded<'_>>>), usize> {
+/// name, and each result, by that and its analyte name after it.
+fn counted(node: &Value) -> BTreeMap<Vec<Option<Coded<'_>>>, usize> {
     let mut found = BTreeMap::new();
     for (_, report) in reports(node) {
         for event in events(report) {
@@ -220,9 +220,9 @@ fn counted(node: &Value) -> BTreeMap<(Option<Coded<'_>>, Option<Option<Coded<'_>
             let results = items(event)
                 .iter()
                 .filter(|item| holds(item, ANALYTE))
-                .map(|result| Some(code_in(items_of(result), "at0024")));
-            for held in std::iter::once(None).chain(results) {
-                let count: &mut usize = found.entry((test, held)).or_default();
+                .map(|result| vec![test, code_in(items_of(result), "at0024")]);
+            for held in std::iter::once(vec![test]).chain(results) {
+                let count: &mut usize = found.entry(held).or_default();
                 *count = count.saturating_add(1);
             }
         }
