@@ -205,9 +205,9 @@ impl<'d> Resolved<'d> {
                         && covered.insert(index)
                         && let Some(resource) = self.resource(index)
                     {
-                        left.extend(resource.iter().map(|(_, member)| (index, member)));
+                        left.extend(resource.values().map(|member| (index, member)));
                     }
-                    left.extend(members.iter().map(|(_, member)| (holder, member)));
+                    left.extend(members.values().map(|member| (holder, member)));
                 }
                 Value::Array(items) => left.extend(items.iter().map(|item| (holder, item))),
                 Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
