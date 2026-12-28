@@ -22,6 +22,8 @@ use super::reports::{answered, nodes, order};
 use super::{face_settings, segments};
 use crate::operations::hl7v2_laboratory_out::observations_of;
 
+mod specimen_source;
+
 /// The coding system of the sender `LAB` at `NORTHLAB` that names none.
 const OF_THE_SENDER: &str = "https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local/LAB/NORTHLAB";
 

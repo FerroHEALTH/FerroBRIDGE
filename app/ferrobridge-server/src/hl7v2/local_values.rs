@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The coded values (OBX-5) and the specimen types (SPM-4) a message gives by a code of its
+//! The coded values (OBX-5) and the specimen types (SPM-4, OBR-15) a message gives by a code of its
 //! sender alone: one without a coding system, or with `L`.
 //!
 //! Each is kept as it was sent, its name as the text and its code under the coding system
@@ -30,12 +30,16 @@ use crate::hl7v2::edit::{entries_of, resource_of};
 use crate::hl7v2::local_codes::{LOCAL, complete, own_code};
 use crate::hl7v2::origin;
 use crate::hl7v2::said::component;
+use crate::hl7v2::untold::fields::SOURCE;
 
 /// The value of a result, in OBX and in the `Observation`.
 const VALUE: (usize, &str) = (5, "valueCodeableConcept");
 
-/// The type of a specimen, in SPM.
+/// The type of a specimen, in SPM. An order has it in the first component of [`SOURCE`].
 const TYPE: usize = 4;
+
+/// The component of [`SOURCE`] with the body site of the specimen.
+const SITE: usize = 4;
 
 /// The types of a coded value (OBX-2).
 pub(super) const CODED: [&str; 4] = ["CE", "CF", "CNE", "CWE"];
@@ -48,21 +52,22 @@ const TABLE: &str = "http://terminology.hl7.org/CodeSystem/v2-0487";
 const NAMES: [usize; 3] = [9, 2, 5];
 
 /// What the sender is told of a code that names no coding system.
-pub(super) const WITHOUT_SYSTEM: &str = "this code names no coding system, so it is kept as this sender's own, with its name if it has one. Name the system in the third component: `L` for your own code, `HL70487` for a specimen type of HL7. Or the receiving site sets `test_code_system` once, which ends this warning";
+pub(super) const WITHOUT_SYSTEM: &str = "this code names no coding system, so it is kept as this sender's own, with its name if it has one. Name the system in the third component: `L` for your own code, `HL70487` for a specimen type of HL7. In an order (OBR-15) that is the third part between `&`: `BLD&Whole blood&HL70487`. Or the receiving site sets `test_code_system` once, which ends this warning";
 
 /// What the sender is told of a code of its own without a name, when nothing else is said of
 /// it.
-pub(super) const WITHOUT_NAME: &str = "this value is a code of this sender's own without a name, so a reader sees the code alone: send its name in the second component";
+pub(super) const WITHOUT_NAME: &str = "this value is a code of this sender's own without a name, so a reader sees the code alone: send its name in the second component, and in an order (OBR-15) in the second part of the first (`BLD&Whole blood`)";
 
 /// What the sender is told of a specimen type whose code is none in FHIR.
 // NOTE: FHIR R4 §2.24.0.1, `code`: no whitespace at its beginning or end, and no more than one
 // space in a row.
-pub(super) const NO_CODE: &str = "the code of this specimen type begins or ends with a space or has two in a row, so the code is not stored. The type is stored with its name, or with the code as a text when it has no name: send the code without these spaces";
+pub(super) const NO_CODE: &str = "the code of this specimen type or body site begins or ends with a space or has two in a row, so the code is not stored. The type or the site is stored with its name, or with the code as a text when it has no name: send the code without these spaces";
 
 /// The type of each specimen as it was sent, by the `fullUrl` of the specimen: the code of the
-/// sender with its name and `L`, or what the maps wrote of any other. Behind it are the ways an
-/// earlier release remembers the same type: as the maps wrote it, without the code, and as the
-/// code of [`TABLE`] with the same letters.
+/// sender with its name and `L`, or what the maps wrote of any other, [`spelled`] one way.
+/// Behind it are the ways an earlier release remembers the same type: as the maps wrote it,
+/// without the code, and as the code of [`TABLE`] with the same letters. A `null` says that the
+/// order names the specimen itself (OBR-15), of which an earlier release stored no type.
 pub(super) type Types = BTreeMap<String, Vec<Value>>;
 
 /// What the bridge did to the values and the specimen types of a message.
@@ -73,7 +78,7 @@ pub(super) struct Named {
     pub(super) types: Types,
 }
 
-/// The type of a specimen as the message has it.
+/// The type of a specimen, or its body site, as the message has it.
 struct Type<'m> {
     /// Where it stands.
     at: Location,
@@ -90,6 +95,12 @@ impl Type<'_> {
     fn is_own(&self) -> bool {
         self.system.is_none_or(|system| system == LOCAL)
     }
+
+    /// Whether it is written as it was sent: a code of the sender alone, and one that is none in
+    /// FHIR, which the maps leave out, so that its coding would be refused.
+    fn is_kept(&self) -> bool {
+        self.is_own() || Code::check(self.code).is_err()
+    }
 }
 
 /// Gives each coded value and specimen type of `bundle` that has a code of the sender alone
@@ -102,6 +113,7 @@ pub(super) fn name(
     (system, knows_the_sender): (&str, bool),
 ) -> Named {
     let types = types(message);
+    let sites = of_orders(message, SITE);
     let mut found = Types::new();
     let mut places = values(message, tally);
     let mut no_code = Vec::new();
@@ -123,39 +135,39 @@ pub(super) fn name(
                 }
             }
             Some("Specimen") => {
-                let Some(Value::Object(kind)) = resource.get_mut("type") else {
-                    continue;
-                };
-                let is_from = |one: &&Type<'_>| {
+                let is_of_an_order = tally.about.carried.iter().any(|carried| {
+                    let from = (&*carried.segment, carried.field);
+                    *carried.full_url == *url && from == ("OBR", SOURCE)
+                });
+                if is_of_an_order {
+                    found.insert(url.clone(), vec![Value::Null]);
+                }
+                let is_from = |one: &Type<'_>, path: &str| {
                     tally.about.carried.iter().any(|carried| {
                         *carried.full_url == *url
                             && carried.segment == one.at.segment
                             && carried.sequence == one.at.sequence
                             && Some(carried.field) == one.at.field
-                            && carried.path.starts_with("Specimen.type")
+                            && carried.path.starts_with(path)
                     })
                 };
-                let Some(sent) = types.iter().find(is_from) else {
-                    continue;
-                };
-                found.insert(url, ways(kind, sent));
-                // The maps leave a code out that is none in FHIR, and a coding without it is
-                // refused.
-                if !sent.is_own() && Code::check(sent.code).is_ok() {
-                    continue;
+                let site = |one: &&Type<'_>| is_from(one, "Specimen.collection.bodySite");
+                if let Some(sent) = sites.iter().filter(|one| one.is_kept()).find(site)
+                    && let Some(Value::Object(collection)) = resource.get_mut("collection")
+                    && let Some(Value::Object(kind)) = collection.get_mut("bodySite")
+                {
+                    keep(kind, sent, system, (&mut places, &mut no_code));
                 }
-                let told = if state(kind, sent, system) {
-                    &mut places
-                } else {
-                    &mut no_code
+                let Some(Value::Object(kind)) = resource.get_mut("type") else {
+                    continue;
                 };
-                let is_told = told.iter().any(|one: &Place| one.at == sent.at);
-                if !is_told {
-                    told.push(Place {
-                        at: sent.at.clone(),
-                        names_no_system: sent.system.is_none(),
-                        has_a_name: sent.name.is_some(),
-                    });
+                let sent = types.iter().find(|one| is_from(one, "Specimen.type"));
+                let Some(sent) = sent else {
+                    continue;
+                };
+                found.entry(url).or_default().extend(ways(kind, sent));
+                if sent.is_kept() {
+                    keep(kind, sent, system, (&mut places, &mut no_code));
                 }
             }
             _ => {}
@@ -202,6 +214,29 @@ fn told((places, no_code): (Vec<Place>, Vec<Place>), knows_the_sender: bool) -> 
 fn of_the_sender(holder: &mut BTreeMap<String, Value>, system: &str) {
     if let Some(Value::Object(value)) = holder.get_mut(VALUE.1) {
         complete(value, system, &BTreeMap::new());
+    }
+}
+
+/// Makes `kind`, the type or the body site of a specimen, the one that was `sent`, with its
+/// code under `system`, and notes its place once: among `places`, or in `no_code` when the code
+/// cannot be stored.
+fn keep(
+    kind: &mut BTreeMap<String, Value>,
+    sent: &Type<'_>,
+    system: &str,
+    (places, no_code): (&mut Vec<Place>, &mut Vec<Place>),
+) {
+    let told = if state(kind, sent, system) {
+        places
+    } else {
+        no_code
+    };
+    if told.iter().all(|one| one.at != sent.at) {
+        told.push(Place {
+            at: sent.at.clone(),
+            names_no_system: sent.system.is_none(),
+            has_a_name: sent.name.is_some(),
+        });
     }
 }
 
@@ -255,13 +290,36 @@ fn ways(mapped: &BTreeMap<String, Value>, sent: &Type<'_>) -> Vec<Value> {
     };
     let tabled = (String::from("coding"), coding(&bare, TABLE));
     ways.push(Value::Object(BTreeMap::from([tabled])));
-    let mut each: Vec<Value> = Vec::new();
+    let mut each: Vec<Value> = ways.first().map(spelled).into_iter().collect();
     for way in ways {
         if !each.contains(&way) {
             each.push(way);
         }
     }
     each
+}
+
+/// Returns `value`, a type or a body site, with its names in small letters and each blank in them
+/// made one, so that `Liquor`, `liquor` and `Liquor ` are one specimen. It is what a specimen is
+/// known by and never what is stored. No specification governs this: our own design.
+pub(super) fn spelled(value: &Value) -> Value {
+    match value {
+        Value::Object(members) => {
+            let members = members.iter().map(|(name, value)| {
+                let value = match value {
+                    Value::String(words) if ["text", "display"].contains(&name.as_str()) => {
+                        let words: Vec<&str> = words.split_whitespace().collect();
+                        Value::String(words.join(" ").to_lowercase())
+                    }
+                    _ => spelled(value),
+                };
+                (name.clone(), value)
+            });
+            Value::Object(members.collect())
+        }
+        Value::Array(items) => Value::Array(items.iter().map(spelled).collect()),
+        _ => value.clone(),
+    }
 }
 
 /// Returns the place of each coded value of `message` that is stored and has a code of the
@@ -318,6 +376,34 @@ fn types(message: &Message) -> Vec<Type<'_>> {
             });
         }
     }
+    found.extend(of_orders(message, 1));
+    found
+}
+
+/// Returns what each order of `message` says of its specimen in the component `component` of
+/// [`SOURCE`], a type or a body site, that has a code.
+fn of_orders(message: &Message, component: usize) -> Vec<Type<'_>> {
+    let mut found = Vec::new();
+    let orders = message.segments().iter().filter(|one| one.id() == "OBR");
+    for (sequence, order) in (1_usize..).zip(orders) {
+        let source = order
+            .field(SOURCE)
+            .and_then(|field| field.repetitions().first());
+        // NOTE: HL7 v2.5.1 chapter 2A, `SPS`: components 1 and 4 are of the type CWE, so its
+        // parts are subcomponents.
+        let source = source.and_then(|source| source.component(component));
+        let part = |position| source?.subcomponent(position);
+        if let Some(code) = part(1) {
+            let mut at = Location::segment("OBR", sequence).with_field(SOURCE);
+            (at.repetition, at.component) = (Some(1), Some(component));
+            found.push(Type {
+                at,
+                code,
+                name: part(2),
+                system: part(3),
+            });
+        }
+    }
     found
 }
 
@@ -331,7 +417,7 @@ mod tests {
     use ferrobridge_hl7v2::parse::lex::lex;
     use fhir_types::codec::Value;
 
-    use super::{NO_CODE, Named, WITHOUT_NAME, WITHOUT_SYSTEM, name};
+    use super::{NO_CODE, Named, WITHOUT_NAME, WITHOUT_SYSTEM, name, spelled};
     use crate::hl7v2::answer::tally::Tally;
 
     /// The coding system of the sender.
@@ -387,7 +473,8 @@ mod tests {
             assert_eq!(json(&stored), kind, "{sent}");
             let ways = named.types.get("urn:s").expect("its ways");
             let table = json(&TABLED.replace("LIQ", "WANG"));
-            assert_eq!(&vec![json(local), json(bare), table], ways, "{sent}");
+            let known = spelled(&json(local));
+            assert_eq!(&vec![known, json(local), json(bare), table], ways, "{sent}");
         }
     }
 
@@ -404,8 +491,9 @@ mod tests {
             let (kind, named) = named(sent, mapped, false);
             assert_eq!(json(&stored), kind, "{sent}");
             let ways = named.types.get("urn:s").expect("its ways");
-            let expected: Vec<Value> = expected.map(json).into();
-            assert_eq!(&expected, ways, "{sent}");
+            let mut known = vec![spelled(&json(local))];
+            known.extend(expected.into_iter().map(json));
+            assert_eq!(&known, ways, "{sent}");
         }
         let own = local.replace(r#""L""#, r#""99LAB""#);
         for (sent, mapped, expected) in [
@@ -415,9 +503,34 @@ mod tests {
             let (kind, named) = named(sent, mapped, false);
             assert_eq!(json(mapped), kind, "{sent}");
             assert!(named.told.is_empty(), "{sent}");
-            let expected: Vec<Value> = expected.into_iter().map(json).collect();
+            let mut expected: Vec<Value> = expected.into_iter().map(json).collect();
+            let first = spelled(&expected[0]);
+            if first != expected[0] {
+                expected.insert(0, first);
+            }
             assert_eq!(Some(&expected), named.types.get("urn:s"), "{sent}");
         }
+    }
+
+    #[test]
+    fn another_spelling_of_a_name_is_known_as_the_same_type_and_another_word_is_not() {
+        let first = |sent: &str| {
+            let (kind, named) = named(sent, r#"{"text":"as sent"}"#, false);
+            let ways = named.types.get("urn:s").expect("its ways");
+            (kind, ways.first().cloned())
+        };
+        let (stored, known) = first("LIQ^Liquor");
+        for same in ["LIQ^liquor", "LIQ^Liquor ", "LIQ^ LIQUOR^L"] {
+            assert_eq!(known, first(same).1, "{same}");
+        }
+        for other in ["LIQ^Ascites", "LIQ^Li quor", "CSF^Liquor", "liq^Liquor"] {
+            assert_ne!(known, first(other).1, "{other}");
+        }
+        let stored = serde_json::to_string(&stored).expect("JSON");
+        assert!(
+            stored.contains(r#""display":"Liquor""#),
+            "as it was sent: {stored}"
+        );
     }
 
     #[test]

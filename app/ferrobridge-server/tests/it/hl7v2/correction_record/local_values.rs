@@ -141,6 +141,28 @@ async fn another_name_or_another_code_is_another_specimen_type() -> Result<(), B
 }
 
 #[tokio::test]
+async fn another_spelling_of_a_specimen_type_is_one_type_and_another_word_is_not()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let value = ("SA^S. aureus", "F");
+    for (control, minute, kind, reports) in [
+        ("ORU-1", 10, "LIQ^Liquor", 1),
+        ("ORU-2", 20, "LIQ^ liquor", 1),
+        ("ORU-3", 30, "LIQ^Liquor ^L", 1),
+        ("ORU-4", 40, "LIQ^Ascites", 2),
+    ] {
+        laboratory
+            .taken(&coded(control, minute, value, kind))
+            .await?;
+        let versions = laboratory.report_versions().await?;
+        assert_eq!(reports, versions.len(), "{kind}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_coded_value_that_is_held_back_is_never_called_stored() -> Result<(), Box<dyn Error>> {
     let Some((laboratory, _queue, _state)) = listing().await? else {
         return Ok(());

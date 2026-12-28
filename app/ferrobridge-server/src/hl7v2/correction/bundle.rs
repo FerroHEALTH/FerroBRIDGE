@@ -11,7 +11,7 @@ use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
 
 use super::read::{codes, withdrawn_without_value};
-use crate::hl7v2::local_values::Types;
+use crate::hl7v2::local_values::{Types, spelled};
 use crate::identity::placed::Digest;
 use crate::identity::result::{Frame, ResultRecord};
 use crate::identity::store::Store;
@@ -123,9 +123,13 @@ fn matched<'c, 'b: 'c>(
 ///
 /// A specimen is known by its identifiers, or by all it says when it has none,
 /// and is told of element by element, so that one left empty says nothing. Its type is
-/// digested as the maps wrote it, which `types` holds: the system the bridge gives its code
+/// digested as `types` holds it: the system the bridge gives its code
 /// says nothing more of the specimen. A code with `L` and one without a system are one type,
 /// so of the ways to write it the one is taken that is among those that `stood`.
+///
+/// The specimen an order names itself (OBR-15) was stored by an earlier release without what
+/// that field says of it ([`OF_A_SOURCE`]), and `types` says so by a way that is `null`. When
+/// that one `stood` and the whole one did not, it is the same specimen, which now says more.
 pub(super) fn frame(
     store: &dyn Store,
     (bundle, types, stood): (&Value, &Types, &BTreeSet<Digest>),
@@ -153,17 +157,21 @@ pub(super) fn frame(
         let told: BTreeMap<String, Digest> = elements(specimen)
             .filter_map(|(name, value)| {
                 let written = url.and_then(|url| types.get(url));
-                let Some(written) = written.filter(|_| name == TYPE) else {
-                    return Some((name, digest(value)?));
-                };
-                let mut ways = written.iter().filter_map(digest);
-                let first = ways.next()?;
-                let told = if stood.contains(&first) {
-                    first
-                } else {
-                    ways.find(|way| stood.contains(way)).unwrap_or(first)
-                };
-                Some((name, told))
+                let is_of_an_order = written.is_some_and(|ways| ways.contains(&Value::Null));
+                let of_the_source = is_of_an_order && OF_A_SOURCE.contains(&name.as_str());
+                let written = written.filter(|_| name == TYPE).into_iter().flatten();
+                let ways = written.filter(|way| **way != Value::Null);
+                let ways: Vec<Digest> = ways.filter_map(digest).collect();
+                let known = ways.iter().find(|way| stood.contains(way));
+                let told = known.or(ways.first()).cloned();
+                let told = told.or_else(|| {
+                    if of_the_source {
+                        digest(&spelled(value))
+                    } else {
+                        digest(value)
+                    }
+                });
+                told.map(|told| (name, told))
             })
             .collect();
         let named = ["identifier", "accessionIdentifier"]
@@ -172,8 +180,19 @@ pub(super) fn frame(
         let id = if let Some(identifier) = named {
             digest(identifier)?
         } else {
-            let all: Vec<String> = told.values().map(Digest::to_string).collect();
-            Digest::of(&store.digest(FRAME, &all.join(":")))
+            let by_all_but = |left_out: &[&str]| {
+                let told = told
+                    .iter()
+                    .filter(|(name, _)| !left_out.contains(&name.as_str()));
+                let all: Vec<String> = told.map(|(_, one)| one.to_string()).collect();
+                Digest::of(&store.digest(FRAME, &all.join(":")))
+            };
+            let whole = by_all_but(&[]);
+            let written = url.and_then(|url| types.get(url));
+            let was_bare = written.is_some_and(|ways| ways.contains(&Value::Null));
+            let bare = was_bare.then(|| by_all_but(&OF_A_SOURCE));
+            let bare = bare.filter(|bare| stood.contains(bare) && !stood.contains(&whole));
+            bare.unwrap_or(whole)
         };
         Some((id, told))
     };
@@ -208,16 +227,20 @@ pub(super) fn frame(
 /// The element of a specimen that is its type.
 const TYPE: &str = "type";
 
-/// Returns the digest of each specimen type the reports of `record` hold, as [`frame`] took
-/// it.
-pub(super) fn types_in(record: &ResultRecord) -> BTreeSet<Digest> {
+/// The elements of a specimen that the maps write from the specimen source of an order
+/// (OBR-15), as [`elements`] names them.
+const OF_A_SOURCE: [&str; 3] = [TYPE, "collection.method", "collection.bodySite"];
+
+/// Returns the digest of each specimen the reports of `record` hold and of its type, as
+/// [`frame`] took them.
+pub(super) fn specimens_in(record: &ResultRecord) -> BTreeSet<Digest> {
     let reports = [&record.reports, &record.withdrawn, &record.unfound];
     let specimens = reports
         .into_iter()
         .flatten()
-        .flat_map(|report| report.frame.specimens.values());
-    let types = specimens.filter_map(|told| told.get(TYPE));
-    types.cloned().collect()
+        .flat_map(|report| &report.frame.specimens);
+    let digests = specimens.flat_map(|(id, told)| [Some(id), told.get(TYPE)]);
+    digests.flatten().cloned().collect()
 }
 
 /// Returns the status of `resource` when it says that it was corrected.

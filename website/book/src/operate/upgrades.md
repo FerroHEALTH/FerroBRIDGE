@@ -340,6 +340,10 @@ two laboratories was one code. A code without a system refused its report. From 
 - **Reports that are stored keep what they have,** and one that is sent again is known again. When your
   terminology server is not FerroTERM and gives the name of a code with its translation, a report whose
   specimen type has a code of the table and was sent with `L` or another system can be stored twice.
+- **The specimen that an order names itself (OBR-15) gets its type, method and body site.** Reports
+  that are stored have none, and one that is sent again [is the one that
+  stands](hl7v2-face.md#the-specimen-in-the-order-itself-obr-15). To see on a stored report whether
+  it was blood or urine, let the laboratory send it as a correction that holds the whole report.
 
 ### Laboratory reports with panels (0.0.47)
 

@@ -405,7 +405,25 @@ table 0487 in the second triplet, behind one of the laboratory, is not stored.
   specimen types, also when `test_code_system` keeps the one of its tests: ask for both.
 - **A code means something only with its field and its test.** `K` can be potassium as a test and
   Klebsiella as a value.
-- The specimen type in the order itself (OBR-15) is not stored, with or without a coding system.
+
+#### The specimen in the order itself (OBR-15)
+
+An order without an `SPM` segment can name its specimen in OBR-15, as older laboratories do:
+`BLD&Whole blood^^Venous^ARM&Left arm`. The type (OBR-15.1), the collection method (OBR-15.3) and
+the body site (OBR-15.4) are stored, and a type or a site without a coding system is stored as the
+one of SPM-4 above: the name of the laboratory is shown, and its code stands under the sender.
+
+- **The parts of the type stand between `&`.** `BLD^Whole blood^HL70070` says that whole blood is
+  the additive (OBR-15.2), so a doctor sees `BLD`, and the sender is told that OBR-15.2 and
+  OBR-15.3 are not stored. Let the laboratory send `BLD&Whole blood&HL70487`.
+- **Another spelling is the same specimen.** `Liquor`, `liquor` and `Liquor ` are one type, here and
+  in SPM-4, so an order sent again gives no second report. Another word is another specimen.
+- **An `SPM` goes first.** Nothing of OBR-15 is stored beside one. The sender is told when the
+  order names another type or body site than the `SPM`, and when it says something the `SPM`
+  leaves out.
+- **A report that an earlier release stored has no type.** The same report sent again is the one
+  that stands: no second report, and nothing in the failures queue. The `AA` says that the type is
+  not stored. It comes with a correction (OBX-11 `C`) that holds the whole report.
 
 ## Try a message before a sender goes live
 
@@ -1417,7 +1435,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | A reference range (OBX-7) | Its result is stored without it |
 | Fields of an order that change how its result is read: the volume (OBR-9), the danger code (OBR-12), the clinical information (OBR-13), the reason (OBR-31), the comment of the collector (OBR-39), the modifier of the procedure (OBR-45), and what the placer and the filler add to the test, such as its side or the position of the patient (OBR-46, OBR-47) | The record does not hold the field, also when the rest of the segment is stored |
 | Who a comment is from (NTE-2) in a code that is none of HL7 table 0105 (`L`, `P`, `O`), and the kind of comment (NTE-4) other than a remark (`RE`) | As above. The text of the comment is stored |
-| The additives, the modifier of the body site, such as the side, and the modifier of the collection method in the specimen source of an order (OBR-15.2, OBR-15.5, OBR-15.6) | As above. The warning names the component |
+| The additives, the modifier of the body site, such as the side, and the modifier of the collection method in the specimen source of an order (OBR-15.2, OBR-15.5, OBR-15.6), and its type, method and body site (OBR-15.1, OBR-15.3, OBR-15.4) when they are not stored | As above. The warning names the component. [Beside an `SPM`](#the-specimen-in-the-order-itself-obr-15) it says when the order names another type or body site |
 | Fields of a result that change how it is read: its probability (OBX-9), the kind of normal range it is held against, such as one of an age or a sex (OBX-10), the site that was observed (OBX-20) and its mood, such as a goal (OBX-22) | As above |
 | Fields of a specimen that change how its results are read: the modifier of its type (SPM-5), the additives (SPM-6), the modifier of the source site, such as the side (SPM-9), the collection site (SPM-10), the amount (SPM-12), the description (SPM-14), the risk (SPM-16), the availability (SPM-20), the reject reason (SPM-21), the quality (SPM-22), the appropriateness (SPM-23), the condition (SPM-24), and the type and the condition of the container (SPM-27, SPM-28) | As above |
 | Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
