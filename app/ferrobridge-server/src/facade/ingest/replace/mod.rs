@@ -269,6 +269,37 @@ fn next(
     Ok(Next::Shared(replaced))
 }
 
+/// Returns the entry of `standing` that `revision` names.
+///
+/// # Errors
+///
+/// Returns a `404` when `standing` no longer holds it, or when it is about somebody else than
+/// the patient or is no resource of the mapping.
+fn target_of(
+    program: &Loaded,
+    standing: &CanonicalComposition,
+    revision: &Revision<'_>,
+) -> Result<Entry, Refused> {
+    let path = revision.entry_path;
+    let target = engine::entry::entry_named(program.program(), program.index(), standing, path)?
+        .ok_or_else(|| {
+            Refused::new(
+                StatusCode::NOT_FOUND,
+                Issue::error(IssueType::NotFound).diagnosing(format!(
+                    "the composition version {} no longer holds the entry the resource names",
+                    revision.preceding.value()
+                )),
+            )
+        })?;
+    if !target.is_about_patient() {
+        return Err(about_another("the resource to update"));
+    }
+    if !target.is_admitted() {
+        return Err(unadmitted(&target, standing, revision));
+    }
+    Ok(target)
+}
+
 /// Returns the refusal of an update of `target`, an entry of the version `standing` of
 /// `revision` that the program does not map: a result of a report names where it is read.
 fn unadmitted(target: &Entry, standing: &CanonicalComposition, revision: &Revision<'_>) -> Refused {
@@ -316,27 +347,7 @@ impl Ingest<'_> {
         sent: Sent<'_>,
     ) -> Result<Replaced, Refused> {
         let standing = canonical_of(revision.standing, sent.built)?;
-        let target = engine::entry::entry_named(
-            program.program(),
-            program.index(),
-            &standing,
-            revision.entry_path,
-        )?
-        .ok_or_else(|| {
-            Refused::new(
-                StatusCode::NOT_FOUND,
-                Issue::error(IssueType::NotFound).diagnosing(format!(
-                    "the composition version {} no longer holds the entry the resource names",
-                    revision.preceding.value()
-                )),
-            )
-        })?;
-        if !target.is_about_patient() {
-            return Err(about_another("the resource to update"));
-        }
-        if !target.is_admitted() {
-            return Err(unadmitted(&target, &standing, revision));
-        }
+        let target = target_of(program, &standing, revision)?;
         super::several::refuse(program, &target, &standing)?;
         super::several::refuse_left_out(
             program,
