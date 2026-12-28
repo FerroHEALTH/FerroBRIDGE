@@ -208,7 +208,10 @@ fn composed_by(composer: &serde_json::Value) -> Result<CanonicalComposition, Box
     let stored = authored(&authors, both())?;
     let held = stored.value();
     let mut document = held.document().clone();
-    document["composer"] = composer.clone();
+    document
+        .as_object_mut()
+        .ok_or("the composition")?
+        .insert(String::from("composer"), composer.clone());
     Ok(CanonicalComposition::new(
         document,
         held.template_id(),
@@ -298,8 +301,7 @@ fn a_patient_or_a_relative_who_composed_is_never_a_professional() -> Result<(), 
         let refused = out(&composed_by(&composer)?).map_err(|error| {
             error
                 .downcast::<EngineError>()
-                .map(|error| matches!(*error, EngineError::Rm { .. }))
-                .unwrap_or_default()
+                .is_ok_and(|error| matches!(*error, EngineError::Rm { .. }))
         });
         assert_eq!(refused, Err(true), "{composer}");
     }
