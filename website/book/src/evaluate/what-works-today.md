@@ -5,13 +5,13 @@
 
 **Audience:** anyone who decides whether a lane fits, before installing it.
 
-This page describes v0.0.46, the release you can download. It says for each
+This page describes v0.0.47, the release you can download. It says for each
 lane what works from that release as it is, what you add, and what does not
 work. A lane is called working when a test shows a result at its end, and the
 last column says how close that test is to your installation.
 
 Each open point names its issue. All of them are planned for the next release,
-v0.0.47.
+v0.0.48.
 
 <!-- toc -->
 
@@ -50,9 +50,9 @@ every translation of a code, over published maps.
 |---|---|---|---|
 | ADT A01, A04, A08 | An admission, an arrival, a change | The patient in the index and one EHR, with `[inbound]` on. The visit, as an encounter ([`hl7v2-visit`](hl7v2-visit-mapping.md)), and each allergy | `AA` with a warning when the patient is registered and the visit is not stored |
 | ADT A05, A28, A31 | A planned admission, a person without a visit | The patient in the index and one EHR, with `[inbound]` on. No visit | `AE` with `[inbound]` off |
-| ADT A02, A03, A11, A12, A13 | A transfer, a discharge, and what cancels one | The same visit, changed, ended or withdrawn. A death reaches the patient index too | `AE` |
+| ADT A02, A03, A06, A07, A11, A12, A13 | A transfer, an admission from the emergency department or the way back, a discharge, and what cancels one | The same visit, changed, ended or withdrawn. A death reaches the patient index too | `AE` |
 | ADT A40, A47 | Two numbers of one person | The merge in the patient index, with `[inbound]` on. It has no clinical content | `AE` |
-| Every other ADT event, such as A06 and A07 (inpatient to outpatient and back) | Another change of the visit or the person | Nothing | `AE` |
+| Every other ADT event | Another change of the visit or the person | Nothing | `AE` |
 | ORU R01 | Results | One composition for each report ([`hl7v2-laboratory`](hl7v2-laboratory-mapping.md)), whatever kind of result it is | `AE` |
 | OUL R22, R23, R24 | Results by specimen or container | The same laboratory report. No test sends one the whole way to a CDR | `AE` |
 | MDM T02 | A new document with its content | The document unchanged, with its type, author, time and state ([`hl7v2-document`](hl7v2-document-mapping.md)) | `AE` |

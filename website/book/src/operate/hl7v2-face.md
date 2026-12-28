@@ -2124,7 +2124,7 @@ queue has the reason.
   the same or have the same UCUM code (`mmol/L^^UCUM`); nothing is converted and no unit is
   guessed. `5,4` is no number in HL7 v2, so it is a text and another value than 5.4. A result
   stored by an earlier release is compared as it was written. A unit that one of the two
-  messages alone gives says nothing against the other ([above](#a-number-with-and-without-its-unit)).
+  messages alone gives says nothing against the other ([above](#values-units-and-bounds)).
 - **The dispute ends** when the laboratory corrects or withdraws the test in a later message, or
   sends the final result of one that was not final, or when a person dismisses the entry after
   asking. The comment goes in a new version of the report, and the entry closes after that one is
