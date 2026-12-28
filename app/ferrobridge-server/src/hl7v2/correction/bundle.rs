@@ -584,12 +584,8 @@ mod tests {
         let lexed = lex(&text, Charset::Ascii).expect("it lexes");
         let structure = structure_for(&lexed.message).expect("a structure");
         let parsed = group(lexed, structure, &Profile::BASE);
-        let mapped = map(
-            &parsed,
-            Maps::corrected(),
-            Some(terminology),
-            &MediaTypes::default(),
-        );
+        let files = MediaTypes::default();
+        let mapped = map(&parsed, Maps::corrected(), Some(terminology), &files);
         let mapped = mapped.await.expect("it maps");
         let mut tally = Tally::default();
         tally.about.carried = mapped.carried().to_vec();
