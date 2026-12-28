@@ -17,7 +17,7 @@ use fhir_types::codec::Value;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 
-use super::bundle::{Entry, frame, listed, of_kind, report_of, types_in};
+use super::bundle::{Entry, frame, listed, of_kind, report_of, specimens_in};
 use super::fault::Fault;
 use super::meant::{About, about, earlier_copies, gone_from, is_carried_out, means_lost, of_test};
 use super::patient::{Patient, awaits, is_its_own};
@@ -316,7 +316,7 @@ impl Settling<'_> {
         pairs: &[Option<Entry<'_>>],
     ) -> Result<Withdrawal<'u>, Unsettled> {
         let record = self.rows.get(row).map_or_default(|row| row.record.clone());
-        let stood = types_in(&record);
+        let stood = specimens_in(&record);
         let (mut known, mut gone) = (record.reports, record.withdrawn);
         let asked = (ingest, bundle);
         let others = patient.others(facade, asked, &mut known).await?;

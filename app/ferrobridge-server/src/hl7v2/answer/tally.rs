@@ -16,6 +16,7 @@ use crate::hl7v2::correction::held::HeldBack;
 use crate::hl7v2::known::beside::LookAt;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
+use crate::hl7v2::untold::fields::SOURCE;
 use crate::hl7v2::{
     absent, collection, correction, known, local_values, remarks, times, units, untold,
 };
@@ -61,7 +62,7 @@ pub struct Tally {
     /// each with its place.
     pub notices: Vec<(Location, &'static str)>,
     /// Why something the message says of a specimen is not kept, when it is not.
-    pub specimen_unkept: Option<&'static str>,
+    pub specimen_unkept: Option<(Location, &'static str)>,
     /// Whether a report has results whose time nobody states.
     pub untimed: bool,
     /// Each responsible observer who is another person than the author of a report,
@@ -127,7 +128,7 @@ impl Tally {
     ) {
         self.listing = results.listing().clone();
         self.parts_gone = results.parts_gone().to_vec();
-        self.specimen_unkept = results.unkept();
+        self.specimen_unkept = results.unkept().map(|why| (self.of_a_specimen(), why));
         self.left_out = correction::answer::left_out(results.left_out());
         self.again = results.again();
         let remarked = self.remarked_of(results, bundle);
@@ -160,6 +161,7 @@ impl Tally {
                 places.retain(|at| match &*at.segment {
                     "OBX" => !passed.contains(&at.sequence),
                     "SPM" => stores_specimen,
+                    "OBR" if at.field == Some(SOURCE) => stores_specimen,
                     _ => true,
                 });
             }
@@ -170,6 +172,16 @@ impl Tally {
         let undated = &self.undated;
         (self.notes).retain(|(at, note)| *note != known::Note::Undated || !undated.contains(at));
         self.open.extend(known.open().iter().cloned());
+    }
+
+    /// Returns where the message names its specimen: in the first SPM, or in the first order
+    /// when it has none.
+    fn of_a_specimen(&self) -> Location {
+        if self.about.carried.iter().any(|one| &*one.segment == "SPM") {
+            Location::segment("SPM", 1)
+        } else {
+            Location::segment("OBR", 1).with_field(SOURCE)
+        }
     }
 
     /// Returns what the sender is told of the remarks on its orders that change which ones

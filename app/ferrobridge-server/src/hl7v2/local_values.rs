@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The coded values (OBX-5) and the specimen types (SPM-4) a message gives by a code of its
+//! The coded values (OBX-5) and the specimen types (SPM-4, OBR-15) a message gives by a code of its
 //! sender alone: one without a coding system, or with `L`.
 //!
 //! Each is kept as it was sent, its name as the text and its code under the coding system
@@ -30,12 +30,16 @@ use crate::hl7v2::edit::{entries_of, resource_of};
 use crate::hl7v2::local_codes::{LOCAL, complete, own_code};
 use crate::hl7v2::origin;
 use crate::hl7v2::said::component;
+use crate::hl7v2::untold::fields::SOURCE;
 
 /// The value of a result, in OBX and in the `Observation`.
 const VALUE: (usize, &str) = (5, "valueCodeableConcept");
 
-/// The type of a specimen, in SPM.
+/// The type of a specimen, in SPM. An order has it in the first component of [`SOURCE`].
 const TYPE: usize = 4;
+
+/// The component of [`SOURCE`] with the body site of the specimen.
+const SITE: usize = 4;
 
 /// The types of a coded value (OBX-2).
 pub(super) const CODED: [&str; 4] = ["CE", "CF", "CNE", "CWE"];
@@ -45,20 +49,21 @@ pub(super) const CODED: [&str; 4] = ["CE", "CF", "CNE", "CWE"];
 const NAMES: [usize; 3] = [9, 2, 5];
 
 /// What the sender is told of a code that names no coding system.
-pub(super) const WITHOUT_SYSTEM: &str = "this value has a code and names no coding system, so it is stored with its name, or with the code alone when it has no name, and the code is kept as one of this sender's own. Nothing is read from the code, also when an HL7 table has it. Name the coding system in the third component, `L` for a code of your own. Or let the receiving site name the one of this sender's tests once (`test_code_system`), which ends this warning";
+pub(super) const WITHOUT_SYSTEM: &str = "this value has a code and names no coding system, so it is stored with its name, or with the code alone when it has no name, and the code is kept as one of this sender's own. Nothing is read from the code, also when an HL7 table has it. Name the coding system in the third component, `L` for a code of your own, and in an order (OBR-15) in the third part of the first component (`BLD&Whole blood&HL70487`). Or let the receiving site name the one of this sender's tests once (`test_code_system`), which ends this warning";
 
 /// What the sender is told of a code of its own without a name, when nothing else is said of
 /// it.
-pub(super) const WITHOUT_NAME: &str = "this value is a code of this sender's own without a name, so a reader sees the code alone: send its name in the second component";
+pub(super) const WITHOUT_NAME: &str = "this value is a code of this sender's own without a name, so a reader sees the code alone: send its name in the second component, and in an order (OBR-15) in the second part of the first (`BLD&Whole blood`)";
 
 /// What the sender is told of a specimen type whose code is none in FHIR.
 // NOTE: FHIR R4 §2.24.0.1, `code`: no whitespace at its beginning or end, and no more than one
 // space in a row.
-pub(super) const NO_CODE: &str = "the code of this specimen type begins or ends with a space or has two in a row, so the code is not stored. The type is stored with its name, or with the code as a text when it has no name: send the code without these spaces";
+pub(super) const NO_CODE: &str = "the code of this specimen type or body site begins or ends with a space or has two in a row, so the code is not stored. The type or the site is stored with its name, or with the code as a text when it has no name: send the code without these spaces";
 
 /// The type of each specimen the bridge changed as the maps wrote it, by the `fullUrl` of the
 /// specimen. When its code is in no HL7 table, the way the maps write it with `L` in place of
-/// no system follows, or without a system in place of `L`: the two are one type.
+/// no system follows, or without a system in place of `L`: the two are one type. A `null` says
+/// that the order names the specimen itself (OBR-15): an earlier release stored no type of it.
 pub(super) type Types = BTreeMap<String, Vec<Value>>;
 
 /// What the bridge did to the values and the specimen types of a message.
@@ -69,7 +74,7 @@ pub(super) struct Named {
     pub(super) types: Types,
 }
 
-/// The type of a specimen as the message has it.
+/// The type of a specimen, or its body site, as the message has it.
 struct Type<'m> {
     /// Where it stands.
     at: Location,
@@ -91,6 +96,7 @@ pub(super) fn name(
     (system, knows_the_sender): (&str, bool),
 ) -> Named {
     let types = types(message);
+    let sites = of_orders(message, SITE);
     let mut found = Types::new();
     let mut places = values(message, tally);
     let mut no_code = Vec::new();
@@ -112,35 +118,38 @@ pub(super) fn name(
                 }
             }
             Some("Specimen") => {
-                let Some(Value::Object(kind)) = resource.get_mut("type") else {
-                    continue;
-                };
-                let is_from = |one: &&Type<'_>| {
+                let is_of_an_order = tally.about.carried.iter().any(|carried| {
+                    let from = (&*carried.segment, carried.field);
+                    *carried.full_url == *url && from == ("OBR", SOURCE)
+                });
+                if is_of_an_order {
+                    found.insert(url.clone(), vec![Value::Null]);
+                }
+                let is_from = |one: &Type<'_>, path: &str| {
                     tally.about.carried.iter().any(|carried| {
                         *carried.full_url == *url
                             && carried.segment == one.at.segment
                             && carried.sequence == one.at.sequence
                             && Some(carried.field) == one.at.field
-                            && carried.path.starts_with("Specimen.type")
+                            && carried.path.starts_with(path)
                     })
                 };
-                let Some(sent) = types.iter().find(is_from) else {
+                let site = |one: &&Type<'_>| is_from(one, "Specimen.collection.bodySite");
+                if let Some(sent) = sites.iter().find(site)
+                    && let Some(Value::Object(collection)) = resource.get_mut("collection")
+                    && let Some(Value::Object(kind)) = collection.get_mut("bodySite")
+                {
+                    keep(kind, sent, system, (&mut places, &mut no_code));
+                }
+                let Some(Value::Object(kind)) = resource.get_mut("type") else {
                     continue;
                 };
-                found.insert(url, ways(kind, sent));
-                let told = if state(kind, sent, system) {
-                    &mut places
-                } else {
-                    &mut no_code
+                let sent = types.iter().find(|one| is_from(one, "Specimen.type"));
+                let Some(sent) = sent else {
+                    continue;
                 };
-                let is_told = told.iter().any(|one: &Place| one.at == sent.at);
-                if !is_told {
-                    told.push(Place {
-                        at: sent.at.clone(),
-                        names_no_system: !sent.is_local,
-                        has_a_name: sent.name.is_some(),
-                    });
-                }
+                found.entry(url).or_default().extend(ways(kind, sent));
+                keep(kind, sent, system, (&mut places, &mut no_code));
             }
             _ => {}
         }
@@ -186,6 +195,29 @@ fn told((places, no_code): (Vec<Place>, Vec<Place>), knows_the_sender: bool) -> 
 fn of_the_sender(holder: &mut BTreeMap<String, Value>, system: &str) {
     if let Some(Value::Object(value)) = holder.get_mut(VALUE.1) {
         complete(value, system, &BTreeMap::new());
+    }
+}
+
+/// Makes `kind`, the type or the body site of a specimen, the one that was `sent`, with its
+/// code under `system`, and notes its place once: among `places`, or in `no_code` when the code
+/// cannot be stored.
+fn keep(
+    kind: &mut BTreeMap<String, Value>,
+    sent: &Type<'_>,
+    system: &str,
+    (places, no_code): (&mut Vec<Place>, &mut Vec<Place>),
+) {
+    let told = if state(kind, sent, system) {
+        places
+    } else {
+        no_code
+    };
+    if told.iter().all(|one| one.at != sent.at) {
+        told.push(Place {
+            at: sent.at.clone(),
+            names_no_system: !sent.is_local,
+            has_a_name: sent.name.is_some(),
+        });
     }
 }
 
@@ -287,6 +319,35 @@ fn types(message: &Message) -> Vec<Type<'_>> {
         if let Some(code) = part(1).filter(|_| system.is_none_or(|system| system == LOCAL)) {
             found.push(Type {
                 at: Location::segment("SPM", sequence).with_field(TYPE),
+                code,
+                name: part(2),
+                is_local: system.is_some(),
+            });
+        }
+    }
+    found.extend(of_orders(message, 1));
+    found
+}
+
+/// Returns what each order of `message` says of its specimen in the component `component` of
+/// [`SOURCE`], a type or a body site, that has a code of the sender alone.
+fn of_orders(message: &Message, component: usize) -> Vec<Type<'_>> {
+    let mut found = Vec::new();
+    let orders = message.segments().iter().filter(|one| one.id() == "OBR");
+    for (sequence, order) in (1_usize..).zip(orders) {
+        let source = order
+            .field(SOURCE)
+            .and_then(|field| field.repetitions().first());
+        // NOTE: HL7 v2.5.1 chapter 2A, `SPS`: components 1 and 4 are of the type CWE, so its
+        // parts are subcomponents.
+        let source = source.and_then(|source| source.component(component));
+        let part = |position| source?.subcomponent(position);
+        let system = part(3);
+        if let Some(code) = part(1).filter(|_| system.is_none_or(|system| system == LOCAL)) {
+            let mut at = Location::segment("OBR", sequence).with_field(SOURCE);
+            (at.repetition, at.component) = (Some(1), Some(component));
+            found.push(Type {
+                at,
                 code,
                 name: part(2),
                 is_local: system.is_some(),

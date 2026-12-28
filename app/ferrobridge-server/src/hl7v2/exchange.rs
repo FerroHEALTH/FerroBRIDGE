@@ -919,8 +919,8 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
             _ => {}
         }
     }
-    if let Some(why) = tally.specimen_unkept.filter(|_| code == Code::Accept) {
-        errors.push(answer::left_aside(vec![Location::segment("SPM", 1)], why));
+    if let Some((at, why)) = (tally.specimen_unkept.clone()).filter(|_| code == Code::Accept) {
+        errors.push(answer::left_aside(vec![at], why));
     }
     if tally.untimed && code == Code::Accept {
         let at = Location::segment("OBR", 1).with_field(7);

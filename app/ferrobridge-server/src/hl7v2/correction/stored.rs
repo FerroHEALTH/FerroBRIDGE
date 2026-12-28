@@ -23,7 +23,7 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use super::answer::{Aside, BESIDE_UNFOUND, NOT_FOUND_AGAIN, TAKEN_AS_EARLIER};
 use super::bundle::{
     Entry, corrected, frame, is_called_final, is_open, listed, of_kind, report_of, restated,
-    status_of_correction, types_in, unfinished, with_partial, without,
+    specimens_in, status_of_correction, unfinished, with_partial, without,
 };
 use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, restates, taken};
 use super::disputed::InDispute;
@@ -387,7 +387,7 @@ impl<'f> Settling<'f> {
         let stood = self
             .rows
             .get(row)
-            .map_or_default(|row| types_in(&row.record));
+            .map_or_default(|row| specimens_in(&row.record));
         let frame_of = |one: Option<&Sent<'_>>| {
             let entry = reports
                 .iter()

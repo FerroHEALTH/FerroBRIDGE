@@ -979,6 +979,7 @@ mod reports;
 mod routes;
 mod same_order;
 mod senders;
+mod specimen_source;
 mod tables;
 mod times;
 mod translated;

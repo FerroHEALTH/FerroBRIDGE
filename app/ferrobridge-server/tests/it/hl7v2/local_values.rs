@@ -26,10 +26,10 @@ use crate::operations::hl7v2_laboratory_out::observations_of;
 const OF_THE_SENDER: &str = "https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local/LAB/NORTHLAB";
 
 /// What the sender is told of a value without a coding system.
-const WITHOUT_SYSTEM: &str = "this value has a code and names no coding system";
+pub(super) const WITHOUT_SYSTEM: &str = "this value has a code and names no coding system";
 
 /// The text, the code and the code's system of each `ELEMENT` `id` of `node`.
-fn coded(node: &Value, id: &str) -> Vec<[Value; 3]> {
+pub(super) fn coded(node: &Value, id: &str) -> Vec<[Value; 3]> {
     let mut found = Vec::new();
     nodes(node, id, &mut found);
     let of = |element: &Value| {
@@ -46,12 +46,12 @@ fn coded(node: &Value, id: &str) -> Vec<[Value; 3]> {
 }
 
 /// The `text` with its `code` of the sender.
-fn own(text: &str, code: &str) -> [Value; 3] {
+pub(super) fn own(text: &str, code: &str) -> [Value; 3] {
     [json!(text), json!(code), json!(OF_THE_SENDER)]
 }
 
 /// The one warning of `ack` that says `why`.
-fn warned<'a>(ack: &'a str, why: &str) -> Result<&'a str, Box<dyn Error>> {
+pub(super) fn warned<'a>(ack: &'a str, why: &str) -> Result<&'a str, Box<dyn Error>> {
     let told: Vec<&str> = segments(ack, "ERR")
         .into_iter()
         .filter(|one| one.contains(why))

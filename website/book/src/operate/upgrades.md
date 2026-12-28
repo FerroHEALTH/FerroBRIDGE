@@ -275,6 +275,10 @@ two laboratories was one code. A code without a system refused its report. From 
   table 0487 has the same letters. Until now `SPU^Sputum` was stored as the code of the table, with
   the name of the table. A laboratory that means the table sends `HL70487` in SPM-4.3. Reports that
   are stored keep what they have, and one that is sent again is known again.
+- **The specimen that an order names itself (OBR-15) gets its type, method and body site.** Reports
+  that are stored have none, and one that is sent again [is the one that
+  stands](hl7v2-face.md#the-specimen-in-the-order-itself-obr-15). To see on a stored report whether
+  it was blood or urine, let the laboratory send it as a correction that holds the whole report.
 
 ### Laboratory reports with panels (0.0.47)
 
