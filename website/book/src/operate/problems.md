@@ -78,6 +78,7 @@ the process is not ready.
 | [`run-lease-unavailable`](#run-lease-unavailable) | `503` | The lease of the ETL run could not be taken. |
 | [`bad-failures-request`](#bad-failures-request) | `400` | The failures request does not read. |
 | [`not-movable`](#not-movable) | `409` | The composition cannot be moved. |
+| [`still-in-record`](#still-in-record) | `409` | The allergy still stands in the record. |
 | [`move-stopped`](#move-stopped) | `502` | The move is not finished. |
 | [`failures-unavailable`](#failures-unavailable) | `503` | The failures queue could not be read or written. |
 | [`registers-unavailable`](#registers-unavailable) | `503` | The settings register could not be read or written. |
@@ -255,6 +256,12 @@ Nothing changes.
 `409`. The failure names no composition the bridge can move: its versions belong to
 two persons, the patient index no longer names another person, the CDR deleted it,
 or somebody else is moving it. Nothing changes. The detail says which.
+
+## still-in-record
+
+`409`. A person said that the words of an allergy say that there is no allergy, and the allergy still
+stands in the record. Nothing is recorded. Delete it there by hand first, in each composition the
+detail names, and answer again.
 
 ## move-stopped
 

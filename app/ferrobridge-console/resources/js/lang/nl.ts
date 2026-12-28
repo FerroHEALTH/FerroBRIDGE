@@ -43,6 +43,12 @@ export const nl: ConsoleMessages = {
         'record-not-moved': 'De compositie is niet verplaatst. De geschiedenis zegt waarom.',
         'record-move-stopped':
             'De verplaatsing is niet af, en er is niets verloren. De geschiedenis zegt waar ze stopte; verplaats opnieuw om verder te gaan.',
+        'allergy-answered': 'Het antwoord is bewaard en de vraag is gesloten.',
+        'allergy-answered-one': 'Het antwoord is bewaard. De vraag gaat nog over een andere compositie.',
+        'allergy-still-stands':
+            'Er is niets vastgelegd: de allergie staat nog in het dossier. Verwijder haar daar eerst, in elke compositie die hier staat, en antwoord dan opnieuw.',
+        'allergy-not-checked':
+            'Er is niets vastgelegd: het CDR zei niet of de allergie nog in het dossier staat. Antwoord later opnieuw.',
         checked: 'De controle is uitgevoerd. Het resultaat staat bovenaan de gezondheidscontroles.',
         'checked-all': 'Elke verbinding is gecontroleerd. De lijst toont wat elke controle vond.',
         'event-replayed': 'De consumer neemt het event opnieuw voor zijn volgende pagina.',
@@ -388,6 +394,33 @@ export const nl: ConsoleMessages = {
             'De weigering noemt geen record, dus geen nieuwe poging kan het opnieuw lezen. Bekijk de run en de bron, en wijs de fout af zodra de oorzaak is opgelost.',
         fromFile:
             'De resource stond in een bestand dat de run kreeg, dus geen nieuwe poging kan haar opnieuw lezen. Verbeter haar bij de bron of pas de mapping aan, en laad het bestand opnieuw: een run die de resource neemt, lost deze fout op.',
+        allergy: {
+            title: 'Een allergie kwam in woorden binnen',
+            asked: (failure: string, lane: string) =>
+                `${failure} · ${lane} legde haar vast, en iemand moet ernaar kijken.`,
+            askedStep: 'Vastgelegd',
+            fix: 'Lees de allergie in het dossier en antwoord hieronder. Opnieuw proberen of afwijzen sluit deze vraag niet.',
+            heading: 'Wat zegt de allergie?',
+            line: 'Deze pagina toont de woorden niet. Open de compositie in de applicatie die het dossier toont: daar wordt gecontroleerd en vastgelegd dat u haar mag zien.',
+            ehr: 'EHR',
+            unknownEhr: 'Niet bekend bij de bridge',
+            answered: 'Beantwoord',
+            again: 'Was het antwoord fout? Geef dan het andere.',
+            answers: {
+                'names-an-allergen': {
+                    button: 'Er staat een allergeen',
+                    line: 'De allergie blijft in het dossier staan. Het antwoord geldt voor deze patiënt.',
+                    ofSender:
+                        'De allergie blijft in het dossier staan. Dezelfde woorden van deze afzender openen deze vraag voor geen latere patiënt. Over een patiënt die ook een andere allergie heeft, komt de vraag wel.',
+                },
+                'says-there-is-none': {
+                    button: 'Er staat dat er geen allergie is',
+                    line: 'Verwijder de allergie eerst uit het dossier, in elke compositie van deze lijst. Over de volgende patiënt met deze woorden komt de vraag opnieuw.',
+                },
+            },
+            confirm: 'Antwoord bewaren',
+            reasonHint: 'Eén korte regel, zonder iets uit het dossier. Het auditlog bewaart die met uw naam.',
+        },
         where: 'Waar het misging',
         mapping: 'Mapping',
         openMapping: 'Mapping openen',
@@ -413,6 +446,8 @@ export const nl: ConsoleMessages = {
             dismissed: 'Afgewezen',
             noted: 'Notitie',
             'not-seen': 'Niet gelezen',
+            'names-an-allergen': 'Er staat een allergeen',
+            'says-there-is-none': 'Er staat dat er geen allergie is',
         },
         unassigned: 'Toewijzing ingetrokken',
         by: (at: string, who: string) => `${at} door ${who}`,

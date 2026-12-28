@@ -36,6 +36,20 @@ async function signIn(page: Page) {
     await page.waitForURL('/');
 }
 
+/** Keeps Dutch as the language of the console, as its language menu does. */
+async function inDutch(page: Page) {
+    const status = await page.evaluate(async () => {
+        const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+        const kept = await fetch('/language', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
+            body: JSON.stringify({ locale: 'nl' }),
+        });
+        return kept.status;
+    });
+    expect(status).toBe(200);
+}
+
 test('the sign-in page', async ({ page }) => {
     await page.goto('/sign-in');
     await capture(page, 'sign-in');
@@ -130,6 +144,49 @@ test('a composition in the record of another person', async ({ page }) => {
     await dialog.getByLabel('Reason').fill('Two persons after all');
     await expect(dialog.getByRole('button', { name: 'Move' })).toBeEnabled();
     await capture(page, 'failure-misfiled-move');
+});
+
+test('what a person says of an allergy that came in words', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await signIn(page);
+    await page.goto('/failures/3112');
+    await expect(page.getByRole('heading', { level: 1, name: 'An allergy came in words' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    await expect(page.getByText('c6a9e3b2-4d5f-4e70-8182-93a4b5c6d7e8')).toBeVisible();
+    await capture(page, 'failure-allergy');
+    await page.getByRole('button', { name: 'It says there is no allergy' }).click();
+    const dialog = page.getByRole('alertdialog');
+    const keep = dialog.getByRole('button', { name: 'Keep the answer' });
+    await expect(keep).toBeDisabled();
+    await dialog.getByLabel('Reason').fill('Read in the record');
+    await expect(keep).toBeEnabled();
+    await capture(page, 'failure-allergy-answer');
+    await keep.click();
+    await expect(page.getByText(/^Nothing is recorded: the allergy still stands/)).toBeVisible();
+    await capture(page, 'failure-allergy-still-stands');
+    await page.getByRole('button', { name: 'It names an allergen' }).click();
+    await dialog.getByLabel('Reason').fill('Read in the record');
+    await keep.click();
+    await expect(page.getByText('The answer is kept, and the entry is closed.')).toBeVisible();
+});
+
+test('a patient with two allergies in words', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3113');
+    const open = page.getByRole('group', { name: 'e8cb05d4-6f71-4092-83a4-b5c6d7e8f90a' });
+    await expect(open.getByRole('button')).toHaveCount(2);
+    await expect(page.getByText('Answered', { exact: true })).toHaveCount(1);
+    await capture(page, 'failure-allergy-beside');
+});
+
+test('what a person says of an allergy that came in words, in Dutch', async ({ page }) => {
+    await signIn(page);
+    await inDutch(page);
+    await page.goto('/failures/3112');
+    const heading = page.getByRole('heading', { level: 1, name: 'Een allergie kwam in woorden binnen' });
+    await expect(heading).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Er staat dat er geen allergie is' })).toBeVisible();
+    await capture(page, 'failure-allergy-nl');
 });
 
 test('the connections', async ({ page }) => {

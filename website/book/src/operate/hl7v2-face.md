@@ -948,27 +948,28 @@ does more harm. The sender is told each time one is stored, and the failures que
 whatever the number of patients. Without a terminology server no code is known, so then each allergen
 of each sender comes up once.
 
-Open the entry in the console to read the words and to answer. They are read from the CDR at that
-moment, for an account that may read an allergy (the scope `user/AllergyIntolerance.r`) beside the
-operator scope, and the bridge keeps them nowhere. There are two answers, and an entry on words is
-closed by one of them and never by a dismissal:
+Open the entry in the console. It names each composition and its EHR, and never the words. Read the
+words in the application that shows the record, where your right to see them is checked and logged, and
+answer in the console. There are two answers, and an entry on words is closed by one of them and never
+by a dismissal:
 
 | | It names an allergen | It says there is no allergy |
 |---|---|---|
-| What you do in the record | Nothing: the allergy stays, also when the same one stands there under a code | Delete it by hand first, for each patient the entry asks about. While one stands, the answer is not taken |
+| What you do in the record | Nothing: the allergy stays, also when the same one stands there under a code | Delete it by hand first, for each patient the entry asks about. While one stands, the answer is refused and names those that stand |
 | The same patient, the same words again | Stored as before, no question and no warning | Not stored again, no question |
-| The next patient with the same words of that sender | Stored, no question and no warning to the sender | Stored, the sender is warned and the entry opens again |
-| The same words without a severity or a reaction | Stored as an allergy | Not stored, and the sender is told |
+| The next patient with the same words of that sender | Stored, and the sender is warned. The entry stays closed | Stored, the sender is warned and the entry opens again |
+| The same words without a severity or a reaction, for any patient | Not stored, and the sender is told | Not stored, and the sender is told |
 
-When a sender writes that there is no allergy, have it leave the severity and the reaction out. If you
-answered wrongly, open the closed entry on the words and give the other answer.
+An answer holds for the patient whose composition you read. When a sender writes that there is no
+allergy, have it leave the severity and the reaction out. If you answered wrongly, open the closed entry
+and give the other answer. After a wrong "It names an allergen", look in the history of the entry for the
+patients who came in since: each of them has the allergy in the record.
 
 Beside another allergy of the same patient such words can contradict it, so then the queue asks for
 each patient, as `allergy-in-words-beside-another`, whatever became of the entry on the words. It asks
 whichever of the two came first. **A patient has one open entry for all such allergies**, which names the
-composition of each. Answer for each one, as above. "It names an allergen" holds for these words of the
-sender with every patient, so the open entries of other patients close when nothing else is left in them.
-"It says there is no allergy" holds for this patient. What you answered is asked no second time: when the
+composition of each. Answer for each one, as above: the entry closes with the last answer. What you
+answered is asked no second time for that patient: when the
 patient gets another allergen in words, a new entry asks about the ones without an answer and the one
 before closes. It also closes once the terminology server knows the allergen and the sender states the
 allergy again. It compares the allergies that HL7 v2 messages brought, and not one

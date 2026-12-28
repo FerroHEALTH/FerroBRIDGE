@@ -356,7 +356,10 @@ openEHR `element`, as far as the lane knows), the `composition` version
 and the ETL `run` that refused it last, its `history` (each refusal,
 retry, assignment, dismissal, note and the resolution, with who acted),
 and the numbers of the `similar` open failures of its lane with the same
-reason.
+reason. An entry on allergies that came in words (`allergy-stored-in-words`,
+`allergy-in-words-beside-another`) also names what it `asks` about, the newest first: each
+`composition`, the `ehr` it stands in as far as the bridge knows, and whether it `is_answered`.
+No document here holds the words.
 
 ### `POST /operator/failures/retry`
 
@@ -389,6 +392,8 @@ An HL7 v2 result that a report calls in dispute closes after the report no longe
 When that did not work the failure stays open, and its history says why:
 `report-not-reached` when the CDR or the state store did not answer, so ask again, and
 `report-changed` when somebody else changed the report in the CDR, so correct it by hand first.
+An entry on allergies that came in words answers `needs-decision` and stays open: an
+[answer](#post-operatorfailuresidanswer) closes it.
 
 ### `POST /operator/failures/assign`
 
@@ -410,6 +415,26 @@ audits. The answer names the version it moved (`from`) and the one the compositi
 has now (`to`). It answers `409` ([`not-movable`](problems.md#not-movable)) when it
 cannot be moved, and `502` ([`move-stopped`](problems.md#move-stopped)) when it
 stopped halfway.
+
+### `POST /operator/failures/{id}/answer`
+
+Records what a person says of an allergy whose allergen came in words, which they read in the
+application that shows the record
+([allergies in words](hl7v2-face.md)). The body names the `composition`, one of those the failure
+`asks` about, what its words say (`says`) and the `reason`, without anything from the record:
+
+- `names-an-allergen`: the allergy stays. The answer is for that patient. An
+  `allergy-stored-in-words` closes as dismissed, so the same words of the sender open it for no later
+  patient.
+- `says-there-is-none`: the allergy has to be deleted from the record first, for an
+  `allergy-stored-in-words` in each composition without an answer. The failure closes as resolved, so the
+  next patient with these words opens it again.
+
+Any other value is refused. The answer says whether the failure `is_closed`. Another open failure that
+asks about the same composition gets the answer too. While the allergy still stands it answers `409`
+([`still-in-record`](problems.md#still-in-record)) and names the compositions, and `502` when the CDR did not
+say whether it stands. Both record nothing. A closed failure takes the other answer, for who erred. The
+history keeps each answer with who gave it and when.
 
 ### `POST /operator/failures/patient-records/check`
 

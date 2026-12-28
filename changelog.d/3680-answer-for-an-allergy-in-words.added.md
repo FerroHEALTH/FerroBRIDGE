@@ -1,5 +1,6 @@
-- The failures queue shows the words of an allergy that came in words, and a person answers whether they name an
-  allergen or say that there is no allergy. The words are read from the CDR for an account with the scope
-  `user/AllergyIntolerance.r`, and are kept nowhere in the bridge. Words that name an allergen are asked about for no
-  later patient, and the sender gets no warning for them any more. An entry on such words is closed by an answer and no
-  longer by a dismissal. The operator API has `GET` and `POST /operator/failures/{id}/words` for it (#3680).
+- A person answers in the console what an allergy that came in words says: it names an allergen, or it says that there
+  is no allergy. The entry in the failures queue names the compositions and their EHR and never the words: read them in
+  the application that shows the record. "There is no allergy" is taken once the allergy is deleted from the record. The
+  answer holds for that patient, who is asked about no second time, and the sender gets no more warnings about it. Such
+  an entry is closed by an answer and no longer by a dismissal. The operator API has
+  `POST /operator/failures/{id}/answer` for it (#3680).

@@ -40,6 +40,12 @@ export const en = {
         'record-not-moved': 'The composition was not moved. The history says why.',
         'record-move-stopped':
             'The move is not finished, and nothing is lost. The history says where it stopped; move it again to go on.',
+        'allergy-answered': 'The answer is kept, and the entry is closed.',
+        'allergy-answered-one': 'The answer is kept. The entry still asks about another composition.',
+        'allergy-still-stands':
+            'Nothing is recorded: the allergy still stands in the record. Delete it there first, in each composition listed here, and answer again.',
+        'allergy-not-checked':
+            'Nothing is recorded: the CDR did not say whether the allergy still stands. Answer again later.',
         checked: 'The check ran. Its result is at the top of the health checks.',
         'checked-all': 'Every connection was checked. The list shows what each check found.',
         'event-replayed': 'The consumer takes the event again before its next page.',
@@ -385,6 +391,32 @@ export const en = {
             'The refusal names no record, so no retry can read it again. Look at the run and at the source, and dismiss the failure once the cause is fixed.',
         fromFile:
             'The resource was in a file the load was given, so no retry can read it again. Correct it at its source or fix the mapping, and load the file again: a load that takes the resource resolves this failure.',
+        allergy: {
+            title: 'An allergy came in words',
+            asked: (failure: string, lane: string) => `${failure} · ${lane} stored it, and a person has to look at it.`,
+            askedStep: 'Stored',
+            fix: 'Read the allergy in the record and answer below. A retry or a dismissal does not close this entry.',
+            heading: 'What does the allergy say?',
+            line: 'This page does not show the words. Open the composition in the application that shows the record: your right to see it is checked and logged there.',
+            ehr: 'EHR',
+            unknownEhr: 'Not known to the bridge',
+            answered: 'Answered',
+            again: 'Was the answer wrong? Give the other one.',
+            answers: {
+                'names-an-allergen': {
+                    button: 'It names an allergen',
+                    line: 'The allergy stays in the record. The answer holds for this patient.',
+                    ofSender:
+                        'The allergy stays in the record. The same words of this sender open this entry for no later patient. A patient who also has another allergy is still asked about.',
+                },
+                'says-there-is-none': {
+                    button: 'It says there is no allergy',
+                    line: 'Delete the allergy from the record first, in each composition of this list. The next patient with these words is asked about again.',
+                },
+            },
+            confirm: 'Keep the answer',
+            reasonHint: 'One short line, without anything from the record. The audit trail keeps it with your name.',
+        },
         where: 'Where it failed',
         mapping: 'Mapping',
         openMapping: 'Open mapping',
@@ -412,6 +444,8 @@ export const en = {
             dismissed: 'Dismissed',
             noted: 'Note',
             'not-seen': 'Not read',
+            'names-an-allergen': 'It names an allergen',
+            'says-there-is-none': 'It says there is no allergy',
         },
         unassigned: 'Assignment taken away',
         by: (at: string, who: string) => `${at} by ${who}`,

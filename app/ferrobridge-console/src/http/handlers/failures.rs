@@ -16,7 +16,8 @@
 
 use ferrobridge_operator_api::etl::{RunSummary, Runs};
 use ferrobridge_operator_api::failures::{
-    Assign, Failure, Lane, Move, Moved, Note, OutcomeKind, Page, Settle, Settled, State,
+    Answer, Answered, Assign, Failure, Lane, Move, Moved, Note, OutcomeKind, Page, Says, Settle,
+    Settled, State,
 };
 use ferrobridge_operator_api::operator::Listed;
 use ferrobridge_operator_api::operators::Operators;
@@ -103,6 +104,22 @@ pub struct Noting {
 #[derive(Debug)]
 #[validate(anyone)]
 pub struct Moving {
+    /// Why, in one short line.
+    #[validate(required, max_length(200))]
+    pub reason: String,
+}
+
+/// What an operator says of the words of an allergy they read in the record.
+#[laravel::input]
+#[derive(Debug)]
+#[validate(anyone)]
+pub struct Answering {
+    /// The composition the failure asks about.
+    #[validate(required, max_length(200))]
+    pub composition: String,
+    /// One of the two answers, as the operator API spells it.
+    #[validate(required, one_of(["names-an-allergen", "says-there-is-none"]))]
+    pub says: String,
     /// Why, in one short line.
     #[validate(required, max_length(200))]
     pub reason: String,
@@ -393,6 +410,50 @@ pub async fn carry(
         }
         Err(BridgeError::Refused { status, .. }) if status == StatusCode::BAD_GATEWAY => {
             "record-move-stopped"
+        }
+        Err(error) => return Err(refused(&error)),
+    };
+    Ok(Redirect::back()
+        .status(303)
+        .with(NOTICE, notice)
+        .into_response())
+}
+
+/// `POST /failures/{failure}/answer`: says of one allergy in words whether it names an
+/// allergen or says that there is none.
+///
+/// # Errors
+/// Fails with `404` for a path that is no failure number or a failure that asks nothing, and
+/// with the status of any other refusal than one of an allergy that still stands or of a CDR
+/// that did not say.
+pub async fn answer(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    answering: ValidRequest<Answering>,
+) -> laravel::Result<Response> {
+    let (answering, request) = answering.into_parts();
+    let id = failure_id(&request)?;
+    let body = Answer {
+        composition: answering.composition,
+        says: filter_word::<Says>(Some(&answering.says))?.or_abort(422)?,
+        reason: answering.reason,
+    };
+    let notice = match bridge
+        .send::<_, Answered>(
+            Method::POST,
+            &token,
+            &["operator", "failures", &id, "answer"],
+            &body,
+        )
+        .await
+    {
+        Ok(Answered { is_closed: true }) => "allergy-answered",
+        Ok(Answered { is_closed: false }) => "allergy-answered-one",
+        Err(BridgeError::Refused { status, .. }) if status == StatusCode::CONFLICT => {
+            "allergy-still-stands"
+        }
+        Err(BridgeError::Refused { status, .. }) if status == StatusCode::BAD_GATEWAY => {
+            "allergy-not-checked"
         }
         Err(error) => return Err(refused(&error)),
     };
