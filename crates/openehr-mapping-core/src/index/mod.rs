@@ -27,6 +27,7 @@ mod facts;
 pub mod matching;
 pub mod ordinals;
 pub mod paths;
+mod places;
 mod required;
 pub mod slots;
 
@@ -44,6 +45,7 @@ use crate::index::matching::parse_aql_path;
 use crate::index::ordinals::OrdinalOption;
 use crate::index::paths::AqlPath;
 use crate::index::paths::FlatId;
+use crate::index::places::Places;
 use crate::index::slots::OpenSlot;
 use crate::path::MappingPath;
 use crate::template::Binding;
@@ -226,6 +228,8 @@ pub struct WebTemplateIndex {
     /// The options each `C_DV_ORDINAL` node constrains, keyed by the node's
     /// `aqlPath`.
     ordinals: BTreeMap<AqlPath, Vec<OrdinalOption>>,
+    /// The decimal places each number node with such a constraint admits.
+    places: BTreeMap<FlatId, Vec<Places>>,
     /// The archetypes the template root specialises, the nearest first.
     root_lineage: Vec<String>,
     /// The archetype slots the template keeps open.
@@ -273,6 +277,7 @@ impl WebTemplateIndex {
     /// The errors of [`WebTemplateIndex::build`], less the build itself.
     pub fn over(web_template: WebTemplate, generation: Generation) -> Result<Self, PathError> {
         let mut entries: Vec<Entry> = Vec::new();
+        let mut places: BTreeMap<FlatId, Vec<Places>> = BTreeMap::new();
         let mut stack: Vec<(&WebTemplateNode, Option<usize>, String)> =
             vec![(&web_template.tree, None, web_template.tree.id.clone())];
         while let Some((node, parent, flat_id)) = stack.pop() {
@@ -284,6 +289,10 @@ impl WebTemplateIndex {
                 .collect();
             for (child, child_flat_id) in node.children.iter().zip(children.iter()).rev() {
                 stack.push((child, Some(index), child_flat_id.as_str().to_owned()));
+            }
+            let admitted = places::admitted_by(node);
+            if !admitted.is_empty() {
+                places.insert(FlatId::new(flat_id.clone()), admitted);
             }
             let path = parse_aql_path(&node.aql_path)?;
             entries.push(Entry {
@@ -333,6 +342,7 @@ impl WebTemplateIndex {
             embedded: BTreeMap::new(),
             archetype_terms: BTreeMap::new(),
             ordinals: BTreeMap::new(),
+            places,
             root_lineage: Vec::new(),
             open_slots,
             required: BTreeSet::new(),

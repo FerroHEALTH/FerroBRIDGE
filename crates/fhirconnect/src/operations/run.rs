@@ -29,7 +29,9 @@ use crate::engine::identity;
 use crate::engine::kept::corrected::corrected;
 use crate::engine::kept::labels;
 use crate::engine::kept::told;
+use crate::engine::kept::turned::Turned;
 use crate::engine::kept::turned::turned;
+use crate::engine::kept::unfit::unfit;
 use crate::engine::origin::Origin;
 use crate::engine::origin::SourceItem;
 use crate::engine::outcome::Location;
@@ -426,7 +428,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         // A template that requires the element does not build without it, and the sender is
         // told of the element it sent.
         if matches!(source, EngineError::Build { .. }) {
-            let turned = turned(&document, &entry, (noted.arrived(), noted.displaced()));
+            let turned = turned_in(&document, &entry, &noted, index);
             if !turned.is_empty() {
                 return OperationError::Turned { turned, warnings };
             }
@@ -436,7 +438,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
             warnings,
         }
     })?;
-    let turned = turned(&document, &entry, (outcome.arrived(), outcome.displaced()));
+    let turned = turned_in(&document, &entry, &outcome, index);
     if !turned.is_empty() {
         return Err(OperationError::Turned {
             turned,
@@ -462,6 +464,21 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
             .map(|arrival| arrival.location().clone())
             .collect(),
     })
+}
+
+/// Returns each element of `document`, or of a resource `run` reached, that the record would
+/// hold under another meaning, the results of a report judged by that report.
+fn turned_in<'a, T>(
+    document: &'a Value,
+    entry: &dyn Fn(&str) -> Option<(usize, &'a Value)>,
+    run: &Outcome<T>,
+    index: &WebTemplateIndex,
+) -> Vec<Turned> {
+    unfit(document, entry, (run.arrived(), run.reads()), index).settle(turned(
+        document,
+        entry,
+        (run.arrived(), run.displaced()),
+    ))
 }
 
 /// Returns the loss of each security label of `bundle` and of the resources it
