@@ -74,11 +74,26 @@ DELETE FROM failure WHERE lane = 'hl7v2' AND reason_code = 'allergy-in-words-bes
     AND state NOT IN ('resolved', 'dismissed')
     AND strpos(reason, 'each of these compositions: ') > 0;
 
--- One whose allergies were all deleted, changed or erased asks nothing any more.
-WITH done AS (
+-- One whose allergies were all deleted, changed or erased asks nothing any more. The words of a
+-- sender are over only where the rows say so by themselves, not where the function above finds
+-- nothing: another allergy of the same sender reads, so the key is spelled as the rows are, and
+-- each one with these words was deleted by its sender or has a code that is known. An entry
+-- nothing is sure of stays open.
+WITH told AS MATERIALIZED (
+    SELECT one.allergy ->> 'sender' AS sender, one.allergy ->> 'allergen' AS allergen,
+        bool_and(one.allergy @> '{"resource": null}' OR one.allergy @> '{"is_known": true}')
+            AS is_over
+    FROM placed p CROSS JOIN LATERAL jsonb_array_elements(p.state -> 'allergies') AS one (allergy)
+    WHERE p.kind = 'allergies'
+    GROUP BY 1, 2),
+done AS (
     UPDATE failure f SET state = 'resolved'
     WHERE f.lane = 'hl7v2' AND f.reason_code = 'allergy-stored-in-words'
         AND f.state NOT IN ('resolved', 'dismissed')
+        AND EXISTS (SELECT 1 FROM told WHERE told.sender = split_part(f.record_key, '/', 2)
+            AND told.allergen IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM told WHERE told.sender = split_part(f.record_key, '/', 2)
+            AND told.allergen = split_part(f.record_key, '/', 3) AND told.is_over IS NOT TRUE)
         AND NOT EXISTS (SELECT 1 FROM allergies_in_words(f.record_key))
     RETURNING f.id)
 INSERT INTO failure_history (failure_id, kind, detail)

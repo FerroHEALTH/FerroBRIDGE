@@ -113,6 +113,16 @@ async fn an_open_entry_on_words_keeps_every_patient() -> Result<(), Box<dyn Erro
     for uid in ["uid-1", "uid-2", "uid-3"] {
         super::in_words(&store, (uid, "ehr-1")).await?;
     }
+    // An allergy the entry cannot find, for want of its binding, still has its words.
+    super::in_words(&store, ("uid-5", "ehr-1")).await?;
+    for lost in [
+        "UPDATE placed SET state = replace(state::text, '\"bb\"', '\"ff\"')::jsonb \
+         WHERE state::text LIKE '%uid-5%'",
+        "DELETE FROM composition_binding WHERE internal_id = 'allergy-uid-5'",
+    ] {
+        let done = sqlx::query(lost).execute(store.pool()).await?;
+        assert_eq!(1, done.rows_affected());
+    }
     sqlx::query(
         "INSERT INTO failure (lane, record_key, record, reason_code, reason, composition, state) \
          VALUES ('hl7v2', 'allergy/aa/bb/allergy-stored-in-words', 'M-3', \
@@ -121,6 +131,10 @@ async fn an_open_entry_on_words_keeps_every_patient() -> Result<(), Box<dyn Erro
            'needs-decision'), \
          ('hl7v2', 'allergy/aa/dd/allergy-stored-in-words', 'M-4', 'allergy-stored-in-words', \
            'ADT^NORTH: AL1-3: this is stored as an allergy: x', 'uid-9', 'needs-decision'), \
+         ('hl7v2', 'allergy/aa/ff/allergy-stored-in-words', 'M-6', 'allergy-stored-in-words', \
+           'ADT^NORTH: AL1-3: this is stored as an allergy: x', 'uid-5', 'needs-decision'), \
+         ('hl7v2', 'allergy/ee/bb/allergy-stored-in-words', 'M-7', 'allergy-stored-in-words', \
+           'ADT^SOUTH: AL1-3: this is stored as an allergy: x', 'uid-8', 'needs-decision'), \
          ('hl7v2', 'allergy/0123/allergy-in-words-beside-another', 'M-5', \
            'allergy-in-words-beside-another', 'this one stands beside another one, and its \
             allergen is in words: dismiss it. This is asked of each of these compositions: \
@@ -160,6 +174,9 @@ async fn an_open_entry_on_words_keeps_every_patient() -> Result<(), Box<dyn Erro
             of("M-4", None, &[], State::Resolved),
             of("M-5", Some("uid-1"), &["uid-1"], open),
             of("M-5", Some("uid-2"), &["uid-2"], open),
+            // Nothing says that these are over, so a fault in the reading closes neither.
+            of("M-6", None, &[], open),
+            of("M-7", None, &[], open),
         ],
         entries
     );
