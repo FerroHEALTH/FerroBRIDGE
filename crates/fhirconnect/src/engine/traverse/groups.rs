@@ -332,7 +332,7 @@ mod tests {
     #[test]
     fn a_report_of_one_event_says_nothing_of_a_group() {
         let events = [event("Any event", "culture", &["culture", "antibiotic"])];
-        assert!(standing(&events).is_empty());
+        assert_eq!(Vec::<Standing>::new(), standing(&events));
         assert!(!holds_unnamed_panels(&composition(&events)));
     }
 

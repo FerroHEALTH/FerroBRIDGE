@@ -22,6 +22,7 @@
 mod drafts;
 mod entry;
 pub(crate) mod form;
+mod groups;
 pub(crate) mod identifier;
 mod include;
 mod issues;

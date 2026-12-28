@@ -12,18 +12,18 @@ use fhirconnect::resolve::program::target::Target;
 use crate::cdr::CdrClient;
 use crate::facade::Facade;
 use crate::facade::engine::entry::Entry;
-use crate::facade::handlers::laboratory_group::{Groups, Held};
 use crate::facade::handlers::not_given::NotGiven;
+use crate::facade::handlers::search::Plan;
 use crate::facade::handlers::search::drafts;
 use crate::facade::handlers::search::drafts::Drafts;
 use crate::facade::handlers::search::drafts::Known;
 use crate::facade::handlers::search::drafts::Met;
 use crate::facade::handlers::search::entry::{Mapped, render_entry};
+use crate::facade::handlers::search::groups::Groups;
 use crate::facade::handlers::search::orders_of;
 use crate::facade::handlers::search::read_row;
 use crate::facade::handlers::search::rows::matched;
 use crate::facade::handlers::search::rows_of;
-use crate::facade::handlers::search::{Plan, Row};
 use crate::facade::reply::Refusal;
 use crate::facade::search::aql;
 use crate::facade::search::bundle::Match;
@@ -186,18 +186,14 @@ async fn page(
                     if !held.insert((current.version.clone(), entry.ordinal())) {
                         continue;
                     }
-                    let standing = standing_of(plan, &entry);
                     if left_out.takes(plan, &entry) {
-                        groups
-                            .take((facade, client), held_in(&read), (&entry, standing))
-                            .await?;
+                        groups.take((facade, client), plan, &read, &entry).await?;
                         continue;
                     }
                     let mapped = render_entry(facade, client, plan, &read, &entry, &orders).await?;
-                    let standing = standing.filter(|_| mapped.gives());
-                    groups
-                        .take((facade, client), held_in(&read), (&entry, standing))
-                        .await?;
+                    if mapped.gives() {
+                        groups.take((facade, client), plan, &read, &entry).await?;
+                    }
                     if !tally.hold(mapped, &mut current) {
                         return Ok(Page {
                             matches: tally.matches,
@@ -436,24 +432,4 @@ fn by_step(plan: &Plan<'_>) -> bool {
                 Target::Fhir(_) => false,
             })
     })
-}
-
-/// Returns how `entry` stands to the results beside it where that makes a
-/// difference to the answer: `plan` leaves out the results that belong to another
-/// one, and `entry` is not the one they belong to.
-fn standing_of(plan: &Plan<'_>, entry: &Entry) -> Option<Standing> {
-    entry
-        .standing()
-        .filter(|standing| *standing != Standing::Own)
-        .filter(|_| plan.program.program().openehr_condition().is_some())
-        .filter(|_| entry.is_about_patient())
-}
-
-/// Returns the composition of the row `read`.
-fn held_in(read: &Row) -> Held<'_> {
-    Held {
-        ehr_id: &read.ehr_id,
-        version: &read.version,
-        composition: &read.composition,
-    }
 }
