@@ -32,12 +32,24 @@ fn step(
 /// Returns the message `control` of `event` that gives the patient of the visit `before` the
 /// number `VISIT-2`.
 fn renumbered(event: &'static str, control: &'static str, before: &str) -> String {
-    let patient = format!("{}^^^&2.999.1&ISO^MR", ADMITTED.patient);
+    between(
+        step(event, control, ("1000", "WARD-1")),
+        ("VISIT-2", before),
+    )
+}
+
+/// Returns `message` with the patient in the visit `now` and, in MRG-5, `before`.
+fn between(message: Adt<'_>, (now, before): (&str, &str)) -> String {
+    let patient = format!("{}^^^&2.999.1&ISO^MR", message.patient);
     let merged = format!("|M\rMRG|{patient}||||{before}\rPV1|");
-    step(event, control, ("1000", "WARD-1"))
-        .written()
-        .replace("VISIT-1", "VISIT-2")
-        .replace("|M\rPV1|", &merged)
+    let written = message.written().replace("VISIT-1", now);
+    written.replace("|M\rPV1|", &merged)
+}
+
+/// Returns the A07 `control` that brings the patient back from `VISIT-2` to `VISIT-1`.
+fn back(control: &'static str, recorded: &'static str) -> String {
+    let release = step("A07", control, (recorded, "ED-1"));
+    between(release, ("VISIT-1", "VISIT-2"))
 }
 
 impl Hospital {
@@ -162,5 +174,115 @@ async fn a_release_under_a_new_number_changes_nothing() -> Result<(), Box<dyn Er
     assert!(ack.contains("(MRG-5)"), "{ack}");
     assert_eq!(before, hospital.visit().await?, "the patient stays");
     assert_eq!(1, hospital.listed("visit-renumbered").await?.len());
+    hospital.serving.stop().await
+}
+
+/// The visit an A07 goes back to is of another patient, or it was over by then (HL7 v2.5.1
+/// §3.3.7: "PV1-19 - Visit Number can also be changed during this event").
+#[tokio::test]
+async fn a_release_to_a_visit_that_is_not_open_for_the_patient_changes_nothing()
+-> Result<(), Box<dyn Error>> {
+    for is_anothers in [false, true] {
+        let Some(hospital) = Hospital::open().await? else {
+            return Ok(());
+        };
+        let mut arrival = step("A04", "ADT-1", ("0900", "ED-1"));
+        if is_anothers {
+            arrival.patient = "synthetic-subject-0002";
+        }
+        accepted(&hospital.send(arrival).await?);
+        let admission = renumbered("A06", "ADT-2", "VISIT-1");
+        accepted(&hospital.answered(admission.as_bytes(), "ADT-2").await?);
+        if !is_anothers {
+            let discharge = step("A03", "ADT-3", ("1005", "ED-1"));
+            accepted(&hospital.send(discharge).await?);
+        }
+        let stands = hospital.compositions().await?;
+        let release = back("ADT-4", "1030");
+        let (code, ack) = hospital.answered(release.as_bytes(), "ADT-4").await?;
+        assert_eq!("AE", code, "of another {is_anothers}: {ack}");
+        let (why, reason) = if is_anothers {
+            ("of another patient", "visit-of-another-patient")
+        } else {
+            ("send an A04", "visit-renumbered")
+        };
+        assert!(ack.contains(why), "{ack}");
+        assert_eq!(1, hospital.listed(reason).await?.len(), "{reason}");
+        assert_eq!(stands, hospital.compositions().await?, "{reason}");
+        hospital.serving.stop().await?;
+    }
+    Ok(())
+}
+
+/// A patient who was admitted by mistake goes back to the visit they came in.
+#[tokio::test]
+async fn a_release_goes_back_to_the_visit_before_and_lists_the_admission()
+-> Result<(), Box<dyn Error>> {
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    let arrival = step("A04", "ADT-1", ("0900", "ED-1"));
+    accepted(&hospital.send(arrival).await?);
+    let admission = renumbered("A06", "ADT-2", "VISIT-1");
+    accepted(&hospital.answered(admission.as_bytes(), "ADT-2").await?);
+    let before = hospital.listed(TO_BE_ENDED).await?;
+    let [arrived] = before.as_slice() else {
+        return Err(format!("one entry: {before:?}").into());
+    };
+    let both = vec![stay("ED-1", "09"), stay("WARD-1", "10")];
+    for control in ["ADT-3", "ADT-4"] {
+        let warned = hospital.warned(&back(control, "1030"), control).await?;
+        let [one] = warned.as_slice() else {
+            return Err(format!("{control}: one warning: {warned:?}").into());
+        };
+        assert!(one.contains("A03") && one.contains("A11"), "{one}");
+        let listed = hospital.listed(TO_BE_ENDED).await?;
+        let [admitted] = listed.as_slice() else {
+            return Err(format!("{control}: one entry: {listed:?}").into());
+        };
+        assert_ne!(arrived.id, admitted.id, "the arrival goes on");
+        assert_eq!(both, hospital.stays().await?, "{control}");
+    }
+    // The admission comes once more, after the release that followed it.
+    let late = renumbered("A06", "ADT-5", "VISIT-1");
+    let warned = hospital.warned(&late, "ADT-5").await?;
+    assert_eq!(Vec::<String>::new(), warned);
+    assert_eq!(1, hospital.listed(TO_BE_ENDED).await?.len());
+
+    for (event, control, recorded) in [("A07", "ADT-6", "1040"), ("A11", "ADT-7", "1050")] {
+        let message = step(event, control, (recorded, "WARD-1")).written();
+        let message = message.replace("VISIT-1", "VISIT-2");
+        accepted(&hospital.answered(message.as_bytes(), control).await?);
+    }
+    assert_eq!(vec![stay("ED-1", "09")], hospital.stays().await?);
+    assert_eq!(0, hospital.listed(TO_BE_ENDED).await?.len());
+    hospital.serving.stop().await
+}
+
+/// The release arrives before the admission it follows, or after the end of the visit it
+/// goes back to.
+#[tokio::test]
+async fn a_release_out_of_order_is_taken() -> Result<(), Box<dyn Error>> {
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    let arrival = step("A04", "ADT-1", ("0900", "ED-1"));
+    accepted(&hospital.send(arrival).await?);
+    let warned = hospital.warned(&back("ADT-3", "1030"), "ADT-3").await?;
+    assert!(warned.iter().all(|one| one.contains("holds no visit")));
+    assert_eq!(1, warned.len(), "{warned:?}");
+    let admission = renumbered("A06", "ADT-2", "VISIT-1");
+    let warned = hospital.warned(&admission, "ADT-2").await?;
+    let [one] = warned.as_slice() else {
+        return Err(format!("one warning: {warned:?}").into());
+    };
+    assert!(one.contains("back to the visit"), "{one}");
+    assert_eq!(1, hospital.listed(TO_BE_ENDED).await?.len());
+
+    let discharge = step("A03", "ADT-4", ("1100", "ED-1"));
+    accepted(&hospital.send(discharge).await?);
+    let warned = hospital.warned(&back("ADT-5", "1030"), "ADT-5").await?;
+    assert_eq!(1, warned.len(), "the admission stands open: {warned:?}");
+    assert_eq!(1, hospital.listed(TO_BE_ENDED).await?.len());
     hospital.serving.stop().await
 }

@@ -199,7 +199,7 @@ impl Due {
             tally.notices.push((at, START_KEPT));
         }
         if let Some(prior) = &self.prior {
-            prior.tell(tally);
+            prior.tell(self.opened.map(|_| &self.key), tally);
         }
         if let Some(at) = &self.hour {
             tally.notices.push((at.clone(), times::FULL_HOUR));
@@ -217,12 +217,13 @@ impl Due {
         self.death.tell(Some(&key), tally);
     }
 
-    /// Asks `ingest` whether the visit the message names as the one before is one of the
-    /// patient of `bundle`.
+    /// Asks `ingest` whether the visit the message names as the one before, and the one an A07
+    /// goes back to, are of the patient of `bundle`.
     ///
     /// # Errors
     ///
-    /// Returns [`Fault`] when the state or the record cannot be read.
+    /// Returns [`Fault`] when an A07 goes back to the visit of another patient, and when the
+    /// state or the record cannot be read.
     pub async fn look_at_prior(
         &mut self,
         facade: &Facade,
@@ -230,19 +231,19 @@ impl Due {
         bundle: &Value,
     ) -> Result<(), Fault> {
         if let Some(prior) = self.prior.take() {
-            let patient = resource(bundle, "Patient").map(|(_, patient)| patient);
-            self.prior = Some(prior.of_patient(facade, ingest, patient).await?);
+            self.prior = Some(prior.of_patient(facade, ingest, bundle).await?);
         }
         Ok(())
     }
 
     /// Returns what the failures queue lists of a visit that was to be ended, once this
-    /// message ends or cancels it.
+    /// message ends or cancels it, or brings the patient back to it.
     #[must_use]
     pub fn settles(&self) -> Vec<String> {
-        let next = self.next.iter();
-        let is_over = next.filter(|next| !prior::is_open(next));
-        is_over.map(|_| prior::to_be_ended(&self.key)).collect()
+        let is_over = (self.next.as_ref()).is_some_and(|next| !prior::is_open(next));
+        let is_followed = self.prior.as_ref().is_some_and(Prior::is_followed);
+        let settled = (is_over || is_followed).then(|| prior::to_be_ended(&self.key));
+        settled.into_iter().collect()
     }
 
     /// Adds the visit number to the identifiers of the sending system, and what
@@ -480,14 +481,9 @@ pub async fn due(
     };
     let key = Key::of::<VisitRecord>(facade.store(), issuer, number);
     let held = placed::read::<VisitRecord>(facade.store(), &key).await?;
-    let prior = before(
-        facade,
-        message,
-        (trigger, held.is_some()),
-        (issuer, sender.1),
-    )
-    .await?;
     let mut said = read::said(message, trigger, zones)?;
+    let known = held.as_ref().map(|visit| &visit.record);
+    let prior = before((facade, message), &said, known, (issuer, sender)).await?;
     let ward = encounter::visit_field(message, 3).map(|place| encounter::parts(message, place));
     said.ward =
         ward.map(|ward| Digest::of(&facade.store().digest("visit.place", &ward.join("\n"))));
@@ -572,30 +568,35 @@ fn item_of(issuer: Issuer<'_>, number: &str) -> ItemId {
 }
 
 /// Returns what the bridge holds of the visit whose patient `message` gives another number,
-/// `None` when it gives none or that visit is over. `issuer` assigned its PV1-19.
+/// `None` when it gives none. `next` is the visit of its PV1-19, which `issuer` assigned.
 ///
 /// # Errors
 ///
-/// Returns [`Refusal::Renumbered`] for any but an admission (A06) that names the visit
-/// before (MRG-5), and [`Fault::State`] when the state cannot be read.
+/// Returns [`Refusal::Renumbered`] for a release (A07) but to a visit that was open then, and
+/// [`Fault::State`] when the state cannot be read.
 async fn before(
-    facade: &Facade,
-    message: &Message,
-    (trigger, is_known): (Trigger, bool),
-    (issuer, facility): (Issuer<'_>, &str),
+    (facade, message): (&Facade, &Message),
+    said: &read::Said,
+    next: Option<&VisitRecord>,
+    (issuer, sender): (Issuer<'_>, (&str, &str)),
 ) -> Result<Option<Prior>, Fault> {
-    let Trigger::Reclass { admits } = trigger else {
+    let Trigger::Reclass { admits } = said.trigger else {
         return Ok(None);
     };
-    let Some(field) = read::renumbered(message, is_known) else {
+    let Some(field) = read::renumbered(message, next.is_some()) else {
         return Ok(None);
     };
-    let is_admission = admits && field == read::PRIOR_VISIT;
-    let (issuer, number) = read::prior(message, issuer, facility)
-        .filter(|_| is_admission)
+    if admits && field != read::PRIOR_VISIT {
+        return Ok(Some(Prior::of_account()));
+    }
+    let is_taken = admits || next.is_some_and(|next| prior::takes_back(next, said.at));
+    let (issuer, number) = read::prior(message, issuer, sender)
+        .filter(|_| is_taken)
         .ok_or(Fault::Refused(Refusal::Renumbered(field)))?;
     let key = Key::of::<VisitRecord>(facade.store(), issuer, number);
-    Ok(Prior::held(facade, key).await?)
+    Ok(Some(
+        Prior::held(facade, key, (admits, said.at), next).await?,
+    ))
 }
 
 /// Refuses to withdraw a composition whose latest version the bridge did not

@@ -87,8 +87,8 @@ impl Patient {
 }
 
 /// Refuses a change of the composition `container`, which stands in the record of
-/// another person than the patient of `bundle`, while a person decides about it, and
-/// already before it is listed for one: it came in under the number of this patient.
+/// another person than the patient of `bundle`, while a person decides whether it is of this
+/// patient, and already before it is listed for one. A patient it cannot be of waits for nobody.
 ///
 /// # Errors
 ///
@@ -99,7 +99,6 @@ pub(in crate::hl7v2) async fn awaits(
     bundle: &Value,
     container: &HierObjectId,
 ) -> Result<(), Refused> {
-    ingest.decided(container).await?;
     let patients = of_kind(bundle, "Patient");
     let Some((_, _, patient)) = patients.first() else {
         return Ok(());

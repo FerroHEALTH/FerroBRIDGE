@@ -3,3 +3,4 @@
   the other person, and a vaccination could be passed over because the other person had the same one.
   Both now wait from the first moment, under the number of either patient, with `AR` or, beside
   others that are stored, with a warning and an entry `vaccination-awaits-decision`.
+  A letter of a third patient under the same number has nothing to wait for.

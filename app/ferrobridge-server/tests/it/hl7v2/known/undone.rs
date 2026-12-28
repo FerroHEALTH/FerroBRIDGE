@@ -265,3 +265,55 @@ async fn once_it_was_moved_each_patient_has_their_own() -> Result<(), Box<dyn Er
     }
     Ok(())
 }
+
+/// Two departments number their letters alike. While a person decides about the letter one
+/// patient has in the record of the other, a third patient has nothing to wait for, and the
+/// next version waits under each number of the patient it is of.
+#[tokio::test]
+async fn a_letter_waits_for_the_patient_it_can_be_of_and_for_nobody_else()
+-> Result<(), Box<dyn Error>> {
+    /// A second number of the patient.
+    const NATIONAL: &str = "synthetic-subject-0003";
+    let letter = |control: &str, status: &str, patient: &str| {
+        mdm(control, ("DOC-0087", "", status), &[LETTER]).replace(PATIENT, patient)
+    };
+    let Some((_postgres, store)) = crate::store::sealed_store().await? else {
+        return Ok(());
+    };
+    let map = Arc::new(StateStore::open(&store).await?);
+    let started = Record::shipping_all(&["hl7v2-document"], (lane(), None), map).await?;
+    let record = started.ok_or("the harness is admitted")?;
+    let own = mdm("M-0", ("DOC-0080", "", "AU"), &[LETTER]).replace(PATIENT, OTHER);
+    let index = &record.answering.0;
+    let (code, errors) = record.answered(&own).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let merge = crate::support::merged(index, (OTHER, PATIENT)).await;
+    let (code, errors) = record.answered(&letter("M-1", "DI", PATIENT)).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    drop(merge);
+    let _one_patient = crate::support::merged(index, (PATIENT, NATIONAL)).await;
+
+    let misfiled = Misfiled::open(Arc::clone(&record.facade), &store).await?;
+    for (is_listed, third, controls, held) in [
+        (false, "synthetic-subject-0004", ["M-2", "M-3"], vec![2, 1]),
+        (
+            true,
+            "synthetic-subject-0005",
+            ["M-4", "M-5"],
+            vec![2, 1, 1],
+        ),
+    ] {
+        if is_listed {
+            assert_eq!(1, misfiled.check(Scope::Reached(&[])).await?.misfiled);
+        }
+        let [of_third, of_patient] = controls;
+        let (code, errors) = record.answered(&letter(of_third, "DI", third)).await?;
+        assert_eq!("AA", code, "listed {is_listed}: {errors:?}");
+        assert_eq!(held, record.held().await?, "listed {is_listed}");
+        let next = letter(of_patient, "AU", NATIONAL);
+        let (code, errors) = record.answered(&next).await?;
+        assert_eq!("AR", code, "listed {is_listed}: {errors:?}");
+        assert_eq!(held, record.held().await?, "listed {is_listed}");
+    }
+    Ok(())
+}

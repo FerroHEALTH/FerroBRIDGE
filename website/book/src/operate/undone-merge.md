@@ -130,9 +130,19 @@ comes again, and that closes the entry.
 ## A letter
 
 A letter (MDM) under the number (TXA-12) of one that waits for a decision is answered `AR`, whichever
-of the two patients it comes for and whether the check listed that one or not. A new version changes
-nothing, and nothing is stored beside it. Once you moved the letter, each patient has their own, and
-a new version goes to the right one.
+of the two patients it comes for, under any number of theirs, and whether the check listed that one
+or not. A new version changes nothing, and nothing is stored beside it. A letter of a third patient
+under the same number has nothing to wait for and is stored.
+
+Decide soon: a sender that keeps its order holds every later letter of all patients behind the one
+that waits. For up to an hour the composition may not be in the queue yet. So:
+
+1. Start [the check](operator-api.md#post-operatorfailurespatient-recordscheck), which lists it at once.
+2. Move the letter, or leave it here.
+3. Have the sender send the letter that waits again. FerroBRIDGE does not tell the sender that you
+   decided.
+
+Then each patient has their own letter, and a new version goes to the right one.
 
 ## An allergy
 

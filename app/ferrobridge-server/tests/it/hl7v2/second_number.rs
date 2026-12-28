@@ -277,6 +277,32 @@ async fn an_id_that_spells_a_domain_of_the_source_is_read_as_that_domain()
     Ok(())
 }
 
+/// HL7 v2.5.1 §2.A.1.74: a string has "trailing blanks optional". What stands before a
+/// number is part of it.
+#[tokio::test]
+async fn the_blanks_behind_a_number_say_nothing_and_those_before_it_do()
+-> Result<(), Box<dyn Error>> {
+    let visit = String::from_utf8(adt_a01(CONTROL_ID))?;
+    let visit = visit.replace("ADT^A01^ADT_A01", "ADT^A02^ADT_A02");
+    let messages = [oru_r01(CONTROL_ID), adt_a01(CONTROL_ID), visit.into_bytes()];
+    for message in &messages {
+        for (number, asked_for) in [
+            ("10  ^^^&2.999.1&ISO^MR", "|10\""),
+            ("10  ", "|10\""),
+            ("010 ^^^&2.999.1&ISO^MR", "|010\""),
+            (" 10 ^^^&2.999.1&ISO^MR", "| 10\""),
+        ] {
+            let (ack, asked, _) = answered(message, number, (Some(PATIENTS), &[PATIENTS])).await?;
+            assert!(asked.contains(asked_for), "{number:?}: {asked}: {ack}");
+        }
+        let (ack, asked, committed) =
+            answered(message, "  ^^^&2.999.1&ISO^MR", (None, &[PATIENTS])).await?;
+        assert!(!segments(&ack, "MSA").concat().contains("|AA|"), "{ack}");
+        assert_eq!(("", 0), (asked.as_str(), committed), "blanks name nobody");
+    }
+    Ok(())
+}
+
 // NOTE: HL7 v2.5.1 §3.3.6: the MRG of an A06 is there for the account and the visit.
 #[tokio::test]
 async fn a_prior_patient_number_in_an_a06_is_told_not_to_be_merged() -> Result<(), Box<dyn Error>> {

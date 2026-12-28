@@ -111,6 +111,56 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   its sender, and a query on `L` no longer finds new results.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
+- [Patient numbers with blanks behind them](#patient-numbers-with-blanks-behind-them-0048): 0.0.48
+  leaves the blanks out. With an index that keeps them, find the patients who are registered twice.
+- [Admissions under a new visit number](#admissions-under-a-new-visit-number-0048): 0.0.48 takes them,
+  and lists the visit that has to be ended.
+
+### Patient numbers with blanks behind them (0.0.48)
+
+This concerns you when a sender writes blanks behind a patient number that names its authority, as
+`10  ^^^&2.999.1&ISO`. Up to 0.0.47 the patient index was asked for the number with its blanks. From
+0.0.48 they are left out wherever a patient number is read, since they say nothing in HL7 v2 (`ST`,
+"trailing blanks optional", v2.5.1 §2.A.1.74). `010` and ` 10` stay other numbers than `10`.
+
+FerroPIX leaves the blanks out itself, so with it both spellings were one patient already. Another
+index can have registered `10  ` as a second patient, with a second record. After the upgrade every
+message goes to the patient `10`, and the other record gets nothing any more.
+
+**Find them.** The state store holds each number the bridge handed to the index with an ADT message.
+Ask its database, before or after the upgrade:
+
+```sql
+SELECT tenant AS system, '[' || entity_key || ']' AS number, updated_at
+FROM inbound_work
+WHERE entity_key LIKE '% '
+ORDER BY tenant, entity_key;
+```
+
+No row means that no ADT message registered such a number. A number that came with results alone is
+not in this list: the bridge registers nobody by a result. The answer holds patient numbers, so treat
+it as patient data.
+
+**For each number found:**
+
+1. Look up both spellings in the patient index. When they are one patient, only step 4 is left.
+2. When they are two, compare the name, the birth date and the sex. When both are the same person,
+   merge the one with the blanks into the other one in the index itself. An A40 sent through
+   FerroBRIDGE cannot do it: both numbers read the same there, and it is refused.
+3. After the merge both records are of the one patient. A new message goes to the current one, a
+   correction goes to the record its result stands in, and the FHIR facade reads both. A query on one
+   `ehr_id` alone can miss the older one: ask for both.
+4. When the patient has died, send an A31 with PID-5, PID-7, PID-8, PID-29 and PID-30 once. The
+   bridge kept the death under the number with its blanks, and an A08 that leaves the death out
+   would make the patient read as alive.
+
+### Admissions under a new visit number (0.0.48)
+
+- **An A06 under a new visit number is taken.** One whose MRG-5 is another visit than PV1-19, or whose
+  MRG-3 is another account while the visit is unknown, was refused, and now opens the visit. The visit
+  before stays open until its A03. With MRG-5 the failures queue lists it as `visit-to-be-ended`: say
+  who looks at those entries ([how](hl7v2-face.md#an-admission-under-a-new-visit-number)).
+- **An A07 back to the visit before is taken** when that visit is open.
 
 ### Stop every older replica (0.0.47)
 

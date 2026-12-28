@@ -100,6 +100,12 @@ impl Ingest<'_> {
         .await
     }
 
+    /// Returns the person `patient`, a FHIR `Patient`, is, with the number the identity source
+    /// was asked with.
+    async fn named(&self, patient: &Value) -> Result<Named, Refused> {
+        self.person_of(self.subject_of(patient)?).await
+    }
+
     /// Returns the EHRs `person` has, that of the current pseudonym first and
     /// then those of the persons merged into them. It creates and records
     /// nothing.
@@ -125,7 +131,7 @@ impl Ingest<'_> {
     /// identity source's refusal of it, and the refusals of a CDR or an
     /// identity map that does not answer.
     pub async fn ehrs_of_patient(&self, patient: &Value) -> Result<Vec<EhrId>, Refused> {
-        let named = self.person_of(self.subject_of(patient)?).await?;
+        let named = self.named(patient).await?;
         self.ehrs_of(&named.person).await
     }
 
@@ -137,7 +143,7 @@ impl Ingest<'_> {
     ///
     /// Returns the refusals of [`Ingest::ehrs_of_patient`].
     pub async fn came_under(&self, patient: &Value) -> Result<Vec<(String, String)>, Refused> {
-        let named = self.person_of(self.subject_of(patient)?).await?;
+        let named = self.named(patient).await?;
         let numbers: Vec<_> = named.number.into_iter().collect();
         self.store
             .came_under(&numbers)
@@ -146,20 +152,28 @@ impl Ingest<'_> {
     }
 
     /// Refuses a change of the composition `container`, which stands in the record of
-    /// another person than `patient`, when it came in under the number of `patient`: a
-    /// merge was undone, and the check that lists it for a person has yet to run.
+    /// another person than `patient`, when one of the numbers it came in under names `patient`
+    /// now: a merge was undone, and a person decides about it, listed for one or not yet.
+    ///
+    /// The number of `patient` can be another one than it came in under. One without a kept
+    /// number waits when it is listed, since nothing says whose it is.
     ///
     /// # Errors
     ///
-    /// Returns that refusal, a `409` with [`Cause::AwaitsDecision`], and the refusals of
-    /// [`Ingest::came_under`] but for a patient nobody knows.
+    /// Returns that refusal, a `409` with [`Cause::AwaitsDecision`], and the refusals of a
+    /// store or an identity source that does not answer.
     pub async fn came_under_another(
         &self,
         patient: &Value,
         container: &HierObjectId,
     ) -> Result<(), Refused> {
-        let came = match self.came_under(patient).await {
-            Ok(came) => came,
+        let numbers = self.store.numbers_of(container.value()).await;
+        let numbers = numbers.map_err(|error| store_refusal(&error))?;
+        if numbers.is_empty() {
+            return self.decided(container).await;
+        }
+        let named = match self.named(patient).await {
+            Ok(named) => named,
             Err(refused)
                 if matches!(
                     refused.cause(),
@@ -170,7 +184,29 @@ impl Ingest<'_> {
             }
             Err(refused) => return Err(refused),
         };
-        if came.iter().any(|(_, one)| one == container.value()) {
+        for number in &numbers {
+            if self.is_number_of(&named, number).await? == Some(true) {
+                return self.undismissed(&numbers, container).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuses a change of the composition `container`, which came in under `numbers`, but when
+    /// a person left it where it stands.
+    ///
+    /// # Errors
+    ///
+    /// Returns that refusal, a `409` with [`Cause::AwaitsDecision`], and the one of a store
+    /// that does not answer.
+    async fn undismissed(
+        &self,
+        numbers: &[SourceIdentifier],
+        container: &HierObjectId,
+    ) -> Result<(), Refused> {
+        let undismissed = self.store.came_under(numbers).await;
+        let undismissed = undismissed.map_err(|error| store_refusal(&error))?;
+        if undismissed.iter().any(|(_, one)| one == container.value()) {
             Err(undecided())
         } else {
             Ok(())
@@ -198,7 +234,7 @@ impl Ingest<'_> {
         if numbers.is_empty() {
             return Ok(());
         }
-        let named = self.person_of(self.subject_of(patient)?).await?;
+        let named = self.named(patient).await?;
         let mut is_anothers = false;
         for number in &numbers {
             match self.is_number_of(&named, number).await? {
@@ -210,13 +246,7 @@ impl Ingest<'_> {
         if !is_anothers {
             return Ok(());
         }
-        let undismissed = self.store.came_under(&numbers).await;
-        let undismissed = undismissed.map_err(|error| store_refusal(&error))?;
-        if undismissed.iter().any(|(_, one)| one == container.value()) {
-            Err(undecided())
-        } else {
-            Ok(())
-        }
+        self.undismissed(&numbers, container).await
     }
 
     /// Returns whether `number` names the person `named` now, `None` when it names nobody.
@@ -264,7 +294,7 @@ impl Ingest<'_> {
         if numbered.is_empty() {
             return Ok(others);
         }
-        let named = self.person_of(self.subject_of(patient)?).await?;
+        let named = self.named(patient).await?;
         let mut asked: Vec<(SourceIdentifier, Option<bool>)> = Vec::new();
         for (container, numbers) in numbered {
             let mut said = Vec::new();

@@ -788,8 +788,11 @@ impl Face {
     ) -> Result<(), stored::Fault> {
         let settled = visit.settles();
         visit.remember(&self.facade, ingested).await?;
-        self.close(&settled, "a message ended the visit or cancelled it")
-            .await;
+        self.close(
+            &settled,
+            "a message ended the visit, cancelled it or brought the patient back to it",
+        )
+        .await;
         Ok(())
     }
 

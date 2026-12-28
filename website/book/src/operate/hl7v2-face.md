@@ -290,7 +290,8 @@ analyser sends the bare number somebody typed or scanned.
 
 The number is asked of the identity source in that system, as it came. Only
 trailing blanks are left out, since they say nothing in HL7 v2 (`ST`, "trailing
-blanks optional", v2.5.1 §2.A.1.74). A number that names its authority is read as the
+blanks optional", v2.5.1 §2.A.1.74). That holds for every patient number, with an
+authority or without. A number that names its authority is read as the
 message says, and the setting leaves it alone. Set it only for a source whose bare
 numbers are all of that system: beside a number of an authority nobody registered, the
 bare one decides. For an engine that sends for two hospitals, leave it empty.
@@ -667,7 +668,7 @@ a visit without a number and for a planned one, where the `ERR` says which it is
 | A12 | Takes back the transfer that happened at its EVN-6, or without EVN-6 the last one: the patient is at the place it names (PV1-3) |
 | A03 | Ends it |
 | A13 | Takes the end back, and a death the discharge stated |
-| A06, A07 | An outpatient is admitted, or an inpatient becomes an outpatient: changes the class, the place and what else the message names. The visit goes on and [keeps its start](#an-admission-during-a-visit). An A06 whose MRG-5 is not PV1-19 opens [a visit of its own](#an-admission-under-a-new-visit-number), and such an A07 is refused. So is an MRG-3 that is neither PV1-19 nor PID-18, when the bridge knows no visit under PV1-19 |
+| A06, A07 | An outpatient is admitted, or an inpatient becomes an outpatient: changes the class, the place and what else the message names. The visit goes on and [keeps its start](#an-admission-during-a-visit). An A06 whose MRG-5 is not PV1-19 opens [a visit of its own](#an-admission-under-a-new-visit-number), and such an A07 goes back to a visit that is open. When the bridge knows no visit under PV1-19, an MRG-3 that is neither PV1-19 nor PID-18 opens one with an A06, and is refused with an A07 |
 | A08 | Changes what the message names |
 | A11 | Withdraws it: a deletion, and the earlier versions stay readable. A visit another application wrote into stays, and the message is refused. So does one whose patient an A06 admitted since: send an A07 for an admission that did not take place |
 
@@ -759,8 +760,8 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `visit-ended` | An admission or arrival after the end of the visit |
 | `visit-shared` | A cancel of a visit into which another application wrote |
 | `visit-place-unnamed` | A cancelled transfer that does not say where the patient is |
-| `visit-renumbered` | An A07 that gives the visit another number (MRG-5), or an A06 or A07 that gives an unknown visit another account (MRG-3). Two visits are not joined: send an A03 for the visit before and an A04 for the new one |
-| `visit-to-be-ended` | An A06 admitted the patient under a new visit number, and the visit before stands open beside the new one. The message is taken. Send an A03 for the visit before, which closes the entry |
+| `visit-renumbered` | An A07 that gives the visit another number (MRG-5), while no visit is open under PV1-19, or that gives an unknown visit another account (MRG-3). Nothing says when that visit began: send an A04 for it with its start in PV1-44, or an A13 when it was ended too early, and then the A07 again |
+| `visit-to-be-ended` | An A06 or A07 brought the patient under another visit number, and the visit before stands open beside it. The message is taken. Send an A03 for the visit before, which closes the entry. For an admission that did not take place, send an A07 under its number without MRG, and then an A11 |
 | `visit-admitted-since` | A cancel (A11) of a visit in which the patient was admitted (A06), or such an A06 that arrives after the cancel. An A11 withdraws the arrival too. Send an A07 for an admission that did not take place, and an A11 after it only when the patient never came |
 | `visit-place-differs` | A cancelled transfer, or an admission sent again after the patient was moved, whose PV1-3 is another place than the one the patient stays at. Or a message that shows that the patient is at another place than the record says, and does not name it. Or a transfer that happened before the admission was entered, when nobody can tell which was first. Or a new admission (A01, A06) that by its times lies before the last transfer. The message itself is taken |
 | `visit-begins-at-its-end` | A discharge (A03) before the first time the bridge has of the visit, which only says when it was entered. The message is taken, and the visit begins when it ended. Check PV1-45 with its year, and send the A03 again when it is wrong. When it is right, send the A04 with its time in PV1-44 |
@@ -772,7 +773,7 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `patient-not-updated` | A message that leaves out a detail the patient index holds. Nothing of it was handed on. |
 | `patient-detail-lost` | A death, or its end, that went to the patient index without a detail the message leaves out. The index no longer holds that detail. |
 | `visit-not-in-record` | The composition was removed from the record |
-| `visit-of-another-patient` | A cancel of a visit that belongs to another patient |
+| `visit-of-another-patient` | A cancel of a visit that belongs to another patient, or an A07 back to one |
 
 What the rows of a death and of the patient index say of the patient holds when the rest of the message is refused too, and the warnings at the PID stand in that answer as well.
 
@@ -787,11 +788,25 @@ MRG-5 of the A06. The bridge does not join two visits:
 - The visit of PV1-19 is opened. It begins at the time of admission: PV1-44, or without it the
   time of the A06 itself.
 - The visit of MRG-5 is not changed. While it is open, the sender gets a warning at MRG-5 and the
-  failures queue lists it as `visit-to-be-ended`. Its A03 ends it and closes the entry.
+  failures queue lists it as `visit-to-be-ended`. Its A03 ends it and closes the entry. Until then the
+  patient reads as present in both, and that visit counts on, also after the patient went home: a list
+  of who is present and a length of stay are wrong. Of two open visits, the one that began last says
+  where the patient is.
+- The bridge cannot end the visit itself. Who reads the queue asks the sender for the A03. A dismissed
+  entry leaves the visit open, and nothing tells of it any more.
 - When the bridge holds no visit of this patient under MRG-5, the warning says that. When MRG-5
-  names no authority, that of PV1-19 is taken.
-- An A07 that gives the visit a new number is refused with `AE` at MRG-5, `visit-renumbered`, and
-  changes nothing. End the visit with an A03 and open the new one with an A04.
+  names no authority, that of PV1-19 is taken. The same number of two authorities is two visits.
+- HL7 v2.5.1 §3.3.6 names the prior account for this message (MRG-3), and not the prior visit. An A06
+  with MRG-3 alone, whose PV1-19 is unknown here, opens the visit too. A visit is not found by its
+  account, so the sender gets a warning at MRG-3 and nothing is listed: a visit the patient had under
+  another number needs its own A03.
+
+**An admission that did not take place** is taken back with an A07 that has the old visit in PV1-19
+and the new one in MRG-5. When the old visit is open, the patient is in it again, its entry in the
+queue closes, and the visit of the admission is listed instead. Send an A07 under the number of the
+admission, without MRG, and then an A11: that withdraws it and closes the entry. An A07 to a visit
+that is unknown, or that had ended by then, is refused with `AE` at MRG-5, `visit-renumbered`, and
+changes nothing. One to a visit of another patient is refused as `visit-of-another-patient`.
 
 ### An admission during a visit
 
