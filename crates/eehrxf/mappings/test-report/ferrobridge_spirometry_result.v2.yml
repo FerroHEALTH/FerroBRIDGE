@@ -712,6 +712,7 @@ mappings:
                             with:
                               fhir: "component"
                               openehr: "items[at0054]"
+                              type: "NONE"
                             fhirCondition:
                               targetRoot: "$fhirRoot.component"
                               targetAttribute: "code.text"
@@ -736,6 +737,7 @@ mappings:
                             with:
                               fhir: "component"
                               openehr: "items[at0044]"
+                              type: "NONE"
                             fhirCondition:
                               targetRoot: "$fhirRoot.component"
                               targetAttribute: "code.text"
@@ -760,6 +762,7 @@ mappings:
                             with:
                               fhir: "component"
                               openehr: "$archetype/protocol[at0029]/items[at0192]"
+                              type: "NONE"
                             fhirCondition:
                               targetRoot: "$fhirRoot.component"
                               targetAttribute: "code.text"
@@ -1193,6 +1196,7 @@ mappings:
                             with:
                               fhir: "component"
                               openehr: "items[at0008]"
+                              type: "NONE"
                             fhirCondition:
                               targetRoot: "$fhirRoot.component"
                               targetAttribute: "code.text"
@@ -1217,6 +1221,7 @@ mappings:
                             with:
                               fhir: "component"
                               openehr: "items[at0122]"
+                              type: "NONE"
                             fhirCondition:
                               targetRoot: "$fhirRoot.component"
                               targetAttribute: "code.text"
@@ -1241,6 +1246,7 @@ mappings:
                             with:
                               fhir: "component"
                               openehr: "$archetype/protocol[at0029]/items[at0192]"
+                              type: "NONE"
                             fhirCondition:
                               targetRoot: "$fhirRoot.component"
                               targetAttribute: "code.text"
@@ -1456,6 +1462,7 @@ mappings:
                             with:
                               fhir: "component"
                               openehr: "items[at0166]"
+                              type: "NONE"
                             fhirCondition:
                               targetRoot: "$fhirRoot.component"
                               targetAttribute: "code.text"
@@ -1480,6 +1487,7 @@ mappings:
                             with:
                               fhir: "component"
                               openehr: "items[at0167]"
+                              type: "NONE"
                             fhirCondition:
                               targetRoot: "$fhirRoot.component"
                               targetAttribute: "code.text"
@@ -1504,6 +1512,7 @@ mappings:
                             with:
                               fhir: "component"
                               openehr: "$archetype/protocol[at0029]/items[at0192]"
+                              type: "NONE"
                             fhirCondition:
                               targetRoot: "$fhirRoot.component"
                               targetAttribute: "code.text"
@@ -1749,6 +1758,7 @@ mappings:
                             with:
                               fhir: "component"
                               openehr: "items[at0018]"
+                              type: "NONE"
                             fhirCondition:
                               targetRoot: "$fhirRoot.component"
                               targetAttribute: "code.text"
@@ -1773,6 +1783,7 @@ mappings:
                             with:
                               fhir: "component"
                               openehr: "$archetype/protocol[at0029]/items[at0192]"
+                              type: "NONE"
                             fhirCondition:
                               targetRoot: "$fhirRoot.component"
                               targetAttribute: "code.text"

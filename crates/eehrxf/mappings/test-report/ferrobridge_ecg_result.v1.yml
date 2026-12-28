@@ -317,6 +317,7 @@ mappings:
           with:
             fhir: "result"
             openehr: "data[at0005]/items[at0094]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "observation"
@@ -427,6 +428,7 @@ mappings:
           with:
             fhir: "result"
             openehr: "data[at0005]/items[at0013]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "observation"
@@ -537,6 +539,7 @@ mappings:
           with:
             fhir: "result"
             openehr: "data[at0005]/items[at0012]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "observation"
@@ -647,6 +650,7 @@ mappings:
           with:
             fhir: "result"
             openehr: "data[at0005]/items[at0014]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "observation"
@@ -757,6 +761,7 @@ mappings:
           with:
             fhir: "result"
             openehr: "data[at0005]/items[at0007]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "observation"
@@ -867,6 +872,7 @@ mappings:
           with:
             fhir: "result"
             openehr: "data[at0005]/items[at0008]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "observation"
@@ -987,6 +993,7 @@ mappings:
           with:
             fhir: "result"
             openehr: "data[at0005]/items[at0105]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "observation"
@@ -1444,6 +1451,7 @@ mappings:
           with:
             fhir: "result"
             openehr: "data[at0005]/items[at0101]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "observation"
