@@ -115,6 +115,19 @@ fn unrecorded(recorded: Result<bool, StoreError>) -> Option<Settled> {
     Some(Settled::Unrecorded)
 }
 
+/// Returns how a message settles whose results could not be settled.
+fn of_results(unsettled: correction::refusal::Unsettled) -> Settled {
+    match unsettled {
+        correction::refusal::Unsettled::Refused(refusal) => Settled::Results(refusal),
+        correction::refusal::Unsettled::Unstorable(fault) => fault.settled(),
+        correction::refusal::Unsettled::Upstream(refused) => Settled::Refused(refused),
+        correction::refusal::Unsettled::State(error) => {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "where the results of an order stand could not be read");
+            Settled::Unstored
+        }
+    }
+}
+
 /// Returns `settled` as its sender is told it, where `is_part` of the message was withdrawn
 /// before.
 fn told_after(is_part: bool, settled: Settled) -> Settled {
@@ -260,15 +273,7 @@ impl Face {
             }
             return Ok((first, known));
         }
-        let mut settling = settled.map_err(|unsettled| match unsettled {
-            correction::refusal::Unsettled::Refused(refusal) => Settled::Results(refusal),
-            correction::refusal::Unsettled::Unstorable(fault) => fault.settled(),
-            correction::refusal::Unsettled::Upstream(refused) => Settled::Refused(refused),
-            correction::refusal::Unsettled::State(error) => {
-                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "where the results of an order stand could not be read");
-                Settled::Unstored
-            }
-        })?;
+        let mut settling = settled.map_err(of_results)?;
         if settling.meets() {
             let references = references_of(&settling.stated(&ready.bundle));
             let applied = settling

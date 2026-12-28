@@ -102,10 +102,10 @@ impl Fault {
 /// Whether each of `faults` is of single results of `message`, and it has another result.
 pub(in crate::hl7v2) fn leaves_some(message: &Message, faults: &[Fault]) -> bool {
     let places: Vec<Location> = faults.iter().flat_map(Fault::places).collect();
-    let faulty: BTreeSet<usize> = places.iter().map(|at| at.sequence).collect();
+    let refused: BTreeSet<usize> = places.iter().map(|at| at.sequence).collect();
     let results = message.segments().iter();
     let results = results.filter(|segment| segment.id() == "OBX").count();
-    places.iter().all(|at| at.segment == "OBX") && faulty.len() < results
+    places.iter().all(|at| at.segment == "OBX") && refused.len() < results
 }
 
 /// Returns the reason code and the reason of one result held back for `why`. Those of a
@@ -428,13 +428,14 @@ mod tests {
     /// A message with one order for each of `orders`: its number, and the lines of its
     /// results.
     fn message(orders: &[(&str, &[&str])]) -> Message {
-        let mut text = String::from("MSH|^~\\&|LAB|NORTHLAB|||20260925||ORU^R01|M-1|P|2.5.1\r");
-        for (number, lines) in orders {
-            text.push_str(&format!("OBR|1||{number}|PANEL^Panel^L\r"));
-            for line in *lines {
-                text.push_str(&format!("OBX|1|NM|{line}\r"));
-            }
-        }
+        let orders = orders.iter().map(|(number, lines)| {
+            let lines = lines.iter().map(|line| format!("OBX|1|NM|{line}\r"));
+            let lines: String = lines.collect();
+            format!("OBR|1||{number}|PANEL^Panel^L\r{lines}")
+        });
+        let orders: String = orders.collect();
+        let header = "MSH|^~\\&|LAB|NORTHLAB|||20260925||ORU^R01|M-1|P|2.5.1";
+        let text = format!("{header}\r{orders}");
         lex(&text, Charset::Ascii)
             .expect("the message lexes")
             .message
@@ -517,7 +518,7 @@ mod tests {
         let message = message(&[("F-1", &["K^K^L||5.4||||||F", "Na^Na^L||128||||||F"])]);
         let lost = |places: &[(&'static str, usize)]| {
             let places = places.iter();
-            let places = places.map(|(id, at)| Location::segment(*id, *at).with_field(5));
+            let places = places.map(|(id, at)| Location::segment(id, *at).with_field(5));
             [Fault::Lost(places.collect())]
         };
         assert!(leaves_some(&message, &lost(&[("OBX", 1)])));

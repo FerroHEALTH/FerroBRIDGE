@@ -687,9 +687,7 @@ impl Face {
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
         let mut settings = self.facade.settings().clone();
-        if let Some(policy) = mllp.policy() {
-            settings.ehr_policy = policy;
-        }
+        settings.ehr_policy = mllp.policy().unwrap_or(settings.ehr_policy);
         settings.subject = settings.subject.accepting(mllp.domains());
         let ready = Ready {
             bundle,

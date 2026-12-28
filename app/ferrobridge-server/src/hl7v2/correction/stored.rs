@@ -550,8 +550,7 @@ impl<'f> Settling<'f> {
             return Err(correction.unwrap_or(first).refused(Why::Unpaired));
         };
         // Without the refused one the rest would be results of another time or specimen.
-        let of_frame = |refused: Unsettled| if takes { refused } else { refused.of_report() };
-        let planned = planned(report, sent).map_err(of_frame)?;
+        let planned = planned(report, sent).map_err(|one| one.of_frame(takes))?;
         self.left_out.extend(left_out(&planned));
         self.outranked.extend(outranked(&planned));
         self.keep((place, report), said, &planned);

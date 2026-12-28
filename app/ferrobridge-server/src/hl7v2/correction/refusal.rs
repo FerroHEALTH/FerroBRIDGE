@@ -187,6 +187,12 @@ impl From<StoreError> for Unsettled {
 }
 
 impl Unsettled {
+    /// Has the refusal of one result be of its whole report, unless the report that stands
+    /// `takes` what the message says of all its results.
+    pub(super) fn of_frame(self, takes: bool) -> Self {
+        if takes { self } else { self.of_report() }
+    }
+
     /// Has the refusal of one result be of the results of its whole report.
     pub(super) fn of_report(mut self) -> Self {
         if let Self::Refused(refusal) = &mut self
