@@ -632,7 +632,7 @@ const NAMED: &str = "name:";
 pub(super) const STATUS_ALONE: &str = "U";
 
 /// Returns the code of the test of each OBX of `message`, in message order.
-pub(super) fn codes(message: &Message) -> Vec<&str> {
+pub(in crate::hl7v2) fn codes(message: &Message) -> Vec<&str> {
     message
         .segments()
         .iter()

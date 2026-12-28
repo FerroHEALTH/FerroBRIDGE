@@ -213,7 +213,7 @@ impl<'m> Order<'m> {
 }
 
 /// Returns what a reader is told of a result with the sub-ID `id`, empty for none.
-fn words_of(id: &str) -> String {
+pub(super) fn words_of(id: &str) -> String {
     let sub = if id.is_empty() {
         String::from("without a sub-ID")
     } else {

@@ -16,8 +16,10 @@ use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use uuid::Uuid;
 
-use super::blocks::Blocks;
-use super::correction::bundle::{of_kind, paired};
+use super::blocks::{Blocks, words_of};
+use super::correction::bundle::{Entry, is_of, of_kind, paired};
+use super::correction::read::codes;
+use super::groups::ambiguous;
 use super::remarks;
 
 /// The elements of a report that say when its results were measured, and that nobody said.
@@ -43,14 +45,22 @@ pub(in crate::hl7v2) struct Panels {
 
 impl Panels {
     /// Returns the blocks of `message` with their entries in `bundle`, which the maps made
-    /// of it; `None` when it has some and which entry is which is not certain.
+    /// of it; `None` when one of its tests stands in two groups and which entry is which is
+    /// not certain.
+    ///
+    /// Any other message whose entries are not certain has no block, and each result that can
+    /// be of several organisms says so.
     pub(in crate::hl7v2) fn of(message: &Message, bundle: &Value) -> Option<Self> {
         let blocks = Blocks::of(message);
         if blocks.is_empty() {
             return Some(Self::default());
         }
         let results = of_kind(bundle, "Observation");
-        let pairs = paired(message, &results)?;
+        let Some(pairs) = paired(message, &results) else {
+            return ambiguous(message)
+                .is_none()
+                .then(|| Self::unpaired(message, &blocks, &results));
+        };
         let url = |place: usize| {
             let entry = (*pairs.get(place.checked_sub(1)?)?)?;
             Some(entry.1.to_owned())
@@ -74,6 +84,32 @@ impl Panels {
                 .filter_map(|(place, words)| Some((url(*place)?, words.clone())))
                 .collect(),
         })
+    }
+
+    /// Returns what a reader is told of each of `results`, whose segments in `message` are not
+    /// certain: the words of the one segment it can be of, and those of no sub-ID beside several.
+    fn unpaired(message: &Message, blocks: &Blocks, results: &[Entry<'_>]) -> Self {
+        let codes = codes(message);
+        let told = |resource: &Value| {
+            let of = (1_usize..)
+                .zip(&codes)
+                .filter(|(_, code)| is_of(resource, code));
+            let said: BTreeSet<Option<&str>> = of
+                .map(|(place, _)| blocks.words.get(&place).map(String::as_str))
+                .collect();
+            match said.iter().collect::<Vec<_>>().as_slice() {
+                [] | [None] => None,
+                [Some(words)] => Some((*words).to_owned()),
+                _ => Some(words_of("")),
+            }
+        };
+        let words = results.iter();
+        let words =
+            words.filter_map(|(_, url, resource)| Some(((*url).to_owned(), told(resource)?)));
+        Self {
+            panels: Vec::new(),
+            words: words.collect(),
+        }
     }
 
     /// Whether every result stands in the report itself, and nothing is said of one.
@@ -204,8 +240,8 @@ fn object<const N: usize>(members: [(&str, Value); N]) -> Value {
     Value::Object(BTreeMap::from(members))
 }
 
-/// Returns where `message` first has a block whose entries in `bundle` are not certain, so
-/// that the record could not show it.
+/// Returns where `message` first has a block of a test that stands in two groups, whose entries
+/// in `bundle` are not certain, so that the record could not show it.
 pub(super) fn unplaced(message: &Message, bundle: &Value) -> Option<Location> {
     if Panels::of(message, bundle).is_some() {
         return None;
@@ -213,4 +249,79 @@ pub(super) fn unplaced(message: &Message, bundle: &Value) -> Option<Location> {
     let blocks = Blocks::of(message);
     let first = blocks.words.keys().chain(blocks.placed.keys()).min()?;
     Some(Location::segment("OBX", *first).with_field(4))
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrobridge_hl7v2::decode::Charset;
+    use ferrobridge_hl7v2::parse::lex::lex;
+    use fhir_types::codec::Value;
+
+    use super::{Panels, unplaced};
+
+    /// The blocks of a culture of `lines`, and whether it is refused, when the maps made an
+    /// entry of each of `kept`.
+    fn of(lines: &[&str], kept: &[&str]) -> (Option<Panels>, bool) {
+        let head =
+            "MSH|^~\\&|LAB|NORTHLAB|||20260925||ORU^R01|1|P|2.5.1\rOBR|1|P|F|600-7^Culture^LN";
+        let lines = lines.join("\r");
+        let lexed = lex(&format!("{head}\r{lines}\r"), Charset::Ascii).expect("it lexes");
+        let entries: Vec<String> = (1..)
+            .zip(kept)
+            .map(|(place, code)| {
+                format!(
+                    r#"{{"fullUrl":"urn:{place}","resource":{{"resourceType":"Observation","code":{{"coding":[{{"code":"{code}"}}]}}}}}}"#
+                )
+            })
+            .collect();
+        let bundle: Value =
+            serde_json::from_str(&format!(r#"{{"entry":[{}]}}"#, entries.join(",")))
+                .expect("the Bundle is JSON");
+        let is_refused = unplaced(&lexed.message, &bundle).is_some();
+        (Panels::of(&lexed.message, &bundle), is_refused)
+    }
+
+    // A culture that v0.0.47 stores stays stored.
+    #[test]
+    fn a_flat_culture_with_uncertain_entries_is_kept_with_the_words_on_each_result() {
+        let lines = [
+            "OBX|1|ST|600-7^Organism^LN||A||||||F",
+            "OBX|2|ST|185-9^Ciprofloxacin^LN||S||||||F",
+            "OBX|3|ST|600-7^Organism^LN||B||||||F",
+            "OBX|4|ST|185-9^Ciprofloxacin^LN||R||||||F",
+        ];
+        let (panels, is_refused) = of(&lines, &["600-7", "185-9"]);
+        assert!(!is_refused, "it is stored");
+        let panels = panels.expect("it is stored");
+        assert!(panels.panels.is_empty(), "no block: {panels:?}");
+        assert_eq!(2, panels.words.len(), "{panels:?}");
+        let mut words = panels.words.values();
+        assert!(
+            words.all(|one| one.contains("more than one organism")),
+            "{panels:?}"
+        );
+    }
+
+    #[test]
+    fn a_culture_of_two_groups_with_uncertain_entries_is_refused() {
+        let lines = [
+            "OBX|1|ST|600-7^Organism^LN|1|A||||||F",
+            "OBX|2|ST|185-9^Ciprofloxacin^LN|1|S||||||F",
+            "OBX|3|ST|600-7^Organism^LN|2|B||||||F",
+            "OBX|4|ST|185-9^Ciprofloxacin^LN|2|R||||||F",
+        ];
+        assert_eq!((None, true), of(&lines, &["600-7", "185-9"]));
+    }
+
+    #[test]
+    fn one_organism_with_uncertain_entries_is_stored_as_one_list() {
+        let lines = [
+            "OBX|1|ST|600-7^Organism^LN|1|A||||||F",
+            "OBX|2|ST|185-9^Ciprofloxacin^LN|1|S||||||F",
+            "OBX|3|NM|6690-2^Leucocytes^LN|2|9||||||F",
+            "OBX|4|NM|6690-2^Leucocytes^LN|3|8||||||F",
+        ];
+        let kept = ["600-7", "185-9", "6690-2"];
+        assert_eq!((Some(Panels::default()), false), of(&lines, &kept));
+    }
 }
