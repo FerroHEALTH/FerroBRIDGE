@@ -951,16 +951,31 @@ record since counts as stated. The healthcare provider
 of the caller never replaces the place of care; a mapping or an HL7 v2 message
 that names one does. Who made the update is in the commit audit.
 
-What the entry itself holds and no read shows stays where it stood, such as the cause of a
-diagnosis that another application stored. When it hangs on something the update takes out, such as
-one of several reactions, or the update gives its place another value, it goes, and the answer names
-it with `Prefer: return=OperationOutcome`. The version before still holds it. The update is refused
-with `422`, and names what the record holds, in two cases:
+What the entry itself holds and no read shows stays where it stood while it is still true, such as
+the cause of a diagnosis that another application stored. Each element that goes is named in the
+answer with `Prefer: return=OperationOutcome`, and by name and version in the log at `warn`. The
+version before still holds it.
 
-- The entry can hold several such parts, and the update changes one so that it does not tell which.
-  Send that part as you read it, or take it out in one update and send the new one in the next.
-- The entry names something else after the update, such as another diagnosis. What was said of the
-  one is not said of the other: send a new resource.
+| The update | What happens to what a read does not show |
+|---|---|
+| changes something else in the entry | it stays, and the answer names it, so that a person can check that it is still true |
+| takes a part out, such as a reaction | it goes with that part |
+| makes the entry about something else, such as another diagnosis or another medicine | it goes, with the number of the order: what was said of the one is not said of the other |
+| gives a new dosage | the old amount of a day, the directions for a machine and the specific directions go |
+| changes anything | the day on which somebody last looked at the entry goes |
+
+An entry is about something else when none of the codes a read gave for it is still sent, or, where it
+has no code, when its words differ. Another display or one more code changes nothing. A correction of a
+typing error in a diagnosis without a code therefore takes out what was said of it, by name.
+
+An update of one of several parts, such as one of two reactions, is about the part it still names. When
+it may be about two of them and the record holds more about one than a read shows, the answer is `422`
+and nothing is saved. Change one at a time, and send the others as you read them. The names of the
+elements in these answers are those of the template, in English.
+
+An element that a read shows and that no mapping writes, such as the severity of a diagnosis, stays when
+it comes back as it was read. An update reads the standing entry out first, so with a terminology server
+it fails when that server does not answer, also for a resource that needs no translation itself.
 
 A term mapping or a normal range that stands with a value goes when the update writes that value
 again, and no answer says so ([#3597](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3597)).

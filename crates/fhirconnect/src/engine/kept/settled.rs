@@ -156,11 +156,16 @@ pub fn settled_through(
 pub fn agree(one: &Value, other: &Value, name: &str) -> bool {
     match (member(one, name), member(other, name)) {
         (None, None) => true,
-        (Some((kind, one)), Some((other_kind, other))) => {
-            kind == other_kind && within(one, other) && within(other, one)
-        }
+        (Some((kind, one)), Some((other_kind, other))) => kind == other_kind && alike(one, other),
         _ => false,
     }
+}
+
+/// Whether two values of a resource say the same, labels apart: each value of the one
+/// stands in the other.
+#[must_use]
+pub fn alike(one: &Value, other: &Value) -> bool {
+    within(one, other) && within(other, one)
 }
 
 /// Returns the member `name` of `resource` with its key.

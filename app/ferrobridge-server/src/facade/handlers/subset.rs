@@ -73,7 +73,7 @@ pub(super) fn mark(body: &mut Object, losses: &[Warning]) {
 /// every entry holds. That of an `INSTRUCTION` is how to carry the order out, and
 /// that of an `OBSERVATION` how the result was measured, such as at the bedside
 /// (CKM `laboratory_test_result.v1` `at0111`, `at0121`), so both count.
-fn tells_of_the_method(path: &str) -> bool {
+pub(crate) fn tells_of_the_method(path: &str) -> bool {
     path.contains("/protocol[")
         && !["[openEHR-EHR-INSTRUCTION.", "[openEHR-EHR-OBSERVATION."]
             .iter()

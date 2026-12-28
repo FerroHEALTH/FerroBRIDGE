@@ -7,16 +7,19 @@
 //! ([`Loss::Unread`]), such as the cause of a diagnosis that another application
 //! stored. A client never saw it and cannot send it, so it stays where it stood:
 //!
-//! - An element that stands in the entry itself stays, and so does one in a node the
-//!   entry holds once.
-//! - One in a node the entry can hold several of, such as one reaction of an allergy,
-//!   stays with that node. The node is found again by what it says, never by its place:
-//!   by all a read shows of it, or by the first element its definition requires, the
-//!   name of the thing ([`Merge::named`]). When neither tells, the update is refused.
-//! - One whose node the update takes out goes with it, and so does one whose place
-//!   another value takes. The answer names each ([`Loss::Unseen`]).
-//! - What was said of one diagnosis is not said of another. When the entry names
-//!   something else and an element would stay, the update is refused.
+//! - An element that stands in the entry itself stays, and so does one in a node that is
+//!   still there. Of several nodes of one kind, such as the reactions of an allergy, the
+//!   update is about the one [`pairs`] finds; where two could be meant, it is refused.
+//! - What was said of one thing is not said of another. When the entry, or such a node, is
+//!   about something else after the update, all that no read shows of it goes, and so it does
+//!   when the update takes the node out. Nothing of it stays behind as a node of its own.
+//! - What a new value makes untrue goes with the old value: what says a dosage again in
+//!   another form ([`Mapped::outdated`]), and the day somebody last looked at the entry.
+//!
+//! The answer names each element that goes ([`Loss::Unseen`]), and each that stays beside
+//! something the update changes ([`Loss::StillHeld`]). An element that is shown and that no
+//! row writes, such as the severity of a diagnosis, stays when the update sends it back
+//! ([`Mapped::one_way`]).
 //!
 //! A value that a note quotes is read, so [`super::quoted`] decides on it before. The
 //! members the reference model gives every entry, such as its `links`, stay as well
@@ -33,6 +36,7 @@ use std::collections::BTreeSet;
 use fhir_types::codec::Value;
 use fhirconnect::engine::identity::ROOT_PATH;
 use fhirconnect::engine::kept::settled::agree;
+use fhirconnect::engine::kept::settled::member;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
@@ -48,29 +52,31 @@ use super::Sent;
 use super::merge::ENTRIES;
 use super::merge::Mapped;
 use super::merge::node_id;
+use super::merge::own_element;
 use super::merge::unnamed;
-use super::outside::element_of;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::engine::entry::name_at;
 use crate::facade::engine::entry::nodes_at;
 use crate::facade::engine::entry::same;
+use crate::facade::handlers::subset::tells_of_the_method;
 use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
 
 mod nodes;
+mod pairs;
 
 use nodes::alone;
 use nodes::bare;
 use nodes::class;
 use nodes::grouped;
 use nodes::rest_of;
-use nodes::said_at;
 use nodes::says_something;
 use nodes::spelled;
 use nodes::step_id;
+use pairs::Found;
 
 /// The members of an entry that say something of it and are no part of its content (openEHR
 /// RM EHR IM, `ENTRY` and `CARE_ENTRY`; Common IM, `LOCATABLE`).
@@ -95,15 +101,34 @@ const TIME: &str = "/time";
 /// The classes of an event (openEHR RM Data Structures IM, `HISTORY.events`).
 const EVENTS: [&str; 3] = ["EVENT", "POINT_EVENT", "INTERVAL_EVENT"];
 
-/// An element of an entry that no read shows.
+/// The classes of a day (openEHR RM Data Types IM).
+const DAYS: [&str; 2] = ["DV_DATE", "DV_DATE_TIME"];
+
+/// What an element that no read shows says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Says {
+    /// Something of the patient.
+    Content,
+    /// Nothing of the patient: how the entry came about, or that a value is not known.
+    Nothing,
+    /// On which day somebody last looked at the entry.
+    Reviewed,
+    /// What the update says as well, in an element that a read shows and no row writes.
+    AsSent,
+}
+
+/// An element of an entry that the run over the resource leaves out: no read shows it, or
+/// none of its rows writes.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Unread {
     /// The way to it from the entry: attributes, each with the place in its list.
     way: Vec<String>,
     /// Its path in the terms of the template.
     path: String,
-    /// The name the template gives it.
+    /// The name the template gives it, or for [`Says::AsSent`] the element of the resource.
     name: String,
+    /// What it says.
+    says: Says,
 }
 
 /// Why an update cannot be told apart from another one.
@@ -113,22 +138,25 @@ struct Unclear {
     node: String,
     /// The names of what one of them holds and no read shows.
     unread: BTreeSet<String>,
+    /// The element of the resource they stand in.
+    element: String,
 }
 
-/// Where a node of the standing entry is in the one that was sent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Found {
-    /// At this place of the list.
-    At(usize),
-    /// The update took it out.
-    Gone,
+/// An entry with what it holds and the resource does not say.
+pub(super) struct Kept {
+    /// The composition that holds it.
+    pub(super) built: CanonicalComposition,
+    /// What is said of each element that went, and of each that stays beside a change.
+    pub(super) told: Vec<Warning>,
+    /// The path of each element of the resource that stands though no row writes it.
+    pub(super) stands: BTreeSet<String>,
 }
 
 /// Returns the composition of `sent` with each element of the entry `target` of
-/// `standing` that `read`, the run over that entry alone in `view`, left unread, and
-/// what is said of each that could not stay.
+/// `standing` that `read`, the run over that entry alone in `view`, left unread and that is
+/// still true, and what is said of the others.
 ///
-/// `None` when the entry holds none, or the resource maps to no entry.
+/// `None` when the resource maps to no entry.
 ///
 /// # Errors
 ///
@@ -140,7 +168,7 @@ pub(super) fn kept(
     (standing, target): (&CanonicalComposition, &Entry),
     (view, read): (&CanonicalComposition, &Outcome<Value>),
     sent: Sent<'_>,
-) -> Result<Option<(CanonicalComposition, Vec<Warning>)>, Refused> {
+) -> Result<Option<Kept>, Refused> {
     let index = program.index();
     let entry = engine::entry::entry_of(program.program(), index, sent.built)?;
     let viewed = engine::entry::entry_of(program.program(), index, view)?;
@@ -162,7 +190,16 @@ pub(super) fn kept(
     } else {
         root.unwrap_or_default()
     };
-    let mut unread = unread(index, view, read.warnings())?;
+    let mut merge = Merge {
+        index,
+        mapped,
+        read: read.value(),
+        document: sent.document,
+        kind: program.program().resource().as_str(),
+        told: Vec::new(),
+        stays: BTreeSet::new(),
+    };
+    let mut unread = merge.unread(view, read.warnings());
     let own = viewed.pointer().split('/').skip(1).count();
     let below = format!("{}/", viewed.pointer());
     unread.retain_mut(|one| {
@@ -170,44 +207,42 @@ pub(super) fn kept(
         one.way.drain(..own.min(one.way.len()));
         is_own && (!is_whole || is_mapped(mapped, stood, &one.way))
     });
-    let kind = program.program().resource().as_str();
-    let mut merge = Merge {
-        index,
-        mapped,
-        read: read.value(),
-        document: sent.document,
-        kind,
-        told: Vec::new(),
-        stays: BTreeSet::new(),
-    };
+    let is_another = !is_whole && merge.is_about_another((stood, &item), &at);
+    merge.leave_out(&mut unread, is_another.then_some(at.as_str()));
     let every: Vec<&Unread> = unread.iter().collect();
     merge
         .node((stood, &mut item), &at, (every.as_slice(), 0))
-        .map_err(|unclear| {
-            refused(&format!(
-                "the record holds {} in one of several {}, which a read does not show, and this update does not tell which of them it is about, so nothing is changed. Send that part as the server gives it, or take it out in one update and send the new one in the next",
-                listed(&unclear.unread),
-                unclear.node
-            ))
-        })?;
+        .map_err(refused)?;
     if !is_whole {
-        if !merge.stays.is_empty() && merge.is_about_another((stood, &item), &at) {
-            return Err(refused(&format!(
-                "this {kind} names something else than the record does, and the record holds {} beside it, which a read does not show and which was said of what it names now. Nothing is changed: send this as a new resource, or have the application that wrote the record take that out first",
-                listed(&merge.stays)
-            )));
-        }
         members(mapped, (stood, &mut item), &at);
     }
+    let stands = merge.settle();
     let told = merge.told;
-    Ok(entry.replaced(sent.built, item).map(|built| (built, told)))
+    let built = entry.replaced(sent.built, item);
+    Ok(built.map(|built| Kept {
+        built,
+        told,
+        stands,
+    }))
 }
 
-/// Returns the refusal that says `why`.
-fn refused(why: &str) -> Refused {
+/// Returns the refusal of an update that may be about one of several nodes or another one.
+fn refused(unclear: Unclear) -> Refused {
+    let Unclear {
+        node,
+        unread,
+        element,
+    } = unclear;
+    let names: Vec<&str> = unread.iter().map(String::as_str).collect();
+    let why = format!(
+        "the record holds several {node}, and more about them than a read shows ({}). It is not clear which of them this update changes, so nothing is saved. Change one at a time, and send the others as they were read",
+        names.join(", "),
+    );
     Refused::new(
         StatusCode::UNPROCESSABLE_ENTITY,
-        Issue::error(IssueType::NotSupported).diagnosing(why),
+        Issue::error(IssueType::NotSupported)
+            .diagnosing(why)
+            .at(element),
     )
 }
 
@@ -216,12 +251,6 @@ fn refused(why: &str) -> Refused {
 pub(super) fn unreadable() -> Warning {
     let about = String::from("what this server cannot read of the entry");
     Warning::new(Loss::Unseen { about }, Location::default())
-}
-
-/// Returns `names` as one text.
-fn listed(names: &BTreeSet<String>) -> String {
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    names.join(", ")
 }
 
 impl Unread {
@@ -234,46 +263,11 @@ impl Unread {
         })
     }
 
-    /// Returns what is said of it when it is no longer in the record.
-    fn unseen(&self) -> Warning {
-        let about = self.name.clone();
-        let at = Location::default().with_openehr(self.path.clone());
-        Warning::new(Loss::Unseen { about }, at)
+    /// Returns `loss`, which is said of it, with its place and the `element` of the resource.
+    fn told(&self, loss: Loss, element: String) -> Warning {
+        let at = Location::default().with_fhir(element);
+        Warning::new(loss, at.with_openehr(self.path.clone()))
     }
-}
-
-/// Returns each element of `view` that `warnings` say no mapping read, with its way from
-/// the composition on.
-///
-/// # Errors
-///
-/// Returns a `422` when one is not where the run named it: what is not found is not kept.
-fn unread(
-    index: &WebTemplateIndex,
-    view: &CanonicalComposition,
-    warnings: &[Warning],
-) -> Result<Vec<Unread>, Refused> {
-    let mut found = BTreeSet::new();
-    for warning in warnings {
-        let Loss::Unread { ref node } = *warning.loss() else {
-            continue;
-        };
-        let path = warning.location().openehr().unwrap_or_default();
-        let ways = path
-            .parse::<RmPath>()
-            .map_or_default(|path| ways(index, view.value(), path));
-        if ways.is_empty() {
-            return Err(refused(&format!(
-                "the record holds the element {node}, which a read does not show, and it is not found again, so nothing is changed"
-            )));
-        }
-        for way in ways {
-            let path = spelled(view.value(), &way);
-            let name = name_at(index, &path).unwrap_or_else(|| node.clone());
-            found.insert(Unread { way, path, name });
-        }
-    }
-    Ok(found.into_iter().collect())
 }
 
 /// Returns the way to the element `path` names in `composition`: one, or that of each
@@ -342,11 +336,136 @@ struct Merge<'a> {
     kind: &'a str,
     /// What is said of each element that could not stay.
     told: Vec<Warning>,
-    /// The names of those that stay.
-    stays: BTreeSet<String>,
+    /// Those that stay.
+    stays: BTreeSet<Unread>,
 }
 
 impl Merge<'_> {
+    /// Returns each element of `view` that `warnings` say no mapping read, and each that is
+    /// shown, that no row writes and that the update sends back, with its way from the
+    /// composition on. One that is not where the run named it cannot be kept, and is told.
+    fn unread(&mut self, view: &CanonicalComposition, warnings: &[Warning]) -> Vec<Unread> {
+        let (mut found, mut told) = (BTreeSet::new(), Vec::new());
+        let of = |way: Vec<String>, node: &str, says: Option<Says>| {
+            let path = spelled(view.value(), &way);
+            let pointer: String = way.iter().flat_map(|step| ["/", step]).collect();
+            let value = view
+                .value()
+                .pointer(&pointer)
+                .and_then(|one| one.get("value"));
+            let is_day = value.is_some_and(|value| DAYS.contains(&class(value)));
+            let own = match (value, tells_of_the_method(&path)) {
+                (Some(_), true) if is_day => Says::Reviewed,
+                (None | Some(Json::Null), _) | (_, true) => Says::Nothing,
+                (Some(_), false) => Says::Content,
+            };
+            let name = name_at(self.index, &path).filter(|_| says.is_none());
+            Unread {
+                name: name.unwrap_or_else(|| node.to_owned()),
+                says: says.unwrap_or(own),
+                way,
+                path,
+            }
+        };
+        for (path, element) in self.mapped.one_way(self.kind) {
+            let is_back = member(self.document, element).is_some()
+                && agree(self.read, self.document, element);
+            if is_back {
+                let ways = ways(self.index, view.value(), path.clone());
+                found.extend((ways.into_iter()).map(|way| of(way, element, Some(Says::AsSent))));
+            }
+        }
+        for warning in warnings {
+            let Loss::Unread { ref node } = *warning.loss() else {
+                continue;
+            };
+            let path = warning.location().openehr().unwrap_or_default();
+            let ways = path
+                .parse::<RmPath>()
+                .map_or_default(|path| ways(self.index, view.value(), path));
+            if ways.is_empty() {
+                let about = name_at(self.index, path).unwrap_or_else(|| node.clone());
+                let at = Location::default().with_fhir(self.kind);
+                let at = at.with_openehr(path);
+                told.push(Warning::new(Loss::Unseen { about }, at));
+            }
+            found.extend(ways.into_iter().map(|way| of(way, node, None)));
+        }
+        self.told.extend(told);
+        found.into_iter().collect()
+    }
+
+    /// Takes out of `unread`, and tells, what is not true of the entry any more: all of it
+    /// when the entry at `another` is about something else now, and else what the changed
+    /// elements make untrue.
+    fn leave_out(&mut self, unread: &mut Vec<Unread>, another: Option<&str>) {
+        let is_changed = |element: &str| !agree(self.read, self.document, element);
+        let outdated = self.mapped.outdated(self.kind, is_changed);
+        let is_changed = self.is_changed();
+        let name = another.map(|at| format!("{at}{}", self.naming(at).unwrap_or_default()));
+        let named = name.map(|name| self.place_of(&name));
+        let mut told = Vec::new();
+        unread.retain(|one| {
+            let again = outdated
+                .iter()
+                .find(|(path, _)| rest_of(&one.path, path).is_some());
+            let element = match (one.says, &named, again) {
+                (Says::AsSent, _, _) => return true,
+                (_, Some(named), _) => named.clone(),
+                (_, None, Some((_, element))) => format!("{}.{element}", self.kind),
+                (Says::Reviewed, None, None) if is_changed => self.kind.to_owned(),
+                _ => return true,
+            };
+            let about = one.name.clone();
+            told.push(one.told(Loss::Unseen { about }, element));
+            false
+        });
+        self.told.append(&mut told);
+    }
+
+    /// Whether the update says something else than a read of the standing entry.
+    fn is_changed(&self) -> bool {
+        let elements = self.mapped.elements(self.kind);
+        let mut elements = elements.into_iter();
+        elements.any(|element| !agree(self.read, self.document, element))
+    }
+
+    /// Tells of each element that stays beside something the update changes, and returns the
+    /// path of each element of the resource that stands though no row writes it.
+    fn settle(&mut self) -> BTreeSet<String> {
+        if self.is_changed() {
+            let stays = self.stays.iter().filter(|one| one.says == Says::Content);
+            let told = stays.map(|one| {
+                let about = one.name.clone();
+                one.told(Loss::StillHeld { about }, self.kind.to_owned())
+            });
+            self.told.extend(told);
+        }
+        let back = self.stays.iter().filter(|one| one.says == Says::AsSent);
+        back.map(|one| format!("{}.{}", self.kind, one.name))
+            .collect()
+    }
+
+    /// Returns the path of the element of the resource that stands for the node at `at`, or for
+    /// the first below it, and that of the resource when none does.
+    fn place_of(&self, at: &str) -> String {
+        let mut rows = self.mapped.rows(at).flatten();
+        rows.find_map(|path| own_element(self.kind, path))
+            .map_or_else(
+                || self.kind.to_owned(),
+                |element| format!("{}.{element}", self.kind),
+            )
+    }
+
+    /// Tells that `gone`, below the node at `at`, is no longer in the record.
+    fn tell(&mut self, gone: &[&Unread], at: &str) {
+        let element = self.place_of(at);
+        self.told.extend(gone.iter().map(|one| {
+            let about = one.name.clone();
+            one.told(Loss::Unseen { about }, element.clone())
+        }));
+    }
+
     /// Puts what is unread below `stood`, the node at `at`, into `item`, the same node as
     /// it was sent.
     fn node(
@@ -380,7 +499,7 @@ impl Merge<'_> {
             match item.get_mut(attribute).filter(|sent| !sent.is_null()) {
                 Some(sent) if is_leaf => {
                     if !same(sent, held) {
-                        self.told.extend(below.iter().map(|one| one.unseen()));
+                        self.tell(&below, &format!("{at}/{attribute}"));
                     }
                 }
                 Some(sent) => {
@@ -429,7 +548,7 @@ impl Merge<'_> {
                 } else if stood.get("value").is_some_and(|value| !value.is_null())
                     && !all.sent.iter().any(|one| same(one, stood))
                 {
-                    self.told.extend(below.iter().map(|one| one.unseen()));
+                    self.tell(below, &at);
                 }
                 continue;
             }
@@ -439,13 +558,13 @@ impl Merge<'_> {
                         self.node((stood, item), &at, (below.as_slice(), next))?;
                     }
                 }
-                // A cluster that only groups, such as the qualifiers of a diagnosis, holds what
-                // is unread with nothing beside it as well.
-                Some(Found::Gone) if class(stood) == "CLUSTER" && self.naming(&at).is_none() => {
+                // A cluster that only groups what several elements say, such as the qualifiers
+                // of a diagnosis, is nothing an update takes out.
+                Some(Found::Gone) if class(stood) == "CLUSTER" && self.only_groups(&at) => {
                     added.push((place, alone(stood, (below.as_slice(), next))));
                     self.stay(below);
                 }
-                Some(Found::Gone) => self.told.extend(below.iter().map(|one| one.unseen())),
+                Some(Found::Gone) => self.tell(below, &at),
                 None => {
                     added.push((place, stood.clone()));
                     self.stay(below);
@@ -460,7 +579,13 @@ impl Merge<'_> {
 
     /// Adds `below` to what stays.
     fn stay(&mut self, below: &[&Unread]) {
-        self.stays.extend(below.iter().map(|one| one.name.clone()));
+        self.stays.extend(below.iter().map(|one| (*one).clone()));
+    }
+
+    /// Whether the node at `at` is no thing of its own: nothing names it, and no one element
+    /// of the resource stands for it.
+    fn only_groups(&self, at: &str) -> bool {
+        self.naming(at).is_none() && self.element_at(at).is_none()
     }
 
     /// Whether there is room for the element `stood`, the node at `at`, beside `sent`: none of
@@ -479,161 +604,6 @@ impl Merge<'_> {
     fn stands_once(&self, at: &str) -> bool {
         at.parse::<RmPath>()
             .is_ok_and(|path| self.index.allows_one(&path))
-    }
-
-    /// Returns where the node at `place` of `all`, which stands at `at` and holds something
-    /// unread, is in what was sent; `None` for one no read shows anything of, which nothing
-    /// that was sent can be.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Unclear`] when what was sent may be that node, changed, or another one.
-    fn found(
-        &self,
-        all: &Siblings<'_, '_>,
-        place: usize,
-        at: &str,
-    ) -> Result<Option<Found>, Unclear> {
-        let Some(own) = all.stands.get(place) else {
-            return Ok(None);
-        };
-        let of_kind = |node: &Json| node_id_matches(node_id(own), node_id(node));
-        let shown: Vec<(usize, Json)> = all
-            .stands
-            .iter()
-            .enumerate()
-            .filter(|(_, node)| of_kind(node))
-            .filter_map(|(place, _)| Some((place, all.shown(place)?)))
-            .collect();
-        let sent: Vec<(usize, Json)> = all
-            .sent
-            .iter()
-            .enumerate()
-            .filter(|(_, node)| of_kind(node))
-            .map(|(place, node)| (place, bare(node)))
-            .collect();
-        let once = self.stands_once(at);
-        let Some((_, mine)) = shown.iter().find(|(at, _)| *at == place) else {
-            return Ok(match sent.as_slice() {
-                [(there, _)] if once => Some(Found::At(*there)),
-                _ => None,
-            });
-        };
-        if sent.is_empty() {
-            return Ok(Some(Found::Gone));
-        }
-        let rank = shown.iter().position(|(at, _)| *at == place);
-        if shown.len() == sent.len() && self.is_untouched(at) {
-            let there = rank.and_then(|rank| sent.get(rank));
-            return Ok(there.map(|(there, _)| Found::At(*there)));
-        }
-        let unclear = || Unclear {
-            node: name_at(self.index, at).unwrap_or_else(|| node_id(own).to_owned()),
-            unread: all
-                .held
-                .get(&place)
-                .into_iter()
-                .flatten()
-                .map(|one| one.name.clone())
-                .collect(),
-        };
-        let alike = |of: &[(usize, Json)]| -> Vec<usize> {
-            of.iter()
-                .filter(|(_, node)| same(node, mine))
-                .map(|(place, _)| *place)
-                .collect()
-        };
-        let (twins, equal) = (alike(&shown), alike(&sent));
-        if !equal.is_empty() {
-            let is_one = twins
-                .iter()
-                .all(|twin| all.stands.get(*twin).is_some_and(|twin| same(twin, own)));
-            if equal.len() < twins.len() && !is_one {
-                return Err(unclear());
-            }
-            let rank = twins.iter().position(|twin| *twin == place);
-            let there = rank.and_then(|rank| equal.get(rank));
-            return Ok(Some(there.map_or(Found::Gone, |there| Found::At(*there))));
-        }
-        let left: Vec<&(usize, Json)> = sent
-            .iter()
-            .filter(|(_, node)| !shown.iter().any(|(_, stands)| same(stands, node)))
-            .collect();
-        if left.is_empty() {
-            return Ok(Some(Found::Gone));
-        }
-        let name = self.naming(at).filter(|name| !once || name != TIME);
-        match (name, left.as_slice()) {
-            (Some(name), _) => {
-                let said = said_at(mine, &name);
-                let is_named = |node: &Json| !said.is_empty() && said_at(node, &name) == said;
-                let mut others = shown.iter().filter(|(_, node)| is_named(node));
-                let is_only = others.next().is_some() && others.next().is_none();
-                let mut named = left.iter().filter(|(_, node)| is_named(node));
-                match (named.next(), named.next()) {
-                    (Some((there, _)), None) if is_only => Ok(Some(Found::At(*there))),
-                    _ => Err(unclear()),
-                }
-            }
-            (None, [(there, _)]) if once => Ok(Some(Found::At(*there))),
-            _ => Err(unclear()),
-        }
-    }
-
-    /// Whether the resource says each element that is written at `at` as the standing entry
-    /// reads, so nothing there was changed and the nodes stand in the order they were read.
-    fn is_untouched(&self, at: &str) -> bool {
-        let mut rows = self.mapped.rows(at).peekable();
-        rows.peek().is_some()
-            && rows.all(|element| {
-                let element = element.filter(|path| {
-                    path.strip_prefix(self.kind)
-                        .is_some_and(|rest| rest.starts_with('.'))
-                });
-                element
-                    .and_then(|path| element_of(path))
-                    .is_some_and(|name| agree(self.read, self.document, name))
-            })
-    }
-
-    /// Returns the path, from the node at `at` on, of the first text its definition requires:
-    /// the name of the thing, such as the diagnosis, the substance or the device. `None` for a
-    /// node that requires none, and for an event, which its time tells apart.
-    fn naming(&self, at: &str) -> Option<String> {
-        let own = nodes_at(self.index, at);
-        if own.iter().any(|node| EVENTS.contains(&node.rm_type())) {
-            return Some(String::from(TIME));
-        }
-        let required = |path: &str| {
-            let nodes = nodes_at(self.index, path);
-            nodes
-                .iter()
-                .all(|node| self.index.requires(node) && !node.repeats())
-        };
-        self.index.nodes().find_map(|node| {
-            let is_text = TEXTS.contains(&node.rm_type()) || node.rm_type() == "ELEMENT";
-            let path = unnamed(node.aql_path().as_str());
-            let path = path.strip_suffix("/value").unwrap_or(&path);
-            let below = rest_of(path, at).filter(|below| is_text && below.ends_with(']'))?;
-            let mut above = at.to_owned();
-            let is_required = below.split('/').skip(1).all(|step| {
-                above.push('/');
-                above.push_str(step);
-                required(&above)
-            });
-            is_required.then(|| below.to_owned())
-        })
-    }
-
-    /// Whether the entry `item` at `at` names something else than `stood`.
-    fn is_about_another(&self, (stood, item): (&Json, &Json), at: &str) -> bool {
-        let Some(name) = self.naming(at) else {
-            return false;
-        };
-        if said_at(stood, &name) == said_at(item, &name) {
-            return false;
-        }
-        !self.is_untouched(&format!("{at}{name}"))
     }
 }
 

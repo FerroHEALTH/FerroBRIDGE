@@ -163,9 +163,8 @@ pub(super) fn rest_of<'p>(path: &'p str, at: &str) -> Option<&'p str> {
     Some(rest)
 }
 
-/// Returns what `node` says at `path`: the code of each text there, or its words, and the
-/// instant of a time.
-pub(super) fn said_at(node: &Json, path: &str) -> Vec<String> {
+/// Returns each node at `path` below `node`.
+pub(super) fn nodes_below<'n>(node: &'n Json, path: &str) -> Vec<&'n Json> {
     let mut found = vec![node];
     for step in path.split('/').skip(1) {
         let (attribute, id) = step.split_once('[').unwrap_or((step, ""));
@@ -180,20 +179,5 @@ pub(super) fn said_at(node: &Json, path: &str) -> Vec<String> {
             .filter(|node| id.is_empty() || node_id_matches(id, node_id(node)))
             .collect();
     }
-    let text = |value: &Json, at: &str| value.pointer(at).and_then(Json::as_str).map(str::to_owned);
     found
-        .into_iter()
-        .filter_map(|node| {
-            let value = node
-                .get("value")
-                .filter(|value| value.is_object())
-                .unwrap_or(node);
-            let code = text(value, "/defining_code/code_string");
-            let system = text(value, "/defining_code/terminology_id/value");
-            system.zip(code).map_or_else(
-                || text(value, "/value").map(|words| words.trim().to_owned()),
-                |(system, code)| Some(format!("{system}::{code}")),
-            )
-        })
-        .collect()
 }

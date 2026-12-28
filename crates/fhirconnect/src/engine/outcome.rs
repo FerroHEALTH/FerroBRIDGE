@@ -554,6 +554,12 @@ pub enum Loss {
         /// The name of the element.
         about: String,
     },
+    /// What the record holds and no read shows, and what stays in it beside something an
+    /// update changed.
+    StillHeld {
+        /// The name of the element.
+        about: String,
+    },
     /// The day an illness ended, which the record holds beside words, stays beside a new status
     /// that ends it, the element the loss is located at. The words can say that it came back.
     DayKept,
@@ -648,7 +654,11 @@ impl fmt::Display for Loss {
             ),
             Self::Unseen { ref about } => write!(
                 f,
-                "the record held {about}, which a read does not show, in what this update takes out or gives another value: it is no longer in the record, and the version before still holds it"
+                "the record held {about}, which a read does not show, with what this update replaces or takes out: it is no longer in the record, and the version before still holds it. Record it again if it is still true"
+            ),
+            Self::StillHeld { ref about } => write!(
+                f,
+                "the record still holds {about}, which a read does not show, beside what this update changes: check in the application that wrote it that it is still true"
             ),
             Self::DayKept => f.write_str(
                 "the date of resolution that the record holds stays: when this illness ended on another day, send that day in abatementDateTime",

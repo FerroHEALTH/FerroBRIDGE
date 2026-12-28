@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
 use fhirconnect::engine::identity::ROOT_PATH;
+use fhirconnect::engine::library::directions::overall;
 use fhirconnect::model::ast::keyword::Direction;
 use fhirconnect::resolve::program::Program;
 use fhirconnect::resolve::program::manual::Manual;
@@ -34,7 +35,9 @@ use openehr_mapping_core::composition::filled::START;
 use openehr_mapping_core::composition::filled::Stated;
 use openehr_mapping_core::composition::filled::keep_filled_times;
 use openehr_mapping_core::index::matching::node_id_matches;
+use openehr_rm::v1_2::paths::RmPath;
 
+use super::outside::element_of;
 use crate::facade::engine::entry::Entry;
 
 /// The classes of the openEHR EHR IM that hold clinical content of their own.
@@ -77,6 +80,11 @@ pub(super) struct Mapped {
     paths: BTreeMap<String, Option<String>>,
     /// The functions of the participations it writes.
     functions: BTreeSet<String>,
+    /// The nodes a row only reads, by their path, each with the element it is read as.
+    read: BTreeMap<String, (RmPath, String)>,
+    /// The nodes that say again what a function reads of the nodes beside them, each with the
+    /// element that function gives.
+    said_again: Vec<(String, String)>,
 }
 
 impl Mapped {
@@ -112,12 +120,39 @@ impl Mapped {
                 .map(|target| locate(&Value::Null, target.resolved(), &Occurrence::default()));
             if let Some(target) = mapping.openehr() {
                 self.name(target, element.as_ref(), written);
+                if let Some(element) = &element {
+                    self.read_only(target, element, (mapping.method(), written));
+                }
             }
             for entry in mapping.manual().iter().flat_map(Manual::openehr) {
                 if let Target::Openehr(target) = entry.target() {
                     self.name(target, element.as_ref(), written);
                 }
             }
+        }
+    }
+
+    /// Adds what a row that takes `target` out as `element` says of what no row writes: the
+    /// node itself, when the row is not `written`, and what says again what its function reads.
+    fn read_only(
+        &mut self,
+        target: &OpenehrTarget,
+        element: &str,
+        (method, written): (&Method, bool),
+    ) {
+        let node = target.node();
+        let path = unnamed(node.aql_path().as_str());
+        match method {
+            Method::Value if !written && target.tail().segments.is_empty() => {
+                let read = (node.rm_path().clone(), element.to_owned());
+                self.read.insert(path, read);
+            }
+            Method::Programmed { code, .. } if code == overall::ORDER_DIRECTIONS => {
+                let again = overall::SAID_AGAIN.iter();
+                let again = again.map(|port| (format!("{path}/{port}"), element.to_owned()));
+                self.said_again.extend(again);
+            }
+            _ => {}
         }
     }
 
@@ -178,7 +213,7 @@ impl Mapped {
 
     /// Returns the element of the resource each row that writes at `path` or
     /// below it takes, `None` for a row that names none.
-    pub(super) fn rows<'a>(&'a self, path: &'a str) -> impl Iterator<Item = Option<&'a String>> {
+    pub(super) fn rows<'a>(&'a self, path: &str) -> impl Iterator<Item = Option<&'a String>> {
         self.paths
             .iter()
             .filter(move |(mapped, _)| {
@@ -188,6 +223,46 @@ impl Mapped {
             })
             .map(|(_, element)| element.as_ref())
     }
+
+    /// Returns each element of a resource of the type `kind` that a row writes from.
+    pub(super) fn elements<'a>(&'a self, kind: &str) -> BTreeSet<&'a str> {
+        let paths = self.paths.values().flatten();
+        paths.filter_map(|path| own_element(kind, path)).collect()
+    }
+
+    /// Returns the path of each node that a row reads and none writes, with the element of a
+    /// resource of the type `kind` that this row alone gives, so that an update that sends the
+    /// element back says of the node that it stands.
+    pub(super) fn one_way<'a>(&'a self, kind: &str) -> Vec<(&'a RmPath, &'a str)> {
+        let written = self.elements(kind);
+        let read = self.read.iter().filter(|(path, _)| !self.writes(path));
+        read.filter_map(|(_, (path, element))| Some((path, own_element(kind, element)?)))
+            .filter(|(_, element)| !written.contains(element))
+            .collect()
+    }
+
+    /// Returns the path of each node that says again what an element says that `is_changed`
+    /// holds of, with that element.
+    pub(super) fn outdated<'a>(
+        &'a self,
+        kind: &str,
+        is_changed: impl Fn(&str) -> bool,
+    ) -> Vec<(&'a str, &'a str)> {
+        let again = self.said_again.iter();
+        again
+            .filter_map(|(path, element)| Some((path.as_str(), own_element(kind, element)?)))
+            .filter(|(_, element)| is_changed(element))
+            .collect()
+    }
+}
+
+/// Returns the element of a resource of the type `kind` that the FHIRPath `path` stands in,
+/// `None` for the path of the resource itself and for one of another type.
+pub(super) fn own_element<'p>(kind: &str, path: &'p str) -> Option<&'p str> {
+    let is_own = path
+        .strip_prefix(kind)
+        .is_some_and(|rest| rest.starts_with('.'));
+    element_of(path).filter(|_| is_own)
 }
 
 /// Returns the element of the resource for each value `standing` states that a

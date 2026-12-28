@@ -7,7 +7,8 @@
 //! shows, such as who told of it. An update that says something else of the death says it of
 //! that one node, so the flag and the date are the ones it sends. What no read shows stays
 //! while the person is still dead, or still living: who told of a death says nothing of a
-//! person who lives. The answer names what goes. No specification governs it: our own design.
+//! person who lives. The answer names what goes, an approximate date too, which a read does not
+//! give. No specification governs it: our own design.
 
 #![expect(
     clippy::disallowed_types,
@@ -16,6 +17,7 @@
 
 use fhir_types::codec::Value;
 use fhirconnect::engine::kept::settled::agree;
+use fhirconnect::engine::kept::settled::member;
 use fhirconnect::engine::library::death;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
@@ -65,14 +67,19 @@ pub(super) fn settled(
     };
     let at = place(standing)?;
     let stood = standing.pointer(&at)?;
-    let (own, unread): (Vec<Json>, Vec<Json>) = items(stood).into_iter().partition(is_shown);
+    let (own, mut unread): (Vec<Json>, Vec<Json>) = items(stood).into_iter().partition(is_shown);
+    // A date the record gives as approximate is not shown: the person reads as dead, with no date.
+    let has_date = member(shown, DECEASED).is_some_and(|(_, value)| value.as_str().is_some());
+    let near = own.iter().find(|item| !has_date && is_date(item));
+    let near = near.map(|item| unseen(index, path, item));
     let mut settled = Settled {
         standing: standing.clone(),
         base: base.clone(),
-        told: Vec::new(),
+        told: near.into_iter().collect(),
     };
+    let mut gone: Vec<Warning> = unread.iter().map(|one| unseen(index, path, one)).collect();
     let Some(said) = place(built).and_then(|at| built.pointer(&at)) else {
-        settled.told = unread.iter().map(|one| unseen(index, path, one)).collect();
+        settled.told.append(&mut gone);
         return Some(settled);
     };
     let shown_at = place(base)?;
@@ -83,9 +90,9 @@ pub(super) fn settled(
     };
     let mut next = sent;
     if is_alike {
-        next.extend(unread);
+        next.append(&mut unread);
     } else {
-        settled.told = unread.iter().map(|one| unseen(index, path, one)).collect();
+        settled.told.append(&mut gone);
     }
     let mut death = stood.clone();
     death
@@ -124,6 +131,11 @@ fn is_at(item: &Json, port: &str) -> bool {
 /// Whether `item` is the flag or the date of a death.
 fn is_shown(item: &Json) -> bool {
     death::PORTS.iter().any(|port| is_at(item, port))
+}
+
+/// Whether `item` is the date of a death, the second of [`death::PORTS`].
+fn is_date(item: &Json) -> bool {
+    death::PORTS.get(1).is_some_and(|port| is_at(item, port))
 }
 
 /// Returns the value of the flag among `items`, the first of [`death::PORTS`].

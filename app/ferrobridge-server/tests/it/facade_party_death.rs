@@ -24,6 +24,7 @@ use crate::facade_party_update::holding;
 use crate::facade_party_update::node;
 use crate::facade_party_update::standing;
 use crate::facade_party_update::updated;
+use crate::facade_party_update::updated_and_told;
 
 /// The person of [`standing`] with a death that holds `items`.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
@@ -361,34 +362,59 @@ async fn a_corrected_death_takes_one_update_and_leaves_nothing_of_the_old_one()
             json!({"value": coded("at54", "Registry")}),
         )
     };
-    for (items, element, value, expected) in [
+    for (items, element, value, expected, gone) in [
         (
             json!([flag(true), source()]),
             "deceasedBoolean",
             json!(false),
             json!([flag(false)]),
+            1,
         ),
         (
             json!([flag(true), near.clone()]),
             "deceasedBoolean",
             json!(false),
             json!([flag(false)]),
+            1,
+        ),
+        (
+            json!([flag(true), near.clone(), source()]),
+            "deceasedBoolean",
+            json!(false),
+            json!([flag(false)]),
+            2,
+        ),
+        (
+            json!([flag(true), date("DV_DATE", "2026-12-01")]),
+            "deceasedDateTime",
+            json!("2026-12-02"),
+            json!([flag(true), date("DV_DATE", "2026-12-02")]),
+            0,
         ),
         (
             json!([flag(true), near.clone(), source()]),
             "deceasedDateTime",
             json!("2026-12-02"),
             json!([flag(true), date("DV_DATE", "2026-12-02"), source()]),
+            1,
         ),
     ] {
         let person = died(&items).ok_or("the details have items")?;
-        let (status, answer, sent) = updated(&person, |resource| {
-            resource.as_object_mut()?.remove("deceasedBoolean");
+        let (status, answer, sent) = updated_and_told(&person, |resource| {
+            let members = resource.as_object_mut()?;
+            members.retain(|name, _| !name.starts_with("deceased"));
             resource[element] = value.clone();
             Some(())
         })
         .await?;
         assert_eq!(StatusCode::OK, status, "{items}: {answer}");
+        let told = answer["issue"].as_array().into_iter().flatten();
+        let told = told.filter(|issue| issue.to_string().contains("no longer in the record"));
+        assert_eq!(gone, told.count(), "{items}: {answer}");
+        assert!(
+            !answer.to_string().contains("2026-12-01"),
+            "no value is told: {answer}"
+        );
         let sent = sent.ok_or("the CDR was sent a version")?;
         let expected = died(&expected).ok_or("the details have items")?;
         assert_eq!(death_of(&expected), death_of(&sent), "{items}");

@@ -564,20 +564,12 @@ async fn a_diagnosis_keeps_the_cause_no_mapping_shows_until_it_is_another_diagno
     sent["code"]["coding"][0]["code"] = serde_json::json!("73211009");
     sent["code"]["coding"][0]["display"] = serde_json::json!("Diabetes mellitus");
     let (status, body) = send(&facade, "PUT", &path, &sent).await?;
-    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let another = composition(&address).await?["content"][0].to_string();
+    assert!(another.contains("73211009"), "{another}");
     assert!(
-        body["issue"][0]["diagnostics"]
-            .as_str()
-            .is_some_and(
-                |said| said.contains("names something else than the record does")
-                    && said.contains("which a read does not show")
-            ),
-        "{body}"
-    );
-    assert_eq!(
-        corrected,
-        composition(&address).await?,
-        "nothing is written"
+        !another.contains("Invented cause"),
+        "the cause of the one is not said of the other: {another}"
     );
     Ok(())
 }

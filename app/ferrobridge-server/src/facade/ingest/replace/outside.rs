@@ -50,6 +50,7 @@ use crate::terminology::failed_upstream;
 
 use super::Sent;
 use super::merge::defaulted;
+use super::merge::own_element;
 
 impl Ingest<'_> {
     /// Returns the FHIRPath of each element of `sent` that belongs to the whole
@@ -287,10 +288,7 @@ fn written(
         }
         let own = |target: &FhirTarget| {
             let path = locate(&Value::Null, target.resolved(), &Occurrence::default());
-            let own = path
-                .strip_prefix(kind)
-                .is_some_and(|rest| rest.starts_with('.'));
-            element_of(&path).filter(|_| own).map(String::from)
+            own_element(kind, &path).map(String::from)
         };
         let mut elements: Vec<String> = match within {
             Some(within) => vec![within.to_owned()],

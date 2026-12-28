@@ -18,8 +18,8 @@
 //!   change what the others share is refused by name ([`outside`]). A resource
 //!   that is a part of an entry, such as a specimen, always shares it.
 //!
-//! What the entry itself holds and no read shows stays in both, or the update is refused and
-//! names it ([`unread`]).
+//! What the entry itself holds and no read shows stays in both while it is still true, and the
+//! answer names what goes ([`unread`]).
 //!
 //! No specification governs how one entry is put into a composition: our own
 //! design.
@@ -29,6 +29,7 @@ use std::collections::BTreeSet;
 use fhir_types::codec::Value;
 use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::identity::ROOT_PATH;
+use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::traverse::error::EngineError;
@@ -137,6 +138,32 @@ impl Part {
     }
 }
 
+/// What an update of one entry commits, and what is said of it.
+pub(super) struct Replaced {
+    /// The composition, without its `uid`.
+    pub(super) composition: CanonicalComposition,
+    /// What is said of what the record held beside the resource.
+    told: Vec<Warning>,
+    /// The path of each element of the resource that stands though no row writes it.
+    stands: BTreeSet<String>,
+}
+
+impl Replaced {
+    /// Returns `losses`, those of the run that mapped the resource, without those of an element
+    /// that stands all the same, and with what is said of the record.
+    pub(super) fn beside(&self, losses: &[Warning]) -> Vec<Warning> {
+        let stands = |warning: &&Warning| {
+            let path = warning.location().fhir().unwrap_or_default();
+            self.stands.iter().any(|element| {
+                path.strip_prefix(element.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
+            })
+        };
+        let lost = losses.iter().filter(|warning| !stands(warning));
+        lost.chain(&self.told).cloned().collect()
+    }
+}
+
 /// How the next version of a composition came about.
 #[derive(Debug, Clone, PartialEq)]
 enum Next {
@@ -240,7 +267,7 @@ impl Ingest<'_> {
     /// Returns the composition an update of one entry commits: the standing one
     /// of `revision` with that entry replaced by the one of `sent`, and what is said of each
     /// quote of the record that it replaces ([`quoted`]) and of each element no read shows
-    /// that could not stay ([`unread`]).
+    /// ([`unread`]).
     ///
     /// The standing `uid` names the version the update follows, so the new
     /// composition leaves it out, as a built one carries none (no specification
@@ -262,7 +289,7 @@ impl Ingest<'_> {
         program: &Loaded,
         revision: &Revision<'_>,
         sent: Sent<'_>,
-    ) -> Result<(CanonicalComposition, Vec<Warning>), Refused> {
+    ) -> Result<Replaced, Refused> {
         let standing = canonical_of(revision.standing, sent.built)?;
         let target = engine::entry::entry_named(
             program.program(),
@@ -303,10 +330,12 @@ impl Ingest<'_> {
             }
             None => None,
         };
-        let (whole, unseen) = whole.unzip();
-        let built = whole.as_ref().unwrap_or(sent.built);
         let mut told = replaced.unwrap_or_default();
-        told.extend(unseen.unwrap_or_default());
+        let (whole, stands) = whole.map_or_default(|whole| {
+            told.extend(whole.told);
+            (Some(whole.built), whole.stands)
+        });
+        let built = whole.as_ref().unwrap_or(sent.built);
         if shown.is_none() {
             told.push(unread::unreadable());
         }
@@ -344,7 +373,12 @@ impl Ingest<'_> {
         if target.is_identified() {
             stays_itself(program, &next, revision.entry_path)?;
         }
-        Ok((without_uid(&next), told))
+        logged(revision, &told);
+        Ok(Replaced {
+            composition: without_uid(&next),
+            told,
+            stands,
+        })
     }
 
     /// Returns what an update of the entry `target` of `standing` by `sent`
@@ -421,6 +455,25 @@ impl Ingest<'_> {
             unsaid.insert(String::from(FACILITY));
         }
         unsaid
+    }
+}
+
+/// Logs what of `told` the next version of the composition `revision` names does not hold any
+/// more, by name and never by value: the answer says it only to a client that asks for it.
+fn logged(revision: &Revision<'_>, told: &[Warning]) {
+    let gone: Vec<&str> = told
+        .iter()
+        .filter_map(|warning| match *warning.loss() {
+            Loss::Unseen { ref about } => Some(about.as_str()),
+            _ => None,
+        })
+        .collect();
+    if !gone.is_empty() {
+        tracing::warn!(
+            version = revision.preceding.value(),
+            gone = gone.join(", "),
+            "an update replaced this version, which holds more than the one after it"
+        );
     }
 }
 
