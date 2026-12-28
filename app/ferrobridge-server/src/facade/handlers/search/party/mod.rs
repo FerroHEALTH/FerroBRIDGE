@@ -304,7 +304,9 @@ const WITHHELD: &str = "the CDR refuses you one or more matches of this search, 
 /// match but those `left_out` names.
 ///
 /// A program that counts the matches would take a `200` for "not known here" and offer to
-/// register the person again. No specification governs this: our own design.
+/// register the person again. It answers a search of one page alone: on a later page the
+/// caller has the matches before it, and an error could cost them those. No specification
+/// governs this: our own design.
 fn withheld(left_out: Vec<Issue>) -> Refusal {
     let mut issues = vec![Issue::error(IssueType::Suppressed).diagnosing(WITHHELD)];
     issues.extend(left_out);
@@ -322,7 +324,8 @@ fn answer(
     request: &Request,
     found: &Found,
 ) -> Result<Response, Refusal> {
-    if found.withheld && found.matches.is_empty() && !found.more {
+    let is_whole_answer = request.offset == 0 && !found.more;
+    if found.withheld && found.matches.is_empty() && is_whole_answer {
         return Err(withheld(found.left_out.clone()));
     }
     let base = facade.settings().base_url.as_str();

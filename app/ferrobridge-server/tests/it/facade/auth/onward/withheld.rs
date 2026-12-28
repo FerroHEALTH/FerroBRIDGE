@@ -25,6 +25,10 @@ use http::StatusCode;
 use http::header;
 use serde_json::Value;
 use serde_json::json;
+use wiremock::Mock;
+use wiremock::MockServer;
+use wiremock::ResponseTemplate;
+use wiremock::matchers;
 
 use super::super::authority;
 use super::super::bearing;
@@ -66,7 +70,7 @@ impl Shielded {
         let search = searching(&["Patient"]);
         let harness = Harness {
             facade: facade_through(cdr, client, Some(search)).await?,
-            cdr: wiremock::MockServer::start().await,
+            cdr: MockServer::start().await,
             store: std::sync::Arc::default(),
         };
         mount_rows(cdr, rows).await;
@@ -95,6 +99,25 @@ impl Shielded {
             request.method == Method::POST && request.url.path().starts_with("/demographic/")
         })
     }
+}
+
+/// Answers the query for the page from `offset` with one row per uid of `uids`.
+async fn mount_page(cdr: &MockServer, offset: i64, uids: &[&str]) {
+    let rows: Vec<Value> = uids
+        .iter()
+        .map(|uid| json!([format!("{uid}::synthetic.example::1")]))
+        .collect();
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/query/aql"))
+        .and(matchers::body_partial_json(json!({ "offset": offset })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "q": "synthetic",
+            "columns": [{ "name": "uid", "path": "/uid/value" }],
+            "rows": rows
+        })))
+        .with_priority(1)
+        .mount(cdr)
+        .await;
 }
 
 /// Checks that the one issue of `outcome` says, as a `severity`, that somebody is withheld,
@@ -143,6 +166,34 @@ async fn a_search_that_finds_shielded_persons_alone_is_a_403() -> Result<(), Box
         says_not_all(&body, "error")?;
     }
     Ok(())
+}
+
+/// The last page holds the shielded person alone. The caller has the page before it, so this
+/// one is a `200` with the warning: a program that collects the pages would throw the others
+/// away with an error.
+#[tokio::test]
+async fn a_later_page_with_shielded_persons_alone_is_no_error() -> Result<(), Box<dyn Error>> {
+    let shielded = Shielded::start(&[]).await?;
+    let cdr = &shielded.world.harness.cdr;
+    mount_page(cdr, 0, &[UID, OTHER]).await;
+    mount_page(cdr, 1, &[OTHER]).await;
+    let first = get("/fhir/Patient?identifier=SYN-0001&_count=1");
+    let (status, body) = shielded.answered("user/Patient.rs", first).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(UID, body["entry"][0]["resource"]["id"], "{body}");
+    let next = body["link"]
+        .as_array()
+        .and_then(|links| links.iter().find(|link| link["relation"] == "next"))
+        .and_then(|link| link["url"].as_str())
+        .and_then(|url| url.split_once("/Patient?"))
+        .map(|(_, query)| get(&format!("/fhir/Patient?{query}")))
+        .ok_or("a next page")?;
+    let (status, body) = shielded.answered("user/Patient.rs", next).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let entries = body["entry"].as_array().ok_or("entries")?;
+    assert_eq!(1, entries.len(), "{body}");
+    assert_eq!("outcome", entries[0]["search"]["mode"], "{body}");
+    says_not_all(&entries[0]["resource"], "warning")
 }
 
 /// A create with `If-None-Exist` finds the shielded person. It is no "no match", so nobody
