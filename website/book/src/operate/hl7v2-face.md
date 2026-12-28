@@ -558,8 +558,10 @@ is no start of the visit. Neither is the same time in any other message of the v
 or later: many systems repeat PV1-44 in each one. The order of arrival does not matter.
 
 - The sender gets a warning at PV1-44, and nothing is listed.
-- The record has no field of its own for the time of admission. PV1 stands in the visit's
-  `FEEDER_AUDIT` as it was sent, with that time in PV1-44. No query finds it there.
+- The record has no field of its own for the time of admission. Each version of the visit that
+  such a message writes keeps PV1 as it was sent in its `FEEDER_AUDIT`, with that time in
+  PV1-44. No query finds it there, and when a later message without PV1-44 changes the visit,
+  look in the version before.
 - To correct the start, send an A08 with the right time in PV1-44. It has to be another time
   than that of the admission.
 - When the A06 is the first message of the visit, the visit begins at the admission until an
