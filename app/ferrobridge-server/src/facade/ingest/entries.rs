@@ -384,7 +384,7 @@ impl Ingest<'_> {
         if let Err(refused) = self.programs.ready(program) {
             return Ok(Err(Mapping::Held(refused)));
         }
-        if let Some(issue) = super::only_reads(program) {
+        if let Some(issue) = super::selection::only_reads(program) {
             return Ok(Err(untaken(
                 (full_url, inbound),
                 SkipReason::ReadOnly,
