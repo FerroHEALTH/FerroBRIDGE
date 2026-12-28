@@ -21,10 +21,14 @@ use super::composition_of;
 use super::entry_row;
 use super::get;
 use super::group_named;
+use super::groups::diagnostic_report;
 use super::matches;
+use super::mount_read;
 use super::mount_rows;
 use super::unshown::hold;
 use crate::facade::outbound::{put, sent};
+use crate::facade::stub::{Echo, mount_echo, mount_ehr};
+use crate::facade::{CONTAINER, EHR_ID, VERSION_ONE, post_transaction};
 
 /// The note that says it.
 const TOLD: &str = "The record holds a value for severity that FHIR R4 has no form for here. Read it in the openEHR record.";
@@ -81,5 +85,86 @@ async fn a_severity_that_goes_alone_is_told_to_a_reader_and_to_another_server()
         !one["meta"]["tag"].to_string().contains("SUBSETTED"),
         "a strict endpoint refuses the tag: {one}"
     );
+    Ok(())
+}
+
+/// Returns the value of each result below `node`.
+fn values<'a>(node: &'a Value, found: &mut Vec<&'a Value>) {
+    match node {
+        Value::Object(members) => {
+            if node["archetype_node_id"] == "at0001" && node["_type"] == "ELEMENT" {
+                found.push(&node["value"]);
+            }
+            members.values().for_each(|member| values(member, found));
+        }
+        Value::Array(items) => items.iter().for_each(|item| values(item, found)),
+        _ => {}
+    }
+}
+
+#[tokio::test]
+async fn a_value_with_no_form_stays_when_the_results_come_back_as_entries()
+-> Result<(), Box<dyn Error>> {
+    const RESULT: &str = "urn:uuid:5d0c0e1c-6f0b-4b53-8f0e-0d5b3f1a3571";
+    let harness = annex_x().await?;
+    let group = diagnostic_report();
+    let stored = composition_of(&harness, &group);
+    let mut held = Vec::new();
+    values(&stored, &mut held);
+    let [measured] = held.as_slice() else {
+        return Err(format!("{} values, not one: {stored}", held.len()).into());
+    };
+    let mut about = (*measured).clone();
+    about["magnitude_status"] = json!("~");
+    let text = stored.to_string();
+    let stood: Value =
+        serde_json::from_str(&text.replace(&measured.to_string(), &about.to_string()))?;
+    assert_ne!(stored, stood, "the value is an approximate one");
+    mount_ehr(&harness.cdr).await;
+    mount_rows(&harness.cdr, &[entry_row(&stood, group.archetype)?]).await;
+    mount_read(&harness.cdr, VERSION_ONE, &stood).await;
+    mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
+    let search = format!("DiagnosticReport?patient={SUBJECT}&category=LAB");
+    let (status, body) = get(&harness, &search).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let found = matches(&body);
+    let id = found.first().and_then(|one| one["resource"]["id"].as_str());
+    let id = id.ok_or_else(|| format!("no report: {body}"))?;
+
+    let mut report = group.resource;
+    let contained = report["contained"].as_array_mut().ok_or("contained")?;
+    let mut result = contained.pop().ok_or("the result")?;
+    let members = result.as_object_mut().ok_or("a resource")?;
+    members.remove("id");
+    members.remove("valueQuantity");
+    result["dataAbsentReason"] = json!({ "coding": [{
+        "system": "http://terminology.hl7.org/CodeSystem/data-absent-reason",
+        "code": "unsupported"
+    }] });
+    report["result"] = json!([{ "reference": RESULT }]);
+    report["id"] = json!(id);
+    let url = format!("DiagnosticReport/{id}");
+    let bundle = json!({ "resourceType": "Bundle", "type": "transaction", "entry": [
+        {
+            "fullUrl": format!("https://example.org/fhir/{url}"),
+            "resource": report,
+            "request": { "method": "PUT", "url": url }
+        },
+        {
+            "fullUrl": RESULT,
+            "resource": result,
+            "request": { "method": "POST", "url": "Observation" }
+        }
+    ]});
+    let (status, body) = post_transaction(&harness, &bundle).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let sent = harness
+        .sent("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await
+        .ok_or("the contribution was sent")?;
+    let committed = &sent["versions"][0]["data"];
+    let mut held = Vec::new();
+    values(committed, &mut held);
+    assert_eq!(vec![&about], held, "{committed}");
     Ok(())
 }

@@ -655,9 +655,9 @@ impl Merge<'_> {
     /// Whether there is room for the element `stood`, the node at `at`, beside `sent`: none of
     /// `sent` says the same, and none has the only place the template gives it.
     fn takes(&self, sent: &[Json], stood: &Json, at: &str) -> bool {
-        !sent
-            .iter()
-            .any(|one| same(one, stood) || (self.stands_once(at) && self.is_alike(one, stood, at)))
+        !sent.iter().any(|one| {
+            same(one, stood) || (self.stands_once(at, stood) && self.is_alike(one, stood, at))
+        })
     }
 
     /// Whether `one` is of the same node of the template as `stood`, the node at `at`.
@@ -667,10 +667,17 @@ impl Merge<'_> {
             && (!is_told_by_name || one.get("name") == stood.get("name"))
     }
 
-    /// Whether the template lets one node stand at `at`, and no more.
-    fn stands_once(&self, at: &str) -> bool {
-        at.parse::<RmPath>()
-            .is_ok_and(|path| self.index.allows_one(&path))
+    /// Whether the template lets one node like `stood` stand at `at`, and no more. Of two nodes it
+    /// tells apart by their name, the one named as `stood` says it: another can repeat beside it.
+    fn stands_once(&self, at: &str, stood: &Json) -> bool {
+        let name = stood.pointer("/name/value").and_then(Json::as_str);
+        let is_told_by_name = nodes_at(self.index, at).len() > 1;
+        at.parse::<RmPath>().is_ok_and(|mut path| {
+            if let Some(last) = path.segments.last_mut().filter(|_| is_told_by_name) {
+                last.predicate.name_value = name.map(str::to_owned);
+            }
+            self.index.allows_one(&path)
+        })
     }
 }
 

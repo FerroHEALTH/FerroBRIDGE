@@ -130,16 +130,8 @@ async fn standing(composition: &Value) -> Result<(Harness, String), Box<dyn Erro
     Ok((harness, id))
 }
 
-/// Updates the report of `composition` with one that contains `results`, and returns what is
-/// committed.
-async fn updated_with(composition: &Value, results: &[Value]) -> Result<Value, Box<dyn Error>> {
-    let (harness, id) = standing(composition).await?;
-    let path = format!("/ehr/{EHR_ID}/composition/{CONTAINER}");
-    wiremock::Mock::given(wiremock::matchers::method("PUT"))
-        .and(wiremock::matchers::path(path))
-        .respond_with(EchoUpdate)
-        .mount(&harness.cdr)
-        .await;
+/// The report `id` with `results` in it.
+fn containing(results: &[Value], id: &str) -> Result<Value, Box<dyn Error>> {
     let (mut report, mut contained) = sent(results)?;
     let named = |place: usize| format!("result-{place}");
     for (place, one) in contained.iter_mut().enumerate() {
@@ -150,6 +142,20 @@ async fn updated_with(composition: &Value, results: &[Value]) -> Result<Value, B
         .collect();
     report["contained"] = Value::Array(contained);
     report["id"] = json!(id);
+    Ok(report)
+}
+
+/// Updates the report of `composition` with one that contains `results`, and returns what is
+/// committed.
+async fn updated_with(composition: &Value, results: &[Value]) -> Result<Value, Box<dyn Error>> {
+    let (harness, id) = standing(composition).await?;
+    let path = format!("/ehr/{EHR_ID}/composition/{CONTAINER}");
+    wiremock::Mock::given(wiremock::matchers::method("PUT"))
+        .and(wiremock::matchers::path(path))
+        .respond_with(EchoUpdate)
+        .mount(&harness.cdr)
+        .await;
+    let report = containing(results, &id)?;
     let request = Request::put(format!("/fhir/DiagnosticReport/{id}"))
         .header(header::CONTENT_TYPE, "application/fhir+json")
         .body(Body::from(report.to_string()))?;
@@ -158,28 +164,16 @@ async fn updated_with(composition: &Value, results: &[Value]) -> Result<Value, B
     updated(&harness).await
 }
 
-/// Updates the report of `composition` in a transaction in which each of `results` is an entry of
-/// its own, and returns what is committed.
-async fn updated_beside(composition: &Value, results: &[Value]) -> Result<Value, Box<dyn Error>> {
+/// Updates the report of `composition` in a transaction with one that contains `results`, and
+/// returns what is committed.
+async fn updated_in_a_transaction(
+    composition: &Value,
+    results: &[Value],
+) -> Result<Value, Box<dyn Error>> {
     let (harness, id) = standing(composition).await?;
     mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
-    let (mut report, results) = sent(results)?;
-    let references = report["result"].as_array().cloned().unwrap_or_default();
-    report["id"] = json!(id);
-    let url = format!("DiagnosticReport/{id}");
-    let mut entries = vec![json!({
-        "fullUrl": format!("https://example.org/fhir/{url}"),
-        "resource": report,
-        "request": {"method": "PUT", "url": url}
-    })];
-    entries.extend(references.iter().zip(results).map(|(named, one)| {
-        json!({
-            "fullUrl": named["reference"],
-            "resource": one,
-            "request": {"method": "POST", "url": "Observation"}
-        })
-    }));
-    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": entries});
+    let entry = updating(&id, &containing(results, &id)?);
+    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [entry]});
     let (status, body) = post_transaction(&harness, &bundle).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     let sent = harness
@@ -187,6 +181,16 @@ async fn updated_beside(composition: &Value, results: &[Value]) -> Result<Value,
         .await
         .ok_or("the contribution was sent")?;
     Ok(sent["versions"][0]["data"].clone())
+}
+
+/// The entry of a transaction that updates the report `id` with `report`.
+fn updating(id: &str, report: &Value) -> Value {
+    let url = format!("DiagnosticReport/{id}");
+    json!({
+        "fullUrl": format!("https://example.org/fhir/{url}"),
+        "resource": report,
+        "request": {"method": "PUT", "url": url}
+    })
 }
 
 #[tokio::test]
@@ -295,7 +299,7 @@ async fn a_value_no_read_shows_stays_whatever_a_client_sends_in_its_place()
             let results = [potassium(more.clone())];
             for committed in [
                 updated_with(&composition, &results).await?,
-                updated_beside(&composition, &results).await?,
+                updated_in_a_transaction(&composition, &results).await?,
             ] {
                 let found = values(&committed);
                 let [one] = found.as_slice() else {
@@ -346,32 +350,27 @@ async fn another_value_takes_the_place_of_one_no_read_shows() -> Result<(), Box<
 }
 
 #[tokio::test]
-async fn an_element_that_goes_alone_is_told_in_a_note_of_the_result() -> Result<(), Box<dyn Error>>
+async fn a_day_in_the_place_of_an_instant_ends_no_search_and_is_named() -> Result<(), Box<dyn Error>>
 {
-    // R4 `Observation.issued` is an instant, and the record holds the day alone.
-    let issued = potassium(json!({"valueQuantity": quantity(4.2, "mmol/L"),
+    // R4 `Observation.issued` is an instant, and the record holds the day alone (#3703).
+    let issued = potassium(json!({"valueQuantity": quantity(7.77, "mmol/L"),
         "issued": "2026-09-30T09:00:00+02:00"}));
     let composition = stored(&bundle(&[issued], json!({}), &[]))?.to_string();
     let day = composition.replace("2026-09-30T09:00:00+02:00", "2026-09-29");
     assert_ne!(composition, day, "the time is stored");
     let composition: Value = serde_json::from_str(&day)?;
     let harness = laboratory().await?;
-    mount_rows(&harness.cdr, &[row(VERSION_ONE, &composition)]).await;
+    let other = "a1d0c6e8-0000-4000-8000-0000000000c1::ferrobridge.test::1";
+    let given = holding(&json!({"_type": "DV_QUANTITY", "magnitude": 4.1, "units": "mmol/L"}))?;
+    let rows = [row(VERSION_ONE, &composition), row(other, &given)];
+    mount_rows(&harness.cdr, &rows).await;
     let (status, body) = get(&harness, &format!("Observation?patient={SUBJECT}")).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
-    let found = matches(&body);
-    let [one] = found.as_slice() else {
-        return Err(format!("{} results, not one: {body}", found.len()).into());
-    };
-    let one = &one["resource"];
-    assert!(one["issued"].is_null(), "{one}");
-    assert_eq!(json!(4.2), one["valueQuantity"]["value"], "{one}");
-    assert_eq!(
-        json!([{"text": "The record holds a value for issued that FHIR R4 has no form for here. Read it in the openEHR record."}]),
-        one["note"],
-        "{one}"
-    );
-    assert!(one["meta"]["tag"].to_string().contains("at0006"), "{one}");
-    assert!(!body.to_string().contains("2026-09-29"), "{body}");
+    assert_eq!(1, matches(&body).len(), "{body}");
+    let text = body.to_string();
+    assert!(text.contains("items[at0006]"), "{text}");
+    for value in ["7.77", "2026-09-29"] {
+        assert!(!text.contains(value), "what is told holds no value: {text}");
+    }
     Ok(())
 }
