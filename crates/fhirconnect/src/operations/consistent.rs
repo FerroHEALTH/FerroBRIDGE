@@ -83,16 +83,16 @@ pub(super) fn panel(
 ) -> Result<Option<Warning>, EngineError> {
     let stated = text(entries, panel, TIME);
     let times: Vec<Option<&str>> = members.iter().map(|&at| text(entries, at, TIME)).collect();
-    let is_another = |time: &Option<&str>| time.is_some() && *time != stated;
-    let Some(other) = times.iter().position(is_another) else {
+    let is_another = |time: Option<&str>| time.is_some() && time != stated;
+    let Some(other) = times.iter().copied().position(is_another) else {
         return Ok(None);
     };
-    let states = |name: &str| {
+    let has = |name: &str| {
         entries
             .get(panel)
             .is_some_and(|(_, panel)| member(panel, name).is_some())
     };
-    let (has_a_value, told) = (states("value"), states("effective"));
+    let (has_a_value, told) = (has("value"), has("effective"));
     if let Some(shared) = shared(&times).filter(|_| !has_a_value) {
         let shared = Some(shared.to_owned());
         let given = restate(entries, panel, shared);
