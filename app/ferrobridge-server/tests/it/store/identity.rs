@@ -259,7 +259,7 @@ async fn a_store_of_another_derivation_or_lookup_key_refuses_start() -> Result<(
 }
 
 /// The longest a case waits for the listener.
-const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+const WAIT: Duration = Duration::from_secs(10);
 
 #[tokio::test]
 async fn one_entry_is_recorded_whole_and_its_first_record_stands() -> Result<(), Box<dyn Error>> {
