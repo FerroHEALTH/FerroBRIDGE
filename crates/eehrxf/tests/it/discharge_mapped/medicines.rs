@@ -302,6 +302,33 @@ fn a_diagnosis_whose_status_is_in_words_is_left_out_and_named() -> Result<(), Bo
 }
 
 #[test]
+fn a_diagnosis_with_a_foreign_status_code_beside_words_is_left_out() -> Result<(), Box<dyn Error>> {
+    let (text, at) = changed_of(
+        "Condition",
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d230",
+        |condition| {
+            condition["code"] = json!({"text": "Synthetic pneumonia"});
+            condition["clinicalStatus"] = json!({
+                "coding": [{"system": "http://example.org/fhir/status", "code": "R"}],
+                "text": "Resolved"
+            });
+        },
+    )?;
+    let received = received(&text)?;
+    let composition: Value = serde_json::from_str(received.composition())?;
+    let content = composition["content"].to_string();
+    assert!(!content.contains("Synthetic pneumonia"), "{content}");
+    let place = format!("Bundle.entry[{at}]");
+    assert!(received.not_carried().contains(&place));
+    let comment = composition["context"]["other_context"].to_string();
+    assert!(
+        comment.contains("Not in the list: Synthetic pneumonia, Resolved"),
+        "{comment}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_diagnosis_that_is_only_considered_is_left_out_and_named() -> Result<(), Box<dyn Error>> {
     let (text, at) = changed_of(
         "Condition",

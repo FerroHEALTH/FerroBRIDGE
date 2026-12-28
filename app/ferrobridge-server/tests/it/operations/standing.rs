@@ -16,6 +16,7 @@
 
 use std::error::Error;
 
+use fhirconnect::engine::outcome::Loss;
 use fhirconnect::operations::error::OperationError;
 use serde_json::{Value, json};
 
@@ -114,10 +115,33 @@ fn refused_for(
 
 #[test]
 fn an_observation_that_does_not_stand_is_refused_and_named() -> Result<(), Box<dyn Error>> {
-    for status in ["entered-in-error", "cancelled", "preliminary"] {
+    for status in [
+        "entered-in-error",
+        "cancelled",
+        "preliminary",
+        "registered",
+        "unknown",
+    ] {
         refused_for(mapped(weight(), status)?, "Observation.status", status)?;
     }
     assert!(mapped(weight(), "final")?.is_ok(), "a final one is stored");
+    Ok(())
+}
+
+/// R4 observation-status calls both finished, and the later one is the right one.
+#[test]
+fn an_observation_changed_after_it_was_final_is_stored_and_told() -> Result<(), Box<dyn Error>> {
+    for (status, told) in [("final", 0), ("amended", 1), ("corrected", 1)] {
+        let stored =
+            mapped(weight(), status)?.map_err(|error| ferrohealth_server::run::chain(&error))?;
+        let composition = stored.composition.to_string();
+        assert!(composition.contains("72.5"), "{status}: {composition}");
+        let warnings: Vec<_> = (stored.warnings.iter())
+            .filter(|warning| *warning.loss() == Loss::Corrected)
+            .filter_map(|warning| warning.location().fhir())
+            .collect();
+        assert_eq!(vec!["Observation.status"; told], warnings, "{status}");
+    }
     Ok(())
 }
 
