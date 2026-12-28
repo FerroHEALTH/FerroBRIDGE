@@ -196,22 +196,26 @@ async fn a_culture_whose_groups_would_be_lost_is_refused_by_name() -> Result<(),
 }
 
 // HL7 v2.5.1 §7.4.2.4 and §7.5.5.1: nothing but the sub-ID ties a result to its organism (#3228).
+// The mapping of these cases stores the name of OBX-3.9.
 #[tokio::test]
 async fn a_culture_that_does_not_tie_its_results_to_an_organism_is_stored_with_a_warning()
 -> Result<(), Box<dyn Error>> {
     const UNSAID: &str = "nothing in the message ties a result to its organism";
     for (second, is_told) in [
-        ("600-7^Organism^LN||Synthetic organism B", true),
-        ("6932-8^Oxacillin^LN||R", false),
+        (
+            "600-7^Organism^LN^^^^^^Synthetic organism||Synthetic organism B",
+            true,
+        ),
+        ("6932-8^Oxacillin^LN^^^^^^Synthetic oxacillin||R", false),
     ] {
         let running = Running::start(true, Duration::ZERO).await?;
         let mut message = oru_r01(CONTROL_ID);
         let mut results = vec![
-            "600-7^Organism^LN||Synthetic organism A",
-            "185-9^Ciprofloxacin^LN||S",
+            "600-7^Organism^LN^^^^^^Synthetic organism||Synthetic organism A",
+            "185-9^Ciprofloxacin^LN^^^^^^Synthetic ciprofloxacin||S",
             second,
         ];
-        results.extend(is_told.then_some("185-9^Ciprofloxacin^LN||R"));
+        results.extend(is_told.then_some("185-9^Ciprofloxacin^LN^^^^^^Synthetic ciprofloxacin||R"));
         for (number, result) in (2..).zip(results) {
             let line = format!("OBX|{number}|ST|{result}||||||F|||20260925130000+0200\r");
             message.extend_from_slice(line.as_bytes());

@@ -12,7 +12,7 @@ use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
 
 use super::read::{codes, withdrawn_without_value};
-use crate::hl7v2::local_values::{Types, spelled};
+use crate::hl7v2::local_values::{Types, is_named_alike, spelled};
 use crate::identity::placed::Digest;
 use crate::identity::result::{Frame, Measured, ResultRecord};
 use crate::identity::store::Store;
@@ -257,7 +257,8 @@ pub(super) fn adds_to_a_type(store: &dyn Store, types: &Types, said: &Frame) -> 
     let mut told = said.specimens.values().filter_map(|told| told.get(TYPE));
     told.any(|told| {
         let is_less = |way: &&Value, first: &Value| {
-            spelled(way) != *first && of_a_part(store, way).as_ref() == Some(told)
+            let is_whole = spelled(way) == *first || is_named_alike(way, first);
+            !is_whole && of_a_part(store, way).as_ref() == Some(told)
         };
         let mut of_it = types.iter().filter_map(|ways| Some((ways.first()?, ways)));
         !whole.contains(told)
