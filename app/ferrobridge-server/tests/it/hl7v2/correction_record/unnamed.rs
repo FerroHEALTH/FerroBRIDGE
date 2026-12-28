@@ -166,7 +166,8 @@ async fn an_observer_is_not_the_author_of_what_a_correction_naming_who_ordered_i
         return Ok(());
     };
     laboratory.accepted(OBSERVED).await?;
-    laboratory.accepted(CORRECTED).await?;
+    let (code, ack) = laboratory.send(CORRECTED).await?;
+    assert_eq!("AA", code, "{ack}");
     assert_eq!((String::from("2"), corrected()), laboratory.report().await?);
     assert_eq!(
         (String::from("Dana Doctor"), false),
@@ -176,6 +177,16 @@ async fn an_observer_is_not_the_author_of_what_a_correction_naming_who_ordered_i
     assert_eq!(
         (String::from("Olga Observer"), true),
         laboratory.first_author().await?
+    );
+    let errors = segments(&ack, "ERR");
+    let [error] = errors.as_slice() else {
+        return Err(format!("one warning: {ack}").into());
+    };
+    assert!(
+        error.contains("|OBR^1^16|")
+            && error.contains("|W|")
+            && error.contains("place of the earlier author"),
+        "the sender is told that the observer gives way: {ack}"
     );
     Ok(())
 }

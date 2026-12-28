@@ -123,6 +123,8 @@ pub struct Settling<'f> {
     pub(super) again: Vec<Aside>,
     /// What the message does to the remarks on a report that stand, by the entry of the report.
     pub(super) remarked: BTreeMap<usize, Remarked>,
+    /// The entries of the reports whose stated author gives way to who ordered the test.
+    pub(super) outdated: BTreeSet<usize>,
     /// What the message leaves apart between the files of a report that stands and its
     /// results, by the entry of the report.
     pub(super) files: BTreeMap<usize, files::Told>,
@@ -847,6 +849,7 @@ impl<'f> Settling<'f> {
             let superseded = self.additions.get(&place).is_some_and(|one| one.superseded);
             if found.changes && !superseded {
                 self.files.extend(found.files.map(|told| (place, told)));
+                self.outdated.extend(found.gives_way.then_some(place));
             }
             if self.carriers.contains(&place) {
                 // It says nothing but that the result is taken back.

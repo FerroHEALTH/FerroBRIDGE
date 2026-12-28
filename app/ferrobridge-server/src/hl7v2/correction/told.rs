@@ -153,6 +153,16 @@ impl Settling<'_> {
             .collect()
     }
 
+    /// Returns the `fullUrl` of each report of `bundle`, the message's, whose stated author
+    /// gives way to who ordered the test.
+    pub(in crate::hl7v2) fn outdated<'b>(&self, bundle: &'b Value) -> Vec<&'b str> {
+        let reports = of_kind(bundle, REPORT).into_iter();
+        reports
+            .filter(|(place, _, _)| self.outdated.contains(place))
+            .map(|(_, url, _)| url)
+            .collect()
+    }
+
     /// Returns what the sender is told of the files of the reports of `bundle`, the
     /// message's, that stand apart from the results beside them now, each with the `fullUrl`
     /// of the report and those of the results that changed.

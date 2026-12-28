@@ -67,6 +67,9 @@ pub struct Compared {
     pub same: bool,
     /// What becomes of the remarks on the report that stand.
     pub remarked: Option<Remarked>,
+    /// Whether the stated author of what stands is not the one of the composition, since who
+    /// ordered the test fills in ([`super::authored`]).
+    pub gives_way: bool,
     /// What the message leaves apart between the files of the report and its results.
     pub files: Option<Told>,
     /// What the composition that stands keeps as it was sent.
@@ -99,6 +102,8 @@ pub(super) fn compared(
         !apart(&stood, &told) && !apart(&told, &stood)
     };
     let remarked = became(standing, merged, said);
+    let is_stated = |one: &Stated<'_>| one.value().get(COMPOSER).is_some();
+    let gives_way = is_stated(&stood) && !is_stated(&Stated::of(merged)) && !is_by_its_system(said);
     let names_nobody = told.value().get(COMPOSER).is_none() && is_by_its_system(said);
     let said = leaves(said);
     let beside = |held: &Value| -> BTreeSet<String> {
@@ -117,6 +122,7 @@ pub(super) fn compared(
         new,
         same,
         remarked,
+        gives_way,
         files: None,
         original: original(standing),
     }

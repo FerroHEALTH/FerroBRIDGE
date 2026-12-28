@@ -14,6 +14,9 @@ use super::{Settled, left_aside};
 /// What the sender is told of results that are stored and name no clinician.
 pub(in crate::hl7v2) const UNNAMED: &str = "no clinician is named for these results (OBR-32, OBX-16, ORC-12, OBR-16 or EVN-5). A new report, and one that gets a new value from them, has the system that sent it (MSH-3) in the place of its author and shows no author. The version before keeps its author";
 
+/// What the sender is told of a report whose stated author gives way to who ordered the test.
+pub(super) const GIVES_WAY: &str = "this message brings a new value and names who ordered the test, and no interpreter (OBR-32) or observer (OBX-16). So who ordered it fills the place of the earlier author in the new version of this report, and is no stated author. The version before keeps its author";
+
 /// What the sender of such results is told when the CDR refuses them, before [`REMEDY`].
 const REFUSED: &str = "no clinician is named for these results, and the clinical data repository did not take the message. It can ask for one: send the responsible observer (OBX-16) or the ordering provider (OBR-16) with a number and the authority that gave it";
 

@@ -901,17 +901,21 @@ system and no person.
 
 - A correction, a repeat and a result in dispute find such a report by its order numbers, as they
   find any other.
-- Nobody stands as the author of a value they did not report. When a later message changes or adds a
-  result and names nobody, the new version of the report has the system in the place of its composer
-  and shows no author. When it names only who ordered the test, that person fills the place of a
-  stated author, and FHIR shows no author either. The version before keeps its own composer, so the
-  history of the composition says who reported the earlier value.
+- Nobody stands as the author of a value they did not report, except in the case below. When a later
+  message changes or adds a result and names nobody, the new version of the report has the system in
+  the place of its composer and shows no author. When it names only who ordered the test, that person
+  fills the place of a stated author, FHIR shows no author either, and the sender gets a warning at
+  OBR-16. The version before keeps its own composer, so the history of the composition says who
+  reported the earlier value.
 - That holds for the whole report, since a version has one composer: a result that did not change stands
   under the system from then on too. A message that only takes a result back, or only changes a
   status, leaves the composer as it is.
 - An ordering provider in a later message does not take the place of the system. An interpreter
   (OBR-32) or a responsible observer (OBX-16) does when the message holds every result of the report,
   since it then states who is responsible.
+- Known fault: when a correction of a part of the results names another observer, the report keeps its
+  first author, also above the new value. The sender is told that the composer is not stored
+  ([#3722](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3722)).
 - HL7 does not say whether a person wrote the text of a result. A conclusion of pathology or
   imaging sent as `ORU` without a name is stored under the system too, so let the sender fill OBR-32.
 

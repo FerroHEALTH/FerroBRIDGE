@@ -140,6 +140,12 @@ impl Tally {
         self.again.extend(remarked);
         let files = self.files_of(results, bundle);
         self.again.extend(files);
+        let outdated = results.outdated(bundle).into_iter();
+        let at = |url| vec![self.order_of(url).with_field(16)];
+        let outdated: Vec<_> = outdated
+            .map(|url| (at(url), super::unnamed::GIVES_WAY))
+            .collect();
+        self.again.extend(outdated);
         self.held = results.held().to_vec();
         self.unfinished = self.unfinished_of(results, bundle);
         self.untimed = collection::is_untimed(&results.stated(bundle));
