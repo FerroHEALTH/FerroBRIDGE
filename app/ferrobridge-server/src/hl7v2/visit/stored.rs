@@ -478,14 +478,6 @@ pub async fn due(
         replace(bundle, position, unclaimed(told));
         return Ok(None);
     };
-    let item = ItemId {
-        id: number.to_owned(),
-        kind: String::from(VISIT_NUMBER),
-        issuer: match issuer {
-            Issuer::Universal { id, .. } | Issuer::Namespace { id, .. } => Some(id.to_owned()),
-            Issuer::Sender { application, .. } => Some(application.to_owned()),
-        },
-    };
     let key = Key::of::<VisitRecord>(facade.store(), issuer, number);
     let held = placed::read::<VisitRecord>(facade.store(), &key).await?;
     let prior = before(
@@ -502,7 +494,7 @@ pub async fn due(
     let death = agreed(death, &mut said, held.as_ref().map(|visit| &visit.record));
     let decided = plan::decide(held.as_ref().map(|visit| &visit.record), &said)?;
     let mut due = Due {
-        number: item,
+        number: item_of(issuer, number),
         key,
         after: held.as_ref().map(|visit| visit.revision),
         next: None,
@@ -565,6 +557,18 @@ pub async fn due(
         .filter(|(next, event)| moments::takes(next, event))
         .and_then(|_taken| read::event_hour(message));
     Ok(Some(due))
+}
+
+/// Returns the visit `number` that `issuer` gave, as an identifier of the sending system.
+fn item_of(issuer: Issuer<'_>, number: &str) -> ItemId {
+    ItemId {
+        id: number.to_owned(),
+        kind: String::from(VISIT_NUMBER),
+        issuer: match issuer {
+            Issuer::Universal { id, .. } | Issuer::Namespace { id, .. } => Some(id.to_owned()),
+            Issuer::Sender { application, .. } => Some(application.to_owned()),
+        },
+    }
 }
 
 /// Returns what the bridge holds of the visit whose patient `message` gives another number,
