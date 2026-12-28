@@ -56,11 +56,8 @@ impl Laboratory {
 #[tokio::test]
 async fn a_code_with_and_without_l_is_one_value() -> Result<(), Box<dyn Error>> {
     // Most laboratories send no OBX-4.
-    let alone: fn(&str) -> String = str::to_owned;
-    let ways = [
-        ("with OBX-4", apart as fn(&str) -> String),
-        ("without OBX-4", alone),
-    ];
+    let (grouped, alone): (fn(&str) -> String, fn(&str) -> String) = (apart, str::to_owned);
+    let ways = [("with OBX-4", grouped), ("without OBX-4", alone)];
     let pairs = [
         ["SA^S. aureus", "SA^S. aureus^L"],
         ["SA^S. aureus^L", "SA^S. aureus"],
