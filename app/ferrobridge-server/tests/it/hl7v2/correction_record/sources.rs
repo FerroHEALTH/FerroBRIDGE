@@ -94,6 +94,8 @@ async fn the_same_test_on_another_specimen_is_another_report() -> Result<(), Box
         ("ORU-2", 20, "BLD&Whole blood", 1),
         // A laboratory that begins to name its codes local ones means the same specimen.
         ("ORU-3", 30, "BLD&Whole blood&L", 1),
+        // The name is shown as it was sent, and another spelling of it is no other specimen.
+        ("ORU-3B", 35, "BLD& whole  Blood ", 1),
         // One that says nothing of the specimen contradicts nothing.
         ("ORU-4", 40, "", 1),
         ("ORU-5", 50, "UR&Urine", 2),

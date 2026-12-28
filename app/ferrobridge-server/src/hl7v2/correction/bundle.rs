@@ -11,7 +11,7 @@ use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
 
 use super::read::{codes, withdrawn_without_value};
-use crate::hl7v2::local_values::Types;
+use crate::hl7v2::local_values::{Types, spelled};
 use crate::identity::placed::Digest;
 use crate::identity::result::{Frame, ResultRecord};
 use crate::identity::store::Store;
@@ -123,7 +123,7 @@ fn matched<'c, 'b: 'c>(
 ///
 /// A specimen is known by its identifiers, or by all it says when it has none,
 /// and is told of element by element, so that one left empty says nothing. Its type is
-/// digested as the maps wrote it, which `types` holds: the system the bridge gives its code
+/// digested as `types` holds it: the system the bridge gives its code
 /// says nothing more of the specimen. A code with `L` and one without a system are one type,
 /// so of the ways to write it the one is taken that is among those that `stood`.
 ///
@@ -157,12 +157,21 @@ pub(super) fn frame(
         let told: BTreeMap<String, Digest> = elements(specimen)
             .filter_map(|(name, value)| {
                 let written = url.and_then(|url| types.get(url));
+                let is_of_an_order = written.is_some_and(|ways| ways.contains(&Value::Null));
+                let of_the_source = is_of_an_order && OF_A_SOURCE.contains(&name.as_str());
                 let written = written.filter(|_| name == TYPE).into_iter().flatten();
                 let ways = written.filter(|way| **way != Value::Null);
                 let ways: Vec<Digest> = ways.filter_map(digest).collect();
                 let known = ways.iter().find(|way| stood.contains(way));
                 let told = known.or(ways.first()).cloned();
-                told.or_else(|| digest(value)).map(|told| (name, told))
+                let told = told.or_else(|| {
+                    if of_the_source {
+                        digest(&spelled(value))
+                    } else {
+                        digest(value)
+                    }
+                });
+                told.map(|told| (name, told))
             })
             .collect();
         let named = ["identifier", "accessionIdentifier"]

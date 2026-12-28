@@ -52,7 +52,7 @@ const TABLE: &str = "http://terminology.hl7.org/CodeSystem/v2-0487";
 const NAMES: [usize; 3] = [9, 2, 5];
 
 /// What the sender is told of a code that names no coding system.
-pub(super) const WITHOUT_SYSTEM: &str = "this value has a code and names no coding system, so it is stored with its name, or with the code alone when it has no name, and the code is kept as one of this sender's own. Nothing is read from the code, also when an HL7 table has it. Name the coding system in the third component, `L` for a code of your own, and in an order (OBR-15) in the third part of the first component (`BLD&Whole blood&HL70487`). Or let the receiving site name the one of this sender's tests once (`test_code_system`), which ends this warning";
+pub(super) const WITHOUT_SYSTEM: &str = "this code names no coding system, so it is kept as this sender's own, with its name if it has one. Name the system in the third component: `L` for your own code, `HL70487` for a specimen type of HL7. In an order (OBR-15) that is the third part between `&`: `BLD&Whole blood&HL70487`. Or the receiving site sets `test_code_system` once, which ends this warning";
 
 /// What the sender is told of a code of its own without a name, when nothing else is said of
 /// it.
@@ -63,11 +63,11 @@ pub(super) const WITHOUT_NAME: &str = "this value is a code of this sender's own
 // space in a row.
 pub(super) const NO_CODE: &str = "the code of this specimen type or body site begins or ends with a space or has two in a row, so the code is not stored. The type or the site is stored with its name, or with the code as a text when it has no name: send the code without these spaces";
 
-/// The type of each specimen as the maps wrote it, by the `fullUrl` of the specimen. The other
-/// ways follow that they write it or an earlier release did: a code with `L` and one without a
-/// system are one type, and each was a code of [`TABLE`] when that has the same letters. A
-/// `null` says that the order names the specimen itself (OBR-15), of which an earlier release
-/// stored no type.
+/// The type of each specimen as it was sent, by the `fullUrl` of the specimen: the code of the
+/// sender with its name and `L`, or what the maps wrote of any other, [`spelled`] one way.
+/// Behind it are the ways an earlier release remembers the same type: as the maps wrote it,
+/// without the code, and as the code of [`TABLE`] with the same letters. A `null` says that the
+/// order names the specimen itself (OBR-15), of which an earlier release stored no type.
 pub(super) type Types = BTreeMap<String, Vec<Value>>;
 
 /// What the bridge did to the values and the specimen types of a message.
@@ -94,6 +94,12 @@ impl Type<'_> {
     /// Whether its code is one of the sender alone.
     fn is_own(&self) -> bool {
         self.system.is_none_or(|system| system == LOCAL)
+    }
+
+    /// Whether it is written as it was sent: a code of the sender alone, and one that is none in
+    /// FHIR, which the maps leave out, so that its coding would be refused.
+    fn is_kept(&self) -> bool {
+        self.is_own() || Code::check(self.code).is_err()
     }
 }
 
@@ -146,7 +152,7 @@ pub(super) fn name(
                     })
                 };
                 let site = |one: &&Type<'_>| is_from(one, "Specimen.collection.bodySite");
-                if let Some(sent) = sites.iter().filter(|one| one.is_own()).find(site)
+                if let Some(sent) = sites.iter().filter(|one| one.is_kept()).find(site)
                     && let Some(Value::Object(collection)) = resource.get_mut("collection")
                     && let Some(Value::Object(kind)) = collection.get_mut("bodySite")
                 {
@@ -160,7 +166,7 @@ pub(super) fn name(
                     continue;
                 };
                 found.entry(url).or_default().extend(ways(kind, sent));
-                if sent.is_own() {
+                if sent.is_kept() {
                     keep(kind, sent, system, (&mut places, &mut no_code));
                 }
             }
@@ -262,16 +268,20 @@ fn coding(sent: &Type<'_>, system: &str) -> Value {
     Value::Array(vec![Value::Object(members.collect())])
 }
 
-/// Returns `mapped`, the type the maps wrote of the one that was `sent`, and the other ways to
-/// write it ([`Types`]).
+/// Returns the type that was `sent`, of which the maps wrote `mapped`, and the other ways to know
+/// it by ([`Types`]).
 fn ways(mapped: &BTreeMap<String, Value>, sent: &Type<'_>) -> Vec<Value> {
-    let mut ways = vec![Value::Object(mapped.clone())];
+    let mapped = Value::Object(mapped.clone());
+    let mut ways = Vec::new();
     if sent.is_own() {
         let words = sent.name.unwrap_or(sent.code);
         let text = (String::from("text"), Value::String(words.to_owned()));
         let local = (String::from("coding"), coding(sent, LOCAL));
         ways.push(Value::Object(BTreeMap::from([text.clone(), local])));
+        ways.push(mapped);
         ways.push(Value::Object(BTreeMap::from([text])));
+    } else {
+        ways.push(mapped);
     }
     let bare = Type {
         at: sent.at.clone(),
@@ -280,13 +290,36 @@ fn ways(mapped: &BTreeMap<String, Value>, sent: &Type<'_>) -> Vec<Value> {
     };
     let tabled = (String::from("coding"), coding(&bare, TABLE));
     ways.push(Value::Object(BTreeMap::from([tabled])));
-    let mut each: Vec<Value> = Vec::new();
+    let mut each: Vec<Value> = ways.first().map(spelled).into_iter().collect();
     for way in ways {
         if !each.contains(&way) {
             each.push(way);
         }
     }
     each
+}
+
+/// Returns `value`, a type or a body site, with its names in small letters and each blank in them
+/// made one, so that `Liquor`, `liquor` and `Liquor ` are one specimen. It is what a specimen is
+/// known by and never what is stored. No specification governs this: our own design.
+pub(super) fn spelled(value: &Value) -> Value {
+    match value {
+        Value::Object(members) => {
+            let members = members.iter().map(|(name, value)| {
+                let value = match value {
+                    Value::String(words) if ["text", "display"].contains(&name.as_str()) => {
+                        let words: Vec<&str> = words.split_whitespace().collect();
+                        Value::String(words.join(" ").to_lowercase())
+                    }
+                    _ => spelled(value),
+                };
+                (name.clone(), value)
+            });
+            Value::Object(members.collect())
+        }
+        Value::Array(items) => Value::Array(items.iter().map(spelled).collect()),
+        _ => value.clone(),
+    }
 }
 
 /// Returns the place of each coded value of `message` that is stored and has a code of the
@@ -384,7 +417,7 @@ mod tests {
     use ferrobridge_hl7v2::parse::lex::lex;
     use fhir_types::codec::Value;
 
-    use super::{NO_CODE, Named, WITHOUT_NAME, WITHOUT_SYSTEM, name};
+    use super::{NO_CODE, Named, WITHOUT_NAME, WITHOUT_SYSTEM, name, spelled};
     use crate::hl7v2::answer::tally::Tally;
 
     /// The coding system of the sender.
@@ -431,19 +464,17 @@ mod tests {
     // A report of an earlier release is known by what the maps made of its specimen, so a type
     // that reads as another one would store the report a second time.
     #[test]
-    fn a_specimen_type_is_known_as_the_maps_wrote_it_with_and_without_l() {
+    fn a_specimen_type_is_known_as_it_was_sent_with_and_without_l() {
         let bare = r#"{"text":"Slijmvlies"}"#;
         let local = r#"{"coding":[{"code":"WANG","display":"Slijmvlies","system":"L"}],"text":"Slijmvlies"}"#;
         let stored = local.replace(r#""L""#, &format!(r#""{SYSTEM}""#));
-        for (sent, mapped, other) in [
-            ("WANG^Slijmvlies", bare, local),
-            ("WANG^Slijmvlies^L", local, bare),
-        ] {
+        for (sent, mapped) in [("WANG^Slijmvlies", bare), ("WANG^Slijmvlies^L", local)] {
             let (kind, named) = named(sent, mapped, false);
             assert_eq!(json(&stored), kind, "{sent}");
             let ways = named.types.get("urn:s").expect("its ways");
             let table = json(&TABLED.replace("LIQ", "WANG"));
-            assert_eq!(&vec![json(mapped), json(other), table], ways, "{sent}");
+            let known = spelled(&json(local));
+            assert_eq!(&vec![known, json(local), json(bare), table], ways, "{sent}");
         }
     }
 
@@ -453,15 +484,16 @@ mod tests {
             r#"{"coding":[{"code":"LIQ","display":"Liquor","system":"L"}],"text":"Liquor"}"#;
         let bare = r#"{"text":"Liquor"}"#;
         let stored = local.replace(r#""L""#, &format!(r#""{SYSTEM}""#));
-        for (sent, mapped, others) in [
-            ("LIQ^Liquor", TABLED, [local, bare]),
-            ("LIQ^Liquor^L", local, [bare, TABLED]),
+        for (sent, mapped, expected) in [
+            ("LIQ^Liquor", TABLED, [local, TABLED, bare]),
+            ("LIQ^Liquor^L", local, [local, bare, TABLED]),
         ] {
             let (kind, named) = named(sent, mapped, false);
             assert_eq!(json(&stored), kind, "{sent}");
             let ways = named.types.get("urn:s").expect("its ways");
-            let expected: Vec<Value> = [mapped, others[0], others[1]].map(json).into();
-            assert_eq!(&expected, ways, "{sent}");
+            let mut known = vec![spelled(&json(local))];
+            known.extend(expected.into_iter().map(json));
+            assert_eq!(&known, ways, "{sent}");
         }
         let own = local.replace(r#""L""#, r#""99LAB""#);
         for (sent, mapped, expected) in [
@@ -471,9 +503,34 @@ mod tests {
             let (kind, named) = named(sent, mapped, false);
             assert_eq!(json(mapped), kind, "{sent}");
             assert!(named.told.is_empty(), "{sent}");
-            let expected: Vec<Value> = expected.into_iter().map(json).collect();
+            let mut expected: Vec<Value> = expected.into_iter().map(json).collect();
+            let first = spelled(&expected[0]);
+            if first != expected[0] {
+                expected.insert(0, first);
+            }
             assert_eq!(Some(&expected), named.types.get("urn:s"), "{sent}");
         }
+    }
+
+    #[test]
+    fn another_spelling_of_a_name_is_known_as_the_same_type_and_another_word_is_not() {
+        let first = |sent: &str| {
+            let (kind, named) = named(sent, r#"{"text":"as sent"}"#, false);
+            let ways = named.types.get("urn:s").expect("its ways");
+            (kind, ways.first().cloned())
+        };
+        let (stored, known) = first("LIQ^Liquor");
+        for same in ["LIQ^liquor", "LIQ^Liquor ", "LIQ^ LIQUOR^L"] {
+            assert_eq!(known, first(same).1, "{same}");
+        }
+        for other in ["LIQ^Ascites", "LIQ^Li quor", "CSF^Liquor", "liq^Liquor"] {
+            assert_ne!(known, first(other).1, "{other}");
+        }
+        let stored = serde_json::to_string(&stored).expect("JSON");
+        assert!(
+            stored.contains(r#""display":"Liquor""#),
+            "as it was sent: {stored}"
+        );
     }
 
     #[test]
@@ -487,6 +544,8 @@ mod tests {
             ("WANG^Slijmvlies^L", false, Vec::new()),
             ("WANG ^Slijmvlies", false, vec![NO_CODE]),
             ("WA  NG^Slijmvlies", true, vec![NO_CODE]),
+            ("WANG ^Slijmvlies^L", true, vec![NO_CODE]),
+            ("WANG ^Slijmvlies^99LAB", false, vec![NO_CODE]),
         ] {
             let (_, named) = named(sent, r#"{"text":"Slijmvlies"}"#, knows_the_sender);
             let told: Vec<&str> = named.told.iter().map(|(_, why)| *why).collect();

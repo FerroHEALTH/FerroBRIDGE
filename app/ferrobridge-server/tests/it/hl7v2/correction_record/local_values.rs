@@ -14,7 +14,7 @@ use super::{Laboratory, POTASSIUM, SODIUM};
 use crate::hl7v2::segments;
 
 /// What the sender is told of a code without a coding system.
-const WITHOUT_SYSTEM: &str = "this value has a code and names no coding system";
+const WITHOUT_SYSTEM: &str = "this code names no coding system";
 
 /// What the sender is told of a message that is stored in part.
 const IN_PART: &str = "only a part of this message is stored";
@@ -105,6 +105,59 @@ async fn a_specimen_type_with_and_without_l_is_one_type() -> Result<(), Box<dyn 
             let reports = laboratory.report_versions().await?;
             assert_eq!(1, reports.len(), "{kind}: one report");
         }
+    }
+    Ok(())
+}
+
+/// `LIQ` is a code of HL7 table 0487, and `WND` and `THR` have one name.
+#[tokio::test]
+async fn another_name_or_another_code_is_another_specimen_type() -> Result<(), Box<dyn Error>> {
+    for (first, next) in [
+        ("LIQ^Liquor", "LIQ^Ascites"),
+        ("WND^Swab", "THR^Swab"),
+        ("WANG^Wangslijmvlies", "WANG^Tong"),
+    ] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        let value = ("SA^S. aureus", "F");
+        laboratory.taken(&coded("ORU-1", 10, value, first)).await?;
+        laboratory.taken(&coded("ORU-2", 20, value, next)).await?;
+        let reports = laboratory.compositions().await?;
+        assert_eq!(2, reports.len(), "{first}, {next}: {reports:?}");
+        for sent in [first, next] {
+            let (code, name) = sent.split_once('^').ok_or("a code and a name")?;
+            let holds = |report: &&String| {
+                report.contains(&format!("\"{code}\"")) && report.contains(&format!("\"{name}\""))
+            };
+            assert_eq!(
+                1,
+                reports.iter().filter(holds).count(),
+                "{sent}: {reports:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn another_spelling_of_a_specimen_type_is_one_type_and_another_word_is_not()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let value = ("SA^S. aureus", "F");
+    for (control, minute, kind, reports) in [
+        ("ORU-1", 10, "LIQ^Liquor", 1),
+        ("ORU-2", 20, "LIQ^ liquor", 1),
+        ("ORU-3", 30, "LIQ^Liquor ^L", 1),
+        ("ORU-4", 40, "LIQ^Ascites", 2),
+    ] {
+        laboratory
+            .taken(&coded(control, minute, value, kind))
+            .await?;
+        let versions = laboratory.report_versions().await?;
+        assert_eq!(reports, versions.len(), "{kind}");
     }
     Ok(())
 }
