@@ -67,8 +67,8 @@ impl Settling<'_> {
         (!places.is_empty()).then_some((places, NOT_FOUND_AGAIN))
     }
 
-    /// Returns the place of each OBX of a result that a newer message set, so nothing of
-    /// it is stored.
+    /// Returns the place of each OBX of a result that a newer message set, or that is held
+    /// back, so nothing of it is stored.
     #[must_use]
     pub const fn passed_over(&self) -> &BTreeSet<usize> {
         &self.listing.past

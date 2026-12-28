@@ -191,11 +191,6 @@ impl HeldBack {
         format!("{IN_PART}: {}", self.reason)
     }
 
-    /// Returns the place of each of its OBX, from one.
-    pub(in crate::hl7v2) fn segments(&self) -> &[usize] {
-        &self.segments
-    }
-
     /// Returns the places that show it.
     pub(in crate::hl7v2) fn places(&self) -> &[Location] {
         &self.at
