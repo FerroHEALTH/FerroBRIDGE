@@ -412,6 +412,29 @@ pub(super) fn node_id(node: &serde_json::Value) -> &str {
         .unwrap_or_default()
 }
 
+/// Returns each node at `path` below `node`, whose steps each name an attribute, and a node id
+/// where it has one.
+pub(super) fn nodes_below<'n>(
+    node: &'n serde_json::Value,
+    path: &str,
+) -> Vec<&'n serde_json::Value> {
+    let mut found = vec![node];
+    for step in path.split('/').skip(1) {
+        let (attribute, id) = step.split_once('[').unwrap_or((step, ""));
+        let id = id.trim_end_matches(']');
+        found = found
+            .into_iter()
+            .filter_map(|node| node.get(attribute))
+            .flat_map(|held| {
+                held.as_array()
+                    .map_or_else(|| vec![held], |all| all.iter().collect())
+            })
+            .filter(|node| id.is_empty() || node_id_matches(id, node_id(node)))
+            .collect();
+    }
+    found
+}
+
 /// Returns the items of the list `member`, none when there is no list.
 fn listed(member: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
     member

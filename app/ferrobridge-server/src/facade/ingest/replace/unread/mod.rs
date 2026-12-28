@@ -42,7 +42,6 @@ use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::outcome::Warning;
-use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::matching::node_id_matches;
@@ -61,8 +60,6 @@ use crate::facade::engine::entry::name_at;
 use crate::facade::engine::entry::nodes_at;
 use crate::facade::engine::entry::same;
 use crate::facade::ingest::Refused;
-use crate::facade::outcome::Issue;
-use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
 
 mod nodes;
@@ -136,17 +133,6 @@ struct Unread {
     says: Says,
 }
 
-/// Why an update cannot be told apart from another one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Unclear {
-    /// The name of the node there are several of.
-    node: String,
-    /// The names of what one of them holds and no read shows.
-    unread: BTreeSet<String>,
-    /// The element of the resource they stand in.
-    element: String,
-}
-
 /// An entry with what it holds and the resource does not say.
 pub(super) struct Kept {
     /// The composition that holds it.
@@ -216,14 +202,12 @@ pub(super) fn kept(
     unread.retain_mut(|one| {
         let is_own = one.pointer().starts_with(&below);
         one.way.drain(..own.min(one.way.len()));
-        is_own && (!is_whole || is_mapped(mapped, stood, &one.way))
+        is_own && (!is_whole || is_mapped(mapped, &one.path))
     });
     let is_another = !is_whole && merge.is_about_another((stood, &item), &at);
     merge.leave_out(&mut unread, is_another.then_some(at.as_str()));
     let every: Vec<&Unread> = unread.iter().collect();
-    merge
-        .node((stood, &mut item), &at, (every.as_slice(), 0))
-        .map_err(refused)?;
+    merge.node((stood, &mut item), &at, (every.as_slice(), 0))?;
     if !is_whole {
         members(mapped, (stood, &mut item), &at);
     }
@@ -235,26 +219,6 @@ pub(super) fn kept(
         told,
         stands,
     }))
-}
-
-/// Returns the refusal of an update that may be about one of several nodes or another one.
-fn refused(unclear: Unclear) -> Refused {
-    let Unclear {
-        node,
-        unread,
-        element,
-    } = unclear;
-    let names: Vec<&str> = unread.iter().map(String::as_str).collect();
-    let why = format!(
-        "the record holds several {node}, and more about them than a read shows ({}). It is not clear which of them this update changes, so nothing is saved. Change one at a time, and send the others as they were read",
-        names.join(", "),
-    );
-    Refused::new(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        Issue::error(IssueType::NotSupported)
-            .diagnosing(why)
-            .at(element),
-    )
 }
 
 /// Returns what is said when no read could show the standing entry, so nobody can tell what
@@ -327,23 +291,16 @@ fn is_last_updated(path: &str) -> bool {
         })
 }
 
-/// Whether `way` leads into an entry of the composition `whole` that the program maps.
+/// Whether `path` leads into an entry of a composition that the program maps.
 /// Every other entry stays by itself ([`super::merge::around`]).
-fn is_mapped(mapped: &Mapped, whole: &Json, way: &[String]) -> bool {
-    let mut held = Some(whole);
-    for step in way {
-        held = held.and_then(|held| match held.as_array() {
-            Some(items) => items.get(step.parse::<usize>().ok()?),
-            None => held.get(step),
-        });
-        let Some(node) = held else {
-            return false;
-        };
-        if ENTRIES.contains(&class(node)) {
-            return mapped.knows(node_id(node));
-        }
-    }
-    false
+fn is_mapped(mapped: &Mapped, path: &str) -> bool {
+    let is_entry = |id: &&str| {
+        let class = id.strip_prefix("openEHR-EHR-");
+        let class = class.and_then(|id| id.split('.').next());
+        class.is_some_and(|class| ENTRIES.contains(&class))
+    };
+    let mut ids = path.split(['[', ']']);
+    ids.find(is_entry).is_some_and(|id| mapped.knows(id))
 }
 
 /// What is unread below one node, and how many steps of each way lead to that node.
@@ -514,7 +471,7 @@ impl Merge<'_> {
         (stood, item): (&Json, &mut Json),
         at: &str,
         (unread, depth): Below<'_, '_>,
-    ) -> Result<(), Unclear> {
+    ) -> Result<(), Refused> {
         for (attribute, below) in grouped(unread, depth) {
             let Some(held) = stood.get(attribute) else {
                 continue;
@@ -564,7 +521,7 @@ impl Merge<'_> {
         (stands, sent): (&[Json], &mut Vec<Json>),
         list: &str,
         (unread, depth): Below<'_, '_>,
-    ) -> Result<(), Unclear> {
+    ) -> Result<(), Refused> {
         let next = depth.saturating_add(1);
         let held: BTreeMap<usize, Vec<&Unread>> = grouped(unread, depth)
             .into_iter()

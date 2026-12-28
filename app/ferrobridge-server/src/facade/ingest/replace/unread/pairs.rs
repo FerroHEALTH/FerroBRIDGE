@@ -14,25 +14,28 @@ use std::collections::BTreeSet;
 use fhir_types::codec::Value;
 use fhirconnect::engine::kept::settled::alike;
 use fhirconnect::engine::kept::settled::member;
+use http::StatusCode;
 use openehr_mapping_core::index::matching::node_id_matches;
 use serde_json::Value as Json;
 
 use super::super::mapped::own_element;
 use super::super::mapped::unnamed;
 use super::super::merge::node_id;
+use super::super::merge::nodes_below;
 use super::EVENTS;
 use super::Merge;
 use super::Siblings;
 use super::TEXTS;
 use super::TIME;
-use super::Unclear;
 use super::nodes::bare;
 use super::nodes::class;
-use super::nodes::nodes_below;
 use super::nodes::rest_of;
 use crate::facade::engine::entry::name_at;
 use crate::facade::engine::entry::nodes_at;
 use crate::facade::engine::entry::same;
+use crate::facade::ingest::Refused;
+use crate::facade::outcome::Issue;
+use crate::facade::outcome::IssueType;
 
 /// The class of an order, which an `INSTRUCTION` is about (openEHR RM EHR IM).
 const ACTIVITY: &str = "ACTIVITY";
@@ -192,32 +195,12 @@ fn stand_in(stood: &Members, sent: &Members) -> Option<bool> {
     Some(same.all(|is_same| is_same))
 }
 
-/// Returns the letters, the digits and the signs of `words`, all in lower case. Two numbers
-/// stay apart, and so does a minus that is no hyphen or dash, as in `HIV -`.
+/// Returns `words` in lower case, one space apart, without the punctuation around each.
 fn plain(words: &str) -> String {
-    let words: Vec<char> = words.trim().to_lowercase().chars().collect();
-    let mut plain = String::new();
-    let mut is_apart = false;
-    for (at, &one) in words.iter().enumerate() {
-        let beside = |is: fn(char) -> bool| {
-            let before = at.checked_sub(1).and_then(|at| words.get(at));
-            let after = words.get(at.saturating_add(1));
-            before
-                .zip(after)
-                .is_some_and(|(&before, &after)| is(before) && is(after))
-        };
-        let is_minus = one == '-' && !beside(char::is_alphanumeric) && !beside(char::is_whitespace);
-        if !(one.is_alphanumeric() || is_minus || "+<>=".contains(one)) {
-            is_apart = true;
-            continue;
-        }
-        if is_apart && one.is_numeric() && plain.ends_with(char::is_numeric) {
-            plain.push(' ');
-        }
-        plain.push(one);
-        is_apart = false;
-    }
-    plain
+    let words = words.to_lowercase();
+    let words = words.split_whitespace();
+    let words = words.map(|word| word.trim_matches([',', '.', ';', ':']));
+    Vec::from_iter(words.filter(|word| !word.is_empty())).join(" ")
 }
 
 impl<'a> Merge<'a> {
@@ -225,18 +208,17 @@ impl<'a> Merge<'a> {
     /// unread, is in what was sent; `None` for one that stays by itself, since no read shows
     /// it or the update sends it back as nothing.
     ///
-    /// One alone is the one an update means. Of several it is the one that says the same, the
-    /// one that is left, or the only one that still names the same thing.
+    /// It is the one that says the same, or else the only one that still names the same thing.
     ///
     /// # Errors
     ///
-    /// Returns [`Unclear`] when what was sent may be that node or another one.
+    /// Returns a `422` when what was sent may be that node or another one.
     pub(super) fn found(
         &self,
         all: &Siblings<'_, '_>,
         place: usize,
         at: &str,
-    ) -> Result<Option<Found>, Unclear> {
+    ) -> Result<Option<Found>, Refused> {
         let Some(own) = all.stands.get(place) else {
             return Ok(None);
         };
@@ -263,17 +245,7 @@ impl<'a> Merge<'a> {
             return Ok((!is_back).then_some(Found::Gone));
         }
         let is_alone = stands.len() == 1 && sent.len() == 1;
-        let there = |part: &Part<'_>| {
-            if self.is_another_part((mine, part), at, is_alone) {
-                Found::Gone
-            } else {
-                Found::At(part.place)
-            }
-        };
         let unclear = || self.unclear(all, place, at);
-        if let ([_], [only]) = (stands.as_slice(), sent.as_slice()) {
-            return Ok(Some(there(only)));
-        }
         let twins: Vec<&Part<'_>> = stands.iter().filter(|part| part.is_as(mine)).collect();
         let equal: Vec<&Part<'_>> = sent.iter().filter(|part| part.is_as(mine)).collect();
         if !equal.is_empty() {
@@ -292,31 +264,35 @@ impl<'a> Merge<'a> {
         }
         let is_new = |part: &&Part<'_>| !stands.iter().any(|stood| stood.is_as(part));
         let is_changed = |part: &&Part<'_>| !sent.iter().any(|sent| sent.is_as(part));
-        let left: Vec<&Part<'_>> = sent.iter().filter(is_new).collect();
-        let open: Vec<&Part<'_>> = stands.iter().filter(is_changed).collect();
-        if let ([_], [only]) = (open.as_slice(), left.as_slice()) {
-            return Ok(Some(there(only)));
-        }
         let may_be =
             |one: &Part<'_>, other: &Part<'_>| !self.is_another_part((one, other), at, is_alone);
-        let mut near = left.iter().filter(|part| may_be(mine, part));
+        let mut near = sent.iter().filter(is_new).filter(|part| may_be(mine, part));
+        let mut open = stands.iter().filter(is_changed);
         match (near.next(), near.next()) {
             (None, _) => Ok(Some(Found::Gone)),
-            (Some(only), None) if open.iter().filter(|part| may_be(part, only)).count() == 1 => {
+            (Some(only), None) if !open.any(|one| one.place != place && may_be(one, only)) => {
                 Ok(Some(Found::At(only.place)))
             }
             _ => Err(unclear()),
         }
     }
 
-    /// Returns why the node at `place` of `all`, which stands at `at`, cannot be told apart.
-    fn unclear(&self, all: &Siblings<'_, '_>, place: usize, at: &str) -> Unclear {
+    /// Returns the refusal of an update that may be about the node at `place` of `all`, which
+    /// stands at `at`, or about another one.
+    fn unclear(&self, all: &Siblings<'_, '_>, place: usize, at: &str) -> Refused {
         let held = all.held.get(&place).into_iter().flatten();
-        Unclear {
-            node: name_at(self.index, at).unwrap_or_else(|| String::from("such parts")),
-            unread: held.map(|one| one.name.clone()).collect(),
-            element: self.place_of(at),
-        }
+        let names: BTreeSet<&str> = held.map(|one| one.name.as_str()).collect();
+        let node = name_at(self.index, at).unwrap_or_else(|| String::from("such parts"));
+        let why = format!(
+            "the record holds several {node}, and more about them than a read shows ({}). It is not clear which of them this update changes, so nothing is saved. Change one at a time, and send the others as they were read",
+            Vec::from_iter(names).join(", "),
+        );
+        Refused::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Issue::error(IssueType::NotSupported)
+                .diagnosing(why)
+                .at(self.place_of(at)),
+        )
     }
 
     /// Whether `sent` is another thing than `stood`, both at `at`. An event that is the only one
@@ -456,13 +432,7 @@ mod tests {
 
     #[test]
     fn capitals_spaces_and_punctuation_tell_no_two_things_apart() {
-        for (one, other) in [
-            ("Asthma, mild", " asthma  MILD."),
-            ("Non-Hodgkin lymphoma", "non Hodgkin lymphoma"),
-            ("Hepatitis B - chronic", "Hepatitis B, chronic"),
-        ] {
-            assert_eq!(plain(one), plain(other), "{one}");
-        }
+        assert_eq!(plain("Asthma, mild"), plain(" asthma  MILD."));
     }
 
     #[test]

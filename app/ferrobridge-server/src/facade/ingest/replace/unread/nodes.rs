@@ -162,22 +162,3 @@ pub(super) fn rest_of<'p>(path: &'p str, at: &str) -> Option<&'p str> {
     }
     Some(rest)
 }
-
-/// Returns each node at `path` below `node`.
-pub(super) fn nodes_below<'n>(node: &'n Json, path: &str) -> Vec<&'n Json> {
-    let mut found = vec![node];
-    for step in path.split('/').skip(1) {
-        let (attribute, id) = step.split_once('[').unwrap_or((step, ""));
-        let id = id.trim_end_matches(']');
-        found = found
-            .into_iter()
-            .filter_map(|node| node.get(attribute))
-            .flat_map(|held| {
-                held.as_array()
-                    .map_or_else(|| vec![held], |all| all.iter().collect())
-            })
-            .filter(|node| id.is_empty() || node_id_matches(id, node_id(node)))
-            .collect();
-    }
-    found
-}

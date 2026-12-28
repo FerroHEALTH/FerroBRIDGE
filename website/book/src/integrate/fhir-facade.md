@@ -966,10 +966,11 @@ answer then says nothing of it.
 | changes anything | the day the entry was last updated goes. The day of its next review stays |
 
 An entry is about something else when none of the codes a read gave for it is still sent, or, where it
-has no code, when its words differ. Another display, one more code, or other capitals, spaces and
-punctuation change nothing. A correction of a typing error in a diagnosis without a code therefore takes
-out what was said of it, by name. A part, such as a reaction, is held member by member: the same route
-does not make two reactions one, and a reaction by another route is another one.
+has no code, when its words differ. Another display, one more code, other capitals or spaces, or a
+comma or full stop around a word change nothing. A hyphen does. A correction of a typing error in a
+diagnosis without a code therefore takes out what was said of it, by name. A part, such as a reaction,
+is held member by member: the same route does not make two reactions one, and a reaction by another
+route is another one.
 
 An update of one of several parts, such as one of two reactions, is about the part it still names. When
 it may be about two of them and the record holds more about one than a read shows, the answer is `422`

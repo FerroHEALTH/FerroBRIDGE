@@ -56,6 +56,7 @@ use super::Sent;
 use super::mapped::unnamed;
 use super::merge::beside_items;
 use super::merge::node_id;
+use super::merge::nodes_below;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::subset;
@@ -247,7 +248,7 @@ pub(super) fn with_quoted(
             }
             None if outdated.is_some()
                 && quote.name == quoted::RESOLUTION_DATE.about
-                && nodes(&item, &quote.path).is_empty() =>
+                && nodes_below(&item, &quote.path).is_empty() =>
             {
                 if outdated == Some(Outdated::LeftOut) {
                     let element = format!("{resource_type}.{CLINICAL_STATUS}");
@@ -263,7 +264,7 @@ pub(super) fn with_quoted(
             Some((_, Said::AsRead | Said::Unstated)) | None => {
                 let is_kept_day = is_ended
                     && quote.name == quoted::RESOLUTION_DATE.about
-                    && nodes(&item, &quote.path).is_empty();
+                    && nodes_below(&item, &quote.path).is_empty();
                 restore(&mut item, stood, quote)?;
                 if is_kept_day {
                     let at = format!("{resource_type}.{CLINICAL_STATUS}");
@@ -403,7 +404,7 @@ fn restore(
         take_away(item, &quote.path);
     }
     put_back(item, stood, &quote.path);
-    if nodes(item, &quote.path).is_empty() {
+    if nodes_below(item, &quote.path).is_empty() {
         return Err(Refused::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             Issue::error(IssueType::NotSupported).diagnosing(format!(
@@ -505,7 +506,7 @@ fn quotes(program: &Program, item: &serde_json::Value) -> Vec<Quote> {
     let mut found = Vec::new();
     for (name, path) in rows {
         let path = below(&path, node_id(item));
-        for node in nodes(item, path) {
+        for node in nodes_below(item, path) {
             let line = if name == ONSET {
                 onset_of(node)
             } else {
@@ -575,27 +576,6 @@ fn quoting(mappings: &[Mapping], rows: &mut BTreeSet<(String, String)>) {
             }
         }
     }
-}
-
-/// Returns the nodes at `path` below `node`, whose steps each name an attribute and
-/// a node id.
-fn nodes<'v>(node: &'v serde_json::Value, path: &str) -> Vec<&'v serde_json::Value> {
-    let mut found = vec![node];
-    for step in path.split('/').skip(1) {
-        let Some((attribute, id)) = step.trim_end_matches(']').split_once('[') else {
-            return Vec::new();
-        };
-        found = found
-            .into_iter()
-            .filter_map(|node| node.get(attribute))
-            .flat_map(|held| {
-                held.as_array()
-                    .map_or_else(|| vec![held], |all| all.iter().collect())
-            })
-            .filter(|node| node_id_matches(id, node_id(node)))
-            .collect();
-    }
-    found
 }
 
 /// Returns the text of `note`.
