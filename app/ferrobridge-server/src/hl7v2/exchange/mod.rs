@@ -40,8 +40,8 @@ use crate::hl7v2::times::SenderZone;
 use crate::hl7v2::visit::{encounter, stored};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, administered, answer, beside, disposition, failed, intake, known, local_values,
-    origin, parties, pending, repeat, uncoded, undated, unitless, untold, vaccination, wait,
+    Face, Routed, administered, answer, disposition, failed, intake, known, local_values, origin,
+    parties, pending, repeat, uncoded, undated, unitless, untold, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::sources::document::Mllp;
