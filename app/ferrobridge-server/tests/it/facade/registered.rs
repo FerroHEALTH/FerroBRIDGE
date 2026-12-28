@@ -11,6 +11,7 @@
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -18,7 +19,8 @@ use std::time::Duration;
 use axum::body::Body;
 use ferrobridge_operator_api::failures::{Lane, State};
 use ferrobridge_server::facade::Facade;
-use ferrobridge_server::facade::search::party::PartySearch;
+use ferrobridge_server::facade::search::identifier::IdentifierSearch;
+use ferrobridge_server::facade::search::party::{PartyQueries, PartySearch};
 use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::identity::store::MemoryStore;
 use ferrobridge_testkit::containers;
@@ -28,8 +30,23 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Respond, ResponseTemplate};
 
 use super::demographic::patient;
-use super::search::party::{UID, facade_beside, own_client, searching, searching_by_system};
+use super::search::party::{UID, facade_beside, own_client, searching};
 use super::{app_over, call, raw, settings};
+
+/// Returns the search for a `Patient` by a number and its system too.
+pub(in crate::facade) fn searching_by_system() -> PartySearch {
+    let query = "SELECT p/uid/value FROM PERSON p WHERE \
+                 p/details[at0001]/items[at0002]/value/id = $identifier";
+    let system = "SELECT p/uid/value FROM PERSON p WHERE \
+                  p/details[at0001]/items[at0002]/value/id = $identifier AND \
+                  p/details[at0001]/items[at0002]/value/issuer = $system";
+    let identifier = IdentifierSearch::new(query, Some(system))
+        .expect("the queries bind the identifier and the system");
+    PartySearch::new(BTreeMap::from([(
+        String::from("Patient"),
+        PartyQueries::new(Some(identifier), None),
+    )]))
+}
 
 /// Longer than any call of a create can run.
 const LATER: Duration = Duration::from_mins(6);

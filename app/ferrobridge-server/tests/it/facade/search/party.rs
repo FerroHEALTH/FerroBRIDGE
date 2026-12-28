@@ -137,19 +137,6 @@ pub(in crate::facade) fn searching(types: &[&str]) -> PartySearch {
     )
 }
 
-/// Returns the search for a `Patient` by a number and its system too.
-pub(in crate::facade) fn searching_by_system() -> PartySearch {
-    let system = "SELECT p/uid/value FROM PERSON p WHERE \
-                  p/details[at0001]/items[at0002]/value/id = $identifier AND \
-                  p/details[at0001]/items[at0002]/value/issuer = $system";
-    let identifier = IdentifierSearch::new(&query_of("PERSON"), Some(system))
-        .expect("the queries bind the identifier and the system");
-    PartySearch::new(BTreeMap::from([(
-        String::from("Patient"),
-        PartyQueries::new(Some(identifier), None),
-    )]))
-}
-
 /// Returns the canonical party of `class` the CDR holds under `uid`.
 #[expect(
     clippy::disallowed_types,

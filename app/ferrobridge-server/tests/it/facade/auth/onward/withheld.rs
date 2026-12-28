@@ -44,6 +44,7 @@ use super::World;
 use crate::facade::Harness;
 use crate::facade::call;
 use crate::facade::demographic::patient;
+use crate::facade::registered::searching_by_system;
 use crate::facade::search::party::OTHER;
 use crate::facade::search::party::UID;
 use crate::facade::search::party::facade_beside;
@@ -53,7 +54,6 @@ use crate::facade::search::party::mount_rows;
 use crate::facade::search::party::mount_withheld;
 use crate::facade::search::party::person;
 use crate::facade::search::party::searching;
-use crate::facade::search::party::searching_by_system;
 use crate::facade::settings;
 
 /// A CDR that gives the caller the person [`UID`] and refuses them [`OTHER`], and names
