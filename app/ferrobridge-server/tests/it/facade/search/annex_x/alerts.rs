@@ -35,6 +35,8 @@ use super::mount_rows;
 enum Status {
     /// The status, which is active.
     Active,
+    /// The status, which is refuted.
+    Refuted,
     /// No element.
     Absent,
     /// The element with a null flavour and no value.
@@ -57,6 +59,11 @@ fn with_status(alert: &mut Value, status: Status) -> Result<(), Box<dyn Error>> 
         .ok_or("the alert has no status to take out")?;
     match status {
         Status::Active => {}
+        Status::Refuted => {
+            let value = &mut items.get_mut(at).ok_or("the status")?["value"];
+            value["value"] = json!("Refuted");
+            value["defining_code"]["code_string"] = json!("at0019");
+        }
         Status::Absent => {
             items.remove(at);
         }
@@ -219,6 +226,28 @@ async fn a_status_that_is_unknown_is_one_the_record_does_not_state() -> Result<(
                 .is_some_and(|text| text.contains("The record states no status for this alert")),
             "{flag}"
         );
+    }
+    Ok(())
+}
+
+/// `Flag.status` has one code for an alert that is over and one that never held.
+#[tokio::test]
+async fn a_refuted_alert_is_inactive_and_says_that_it_was_refuted() -> Result<(), Box<dyn Error>> {
+    let found = given(&[
+        ("MRSA carrier", None, Status::Refuted),
+        ("Latex precautions", None, Status::Active),
+    ])
+    .await?;
+    for (words, status, is_refuted) in [
+        ("MRSA carrier", "inactive", true),
+        ("Latex precautions", "active", false),
+    ] {
+        let flag = found.get(words).ok_or(format!("{words}: {found:?}"))?;
+        assert_eq!(status, flag["status"], "{flag}");
+        let told = flag["text"]["div"]
+            .as_str()
+            .is_some_and(|text| text.contains("The record says that this alert was refuted."));
+        assert_eq!(is_refuted, told, "{flag}");
     }
     Ok(())
 }

@@ -586,7 +586,9 @@ valid period has ended, and its narrative says that the record states none.
 another terminology, has no `status` code but the data-absent-reason `unknown`, with
 what the record says beside it in the extension `…/recorded-value` of `status`. The
 narrative says it too, and that the record does not say in a code whether the alert
-is active. A write with such a status answers `422`. The facade serves the access
+is active. So show every `Flag` whose status is not `inactive`. An alert
+the record calls refuted is `inactive`, and its narrative says that it was refuted.
+A write with a status in words answers `422`. The facade serves the access
 directives of the CDR as `Consent` too. A search returns every matching
 `Consent` (FHIR R4 search, §3.1.1), so a `Consent` search without `scope`
 answers the patient's access directives first and then the advance

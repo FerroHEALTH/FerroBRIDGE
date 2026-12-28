@@ -12,6 +12,9 @@
 //! shows (<https://hl7.org/fhir/R4/domainresource.html>), says that the status
 //! is not from the record.
 //!
+//! `Flag.status` has one code, `inactive`, for an alert that is over and for one that was
+//! refuted, so the narrative says the second.
+//!
 //! A status in words, or in a code of another terminology, may say that the alert holds
 //! or that it is over. The mapping gives it as it is recorded and no code, and the
 //! narrative says it to a reader who does not know the extension it stands in. No
@@ -42,6 +45,10 @@ const ARCHETYPE: &str = "openEHR-EHR-EVALUATION.precaution.";
 /// The node of its Status.
 const STATUS: &str = "at0014";
 
+/// The code of a Status that says the alert was disproved, which `Flag.status` gives as
+/// `inactive` like one that is over.
+const REFUTED: &str = "at0019";
+
 /// Settles the status of `body` at `now` and says in its narrative that the
 /// record states none, when it is a `Flag` whose alert in `composition` has no
 /// status, or what the record states where no code says it. Any other resource is left
@@ -64,9 +71,17 @@ pub(crate) fn settle(body: &mut Object, composition: &CanonicalComposition, now:
         tell(body, said);
         return;
     }
-    if body.get("status").and_then(Value::as_str) != Some("active")
-        || alert_in(composition.value()).is_none_or(states_a_status)
-    {
+    let Some(alert) = alert_in(composition.value()) else {
+        return;
+    };
+    if is_refuted(alert) {
+        tell(
+            body,
+            vec![String::from("The record says that this alert was refuted.")],
+        );
+        return;
+    }
+    if body.get("status").and_then(Value::as_str) != Some("active") || states_a_status(alert) {
         return;
     }
     let over = body
@@ -119,15 +134,31 @@ fn alert_in(value: &serde_json::Value) -> Option<&serde_json::Value> {
     }
 }
 
-/// Whether `alert` states its Status, which an element with a null flavour does
-/// not.
-fn states_a_status(alert: &serde_json::Value) -> bool {
+/// Returns the values of the Status of `alert`. An element with a null flavour has none.
+fn statuses(alert: &serde_json::Value) -> impl Iterator<Item = &serde_json::Value> {
     alert
         .pointer("/data/items")
         .and_then(serde_json::Value::as_array)
         .into_iter()
         .flatten()
-        .any(|item| is_node(item, |id| id == STATUS) && item.get("value").is_some())
+        .filter(|item| is_node(item, |id| id == STATUS))
+        .filter_map(|item| item.get("value"))
+}
+
+/// Whether `alert` states its Status.
+fn states_a_status(alert: &serde_json::Value) -> bool {
+    statuses(alert).next().is_some()
+}
+
+/// Whether the Status of `alert` is that it was refuted, in the code of the archetype.
+fn is_refuted(alert: &serde_json::Value) -> bool {
+    let states = |value: &serde_json::Value, path: &str, said: &str| {
+        value.pointer(path).and_then(serde_json::Value::as_str) == Some(said)
+    };
+    statuses(alert).any(|value| {
+        states(value, "/defining_code/code_string", REFUTED)
+            && states(value, "/defining_code/terminology_id/value", "local")
+    })
 }
 
 /// Whether the `archetype_node_id` of `value` is one `wanted` takes.
