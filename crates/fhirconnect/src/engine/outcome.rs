@@ -449,6 +449,9 @@ impl fmt::Display for Warning {
     }
 }
 
+/// What [`Loss::Contradicted`] says.
+const CONTRADICTED: &str = "the status of the document and the one of its report contradict each other: the record holds the one that claims less, and does not hold this one";
+
 /// What one declared loss was.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Loss {
@@ -675,9 +678,7 @@ impl fmt::Display for Loss {
                 f,
                 "the document holds the result {result} and no report in it lists it, so the record does not hold it: name it in DiagnosticReport.result"
             ),
-            Self::Contradicted => f.write_str(
-                "the status of the document and the one of its report contradict each other: the record holds the one that claims less, and does not hold this one",
-            ),
+            Self::Contradicted => f.write_str(CONTRADICTED),
             Self::Corrected => f.write_str(
                 "this result was changed after it was final, and the record has no place for that status: it is stored and reads as a final one. Replace the earlier result with it, since an earlier one that stays beside it still reads as right",
             ),
