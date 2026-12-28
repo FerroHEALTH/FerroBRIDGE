@@ -131,6 +131,15 @@ async fn a_specimen_that_gets_its_name_or_its_table_is_the_same_specimen()
         ),
         ("BLD&Whole blood", "BLD&Whole blood&HL70487", 1, true),
         ("BLD&Whole blood", "BLD&Whole blood&L", 1, false),
+        // The record keeps the name of the table, so that of the laboratory is not stored.
+        ("BLD&Whole blood&HL70487", "BLD&Whole blood", 1, true),
+        ("BLD&Whole blood&HL70487", "BLD&Whole blood&L", 1, true),
+        (
+            "BLD&Whole blood&HL70487",
+            "BLD&Whole blood&HL70487",
+            1,
+            false,
+        ),
         ("WANG &Wangslijmvlies", "WANG&Wangslijmvlies", 1, false),
         ("LIQ&Liquor", "LIQ&Ascites", 2, false),
         ("WND&Swab", "THR&Swab", 2, false),
