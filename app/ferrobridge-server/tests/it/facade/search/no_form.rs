@@ -176,9 +176,34 @@ async fn updated_in_a_transaction(
 ) -> Result<Value, Box<dyn Error>> {
     let (harness, id) = standing(composition).await?;
     mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
-    let entry = updating(&id, &containing(results, &id)?);
-    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [entry]});
-    let (status, body) = post_transaction(&harness, &bundle).await?;
+    committed_by(&harness, &[updating(&id, &containing(results, &id)?)]).await
+}
+
+/// Updates the report of `composition` in a transaction whose `results` are entries of their own,
+/// as `_include` answers them, and returns what is committed.
+async fn updated_beside_its_results(
+    composition: &Value,
+    results: &[Value],
+) -> Result<Value, Box<dyn Error>> {
+    let (harness, id) = standing(composition).await?;
+    mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
+    let (mut report, results) = sent(results)?;
+    report["id"] = json!(id);
+    let mut entries = vec![updating(&id, &report)];
+    for (place, result) in results.iter().enumerate() {
+        entries.push(json!({
+            "fullUrl": report["result"][place]["reference"],
+            "resource": result,
+            "request": {"method": "POST", "url": "Observation"}
+        }));
+    }
+    committed_by(&harness, &entries).await
+}
+
+/// Sends a transaction of `entries` and returns the composition it commits.
+async fn committed_by(harness: &Harness, entries: &[Value]) -> Result<Value, Box<dyn Error>> {
+    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": entries});
+    let (status, body) = post_transaction(harness, &bundle).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     let sent = harness
         .sent("POST", &format!("/ehr/{EHR_ID}/contribution"))
@@ -304,6 +329,7 @@ async fn a_value_no_read_shows_stays_whatever_a_client_sends_in_its_place()
             for committed in [
                 updated_with(&composition, &results).await?.0,
                 updated_in_a_transaction(&composition, &results).await?,
+                updated_beside_its_results(&composition, &results).await?,
             ] {
                 let found = values(&committed);
                 let [one] = found.as_slice() else {

@@ -102,8 +102,10 @@ fn values<'a>(node: &'a Value, found: &mut Vec<&'a Value>) {
     }
 }
 
+// NOTE: openEHR AOM 1.4, `C_OBJECT.occurrences`: 1..* makes a node mandatory, as KDS_Laborbericht
+// does for the value of a result, so a result without one is no report of that template.
 #[tokio::test]
-async fn a_value_with_no_form_stays_when_the_results_come_back_as_entries()
+async fn a_result_sent_back_without_the_value_its_template_requires_changes_nothing()
 -> Result<(), Box<dyn Error>> {
     const RESULT: &str = "urn:uuid:5d0c0e1c-6f0b-4b53-8f0e-0d5b3f1a3571";
     let harness = annex_x().await?;
@@ -157,14 +159,15 @@ async fn a_value_with_no_form_stays_when_the_results_come_back_as_entries()
         }
     ]});
     let (status, body) = post_transaction(&harness, &bundle).await?;
-    assert_eq!(StatusCode::OK, status, "{body}");
-    let sent = harness
-        .sent("POST", &format!("/ehr/{EHR_ID}/contribution"))
-        .await
-        .ok_or("the contribution was sent")?;
-    let committed = &sent["versions"][0]["data"];
-    let mut held = Vec::new();
-    values(committed, &mut held);
-    assert_eq!(vec![&about], held, "{committed}");
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    let text = body.to_string();
+    assert!(
+        text.contains("items[at0001,'Messwert']"),
+        "the place is named: {text}"
+    );
+    let committed = harness
+        .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await;
+    assert_eq!(0, committed, "the value stays in the record: {text}");
     Ok(())
 }
