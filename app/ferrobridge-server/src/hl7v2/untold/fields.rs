@@ -150,8 +150,8 @@ pub(super) const PASSED_OVER: [(&str, &[usize], &str); 24] = [
     ),
     (
         "TXA",
-        &[5, 9, 10, 11, 12, 14, 15, 16, 22, 23, 26, 27, 31],
-        "Who wrote, signed and gets the document, and its numbers",
+        &[5, 9, 10, 11, 12, 13, 14, 15, 16, 22, 23, 26, 27, 31],
+        "Who wrote, signed and gets the document, and its numbers: a parent document is told by a check of its own",
     ),
     (
         "AL1",

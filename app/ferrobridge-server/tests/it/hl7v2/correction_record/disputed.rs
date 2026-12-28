@@ -419,7 +419,17 @@ async fn a_dispute_beside_an_unreadable_result_shows_as_well() -> Result<(), Box
         let settles = [(POTASSIUM, "5.4", "F"), (SODIUM, "130", "C")];
         laboratory.accepted(settling(&settles)).await?;
         assert_eq!(0, laboratory.shows().await?.1, "nothing is in dispute");
-        assert_eq!(0, open(&queue).await?.len(), "the laboratory settled both");
+        let left = open(&queue).await?;
+        assert_eq!(1, left.len(), "the dispute is over: {left:?}");
+        let page = Filter {
+            states: vec![State::NeedsDecision],
+            limit: 50,
+            ..Filter::default()
+        };
+        let page = queue.page(&page).await?;
+        let codes = page.failures.iter().map(|one| one.reason_code.as_str());
+        // Nothing of the refused message stands, so a person closes the unreadable one.
+        assert_eq!(vec!["result-status-missing"], codes.collect::<Vec<_>>());
     }
     Ok(())
 }

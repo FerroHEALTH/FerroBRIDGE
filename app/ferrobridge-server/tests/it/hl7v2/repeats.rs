@@ -127,8 +127,10 @@ async fn the_failures_queue_says_why_a_message_was_refused() -> Result<(), Box<d
     reasons.sort_unstable();
     assert_eq!(
         vec![
+            // The first message is stored without its flag and its range, which the mapping of the
+            // case leaves out.
+            (CONTROL_ID, "field-not-in-record"),
             (CONTROL_ID, "message-number-reused"),
-            // The first message is stored without its range, which the mapping of the case leaves out.
             (CONTROL_ID, "range-not-in-record"),
             ("MSG-V2-22", "version-not-read"),
             ("MSG-V2-Q", "not-production"),

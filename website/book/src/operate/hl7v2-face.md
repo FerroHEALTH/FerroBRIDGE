@@ -1338,7 +1338,7 @@ These are not named, so that a sender does not get a warning for each message:
 | RXA-3, RXA-5, RXA-6, RXA-7, RXA-9, RXA-20 | The vaccine, its time, its amount, its source and its status: checks of their own tell or refuse what is missing |
 | RXA-10, RXA-11, RXA-17, RXA-22, RXA-27, RXA-28 | Who gave, made and typed it, and where: a place that is not stored is told by a check of its own |
 | TXA-2, TXA-3, TXA-4, TXA-6, TXA-7, TXA-8, TXA-17, TXA-18, TXA-19, TXA-30 | The kind, the times and the statuses of the document: checks of their own tell or refuse what is missing |
-| TXA-5, TXA-9, TXA-10, TXA-11, TXA-12, TXA-14, TXA-15, TXA-16, TXA-22, TXA-23, TXA-26, TXA-27, TXA-31 | Who wrote, signed and gets the document, and its numbers |
+| TXA-5, TXA-9, TXA-10, TXA-11, TXA-12, TXA-13, TXA-14, TXA-15, TXA-16, TXA-22, TXA-23, TXA-26, TXA-27, TXA-31 | Who wrote, signed and gets the document, and its numbers: a parent document is told by a check of its own |
 | AL1-3 | The allergen: an allergy without one is told by a check of its own |
 | IAM-3, IAM-6 | The allergen and the action: checks of their own tell what is missing |
 
