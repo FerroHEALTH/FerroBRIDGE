@@ -5,7 +5,7 @@
 //! result its sections name.
 //!
 //! "A Laboratory Report is always represented by one and only one
-//! DiagnosticReport", and the report names the `Composition`, the design of R5
+//! `DiagnosticReport`", and the report names the `Composition`, the design of R5
 //! that the guide takes over ahead (HL7 Europe Laboratory Report 2.1.0, Design
 //! choices, <https://hl7.eu/fhir/laboratory/design-choice.html>). So the report
 //! is named by a section, by the extension the guide keeps for R4, or by its own

@@ -392,7 +392,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         .ok_or_else(|| OperationError::UnknownTemplate {
             template: String::from(template.as_str()),
         })?;
-    let mut document = mapped_resource(mapped, program)?;
+    let document = mapped_resource(mapped, program)?;
     let mut origin = Origin::new(settings.device());
     if let Some(source) = SourceItem::of(&document) {
         origin = origin.with_source(source);
@@ -402,20 +402,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         &document,
         program,
     )?;
-    let place = addressed
-        .iter()
-        .position(|(_, resource)| *resource == document);
-    let mut unlisted = Vec::new();
-    if let Some(at) = place
-        && program.profile().url().as_str() == reports::COMPOSITION
-    {
-        unlisted = reports::join(&mut addressed, at)?;
-    }
-    let mut referrer = None;
-    if let Some((full_url, resource)) = place.and_then(|at| addressed.get(at)) {
-        referrer.clone_from(full_url);
-        document.clone_from(resource);
-    }
+    let (document, referrer, unlisted) = with_its_report(program, &mut addressed, document)?;
     let labels = label_losses(request.bundle(), &addressed)?;
     let mut references = BundleReferences::new(addressed, seams.references());
     if let Some(full_url) = referrer {
@@ -474,6 +461,29 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
             .iter()
             .map(|arrival| arrival.location().clone())
             .collect(),
+    })
+}
+
+/// Returns `document`, the resource the run maps, the `fullUrl` of its entry among
+/// `entries`, and what its report does not list.
+///
+/// A laboratory document of HL7 Europe gets its report and its results joined first
+/// ([`reports::join`]).
+fn with_its_report(
+    program: &Program,
+    entries: &mut [(Option<String>, Value)],
+    document: Value,
+) -> Result<(Value, Option<String>, Vec<Warning>), OperationError> {
+    let Some(at) = entries.iter().position(|(_, held)| *held == document) else {
+        return Ok((document, None, Vec::new()));
+    };
+    let mut unlisted = Vec::new();
+    if program.profile().url().as_str() == reports::COMPOSITION {
+        unlisted = reports::join(entries, at)?;
+    }
+    Ok(match entries.get(at) {
+        Some((full_url, joined)) => (joined.clone(), full_url.clone(), unlisted),
+        None => (document, None, unlisted),
     })
 }
 

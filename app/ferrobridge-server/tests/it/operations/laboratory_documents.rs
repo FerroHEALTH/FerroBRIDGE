@@ -5,7 +5,7 @@
 //! (#3628), over the example documents of Laboratory Report 2.1.0.
 //!
 //! "A Laboratory Report is always represented by one and only one
-//! DiagnosticReport", and "only resources directly or indirectly - referred from
+//! `DiagnosticReport`", and "only resources directly or indirectly - referred from
 //! the composition can be included" is the rule the guide sets aside
 //! (<https://hl7.eu/fhir/laboratory/design-choice.html>): a section names the
 //! report, an extension of the `Composition` does, or the report names the
