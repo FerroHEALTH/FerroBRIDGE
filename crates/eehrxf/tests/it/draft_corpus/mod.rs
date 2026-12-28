@@ -263,6 +263,25 @@ fn carried(row: &Row, crosswalks: &[&Crosswalk<'_>]) -> Option<(&'static str, bo
         .filter(|(eps, _)| !eps.is_empty())
 }
 
+/// Whether the annex `element`, carried on `eps`, only groups an element below it that
+/// may repeat and is carried on the same `eps`.
+///
+/// The upper bound of such a group says how many groups there are. FHIR holds none of its
+/// own, so what stands on `eps` is its members: draft `EEHRxF` Annex VIII gives a report
+/// one `resultData` with any number of `medicalTestResult[x]`, and HL7 Europe carries
+/// both on `DiagnosticReport.result`.
+fn groups_many(category: &Category, rows: &[&Row], element: &str, eps: &str) -> bool {
+    rows.iter().any(|row| {
+        row.draft_element()
+            .and_then(|inner| inner.strip_prefix(element))
+            .is_some_and(|rest| rest.starts_with('.'))
+            && row
+                .draft_cardinality()
+                .is_some_and(|held| held.upper() == Max::Unbounded)
+            && carried(row, category.crosswalks).is_some_and(|(inner, _)| inner == eps)
+    })
+}
+
 /// The row of [`paths::PATHS`] that names the annex `row`.
 fn tabled(row: &Row) -> Option<&'static Tabled> {
     PATHS.iter().find(|path| {
@@ -506,7 +525,7 @@ fn measure(category: &Category, dir: &Path) -> Result<Value, Box<dyn Error>> {
                         .draft_cardinality()
                         .is_some_and(|held| held.is_required())
                 });
-            let single = !grouping
+            let single = !(grouping || groups_many(category, &rows, element, eps))
                 && cardinality.upper() == Max::Bounded(1)
                 && parents(&rows, element, |parent| {
                     parent

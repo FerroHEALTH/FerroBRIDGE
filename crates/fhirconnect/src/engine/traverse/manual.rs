@@ -71,6 +71,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
         match self.direction {
             Direction::FhirToOpenehr => {
                 self.manual_reads(mapping, entry, binding)?;
+                // The place the entry is bound to says itself what its condition asked for, such
+                // as that a device made a comment, so the element is held without a value.
+                if entry.openehr().is_empty() && entry.fhir_condition().is_some() {
+                    self.arrivals.keep(None);
+                }
                 self.manual_openehr(mapping, entry, binding)
             }
             Direction::OpenehrToFhir => self.manual_fhir(mapping, entry, binding),
@@ -141,7 +146,12 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 holding.push(binding.fhir.clone());
             }
             for occurrence in holding {
-                let location = self.locate_targets(Some(target.as_ref()), &occurrence, None);
+                let mut location = self.locate_targets(Some(target.as_ref()), &occurrence, None);
+                if location.resource().is_none()
+                    && let Some(reference) = self.reached_by(target.level())
+                {
+                    location = location.with_reference(reference);
+                }
                 self.reads.push(location);
             }
         }

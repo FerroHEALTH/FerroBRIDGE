@@ -22,6 +22,7 @@ use serde::Deserialize;
 
 use crate::hl7v2::control::ControlMark;
 use crate::hl7v2::times::SenderZone;
+use crate::hl7v2::unitless;
 use crate::identity_source::domains::Domains;
 
 /// A secret, by its name in the `[secrets]` directory.
@@ -265,8 +266,9 @@ pub struct Mllp {
     pub routes: Vec<Route>,
     /// What stands behind the senders.
     pub origin: Origin,
-    /// The `PARTY_REF.namespace` a device's identifiers are issued in,
-    /// required with `origin = "device"`.
+    /// The `PARTY_REF.namespace` the identifiers of a device and of a sending system are
+    /// issued in, required with `origin = "device"`. Any other sender needs it where the
+    /// CDR takes a visit that names no clinician only as an act of its system.
     pub device_identifier_issuer: Option<String>,
     /// The profile each R4 resource type claims when the message map wrote
     /// none, by resource type.
@@ -291,6 +293,12 @@ pub struct Mllp {
     /// The identifier system of a patient number that names no assigning
     /// authority; absent, a message with one is refused.
     pub patient_number_system: Option<String>,
+    /// The coding system of a test (OBX-3, OBR-4) that names none; absent, the system
+    /// is one of this sender's own codes.
+    pub test_code_system: Option<String>,
+    /// The `ConceptMap` on the terminology server that translates the codes of
+    /// `test_code_system`; absent, they stay as they are.
+    pub test_concept_map: Option<String>,
     /// The time zone of the senders, a name of the IANA database, which a
     /// time is read in when neither it nor MSH-7 names an offset; absent, a
     /// message with such a time is refused until the source names one.
@@ -298,6 +306,9 @@ pub struct Mllp {
     /// The places this sender marks a quality control in, beside the
     /// standard's.
     pub control_marks: Vec<ControlMark>,
+    /// The tests of the senders that have no unit, such as an INR: a number of
+    /// one that comes without a unit is a quantity without a dimension.
+    pub tests_without_unit: Vec<unitless::Test>,
     /// Whether an `AE` or an `AR` also logs the counted outcomes.
     pub log_outcomes: bool,
 }
@@ -316,8 +327,11 @@ impl Default for Mllp {
             media_types: std::collections::BTreeMap::new(),
             facility_identifier_issuer: None,
             patient_number_system: None,
+            test_code_system: None,
+            test_concept_map: None,
             time_zone: None,
             control_marks: Vec::new(),
+            tests_without_unit: Vec::new(),
             log_outcomes: false,
         }
     }
@@ -374,6 +388,29 @@ impl Mllp {
         Domains::new(domains, "the source's patient_domains")
     }
 
+    /// Refuses a coding system or a concept map of the tests that is no address.
+    // NOTE: openEHR BASE, `TERMINOLOGY_ID.value`: a version stands in parentheses behind the name,
+    // so an address with one of its own reads as another system.
+    fn check_tests(&self) -> Result<(), Invalid> {
+        let is_address = |text: &str| url::Url::parse(text).is_ok() && !text.contains(['(', ')']);
+        let system = self.test_code_system.as_deref();
+        if system.is_some_and(|system| !is_address(system)) {
+            return Err(Invalid(String::from(
+                "test_code_system is no absolute URI, or has a parenthesis",
+            )));
+        }
+        let map = self.test_concept_map.as_deref();
+        if map.is_some_and(|map| url::Url::parse(map).is_err()) {
+            return Err(Invalid(String::from("test_concept_map is no absolute URI")));
+        }
+        if map.is_some() && system.is_none() {
+            return Err(Invalid(String::from(
+                "test_concept_map is named with test_code_system, the system it translates from",
+            )));
+        }
+        Ok(())
+    }
+
     /// Refuses a setting that does not read.
     fn check(&self) -> Result<(), Invalid> {
         super::senders::check(&self.routes)?;
@@ -408,13 +445,11 @@ impl Mllp {
                 "ehr_policy is existing or create_on_first_write",
             )));
         }
-        let issued = self
-            .device_identifier_issuer
-            .as_deref()
-            .is_some_and(|issuer| !issuer.is_empty());
-        if (self.origin == Origin::Device) != issued {
+        let issuer = self.device_identifier_issuer.as_deref();
+        let is_lacking = self.origin == Origin::Device && issuer.is_none();
+        if is_lacking || issuer.is_some_and(str::is_empty) {
             return Err(Invalid(String::from(
-                "device_identifier_issuer is named with origin = device, and only then",
+                "origin = device needs a device_identifier_issuer, and one that is named is not empty",
             )));
         }
         self.files()?;
@@ -427,8 +462,12 @@ impl Mllp {
                 "patient_number_system is no absolute URI",
             )));
         }
+        self.check_tests()?;
         if let Some(fault) = self.control_marks.iter().find_map(ControlMark::fault) {
             return Err(Invalid(String::from(fault)));
+        }
+        if let Some(fault) = unitless::fault(&self.tests_without_unit) {
+            return Err(Invalid(fault));
         }
         for (resource_type, profile) in &self.profiles {
             if !fhir_types::r4::schema::SCHEMAS.is_resource(resource_type) {

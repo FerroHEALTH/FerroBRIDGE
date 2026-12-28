@@ -9,7 +9,8 @@
 
 use super::answer::{DATE_ALONE, STORED_BESIDE};
 use super::devices::is_apart;
-use super::plan::{self, Said, is_sent_again};
+use super::plan::again::is_sent_again;
+use super::plan::{self, Said};
 use super::refusal::{Unsettled, Why};
 use super::sent::Sent;
 use crate::hl7v2::times;
@@ -240,7 +241,8 @@ pub(super) fn holding(
     // A result that names no device is one of those that stand when it says the same, and is
     // judged against the first when nothing but the device tells them apart.
     let same = fitting.iter().find(|(_, report)| {
-        same_test(report, &sent.unit.said).any(|stored| stored.value == sent.unit.said.value)
+        let mut stands = same_test(report, &sent.unit.said);
+        stands.any(|stored| sent.unit.said.wording().is_one_value(stored.wording()))
     });
     let alike = fitting
         .first()

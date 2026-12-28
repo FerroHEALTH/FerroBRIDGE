@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 
+use fhirconnect::engine::traverse::groups::Standing;
 use fhirconnect::resolve::program::target::Target;
 
 use crate::cdr::CdrClient;
@@ -18,6 +19,7 @@ use crate::facade::handlers::search::drafts::Drafts;
 use crate::facade::handlers::search::drafts::Known;
 use crate::facade::handlers::search::drafts::Met;
 use crate::facade::handlers::search::entry::{Mapped, render_entry};
+use crate::facade::handlers::search::groups::Groups;
 use crate::facade::handlers::search::orders_of;
 use crate::facade::handlers::search::read_row;
 use crate::facade::handlers::search::rows::matched;
@@ -37,6 +39,9 @@ pub(super) struct Page {
     pub(super) next: Option<Position>,
     /// The entries its rows hold that match and are not in it.
     pub(super) left_out: LeftOut,
+    /// The laboratory results its rows hold that match and say too little by
+    /// themselves.
+    pub(super) groups: Groups,
     /// The entries that match and are not given, each holding several values where
     /// its resource takes one.
     pub(super) not_given: Vec<NotGiven>,
@@ -66,6 +71,9 @@ impl LeftOut {
             &mut self.somebody_else
         } else if entry.is_admitted() {
             return false;
+        } else if matches!(entry.standing(), Some(Standing::Member | Standing::Untold)) {
+            // Counted with the report it is in ([`Groups`]).
+            return true;
         } else if by_step(plan) {
             &mut self.another_step
         } else {
@@ -128,6 +136,7 @@ async fn page(
         skip: start.skip,
     };
     let mut left_out = LeftOut::default();
+    let mut groups = Groups::default();
     let mut seen = Known::new();
     let mut offset = start.offset;
     for (index, plan) in plans.iter().enumerate().skip(start.declaration) {
@@ -178,9 +187,15 @@ async fn page(
                         continue;
                     }
                     if left_out.takes(plan, &entry) {
+                        groups.take((facade, client), plan, &read, &entry).await?;
                         continue;
                     }
-                    let mapped = render_entry(facade, client, plan, &read, &entry, &orders).await?;
+                    let mut mapped =
+                        render_entry(facade, client, plan, &read, &entry, &orders).await?;
+                    if mapped.gives() {
+                        let place = groups.take((facade, client), plan, &read, &entry).await?;
+                        mapped.mark(&entry, place.as_ref());
+                    }
                     if !tally.hold(mapped, &mut current) {
                         return Ok(Page {
                             matches: tally.matches,
@@ -190,6 +205,7 @@ async fn page(
                                 skip: current.answered,
                             }),
                             left_out,
+                            groups,
                             not_given: tally.not_given,
                             seen,
                         });
@@ -208,6 +224,7 @@ async fn page(
         matches: tally.matches,
         next: None,
         left_out,
+        groups,
         not_given: tally.not_given,
         seen,
     })
@@ -254,6 +271,7 @@ pub(super) async fn page_below_drafts<'a>(
             ..position
         });
         answered.left_out.add(last.left_out);
+        answered.groups.add(last.groups);
     }
     Ok(Answered {
         page: answered,

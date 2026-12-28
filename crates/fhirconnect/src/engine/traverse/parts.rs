@@ -12,9 +12,10 @@
 //! version of the same resource. FHIRconnect v1.0.0 is silent on parts
 //! (`engine/id-management.adoc`): our own design.
 //!
-//! An analyte or a specimen of a laboratory report is a part that something
-//! identifies, so its id is made of that alone ([`identified`]) and stays when
-//! its value is corrected, unless another one is identified alike.
+//! An analyte or a specimen of a laboratory report, and a medicine of an order,
+//! is a part that something identifies, so its id is made of that alone
+//! ([`identified`]) and stays when its value or its dose is changed, unless
+//! another one is identified alike.
 
 use openehr_mapping_core::composition::RmPosition;
 use openehr_mapping_core::index::ResolvedNode;
@@ -34,6 +35,12 @@ use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::mapping::Method;
 use crate::resolve::program::target::OpenehrTarget;
 use crate::tree::element::Table;
+
+/// The class of the parts of an order (openEHR RM EHR, §ACTIVITY).
+const ACTIVITY: &str = "ACTIVITY";
+
+/// The openEHR RM class of an event of a history.
+const EVENT: &str = "EVENT";
 
 /// One part of an entry that has several, which a run makes resources of.
 #[derive(Debug, Clone)]
@@ -112,6 +119,11 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
     /// Returns the digest of the part the run makes a resource of now.
     pub(super) fn part_digest(&self) -> Option<&str> {
         self.part.as_ref().map(|part| part.digest.as_str())
+    }
+
+    /// Whether the run makes a resource of one part of an entry that has several.
+    pub(super) const fn is_one_of_several(&self) -> bool {
+        self.part.is_some()
     }
 
     /// Stands the run in the part the instances `members` of `axes` make, the
@@ -311,8 +323,36 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             .cloned())
     }
 
+    /// Returns `digest` within the part the run stands in.
+    fn within(&self, digest: String) -> String {
+        let Some(around) = self.part.as_ref() else {
+            return digest;
+        };
+        let mut framed = FramedDigest::default();
+        framed.frame(around.digest.as_bytes());
+        framed.frame(digest.as_bytes());
+        base32(&framed.finish())
+    }
+
+    /// Returns the digest that names the medicine at the instance `positions` of
+    /// `node`, with its order among those of the same digest, `None` where that
+    /// is no medicine of an order that has several.
+    pub(super) fn medicine_at(
+        &self,
+        name: &str,
+        node: &ResolvedNode,
+        positions: &[RmPosition],
+    ) -> Result<Option<(String, u32)>, EngineError> {
+        if node.rm_type() != ACTIVITY {
+            return Ok(None);
+        }
+        let held = self.named_at(name, node, positions)?;
+        Ok(held.map(|held| (self.within(held.digest), held.order)))
+    }
+
     /// Returns the part a resource stands for that one of `mappings` makes of
-    /// the analyte or the specimen at `binding`, `None` where it is neither.
+    /// the analyte, the specimen or the event of a report at `binding`, `None`
+    /// where it is none of them.
     fn identified_at(
         &self,
         name: &str,
@@ -330,23 +370,28 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
                         .is_some_and(identified::is_identified)
             })
             .map(OpenehrTarget::node);
-        let Some(node) = node else {
-            return Ok(None);
+        // The event of a panel is read by the rows below it, so its own axis names it.
+        let node = match (node, binding.axes.last()) {
+            (Some(node), _) => node,
+            (None, Some(axis)) => {
+                let node =
+                    self.index
+                        .node_by_flat_id(axis)
+                        .map_err(|source| EngineError::Build {
+                            source: Box::new(source),
+                        })?;
+                if !model::is_a(node.rm_type(), EVENT) {
+                    return Ok(None);
+                }
+                node
+            }
+            (None, None) => return Ok(None),
         };
         let Some(held) = self.named_at(name, node, &binding.openehr)? else {
             return Ok(None);
         };
-        let digest = self.part.as_ref().map_or_else(
-            || held.digest.clone(),
-            |around| {
-                let mut digest = FramedDigest::default();
-                digest.frame(around.digest.as_bytes());
-                digest.frame(held.digest.as_bytes());
-                base32(&digest.finish())
-            },
-        );
         Ok(Some(Part {
-            digest,
+            digest: self.within(held.digest),
             alike: held.order,
             axes: binding.axes.clone(),
             members: vec![(binding.openehr.clone(), vec![held.among])],
@@ -354,10 +399,34 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
         }))
     }
 
+    /// Returns the digest of what the instance `positions` of `node` holds, with
+    /// its order among those before it that hold the same.
+    fn held_among(
+        &self,
+        name: &str,
+        node: &ResolvedNode,
+        positions: &[RmPosition],
+    ) -> Result<(String, u32), EngineError> {
+        let digest = self.part_of(name, node, &[positions.to_vec()])?;
+        let mut alike = 1u32;
+        let Some((last, above)) = positions.split_last() else {
+            return Ok((digest, alike));
+        };
+        for place in 1..last.get() {
+            let mut before = above.to_vec();
+            before.push(position(name, place)?);
+            // A sibling with no value, such as an element of a null flavour, is like none.
+            if self.held_by(name, node, &[before])?.as_ref() == Some(&digest) {
+                alike = alike.saturating_add(1);
+            }
+        }
+        Ok((digest, alike))
+    }
+
     /// Returns the part a resource stands for whose `mappings` climb from
     /// `binding` to the entry around it, `None` where they do not climb, the
     /// entry has no other part or the run stands in this one already.
-    /// An analyte or a specimen is a part however it is mapped
+    /// An analyte, a specimen or an event of a report is a part however it is mapped
     /// ([`Self::identified_at`]).
     pub(super) fn climbed_from(
         &self,
@@ -397,16 +466,10 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
         if alone {
             return Ok(None);
         }
-        let digest = self.part_of(name, node, core::slice::from_ref(&binding.openehr))?;
-        let mut alike = 1u32;
-        for place in 1..last.get() {
-            let mut before = above.to_vec();
-            before.push(position(name, place)?);
-            // A sibling with no value, such as an element of a null flavour, is like none.
-            if self.held_by(name, node, &[before])?.as_ref() == Some(&digest) {
-                alike = alike.saturating_add(1);
-            }
-        }
+        let (digest, alike) = match self.medicine_at(name, node, &binding.openehr)? {
+            Some(named) => named,
+            None => self.held_among(name, node, &binding.openehr)?,
+        };
         let mut place = vec![1];
         place.extend(places_in(self.part.as_ref(), &binding.axes, above));
         Ok(Some(Part {

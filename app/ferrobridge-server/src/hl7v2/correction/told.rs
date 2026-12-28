@@ -8,16 +8,22 @@ use std::collections::BTreeSet;
 use ferrobridge_hl7v2::parse::Location;
 use fhir_types::codec::Value;
 
-use super::answer::{Aside, DEVICE_LEFT_OUT, NOT_FOUND_AGAIN};
+use super::answer::{
+    Aside, DEVICE_LEFT_OUT, NOT_FOUND_AGAIN, REMARK_BESIDE, REMARK_REPLACED, UNIT_STAYS,
+};
 use super::bundle::{corrected, listed, of_kind, open_results};
+use super::changes::Planned;
 use super::listed::Replaced;
+use super::plan::Plan;
 use super::recorded::unfound;
 use super::sent::Sent;
 use super::stored::{REPORT, RESULT, Settling};
 use crate::facade::ingest::Ingested;
+use crate::facade::ingest::remarks::Remarked;
 use crate::hl7v2::pending::Listing;
 use crate::hl7v2::status::{CORRECTED_UNFINISHED, UNFINISHED};
 use crate::identity::result::Report;
+use crate::identity::wording::Likeness;
 
 /// A report with a result that is not final: its `fullUrl`, its own and those of these
 /// results, and what its sender is told.
@@ -52,6 +58,29 @@ impl Settling<'_> {
         }
     }
 
+    /// Notes for the sender each of `planned` that leaves the unit out of a number that stands
+    /// with one and stays as it is.
+    pub(super) fn note_units(&mut self, planned: &[Planned<'_, '_>]) {
+        let stays = planned.iter().filter(|(one, stood, plan)| {
+            matches!(plan, Some(Plan::Same | Plan::Kept))
+                && stood.is_some_and(|stored| {
+                    let said = one.unit.said.wording();
+                    said.likeness(stored.wording()) == Likeness::LeavesUnitOut
+                })
+        });
+        let places: Vec<usize> = stays
+            .flat_map(|(one, _, _)| one.unit.segments.iter().copied())
+            .collect();
+        if places.is_empty() {
+            return;
+        }
+        let at = |sequence: &usize| Location::segment("OBX", *sequence).with_field(6);
+        self.again
+            .push((places.iter().map(at).collect(), UNIT_STAYS));
+        // It is not told as a number that is stored as a text.
+        self.listing.past.extend(places);
+    }
+
     /// Returns what the sender is told of the results `ingested` holds and that are not
     /// found again in their composition.
     #[must_use]
@@ -67,8 +96,8 @@ impl Settling<'_> {
         (!places.is_empty()).then_some((places, NOT_FOUND_AGAIN))
     }
 
-    /// Returns the place of each OBX of a result that a newer message set, so nothing of
-    /// it is stored.
+    /// Returns the place of each OBX of a result that a newer message set, or that is held
+    /// back, or whose number stands already with its unit, so nothing of it is stored.
     #[must_use]
     pub const fn passed_over(&self) -> &BTreeSet<usize> {
         &self.listing.past
@@ -106,6 +135,22 @@ impl Settling<'_> {
         told.chain(outranked).chain(gone).collect()
     }
 
+    /// Returns the `fullUrl` of each report of `bundle`, the message's, that changes which
+    /// remarks on an order stand, with what its sender is told.
+    #[must_use]
+    pub fn remarked<'b>(&self, bundle: &'b Value) -> Vec<(&'b str, &'static str)> {
+        let reports = of_kind(bundle, REPORT).into_iter();
+        reports
+            .filter_map(|(place, url, _)| {
+                let why = match self.remarked.get(&place)? {
+                    Remarked::Beside => REMARK_BESIDE,
+                    Remarked::Replaced => REMARK_REPLACED,
+                };
+                Some((url, why))
+            })
+            .collect()
+    }
+
     /// Returns what the message means for the texts of pending results the queue lists.
     pub(in crate::hl7v2) const fn listing(&self) -> &Listing {
         &self.listing
@@ -117,13 +162,13 @@ impl Settling<'_> {
     }
 
     /// Returns the results of `bundle`, the message's, that are not final and meet no
-    /// final one, by their `fullUrl`.
+    /// final one, by their `fullUrl`. One that is not stored is none of them.
     pub(super) fn open_results<'b>(&self, bundle: &'b Value) -> BTreeSet<&'b str> {
         let mut open = open_results(bundle);
         let outranked = self.outranked.iter().flat_map(|one| &one.places);
         let outranked: BTreeSet<usize> = outranked.copied().collect();
         for (place, url, _) in of_kind(bundle, RESULT) {
-            if outranked.contains(&place) {
+            if outranked.contains(&place) || self.dropped.contains(&place) {
                 open.remove(url);
             }
         }

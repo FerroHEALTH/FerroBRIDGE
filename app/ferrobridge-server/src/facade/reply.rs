@@ -89,6 +89,16 @@ impl Header {
         }
     }
 
+    /// Returns the `Retry-After` of a refusal a repeat after `wait` may not meet, in whole
+    /// seconds and one at least (RFC 9110 §10.2.3).
+    #[must_use]
+    pub fn retry_after(wait: std::time::Duration) -> Self {
+        Self {
+            name: header::RETRY_AFTER,
+            value: wait.as_secs().max(1).to_string(),
+        }
+    }
+
     /// Returns the `WWW-Authenticate` challenge an upstream sent.
     #[must_use]
     pub fn challenge(value: &str) -> Self {
@@ -187,6 +197,12 @@ impl Refusal {
     #[must_use]
     pub fn new(response: Response) -> Self {
         Self(Box::new(response))
+    }
+
+    /// Returns the status this refusal answers with.
+    #[must_use]
+    pub fn status(&self) -> StatusCode {
+        self.0.status()
     }
 
     /// Returns the response this refusal carries.

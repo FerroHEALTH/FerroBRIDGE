@@ -13,7 +13,10 @@
 
 use axum::response::Response;
 use ferrohealth_smart::scope::Permission;
+use fhir_search::escape::escape;
+use fhir_types::codec::Value;
 use http::StatusCode;
+use secrecy::ExposeSecret as _;
 
 use super::Found;
 use super::bad_request;
@@ -31,7 +34,10 @@ use crate::facade::reply::Header;
 use crate::facade::reply::Refusal;
 use crate::facade::search::bundle::Match;
 use crate::facade::search::criteria::Handling;
+use crate::facade::search::identifier::IdentifierSearch;
+use crate::facade::search::party::IDENTIFIER;
 use crate::facade::search::party::NAME;
+use crate::identity::subject::Subject;
 
 /// The header that makes a create conditional.
 const IF_NONE_EXIST: &str = "If-None-Exist";
@@ -102,6 +108,100 @@ pub(crate) async fn if_none_exist(
         "a conditional create searched for the party"
     );
     judged(call, resource_type, found)
+}
+
+/// What the CDR says of a number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Known {
+    /// Nobody it holds has the number.
+    Nobody,
+    /// The party of this id has it.
+    One(String),
+    /// Several have it, or one that cannot be given, or the CDR cannot be asked.
+    Unclear,
+}
+
+/// Asks the CDR through `client` for the parties of the type `resource_type` that have the
+/// number the identity source knows `document` by.
+///
+/// It asks with the system of the number, since the number alone is that of a stranger in
+/// another hospital too, and takes nobody who is not given with both. Without a query for a
+/// system the CDR cannot be asked. It answers a create and gives the caller no party, so it
+/// asks for no scope to search.
+///
+/// # Errors
+///
+/// Returns the refusal of a search that a repeat may answer ([`is_passing`]).
+pub(crate) async fn known_by_number(
+    call: Call<'_>,
+    client: &CdrClient,
+    resource_type: &str,
+    document: &Value,
+) -> Result<Known, Refusal> {
+    let facade = call.cx.facade;
+    let Some(queries) = facade
+        .party_search()
+        .and_then(|search| search.of_type(resource_type))
+        .filter(|queries| (queries.identifier()).is_some_and(IdentifierSearch::resolves_systems))
+    else {
+        return Ok(Known::Unclear);
+    };
+    let subject = facade
+        .settings()
+        .subject
+        .patient(document)
+        .map_err(|error| {
+            reply::refusal(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Issue::error(IssueType::Required)
+                    .diagnosing(ferrohealth_server::run::chain(&error)),
+            )
+        })?;
+    let Subject::Identified(number) = subject else {
+        return Ok(Known::Unclear);
+    };
+    let token = format!(
+        "{}|{}",
+        escape(number.system()),
+        escape(number.value().expose_secret())
+    );
+    let pairs = [(String::from(IDENTIFIER), token)];
+    let mut request = request::read(facade, resource_type, queries, &pairs, Handling::Strict)?;
+    request.count = READ;
+    let every = |_uid: &str| true;
+    let party = (call.loaded, resource_type);
+    let found = match find(facade, client, party, queries, &request, &every).await {
+        Ok(found) => found,
+        Err(refused) if is_passing(refused.status()) => return Err(refused),
+        Err(refused) => {
+            tracing::warn!(status = %refused.status(), "the CDR refuses the search for the number of a patient, so a person has to look");
+            return Ok(Known::Unclear);
+        }
+    };
+    let is_all = !found.more && !found.withheld && found.left_out.is_empty();
+    let has_number = |one: &Match| {
+        let identifiers = one.resource.get("identifier").and_then(Value::as_array);
+        identifiers.into_iter().flatten().any(|held| {
+            let text = |name: &str| held.get(name).and_then(Value::as_str);
+            text("system") == Some(number.system())
+                && text("value") == Some(number.value().expose_secret())
+        })
+    };
+    Ok(match found.matches.as_slice() {
+        [] if is_all => Known::Nobody,
+        [only] if is_all && has_number(only) => Known::One(only.id.as_str().to_owned()),
+        _ => Known::Unclear,
+    })
+}
+
+/// Whether a search refused with `status` may be answered when it is sent again: the CDR did
+/// not answer or failed. A CDR that does not serve the query (`501`), or refuses it, will
+/// refuse it again.
+fn is_passing(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT
+    )
 }
 
 /// Returns what a create answers whose search `found` a party, `None` when it found none.

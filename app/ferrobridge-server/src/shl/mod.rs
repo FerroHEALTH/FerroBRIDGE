@@ -180,21 +180,10 @@ impl Links {
         Kept::Held
     }
 
-    /// Records that `gone` left the store, logging a record that cannot be
-    /// stored: the link is already gone.
+    /// Records that `gone` left the store, when the access-record lane is on.
     async fn ended(&self, gone: &store::Gone) {
-        let exchange = record::exchange(
-            record::Event::Ended(gone.ending),
-            (&gone.handle, &gone.owner),
-            &record::Actor::System,
-            &self.endpoint,
-        );
-        let stored = match self.reserve().await {
-            Ok(place) => place.store(exchange).await,
-            Err(error) => Err(error),
-        };
-        if let Err(error) = stored {
-            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the end of a link could not be recorded");
+        if let Some(log) = self.log.as_deref() {
+            record_end(log, gone).await;
         }
     }
 
@@ -212,6 +201,20 @@ impl Links {
                 None => Ok(Place::Later(log)),
             },
         }
+    }
+}
+
+/// Records in `log` that `gone` left the store, logging a record that cannot be
+/// stored: the link is already gone.
+pub(crate) async fn record_end(log: &AccessLog, gone: &store::Gone) {
+    let exchange = record::exchange(
+        record::Event::Ended(gone.ending),
+        (&gone.handle, &gone.owner),
+        &record::Actor::System,
+        log.endpoint(),
+    );
+    if let Err(error) = log.recorder().record(exchange).await {
+        tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the end of a link could not be recorded");
     }
 }
 

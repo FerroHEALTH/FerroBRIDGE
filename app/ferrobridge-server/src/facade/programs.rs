@@ -263,6 +263,15 @@ impl Programs {
         }
     }
 
+    /// Returns the R4 type a program stores on `template`, the first one's when there are
+    /// several, `None` when no program does.
+    #[must_use]
+    pub(crate) fn resource_on(&self, template: &str) -> Option<&str> {
+        let mut loaded = self.loaded.iter().map(Loaded::program);
+        let program = loaded.find(|program| program.template().id().as_str() == template)?;
+        Some(program.resource().as_str())
+    }
+
     /// Checks that no hold keeps `loaded` from running.
     ///
     /// # Errors

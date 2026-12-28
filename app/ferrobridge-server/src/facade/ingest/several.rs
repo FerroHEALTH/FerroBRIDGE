@@ -9,16 +9,22 @@
 //! `types-of-mappings/concept-type/HierarchyMappings.adoc`, §split): the devices
 //! of one type stand in one entry. A resource maps back to a whole entry, which
 //! holds that one alone, so replacing the entry would take the others out of the
-//! record. No specification governs such an update: our own design.
+//! record. A laboratory entry can hold the reports of two laboratories, each an event,
+//! and does not say so ([`fhirconnect::engine::traverse::groups::Unnamed`]): it is
+//! replaced only by what holds all the results that stand there. No specification
+//! governs such an update: our own design.
 
+use fhirconnect::engine::identity::ROOT_PATH;
 use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::groups::leaves_out;
 use fhirconnect::engine::traverse::occurrence::occurrences;
 use fhirconnect::resolve::program::hierarchy::{Hierarchy, Split};
 use fhirconnect::resolve::program::target::OpenehrTarget;
 use http::StatusCode;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::{CanonicalComposition, RmPosition};
 
-use crate::facade::engine::entry::{Entry, EntryError};
+use crate::facade::engine::entry::{Entry, EntryError, entry_of};
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
@@ -74,6 +80,44 @@ pub(super) fn refuse(
         Issue::error(IssueType::NotSupported).diagnosing(format!(
             "one entry of the record holds {held} {} resources, and changing or withdrawing this one would take the others with it, so nothing is changed",
             program.program().resource().as_str()
+        )),
+    ))
+}
+
+/// Refuses the update of `entry` in `standing`, the version `version`, by the one of
+/// `built` where the record does not say which of its groups of results the report
+/// is, and the update leaves out an event or a result that stands there: it may be of
+/// the report of another laboratory.
+///
+/// A resource that maps to the whole composition speaks for all of it.
+///
+/// # Errors
+///
+/// Returns a `422` [`Refused`] that names the composition, and the refusal of a
+/// composition whose entries cannot be named.
+pub(super) fn refuse_left_out(
+    program: &Loaded,
+    (standing, entry, version): (&CanonicalComposition, &Entry, &ObjectVersionId),
+    built: &CanonicalComposition,
+) -> Result<(), Refused> {
+    if entry.unnamed_events().is_none() || entry.identity_path() == ROOT_PATH {
+        return Ok(());
+    }
+    let sent = entry_of(program.program(), program.index(), built)?;
+    let sent = sent.as_ref().and_then(|entry| entry.item(built));
+    let is_whole = entry
+        .item(standing)
+        .zip(sent)
+        .is_none_or(|(stood, sent)| !leaves_out(stood, sent));
+    if is_whole {
+        return Ok(());
+    }
+    Err(Refused::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Issue::error(IssueType::NotSupported).diagnosing(format!(
+            "the entry of the record holds results that this {} leaves out, and it does not say whether they are of another report, such as one of another laboratory. The update would take them out of the record, so nothing is changed. Read the composition {} in the CDR, and have the application that wrote it change the record",
+            program.program().resource().as_str(),
+            version.value()
         )),
     ))
 }

@@ -312,10 +312,10 @@ segment and reason code), once per record: a lane that fails the record again co
 more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `change-feed`, `inbound`, `patient-record`), the `record` by id, the `mapping`, a
 `reason_code` (`mapping-refused`, `resource-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
-`terminology-failed`, `message-refused`, `message-rejected`, `source-paused`, `version-not-read`, `death-not-registered`, `visit-unknown`, `visit-time-missing`, `visit-cancelled`, `visit-changed-since`, `visit-ends-before-start`, `visit-ended`, `visit-shared`, `visit-place-unnamed`, `visit-place-differs`, `death-still-stated`, `death-taken-back`, `death-in-visit`, `death-denied-since`, `death-not-in-index`, `patient-not-updated`, `patient-detail-lost`, `visit-not-in-record`, `visit-of-another-patient`,
-`not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `message-stored-in-part`, `an-earlier-message-is-not-finished`, `an-earlier-message-gets-no-answer`, `may-stand-twice`, `document-empty`, `value-lost`, `result-taken-back`, `withdrawn-copy-stands`, `result-withdrawn-before`, `withdrawal-without-original`, `withdrawal-unclear`, `withdrawal-original-unfound`, `withdrawal-unnumbered`, `withdrawal-older`, `withdrawal-other-patient`, `withdrawal-changed-since`, `withdrawal-in-part`, `result-group-unstored`, `result-already-final`, `correction-older`, `result-status-alone`, `result-pending-with-value`, `result-absent-with-value`, `result-status-missing`, `report-status-missing`, `pending-text-not-stored`, `verified-part-replaced`, `result-value-left-out`, `correction-unnumbered`, `correction-unclear`, `correction-ambiguous`, `correction-other-patient`, `correction-original-gone`, `correction-other-collection`, `correction-other-measurement`, `correction-in-part`, `result-still-final`, `correction-original-unfound`, `order-busy`, `document-event-not-taken`, `patient-not-registered`, `patient-being-registered`, `registration-parked`, `identity-source-refused`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`, `time-unreadable`, `vaccination-time-after-message`, `vaccination-before-birth`, `document-time-after-message`,
-`patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `vaccination-awaits-move`, `vaccination-date-left-out`, `document-number-reused`, `document-number-of-another-patient`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `draft-open`,
-`allergy-left-out`, `allergy-awaits-earlier-message`, `allergies-deleted`, `allergy-without-allergen`, `allergy-action-unknown`, `allergy-in-words`, `allergy-not-taken`, `allergy-erroneous`, `allergy-called-erroneous`, `allergy-update-unknown`, `allergy-delete-unknown`, `allergy-unclear`, `allergy-contradicted`, `allergy-not-the-same`, `allergy-list-differs`, `allergy-late`, `allergy-changed-in-record`, `allergy-without-template`, `allergy-refused`, `allergy-awaits-decision`, `allergy-in-other-record`, `allergy-not-changed`,
+`terminology-failed`, `a-create-got-no-answer`, `message-refused`, `message-rejected`, `source-paused`, `version-not-read`, `death-not-registered`, `visit-unknown`, `visit-time-missing`, `visit-cancelled`, `visit-changed-since`, `visit-ends-before-start`, `visit-ended`, `visit-shared`, `visit-place-unnamed`, `visit-place-differs`, `visit-begins-at-its-end`, `death-still-stated`, `death-taken-back`, `death-in-visit`, `death-denied-since`, `death-not-in-index`, `patient-not-updated`, `patient-detail-lost`, `visit-not-in-record`, `visit-of-another-patient`,
+`not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `message-stored-in-part`, `an-earlier-message-is-not-finished`, `an-earlier-message-gets-no-answer`, `may-stand-twice`, `left-out-at-first-delivery`, `differs-from-first-delivery`, `visit-not-withdrawn`, `document-empty`, `value-lost`, `result-taken-back`, `withdrawn-copy-stands`, `result-withdrawn-before`, `withdrawal-without-original`, `withdrawal-unclear`, `withdrawal-original-unfound`, `withdrawal-unnumbered`, `withdrawal-older`, `withdrawal-other-patient`, `withdrawal-changed-since`, `withdrawal-in-part`, `result-group-unstored`, `result-already-final`, `correction-older`, `result-status-alone`, `result-pending-with-value`, `result-absent-with-value`, `result-status-missing`, `report-status-missing`, `pending-text-not-stored`, `verified-part-replaced`, `result-value-left-out`, `result-stands-twice`, `result-not-found-again`, `correction-unnumbered`, `correction-unclear`, `correction-ambiguous`, `correction-other-patient`, `correction-original-gone`, `correction-other-collection`, `correction-other-measurement`, `correction-in-part`, `result-still-final`, `correction-original-unfound`, `order-busy`, `document-event-not-taken`, `patient-not-registered`, `patient-being-registered`, `registration-parked`, `identity-source-refused`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`, `time-unreadable`, `vaccination-time-after-message`, `vaccination-before-birth`, `document-time-after-message`,
+`patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `vaccination-awaits-move`, `vaccination-date-left-out`, `test-map-unanswered`, `document-number-reused`, `document-number-of-another-patient`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `draft-open`,
+`allergy-left-out`, `allergy-awaits-earlier-message`, `allergies-deleted`, `allergy-without-allergen`, `allergy-action-unknown`, `allergy-in-words`, `allergy-stored-in-words`, `allergy-not-taken`, `allergy-erroneous`, `allergy-called-erroneous`, `allergy-update-unknown`, `allergy-delete-unknown`, `allergy-unclear`, `allergy-contradicted`, `allergy-not-the-same`, `allergy-list-differs`, `allergy-late`, `allergy-changed-in-record`, `allergy-without-template`, `allergy-refused`, `allergy-awaits-decision`, `allergy-in-other-record`, `allergy-not-changed`,
 `segment-not-in-record`, `result-not-in-record`, `result-without-value`, `result-value-deleted`, `range-not-in-record`, `field-not-in-record`, `disposition-not-in-record`, `death-not-in-record`, `restriction-not-kept`,
 `another-persons-record`, `mixed`, `number-not-kept`) and the
 lane's `reason`, when
@@ -372,7 +372,8 @@ a failure answers `sender-resends` and nothing changes. A `record-unnamed` failu
 names nothing to read again, and a `resource-refused` one was in a file a load was
 given, so both answer `not-readable`. The answer names what became of
 each failure (`done`, `unknown`, `closed` for one already resolved or dismissed,
-`sender-resends`, `not-readable`, or `needs-decision` for one of the lane
+`sender-resends`, `not-readable`, `report-not-reached` or `report-changed` for a dismissed HL7 v2 result whose report
+still says that it is in dispute, or `needs-decision` for one of the lane
 `patient-record`, which a person moves or dismisses) and the started `run`. A
 missing reason answers `400`
 ([`reason-required`](problems.md#reason-required)).
@@ -381,7 +382,13 @@ missing reason answers `400`
 
 Settles each selected failure without running it again, through its lane:
 a change-feed failure discards its dead letter and an inbound failure its
-work item. The body and the answer are those of a retry.
+work item. The body and the answer are those of a retry. An entry of the lane
+`patient-record` whose move stopped half way answers `needs-decision` and stays open: move
+it again to end the move.
+An HL7 v2 result that a report calls in dispute closes after the report no longer says so.
+When that did not work the failure stays open, and its history says why:
+`report-not-reached` when the CDR or the state store did not answer, so ask again, and
+`report-changed` when somebody else changed the report in the CDR, so correct it by hand first.
 
 ### `POST /operator/failures/assign`
 
@@ -964,6 +971,15 @@ One source, with its version as its `ETag` (`"<version>"`).
 Every version of one source, oldest first, a deleted source included, each
 with its `committer`, `committed_at` and `reason`. A version written before a
 reason was asked for has no `reason`.
+
+### `GET /operator/sources/{id}/tests-without-unit`
+
+The tests an MLLP source sent a number of without a unit (OBX-6) and does not name in
+[`tests_without_unit`](hl7v2-face.md#tests-without-a-unit), the one most messages brought
+first: `system` and `code` as OBX-3 has them, the accepted `messages`, `first_seen` and
+`last_seen`. It names no value and no patient. A test on the list may have a unit that was
+forgotten, so ask the laboratory before you name it. The bridge keeps the 500 tests of a source
+it saw last.
 
 ### `POST /operator/sources`
 

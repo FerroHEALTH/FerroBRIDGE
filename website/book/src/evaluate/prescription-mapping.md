@@ -33,6 +33,17 @@ and the request takes these elements from them:
 | `CLUSTER.medication_supply_amount.v0` "Amount", in "Dispense amount" | `dispenseRequest.quantity`, the amount for one fill |
 | `CLUSTER.medication_supply_amount.v0` "Duration of supply" | `dispenseRequest.expectedSupplyDuration` |
 
+An order names itself in "Order identifier" (`at0004`). For an order of one medicine that is
+`MedicationRequest.identifier`. The medicines of an order that has several share it, so there it is
+`groupIdentifier`, and an order without one gives the composition's. A `groupIdentifier` that comes in is
+stored as "Order identifier" with the type `PGN` (Placer Group Number, HL7 v2-0203), and goes out as
+`groupIdentifier` again, without that type: the element says the same by its name. One that the sender gave
+another type is not stored, and the answer says so. An order of several with two numbers gives the last one,
+since `groupIdentifier` holds one, and the answer names the loss.
+
+A prescription you read and send back unchanged leaves the order as it is. The identifier that only
+names the composition or the order in the record (`urn:uuid:` of its `uid`) is not stored as a number.
+
 Whether another medicine may be dispensed goes both ways too. FHIR reads
 silence as permission ("If nothing is specified substitution may be done"), so
 a prescription that forbids it says so:
@@ -123,6 +134,11 @@ as strictly as a [received document](receiving-documents.md) is read, and
 refuses a Bundle of any other type. `Mapping::resources_to_openehr` maps it
 into one composition and keeps the collection as received in the
 composition's `FEEDER_AUDIT.original_content`.
+
+The outcome and the composition's feeder audit name each element of the
+prescription, the dispense and their medicine that no row stores, such as
+`MedicationRequest.priority`. The template has no comment, so the record's
+reader does not see those names.
 
 `ReceivedComposition::instructed_by` names the order the dispense carries
 out in the `ACTION`'s `instruction_details`. That value is a `LOCATABLE_REF`

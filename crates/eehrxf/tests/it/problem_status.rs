@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 #[derive(Debug)]
 pub(crate) struct Case {
     /// The values of the qualifier, each its element, its code and its words. One in
-    /// words has no code.
+    /// words has no code, and `synthetic::gone` is the code of another terminology.
     pub(crate) qualifier: &'static [(&'static str, &'static str, &'static str)],
     /// The diagnostic certainty.
     pub(crate) certainty: Option<(&'static str, &'static str)>,
@@ -84,6 +84,9 @@ const PLAIN: Case = Case {
     quoted: &[],
     list: Some(List::Current),
 };
+
+/// The quote of a date that goes out beside no status (#3554).
+const DATED: &[&str] = &["date of resolution in the record: 2021-04-01T00:00:00Z"];
 
 /// The cases of `verificationStatus`: refuted wins, then the least certain.
 const VERIFIED: &[Case] = &[
@@ -155,35 +158,41 @@ const VERIFIED: &[Case] = &[
         dated: true,
         verification: Some("refuted"),
         list: None,
+        quoted: DATED,
         ..PLAIN
     },
 ];
 
 /// The cases of `clinicalStatus`: the first statement that holds, before a
-/// date, and the date told only beside a status that ends the illness.
+/// date, and the date told only beside a status that ends the illness and quoted beside
+/// any other.
 const CLINICAL: &[Case] = &[
     Case {
         qualifier: &[NOT_RESOLVING],
         dated: true,
         clinical: Some("active"),
+        quoted: DATED,
         ..PLAIN
     },
     Case {
         qualifier: &[RESOLVING],
         dated: true,
         clinical: Some("active"),
+        quoted: DATED,
         ..PLAIN
     },
     Case {
         qualifier: &[NOT_IN_REMISSION],
         dated: true,
         clinical: Some("active"),
+        quoted: DATED,
         ..PLAIN
     },
     Case {
         qualifier: &[ONGOING],
         dated: true,
         clinical: Some("active"),
+        quoted: DATED,
         ..PLAIN
     },
     Case {
@@ -227,6 +236,7 @@ const CLINICAL: &[Case] = &[
         qualifier: &[ACTIVE],
         dated: true,
         clinical: Some("active"),
+        quoted: DATED,
         ..PLAIN
     },
     Case {
@@ -248,6 +258,7 @@ const CLINICAL: &[Case] = &[
         qualifier: &[RELAPSED],
         dated: true,
         clinical: Some("relapse"),
+        quoted: DATED,
         ..PLAIN
     },
     Case {
@@ -260,6 +271,29 @@ const CLINICAL: &[Case] = &[
         dated: true,
         clinical: Some("remission"),
         abated: true,
+        ..PLAIN
+    },
+    // A cancer in remission in 2021 came back, whatever the other parts say.
+    Case {
+        qualifier: &[INACTIVE, RELAPSED],
+        dated: true,
+        clinical: Some("relapse"),
+        quoted: DATED,
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[ACTIVE, RECURRENCE],
+        dated: true,
+        clinical: Some("recurrence"),
+        quoted: DATED,
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[PAST, RELAPSED],
+        dated: true,
+        clinical: Some("inactive"),
+        abated: true,
+        list: Some(List::Past),
         ..PLAIN
     },
     Case {
@@ -377,6 +411,27 @@ const IN_WORDS: &[Case] = &[
         quoted: &["remission status in the record: Came back"],
         ..PLAIN
     },
+    // A code of another terminology is no code of the archetype, whichever element holds it.
+    Case {
+        qualifier: &[("at0083", "synthetic::gone", "Gone")],
+        quoted: &["resolution phase in the record: Gone"],
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[("at0089", "synthetic::gone", "Gone")],
+        quoted: &["remission status in the record: Gone"],
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[("at0001", "synthetic::gone", "Gone")],
+        quoted: &["episodicity in the record: Gone"],
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[("at0071", "synthetic::gone", "Gone")],
+        quoted: &["occurrence in the record: Gone"],
+        ..PLAIN
+    },
     // Which time it is says nothing of whether it lasts, in words as in a code.
     Case {
         qualifier: &[PAST, SECOND_IN_WORDS],
@@ -392,17 +447,18 @@ pub(crate) fn cases() -> impl Iterator<Item = &'static Case> {
     VERIFIED.iter().chain(CLINICAL).chain(IN_WORDS)
 }
 
-/// The `value` of an element, one of the archetype's own codes, or `words` alone
-/// without one.
+/// The `value` of an element: one of the archetype's own codes, a code of the
+/// terminology before its `::`, or `words` alone without a code.
 fn local(code: &str, words: &str) -> Value {
     if code.is_empty() {
         return json!({ "_type": "DV_TEXT", "value": words });
     }
+    let (terminology, code) = code.split_once("::").unwrap_or(("local", code));
     json!({
         "_type": "DV_CODED_TEXT", "value": words,
         "defining_code": {
             "_type": "CODE_PHRASE",
-            "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "local" },
+            "terminology_id": { "_type": "TERMINOLOGY_ID", "value": terminology },
             "code_string": code
         }
     })

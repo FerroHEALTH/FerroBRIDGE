@@ -7,17 +7,19 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::inbound::Inbound;
-use ferrobridge_hl7v2::map::Mapped;
 use ferrobridge_hl7v2::map::zone::Zones;
-use ferrobridge_hl7v2::parse::Location;
+use ferrobridge_hl7v2::map::{Mapped, Outcome};
+use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::MessageType;
 
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{Settled, lost, unsettled};
+use crate::hl7v2::correction::held::{self, Fault};
 use crate::hl7v2::exchange::local;
 use crate::hl7v2::{
-    absent, author, collection, message_type_of, number, origin, pending, status, times,
+    Face, absent, author, collection, message_type_of, number, origin, pending, remarks, status,
+    times, units,
 };
 use crate::sources::document::Mllp;
 
@@ -32,10 +34,80 @@ pub(super) struct Checked {
     pub(super) origins: BTreeMap<String, Location>,
     /// Where each result is whose value the run lost.
     pub(super) lost: Vec<Location>,
+    /// What the message alone shows to be wrong with some of its results, while it has
+    /// others.
+    pub(super) faults: Vec<Fault>,
+}
+
+/// The fields of an OBX that hold its value and what a reader judges it by: the value
+/// (OBX-5), its unit, its range and its flags.
+const OF_THE_VALUE: [usize; 4] = [5, 6, 7, 8];
+
+/// Returns where each result of `message` is whose value the run with these `outcomes` lost,
+/// its times read as the source of `mllp` says.
+///
+/// The value of a result that is taken back is never stored, and the words of a test that
+/// gives none are stored as a comment, whatever their type says of them.
+pub(super) fn lost_in(message: &Message, outcomes: &[Outcome], mllp: &Mllp) -> Vec<Location> {
+    let zone = mllp.zone();
+    let words = absent::words(message, &Zones::of(message, local(zone.as_ref())));
+    let mut lost = lost(outcomes);
+    lost.retain(|at| {
+        let is_value = at.segment == "OBX" && at.field == Some(5);
+        !(origin::is_withdrawn(message, at) || (is_value && words.contains_key(&at.sequence)))
+    });
+    lost
+}
+
+impl Face {
+    /// Returns what the maps make of `inbound` with an `Observation` for each result whose
+    /// value `mapped` lost, while the message has others, and where those are ([`lost_in`]).
+    ///
+    /// R4 has no `Observation` without a status, so the maps leave out a result that has none
+    /// or one that nobody knows, and nothing would name its test. It is read once more as a
+    /// result that is still to come and has no value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled`] for a run the guide refused.
+    // NOTE: no specification governs this: our own design; HL7 table 0085, `I`: "Specimen in lab;
+    // results pending".
+    pub(super) async fn named(
+        &self,
+        inbound: &Inbound,
+        mapped: Mapped,
+        mllp: &Mllp,
+    ) -> Result<(Mapped, Vec<Location>), Settled> {
+        let message = inbound.parsed().message();
+        let lost = lost_in(message, mapped.outcomes(), mllp);
+        let is_document = message.segments().iter().any(|one| one.id() == "TXA");
+        if lost.is_empty()
+            || is_document
+            || !origin::carries_results(message)
+            || !self.takes_part(message, &[Fault::Lost(lost.clone())])
+        {
+            return Ok((mapped, lost));
+        }
+        let of = |field: usize| {
+            let lines = lost.iter().map(|at| at.sequence);
+            lines.map(move |line| Location::segment("OBX", line).with_field(field))
+        };
+        let values: Vec<Location> = OF_THE_VALUE.into_iter().flat_map(of).collect();
+        let statuses: Vec<Location> = of(11).collect();
+        let pending = inbound.clone().without(&values);
+        let pending = pending.with_text(&statuses, "I");
+        Ok((self.run_maps(&pending, mllp).await?, lost))
+    }
+
+    /// Whether the message can be stored without the results that `faults` name: it has
+    /// others, and the failures queue is there to list those that are held back.
+    pub(super) fn takes_part(&self, message: &Message, faults: &[Fault]) -> bool {
+        self.failures.is_some() && held::leaves_some(message, faults)
+    }
 }
 
 /// Counts the outcomes of the guide's run over `inbound` in `tally` and
-/// returns what the message holds.
+/// returns what the message holds, whose values at `lost` the run lost ([`lost_in`]).
 ///
 /// # Errors
 ///
@@ -48,7 +120,7 @@ pub(super) struct Checked {
 /// for a message whose type cannot be read.
 pub(super) fn checked(
     inbound: &Inbound,
-    mapped: Mapped,
+    (mapped, lost): (Mapped, Vec<Location>),
     mllp: &Mllp,
     tally: &mut Tally,
 ) -> Result<Checked, Settled> {
@@ -72,19 +144,11 @@ pub(super) fn checked(
         return Err(Settled::Time(times::Fault::BeforeBirth(at)));
     }
     let message_type = message_type_of(inbound).ok_or(Settled::Unkeyed)?;
-    let mut lost = lost(mapped.outcomes());
-    // The value of a result that is taken back is never stored.
-    lost.retain(|at| !origin::is_withdrawn(inbound.parsed().message(), at));
     let origins = author::by_entry(mapped.bundle(), mapped.origins());
     let message = inbound.parsed().message();
     let texts = pending::texts(message, &zones);
     tally.about.valueless = status::valueless(message, &zones);
     let (words, judged) = (absent::words(message, &zones), absent::judged(message));
-    // The words are stored as a comment, whatever their type says of them.
-    lost.retain(|at| {
-        let is_value = at.segment == "OBX" && at.field == Some(5);
-        !(is_value && words.contains_key(&at.sequence))
-    });
     let is_bare = |place: &usize| words.contains_key(place) || judged.contains_key(place);
     let bare = absent::resources(is_bare, mapped.carried());
     tally.about.judged = judged.keys().copied().collect();
@@ -96,10 +160,23 @@ pub(super) fn checked(
     tally.asides.extend(pending::told(&texts));
     tally.asides.extend(absent::told(&words, &judged));
     tally.pending = texts;
+    tally.unread_analyses = times::unread_analyses(message);
     tally.hours = times::hours_alone(mapped.outcomes());
+    let unitless = units::not_given(message, mapped.carried());
+    let remarks = remarks::read(message);
+    let placed = remarks::placed(&remarks, mapped.carried());
     let mut bundle = mapped.into_bundle();
+    remarks::state(&mut bundle, &remarks, &placed);
+    tally.about.carried.extend(placed);
+    // An empty line of a remark says nothing that is lost.
+    let empty = remarks.iter().flat_map(|remark| &remark.empty);
+    let empty = empty.map(|note| (String::from("NTE"), *note));
+    tally.about.told.extend(empty);
     pending::leave_out(&mut bundle, &pending);
     absent::state(&mut bundle, &bare, (&words, &judged));
+    tally
+        .asides
+        .extend(units::state(&mut bundle, message, &unitless));
     number::identify(&mut bundle, message, mllp.patient_number_system.as_deref())
         .map_err(Settled::PatientNumber)?;
     let made = message.header().and_then(|header| header.text(7));
@@ -114,5 +191,9 @@ pub(super) fn checked(
         bundle,
         origins,
         lost,
+        faults: (!tally.unread_times.is_empty())
+            .then(|| Fault::Time(tally.unread_times.clone()))
+            .into_iter()
+            .collect(),
     })
 }

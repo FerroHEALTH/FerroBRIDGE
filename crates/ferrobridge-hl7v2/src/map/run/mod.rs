@@ -29,7 +29,7 @@ mod resource;
 mod segment;
 mod sibling;
 mod table;
-mod text;
+pub(super) mod text;
 mod undated;
 mod unit;
 mod value;
@@ -262,6 +262,8 @@ enum Kept {
     /// Nowhere: R4 has no such resource without the code, or the element is
     /// written from another place.
     Nowhere,
+    /// As [`Self::Nowhere`], and the guide names no table to translate it by.
+    Open,
 }
 
 /// The value a write carries.

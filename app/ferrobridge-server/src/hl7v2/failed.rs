@@ -106,6 +106,45 @@ pub(super) async fn queued(
     }
 }
 
+/// Returns `one`, what of the message `control` (MSH-10) of the type `kind` a person has to
+/// look at, as the failures queue takes it.
+fn brought<'a>(
+    one: &'a Open,
+    (control, kind): (&'a str, Option<&'a str>),
+) -> crate::failures::Failed<'a> {
+    crate::failures::Failed {
+        lane: ferrobridge_operator_api::failures::Lane::Hl7v2,
+        record_key: &one.key,
+        record: control,
+        reason_code: one.code,
+        reason: &one.reason,
+        mapping: kind,
+        place: [None; 3],
+        composition: one.composition.as_deref(),
+        run: None,
+        link: crate::failures::Link::None,
+        state: ferrobridge_operator_api::failures::State::NeedsDecision,
+    }
+}
+
+/// Lists in the failures `queue` each result of the message `control` (MSH-10) of the type
+/// `kind` that is held back, the `open` ones, before the others are stored.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] when one cannot be kept, so that nothing is stored without it.
+pub(super) async fn held(
+    queue: &Queue,
+    (control, kind): (&str, &str),
+    open: &[Open],
+) -> Result<(), sqlx::Error> {
+    for one in open {
+        let failed = brought(one, (control, Some(kind)));
+        queue.brought_again(&failed).await?;
+    }
+    Ok(())
+}
+
 /// Lists in the failures `queue` each of `open`, what of a message a person has
 /// to look at. Another message that brings the same one counts as one more try.
 pub(super) async fn listed(queue: &Queue, header: Option<&Header>, open: &[Open]) {
@@ -114,19 +153,7 @@ pub(super) async fn listed(queue: &Queue, header: Option<&Header>, open: &[Open]
     };
     let message_type = header.and_then(Header::type_code);
     for one in open {
-        let failed = crate::failures::Failed {
-            lane: ferrobridge_operator_api::failures::Lane::Hl7v2,
-            record_key: &one.key,
-            record: control_id,
-            reason_code: one.code,
-            reason: &one.reason,
-            mapping: message_type.as_deref(),
-            place: [None; 3],
-            composition: one.composition.as_deref(),
-            run: None,
-            link: crate::failures::Link::None,
-            state: ferrobridge_operator_api::failures::State::NeedsDecision,
-        };
+        let failed = brought(one, (control_id, message_type.as_deref()));
         if let Err(error) = queue.brought_again(&failed).await {
             // NOTE: no specification governs this: our own design; the sender holds the warning it
             // was answered with, so a queue that cannot keep it is logged.
@@ -162,7 +189,7 @@ pub(super) async fn noted(
     }
     if answered.code == Code::Accept {
         taken(queue, store, message, header).await;
-    } else if answered.open.is_empty() {
+    } else if answered.open.is_empty() && !answered.is_listed {
         let refusal = (answered.code, answered.reason);
         queued((queue, store), message, header, refusal).await;
     }

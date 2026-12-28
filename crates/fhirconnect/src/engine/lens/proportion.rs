@@ -15,7 +15,9 @@
 //! no extension URL of its own for it.
 
 use fhir_types::r4::primitives;
+use fhir_types::r4::primitives::Code;
 use fhir_types::r4::primitives::Decimal;
+use fhir_types::r4::primitives::Uri;
 use fhir_types::r4::quantity::Quantity;
 use openehr_rm::v1_2::data_types::quantity::dv_proportion::DvProportion;
 use openehr_rm::v1_2::data_types::quantity::proportion_kind::ProportionKind;
@@ -26,6 +28,7 @@ use crate::engine::lens::LensError;
 use crate::engine::lens::code_phrase::text_of;
 use crate::engine::lens::number::render;
 use crate::engine::lens::quantified;
+use crate::engine::lens::quantity::UCUM;
 use crate::engine::lens::quantity::comparator;
 use crate::engine::lens::quantity::status;
 use crate::model::ast::keyword::Direction;
@@ -33,9 +36,11 @@ use crate::model::ast::keyword::Direction;
 /// The name this cell carries in a diagnostic.
 pub const CELL: &str = "DV_PROPORTION against Quantity";
 
-/// The unit a percentage is written with.
+/// The unit a percentage is written with, for a reader and as its UCUM code.
 ///
-/// UCUM spells a percentage `%` (<https://hl7.org/fhir/R4/datatypes.html#Quantity>).
+/// UCUM spells a percentage `%` (<https://hl7.org/fhir/R4/datatypes.html#Quantity>), and
+/// `Quantity.code` is "a computer processable form of the unit", which a reader goes by
+/// before the words.
 pub const PERCENT: &str = "%";
 
 /// The denominator the reference model fixes for `pk_percent`.
@@ -77,6 +82,8 @@ impl Lens<DvProportion, Quantity> for PercentLens {
             }),
             comparator,
             unit: Some(primitives::String::from(PERCENT)),
+            system: Some(Uri::from(UCUM)),
+            code: Some(Code::from(PERCENT)),
             ..Quantity::default()
         })
     }
@@ -86,8 +93,8 @@ impl Lens<DvProportion, Quantity> for PercentLens {
         view: &Quantity,
         existing: Option<&DvProportion>,
     ) -> Result<DvProportion, LensError> {
-        let unit = text_of(view.unit.as_ref().map(|unit| &unit.value))
-            .or_else(|| text_of(view.code.as_ref().map(|code| &code.value)));
+        let unit = text_of(view.code.as_ref().map(|code| &code.value))
+            .or_else(|| text_of(view.unit.as_ref().map(|unit| &unit.value)));
         if unit != Some(PERCENT) {
             return Err(LensError::Shape {
                 cell: CELL,
@@ -202,6 +209,16 @@ mod tests {
             view.unit.as_ref().and_then(|unit| unit.value.as_deref()),
             Some("%"),
             "the unit is a percent"
+        );
+        assert_eq!(
+            (
+                view.system
+                    .as_ref()
+                    .and_then(|system| system.value.as_deref()),
+                view.code.as_ref().and_then(|code| code.value.as_deref()),
+            ),
+            (Some("http://unitsofmeasure.org"), Some("%")),
+            "a program reads it as one"
         );
         assert_eq!(
             view.value.as_ref().and_then(|value| value.value.as_deref()),

@@ -28,6 +28,7 @@ use crate::facade::reply::Refusal;
 use crate::identity::ehr;
 use crate::identity::ehr::Policy;
 use crate::identity::person::Person;
+use crate::identity::store::Store;
 use ferrohealth_server::run::chain;
 
 /// The party resource type that is the subject of an EHR.
@@ -62,8 +63,43 @@ pub(crate) async fn pseudonym(
     Ok(Some(facade.patients(client, access).person(subject).await?))
 }
 
-/// Records `person` as the pseudonym of the `Patient` party committed as
-/// `version`, and gives it its EHR when the facade's policy creates EHRs.
+/// Returns the warning that the `Patient` committed as `version` stands under its id
+/// without an EHR.
+fn without_ehr(version: &ObjectVersionId) -> Issue {
+    Issue::warning(IssueType::Informational).diagnosing(format!(
+        "the Patient was stored as {PATIENT}/{} and has no EHR",
+        version.versioned_object_id().value()
+    ))
+}
+
+/// Records `person` in `store` as the pseudonym of the `Patient` party committed as
+/// `version`.
+///
+/// # Errors
+///
+/// Returns a `500` when the store cannot be written, with a warning that the `Patient`
+/// stands.
+pub(crate) async fn record(
+    store: &dyn Store,
+    version: &ObjectVersionId,
+    person: &Person,
+) -> Result<(), Refusal> {
+    store
+        .record_party(version.versioned_object_id().value(), person.current())
+        .await
+        .map_err(|error| {
+            Refusal::from(
+                Refused::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Issue::error(IssueType::Exception).diagnosing(chain(&error)),
+                )
+                .with_issue(without_ehr(version)),
+            )
+        })
+}
+
+/// Gives the `Patient` party committed as `version` the EHR of `person`, when the
+/// facade's policy creates EHRs.
 ///
 /// The party is committed before this runs, so a refusal keeps the status
 /// the call decided and adds a warning that the `Patient` stands under its
@@ -74,29 +110,11 @@ pub(crate) async fn provision(
     version: &ObjectVersionId,
     person: &Person,
 ) -> Result<(), Refusal> {
-    let id = version.versioned_object_id();
-    let stored = Issue::warning(IssueType::Informational).diagnosing(format!(
-        "the Patient was stored as {PATIENT}/{} and has no EHR",
-        id.value()
-    ));
-    facade
-        .store()
-        .record_party(id.value(), person.current())
-        .await
-        .map_err(|error| {
-            Refusal::from(
-                Refused::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Issue::error(IssueType::Exception).diagnosing(chain(&error)),
-                )
-                .with_issue(stored.clone()),
-            )
-        })?;
     if facade.settings().ehr_policy != Policy::CreateOnFirstWrite {
         return Ok(());
     }
     ehr::resolve(client, facade.store(), person, Policy::CreateOnFirstWrite)
         .await
-        .map_err(|error| Refusal::from(ehr_refusal(&error).with_issue(stored)))?;
+        .map_err(|error| Refusal::from(ehr_refusal(&error).with_issue(without_ehr(version))))?;
     Ok(())
 }

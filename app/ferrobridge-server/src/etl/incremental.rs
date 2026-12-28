@@ -39,11 +39,12 @@ use crate::change_feed::follow::{Consumer, ConsumerError, HELD_PAGE, HeldPage};
 use crate::change_feed::health::Following;
 use crate::config::CdmSettings;
 use crate::config::{DeletionPolicy, EtlSettings};
+use crate::etl::commit::{Outcome, Read, Step};
 use crate::etl::job::JobError;
 use crate::etl::mapper::{CdmVocabulary, OmoclMapper};
 use crate::etl::report::RunReport;
-use crate::etl::tie::Windows;
-use crate::etl::{MappingContext, Read, RunError, Step, Templates};
+use crate::etl::visited::Visited;
+use crate::etl::{MappingContext, RunError, Templates};
 use omop_cdm::graph::key::VisitKey;
 use omop_cdm::writer::removal::VisitScope;
 use std::collections::BTreeSet;
@@ -98,9 +99,9 @@ struct State {
     writer: Option<CdmWriter>,
     /// The templates read this pass.
     templates: Templates,
-    /// The visit windows, read whole once and kept across passes, when
-    /// `[etl]` derives visits.
-    windows: Option<Windows>,
+    /// The visits, read whole once and kept across passes, when `[etl]` derives
+    /// them.
+    visited: Option<Visited>,
     /// What this pass touched.
     pass: Pass,
 }
@@ -260,7 +261,7 @@ impl Incremental {
     async fn visits(
         &self,
         writer: &mut CdmWriter,
-        windows: &mut Option<Windows>,
+        visited: &mut Option<Visited>,
         pass: &mut Pass,
         ehrs: &[&str],
     ) -> Result<(), LoadError> {
@@ -268,16 +269,21 @@ impl Incremental {
             return Ok(());
         }
         let mut report = RunReport::new(self.run_id.as_str());
-        let Some(kept) = windows.as_mut() else {
-            let read =
-                crate::etl::read_visits(&self.etl, &self.cdr, writer, &mut report, VisitScope::All)
-                    .await
-                    .map_err(LoadError::Run)?;
+        let Some(kept) = visited.as_mut() else {
+            let read = crate::etl::visited::read_visits(
+                &self.etl,
+                &self.cdr,
+                writer,
+                &mut report,
+                VisitScope::All,
+            )
+            .await
+            .map_err(LoadError::Run)?;
             self.queued(&report).await;
-            if let Some(read) = read {
+            if let Some(mut read) = read {
                 pass.whole = true;
-                Self::answered(pass, read.answered);
-                *windows = Some(read.windows);
+                Self::answered(pass, read.answered.take());
+                *visited = Some(read);
             }
             return Ok(());
         };
@@ -291,7 +297,7 @@ impl Incremental {
         if stale.is_empty() {
             return Ok(());
         }
-        let read = crate::etl::read_visits(
+        let read = crate::etl::visited::read_visits(
             &self.etl,
             &self.cdr,
             writer,
@@ -301,9 +307,9 @@ impl Incremental {
         .await
         .map_err(LoadError::Run)?;
         self.queued(&report).await;
-        if let Some(read) = read {
-            kept.replace(&stale, read.windows);
-            Self::answered(pass, read.answered);
+        if let Some(mut read) = read {
+            Self::answered(pass, read.answered.take());
+            kept.replace(&stale, read);
         }
         pass.refreshed
             .extend(stale.iter().map(|ehr| (*ehr).to_owned()));
@@ -357,28 +363,33 @@ impl Incremental {
         let State {
             writer,
             templates,
-            windows,
+            visited,
             pass,
         } = state;
         let writer = self.writer(writer).await?;
         let mut report = RunReport::new(self.run_id.as_str());
-        self.visits(writer, windows, pass, &[ehr.as_str()]).await?;
+        self.visits(writer, visited, pass, &[ehr.as_str()]).await?;
         let read = Read {
             source: &source,
             context: MappingContext {
                 type_concept_id: self.etl.type_concept_id,
                 zone: self.etl.time_zone.clone(),
             },
-            windows: windows.as_ref(),
         };
         let step = Step {
             cdr: &self.cdr,
             mapper: &self.mapper,
             run_id: &self.run_id,
         };
-        let refused = crate::etl::commit_one(&step, templates, &read, value, writer, &mut report)
-            .await
-            .map_err(LoadError::Run)?;
+        let read = (&read, visited.as_mut());
+        let refused =
+            crate::etl::commit::commit_one(&step, templates, read, value, writer, &mut report)
+                .await
+                .map_err(LoadError::Run)?;
+        let refused = match refused {
+            Outcome::Committed => None,
+            Outcome::Refused(refusal) | Outcome::WithoutPerson(refusal, _) => Some(refusal),
+        };
         if let Some(traffic) = self.traffic.as_ref() {
             let outcome = if refused.is_some() {
                 crate::traffic::Outcome::Refused
@@ -574,7 +585,7 @@ impl Incremental {
         let touched: Vec<String> = pass.ehrs.iter().cloned().collect();
         let ehrs: Vec<&str> = touched.iter().map(String::as_str).collect();
         let State {
-            writer, windows, ..
+            writer, visited, ..
         } = state;
         let writer = self.writer(writer).await?;
         let mut persons = pass.persons.clone();
@@ -584,7 +595,7 @@ impl Incremental {
         if persons.is_empty() {
             return Ok(());
         }
-        self.visits(writer, windows, &mut pass, &ehrs).await?;
+        self.visits(writer, visited, &mut pass, &ehrs).await?;
         if self.etl.visits.is_some() && !pass.refused {
             let answered: Vec<VisitKey> = pass
                 .answered

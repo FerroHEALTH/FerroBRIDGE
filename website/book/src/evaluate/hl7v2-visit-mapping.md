@@ -34,7 +34,13 @@ archetypes of the openEHR Clinical Knowledge Manager.
 | Death (PID-29, PID-30) | Date/time of death, in a death summary |
 | Visit number (PV1-19) | An identifier in the `FEEDER_AUDIT` |
 
+The composer is the operator (EVN-5), or the system that sent the message when it names none
+([a visit that names no clinician](../operate/hl7v2-face.md#a-visit-that-names-no-clinician)).
+
 ## What it does not carry
+
+- Each field of PV1-7 to PV1-9 gives one doctor, the first. A further one stands in the
+  segment as it was sent, and the sender is told.
 
 - A FHIR read of the visit names each doctor and not the part they take. The
   composition has it.

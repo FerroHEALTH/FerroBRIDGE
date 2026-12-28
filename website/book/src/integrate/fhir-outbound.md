@@ -75,21 +75,24 @@ sequenceDiagram
     L->>S: one transaction: delivery record and watermark, fenced by the lease
     Note over L,S: a stop before this commit redelivers the same Bundle
 ```
-- **A failure that may pass** (no answer, `401`, `408`, `429`, a `5xx`, the
-  CDR or the terminology server not answering) leaves the event to be read
+- **A failure that may pass** (no answer, `401`, `408`, `429`, a `5xx` to
+  anything but a deletion, the CDR or the terminology server not answering) leaves the event to be read
   again on the next pass, and never counts toward parking it.
 - **A refusal of the content** (any other `4xx`, a composition no mapping
   admits) is retried `[change_feed] max_attempts` passes and then parked in
   the dead-letter store, where the operator API and the console can inspect
   it and retry or discard it.
-- **A deletion the endpoint refuses** (a server may answer `409` for a resource that
-  something still refers to) never holds back anything else of the event. The lane sends
+- **A deletion the endpoint refuses** (a server may answer `409`, or fail with a `500`, for a
+  resource that something still refers to) never holds back anything else of the event. The lane sends
   the resources of the event without the deletions, and then each deletion on its own, also when
   the event has deletions alone. When one is refused again, the event is parked, and its cause
   names each resource that stays at the endpoint. Remove what refers to it there, then retry the
-  event; the next version of the composition tries the deletion again too. An endpoint that
-  refuses a deletion with a `5xx` counts as one that did not answer, so the corrected resources
-  wait with it ([#3399](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3399)).
+  event; the next version of the composition tries the deletion again too.
+- **A `5xx` to a deletion** is a refusal once the endpoint took something else of the event. When it
+  took nothing, a `502`, `503` or `504` leaves the event waiting, as a server that is down does. After any
+  other `5xx`, such as a `500`, the lane reads the resource (`GET [type]/[id]`): a `410` says that it is
+  gone already, another answer that the endpoint is up and refused, and a failure that may pass leaves
+  the event waiting.
 - **Nothing missed goes unsaid:** when the reference CDR [removed events the
   lane had not read](change-feed.md#when-events-were-removed-unread), the lane
   delivers what was committed since and retracts what was deleted.

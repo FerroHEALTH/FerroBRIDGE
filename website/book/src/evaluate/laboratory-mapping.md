@@ -31,8 +31,9 @@ published crate runs the files those tests prove.
 same template, so a mapping compiles it on its own.
 
 The code of the document's section goes out as the test's code. Going in, the report states its
-own code, so the section's is named as not stored. A record with several events is refused, since
-one report cannot say which of them it is.
+own code, so the section's is named as not stored. A record with several events is read when
+the name of an event tells each panel from the report ([a panel](#a-panel-and-its-results)), and refused
+otherwise, since nothing says which of them the report is.
 
 The status of a report has more codes than that of a document (R4 `composition-status`), so a
 `Composition` that goes out has the wider code: `corrected` and `appended` are `amended`, and
@@ -148,10 +149,74 @@ template holds one flag code.
 Of several `identifier`s the first one that is not `old` or `temp` is stored,
 and the answer names the others.
 
+### A panel and its results
+
 A panel is an event of its own, named by its code, with its members as analytes. An organism
 with its antibiotic results listed under it is one event, which holds the organism and its
 results. A panel with no value of its own has no place for its status, its interpretation, its
 notes, its method and its time of issue, and the answer names each.
+
+A read gives each panel as an `Observation` with its code and its time, whose `hasMember` lists its
+results. An organism is the value of its own `Observation`, with its status, its flag and its notes,
+and `hasMember` lists its antibiotic results, never those of another organism. FerroBRIDGE knows the
+organism by its code: of the results in the event it alone has the code of the event's test name.
+Where no result has that code, or several have, FerroBRIDGE does not guess. The group then has no
+value, lists all of them, and says in `dataAbsentReason` that the record does not tell.
+
+The status of a panel without a value is not stored. It reads as `unknown`, or as that of the report
+when the report is withdrawn or cancelled.
+
+The event of a panel is told from the one of the report by its name, `Panel of results`, or
+`Result with results of its own` where the panel has a value. A report with panels that was stored
+before v0.0.47 has no such names.
+
+An entry with several groups of results and no such names can also be of another application, or hold
+several reports: a document with two reports stores each as an event of one entry. The record does not
+tell these apart, so a read refuses the entry, and the answer says so and names the id of the report.
+
+- When it is one report, send that whole report again with `PUT` to that id. It can then be read. A
+  second `POST` stores another report and leaves the old one, with its results, as it is.
+- When it holds more than one report, read the composition the answer names in the CDR. The answer does not
+  advise a `PUT` when a panel in the entry has its name, since the entry then holds more than one report
+  or is of another application.
+
+A `PUT` takes the place of the whole entry, so FerroBRIDGE refuses one that leaves out a result
+that stands there: it may be of the report of another laboratory. It also refuses the `PUT` when the
+composition holds other content too and the report as sent changes a value they share. Read such a report
+in the CDR, or have the application that wrote it change the record.
+
+A search for `Observation` with the set `annex-x` gives an organism and leaves out its antibiotic
+results, since such a result alone does not say which organism it is about. The answer says how many
+it left out and names their `DiagnosticReport`. A read of the id of an antibiotic result that an
+earlier release gave out answers `404` and names the report too.
+
+An organism found by a search or read by its id has no `hasMember`. When it has antibiotic results, a
+`note` says so and names the report that lists them. FerroBRIDGE takes that note out when the resource is
+sent back, so it is never stored as a comment of the laboratory. The resource also
+carries the tag `SUBSETTED`, whose extensions name `hasMember` and refer to that report
+([when the record holds more](../integrate/fhir-facade.md#when-the-record-holds-more)). A search
+also warns of it.
+
+Two more kinds of results are given with the same tag, and with a warning in a search:
+
+- results of an entry with several groups that have no names, such as a report with panels from
+  before v0.0.47, where nothing shows that they
+  belong to an organism. The organisms of such an entry are known by their code too, so their
+  antibiotic results are left out as above;
+- susceptibility results of which the record does not name the organism: those of a panel without a
+  value, and those the report lists by themselves. The `DiagnosticReport` that holds them carries the tag
+  too, and `$tofhir` names them in its `OperationOutcome`.
+
+FerroBRIDGE knows a susceptibility result by its `interpretation`: a code of the HL7 value set
+[ObservationInterpretationSusceptibility](https://terminology.hl7.org/ValueSet-v3-ObservationInterpretationSusceptibility.html),
+such as `S`, `I`, `R`, `NS` or `SDD`. In a panel one such result is enough for all of them. A result without
+that code is missed, such as an MIC that has a value and no interpretation, or `resistant` as the value
+alone. Nothing warns of it then.
+
+Where no read gives the report, each of these answers names the composition to read in the CDR.
+
+`_include=DiagnosticReport:result` gives the groups and not the results they list. Read those by the
+references in `hasMember`.
 
 Of every result, listed by the report or by a panel, the answer names the `performer`, the
 `specimen`, each `component` and the `dataAbsentReason` as not stored. The specimens the report
@@ -205,11 +270,9 @@ event's test name (`at0005`) too. A query that asks for the two clusters under t
 The result is asked for whole, since it is a quantity, an ordinal or a text. Read it with its status:
 a withdrawn result keeps its value.
 
-A FHIR search for one antibiotic with the set `annex-x`, such as `Observation?code=`, gives each
-result by itself, and the answer does not name its organism. Two organisms with opposite results
-are then two `Observation`s that differ in nothing but the result
-([#3489](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3489)). Read an antibiotic result from
-the event that holds its organism.
+A FHIR search for one antibiotic with the set `annex-x`, such as `Observation?code=`, does not give
+the result. The answer counts what it left out and names each `DiagnosticReport`, where the result
+stands under its organism.
 
 The order a report answers maps by its identifier into the template's test
 request details (`protocol[at0004]/items[at0094]/items[at0063]`), which

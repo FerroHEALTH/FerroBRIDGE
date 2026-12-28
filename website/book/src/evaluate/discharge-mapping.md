@@ -42,7 +42,7 @@ time.
 | the composition's `context/start_time` and `context/end_time` | `encounter-eu-hdr`, its `period` |
 | each `EVALUATION.problem_diagnosis.v1` of the diagnostic summary | one `condition-eu-core` entry of `sectionDiagnosticSummary`: its `code`, `onset[x]`, `assertedDate` extension, `severity`, `abatement[x]` from the date of resolution, `verificationStatus` and `clinicalStatus` as [the page on resources](../integrate/facade-documents.md) lists them, `bodySite` and `note` |
 | each `ACTION.procedure.v1` of the significant procedures | one `procedure-eu-core` entry of `sectionSignificantProcedures`: its `status` from the careflow step, `code`, `performed[x]` from its start and end, or from the action's time when it has neither, `bodySite`, `reasonCode` from the indication, `statusReason` from the reason of the step, `outcome`, `complication` and `note` |
-| each `ACTIVITY` of an `INSTRUCTION.medication_order.v3` of the discharge medications, so each medicine of an order of several | one `medicationRequest-eu-core` entry of `sectionDischargeMedications`: its `medicationCodeableConcept`, one `dosageInstruction` holding the overall directions as `text`, the route as `route`, the maximum dose as `maxDosePerPeriod` (several of either are named in the `text`) and the order start as `timing.repeat.boundsPeriod.start`, whether it may be substituted and why not as `substitution`, and `note`, with `authoredOn` from the composition's `context/end_time` and `requester` from its `composer` |
+| each `ACTIVITY` of an `INSTRUCTION.medication_order.v3` of the discharge medications, so each medicine of an order of several | one `medicationRequest-eu-core` entry of `sectionDischargeMedications`: its `medicationCodeableConcept`, one `dosageInstruction` holding the overall directions as `text`, the route as `route`, the maximum dose as `maxDosePerPeriod` (several of either are named in the `text`) and the order start and planned stop as `timing.repeat.boundsPeriod`, whether it may be substituted and why not as `substitution`, and `note`, with `authoredOn` from the composition's `context/end_time` and `requester` from its `composer`; the order identifier as `identifier`, or as `groupIdentifier` where several medicines share it |
 
 The template records neither the status nor the class of the stay, and
 `encounter-eu-hdr` requires both. The mapping writes the status `finished`
@@ -67,7 +67,10 @@ and R4 `Condition.severity` prefers SNOMED CT, so the local code is served
 and a received severity is not read. R4 `Condition.verificationStatus`
 requires `condition-ver-status`. A received `unconfirmed` or `provisional` is
 stored as the status Preliminary or Working of the diagnosis, and goes out as the
-same code. A received `confirmed` is named as not carried. A received diagnosis that is
+same code. A received `confirmed` is named as not carried. A received
+`clinicalStatus` is stored in the same status of the diagnosis and goes out as the same code, so a
+diagnosis that was over at discharge never reads as one that is there now. One with a `clinicalStatus`
+in words alone is left out and named. A received diagnosis that is
 `refuted`, `differential` or `entered-in-error` is left out of the record and
 named in the comment: "Not in the list: Pulmonary embolism, differential". A
 refuted diagnosis is not listed, since the section holds the problems "as

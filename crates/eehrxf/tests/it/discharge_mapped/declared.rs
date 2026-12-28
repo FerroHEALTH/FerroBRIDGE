@@ -94,11 +94,16 @@ fn recorded_report() -> String {
         ],
     );
     let details = format!(
-        r#"{{ "_type": "CLUSTER", "name": {{ "_type": "DV_TEXT", "value": "Order details" }}, "archetype_node_id": "at0113", "items": [{}] }}"#,
+        r#"{{ "_type": "CLUSTER", "name": {{ "_type": "DV_TEXT", "value": "Order details" }}, "archetype_node_id": "at0113", "items": [{}, {}] }}"#,
         element(
             "at0012",
             "Order start date/time",
             &instant("2026-10-20T08:00:00Z")
+        ),
+        element(
+            "at0013",
+            "Order stop date/time",
+            &instant("2026-10-27T08:00:00Z")
         )
     );
     let order = with_items(
@@ -196,7 +201,8 @@ fn a_discharge_medicine_says_that_it_may_not_be_substituted() -> Result<(), Box<
 }
 
 #[test]
-fn the_route_and_start_of_a_discharge_medicine_fill_its_one_dosage() -> Result<(), Box<dyn Error>> {
+fn the_route_start_and_stop_of_a_discharge_medicine_fill_its_one_dosage()
+-> Result<(), Box<dyn Error>> {
     let run = mapping()?.to_fhir_with(
         &recorded_report(),
         &settings(),
@@ -210,10 +216,9 @@ fn the_route_and_start_of_a_discharge_medicine_fill_its_one_dosage() -> Result<(
     let dosage = &dosages[0];
     assert_eq!(dosage["text"], "One synthetic tablet each morning");
     assert_eq!(dosage["route"]["text"], "Oral", "{dosage}");
-    assert_eq!(
-        dosage["timing"]["repeat"]["boundsPeriod"]["start"], "2026-10-20T08:00:00Z",
-        "{dosage}"
-    );
+    let taken = &dosage["timing"]["repeat"]["boundsPeriod"];
+    assert_eq!(taken["start"], "2026-10-20T08:00:00Z", "{dosage}");
+    assert_eq!(taken["end"], "2026-10-27T08:00:00Z", "{dosage}");
     Ok(())
 }
 

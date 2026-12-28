@@ -12,7 +12,8 @@
 use std::collections::BTreeSet;
 
 use super::fault::Fault;
-use super::plan::{self, Said, Status};
+use super::plan::status::Status;
+use super::plan::{self, Said};
 use super::read::Unit;
 use super::refusal::{Refusal, Unsettled, Why};
 use super::stored::Settling;
@@ -39,7 +40,7 @@ pub(super) fn is_apart(stored: &Stored, said: &Said) -> Result<bool, plan::Refus
     if stored.finality != Finality::Final || said.status != Status::Final {
         return Ok(false);
     }
-    if stored.value == said.value {
+    if stored.wording().is_same_value(said.wording()) {
         Ok(true)
     } else {
         Err(plan::Refusal::OtherDevice)
@@ -86,9 +87,8 @@ fn unclear(unit: &Unit, standing: &[&Stored]) -> Unsettled {
         named.map_or("an earlier message", String::as_str)
     });
     Unsettled::Refused(Refusal {
-        why: Why::WhichDevice,
         devices: devices.map(str::to_owned).collect(),
-        at: ("OBX", unit.segments.first().copied().unwrap_or(1), 18),
+        ..Refusal::of(Why::WhichDevice, &unit.segments, 18)
     })
 }
 
@@ -176,7 +176,7 @@ fn second<'r>(
     let mut finals = standing
         .iter()
         .filter(|stored| stored.finality == Finality::Final);
-    let same = finals.find(|stored| stored.value == said.value);
+    let same = finals.find(|stored| said.wording().is_one_value(stored.wording()));
     Ok(Some(*same.unwrap_or(first)))
 }
 
@@ -201,7 +201,7 @@ fn several(units: Vec<&mut Unit>, (standing, gone): (&[&Stored], &[&Stored])) {
         if !met.insert(stored.what.clone()) {
             continue;
         }
-        let is_same = |unit: &&mut Unit| unit.said.value == stored.value;
+        let is_same = |unit: &&mut Unit| unit.said.wording().is_same_value(stored.wording());
         let place = if stored.mark.device.is_some() && stored.finality == Finality::Final {
             // Two devices that agree are two results.
             left.iter().position(|unit| !is_same(unit))
@@ -242,6 +242,24 @@ fn find(units: Vec<&mut Unit>, (reports, gone): (&[Report], &[Report])) -> Resul
     Ok(())
 }
 
+/// Finds which result `unit`, of which only the line is to be stored, is about, among those
+/// of `reports`, which stand, and of `gone`. One that can be about several is of its own.
+fn find_marked(unit: &mut Unit, (reports, gone): (&[Report], &[Report])) {
+    let own = (of_unit(reports, unit).into_iter())
+        .chain(of_unit(gone, unit))
+        .find(|stored| is_by(stored, unit));
+    if let Some(own) = own {
+        take(unit, own);
+    } else if unit.said.apart.is_none() {
+        let held = (of_unit(reports, unit), of_unit(gone, unit));
+        // NOTE: no specification governs this: our own design; the doubt is legitimately no
+        // refusal, since the line changes nothing that stands.
+        if let Ok(Some(stored)) = single(unit, (&held.0, &held.1)) {
+            take(unit, stored);
+        }
+    }
+}
+
 impl Settling<'_> {
     /// Finds which result of the row at `row` each of `units` of the ordered `test` is
     /// about, by its device when several measured it ([`find`]).
@@ -258,6 +276,9 @@ impl Settling<'_> {
         let Some(row) = self.rows.get(row) else {
             return Ok(());
         };
+        let (marked, units): (Vec<&mut Unit>, Vec<&mut Unit>) = units.into_iter().partition(
+            |unit| matches!(unit.segments.first(), Some(first) if self.marked.contains(first)),
+        );
         let ordered = |reports: &[Report]| -> Vec<Report> {
             let reports = reports.iter().filter(|report| report.test == *test);
             reports.cloned().collect()
@@ -270,6 +291,9 @@ impl Settling<'_> {
         }
         let mut gone = ordered(&record.withdrawn);
         gone.extend(ordered(&record.unfound));
+        for unit in marked {
+            find_marked(unit, (&standing, &gone));
+        }
         find(units, (&standing, &gone))
     }
 }
@@ -279,7 +303,8 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::{find, is_apart};
-    use crate::hl7v2::correction::plan::{self, Said, Status};
+    use crate::hl7v2::correction::plan::status::Status;
+    use crate::hl7v2::correction::plan::{self, Said};
     use crate::hl7v2::correction::read::{Unit, Written};
     use crate::hl7v2::correction::refusal::{Unsettled, Why};
     use crate::identity::placed::Digest;
@@ -317,6 +342,9 @@ mod tests {
                 apart,
                 values: digested.iter().cloned().collect(),
                 number: digested.clone(),
+                is_bare: false,
+                fills: Vec::new(),
+                quantities: None,
                 content: digested.iter().cloned().collect(),
                 value: digested,
                 verified: BTreeMap::new(),
@@ -342,9 +370,11 @@ mod tests {
             apart: unit.said.apart,
             value: unit.said.value,
             number: unit.said.number,
+            quantities: unit.said.quantities,
             content: unit.said.content,
             verified: unit.said.verified,
             pending: BTreeMap::new(),
+            disputed: BTreeMap::new(),
             mark: unit.said.mark,
             finality: unit.said.status.finality(),
             corrected: None,
@@ -359,6 +389,7 @@ mod tests {
             id: String::from("one"),
             frame: Frame::default(),
             version: None,
+            sign: None,
             results: units.into_iter().map(stored).collect(),
             withdrawn_by: BTreeSet::new(),
         }

@@ -256,8 +256,14 @@ pub enum OutcomeKind {
     /// No run can read the record again, since nothing names it or it was in a file
     /// a load was given; nothing changes.
     NotReadable,
+    /// A result is in dispute and the store or the CDR did not take the change of its
+    /// report, which still says so; the failure stays open, and asking again goes on.
+    ReportNotReached,
+    /// Somebody else changed the report that says that a result is in dispute, so the bridge
+    /// does not: the failure stays open until the report is corrected by hand.
+    ReportChanged,
     /// A person has to decide it by a move or a dismissal, so there is nothing to
-    /// retry; nothing changes.
+    /// retry, or its move stopped half way, which a move alone ends; nothing changes.
     NeedsDecision,
 }
 

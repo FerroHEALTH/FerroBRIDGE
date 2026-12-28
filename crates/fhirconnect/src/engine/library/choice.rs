@@ -69,13 +69,11 @@ const DEVICE_NAMES: [&str; 6] = [
     "other",
 ];
 
-/// The types an author that is a person has (R4 `Composition.author`).
-const PERSONS: [&str; 4] = [
-    "Practitioner",
-    "PractitionerRole",
-    "Patient",
-    "RelatedPerson",
-];
+/// The types an author that is a professional has (R4 `Composition.author`).
+const PROFESSIONALS: [&str; 2] = ["Practitioner", "PractitionerRole"];
+
+/// The types an author that is another person has (R4 `Composition.author`).
+const OTHER_PERSONS: [&str; 2] = ["Patient", "RelatedPerson"];
 
 /// The types an author that is no person has (R4 `Composition.author`).
 const NO_PERSONS: [&str; 2] = ["Organization", "Device"];
@@ -190,6 +188,9 @@ fn device_name(entries: &[Value], _resource: &Value) -> Vec<usize> {
 /// Returns the places of the persons among the authors, none when the type of an
 /// author is not known: it may be a person too.
 ///
+/// Of several persons only those count whom the record gives back as what they are
+/// ([`is_given_back`]), and the others are named as not stored.
+///
 /// Each entry is a `Reference` whose `type` the engine states
 /// ([`crate::engine::traverse::functions::MappingFunctions::chosen`]).
 fn persons(entries: &[Value]) -> Vec<usize> {
@@ -199,17 +200,35 @@ fn persons(entries: &[Value]) -> Vec<usize> {
     if !entries.iter().all(is_known) {
         return Vec::new();
     }
-    entries
-        .iter()
-        .enumerate()
-        .filter(|(_, entry)| is_person(entry))
+    let persons = || {
+        entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| is_person(entry))
+    };
+    let several = persons().count() > 1;
+    persons()
+        .filter(|(_, entry)| !several || is_given_back(entry))
         .map(|(place, _)| place)
         .collect()
 }
 
+/// Whether the author `entry` is a professional, by the `type` it states.
+fn is_professional(entry: &Value) -> bool {
+    text(entry, "type").is_some_and(|kind| PROFESSIONALS.contains(&kind))
+}
+
 /// Whether the author `entry` is a person, by the `type` it states.
 fn is_person(entry: &Value) -> bool {
-    text(entry, "type").is_some_and(|kind| PERSONS.contains(&kind))
+    is_professional(entry) || text(entry, "type").is_some_and(|kind| OTHER_PERSONS.contains(&kind))
+}
+
+/// Whether the record gives the author `entry` back as the person it is.
+///
+/// A party of a name alone goes out as a professional, so a patient or a related
+/// person has to have the address the record keeps, the `reference` of `entry`.
+fn is_given_back(entry: &Value) -> bool {
+    is_professional(entry) || is_person(entry) && text(entry, "reference").is_some()
 }
 
 /// Returns the place of the person among the authors of `document` who becomes its
@@ -285,7 +304,7 @@ fn further_authors(entries: &[Value], document: &Value) -> Vec<usize> {
 pub(super) fn aside(code: &str, entry: &Value) -> Option<Loss> {
     match code {
         FURTHER_AUTHORS => None,
-        LEAD_AUTHOR if is_person(entry) => Some(Loss::FurtherAuthor),
+        LEAD_AUTHOR if is_given_back(entry) => Some(Loss::FurtherAuthor),
         _ => Some(Loss::NotStored),
     }
 }

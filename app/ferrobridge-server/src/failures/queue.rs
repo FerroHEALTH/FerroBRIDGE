@@ -450,6 +450,25 @@ impl Queue {
         Ok(closed.into_iter().collect())
     }
 
+    /// Returns which of `record_keys` of `lane` the queue holds, open or not.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the read fails.
+    pub async fn held(
+        &self,
+        lane: Lane,
+        record_keys: &[String],
+    ) -> Result<BTreeSet<String>, sqlx::Error> {
+        let held: Vec<String> = sqlx::query_scalar(
+            "SELECT record_key FROM failure WHERE lane = $1 AND record_key = ANY($2)",
+        )
+        .bind(lane_name(lane))
+        .bind(record_keys)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(held.into_iter().collect())
+    }
+
     /// Resolves the open failures of `lane` among `record_keys` on a connection of
     /// its own, naming `how`.
     ///
@@ -466,6 +485,16 @@ impl Queue {
         }
         let mut connection = self.pool.acquire().await?;
         super::resolved(&mut connection, lane, record_keys, how).await
+    }
+
+    /// Adds `text` to the history of the failure `record_key` of `lane`, as a note nobody
+    /// signed, on a connection of its own.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when no connection is free or the write fails.
+    pub async fn noted(&self, failure: (Lane, &str), text: &str) -> Result<(), sqlx::Error> {
+        let mut connection = self.pool.acquire().await?;
+        super::noted(&mut connection, failure, text).await
     }
 
     /// Begins a transaction on the queue's store.

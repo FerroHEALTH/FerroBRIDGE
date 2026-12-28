@@ -23,6 +23,9 @@ pub(super) fn of_receiver(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::TableMaps => {
             "the receiver cannot translate codes yet; send the message again later"
         }
+        Settled::PatientBusy => {
+            "another message about this patient is still being stored; send this message again"
+        }
         Settled::Unrecorded => "the message could not be recorded in the audit trail",
         _ => {
             "the receiver could not read or write its own store of patients and results; send the message again"
@@ -51,6 +54,7 @@ mod tests {
             Settled::TableMaps,
             Settled::Unrecorded,
             Settled::Unstored,
+            Settled::PatientBusy,
         ] {
             let (code, errors) = acknowledgment(&settled);
             assert_eq!((Code::Reject, 1), (code, errors.len()), "{settled:?}");

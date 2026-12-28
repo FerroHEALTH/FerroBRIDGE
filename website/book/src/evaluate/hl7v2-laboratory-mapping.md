@@ -35,7 +35,8 @@ Knowledge Manager.
 | The name of a result (OBX-3) | Analyte name |
 | Its value, bound and unit (OBX-5, OBX-6) | Analyte result. A repeated OBX-5 gives one element for each value, each named "Analyte result (one of several)" |
 | Its range (OBX-7) | The words of the sender, in a comment element named "Reference range". Beside a number, a range of numbers such as `3.5-5.6`, `<5` or `>60` is also the normal range of the value, and `<5` leaves 5 out where `<=5` counts it in |
-| The laboratory's comment on it (NTE) | Comment |
+| The laboratory's comment on it (the NTE lines below the OBX) | Comment, one text with every line in its order. An empty NTE is an empty line between two others, and nothing at the end |
+| Its comment on the whole order (the NTE lines below the OBR) | The Comment of the report, in the same way. A message about a part of the order adds one |
 | Its flag (OBX-8) | Reference range guidance, as the sender wrote it, and the normal status of the value for the flags openEHR has too (`HHH` to `LLL`, and `N`) |
 | Its status (OBX-11) | Result status. A test that is still pending (`I`) stands in the report as **Registered**, without a value, until its result comes |
 | Its method (OBX-17) | Test method |
@@ -44,7 +45,10 @@ Knowledge Manager.
 
 A bound such as "< 5" stays a bound. A titre such as "1:80" keeps both numbers and
 its sign. A ratio of two units, such as 5 mg to 100 mL, has no class in openEHR that
-holds both units, so the run refuses the report and drops no unit. A result with no
+holds both units, so the bridge refuses it and drops no unit. A number
+without a unit, such as an INR, is stored as a text that says so, or as a quantity with the
+unit `1` when the source names its test as one
+[without a unit](../operate/hl7v2-face.md#tests-without-a-unit). A result with no
 value keeps its name and gets the reason as a null flavour, so it is never a missing
 line.
 
@@ -53,8 +57,10 @@ line.
 The mapping holds no list of codes. A test name, a unit, a flag and a specimen
 type are stored as the sender wrote them, with the code system the message names.
 A coded name is a coded text and one without a code a text, so a query finds a test
-by its code (`defining_code`). To store LOINC beside a sender's own test
-names, put a concept map on your terminology server.
+by its code (`defining_code`). A code whose sender names no coding system, or `L`, stands under
+[one of that sender](../operate/hl7v2-face.md#tests-without-a-coding-system). To store LOINC
+beside a sender's own codes, put a concept map on your terminology server and name it in
+the source.
 
 The status is the one exception, because the archetypes fix its codes. A result
 that HL7 v2 calls preliminary, not verified or partial is stored as **Partial**:
@@ -71,7 +77,8 @@ the status of each result (`at0005`) when you query for values.
 
 This AQL query lists the results of one record: the time and the name
 of its event, which says when the time is not stated, the code and its system, the value
-and the unit, the two ends of its normal range and its normal status.
+and the unit, the two ends of its normal range and its normal status, and for a result that
+is no quantity its text and its flag.
 
 ```sql
 SELECT o/data[at0001]/events[at0002]/time/value AS time,
@@ -82,20 +89,30 @@ SELECT o/data[at0001]/events[at0002]/time/value AS time,
   a/items[at0001]/value/units AS unit,
   a/items[at0001]/value/normal_range/lower/magnitude AS low,
   a/items[at0001]/value/normal_range/upper/magnitude AS high,
-  a/items[at0001]/value/normal_status/code_string AS normal_status
+  a/items[at0001]/value/normal_status/code_string AS normal_status,
+  a/items[at0001]/value/value AS text,
+  a/items[at0004]/value/value AS flag
 FROM EHR e CONTAINS COMPOSITION c
   CONTAINS OBSERVATION o[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]
   CONTAINS CLUSTER a[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]
 WHERE e/ehr_id/value = $ehr_id
 ```
 
-Two things to know when you write your own query:
+Three things to know when you write your own query:
 
+- **A row with a text and no number is a result.** An INR that came without a unit, and that
+  its source does not name as a test without one, reads
+  `8.0 (no unit given)`, and `value`, `unit`, `low`, `high` and `normal_status` are empty.
+  Show the text, and read the flag in `flag`: only a quantity has a `normal_status`. A
+  condition on `magnitude` does not find such a row. Never take a number out of the text:
+  the unit may have been forgotten.
 - A result with several answers gives a row for each of them. To take only results with
   one answer, name the element: `a/items[at0001 and name/value='Analyte result']`.
 - `a/items[at0003]` finds the laboratory's comments and the range in words. Name the one
   you want: `a/items[at0003 and name/value='Comment']` or
-  `a/items[at0003 and name/value='Reference range']`.
+  `a/items[at0003 and name/value='Reference range']`. A comment can have several lines. Lines that are not the
+  laboratory's own (NTE-2) follow a line that says so: "From the orderer:" (`P`) or "From another
+  system:" (`O`). "From the laboratory:" stands where its own lines go on.
 
 ## Reading a result over FHIR
 
@@ -127,6 +144,10 @@ A result of the first way claims the profile `hl7v2-laboratory-result`. That pro
 and searched alone: a create or an update under it is refused with `405`, since a result is
 written with its report. `$tofhir` and the outbound lane give the report with each of its
 results once, under the ids of the second way.
+
+The comment of a result is its `note`, one with all lines. R4 has no `note` on a
+`DiagnosticReport`, so the comment on an order goes out in the extension FHIR has for that
+of R5, `http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note`.
 
 A titre goes out as `valueRatio`, with its bound on the numerator. A result with
 several answers has a `component` for each. The range is one `referenceRange` with the

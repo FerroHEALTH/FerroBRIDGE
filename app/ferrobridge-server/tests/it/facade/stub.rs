@@ -352,6 +352,10 @@ pub(crate) enum Echo {
     /// cannot be read until the message comes again, which is refused (`409`)
     /// for a uid that is taken (ITS-REST 1.1.0, `contribution_create`).
     Lost,
+    /// The answers of so many contributions, the first ones, are lost (`504`). Each
+    /// contribution is taken and can be read under the uid it named, and that uid is
+    /// refused (`409`) from then on.
+    Losing(usize),
 }
 
 /// The `LOCATABLE.uid` [`Echo::MinimalAssigningUids`] gives the first
@@ -371,6 +375,8 @@ pub(super) struct Committed {
     created: usize,
     /// The versions the latest contribution committed, in commit order.
     latest: Vec<String>,
+    /// Each contribution that named its uid, by that uid, with its versions.
+    named: Vec<(String, Vec<String>)>,
     /// The uid the contribution that lost its answer named.
     lost: Option<serde_json::Value>,
     /// Whether that contribution can be read.
@@ -440,6 +446,11 @@ impl TakeContribution {
             }
             committed.lost = Some(body["uid"].clone());
         }
+        let uid = body["uid"]["value"].as_str().map(str::to_owned);
+        let is_taken = |uid: &String| committed.named.iter().any(|(of, _)| of == uid);
+        if matches!(self.echo, Echo::Losing(_)) && uid.as_ref().is_some_and(is_taken) {
+            return ResponseTemplate::new(409);
+        }
         let mut named = Vec::new();
         for data in body["versions"].as_array().into_iter().flatten() {
             // A version that names its `preceding_version_uid` is the next
@@ -475,6 +486,10 @@ impl TakeContribution {
             named.push(version);
         }
         committed.latest.clone_from(&named);
+        committed.named.extend(uid.map(|uid| (uid, named.clone())));
+        if matches!(self.echo, Echo::Losing(lost) if committed.named.len() <= lost) {
+            return ResponseTemplate::new(504);
+        }
         if self.echo == Echo::Reversed {
             named.reverse();
         }
@@ -491,19 +506,28 @@ impl TakeContribution {
     }
 }
 
-/// The stub CDR half that answers the latest CONTRIBUTION it committed on its
-/// read (`ehr-codegen.openapi.yaml`, `contribution_get`).
+/// The stub CDR half that answers a CONTRIBUTION on its read
+/// (`ehr-codegen.openapi.yaml`, `contribution_get`): the one that named the uid, or
+/// the latest one under [`CONTRIBUTION`], which every answer names.
 struct ReadContribution {
     /// What was committed.
     committed: Arc<std::sync::Mutex<Committed>>,
 }
 
 impl wiremock::Respond for ReadContribution {
-    fn respond(&self, _request: &wiremock::Request) -> ResponseTemplate {
+    fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
         let Ok(committed) = self.committed.lock() else {
             return ResponseTemplate::new(500);
         };
-        let named: Vec<&str> = committed.latest.iter().map(String::as_str).collect();
+        let segments = request.url.path_segments();
+        let wanted = segments.and_then(Iterator::last).unwrap_or_default();
+        let of_uid = committed.named.iter().find(|(uid, _)| uid == wanted);
+        let versions = match of_uid {
+            Some((_, versions)) => versions.as_slice(),
+            None if wanted == CONTRIBUTION => committed.latest.as_slice(),
+            None => &[],
+        };
+        let named: Vec<&str> = versions.iter().map(String::as_str).collect();
         if committed.lost.is_some() && !committed.readable {
             return ResponseTemplate::new(503);
         }
@@ -513,7 +537,7 @@ impl wiremock::Respond for ReadContribution {
             );
         }
         ferrobridge_testkit::stubs::its_rest::retrieved(
-            &ferrobridge_testkit::stubs::its_rest::contribution_body(CONTRIBUTION, &named),
+            &ferrobridge_testkit::stubs::its_rest::contribution_body(wanted, &named),
         )
     }
 }

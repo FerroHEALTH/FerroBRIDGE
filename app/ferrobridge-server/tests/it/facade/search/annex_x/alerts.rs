@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! An alert whose record states no status still reaches the client (#3472).
+//! An alert whose record states no status still reaches the client (#3472), and one whose
+//! status is in words or in another code reaches it with those (#3477).
 
 #![expect(
     clippy::disallowed_types,
@@ -11,10 +12,14 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 
+use axum::body::Body;
+use http::Request;
 use http::StatusCode;
+use http::header;
 use serde_json::Value;
 use serde_json::json;
 
+use super::super::super::call;
 use super::VERSION_ONE;
 use super::annex_x;
 use super::composition_of;
@@ -30,10 +35,16 @@ use super::mount_rows;
 enum Status {
     /// The status, which is active.
     Active,
+    /// The status, which is refuted.
+    Refuted,
     /// No element.
     Absent,
     /// The element with a null flavour and no value.
     Unknown,
+    /// These words.
+    Words(&'static str),
+    /// These words, with a code of another terminology.
+    Elsewhere(&'static str),
 }
 
 /// Leaves of the Status of `alert`, which is active, what `status` says.
@@ -48,8 +59,32 @@ fn with_status(alert: &mut Value, status: Status) -> Result<(), Box<dyn Error>> 
         .ok_or("the alert has no status to take out")?;
     match status {
         Status::Active => {}
+        Status::Refuted => {
+            let value = &mut items.get_mut(at).ok_or("the status")?["value"];
+            value["value"] = json!("Refuted");
+            value["defining_code"]["code_string"] = json!("at0019");
+        }
         Status::Absent => {
             items.remove(at);
+        }
+        Status::Words(words) | Status::Elsewhere(words) => {
+            let coded = json!({
+                "_type": "DV_CODED_TEXT",
+                "value": words,
+                "defining_code": {
+                    "_type": "CODE_PHRASE",
+                    "terminology_id": {
+                        "_type": "TERMINOLOGY_ID",
+                        "value": "http://example.org/fhir/alert-status"
+                    },
+                    "code_string": "SYNTHETIC-7"
+                }
+            });
+            let element = items.get_mut(at).ok_or("the status")?;
+            element["value"] = match status {
+                Status::Elsewhere(_) => coded,
+                _ => json!({ "_type": "DV_TEXT", "value": words }),
+            };
         }
         Status::Unknown => {
             let element = items
@@ -192,5 +227,104 @@ async fn a_status_that_is_unknown_is_one_the_record_does_not_state() -> Result<(
             "{flag}"
         );
     }
+    Ok(())
+}
+
+/// `Flag.status` has one code for an alert that is over and one that never held.
+#[tokio::test]
+async fn a_refuted_alert_is_inactive_and_says_that_it_was_refuted() -> Result<(), Box<dyn Error>> {
+    let found = given(&[
+        ("MRSA carrier", None, Status::Refuted),
+        ("Latex precautions", None, Status::Active),
+    ])
+    .await?;
+    for (words, status, is_refuted) in [
+        ("MRSA carrier", "inactive", true),
+        ("Latex precautions", "active", false),
+    ] {
+        let flag = found.get(words).ok_or(format!("{words}: {found:?}"))?;
+        assert_eq!(status, flag["status"], "{flag}");
+        let told = flag["text"]["div"]
+            .as_str()
+            .is_some_and(|text| text.contains("The record says that this alert was refuted."));
+        assert_eq!(is_refuted, told, "{flag}");
+    }
+    Ok(())
+}
+
+/// The extension that holds what the record says when no code of FHIR does.
+const RECORDED: &str = "https://ferrobridge.eu/fhir/StructureDefinition/recorded-value";
+
+/// A valid period that has ended decides nothing where the record states a status.
+#[tokio::test]
+async fn an_alert_whose_status_no_code_says_is_given_with_what_the_record_says()
+-> Result<(), Box<dyn Error>> {
+    let over = Some("2026-06-30T00:00:00Z");
+    let found = given(&[
+        ("Isolation", None, Status::Words("Still active")),
+        ("Fall risk", over, Status::Words("Taken back")),
+        ("Difficult airway", None, Status::Elsewhere("Under review")),
+        ("Latex precautions", None, Status::Active),
+    ])
+    .await?;
+    assert_eq!(4, found.len(), "{found:?}");
+    for (words, said, code) in [
+        ("Isolation", "Still active", None),
+        ("Fall risk", "Taken back", None),
+        ("Difficult airway", "Under review", Some("SYNTHETIC-7")),
+    ] {
+        let flag = found.get(words).ok_or(format!("{words}: {found:?}"))?;
+        assert_eq!(None, flag.get("status"), "no code is made of it: {flag}");
+        let extensions = flag["_status"]["extension"]
+            .as_array()
+            .ok_or(format!("the status: {flag}"))?;
+        let one = |url: &str| extensions.iter().find(|one| one["url"] == url);
+        assert_eq!(
+            Some("unknown"),
+            one("http://hl7.org/fhir/StructureDefinition/data-absent-reason")
+                .and_then(|reason| reason["valueCode"].as_str()),
+            "{flag}"
+        );
+        let recorded = &one(RECORDED).ok_or("what the record says")?["valueCodeableConcept"];
+        assert!(recorded.to_string().contains(said), "{flag}");
+        assert_eq!(code, recorded["coding"][0]["code"].as_str(), "{flag}");
+        let text = flag["text"]["div"].as_str().ok_or("the narrative")?;
+        assert!(
+            text.contains(&format!("Alert: {words}"))
+                && text.contains(&format!("Status in the record: {said}."))
+                && !text.contains("states no status"),
+            "{flag}"
+        );
+    }
+    Ok(())
+}
+
+/// What a reader got is no status R4 has a code for, so sending it back changes nothing.
+#[tokio::test]
+async fn an_alert_sent_with_its_status_in_words_is_refused_and_named() -> Result<(), Box<dyn Error>>
+{
+    let harness = annex_x().await?;
+    let group = group_alert();
+    let mut sent = group.resource;
+    sent["meta"] = json!({ "profile": [group.profile] });
+    sent.as_object_mut()
+        .and_then(|flag| flag.remove("status"))
+        .ok_or("the status")?;
+    sent["_status"] = json!({ "extension": [
+        {
+            "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode": "unknown"
+        },
+        { "url": RECORDED, "valueCodeableConcept": { "text": "Taken back" } }
+    ] });
+    let (status, body) = call(
+        harness.app(),
+        Request::post("/fhir/Flag")
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(sent.to_string()))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    assert!(body.to_string().contains("Flag.status"), "{body}");
     Ok(())
 }

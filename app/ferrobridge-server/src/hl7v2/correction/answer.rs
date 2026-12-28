@@ -29,6 +29,9 @@ pub(super) const DATE_ALONE: &str = "an earlier message brought this result with
 /// What the sender is told of a result whose device goes with the version it replaces.
 pub(super) const DEVICE_LEFT_OUT: &str = "the earlier message named the device that measured this result and this one names none, so the report no longer names it and the version before does: send the result with its device as a correction (OBX-11 `C`) when it holds";
 
+/// What the sender is told of a number that comes without the unit that stands with it.
+pub(super) const UNIT_STAYS: &str = "this number has no unit (OBX-6 is empty) and the record holds the same number already, so the record keeps that as it stands, with its unit when it has one";
+
 /// What the sender is told of a result that is stored and not found again.
 pub(super) const NOT_FOUND_AGAIN: &str = "this result is stored, and the mapping of this source puts it where the bridge does not find it again: a correction of it will be refused, so correct the record by hand then";
 
@@ -69,6 +72,16 @@ pub(super) const KEPT_BESIDE: &str = "this test gives no result (OBX-11 `X`) and
 /// What the sender is told of a result that cannot be obtained and takes the place of
 /// a value that was not final.
 pub(super) const PRELIMINARY_ENDED: &str = "this test gives no result (OBX-11 `X`), so the value that was not final and what was said beside it no longer stand: the version before this one still shows them. If a value holds, send it with OBX-11 `F`";
+
+/// What the sender is told after the reason of a result that is refused, once the report
+/// says that the one that stands is in dispute.
+const SHOWN: &str = ". The report in the record is marked: it says that the laboratory sent something else and that it was not stored, until the laboratory settles it or a person closes it";
+
+/// What the sender is told of a remark on an order that joins the one of an earlier message.
+pub(super) const REMARK_BESIDE: &str = "the record holds a remark (NTE) on this order from an earlier message, and this message brings a part of the order alone: both remarks stand. When the earlier one does not hold, correct the record by hand";
+
+/// What the sender is told of an order whose earlier remark goes with the report it replaces.
+pub(super) const REMARK_REPLACED: &str = "this message has the whole order and its report takes the place of the earlier one, so a remark (NTE) on the order that is not in this message no longer stands: the version before this one still shows it. When it still holds, send it with the order";
 
 /// Returns the reason code and the reason of results refused for `why`.
 pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str) {
@@ -191,17 +204,13 @@ pub(in crate::hl7v2) fn of_results(refusal: &Refusal) -> (Code, Vec<Error>) {
         ErrorCode::Application
     };
     let (_, text) = of_result(refusal.why);
-    let named = if refusal.devices.is_empty() {
-        String::new()
-    } else {
-        let devices = refusal.devices.join(" and ");
-        format!(". The devices that have a value are named in {devices}")
-    };
+    let named = refusal.named_devices().unwrap_or_default();
+    let shown = if refusal.is_shown() { SHOWN } else { "" };
     let error = Error {
         severity: Severity::Error,
         locations: vec![Location::segment(segment, sequence).with_field(field)],
         code: error,
-        text: format!("{text}{named}"),
+        text: format!("{text}{named}{shown}"),
     };
     (code, vec![error])
 }
@@ -227,11 +236,7 @@ mod tests {
 
     #[test]
     fn an_order_that_stays_busy_is_ar_and_asks_for_the_message_again() {
-        let (code, errors) = of_results(&Refusal {
-            why: Why::Busy,
-            devices: Vec::new(),
-            at: ("OBR", 1, 3),
-        });
+        let (code, errors) = of_results(&Refusal::new(Why::Busy, ("OBR", 1, 3)));
         assert_eq!(Code::Reject, code);
         let texts: Vec<&str> = errors.iter().map(|error| error.text.as_str()).collect();
         assert_eq!(

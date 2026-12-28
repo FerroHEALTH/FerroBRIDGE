@@ -229,7 +229,8 @@ composition reads back under the same id with a new `meta.versionId`.
 `meta.source` names the openEHR version uid the answer was read from.
 
 A laboratory result and a specimen are parts of a report, and their place moves when one before
-them is removed. Their id is made of [what identifies them](#laboratory-results-and-specimens).
+them is removed. Their id is made of [what identifies them](#laboratory-results-and-specimens), and
+so is the id of [each medicine of an order that has several](#medicines-of-one-order).
 
 The identity map lives in the state store ([`[state]`](../operate/configuration.md#state)),
 which every replica shares, in eight tables: a patient identifier to its
@@ -303,6 +304,57 @@ alike:
   or identifier. A search for the results themselves gives ids without this place.
 
 So read `effective`, `code` and `value` each time, and never keep a value under an id alone.
+
+No specification governs this: it is FerroBRIDGE's own design.
+
+### Medicines of one order
+
+One `INSTRUCTION.medication_order.v3` can hold several medicines, each an activity. Each is a
+`MedicationRequest` or a `MedicationStatement` of its own. Its id is made of the composition uid, the
+place of the order in the composition, the number of the order (`at0004`) or else the `uid` of its entry,
+and the medicine: its code with the words beside it, or its name where it has no code. The `Medication`
+it references has an id made in the same way.
+
+Each medicine also names its order:
+
+| Resource | The number of the order |
+|---|---|
+| A `MedicationRequest` of an order of several | `groupIdentifier`, the same on each of them, and no `identifier` |
+| A `MedicationRequest` of an order of one | `identifier` |
+| A `MedicationStatement` | `basedOn.identifier`, with the `type` `MedicationRequest` |
+
+An order without a number is named by the `uid` of its entry where the record gives it one, and in a
+prescription (MPD) by the composition. With neither, the resource names no order. Two hospitals can use
+one number, so compare `system` and `value`.
+
+Coming in, a `MedicationStatement.basedOn` gives the order its number only when its `type` is
+`MedicationRequest`. One that names a care plan, or does not say what it names, is not stored, and the
+answer says so.
+
+A client that keeps medicines by id finds what became of one as follows. Search for the medicines of
+the patient again, and compare by `id`:
+
+- **The id is there with a higher `meta.versionId`:** the record has a new version. Read the medicine
+  again: its dose may have changed.
+- **The id is there with the `status` `stopped` or `completed`:** the medicine ended. Only a
+  `MedicationStatement` tells this. A `MedicationRequest` made from an order has the `status`
+  `unknown`, also when the medicine is stopped ([#1401](https://github.com/FerroHEALTH/FerroBRIDGE/issues/1401)).
+  In a discharge report the planned stop of the order is `dosageInstruction.timing.repeat.boundsPeriod.end`.
+- **The id is no longer there, and a read of it answers `404`:** the medicine is no longer in the
+  record under that id. Take it out of the list, and take what the search gives in its place.
+
+An id gets lost, and the medicine a new one, when its code, its name or the words beside its code change,
+when the number of the order changes, when the same medicine is added to the order a second time, and
+when an order of one gets a second medicine or an order of several is left with one. Two lines of one medicine, such as a
+dose that is built up, have ids made of all they hold, so a changed line gets a new id.
+
+An application that writes a new `uid` on the order in each version, and gives the order no number, gives
+its medicines new ids in each version. Give the order a number.
+
+An id never comes to name a medicine of another code or name in an order of several. **An order of one**
+has the id of its entry, which names whatever medicine the order holds, and the place of an order moves
+when an order before it is removed ([#3463](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3463)). So
+read the medicine each time, and never keep a dose under an id alone.
 
 No specification governs this: it is FerroBRIDGE's own design.
 
@@ -432,10 +484,12 @@ number. A read of such an entry answers `404`.
 A record can hold what a resource has no place for. The resource then has the tag
 `SUBSETTED` (system `http://terminology.hl7.org/CodeSystem/v3-ObservationValue`) in
 `meta.tag`. FHIR R4 defines the tag for a resource "that only contains a subset of
-the data" (`http.html` §3.1.0.2). It marks two kinds of loss:
+the data" (`http.html` §3.1.0.2). It marks three kinds of loss:
 
 - an element of the entry that no mapping reads;
-- a value left out because the element of FHIR takes one and the entry holds more.
+- a value left out because the element of FHIR takes one and the entry holds more;
+- laboratory results that belong together and are not given together, such as an organism without its
+  antibiotic results ([a panel and its results](../evaluate/laboratory-mapping.md#a-panel-and-its-results)).
 
 A resource without the tag can still say less than its entry: a code with no FHIR
 equal is left out, for example, and `$tofhir` names that in its `outcome`. Two more things are left out of the tag:
@@ -456,7 +510,8 @@ To see what is missing, read the extensions of the tag:
 
 | Extension | What it says |
 |---|---|
-| `https://ferrobridge.eu/fhir/StructureDefinition/not-carried` | the openEHR path of one element the resource does not carry, never its value |
+| `https://ferrobridge.eu/fhir/StructureDefinition/not-carried` | what the resource does not carry, never its value: the openEHR path of one element, or `hasMember` or words for a laboratory result that belongs with others |
+| `https://ferrobridge.eu/fhir/StructureDefinition/carried-in` | where to read a laboratory result together with the results it belongs with: a `valueReference` to the `DiagnosticReport`, or a `valueString` that names the composition when no read gives that report |
 | `https://ferrobridge.eu/fhir/StructureDefinition/later-draft` | an unfinished version stands above the one you read |
 
 To read the value itself, ask the openEHR server for the version in `meta.source`.
@@ -479,7 +534,10 @@ An update that sends such a quote back stores no comment: the line is taken out 
 the version you update holds. The value it quotes stays in the record, also when the update leaves
 the note out or changes the line, unless the resource states another one in its own element. So a
 program that shows no notes loses no resolution, no date of it and no occurrence. Any other line is
-stored as it is, and a create keeps every line.
+stored as it is, and a create keeps every line. A line that has the form of a quote and other words,
+such as "verificationStatus in the record: Unsure", does not change the record: it is stored as a
+comment, the value stays, and with `Prefer: return=OperationOutcome` the answer says so. A transaction
+always says it. To change the value, state it in its own element.
 
 The certainty and the status of a diagnosis are both `Condition.verificationStatus`, so one that the
 version you read did not give replaces both. One that you send back as you read it keeps both.
@@ -488,7 +546,17 @@ episodicity and whether the problem is current or active. To take such words out
 status. With `Prefer: return=OperationOutcome` the answer names each quoted part that a new status
 took the place of, never its words. The occurrence and the date of resolution are no part of a status
 and stay, but `active` takes the date out, and the answer names it: an illness that is there now has
-not ended. Another `abatementDateTime` replaces the date. FHIR has no element for the occurrence, so
+not ended. A problem that is active, relapsed or recurrent, and a refuted diagnosis, can hold the date
+too, such as the day of a remission before the relapse. FHIR takes no `abatement[x]` beside them, so a
+`note` quotes it: "date of resolution in the record: 2004-05-10". It stays while the status stays. When
+such a problem then gets `inactive`, `remission` or `resolved`, the date goes and the answer names it,
+since it is the day of an earlier end: send the new one as `abatementDateTime`. When the record says in
+words how the illness stands, such as a resolution phase "Relapsed", the bridge does not read them. The
+date then stays beside a new `inactive`, `remission` or `resolved`, and the answer says so: send
+`abatementDateTime` when this illness ended on another day. When an update leaves `clinicalStatus` out
+of a problem that is active, relapsed or recurrent, the status goes, as R4 replaces what is sent, and the
+date goes with it: alone it would read as an illness that is over. The answer names both, so always send `clinicalStatus` back. Another
+`abatementDateTime` replaces the date. FHIR has no element for the occurrence, so
 correct that one in the CDR.
 
 ### When a resource would need one of several values
@@ -843,9 +911,14 @@ ordering provider (ORC-12, OBR-16) of a message without results. The ordering pr
 the operator who keyed in the event (EVN-5) and a device that sends its own results are not
 ([HL7 v2](../operate/hl7v2-face.md)).
 
-The mappings of the patient summary (`eps`), the hospital discharge report (`hdr`) and the vaccination
-card (`euvac`) do not map a received `Composition.author` into the record. Such a document reads back
-with an `unknown` author, also when it named one.
+A received laboratory report is stored with the author it names as its composer. Of a person and
+organisations or devices the person is the composer, and the answer names the others as not stored. A
+document by two persons is refused, since a record has one composer and nothing says which of them it is. A
+received patient summary (`eps`) or vaccination card (`euvac`) is refused whole: these mappings only read a
+record.
+
+The mapping of the hospital discharge report (`hdr`) does not map a received `Composition.author` into
+the record. Such a document reads back with an `unknown` author, also when it named one.
 
 The `feeder_audit` of the composition lists such a composer as `/composer`, with the type
 `defaulted`, and its `other_details` holds the elements `/composer/name`, for each identifier
@@ -1107,8 +1180,15 @@ The facade is that server, so a relative reference, or one under
   participation's performer, whose FLAT keys carry only the reference.
 
 A read turns either back into the same `Reference.reference`. A reference to
-another server keeps that server as its issuer, and a `urn:` reference to an
-entry of the request is refused. The identity shapes are FerroBRIDGE's own
+another server keeps that server as its issuer.
+
+A party that travels in the same Bundle or in `contained` is on no server for
+that reason. FerroBRIDGE finds it as FHIR R4 says for a Bundle
+(`bundle.html#references`): by the `fullUrl`, and a relative reference by the
+address it has beside the `fullUrl` of the resource that holds it. The record
+then holds the name and the identifier the resource states, and no address. A
+resource whose `fullUrl` is under `[facade] base_url` keeps its address, and one
+that states neither a name nor an identifier, and has no address, is refused. The identity shapes are FerroBRIDGE's own
 design. A CDR that refuses identified parties in clinical content answers
 `422`, and the facade passes its words through in `issue.diagnostics`.
 
@@ -1186,14 +1266,54 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   | The search finds | Answer |
   |---|---|
   | nobody | the create runs |
-  | one | `200` with the one that exists, its `Location` and `ETag`; nothing is stored |
+  | one | `200` with the one that exists, its `Location` and `ETag`; nothing is stored. Compare the name and the date of birth before you use it |
   | several, or one that cannot be given | `412`; nothing is stored |
   | only persons the CDR does not let the caller see | the `403` of the search; nothing is stored |
 
   Without a search for the type, or with another parameter, the create is a `400` that names the
   header, and nothing is stored. `conditionalCreate` in the `CapabilityStatement` says which types
-  take it. The search and the create are two steps, so two creates at the same moment can both
-  find nobody.
+  take it. For a type other than `Patient` the search and the create are two steps, so two creates at
+  the same moment can both find nobody.
+- **One person for each patient.** A `Patient` is one person for the pseudonym the identity source
+  gives, whatever creates arrive, at one replica or at several, with and without the header. The
+  bridge holds the patient in the state store while it stores them, and a second create waits, 20
+  seconds at most.
+
+  | The create of a patient | Answer |
+  |---|---|
+  | who is stored already, with an `If-None-Exist` that finds them | `200` with the one that exists |
+  | who is stored already, otherwise, also when it is sent again because its answer was lost | `409` that names the `Patient`; nothing is stored |
+  | while another one is still being stored after the wait | `503` with a `Retry-After`: send it again |
+  | that the CDR gave no answer to | the error of that call, with the warning that the CDR may have stored the patient |
+  | after such a one, when the CDR has the number of the patient | `409` or `200`, as above, at once |
+  | after such a one, when nobody is found | `503` with a `Retry-After` for five minutes; then the create runs |
+  | after such a one, when the CDR cannot say it | `503` for five minutes; then `409` until a person has looked |
+
+  **Compare before you use the `Patient` of a `409` or a `200`**: read the name and the date of birth.
+  When it is another person, one of the two numbers is wrong. Correct the number and change nothing of
+  the `Patient` that is there, or the results of one person go into the record of the other. The `409`
+  tells a sender who may create and not read that somebody with this number is known.
+
+  To find a patient by the number, the bridge needs a
+  [`system_query`](../operate/configuration.md#facadeparty_search) beside the `query` of `Patient`. It
+  never asks for the number without its system, which is that of a stranger in another hospital too. The
+  CDR cannot say it when there is no such query, when it does not serve it, or when it finds nobody for a
+  caller it is asked for: it may shield that person. The [failures queue](../operate/operator-api.md#get-operatorfailures)
+  then holds an entry `a-create-got-no-answer`, from the moment the answer failed to come. Look for the
+  patient in the CDR. When they are there, update that `Patient` once with a `PUT`, and the bridge knows
+  them. Close the entry only when they are not there: the next create then stores them. Without a
+  `[state]` store there is no queue, and starting the bridge again takes its place.
+
+  **Care goes on meanwhile.** Only the registration waits. Send results and other clinical data with the
+  number of the patient in `subject.identifier`, which needs no `Patient`. That works when the patient has
+  a health record, or with `ehr_policy = "create_on_first_write"`. Never make up a number: that is a
+  second person to merge later.
+
+  The CDR, and any proxy before it, has to end a request within five minutes. One that stores a person
+  later than that can leave two, and nobody is told. A patient who was deleted can be stored again. When
+  the CDR answers `404` for a person the bridge stored, the create is a `403` for a caller the CDR is asked
+  for, since it may hide them, and stores them again otherwise. A person that somebody else than the
+  bridge stored is found by the header alone.
 - **What a `Patient` refuses.** `active` `false` and every `link` have no place in the
   record, so a write with one is a `422` that names it and says what to do:
   - `replaced-by`: the patient was merged into another one. Do not send them again without the

@@ -47,6 +47,22 @@ impl Inbound {
         self
     }
 
+    /// Returns this message read with `text` as the value of the fields at `places`
+    /// ([`Parsed::with_text`]). Its answer stays the same.
+    #[must_use]
+    pub fn with_text(mut self, places: &[Location], text: &str) -> Self {
+        self.parsed = self.parsed.with_text(places, text);
+        self
+    }
+
+    /// Returns this message read with `text` as the value of the fields at `places`, which its
+    /// sender left out ([`Parsed::with_unwritten`]). Its answer stays the same.
+    #[must_use]
+    pub fn with_unwritten(mut self, places: &[Location], text: &str) -> Self {
+        self.parsed = self.parsed.with_unwritten(places, text);
+        self
+    }
+
     /// Returns the header the answer echoes.
     #[must_use]
     pub const fn header(&self) -> &Header {

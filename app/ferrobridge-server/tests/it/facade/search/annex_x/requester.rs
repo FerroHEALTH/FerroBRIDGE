@@ -178,6 +178,64 @@ async fn requested_by(
     Ok((harness, status, body))
 }
 
+/// The composition and the order name themselves by their `uid`, which goes out as
+/// an identifier where the order has no number (#3415).
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_prescription_sent_back_as_read_leaves_its_order_the_same() -> Result<(), Box<dyn Error>>
+{
+    let harness = prescriptions().await?;
+    let resource = prescription(&serde_json::json!({ "display": "Dr A" }));
+    let mut standing = harness.composition_under("ferrobridge_eu_mpd_request.context", &resource);
+    standing["uid"] = serde_json::json!({ "_type": "OBJECT_VERSION_ID", "value": VERSION_ONE });
+    standing["content"][0]["uid"] = serde_json::json!({
+        "_type": "HIER_OBJECT_ID", "value": "0b7d5c3e-0000-4000-8000-000000000002"
+    });
+    mount_ehr(&harness.cdr).await;
+    mount_create(&harness.cdr, VERSION_ONE, &standing).await;
+    let post = Request::post("/fhir/MedicationRequest")
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(resource.to_string()))?;
+    let (status, body) = call(harness.app(), post).await?;
+    assert_eq!(StatusCode::CREATED, status, "{body}");
+    let path = format!(
+        "/fhir/MedicationRequest/{}",
+        body["id"].as_str().ok_or("an id")?
+    );
+    mount_read(&harness.cdr, VERSION_ONE, &standing).await;
+    wiremock::Mock::given(wiremock::matchers::method("PUT"))
+        .and(wiremock::matchers::path(format!(
+            "/ehr/{EHR_ID}/composition/{CONTAINER}"
+        )))
+        .respond_with(EchoUpdate)
+        .mount(&harness.cdr)
+        .await;
+
+    let (status, read) = call(harness.app(), Request::get(&path).body(Body::empty())?).await?;
+    assert_eq!(StatusCode::OK, status, "{read}");
+    assert_eq!(
+        Some(format!("urn:uuid:{CONTAINER}").as_str()),
+        read["groupIdentifier"]["value"].as_str(),
+        "{read}"
+    );
+    let put = Request::put(&path)
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(read.to_string()))?;
+    let (status, body) = call(harness.app(), put).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let committed = updated(&harness).await?;
+    for part in ["protocol", "activities"] {
+        assert_eq!(
+            standing["content"][0][part], committed["content"][0][part],
+            "the {part} of the order"
+        );
+    }
+    Ok(())
+}
+
 #[tokio::test]
 #[expect(
     clippy::disallowed_types,

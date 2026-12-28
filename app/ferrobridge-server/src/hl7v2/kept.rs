@@ -18,6 +18,7 @@ use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused};
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::correction;
+use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::death::Outcome;
 use crate::hl7v2::exchange::{Ready, Run, alone, local, references_of, registered};
 use crate::hl7v2::known;
@@ -53,6 +54,17 @@ impl<'a> Stored<'a> {
                     version: committed.version.value(),
                     template_id: &committed.template_id,
                 })
+                // What its first delivery stored has no import record yet.
+                .chain(
+                    ingested
+                        .leftover()
+                        .apart
+                        .iter()
+                        .map(|one| crate::audit::hl7v2::Imported {
+                            version: one.version.value(),
+                            template_id: &one.template_id,
+                        }),
+                )
                 .collect(),
         })
     }
@@ -90,14 +102,18 @@ pub(super) struct Attempt<'f, 'i> {
     pub(super) arrived: Arrived,
 }
 
-/// Returns the cause for which `tried` was refused.
-fn cause_of(tried: &Result<Attempt<'_, '_>, Settled>) -> Option<Cause> {
-    let refused = match tried {
+/// Returns the refusal `tried` ended in, `None` without one of the ingest.
+fn refusal_of<'t>(tried: &'t Result<Attempt<'_, '_>, Settled>) -> Option<&'t Refused> {
+    match tried {
         Ok(attempt) => attempt.outcome.as_ref().err(),
         Err(Settled::Refused(refused)) => Some(refused),
         Err(_) => None,
-    };
-    refused.and_then(Refused::cause)
+    }
+}
+
+/// Returns the cause for which `tried` was refused.
+fn cause_of(tried: &Result<Attempt<'_, '_>, Settled>) -> Option<Cause> {
+    refusal_of(tried).and_then(Refused::cause)
 }
 
 /// Returns how a message settles whose rows were not `recorded`, `None` when they
@@ -113,6 +129,31 @@ fn unrecorded(recorded: Result<bool, StoreError>) -> Option<Settled> {
         }
     }
     Some(Settled::Unrecorded)
+}
+
+/// Returns how a message settles whose results could not be settled.
+fn of_results(unsettled: correction::refusal::Unsettled) -> Settled {
+    match unsettled {
+        correction::refusal::Unsettled::Refused(refusal) => Settled::Results(refusal),
+        correction::refusal::Unsettled::Unstorable(fault) => fault.settled(),
+        correction::refusal::Unsettled::Upstream(refused) => Settled::Refused(refused),
+        correction::refusal::Unsettled::State(error) => {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "where the results of an order stand could not be read");
+            Settled::Unstored
+        }
+    }
+}
+
+/// Returns how a message settles whose documents, vaccinations or allergies could not be settled.
+fn of_known(unsettled: known::Unsettled) -> Settled {
+    match unsettled {
+        known::Unsettled::Refused(refusal) => Settled::Known(refusal),
+        known::Unsettled::Upstream(refused) => Settled::Refused(refused),
+        known::Unsettled::State(error) => {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "where the documents and vaccinations of a patient stand could not be read");
+            Settled::Unstored
+        }
+    }
 }
 
 /// Returns `settled` as its sender is told it, where `is_part` of the message was withdrawn
@@ -180,11 +221,12 @@ impl Face {
             Provenance::Message { key, .. } => Some(key),
             Provenance::EachResource => None,
         };
-        let settled = Box::pin(correction::stored::settle(
+        let settled = Box::pin(correction::settle::settle(
             &self.facade,
             &ingest,
             (message, &ready.bundle, &zones),
             (sender_of(routed), key, run),
+            (&ready.faults, self.failures.is_some()),
         ))
         .await;
         let known = known::settle(
@@ -225,14 +267,10 @@ impl Face {
                 judged.map_err(Settled::Refused)?;
             }
         }
-        let mut known = known.map_err(|unsettled| match unsettled {
-            known::Unsettled::Refused(refusal) => Settled::Known(refusal),
-            known::Unsettled::Upstream(refused) => Settled::Refused(refused),
-            known::Unsettled::State(error) => {
-                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "where the documents and vaccinations of a patient stand could not be read");
-                Settled::Unstored
-            }
-        })?;
+        if !repeated {
+            self.visit_waits(&ingest, &ready.bundle, key).await?;
+        }
+        let mut known = known.map_err(of_known)?;
         let unmapped = routed.mllp().unmapped_entries.into();
         Box::pin(self.look(&mut known, made, (ready, unmapped, run))).await?;
         if let Ok(settling) = &settled {
@@ -242,19 +280,24 @@ impl Face {
                 .await
                 .map_err(Settled::Refused)?;
         }
+        let mut settled = settled;
+        let mut held = Vec::new();
+        if repeated && let Ok(settling) = &settled {
+            let (before, since) = self.held_before(settling.held()).await?;
+            if let Some(refusal) = since {
+                held = before;
+                settled = Err(correction::refusal::Unsettled::Refused(refusal));
+            }
+        }
         let is_done = matches!(&settled, Ok(settling) if settling.is_taken_back());
         if repeated && changes && !is_done {
-            let first = correction::stored::Settling::repeated(&ready.bundle, settled);
+            let mut first = correction::stored::Settling::repeated(&ready.bundle, settled);
+            if !held.is_empty() {
+                first.hold_again(held);
+            }
             return Ok((first, known));
         }
-        let mut settling = settled.map_err(|unsettled| match unsettled {
-            correction::refusal::Unsettled::Refused(refusal) => Settled::Results(refusal),
-            correction::refusal::Unsettled::Upstream(refused) => Settled::Refused(refused),
-            correction::refusal::Unsettled::State(error) => {
-                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "where the results of an order stand could not be read");
-                Settled::Unstored
-            }
-        })?;
+        let mut settling = settled.map_err(of_results)?;
         if settling.meets() {
             let references = references_of(&settling.stated(&ready.bundle));
             let applied = settling
@@ -284,25 +327,16 @@ impl Face {
         let references = references_of(&ready.bundle);
         let of_message = (message, visit.as_ref());
         let made = || ready.ingest((&self.facade, client.clone()), &references, of_message);
-        let of_ready = (message, ready);
-        let mut tried = self.attempt(&made, of_ready, routed).await;
-        if cause_of(&tried) == Some(Cause::TakenOver) {
-            // Another message made the record of the patient meanwhile, so it is settled again.
+        let of_ready = (message, ready, visit.is_some());
+        let mut tried = Box::pin(self.attempts(&made, of_ready, routed)).await;
+        let parted =
+            refusal_of(&tried).and_then(|refused| self.parted((message, routed), ready, refused));
+        if let Some(parted) = parted {
+            // Nothing of the message is stored, so it is settled again without that result.
             self.let_go(&mut tried, ready).await;
-            tried = self.attempt(&made, of_ready, routed).await;
-        }
-        let unknown = cause_of(&tried) == Some(Cause::PatientUnknown);
-        if unknown {
-            self.let_go(&mut tried, ready).await;
-        }
-        match self
-            .since_registered(&ready.bundle, unknown, self.registration_wait)
-            .await
-        {
-            // Another message about the order may have come meanwhile, so it is settled again.
-            Ok(true) => tried = self.attempt(&made, of_ready, routed).await,
-            Ok(false) => {}
-            Err(settled) => return settled,
+            drop((tried, place));
+            let delivery = (message, peer, routed);
+            return Box::pin(self.taken(delivery, (&parted, visit), client, tally)).await;
         }
         let Attempt {
             results,
@@ -312,15 +346,16 @@ impl Face {
             arrived,
         } = match tried {
             Ok(attempt) => attempt,
-            Err(settled) => return settled,
+            Err(settled) => return Box::pin(self.dispute(message, settled)).await,
         };
-        tally.settled(&results, &known, &ready.bundle);
+        tally.settled(&results, &known, (message, &ready.bundle));
         let sent = (place, message, peer);
         match outcome {
             Ok(ingested) => {
                 tally.stored(&ingested);
                 tally.compare(message, &arrived);
                 tally.again.extend(results.unfound(&ingested));
+                tally.open.extend(results.misplaced(&ingested));
                 let known = (visit, results, known);
                 (self.kept((&ingest, ingested), known, sent, tally)).await
             }
@@ -329,8 +364,7 @@ impl Face {
                     && refused.cause() == Some(Cause::NothingMapped) =>
             {
                 let (mut place, message, peer) = sent;
-                let mut settled = Settled::Repeated;
-                let mut is_part = false;
+                let (mut settled, mut is_part) = (Settled::Repeated, false);
                 if results.whole() && results.takes_back() {
                     let sent = (place.take(), message, peer);
                     settled = self.taken_back(results, &ingest, sent).await;
@@ -338,6 +372,8 @@ impl Face {
                         return settled;
                     }
                     is_part = true;
+                } else {
+                    Box::pin(self.look_again(results)).await;
                 }
                 tally.compare(message, &arrived);
                 match Box::pin(self.allergies_alone(&mut known, &ingest)).await {
@@ -352,8 +388,7 @@ impl Face {
                 match visit {
                     Some(visit) => {
                         let (stored, sent) = ((&ingest, &ready.bundle), (place, message, peer));
-                        let settled = self.visited(visit, stored, sent, &refused).await;
-                        told_after(is_part, settled)
+                        told_after(is_part, self.visited(visit, stored, sent, &refused).await)
                     }
                     None => settled,
                 }
@@ -379,6 +414,42 @@ impl Face {
         }
     }
 
+    /// Attempts to commit the message `of_ready` through an ingest `made` for each
+    /// question, and once more when another message made the record of the patient meanwhile,
+    /// or its registration arrived.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Face::attempt`] and of `Face::since_registered`.
+    async fn attempts<'i>(
+        &self,
+        made: &(impl Fn() -> Ingest<'i> + Sync),
+        of_ready: (&Message, &Ready, bool),
+        routed: &Routed,
+    ) -> Result<Attempt<'_, 'i>, Settled> {
+        let ready = of_ready.1;
+        let mut tried = self.attempt(made, of_ready, routed).await;
+        if cause_of(&tried) == Some(Cause::TakenOver) {
+            // Another message made the record of the patient meanwhile, so it is settled again.
+            self.let_go(&mut tried, ready).await;
+            tried = self.attempt(made, of_ready, routed).await;
+        }
+        let unknown = cause_of(&tried) == Some(Cause::PatientUnknown);
+        if unknown {
+            self.let_go(&mut tried, ready).await;
+        }
+        match self
+            .since_registered(&ready.bundle, unknown, self.registration_wait)
+            .await
+        {
+            // Another message about the order may have come meanwhile, so it is settled again.
+            Ok(true) => tried = self.attempt(made, of_ready, routed).await,
+            Ok(false) => {}
+            Err(settled) => return Err(settled),
+        }
+        tried
+    }
+
     /// Lets go of all that `tried`, which committed nothing of the message that is
     /// `ready`, claims: it is settled again.
     async fn let_go(&self, tried: &mut Result<Attempt<'_, '_>, Settled>, ready: &Ready) {
@@ -394,6 +465,8 @@ impl Face {
     ///
     /// Where the CDR refuses the content, or the change of an allergy that stands, the
     /// message is committed once more without it, so that an allergy holds up nothing else.
+    /// Where the CDR holds an earlier delivery of it, it is finished from that one.
+    /// `visited` says that it is about a visit the bridge keeps.
     ///
     /// # Errors
     ///
@@ -401,20 +474,24 @@ impl Face {
     pub(super) async fn attempt<'i>(
         &self,
         made: &(impl Fn() -> Ingest<'i> + Sync),
-        (message, ready): (&Message, &Ready),
+        (message, ready, visited): (&Message, &Ready, bool),
         routed: &Routed,
     ) -> Result<Attempt<'_, 'i>, Settled> {
         let (results, mut known) = self
             .results(made, (message, ready), (routed, Run::Delivery))
             .await?;
+        let held = (results.held(), correction::held::OTHERS_KEPT);
+        self.list_held(message, held).await?;
         let unmapped = routed.mllp().unmapped_entries.into();
         let stated = results.stated(&ready.bundle);
         // A report reads its results through its references, so these say what is stated too.
         let references = references_of(&stated);
+        // Results are told apart by their own rows.
+        let finishes = !results.has_results();
         let commit = |ingest: Ingest<'i>| {
             let (references, stated) = (&references, &stated);
             async move {
-                let ingest = ingest.with_references(references);
+                let ingest = ingest.with_references(references).finishing(finishes);
                 let committed = ingest.ingest_bundle(stated, unmapped, &ready.provenance);
                 Box::pin(committed).await
             }
@@ -424,6 +501,25 @@ impl Face {
             && known.without_allergies(refused)
         {
             outcome = commit(known.apply_to(results.apply_to(made()))).await;
+        }
+        if finishes && let Err(refused) = &outcome {
+            let asked = made();
+            let earlier = self.earlier_of(refused, &asked, (&known, ready, visited));
+            match Box::pin(earlier).await? {
+                Ok(None) => {}
+                Ok(Some(earlier)) => {
+                    known.take_back(&ready.underway).await?;
+                    let ingest = known.apply_to(results.apply_to(made()));
+                    let ingest = ingest.with_references(&references);
+                    let (key, earlier) = (&ready.provenance, earlier.as_ref());
+                    let bound = ingest.finish_bundle(&stated, unmapped, key, earlier);
+                    outcome = Box::pin(bound).await;
+                    if let Ok(ingested) = &outcome {
+                        known.tell(ingested);
+                    }
+                }
+                Err(unknown) => outcome = Err(unknown),
+            }
         }
         self.in_part(ready, outcome.as_ref().err()).await?;
         let applied = || known.apply_to(results.apply_to(made()));
@@ -485,9 +581,41 @@ impl Face {
         Err(Settled::Known(Box::new(refusal)))
     }
 
+    /// Refuses the change or the withdrawal of a visit by `ingest` while a person has to
+    /// decide in whose record it belongs, but for a message `key` names that was stored
+    /// before. `bundle` is what its maps wrote.
+    ///
+    /// # Errors
+    ///
+    /// Returns that refusal, and those of a store or an identity source that does not answer.
+    async fn visit_waits(
+        &self,
+        ingest: &Ingest<'_>,
+        bundle: &Value,
+        key: Option<&MessageKey>,
+    ) -> Result<(), Settled> {
+        let patients = of_kind(bundle, "Patient");
+        let Some((_, _, patient)) = patients.first() else {
+            return Ok(());
+        };
+        let Err(refused) = ingest.touches_only_its_own(patient).await else {
+            return Ok(());
+        };
+        if let Some(key) = key
+            && self.stored_before(bundle, key).await?
+        {
+            return Ok(());
+        }
+        Err(Settled::Refused(refused))
+    }
+
     /// Whether an earlier delivery of the message `key` names, whose maps wrote
     /// `bundle`, was stored.
-    async fn stored_before(&self, bundle: &Value, key: &MessageKey) -> Result<bool, Settled> {
+    pub(super) async fn stored_before(
+        &self,
+        bundle: &Value,
+        key: &MessageKey,
+    ) -> Result<bool, Settled> {
         let entries = bundle.get("entry").and_then(Value::as_array);
         for position in 0..entries.map_or(0, <[Value]>::len) {
             let found = self.facade.store().consumed(&key.entry(position)).await;
@@ -536,7 +664,7 @@ impl Face {
     }
 
     /// Records what `ingested` committed through `ingest`, and what it did to the visit.
-    /// Notes in `tally` what of it may stand in the record twice.
+    /// Notes in `tally` what of it a person has to look at.
     pub(super) async fn kept(
         &self,
         (ingest, ingested): (&Ingest<'_>, Ingested),
@@ -554,18 +682,20 @@ impl Face {
             return Settled::Unrecorded;
         }
         let settled = known.settled(Some(&ingested));
-        let mut twice = Vec::new();
+        let disputes = results.in_dispute();
+        let mut look_at = Vec::new();
         let recorded = match results
             .record((&self.facade, ingest), Some(&ingested))
             .await
         {
-            Ok(true) => known.record(&self.facade, &ingested, &mut twice).await,
+            Ok(true) => known.record(&self.facade, &ingested, &mut look_at).await,
             other => other,
         };
-        tally.twice(twice);
+        tally.look_at(look_at);
         if let Some(settled) = unrecorded(recorded) {
             return settled;
         }
+        Box::pin(self.bring_in_line(disputes)).await;
         Box::pin(self.close(&settled, STORED)).await;
         if let Some(visit) = visit
             && let Err(fault) = visit.remember(&self.facade, Some(&ingested)).await
@@ -664,8 +794,12 @@ impl Face {
             tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a withdrawn result is not acknowledged: its import record could not be stored");
             return Settled::Unrecorded;
         }
+        let disputes = results.in_dispute();
         match results.record((&self.facade, ingest), None).await {
-            Ok(true) => Settled::Registered { untaken: 0 },
+            Ok(true) => {
+                Box::pin(self.bring_in_line(disputes)).await;
+                Settled::Registered { untaken: 0 }
+            }
             Ok(false) => Settled::Unrecorded,
             Err(error) => {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a withdrawn result is not acknowledged: that it is taken back could not be stored");

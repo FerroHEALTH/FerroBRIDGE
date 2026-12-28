@@ -151,7 +151,10 @@ pub(super) fn about(
         // The value alone tells them apart, so it is the whole of it and of one result.
         left.retain(|(_, _, stored)| unit.can_name(stored));
         match left.as_slice() {
-            [one] => Some(*one).filter(|(_, _, stored)| unit.said.value == stored.value),
+            [one] => Some(*one).filter(|(_, _, stored)| {
+                let said = unit.said.wording();
+                said.is_same_value(stored.wording())
+            }),
             _ => None,
         }
     };
@@ -212,9 +215,9 @@ pub(super) fn is_lost(
         })
 }
 
-/// Whether the result `one`, which corrects none and of whose report the message says
-/// `said`, is stored beside the same one among `lost`, the results of its patient that were
-/// stored and not found again. `held` is the report among `known` that holds it.
+/// Returns the type and the id of each report of `lost`, the results of its patient that
+/// were stored and not found again, beside whose same one the result `one` is stored. A
+/// correction stands beside none. The message says `said` of its report. `held` is the report among `known` that holds it.
 ///
 /// One of another time or specimen is a result of its own, as beside one that was found,
 /// and so is one of another device that agrees. A copy that its own message left is no
@@ -222,19 +225,28 @@ pub(super) fn is_lost(
 ///
 /// # Errors
 ///
-/// Returns the refusal of one that the lost result, if it were found, would refuse.
+/// Returns the refusal of one that corrects a lost result, and of one that the lost result,
+/// if it were found, would refuse.
 // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
 pub(super) fn stands_beside_lost(
     (lost, known): (&[Report], &[Report]),
     held: Option<&Report>,
     (test, said): (&Digest, &Frame),
     one: &Sent<'_>,
-) -> Result<bool, Unsettled> {
+) -> Result<BTreeSet<(String, String)>, Unsettled> {
+    let mut beside = BTreeSet::new();
+    if one.corrects() {
+        let is_lost = is_lost((lost, known), held, (test, said), &one.unit);
+        return if is_lost {
+            Err(one.refused(Why::Unfound))
+        } else {
+            Ok(beside)
+        };
+    }
     if held.is_some_and(|held| held.frame.takes(said)) {
-        return Ok(false);
+        return Ok(beside);
     }
     let unit = &one.unit;
-    let mut is_beside = false;
     for found in of_test(lost, (test, unit)) {
         let (_, report, stored) = found;
         let is_own =
@@ -245,10 +257,10 @@ pub(super) fn stands_beside_lost(
         let unfound = |_refusal| one.refused(Why::Unfound);
         if !is_apart(stored, &unit.said).map_err(unfound)? {
             decide(stored, &unit.said).map_err(unfound)?;
-            is_beside = true;
+            beside.insert((report.kind.clone(), report.id.clone()));
         }
     }
-    Ok(is_beside)
+    Ok(beside)
 }
 
 /// Whether the withdrawal `unit`, which is `about` one of `known` or of `gone`, can mean
@@ -317,7 +329,8 @@ mod tests {
 
     use super::{About, about, is_carried_out, is_lost, late, means_lost};
     use crate::hl7v2::correction::fault::Fault;
-    use crate::hl7v2::correction::plan::{Said, Status};
+    use crate::hl7v2::correction::plan::Said;
+    use crate::hl7v2::correction::plan::status::Status;
     use crate::hl7v2::correction::read::{Unit, Written};
     use crate::hl7v2::correction::sent::Sent;
     use crate::identity::placed::Digest;
@@ -352,14 +365,17 @@ mod tests {
             id: String::from("one"),
             frame,
             version: None,
+            sign: None,
             withdrawn_by: BTreeSet::new(),
             results: vec![Stored {
                 what: Digest::of(b"potassium"),
                 apart: None,
                 value: digest(value),
                 number: digest(value),
+                quantities: None,
                 verified: BTreeMap::new(),
                 pending: BTreeMap::new(),
+                disputed: BTreeMap::new(),
                 content: BTreeSet::new(),
                 mark: Mark::default(),
                 finality: Finality::Final,
@@ -398,6 +414,9 @@ mod tests {
                 values: digest(value).into_iter().collect(),
                 verified: BTreeMap::new(),
                 number: digest(value),
+                is_bare: false,
+                fills: Vec::new(),
+                quantities: None,
                 clears: false,
                 content: BTreeSet::new(),
                 mark: Mark::default(),
@@ -568,6 +587,7 @@ mod tests {
         let written = |value: &str, written, number| {
             let mut unit = unit(value, 20, false);
             (unit.written, unit.said.number) = (written, number);
+            unit.said.is_bare = written == Written::Bare;
             unit
         };
         let words = written("withdrawn", Written::Words, None);
@@ -594,6 +614,22 @@ mod tests {
             found(&text, &[], &said, &words),
             "a text stands, and this is another"
         );
+    }
+
+    #[test]
+    fn a_number_that_stands_without_a_unit_is_the_one_a_withdrawal_names_with_it() {
+        let stands = [report(frame("08", ""), "5.4", 10)];
+        let with_unit = |number: &str| {
+            let mut unit = unit(&format!("{number} mmol/L"), 20, false);
+            unit.said.fills = digest(number).into_iter().collect();
+            unit.said.number = digest(number);
+            unit
+        };
+        let said = frame("08", "");
+        let taken_back = found(&stands, &[], &said, &with_unit("5.4"));
+        assert_eq!(Ok(About::Standing(0)), taken_back);
+        let another = found(&stands, &[], &said, &with_unit("9.8"));
+        assert_eq!(Err(Fault::Unclear), another, "another number");
     }
 
     #[test]

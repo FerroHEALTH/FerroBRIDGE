@@ -18,7 +18,13 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 
-#[cfg(feature = "laboratory")]
+#[cfg(any(
+    feature = "discharge",
+    feature = "dispensation",
+    feature = "laboratory",
+    feature = "prescription"
+))]
+#[macro_use]
 mod accounted;
 #[cfg(any(feature = "imaging", feature = "discharge", feature = "vaccination"))]
 mod left_out;
@@ -325,7 +331,7 @@ pub const MPD: Project = Project {
         shipped!("mpd", "ferrobridge_medication.v1.yml"),
         shipped!("mpd", "ferrobridge_eu_mpd_dispense.yml"),
     ],
-    accounted: &[],
+    accounted: accounted::PRESCRIPTION,
     followed: &[],
     left_out: &[],
     slices: &[],
@@ -449,6 +455,7 @@ pub const LABORATORY: Project = Project {
         shipped!("laboratory", "ferrobridge_laboratory_test_analyte.v1.yml"),
         shipped!("laboratory", "ferrobridge_specimen.v1.yml"),
         shipped!("laboratory", "ferrobridge_eu_laboratory_result.yml"),
+        shipped!("laboratory", "ferrobridge_eu_laboratory_panels.yml"),
         shipped!("laboratory", "ferrobridge_eu_laboratory_analyte.yml"),
         shipped!("laboratory", "ferrobridge_eu_laboratory_specimen.yml"),
         shipped!("laboratory", "ferrobridge_eu_lab_composition.context.yml"),
@@ -591,7 +598,7 @@ pub const HDR: Project = Project {
     ],
     // NOTE: no specification governs this: our own design; every section and every element of an entry
     // but its identity, subject, encounter (the stay the context carries) and choice elements is accounted.
-    accounted: &[
+    accounted: medication_request![
         "Composition.section",
         "Condition.extension",
         "Condition.modifierExtension",
@@ -635,36 +642,6 @@ pub const HDR: Project = Project {
         "Procedure.focalDevice",
         "Procedure.usedReference",
         "Procedure.usedCode",
-        "MedicationRequest.extension",
-        "MedicationRequest.modifierExtension",
-        "MedicationRequest.identifier",
-        "MedicationRequest.status",
-        "MedicationRequest.statusReason",
-        "MedicationRequest.intent",
-        "MedicationRequest.category",
-        "MedicationRequest.priority",
-        "MedicationRequest.doNotPerform",
-        "MedicationRequest.supportingInformation",
-        "MedicationRequest.authoredOn",
-        "MedicationRequest.requester",
-        "MedicationRequest.performer",
-        "MedicationRequest.performerType",
-        "MedicationRequest.recorder",
-        "MedicationRequest.reasonCode",
-        "MedicationRequest.reasonReference",
-        "MedicationRequest.instantiatesCanonical",
-        "MedicationRequest.instantiatesUri",
-        "MedicationRequest.basedOn",
-        "MedicationRequest.groupIdentifier",
-        "MedicationRequest.courseOfTherapyType",
-        "MedicationRequest.insurance",
-        "MedicationRequest.note",
-        "MedicationRequest.dosageInstruction",
-        "MedicationRequest.dispenseRequest",
-        "MedicationRequest.substitution",
-        "MedicationRequest.priorPrescription",
-        "MedicationRequest.detectedIssue",
-        "MedicationRequest.eventHistory",
     ],
     followed: &[],
     left_out: left_out::HDR_LEFT_OUT,
@@ -808,6 +785,7 @@ pub const ANNEX_X: Project = Project {
         shipped!("annex-x", "ferrobridge_specimen.v1.yml"),
         shipped!("annex-x", "ferrobridge_eu_laboratory_result.yml"),
         shipped!("annex-x", "ferrobridge_eu_laboratory_analyte.yml"),
+        shipped!("annex-x", "ferrobridge_eu_laboratory_observation_alone.yml"),
         shipped!("annex-x", "ferrobridge_eu_laboratory_specimen.yml"),
         shipped!(
             "annex-x",
