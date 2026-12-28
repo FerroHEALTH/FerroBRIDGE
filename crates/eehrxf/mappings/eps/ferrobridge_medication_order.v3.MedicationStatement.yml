@@ -66,6 +66,7 @@ mappings:
     with:
       fhir: "$resource.basedOn"
       openehr: "$archetype/protocol[at0005]/items[at0004]"
+      type: "NONE"
     fhirCondition:
       targetRoot: "$resource.basedOn"
       targetAttribute: "type"
@@ -80,6 +81,8 @@ mappings:
 
         - name: "orderType"
           unidirectional: "openEHR->fhir"
+          with:
+            fhir: "$fhirRoot"
           manual:
             - name: "medicationRequest"
               fhir:
@@ -93,6 +96,7 @@ mappings:
     with:
       fhir: "$resource.basedOn"
       openehr: "$archetype"
+      type: "NONE"
     openehrCondition:
       targetRoot: "$archetype"
       targetAttribute: "protocol[at0005]/items[at0004]"
@@ -105,6 +109,8 @@ mappings:
             openehr: "$archetype/uid"
 
         - name: "entryType"
+          with:
+            fhir: "$fhirRoot"
           manual:
             - name: "medicationRequest"
               fhir:

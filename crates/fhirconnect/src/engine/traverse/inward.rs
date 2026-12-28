@@ -36,7 +36,7 @@ use crate::tree::element::Table;
 /// A run that builds its composition carries its losses itself
 /// ([`Outcome::warnings`]) and adds none.
 ///
-/// A section inside another one is read like any section ([`Lifted`]).
+/// A section inside another one is read like any section.
 ///
 /// # Errors
 ///

@@ -895,10 +895,11 @@ ordering provider (ORC-12, OBR-16) of a message without results. The ordering pr
 the operator who keyed in the event (EVN-5) and a device that sends its own results are not
 ([HL7 v2](../operate/hl7v2-face.md)).
 
-A received patient summary (`eps`) or laboratory report is stored with the author it names as its
-composer. Of a person and organisations or devices the person is the composer, and the answer names the
-others as not stored. A document by two persons is refused, since a record has one composer and nothing
-says which of them it is.
+A received laboratory report is stored with the author it names as its composer. Of a person and
+organisations or devices the person is the composer, and the answer names the others as not stored. A
+document by two persons is refused, since a record has one composer and nothing says which of them it is. A
+received patient summary (`eps`) or vaccination card (`euvac`) is refused whole: these mappings only read a
+record.
 
 The mapping of the hospital discharge report (`hdr`) does not map a received `Composition.author` into
 the record. Such a document reads back with an `unknown` author, also when it named one.

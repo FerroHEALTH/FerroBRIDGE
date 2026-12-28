@@ -78,6 +78,7 @@ pub(crate) fn numbered(order: &str) -> Result<String, Box<dyn Error>> {
 }
 
 /// `order` with its second medicine stopped, as a new version of it states.
+#[cfg(feature = "patient-summary")]
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"

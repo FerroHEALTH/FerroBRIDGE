@@ -42,9 +42,6 @@ const SECTIO: [&str; 3] = [
     "2025-02-10T11:48:00+02:00",
 ];
 
-/// The practitioner the author of the patient summary example is.
-const SUMMARY_AUTHOR: &str = "Dr. Hel Ping";
-
 /// The time every run is stamped with.
 const NOW: &str = "2026-12-28T09:00:00Z";
 
@@ -289,38 +286,33 @@ fn a_procedure_in_a_section_inside_another_one_is_stored_with_its_period()
         "Bundle-bundle-swart.json",
         &crate::discharge_mapped::mapping()?,
     )?;
+    // NOTE: AM Release-2.3.0, Archetype Identification: an ADL 2 archetype id carries its full version.
+    let is_procedure = |entry: &&Value| {
+        entry["archetype_node_id"]
+            .as_str()
+            .and_then(|node| node.strip_prefix("openEHR-EHR-ACTION.procedure.v1"))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    };
     let procedures: Vec<&Value> = composition["content"]
         .as_array()
         .into_iter()
         .flatten()
         .flat_map(|section| section["items"].as_array().into_iter().flatten())
-        .filter(|entry| entry["archetype_node_id"] == "openEHR-EHR-ACTION.procedure.v1")
+        .filter(is_procedure)
         .collect();
     let [procedure] = procedures.as_slice() else {
-        return Err(format!("{} procedures are stored", procedures.len()).into());
+        return Err(format!(
+            "{} procedures are stored: {}",
+            procedures.len(),
+            composition["content"]
+        )
+        .into());
     };
     let written = procedure.to_string();
     for stated in SECTIO {
         if !written.contains(stated) {
             return Err(format!("{stated} is not stored: {written}").into());
         }
-    }
-    Ok(())
-}
-
-#[test]
-fn the_author_a_patient_summary_names_is_its_composer() -> Result<(), Box<dyn Error>> {
-    let composition = stored(
-        eps_package(),
-        "Bundle-Instance-Bundle-1a24e60d-9b12-4109-a50a-07249a4f21c3.json",
-        &crate::eps_mapped::summary()?,
-    )?;
-    if composition["composer"]["name"] != SUMMARY_AUTHOR {
-        return Err(format!("the composer is {}", composition["composer"]).into());
-    }
-    let filled = composition["feeder_audit"]["feeder_system_item_ids"].to_string();
-    if filled.contains("/composer") {
-        return Err(format!("a stated author is named as filled in: {filled}").into());
     }
     Ok(())
 }
