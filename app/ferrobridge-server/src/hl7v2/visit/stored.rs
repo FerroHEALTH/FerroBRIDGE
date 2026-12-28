@@ -486,19 +486,15 @@ pub async fn due(
             Issuer::Sender { application, .. } => Some(application.to_owned()),
         },
     };
-    let before = read::prior(message, issuer, sender.1);
     let key = Key::of::<VisitRecord>(facade.store(), issuer, number);
     let held = placed::read::<VisitRecord>(facade.store(), &key).await?;
-    let mut prior = None;
-    if let Trigger::Reclass { admits } = trigger
-        && let Some(field) = read::renumbered(message, held.is_some())
-    {
-        let Some((issuer, number)) = before.filter(|_| admits && field == read::PRIOR_VISIT) else {
-            return Err(Fault::Refused(Refusal::Renumbered(field)));
-        };
-        let key = Key::of::<VisitRecord>(facade.store(), issuer, number);
-        prior = Prior::held(facade, key).await?;
-    }
+    let prior = before(
+        facade,
+        message,
+        (trigger, held.is_some()),
+        (issuer, sender.1),
+    )
+    .await?;
     let mut said = read::said(message, trigger, zones)?;
     let ward = encounter::visit_field(message, 3).map(|place| encounter::parts(message, place));
     said.ward =
@@ -569,6 +565,33 @@ pub async fn due(
         .filter(|(next, event)| moments::takes(next, event))
         .and_then(|_taken| read::event_hour(message));
     Ok(Some(due))
+}
+
+/// Returns what the bridge holds of the visit whose patient `message` gives another number,
+/// `None` when it gives none or that visit is over. `issuer` assigned its PV1-19.
+///
+/// # Errors
+///
+/// Returns [`Refusal::Renumbered`] for any but an admission (A06) that names the visit
+/// before (MRG-5), and [`Fault::State`] when the state cannot be read.
+async fn before(
+    facade: &Facade,
+    message: &Message,
+    (trigger, is_known): (Trigger, bool),
+    (issuer, facility): (Issuer<'_>, &str),
+) -> Result<Option<Prior>, Fault> {
+    let Trigger::Reclass { admits } = trigger else {
+        return Ok(None);
+    };
+    let Some(field) = read::renumbered(message, is_known) else {
+        return Ok(None);
+    };
+    let is_admission = admits && field == read::PRIOR_VISIT;
+    let (issuer, number) = read::prior(message, issuer, facility)
+        .filter(|_| is_admission)
+        .ok_or(Fault::Refused(Refusal::Renumbered(field)))?;
+    let key = Key::of::<VisitRecord>(facade.store(), issuer, number);
+    Ok(Prior::held(facade, key).await?)
 }
 
 /// Refuses to withdraw a composition whose latest version the bridge did not
