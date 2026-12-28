@@ -312,8 +312,8 @@ No specification governs this: it is FerroBRIDGE's own design.
 One `INSTRUCTION.medication_order.v3` can hold several medicines, each an activity. Each is a
 `MedicationRequest` or a `MedicationStatement` of its own. Its id is made of the composition uid, the
 place of the order in the composition, the number of the order (`at0004`) or else the `uid` of its entry,
-and the medicine: its code with the words beside it, or its name where it has no code. The `Medication` it references has an id made in
-the same way.
+and the medicine: its code with the words beside it, or its name where it has no code. The `Medication`
+it references has an id made in the same way.
 
 Each medicine also names its order:
 
@@ -344,10 +344,12 @@ the patient again, and compare by `id`:
   record under that id. Take it out of the list, and take what the search gives in its place.
 
 An id gets lost, and the medicine a new one, when its code, its name or the words beside its code change,
-when the number of the
-order changes, when the same medicine is added to the order a second time, and when an order of one
-gets a second medicine or an order of several is left with one. Two lines of one medicine, such as a
+when the number of the order changes, when the same medicine is added to the order a second time, and
+when an order of one gets a second medicine or an order of several is left with one. Two lines of one medicine, such as a
 dose that is built up, have ids made of all they hold, so a changed line gets a new id.
+
+An application that writes a new `uid` on the order in each version, and gives the order no number, gives
+its medicines new ids in each version. Give the order a number.
 
 An id never comes to name a medicine of another code or name in an order of several. **An order of one**
 has the id of its entry, which names whatever medicine the order holds, and the place of an order moves
