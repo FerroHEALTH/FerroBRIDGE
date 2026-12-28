@@ -49,7 +49,7 @@ pub(in crate::hl7v2) struct Twice {
 fn is_later(resource: &Value, holder: &Holder) -> bool {
     let day = resource.get("occurrenceDateTime").and_then(Value::as_str);
     let day = day.and_then(|time| time.get(..10)?.parse::<Date>().ok());
-    let came = holder.since.to_zoned(TimeZone::UTC).date();
+    let came = TimeZone::UTC.to_datetime(holder.since).date();
     day.zip(came.tomorrow().ok())
         .is_some_and(|(day, last)| day > last)
 }

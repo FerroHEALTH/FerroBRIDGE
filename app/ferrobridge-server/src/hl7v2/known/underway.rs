@@ -684,11 +684,11 @@ mod tests {
         let key = Key::of_name::<Underway>(store.as_ref(), "a letter");
         let written = placed::write(store.as_ref(), &key, &row, None).await;
         assert!(written.expect("writes"));
-        let names = BTreeSet::from([String::from("a letter")]);
+        let letter = BTreeSet::from([String::from("a letter")]);
         let told = async |held: &Held, ended| {
             let taken = held.take(&client(), "a letter", Instant::now()).await;
             assert!(taken.expect("the store answers").is_none(), "it is free");
-            let let_go = held.let_go(&names);
+            let let_go = held.let_go(&letter);
             held.release(ended).await;
             let named = let_go.into_iter().filter_map(|one| one.message);
             named.map(|one| one.control).collect::<Vec<_>>()
