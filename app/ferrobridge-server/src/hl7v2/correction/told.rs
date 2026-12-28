@@ -8,13 +8,14 @@ use std::collections::BTreeSet;
 use ferrobridge_hl7v2::parse::Location;
 use fhir_types::codec::Value;
 
-use super::answer::{Aside, DEVICE_LEFT_OUT, NOT_FOUND_AGAIN};
+use super::answer::{Aside, DEVICE_LEFT_OUT, NOT_FOUND_AGAIN, REMARK_BESIDE, REMARK_REPLACED};
 use super::bundle::{corrected, listed, of_kind, open_results};
 use super::listed::Replaced;
 use super::recorded::unfound;
 use super::sent::Sent;
 use super::stored::{REPORT, RESULT, Settling};
 use crate::facade::ingest::Ingested;
+use crate::facade::ingest::remarks::Remarked;
 use crate::hl7v2::pending::Listing;
 use crate::hl7v2::status::{CORRECTED_UNFINISHED, UNFINISHED};
 use crate::identity::result::Report;
@@ -104,6 +105,22 @@ impl Settling<'_> {
         let told = self.told.iter().chain(&self.again).cloned();
         let gone = self.parts_gone.iter().map(Replaced::told);
         told.chain(outranked).chain(gone).collect()
+    }
+
+    /// Returns the `fullUrl` of each report of `bundle`, the message's, that changes which
+    /// remarks on an order stand, with what its sender is told.
+    #[must_use]
+    pub fn remarked<'b>(&self, bundle: &'b Value) -> Vec<(&'b str, &'static str)> {
+        let reports = of_kind(bundle, REPORT).into_iter();
+        reports
+            .filter_map(|(place, url, _)| {
+                let why = match self.remarked.get(&place)? {
+                    Remarked::Beside => REMARK_BESIDE,
+                    Remarked::Replaced => REMARK_REPLACED,
+                };
+                Some((url, why))
+            })
+            .collect()
     }
 
     /// Returns what the message means for the texts of pending results the queue lists.

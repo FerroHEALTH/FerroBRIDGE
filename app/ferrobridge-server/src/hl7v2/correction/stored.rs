@@ -43,6 +43,7 @@ use super::withdrawn::{Emptied, TakenAgain, TakenBack};
 use crate::facade::Facade;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::nodes::Correction;
+use crate::facade::ingest::remarks::Remarked;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, UnmappedEntries, Update};
 use crate::hl7v2::collection;
 use crate::hl7v2::known::open::Open;
@@ -113,6 +114,8 @@ pub struct Settling<'f> {
     /// What became of the results that stood without a time and come again with one,
     /// with the places of them.
     pub(super) again: Vec<Aside>,
+    /// What the message does to the remarks on a report that stand, by the entry of the report.
+    pub(super) remarked: BTreeMap<usize, Remarked>,
     /// The results that are not final and meet one that is.
     pub(super) outranked: Vec<Outranked>,
     /// The entries of the results the message takes back, and of the reports that hold
@@ -799,6 +802,8 @@ impl<'f> Settling<'f> {
             self.left_out
                 .extend(if superseded { found.new } else { found.unkept });
             if found.changes && !superseded {
+                self.remarked
+                    .extend(found.remarked.map(|remarked| (place, remarked)));
                 continue;
             }
             if let Some(addition) = self.additions.remove(&place) {

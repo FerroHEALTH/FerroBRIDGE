@@ -70,6 +70,12 @@ pub(super) const KEPT_BESIDE: &str = "this test gives no result (OBX-11 `X`) and
 /// a value that was not final.
 pub(super) const PRELIMINARY_ENDED: &str = "this test gives no result (OBX-11 `X`), so the value that was not final and what was said beside it no longer stand: the version before this one still shows them. If a value holds, send it with OBX-11 `F`";
 
+/// What the sender is told of a remark on an order that joins the one of an earlier message.
+pub(super) const REMARK_BESIDE: &str = "the record holds a remark (NTE) on this order from an earlier message, and this message brings a part of the order alone: both remarks stand. When the earlier one does not hold, correct the record by hand";
+
+/// What the sender is told of an order whose earlier remark goes with the report it replaces.
+pub(super) const REMARK_REPLACED: &str = "this message has the whole order and its report takes the place of the earlier one, so a remark (NTE) on the order that is not in this message no longer stands: the version before this one still shows it. When it still holds, send it with the order";
+
 /// Returns the reason code and the reason of results refused for `why`.
 pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str) {
     match why {

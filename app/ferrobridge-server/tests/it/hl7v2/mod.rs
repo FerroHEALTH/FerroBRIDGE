@@ -205,6 +205,9 @@ const OF_ALLERGIES: [[&str; 3]; 6] = [
     ],
 ];
 
+/// A concept map the stub does not hold, so it refuses each question about it.
+pub(crate) const MAP_NOT_HELD: &str = "https://example.org/fhir/ConceptMap/not-held";
+
 /// A terminology server loaded with [`TRANSLATED`], [`COMPLETIONS`] and
 /// [`OF_ALLERGIES`], alone or in a `batch`. Every other translation states no match, and
 /// every other code is not found.
@@ -246,6 +249,10 @@ impl Respond for Tables {
                 };
                 let looked_up = terminology::lookup_body(of, display, None, &[], &[]);
                 return (200, terminology::parameters_resource(&looked_up));
+            }
+            if url == MAP_NOT_HELD {
+                let absent = terminology::outcome_body("not-found", None, "no such concept map");
+                return (404, absent);
             }
             let found = TRANSLATED
                 .iter()

@@ -27,6 +27,7 @@ mod moved;
 mod none;
 mod partly;
 mod pending;
+mod remarked;
 mod resent;
 mod specimens;
 mod statuses;

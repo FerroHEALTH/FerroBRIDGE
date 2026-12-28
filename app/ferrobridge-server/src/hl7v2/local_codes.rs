@@ -1,21 +1,23 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The tests a message names by a code without a coding system (OBX-3, OBR-4).
+//! The tests a message names by a code of its sender alone (OBX-3, OBR-4): one without a
+//! coding system, or with `L`, the name HL7 has for a local one.
 //!
 //! Many laboratories send their own code and a name, such as `K^Kalium`. The code means
 //! something at that sender alone, so it is kept under a coding system of that sender: the
 //! one its source names, or else [`LOCAL_CODES`] with the names of the sender. It is never
-//! taken for a code of LOINC or of another sender. A concept map of the site on the
-//! terminology server translates it, and then the code of the map comes first and the
-//! sender's own stays beside it. The bridge holds no list of tests.
+//! taken for a code of LOINC or of another sender, as `L` alone would be. A concept map of
+//! the site on the terminology server translates it, and then the code of the map comes
+//! first and the sender's own stays beside it. The bridge holds no list of tests.
 //!
 //! No specification says what a receiver does with such a code: our own design.
 // NOTE: HL7 v2.5.1 §2.A.1.6: a coding system that is absent "will be taken to mean the
 // locally-defined system"; HL7 table 0396, `L`: "Locally defined codes for purpose of sender or
 // receiver".
 
-use std::collections::BTreeMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::parse::{Location, Message, Segment};
 use fhir_types::codec::Value;
@@ -26,8 +28,10 @@ use fhirconnect::engine::terminology::{SAME, TerminologyError, accepted, request
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::checked::Checked;
+use crate::hl7v2::correction::answer::Aside;
 use crate::hl7v2::edit::{entries_of, resource_of};
 use crate::hl7v2::kept::sender_of;
+use crate::hl7v2::known::open::Open;
 use crate::hl7v2::said::component;
 use crate::hl7v2::{Face, Routed, origin};
 use crate::inbound::resolve::encoded;
@@ -38,6 +42,9 @@ use crate::terminology::{Direction, refused_question};
 /// the site. The sending application (MSH-3) follows, and the facility (MSH-4) when the
 /// sender names one.
 const LOCAL_CODES: &str = "https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local";
+
+/// The coding system that names a local code (HL7 table 0396).
+const LOCAL: &str = "L";
 
 /// The fields that name a test: that of a result and that of an order.
 const TESTS: [(&str, usize); 2] = [("OBX", 3), ("OBR", 4)];
@@ -51,10 +58,34 @@ const WITHOUT_SYSTEM: &str = "this test has a code and names no coding system, s
 /// What the sender is told of a test the concept map of the site does not translate.
 const UNTRANSLATED: &str = "the concept map of the receiving site has no single answer for the code of this test, so the test has the code and the name of the sender alone";
 
+/// What the sender is told of a test the terminology server was asked about in vain.
+const UNANSWERED: &str = "the terminology server did not take the question for the concept map of the receiving site, so the test has the code and the name of the sender alone. The receiving site has to look at it";
+
+/// What the failures queue says of a source whose tests are not translated.
+const LOOK_AT_THE_MAP: &str = "OBX-3, OBR-4: the terminology server did not take the question for the concept map of this source (`test_concept_map`), or the bridge has no terminology server, so tests are stored with the code of the sender alone: look whether the map is on the server under that URL and translates from the system of the source (`test_code_system`). A test that is stored meanwhile gets the code of the map only with a correction (OBX-11 `C`)";
+
+/// What the concept map of a site says of the codes of a message.
+#[derive(Debug, Default)]
+struct Translated {
+    /// What each code is translated to.
+    found: BTreeMap<String, Coding>,
+    /// The codes whose question the terminology server refused.
+    refused: BTreeSet<String>,
+}
+
+/// The places of a message that have one code of its sender.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Own {
+    /// Those that name no coding system.
+    unnamed: Vec<Location>,
+    /// Those that name [`LOCAL`].
+    local: Vec<Location>,
+}
+
 impl Face {
-    /// Gives each test of the `checked` `message` that names no coding
-    /// system the one of the sender `routed`, with the translation of the site's concept
-    /// map before it, and notes in `tally` what the sender is told.
+    /// Gives each test of the `checked` `message` that has a code of the sender alone the
+    /// coding system of the sender `routed`, with the translation of the site's concept
+    /// map before it, and notes in `tally` what the sender and the site are told.
     ///
     /// # Errors
     ///
@@ -73,38 +104,32 @@ impl Face {
         }
         let mllp = routed.mllp();
         let system = system_of(mllp, sender_of(routed));
-        let tests = unnamed(message);
+        let tests = own(message);
         let codes = tests.keys().copied().collect();
         let translated = self.translated(mllp, &system, codes).await?;
-        name(&mut checked.bundle, &system, &translated);
-        let told = match (&mllp.test_code_system, &mllp.test_concept_map) {
-            (None, _) => Some(WITHOUT_SYSTEM),
-            (Some(_), Some(_)) => Some(UNTRANSLATED),
-            (Some(_), None) => None,
-        };
-        let left = tests
-            .iter()
-            .filter(|(code, _)| !translated.contains_key(**code));
-        let mut places: Vec<Location> = left.flat_map(|(_, places)| places).cloned().collect();
-        places.sort_by(|one, other| {
-            (&one.segment, one.sequence).cmp(&(&other.segment, other.sequence))
-        });
-        if let Some(why) = told.filter(|_| !places.is_empty()) {
-            tally.asides.push((places, why));
+        name(&mut checked.bundle, &system, &translated.found);
+        tally.asides.extend(told(tests, mllp, &translated));
+        if !translated.refused.is_empty() {
+            tally.open.push(Open {
+                key: format!("test-concept-map/{}", routed.source.id),
+                code: "test-map-unanswered",
+                reason: Cow::Borrowed(LOOK_AT_THE_MAP),
+                composition: None,
+            });
         }
         Ok(())
     }
 
-    /// Returns what the concept map of `mllp` makes of each of `codes` of `system`, without
-    /// those it has no answer for, or more than one.
+    /// Returns what the concept map of `mllp` makes of each of `codes` of `system`. A code
+    /// it has no answer for, or more than one, is in neither part.
     async fn translated(
         &self,
         mllp: &Mllp,
         system: &str,
         codes: Vec<&str>,
-    ) -> Result<BTreeMap<String, Coding>, Settled> {
+    ) -> Result<Translated, Settled> {
         let Some(map) = mllp.test_concept_map.as_deref() else {
-            return Ok(BTreeMap::new());
+            return Ok(Translated::default());
         };
         let coding = |code: &str| Coding {
             system: Some(Uri::from(system)),
@@ -120,11 +145,11 @@ impl Face {
             Ok::<_, TerminologyError>(answers.collect::<Vec<_>>())
         });
         let answers = run.await.map_err(|_unanswered| Settled::TableMaps)?;
-        let mut translated = BTreeMap::new();
+        let mut translated = Translated::default();
         for (code, answer) in codes.iter().zip(answers) {
             match answer {
                 Ok(Some(found)) if found.system.is_some() && found.code.is_some() => {
-                    translated.insert((*code).to_owned(), found);
+                    translated.found.insert((*code).to_owned(), found);
                 }
                 Ok(_) | Err(TerminologyError::Ambiguous { .. }) => {}
                 Err(error)
@@ -132,6 +157,7 @@ impl Face {
                         || refused_question(&error) =>
                 {
                     tracing::warn!(error = %crate::indicators::reason(&error), "the terminology server does not translate the codes of a sender's tests, so they stay as sent");
+                    translated.refused.insert((*code).to_owned());
                 }
                 Err(error) => {
                     tracing::warn!(error = %crate::indicators::reason(&error), "the terminology server did not say what the code of a test is");
@@ -143,8 +169,39 @@ impl Face {
     }
 }
 
-/// Returns the coding system of the codes that the sender `application` at `facility` uses
-/// without naming one.
+/// Returns what the sender is told of its `tests`, by code, that its source `mllp` gives no
+/// other one: each reason with the places it is about.
+fn told(tests: BTreeMap<&str, Own>, mllp: &Mllp, translated: &Translated) -> Vec<Aside> {
+    let mut told: BTreeMap<&'static str, Vec<Location>> = BTreeMap::new();
+    for (code, own) in tests {
+        let (why, local) = if mllp.test_code_system.is_none() {
+            // A sender that writes `L` names the system it means.
+            (WITHOUT_SYSTEM, Vec::new())
+        } else if translated.refused.contains(code) {
+            (UNANSWERED, own.local)
+        } else if mllp.test_concept_map.is_some() && !translated.found.contains_key(code) {
+            (UNTRANSLATED, own.local)
+        } else {
+            continue;
+        };
+        told.entry(why)
+            .or_default()
+            .extend(own.unnamed.into_iter().chain(local));
+    }
+    let mut told: Vec<Aside> = told
+        .into_iter()
+        .map(|(why, places)| (places, why))
+        .collect();
+    told.retain(|(places, _)| !places.is_empty());
+    for (places, _) in &mut told {
+        places.sort_by(|one, other| {
+            (&one.segment, one.sequence).cmp(&(&other.segment, other.sequence))
+        });
+    }
+    told
+}
+
+/// Returns the coding system of the own codes of the sender `application` at `facility`.
 fn system_of(mllp: &Mllp, (application, facility): (&str, &str)) -> String {
     if let Some(system) = &mllp.test_code_system {
         return system.clone();
@@ -157,32 +214,42 @@ fn system_of(mllp: &Mllp, (application, facility): (&str, &str)) -> String {
     system
 }
 
-/// Returns the code `segment` has in `field` when none of its codes names a coding system.
-fn unnamed_in(segment: &Segment, field: usize) -> Option<&str> {
+/// Returns the code `segment` has in `field` when none of its codes names a coding system
+/// but [`LOCAL`], and whether one names that.
+fn own_in(segment: &Segment, field: usize) -> Option<(&str, bool)> {
     let part = |position| component(segment, field, position);
+    let system_of = |code, system| part(code).and_then(|_| part(system));
     let code = part(1).or_else(|| part(4))?;
-    let is_named =
-        (part(1).is_some() && part(3).is_some()) || (part(4).is_some() && part(6).is_some());
-    (!is_named).then_some(code)
+    let systems = [system_of(1, 3), system_of(4, 6)];
+    let mut named = systems.into_iter().flatten();
+    let is_local = systems.contains(&Some(LOCAL));
+    named
+        .all(|system| system == LOCAL)
+        .then_some((code, is_local))
 }
 
-/// Returns the code of each test of `message` that names no coding system, with the places
+/// Returns the code of each test of `message` that is one of its sender, with the places
 /// that have it.
-fn unnamed(message: &Message) -> BTreeMap<&str, Vec<Location>> {
-    let mut found: BTreeMap<&str, Vec<Location>> = BTreeMap::new();
+fn own(message: &Message) -> BTreeMap<&str, Own> {
+    let mut found: BTreeMap<&str, Own> = BTreeMap::new();
     for (id, field) in TESTS {
         let segments = message.segments().iter().filter(|one| one.id() == id);
         for (sequence, segment) in (1_usize..).zip(segments) {
-            if let Some(code) = unnamed_in(segment, field) {
-                let at = Location::segment(id, sequence).with_field(field);
-                found.entry(code).or_default().push(at);
+            if let Some((code, is_local)) = own_in(segment, field) {
+                let own = found.entry(code).or_default();
+                let places = if is_local {
+                    &mut own.local
+                } else {
+                    &mut own.unnamed
+                };
+                places.push(Location::segment(id, sequence).with_field(field));
             }
         }
     }
     found
 }
 
-/// Gives each code of a test of `bundle` that has no system `system`, and puts what it is
+/// Gives each code of a test of `bundle` that has no system, or [`LOCAL`], `system`, and puts what it is
 /// `translated` to before it when the test has no other code.
 fn name(bundle: &mut Value, system: &str, translated: &BTreeMap<String, Coding>) {
     for entry in entries_of(bundle).into_iter().flatten() {
@@ -217,14 +284,18 @@ fn complete(
     let Some(Value::Array(codings)) = test.get_mut("coding") else {
         return;
     };
-    let is_named = codings.iter().any(|coding| coding.get("system").is_some());
+    let is_own = |coding: &Value| {
+        let system = coding.get("system");
+        system.is_none_or(|system| system.as_str() == Some(LOCAL))
+    };
+    let is_named = !codings.iter().all(is_own);
     let mut first: Option<(String, String)> = None;
-    for coding in codings.iter_mut() {
+    for coding in codings.iter_mut().filter(|coding| is_own(coding)) {
         let Value::Object(coding) = coding else {
             continue;
         };
         let member = |name: &str| coding.get(name).and_then(Value::as_str).map(str::to_owned);
-        let Some(code) = member("code").filter(|_| !coding.contains_key("system")) else {
+        let Some(code) = member("code") else {
             continue;
         };
         let name = member("display").unwrap_or_else(|| code.clone());
@@ -264,12 +335,13 @@ mod tests {
     use std::collections::BTreeMap;
 
     use ferrobridge_hl7v2::decode::Charset;
+    use ferrobridge_hl7v2::parse::Location;
     use ferrobridge_hl7v2::parse::lex::lex;
     use fhir_types::codec::Value;
     use fhir_types::r4::coding::Coding;
     use fhir_types::r4::primitives::{Code, Uri};
 
-    use super::{name, system_of, unnamed};
+    use super::{Own, name, own, system_of};
     use crate::sources::document::Mllp;
 
     /// The Bundle of one result whose code is `code`.
@@ -303,27 +375,31 @@ mod tests {
     }
 
     #[test]
-    fn a_test_without_a_coding_system_is_found_by_its_code() {
+    fn a_test_of_the_sender_alone_is_found_by_its_code() {
         let text = "MSH|^~\\&|LAB|NORTHLAB\rOBR|1|||CHEM^Chemie\rOBX|1|NM|K^Kalium\r\
                     OBX|2|NM|K^Kalium^L\rOBX|3|NM|KREA\rOBX|4|NM|^Natrium\r\
                     OBX|5|NM|K^Kalium^^2823-3^Kalium^LN\rOBX|6|NM|^^^CL^Chloride\r\
-                    OBX|7|NM|K^Kalium\r";
+                    OBX|7|NM|K^Kalium\r\
+                    OBX|8|NM|NA^Natrium^L^2951-2^Sodium^LN\rOBX|9|NM|NA^Natrium^99LAB\r";
         let message = lex(text, Charset::Ascii)
             .expect("the message lexes")
             .message;
-        let found: Vec<(&str, Vec<String>)> = unnamed(&message)
-            .into_iter()
-            .map(|(code, at)| (code, at.iter().map(ToString::to_string).collect()))
-            .collect();
-        let of = |code, at: &[&str]| (code, at.iter().map(|at| String::from(*at)).collect());
+        let at = |segment: &'static str, sequence, field| {
+            Location::segment(segment, sequence).with_field(field)
+        };
+        let of = |code, unnamed, local| (code, Own { unnamed, local });
         assert_eq!(
-            vec![
-                of("CHEM", &["OBR[1]-4"]),
-                of("CL", &["OBX[6]-3"]),
-                of("K", &["OBX[1]-3", "OBX[7]-3"]),
-                of("KREA", &["OBX[3]-3"]),
-            ],
-            found
+            BTreeMap::from([
+                of("CHEM", vec![at("OBR", 1, 4)], Vec::new()),
+                of("CL", vec![at("OBX", 6, 3)], Vec::new()),
+                of(
+                    "K",
+                    vec![at("OBX", 1, 3), at("OBX", 7, 3)],
+                    vec![at("OBX", 2, 3)]
+                ),
+                of("KREA", vec![at("OBX", 3, 3)], Vec::new()),
+            ]),
+            own(&message)
         );
     }
 
@@ -348,8 +424,12 @@ mod tests {
                 String::from(r#"{"coding":[{"system":"urn:s","code":"KREA"}],"text":"KREA"}"#),
             ),
             (
+                r#"{"coding":[{"code":"K","system":"99LAB"}]}"#,
+                String::from(r#"{"coding":[{"code":"K","system":"99LAB"}]}"#),
+            ),
+            (
                 r#"{"coding":[{"code":"K","system":"L"}]}"#,
-                String::from(r#"{"coding":[{"code":"K","system":"L"}]}"#),
+                format!(r#"{{"coding":[{loinc},{{"system":"urn:s","code":"K"}}],"text":"K"}}"#),
             ),
             (
                 r#"{"coding":[{"code":"K"},{"code":"2823-3","system":"http://loinc.org"}]}"#,

@@ -91,7 +91,7 @@ async fn no_line_of_a_remark_is_lost_and_each_stands_below_what_it_is_about()
 async fn a_remark_that_is_not_the_laboratory_s_is_stored_and_says_so_to_the_sender()
 -> Result<(), Box<dyn Error>> {
     for (note, field) in [
-        ("NTE|1|P|Fasting", "NTE^1^2"),
+        ("NTE|1|X|Fasting", "NTE^1^2"),
         (
             "NTE|1|L|Come fasting|PI^Patient Instructions^HL70364",
             "NTE^1^4",
@@ -138,5 +138,28 @@ async fn the_remark_on_an_order_without_a_time_is_no_word_of_the_bridge()
         report_notes(&read_back(report)?),
         "a client reads the words of the laboratory alone"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_remark_of_another_says_in_the_record_whose_it_is() -> Result<(), Box<dyn Error>> {
+    let (ack, reports) = answered(&[
+        order("FILLED-1"),
+        String::from("NTE|1|O|Taken at home."),
+        String::from(POTASSIUM),
+        String::from("NTE|1|P|Patient takes potassium"),
+        String::from("NTE|2|L|Haemolysed"),
+    ])
+    .await?;
+    let report = reports.first().ok_or("a report")?;
+    let of_the_result =
+        "From the orderer:\nPatient takes potassium\nFrom the laboratory:\nHaemolysed";
+    assert_eq!(vec![json!(of_the_result)], comments(report, "at0003"));
+    assert_eq!(
+        vec![json!("From another system:\nTaken at home.")],
+        comments(report, "at0101")
+    );
+    let told = segments(&ack, "ERR");
+    assert!(told.iter().all(|one| !one.contains("NTE")), "{ack}");
     Ok(())
 }

@@ -17,7 +17,7 @@ use std::error::Error;
 use serde_json::{Value, json};
 
 use super::reports::{compositions, message, nodes, order, started_as};
-use super::{CONTROL_ID, Lane, face_settings, segments};
+use super::{CONTROL_ID, Lane, MAP_NOT_HELD, face_settings, segments};
 use crate::operations::hl7v2_laboratory_out::observations_of;
 
 /// The coding system of the sender `LAB` at `NORTHLAB` that names none.
@@ -28,6 +28,9 @@ const WITHOUT_SYSTEM: &str = "names no coding system";
 
 /// What the sender is told of a code the map does not have.
 const UNTRANSLATED: &str = "has no single answer";
+
+/// What the sender is told of a code the terminology server took no question about.
+const UNANSWERED: &str = "did not take the question";
 
 /// A report whose tests are named every way a laboratory without LOINC names them.
 fn report() -> Vec<String> {
@@ -105,7 +108,7 @@ async fn a_code_without_a_coding_system_refuses_nothing_and_is_of_its_sender_alo
             coded("KREA", "KREA", OF_THE_SENDER),
             plain("Kleur"),
             plain("Geur"),
-            coded("Natrium", "NA", "L"),
+            coded("Natrium", "NA", OF_THE_SENDER),
         ],
         names(&composition)
     );
@@ -148,7 +151,7 @@ async fn a_source_that_names_the_coding_system_of_its_tests_warns_of_none()
     let (ack, composition) = answered(lane).await?;
     let names = names(&composition);
     assert_eq!(Some(&coded("Kalium", "K", system)), names.first());
-    assert_eq!(Some(&coded("Natrium", "NA", "L")), names.last());
+    assert_eq!(Some(&coded("Natrium", "NA", system)), names.last());
     assert!(!ack.contains(WITHOUT_SYSTEM), "{ack}");
     assert!(!ack.contains(UNTRANSLATED), "{ack}");
     Ok(())
@@ -176,7 +179,56 @@ async fn the_map_of_the_site_puts_its_code_before_the_one_of_the_sender()
     assert_eq!(system, beside["terminology_id"]["value"], "{beside}");
 
     let warned = told(&ack, UNTRANSLATED)?;
-    assert!(warned.contains("OBX^2^3"), "{warned}");
+    for place in ["OBX^2^3", "OBX^5^3"] {
+        assert!(warned.contains(place), "{place}: {warned}");
+    }
     assert!(!warned.contains("OBX^1^3"), "{warned}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_map_of_the_site_reads_a_code_that_says_it_is_local() -> Result<(), Box<dyn Error>> {
+    let system = "https://example.org/fhir/CodeSystem/lab-tests";
+    let mut lane = face_settings(true);
+    lane.source()["test_code_system"] = json!(system);
+    lane.source()["test_concept_map"] = json!("https://example.org/fhir/ConceptMap/local-tests");
+    let (running, _) = started_as(lane).await?;
+    let report = [
+        order("FILLED-1"),
+        String::from("OBX|1|NM|K^Kalium^L||5.4|mmol/L|||||F"),
+    ];
+    let ack = running.send(&message("2.5.1", &report)).await?;
+    assert_eq!(
+        vec![format!("MSA|AA|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    let found = compositions(&running).await?;
+    running.stop().await?;
+    let composition = found.first().ok_or("a composition")?;
+    assert_eq!(
+        vec![coded("Kalium", "2823-3", "http://loinc.org")],
+        names(composition)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_map_the_server_does_not_hold_is_told_as_such_and_refuses_nothing()
+-> Result<(), Box<dyn Error>> {
+    let system = "https://example.org/fhir/CodeSystem/lab-tests";
+    let mut lane = face_settings(true);
+    lane.source()["test_code_system"] = json!(system);
+    lane.source()["test_concept_map"] = json!(MAP_NOT_HELD);
+    let (ack, composition) = answered(lane).await?;
+    assert_eq!(
+        Some(&coded("Kalium", "K", system)),
+        names(&composition).first()
+    );
+    let warned = told(&ack, UNANSWERED)?;
+    for place in ["OBR^1^4", "OBX^1^3", "OBX^2^3", "OBX^5^3"] {
+        assert!(warned.contains(place), "{place}: {warned}");
+    }
+    assert!(!ack.contains(UNTRANSLATED), "the map was not read: {ack}");
     Ok(())
 }

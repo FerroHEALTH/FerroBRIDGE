@@ -8,6 +8,9 @@
 //! one comment for a result, so the lines are one text there, in the order of the
 //! message. An NTE without a comment is an empty line between two others. No
 //! specification says how a receiver joins them: our own design.
+//!
+//! Lines that are not of the laboratory (NTE-2) have one before them that says whose they
+//! are, so a reader does not take the words of an orderer for those of the laboratory.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -21,15 +24,64 @@ use crate::facade::ingest::nodes::says;
 use crate::hl7v2::edit::{entries_of, resource_of};
 use crate::hl7v2::layout::Layout;
 use crate::hl7v2::origin;
+use crate::hl7v2::said::component;
 
 /// The field of an NTE that holds the comment.
 const COMMENT: usize = 3;
+
+/// The field of an NTE that says who the comment is from.
+const SOURCE: usize = 2;
 
 /// The extension that holds a remark on a whole report.
 // NOTE: FHIR R4 `DiagnosticReport` has no `note`, R5 has one, and R5 versions.html (Extensions for
 // converting between versions) names the extension that holds an element of another version.
 const REPORT_NOTE: &str =
     "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note";
+
+/// Whom the lines of a remark are from (NTE-2).
+// NOTE: HL7 table 0105: `L` is the ancillary (filler) department, `P` the orderer (placer) and
+// `O` another system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Source {
+    /// The laboratory.
+    Laboratory,
+    /// The orderer.
+    Orderer,
+    /// Another system.
+    Other,
+    /// Nobody says it, or in a code the table does not have.
+    Unnamed,
+}
+
+impl Source {
+    /// Every source.
+    const ALL: [Self; 4] = [Self::Laboratory, Self::Orderer, Self::Other, Self::Unnamed];
+
+    /// Returns the one `code` names.
+    fn of(code: Option<&str>) -> Self {
+        match code {
+            Some("L") => Self::Laboratory,
+            Some("P") => Self::Orderer,
+            Some("O") => Self::Other,
+            _ => Self::Unnamed,
+        }
+    }
+
+    /// Returns the line that stands before the lines from it.
+    const fn line(self) -> &'static str {
+        match self {
+            Self::Laboratory => "From the laboratory:",
+            Self::Orderer => "From the orderer:",
+            Self::Other => "From another system:",
+            Self::Unnamed => "From a source that is not named:",
+        }
+    }
+
+    /// Whether a reader takes lines from it as they stand while no source was said.
+    const fn is_plain(self) -> bool {
+        matches!(self, Self::Laboratory | Self::Unnamed)
+    }
+}
 
 /// One remark: the NTE segments that stand together below one OBX or OBR.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +90,8 @@ pub(super) struct Remark {
     about: (&'static str, usize),
     /// The place of each NTE with a comment, from one.
     said: Vec<usize>,
+    /// Those of them whose source (NTE-2) the lines say.
+    sourced: Vec<usize>,
     /// The place of each NTE without one, from one.
     pub(super) empty: Vec<usize>,
     /// Its lines.
@@ -79,6 +133,8 @@ pub(super) fn read(message: &Message) -> Vec<Remark> {
     let mut remarks: Vec<Remark> = Vec::new();
     let (mut orders, mut results, mut notes) = (0_usize, 0_usize, 0_usize);
     let mut about = None;
+    // Whom the last line is from, and whether a line of the remark says a source.
+    let mut from = (None, false);
     for segment in message.segments() {
         match segment.id() {
             "OBR" => {
@@ -98,15 +154,26 @@ pub(super) fn read(message: &Message) -> Vec<Remark> {
                     remarks.push(Remark {
                         about,
                         said: Vec::new(),
+                        sourced: Vec::new(),
                         empty: Vec::new(),
                         lines: Vec::new(),
                     });
+                    from = (None, false);
                 }
                 let Some(remark) = remarks.last_mut() else {
                     continue;
                 };
                 let comment = segment.field(COMMENT).filter(|field| field.is_valued());
                 if let Some(comment) = comment {
+                    let source = Source::of(component(segment, SOURCE, 1));
+                    let is_same = from.0 == Some(source) || (!from.1 && source.is_plain());
+                    if !is_same {
+                        remark.lines.push(source.line().to_owned());
+                    }
+                    from = (Some(source), from.1 || !is_same);
+                    if !source.is_plain() {
+                        remark.sourced.push(notes);
+                    }
                     remark.said.push(notes);
                     remark.lines.extend(lines(comment, message.delimiters()));
                 } else {
@@ -141,10 +208,12 @@ pub(super) fn placed(remarks: &[Remark], carried: &[Carried]) -> Vec<Carried> {
         urls.sort();
         urls.dedup();
         for url in urls {
-            placed.extend(remark.said.iter().map(|note| Carried {
+            let said = remark.said.iter().map(|note| (*note, COMMENT));
+            let sourced = remark.sourced.iter().map(|note| (*note, SOURCE));
+            placed.extend(said.chain(sourced).map(|(sequence, field)| Carried {
                 segment: "NTE".into(),
-                sequence: *note,
-                field: COMMENT,
+                sequence,
+                field,
                 full_url: Arc::clone(url),
                 path: format!("{kind}.{element}"),
             }));
@@ -188,15 +257,24 @@ pub(super) fn state(bundle: &mut Value, remarks: &[Remark], placed: &[Carried]) 
     }
 }
 
-/// Adds `words` to the comment of `result`, as lines of their own below what it says,
-/// unless it says them.
+/// Adds `words`, which are of the laboratory, to the comment of `result`, as lines of their
+/// own below what it says, unless it says them.
 pub(super) fn add(result: &mut BTreeMap<String, Value>, words: &str) {
     let held = (result.get("note"))
         .and_then(|notes| notes.as_array()?.first()?.get("text")?.as_str())
         .map(str::to_owned);
     let text = match held {
         Some(held) if says(&held, words) => return,
-        Some(held) => format!("{held}\n{words}"),
+        Some(held) => {
+            let is_source = |line: &&str| Source::ALL.iter().any(|one| one.line() == *line);
+            let from = held.lines().rfind(is_source);
+            let of_the_laboratory = Source::Laboratory.line();
+            if from.is_some_and(|line| line != of_the_laboratory) {
+                format!("{held}\n{of_the_laboratory}\n{words}")
+            } else {
+                format!("{held}\n{words}")
+            }
+        }
         None => words.to_owned(),
     };
     let note = object([("text", Value::String(text))]);
@@ -211,10 +289,14 @@ fn object<const N: usize>(members: [(&str, Value); N]) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use ferrobridge_hl7v2::decode::Charset;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::{Remark, read};
+    use fhir_types::codec::Value;
+
+    use super::{Remark, add, read};
 
     /// The remarks of a report of `segments`.
     fn of(segments: &[&str]) -> Vec<Remark> {
@@ -275,6 +357,48 @@ mod tests {
                 panic!("one remark: {found:?}");
             };
             assert_eq!(text, remark.text().as_deref(), "{notes:?}");
+        }
+    }
+
+    #[test]
+    fn the_lines_of_another_say_whose_they_are() {
+        for (notes, text) in [
+            (vec!["L|One", "|Two"], "One\nTwo"),
+            (
+                vec!["P|One", "P|Two", "L|Three", "L|Four"],
+                "From the orderer:\nOne\nTwo\nFrom the laboratory:\nThree\nFour",
+            ),
+            (
+                vec!["L|One", "O|", "O|Two", "|Three"],
+                "One\n\nFrom another system:\nTwo\nFrom a source that is not named:\nThree",
+            ),
+            (vec!["X|One"], "One"),
+        ] {
+            let mut segments = vec![String::from("OBX|1")];
+            segments.extend(notes.iter().map(|note| format!("NTE|1|{note}")));
+            let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
+            let found = of(&segments);
+            let [remark] = found.as_slice() else {
+                panic!("one remark: {found:?}");
+            };
+            assert_eq!(Some(text), remark.text().as_deref(), "{notes:?}");
+        }
+    }
+
+    #[test]
+    fn the_words_of_the_laboratory_are_not_read_as_those_of_another() {
+        for (held, text) in [
+            ("One", "One\nNo material"),
+            (
+                "From the orderer:\nOne",
+                "From the orderer:\nOne\nFrom the laboratory:\nNo material",
+            ),
+        ] {
+            let note = super::object([("text", Value::String(held.to_owned()))]);
+            let mut result = BTreeMap::from([(String::from("note"), Value::Array(vec![note]))]);
+            add(&mut result, "No material");
+            let note = super::object([("text", Value::String(text.to_owned()))]);
+            assert_eq!(Some(&Value::Array(vec![note])), result.get("note"));
         }
     }
 
