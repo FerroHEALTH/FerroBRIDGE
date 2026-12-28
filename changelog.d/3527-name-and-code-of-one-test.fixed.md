@@ -1,1 +1,0 @@
-- An empty final line is no longer named as a result without a value when another line of the same result has the value and only one of the two lines has the code of the test, the other its name alone.
