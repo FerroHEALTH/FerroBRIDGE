@@ -67,7 +67,10 @@ and R4 `Condition.severity` prefers SNOMED CT, so the local code is served
 and a received severity is not read. R4 `Condition.verificationStatus`
 requires `condition-ver-status`. A received `unconfirmed` or `provisional` is
 stored as the status Preliminary or Working of the diagnosis, and goes out as the
-same code. A received `confirmed` is named as not carried. A received diagnosis that is
+same code. A received `confirmed` is named as not carried. A received
+`clinicalStatus` is stored in the same status of the diagnosis and goes out as the same code, so a
+diagnosis that was over at discharge never reads as one that is there now. One with a `clinicalStatus`
+in words alone is left out and named. A received diagnosis that is
 `refuted`, `differential` or `entered-in-error` is left out of the record and
 named in the comment: "Not in the list: Pulmonary embolism, differential". A
 refuted diagnosis is not listed, since the section holds the problems "as

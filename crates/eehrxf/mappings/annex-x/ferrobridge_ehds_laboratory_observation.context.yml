@@ -23,4 +23,5 @@ context:
     - "CLUSTER.laboratory_test_analyte.v1"
   extensions:
     - "ferrobridge_eu_laboratory_analyte"
+    - "ferrobridge_eu_laboratory_observation_alone"
   start: "CLUSTER.laboratory_test_analyte.v1"

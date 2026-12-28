@@ -98,6 +98,10 @@ async fn a_person_recorded_for_one_party_is_refused_for_another() -> Result<(), 
         Some(String::from("party-a")),
         map.party_of(&survivor).await?
     );
+    map.forget_party("party-a").await?;
+    assert_eq!(None, map.party_of(&survivor).await?);
+    map.record_party("party-b", &survivor).await?;
+    assert_eq!(Some(survivor), map.person_of_party("party-b").await?);
     Ok(())
 }
 
@@ -181,6 +185,7 @@ async fn a_visit_is_found_by_its_number_and_changes_one_revision_at_a_time()
                 holds: Holds::Time(TimeSource::Recorded),
             },
         )]),
+        classed: None,
         times: Times::default(),
         places: Places::default(),
         written: Written::default(),

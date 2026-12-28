@@ -105,6 +105,26 @@ mappings:
             value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
           - path: "code"
             value: "active"
+      # FHIR R4 makes `recurrence` a child of `active`: the illness is there now. The occurrence
+      # alone does not say so, and beside a date of resolution it would read as past.
+      - name: "activeAgain"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0026"
+          - path: "value"
+            value: "Active"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "code"
+          operator: "one of"
+          criteria: "recurrence"
+        fhir:
+          - path: "system"
+            value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+          - path: "code"
+            value: "recurrence"
       - name: "inactive"
         openehr:
           - path: "defining_code/terminology_id/value"

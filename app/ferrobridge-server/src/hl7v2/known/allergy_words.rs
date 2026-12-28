@@ -17,6 +17,9 @@ pub enum Word {
     NoAction,
     /// Nothing tells whether its words name an allergen or say that there is none.
     Undecided,
+    /// It is stored for its severity or reaction, and nothing tells whether its words name an
+    /// allergen or say that there is none.
+    InWords,
     /// The mapping stores no allergen of it.
     NotTaken,
     /// The sender calls it erroneous.
@@ -90,6 +93,10 @@ impl Word {
             Self::Undecided => (
                 "allergy-in-words",
                 "this allergy is not stored: its allergen is in words, or in a code the terminology server of this receiver does not know, and without a severity or a reaction nothing shows that it is no statement such as 'no known allergies': send a code of a published coding system that this receiver knows, the severity or the reaction",
+            ),
+            Self::InWords => (
+                "allergy-stored-in-words",
+                "this is stored as an allergy for its severity or its reaction, and its allergen is in words, or in a code the terminology server of this receiver does not know: look whether it names an allergen. If it says that there is no allergy, such as 'no known allergies', delete it from the record by hand for each patient in the history of this entry of the failures queue, have the sender leave the severity and the reaction out, and leave the entry open until the sender has done so: a dismissed entry asks about no later patient. If it names one, dismiss the entry, and these words of this sender are asked about no more",
             ),
             Self::NotTaken => (
                 "allergy-not-taken",

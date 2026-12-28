@@ -15,6 +15,7 @@ use http::StatusCode;
 use serde_json::Value;
 use serde_json::json;
 
+use super::super::SUBJECT;
 use super::Group;
 use super::VERSION_ONE;
 use super::annex_x;
@@ -315,6 +316,17 @@ async fn in_a_transaction(
     group: Group,
     change: impl FnOnce(&mut Value),
 ) -> Result<Value, Box<dyn Error>> {
+    let (_, committed) = answered_in_a_transaction(harness, stood, group, change).await?;
+    Ok(committed)
+}
+
+/// Sends the same, and returns the answer with the composition.
+async fn answered_in_a_transaction(
+    harness: Harness,
+    stood: &Value,
+    group: Group,
+    change: impl FnOnce(&mut Value),
+) -> Result<(Value, Value), Box<dyn Error>> {
     mount_ehr(&harness.cdr).await;
     mount_rows(&harness.cdr, &[entry_row(stood, group.archetype)?]).await;
     // The first stub that matches answers, and the echo knows nothing of what stood.
@@ -349,7 +361,7 @@ async fn in_a_transaction(
         .sent("POST", &format!("/ehr/{EHR_ID}/contribution"))
         .await
         .ok_or("the contribution was sent")?;
-    Ok(sent["versions"][0]["data"].clone())
+    Ok((body, sent["versions"][0]["data"].clone()))
 }
 
 #[tokio::test]
@@ -670,5 +682,258 @@ async fn a_status_sent_back_as_it_was_read_keeps_the_words_beside_it() -> Result
     );
     let said = answered.body().to_string();
     assert!(!said.contains("takes its place"), "{said}");
+    Ok(())
+}
+
+/// Returns the problem `stood` as a search gives it.
+async fn searched(stood: &Value) -> Result<Value, Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let group = group_named("EHDSCondition")?;
+    mount_rows(&harness.cdr, &[entry_row(stood, group.archetype)?]).await;
+    let search = format!("{}?patient={SUBJECT}", group.resource_type);
+    let (_, found) = get(&harness, &search).await?;
+    let first = matches(&found).first().ok_or("the problem")?["resource"].clone();
+    Ok(first)
+}
+
+/// A cancer relapsed after a remission in 2004. No `abatementDateTime` goes beside a relapse
+/// (R4 `con-4`), so a note quotes the day, and an update that leaves the note out keeps it
+/// (#3554). The same holds beside an active problem, a recurrence (#3559) and a refuted
+/// diagnosis. When the illness that is there now ends, the day of the earlier end goes, and the
+/// answer names it. What is read afterwards says how the illness stands, and no past one.
+#[tokio::test]
+async fn a_day_that_no_status_goes_with_is_quoted_and_stays() -> Result<(), Box<dyn Error>> {
+    let quotes = |read: &Value| {
+        let notes = read["note"].to_string();
+        let quote = "date of resolution in the record: 2004-05-10";
+        notes.matches(quote).count()
+    };
+    for (stands, sent, stays) in [
+        (Some("relapse"), Some("relapse"), true),
+        (Some("active"), Some("active"), true),
+        (Some("active"), Some("relapse"), true),
+        (Some("relapse"), Some("active"), false),
+        (Some("active"), Some("recurrence"), true),
+        (Some("relapse"), Some("recurrence"), true),
+        (Some("recurrence"), Some("recurrence"), true),
+        (Some("recurrence"), Some("relapse"), true),
+        (Some("recurrence"), Some("active"), false),
+        (Some("recurrence"), Some("resolved"), false),
+        (Some("relapse"), Some("resolved"), false),
+        (None, None, true),
+    ] {
+        let stated = |resource: &mut Value, status: Option<&str>| {
+            if let Some(code) = status {
+                resource["clinicalStatus"] = clinical(code);
+            } else {
+                if let Some(members) = resource.as_object_mut() {
+                    members.remove("clinicalStatus");
+                }
+                resource["verificationStatus"] = verification("refuted");
+            }
+        };
+        let status = |code: Option<&str>| code.map_or_default(clinical);
+        let harness = annex_x().await?;
+        let mut group = group_named("EHDSCondition")?;
+        stated(&mut group.resource, stands);
+        let mut stood = stored(&harness, &group, Holds::Alone)?;
+        let day = json!({ "_type": "DV_DATE_TIME", "value": "2004-05-10" });
+        hold(&mut stood, "at0030", &day)?;
+        let read = searched(&stood).await?;
+        assert_eq!(status(stands), read["clinicalStatus"], "{read}");
+        assert!(read["abatementDateTime"].is_null(), "{stands:?}: {read}");
+        assert_eq!(1, quotes(&read), "{stands:?}: {read}");
+
+        let group = group_named("EHDSCondition")?;
+        let over = (Caller::Open, harness, stood, group);
+        let answered = sent_preferring("return=OperationOutcome", over, |resource| {
+            stated(resource, sent);
+            resource["note"] = json!([{ "text": "A synthetic remark" }]);
+        })
+        .await?;
+        let committed = answered.committed().await?;
+        let content = &committed["content"];
+        let days = if stays { vec!["2004-05-10"] } else { vec![] };
+        assert_eq!(
+            days,
+            words_of(content, "at0030"),
+            "{stands:?}, {sent:?}: {content}"
+        );
+        let said = answered.body().to_string();
+        let is_named = said.contains("date of resolution") && said.contains("takes its place");
+        assert_eq!(!stays, is_named, "{stands:?}, {sent:?}: {said}");
+        assert!(!said.contains("2004-05-10"), "no value is told: {said}");
+
+        let read = searched(&committed).await?;
+        assert_eq!(status(sent), read["clinicalStatus"], "{stands:?}: {read}");
+        assert!(read["abatementDateTime"].is_null(), "{sent:?}: {read}");
+        assert_eq!(usize::from(stays), quotes(&read), "{sent:?}: {read}");
+    }
+    Ok(())
+}
+
+/// FHIR R4 makes `recurrence` a child of `active`, so the record says both (#3559), also when a
+/// program sends the two codes. A `relapse` is stored as the phase Relapsed alone.
+#[tokio::test]
+async fn a_recurrence_is_stored_as_active_beside_its_occurrence() -> Result<(), Box<dyn Error>> {
+    for (sent, active, occurrence, phase, given) in [
+        (
+            vec!["recurrence"],
+            vec!["Active"],
+            vec!["Recurrence"],
+            vec![],
+            "recurrence",
+        ),
+        (
+            vec!["active", "recurrence"],
+            vec!["Active"],
+            vec!["Recurrence"],
+            vec![],
+            "recurrence",
+        ),
+        (vec!["relapse"], vec![], vec![], vec!["Relapsed"], "relapse"),
+    ] {
+        let harness = annex_x().await?;
+        let mut group = group_named("EHDSCondition")?;
+        let codings: Vec<Value> = (sent.iter())
+            .map(|code| clinical(code)["coding"][0].clone())
+            .collect();
+        group.resource["clinicalStatus"] = json!({ "coding": codings });
+        let stood = stored(&harness, &group, Holds::Alone)?;
+        let content = &stood["content"];
+        assert_eq!(active, words_of(content, "at0003"), "{sent:?}: {content}");
+        assert_eq!(
+            occurrence,
+            words_of(content, "at0071"),
+            "{sent:?}: {content}"
+        );
+        assert_eq!(phase, words_of(content, "at0083"), "{sent:?}: {content}");
+        let read = searched(&stood).await?;
+        assert_eq!(clinical(given), read["clinicalStatus"], "{sent:?}: {read}");
+    }
+    Ok(())
+}
+
+/// The words "Relapsed" can say that the illness came back, and nobody reads them here. So when
+/// it gets a status that ends it, the day of 2004 stays, and the answer says so and where
+/// another day goes.
+#[tokio::test]
+async fn a_day_that_stays_beside_a_new_end_is_told() -> Result<(), Box<dyn Error>> {
+    for (ended, day) in [(None, "2004-05-10"), (Some("2019-03-01"), "2019-03-01")] {
+        let harness = annex_x().await?;
+        let mut group = group_named("EHDSCondition")?;
+        group.resource["clinicalStatus"] = clinical("resolved");
+        let mut stood = stored(&harness, &group, Holds::Alone)?;
+        assert!(holding(&mut stood, "at0083", &text("Relapsed")), "{stood}");
+        let earlier = json!({ "_type": "DV_DATE_TIME", "value": "2004-05-10" });
+        hold(&mut stood, "at0030", &earlier)?;
+        let group = group_named("EHDSCondition")?;
+        let over = (Caller::Open, harness, stood, group);
+        let answered = sent_preferring("return=OperationOutcome", over, |resource| {
+            resource["clinicalStatus"] = clinical("resolved");
+            if let Some(ended) = ended {
+                resource["abatementDateTime"] = json!(ended);
+            }
+        })
+        .await?;
+        let committed = answered.committed().await?;
+        let said = answered.body().to_string();
+        let words = "send that day in abatementDateTime";
+        assert_eq!(ended.is_none(), said.contains(words), "{ended:?}: {said}");
+        assert!(!said.contains("2004-05-10"), "no value is told: {said}");
+        let read = searched(&committed).await?;
+        assert_eq!(clinical("resolved"), read["clinicalStatus"], "{read}");
+        let abated = read["abatementDateTime"].as_str().unwrap_or_default();
+        assert!(abated.starts_with(day), "{ended:?}: {read}");
+    }
+    Ok(())
+}
+
+/// A person changes the line that quotes the record, to change the record. The line is
+/// stored as a comment and the value stays, so the answer says so (#3555). A line that
+/// names nothing the record quotes says nothing of it.
+#[tokio::test]
+async fn a_changed_quote_is_answered_with_what_became_of_it() -> Result<(), Box<dyn Error>> {
+    let changed = "verificationStatus in the record: Unsure";
+    for (line, warned) in [(changed, true), (TYPED, false)] {
+        for is_transaction in [false, true] {
+            let harness = annex_x().await?;
+            let group = group_named("EHDSAllergyIntolerance")?;
+            let mut stood = stored(&harness, &group, Holds::Alone)?;
+            word(&mut stood, "at0063", "Refuted")?;
+            let change = |resource: &mut Value| {
+                if let Some(members) = resource.as_object_mut() {
+                    members.remove("verificationStatus");
+                }
+                resource["note"] = json!([{ "text": line }]);
+            };
+            let (body, committed) = if is_transaction {
+                answered_in_a_transaction(harness, &stood, group, change).await?
+            } else {
+                let over = (Caller::Open, harness, stood, group);
+                let answered = sent_preferring("return=OperationOutcome", over, change).await?;
+                (answered.body().clone(), answered.committed().await?)
+            };
+            let content = &committed["content"];
+            assert_eq!(1, standing(content, "at0063", "Refuted"), "{content}");
+            assert!(content.to_string().contains(line), "{content}");
+            let said = body.to_string();
+            let place = "changes what it quotes of the record";
+            assert_eq!(warned, said.contains(place), "{is_transaction}: {said}");
+            for value in ["Unsure", "in the record: Refuted"] {
+                assert!(!said.contains(value), "no words are told: {said}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A program that does not know `clinicalStatus` corrects something else and leaves it out.
+/// The relapse goes, as R4 replaces what is sent, so the day of the earlier end goes with it:
+/// alone it would read as an illness of the past. The answer names both (#3554).
+#[tokio::test]
+async fn an_illness_whose_status_is_left_out_does_not_read_as_a_past_one()
+-> Result<(), Box<dyn Error>> {
+    let quote = "date of resolution in the record: 2004-05-10";
+    for stands in ["relapse", "recurrence", "active"] {
+        for notes in [false, true] {
+            let harness = annex_x().await?;
+            let mut group = group_named("EHDSCondition")?;
+            group.resource["clinicalStatus"] = clinical(stands);
+            let mut stood = stored(&harness, &group, Holds::Alone)?;
+            let day = json!({ "_type": "DV_DATE_TIME", "value": "2004-05-10" });
+            hold(&mut stood, "at0030", &day)?;
+            let group = group_named("EHDSCondition")?;
+            let over = (Caller::Open, harness, stood, group);
+            let answered = sent_preferring("return=OperationOutcome", over, |resource| {
+                if let Some(members) = resource.as_object_mut() {
+                    members.remove("clinicalStatus");
+                    members.remove("note");
+                }
+                if notes {
+                    resource["note"] = json!([{ "text": quote }]);
+                }
+            })
+            .await?;
+            let said = answered.body().to_string();
+            for about in ["date of resolution", "clinicalStatus"] {
+                let words = format!("so the {about} is no longer in the record");
+                assert!(said.contains(&words), "{stands}, {notes}: {said}");
+            }
+            assert!(!said.contains("2004-05-10"), "no value is told: {said}");
+
+            let committed = answered.committed().await?;
+            let read = searched(&committed).await?;
+            assert!(
+                read["clinicalStatus"].is_null(),
+                "{stands}, {notes}: {read}"
+            );
+            assert!(
+                read["abatementDateTime"].is_null(),
+                "{stands}, {notes}: {read}"
+            );
+            assert!(!read.to_string().contains("2004-05-10"), "{read}");
+        }
+    }
     Ok(())
 }

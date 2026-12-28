@@ -26,6 +26,7 @@ pub mod composer;
 pub mod consent;
 pub mod context;
 pub mod cors;
+mod detached;
 pub mod document;
 mod draft;
 pub mod edge;
@@ -456,6 +457,12 @@ impl Facade {
     #[must_use]
     pub fn failures(&self) -> Option<&crate::failures::queue::Queue> {
         self.failures.as_deref()
+    }
+
+    /// Returns a handle on the failures queue, for work that outlives a request.
+    #[must_use]
+    pub fn failures_handle(&self) -> Option<Arc<crate::failures::queue::Queue>> {
+        self.failures.clone()
     }
 
     /// Returns the traffic record the facade counts each resource in.

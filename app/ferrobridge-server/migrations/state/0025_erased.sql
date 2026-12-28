@@ -6,7 +6,8 @@
 --
 -- placed_names says for each kind of placed which ids a row names: the resources
 -- it was stored as, and the EHRs a claim began to commit in. Every kind is listed: an
--- erasure finds no row of a kind that is not. A death names nothing, since it is
+-- erasure finds no row of a kind that is not. A registration names nothing: it holds a
+-- number of its own for a create, and nothing of the patient. A death names nothing, since it is
 -- known of the patient and goes when the patient index deletes them.
 --
 -- No specification governs the storage: our own design (GDPR Art 17).
@@ -28,6 +29,7 @@ CREATE FUNCTION placed_names(kind text, state jsonb) RETURNS text[]
             FROM jsonb_path_query(state, '$.by.ehrs[*]') AS one
             UNION SELECT one #>> '{}'
             FROM jsonb_path_query(state, '$.let_go[*].ehrs[*]') AS one)
+        WHEN 'registering' THEN '{}'::text[]
         ELSE '{}'::text[]
     END;
 

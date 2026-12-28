@@ -20,7 +20,7 @@ const LOST: &str = "does not find it again";
 impl Laboratory {
     /// Leaves the row as a mapping does that puts the first result of each report
     /// elsewhere.
-    async fn first_lost(&self) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn first_lost(&self) -> Result<(), Box<dyn Error>> {
         let (_, mut row) = self.row().await?;
         for mut report in row.record.reports.clone() {
             let lost = report.results.remove(0);

@@ -77,6 +77,13 @@ pub(super) fn unfound<'i>(ingested: &'i Ingested, urls: &[String]) -> Option<&'i
     ingested.committed().find(|entry| entry.full_url == holder)
 }
 
+/// Returns the committed entry of `ingested` that holds the results at `urls`, found again or
+/// not.
+pub(super) fn holder<'i>(ingested: &'i Ingested, urls: &[String]) -> Option<&'i Committed> {
+    let found = stored(ingested, urls).map(|(entry, _)| entry);
+    found.or_else(|| unfound(ingested, urls))
+}
+
 /// Whether `entry`, which an earlier delivery of a message stored, holds `result` of it
 /// and `record` does not say so yet. A later message that set the result is not undone.
 fn is_unnoted(record: &ResultRecord, entry: &Committed, result: &Stored) -> bool {

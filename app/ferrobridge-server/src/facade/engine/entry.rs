@@ -25,6 +25,10 @@ use std::borrow::Cow;
 
 use fhirconnect::engine::arrival::Place;
 use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::groups::Standing;
+use fhirconnect::engine::traverse::groups::Unnamed;
+use fhirconnect::engine::traverse::groups::reads_names;
+use fhirconnect::engine::traverse::groups::unnamed_events;
 use fhirconnect::engine::traverse::occurrence::occurrences;
 use fhirconnect::resolve::program::Program;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -52,6 +56,13 @@ pub struct Entry {
     about_patient: bool,
     /// Whether the condition of the program's context holds at the entry.
     admitted: bool,
+    /// How the entry stands to the results beside it, as a result of a panel.
+    standing: Option<Standing>,
+    /// The standing that makes its resource say less than the record.
+    beside: Option<Standing>,
+    /// What it says of its events, as a laboratory entry with several that no name
+    /// tells apart.
+    unnamed_events: Option<Unnamed>,
 }
 
 /// Why the entries of a composition cannot be named.
@@ -93,6 +104,36 @@ impl Entry {
     #[must_use]
     pub const fn is_admitted(&self) -> bool {
         self.admitted
+    }
+
+    /// Returns how the entry stands to the results beside it, `None` for one that
+    /// is no result of a panel.
+    #[must_use]
+    pub const fn standing(&self) -> Option<Standing> {
+        self.standing
+    }
+
+    /// Returns what the record holds of the laboratory results beside the entry, or in
+    /// it, that a resource of it does not say ([`Standing::uncarried`]).
+    #[must_use]
+    pub fn uncarried(&self) -> Option<&'static str> {
+        self.beside.and_then(Standing::uncarried)
+    }
+
+    /// Returns what the entry says of its events when it is a laboratory entry with
+    /// several that no name tells apart ([`unnamed_events`]) and the program reads
+    /// those names, as a report with panels that was stored before release 0.0.47.
+    #[must_use]
+    pub const fn unnamed_events(&self) -> Option<Unnamed> {
+        self.unnamed_events
+    }
+
+    /// Whether the entry `part` stands in this one, in the same composition.
+    #[must_use]
+    pub fn surrounds(&self, part: &Self) -> bool {
+        part.pointer
+            .strip_prefix(&self.pointer)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     }
 
     /// Returns the path of the entry.
@@ -309,6 +350,13 @@ pub fn entries_of(
             root: occurrence.root(),
             about_patient: occurrence.is_about_patient(),
             admitted: occurrence.is_admitted(),
+            standing: occurrence.standing(),
+            beside: occurrence.beside(),
+            unnamed_events: composition
+                .value()
+                .pointer(occurrence.pointer())
+                .and_then(unnamed_events)
+                .filter(|_| reads_names(program)),
         })
         .collect())
 }
@@ -401,6 +449,9 @@ mod tests {
             root: 0,
             about_patient: true,
             admitted: true,
+            standing: None,
+            beside: None,
+            unnamed_events: None,
         }
     }
 
@@ -558,6 +609,9 @@ mod tests {
             root: 0,
             about_patient: true,
             admitted: true,
+            standing: None,
+            beside: None,
+            unnamed_events: None,
         };
         assert_eq!("/", root.identity_path());
         assert_eq!(Some(held.value()), root.item(&held));

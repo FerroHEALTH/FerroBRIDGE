@@ -29,6 +29,7 @@ use crate::engine::lens::Fallback;
 use crate::engine::lens::term_mapping::Cause;
 use crate::engine::lens::term_mapping::Withheld;
 use crate::engine::subject::SubjectIdentifier;
+use crate::engine::traverse::groups::Standing;
 
 /// A produced document with the losses the run declared.
 ///
@@ -522,9 +523,18 @@ pub enum Loss {
         /// The node identifier of the element in its archetype (`at0009`).
         node: String,
     },
+    /// What a laboratory result, or a report with one, does not say of the results it
+    /// belongs with ([`crate::engine::traverse::groups`]).
+    Beside {
+        /// How the result stands to them.
+        standing: Standing,
+    },
     /// An element of the resource that the composition does not hold, going
     /// into openEHR ([`crate::engine::kept`]).
     NotStored,
+    /// The status of a result that was changed after it was final, which the composition has
+    /// no place for, so the result reads as a final one ([`crate::engine::kept::corrected`]).
+    Corrected,
     /// What the resources of the request say of a party beside the name and the
     /// one identifier the record holds of it, going into openEHR.
     PartyParts {
@@ -542,6 +552,21 @@ pub enum Loss {
     /// What a note of an update quotes of the record, and a new value of the element the
     /// loss is located at takes the place of ([`crate::engine::library::quoted`]).
     Replaced {
+        /// What the note calls the value.
+        about: String,
+    },
+    /// What the record held beside a status that the update leaves out, the element the loss
+    /// is located at.
+    LeftOut {
+        /// What went out of the record: the name a note calls the value by, or the element.
+        about: String,
+    },
+    /// The day an illness ended, which the record holds beside words, stays beside a new status
+    /// that ends it, the element the loss is located at. The words can say that it came back.
+    DayKept,
+    /// A line of a note that has the form of a quote of the record, with other words than
+    /// the value the record holds ([`crate::engine::library::quoted`]).
+    QuoteChanged {
         /// What the note calls the value.
         about: String,
     },
@@ -609,9 +634,20 @@ impl fmt::Display for Loss {
                 f,
                 "the composition holds the element {node}, which no mapping carries into the resource"
             ),
+            Self::Beside { standing } => write!(
+                f,
+                "the record holds more than this resource says: {}",
+                match standing {
+                    Standing::Own => "other results belong to this one, such as the susceptibility of an organism, and hasMember does not list them",
+                    other => other.uncarried().unwrap_or("the results it belongs with"),
+                }
+            ),
             Self::NotStored => {
                 f.write_str("the record does not hold this element, and it is stored without it")
             }
+            Self::Corrected => f.write_str(
+                "this result was changed after it was final, and the record has no place for that status: it is stored and reads as a final one. Replace the earlier result with it, since an earlier one that stays beside it still reads as right",
+            ),
             Self::PartyParts { ref parts } => write!(
                 f,
                 "the record holds the name and one identifier of this party, and does not hold {}",
@@ -626,6 +662,17 @@ impl fmt::Display for Loss {
             Self::Replaced { ref about } => write!(
                 f,
                 "a note quotes the {about} of the record in words, and this new value takes its place: the words are no longer in the record"
+            ),
+            Self::LeftOut { ref about } => write!(
+                f,
+                "the update leaves this status out, so the {about} is no longer in the record: send the status to keep it"
+            ),
+            Self::DayKept => f.write_str(
+                "the date of resolution that the record holds stays: when this illness ended on another day, send that day in abatementDateTime",
+            ),
+            Self::QuoteChanged { ref about } => write!(
+                f,
+                "a line of a note changes what it quotes of the record: the line is stored as a comment, and the {about} stays in the record as it was"
             ),
             Self::DisplayWarned {
                 ref mapping,

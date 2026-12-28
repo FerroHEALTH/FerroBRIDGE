@@ -1,0 +1,1 @@
+- A laboratory result that a mapping of your own puts where FerroBRIDGE does not find it again is listed in the failures queue, as `result-not-found-again`. When the same result comes once more and stands twice, the queue lists it as `result-stands-twice` and names both compositions, once for each order and test. Before, only the sender was told.

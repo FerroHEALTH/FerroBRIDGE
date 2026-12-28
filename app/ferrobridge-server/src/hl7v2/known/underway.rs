@@ -39,19 +39,9 @@ use crate::facade::ingest::claim::Hold;
 use crate::failures::queue::Queue;
 use crate::hl7v2::answer::Settled;
 use crate::identity::allergy::Allergies;
-use crate::identity::placed::{self, Key, Record};
+use crate::identity::placed::{self, GIVEN_UP, Key, LOOK, Record};
 use crate::identity::store::{Store, StoreError};
 use crate::identity::vaccination::Vaccinations;
-
-/// How long after its start a commit the CDR does not hold is given up.
-///
-/// A commit is one call, sent again once at most for a renewed credential, so it is
-/// over by then: [`crate::config`] takes no `[cdr.endpoint] timeout` above
-/// [`LONGEST_CALL`](crate::cdr::config::LONGEST_CALL).
-const GIVEN_UP: Duration = Duration::from_mins(5);
-
-/// How long a message waits before it looks at a claim again.
-const LOOK: Duration = Duration::from_millis(200);
 
 /// What stands in the state store under one claimed name.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -309,6 +299,24 @@ impl Held {
         found.into_values().collect()
     }
 
+    /// Takes those of `names` back that an earlier delivery of the message left, so that
+    /// they are let go of with the others.
+    pub(super) async fn take_back(&self, names: &BTreeSet<String>) -> Result<(), StoreError> {
+        for name in names {
+            let key = Key::of_name::<Underway>(self.store.as_ref(), name);
+            if self.names().contains_key(&key) {
+                continue;
+            }
+            let (after, age, Underway { by, let_go }) = self.read(&key).await?;
+            if let Some(holder) = by.filter(|one| one.contribution == self.contribution) {
+                let row = self.holding(Some((holder, age)), let_go);
+                // A `false` says that the same message took it in another replica.
+                self.put(key, (row, true), after).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// Has the message claim `one` of its patient under the EHR it commits in too,
     /// which nobody may know before.
     pub(super) fn follow(&self, one: Of) {
@@ -521,14 +529,14 @@ mod tests {
 
     use tokio::time::Instant;
 
-    use super::{Ended, GIVEN_UP, Held, Holder, LOOK, Underway};
+    use super::{Ended, Held, Holder, Underway};
     use crate::cdr::CdrClient;
     use crate::cdr::config::CdrConfig;
     use crate::cdr::ids::EhrId;
     use crate::facade::ingest::claim::Hold as _;
     use crate::hl7v2::answer::Settled;
     use crate::hl7v2::known::{Sent, Why};
-    use crate::identity::placed::{self, Key};
+    use crate::identity::placed::{self, GIVEN_UP, Key, LOOK};
     use crate::identity::store::MemoryStore;
 
     /// The CONTRIBUTION of the message M-1.
