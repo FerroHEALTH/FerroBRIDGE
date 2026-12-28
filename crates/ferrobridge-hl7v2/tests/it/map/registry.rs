@@ -144,12 +144,15 @@ async fn two_registrations_of_one_authority_leave_the_system_unwritten() {
     assert_eq!(None, system(mapped));
 }
 
+/// The names a registry holds, each with its system.
+type Names<'a> = &'a [(&'a str, &'a str)];
+
 /// The four forms of an `HD` in PID-3 (HL7 v2.5 §2.A.33), against a registry that
 /// holds a name under a system: the universal id decides wherever there is one.
 #[tokio::test]
 async fn an_authority_is_read_by_its_universal_id_and_by_its_name_alone_without_one() {
     const OID: &str = "urn:oid:2.999.1";
-    let cases: [(&str, &[(&str, &str)], &str, bool); 8] = [
+    let cases: [(&str, Names<'_>, &str, bool); 8] = [
         ("NORTHHOSP", &[("NORTHHOSP", NORTHHOSP)], NORTHHOSP, false),
         ("&2.999.1&ISO", &[("NORTHHOSP", NORTHHOSP)], OID, false),
         // Nobody registered the name, or it is registered for the same OID.
