@@ -539,7 +539,8 @@ fn clinical(code: &str) -> Value {
 /// A problem stands as Resolved, with a first episode and an occurrence in words and the
 /// day it ended. Another status takes the first two out, and the answer names both. The day
 /// and the occurrence are no part of a status, so they stay and are not named (#3520). A
-/// program that shows no notes corrects something else, and all four stay (#3497).
+/// program that shows no notes corrects something else, and all four stay (#3497). An illness
+/// that is active again has not ended (R4 `con-4`), so `active` takes the day out by name.
 #[tokio::test]
 async fn the_answer_names_each_quoted_part_that_a_new_status_replaces() -> Result<(), Box<dyn Error>>
 {
@@ -556,7 +557,12 @@ async fn the_answer_names_each_quoted_part_that_a_new_status_replaces() -> Resul
         "date of resolution in the record: 2004-05-10",
     ];
     let both = || vec!["resolution phase", "episodicity"];
+    let active = || vec!["resolution phase", "episodicity", "date of resolution"];
     for (sent, notes, replaced) in [
+        (Some("active"), true, active()),
+        (Some("active"), false, active()),
+        (Some("relapse"), true, both()),
+        (Some("relapse"), false, both()),
         (Some("inactive"), true, both()),
         // A program that shows no notes sends none back.
         (Some("inactive"), false, both()),
@@ -601,7 +607,9 @@ async fn the_answer_names_each_quoted_part_that_a_new_status_replaces() -> Resul
                 "{issue}"
             );
             let said = issue.to_string();
-            assert!(!said.contains("First episode"), "no value is told: {said}");
+            for value in ["First episode", "2004-05-10"] {
+                assert!(!said.contains(value), "no value is told: {said}");
+            }
         }
         let episodes = if sent.is_some() {
             Vec::new()
@@ -617,7 +625,12 @@ async fn the_answer_names_each_quoted_part_that_a_new_status_replaces() -> Resul
             words_of(content, "at0071"),
             "{content}"
         );
-        assert_eq!(vec!["2004-05-10"], words_of(content, "at0030"), "{content}");
+        let ended = if sent == Some("active") {
+            Vec::new()
+        } else {
+            vec!["2004-05-10"]
+        };
+        assert_eq!(ended, words_of(content, "at0030"), "{sent:?}: {content}");
     }
     Ok(())
 }

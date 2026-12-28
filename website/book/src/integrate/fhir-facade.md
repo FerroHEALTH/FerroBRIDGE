@@ -487,7 +487,8 @@ version you read did not give replaces both. One that you send back as you read 
 episodicity and whether the problem is current or active. To take such words out, send another
 status. With `Prefer: return=OperationOutcome` the answer names each quoted part that a new status
 took the place of, never its words. The occurrence and the date of resolution are no part of a status
-and stay. Another `abatementDateTime` replaces the date. FHIR has no element for the occurrence, so
+and stay, but `active` takes the date out, and the answer names it: an illness that is there now has
+not ended. Another `abatementDateTime` replaces the date. FHIR has no element for the occurrence, so
 correct that one in the CDR.
 
 ### When a resource would need one of several values

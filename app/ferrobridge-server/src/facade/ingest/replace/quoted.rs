@@ -15,8 +15,8 @@
 //! The certainty and the status of a problem are one element of a `Condition`, and so are
 //! the parts that say how it stands ([`STANDS_FOR`]), so a `verificationStatus` or a
 //! `clinicalStatus` that the standing version does not give replaces all of its own, and
-//! the answer names each. A line that is no quote of the standing version is what a person
-//! wrote, and stays. The onset of an allergy that is held as a duration is given in its own
+//! the answer names each. A new `active` takes the date of resolution out with them. A line
+//! that is no quote of the standing version is what a person wrote, and stays. The onset of an allergy that is held as a duration is given in its own
 //! element ([`ONSET`]), which every program shows, so it stays when it comes back and goes
 //! when it does not. No specification governs it: our own design.
 
@@ -72,7 +72,7 @@ const STANDS_FOR: [(&str, &[Quoting]); 2] = [
         &[quoted::DIAGNOSTIC_CERTAINTY, quoted::DIAGNOSTIC_STATUS],
     ),
     (
-        "clinicalStatus",
+        CLINICAL_STATUS,
         &[
             quoted::RESOLUTION_PHASE,
             quoted::REMISSION_STATUS,
@@ -82,6 +82,9 @@ const STANDS_FOR: [(&str, &[Quoting]); 2] = [
         ],
     ),
 ];
+
+/// The element of a `Condition` that says how the illness stands.
+const CLINICAL_STATUS: &str = "clinicalStatus";
 
 /// The element that quotes an onset the record holds as a duration
 /// ([`onset::QUOTED_DURATION`]).
@@ -226,12 +229,19 @@ impl Ingest<'_> {
         }) else {
             return Ok(None);
         };
+        let is_there_now = is_newly_active(read.as_ref(), sent.document);
         let mut replaced = Vec::new();
         for quote in quotes.iter().filter(|quote| counts(quote)) {
             let element = quote.stated_by();
             match element.and_then(|element| Some((element, spoken.get(element)?))) {
                 Some((element, Said::Another)) => {
                     replaced.push(quote.replaced_by(resource_type, element));
+                }
+                None if is_there_now
+                    && quote.name == quoted::RESOLUTION_DATE.about
+                    && nodes(&item, &quote.path).is_empty() =>
+                {
+                    replaced.push(quote.replaced_by(resource_type, CLINICAL_STATUS));
                 }
                 Some((_, Said::AsRead | Said::Unstated)) | None => {
                     restore(&mut item, stood, quote)?;
@@ -257,6 +267,25 @@ fn said(read: Option<&Value>, (document, element): (&Value, &str)) -> Said {
     } else {
         Said::Another
     }
+}
+
+/// Whether the `document` of an update says that an illness is there now, where `read`, what
+/// its standing entry alone reads as, does not.
+///
+/// "If condition is abated, then clinicalStatus must be either inactive, resolved, or
+/// remission" (R4 `Condition`, invariant `con-4`), so the day it ended goes. An illness that
+/// came back, `relapse` or `recurrence`, had an end, and keeps the day of it.
+fn is_newly_active(read: Option<&Value>, document: &Value) -> bool {
+    let codes: Vec<Option<&str>> = document
+        .get(CLINICAL_STATUS)
+        .map_or_default(codings)
+        .into_iter()
+        .map(|(_, code)| code)
+        .collect();
+    codes.contains(&Some("active"))
+        && !codes.contains(&Some("relapse"))
+        && !codes.contains(&Some("recurrence"))
+        && said(read, (document, CLINICAL_STATUS)) == Said::Another
 }
 
 /// Returns the system and the code of each coding of `concept`.
