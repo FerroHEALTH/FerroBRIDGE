@@ -42,7 +42,7 @@ pub const ALLERGY: Project = Project {
 
 /// The project of a laboratory report that came in over HL7 v2.
 ///
-/// It maps over `ferrobridge_laboratory_report.v1.0.0`, a template of the published
+/// It maps over `ferrobridge_laboratory_report.v1.1.0`, a template of the published
 /// CKM archetypes, which ships beside the crate as
 /// `templates/hl7v2-laboratory/ferrobridge_laboratory_report.opt` under the
 /// archetypes' licence. The profile it reads is FerroBRIDGE's own name for the report

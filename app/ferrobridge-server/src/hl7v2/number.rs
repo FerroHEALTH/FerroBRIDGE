@@ -92,10 +92,8 @@ pub(super) fn told(places: Vec<Location>, why: &'static str) -> Option<Aside> {
 /// A PID that also has a number of that system with its authority keeps the bare one
 /// without: the sender says whose the other is.
 ///
-/// A number that names an authority is left as the maps wrote it. Trailing
-/// blanks are no part of a bare one, since `CX.1` is an `ST`, "left justified
-/// with trailing blanks optional" (HL7 v2.5.1 §2.A.1.74); the rest goes on
-/// as it came. `origins` says which PID wrote each patient, by its `fullUrl`.
+/// A number that names an authority is left as the maps wrote it.
+/// `origins` says which PID wrote each patient, by its `fullUrl`.
 ///
 /// # Errors
 ///
@@ -130,7 +128,7 @@ pub fn identify(
         let bare: Vec<&str> = repetitions(message, pid, 3)
             .iter()
             .filter(|number| number.is_valued() && !is_assigned(number))
-            .filter_map(Repetition::text)
+            .filter_map(value_of)
             .collect();
         for identifier in patient.identifiers {
             let Value::Object(members) = identifier else {
@@ -139,14 +137,9 @@ pub fn identify(
             if members.contains_key("system") {
                 continue;
             }
-            let number = members
-                .get("value")
-                .and_then(Value::as_str)
-                .filter(|value| bare.contains(value))
-                .map(|value| value.trim_end_matches(' ').to_owned());
-            if let Some(number) = number.filter(|number| !number.is_empty()) {
+            let number = members.get("value").and_then(Value::as_str);
+            if number.is_some_and(|number| bare.contains(&number)) {
                 members.insert(String::from("system"), Value::String(system.to_owned()));
-                members.insert(String::from("value"), Value::String(number));
             }
         }
     }
@@ -329,8 +322,7 @@ fn refused(numbers: &[Repetition], system: Option<&str>) -> Option<Why> {
         return None;
     }
     valued.find_map(|number| {
-        let text = number.text().unwrap_or_default();
-        if text.trim_end_matches(' ').is_empty() {
+        if value_of(number).is_none() {
             Some(Why::Missing)
         } else {
             system.is_none().then_some(Why::NoSystem)
@@ -341,6 +333,36 @@ fn refused(numbers: &[Repetition], system: Option<&str>) -> Option<Why> {
 /// Whether `number` names an assigning authority (CX.4).
 fn is_assigned(number: &Repetition) -> bool {
     number.component(4).is_some_and(Component::is_valued)
+}
+
+/// Returns the number a repetition of a patient's field holds, without the blanks behind it,
+/// and `None` for blanks alone. The blanks and the zeros before it are part of the number.
+// NOTE: HL7 v2.5.1 §2.A.14: CX.1 is an `ST`, and §2.A.1.74: "left justified with trailing
+// blanks optional".
+pub(super) fn value_of(cx: &Repetition) -> Option<&str> {
+    let number = cx.text()?.trim_end_matches(' ');
+    (!number.is_empty()).then_some(number)
+}
+
+/// Leaves the blanks behind each number of a patient in `bundle` out, as [`value_of`] reads
+/// it in `message`, and takes out a number of blanks alone.
+pub(super) fn without_blanks(
+    bundle: &mut Value,
+    message: &Message,
+    origins: &BTreeMap<String, Location>,
+) {
+    for patient in patients(bundle, message, origins) {
+        patient.identifiers.retain_mut(|identifier| {
+            let Value::Object(members) = identifier else {
+                return true;
+            };
+            let Some(Value::String(value)) = members.get_mut("value") else {
+                return true;
+            };
+            value.truncate(value.trim_end_matches(' ').len());
+            !value.is_empty()
+        });
+    }
 }
 
 /// Returns the system and the value of `identifier`, when it has both.
@@ -370,7 +392,7 @@ pub(super) fn repetitions(message: &Message, sequence: usize, field: usize) -> &
 /// Returns the number at `place`, `None` when it holds none.
 fn text_at<'m>(message: &'m Message, place: &Location) -> Option<&'m str> {
     let numbers = repetitions(message, place.sequence, place.field?);
-    numbers.get(place.repetition?.checked_sub(1)?)?.text()
+    value_of(numbers.get(place.repetition?.checked_sub(1)?)?)
 }
 
 /// Returns each place of the PID `sequence` that holds the number `value`, those of
@@ -379,7 +401,7 @@ fn places(message: &Message, sequence: usize, value: &str) -> Vec<Location> {
     let mut found = Vec::new();
     for field in NUMBERED {
         for (place, number) in (1_usize..).zip(repetitions(message, sequence, field)) {
-            if number.text() == Some(value) {
+            if value_of(number) == Some(value) {
                 found.push(place_of(sequence, field, place));
             }
         }
@@ -486,6 +508,7 @@ mod tests {
         ))
         .expect("a JSON document");
         let origins = BTreeMap::new();
+        super::without_blanks(&mut bundle, &message, &origins);
         identify(&mut bundle, &message, system, &origins)?;
         let held = super::patients(&mut bundle, &message, &origins);
         let member = |name| {

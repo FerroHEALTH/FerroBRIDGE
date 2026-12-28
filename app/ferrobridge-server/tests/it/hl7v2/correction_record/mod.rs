@@ -21,6 +21,7 @@ mod devices;
 mod disputed;
 mod doctors;
 mod ended;
+mod files;
 mod ids;
 mod inr;
 mod kept;

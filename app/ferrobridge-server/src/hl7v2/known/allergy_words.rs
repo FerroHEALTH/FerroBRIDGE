@@ -20,6 +20,9 @@ pub enum Word {
     /// It is stored for its severity or reaction, and nothing tells whether its words name an
     /// allergen or say that there is none.
     InWords,
+    /// The same of one that stands beside another allergy of the patient, which it
+    /// contradicts when its words say that there is none.
+    InWordsBeside,
     /// The mapping stores no allergen of it.
     NotTaken,
     /// The sender calls it erroneous.
@@ -96,7 +99,11 @@ impl Word {
             ),
             Self::InWords => (
                 "allergy-stored-in-words",
-                "this is stored as an allergy for its severity or its reaction, and its allergen is in words, or in a code the terminology server of this receiver does not know: look whether it names an allergen. If it says that there is no allergy, such as 'no known allergies', delete it from the record by hand for each patient in the history of this entry of the failures queue, have the sender leave the severity and the reaction out, and leave the entry open until the sender has done so: a dismissed entry asks about no later patient. If it names one, dismiss the entry, and these words of this sender are asked about no more",
+                "this is stored as an allergy for its severity or its reaction, and its allergen is in words, or in a code the terminology server of this receiver does not know: look whether it names an allergen. If it says that there is no allergy, such as 'no known allergies', delete it from the record by hand for each patient in the history of this entry of the failures queue, have the sender leave the severity and the reaction out, and leave the entry open until the sender has done so: a dismissed entry asks about no later patient who has no other allergy. If it names one, dismiss the entry",
+            ),
+            Self::InWordsBeside => (
+                "allergy-in-words-beside-another",
+                "the record of this patient holds this allergy beside another one, and its allergen is in words, or in a code the terminology server of this receiver does not know: look whether it names an allergen. If it says that there is no allergy, such as 'no known allergies', it contradicts the other one: delete it from the record by hand, and have the sender leave the severity and the reaction out. The patient has one entry in the failures queue for all such allergies: dismiss it once you looked at each and deleted what says that there is none. It comes back when the patient gets another one",
             ),
             Self::NotTaken => (
                 "allergy-not-taken",

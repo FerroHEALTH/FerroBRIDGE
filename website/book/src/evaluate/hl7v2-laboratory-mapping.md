@@ -16,7 +16,7 @@ Knowledge Manager.
   `eehrxf::mappings::hl7v2::LABORATORY` embeds. It reads a FHIR `DiagnosticReport`
   that claims the profile
   `https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report`.
-- The template is `ferrobridge_laboratory_report.v1.0.0`, in OPT 1.4 and English,
+- The template is `ferrobridge_laboratory_report.v1.1.0`, in OPT 1.4 and English,
   at `templates/hl7v2-laboratory/ferrobridge_laboratory_report.opt`. The CDR needs
   it before the first result, and `[mappings] store_templates = true` puts it there.
 - The set runs when [no mapping is named](../operate/hl7v2-face.md#what-a-site-needs-before-a-message-is-stored),

@@ -17,8 +17,9 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrobridge_hl7v2::ack::Error;
-use ferrobridge_hl7v2::parse::{Location, Message};
+use ferrobridge_hl7v2::ack::{Error, Severity};
+use ferrobridge_hl7v2::map::encapsulated::EncapsulatedError;
+use ferrobridge_hl7v2::parse::{ErrorCode, Location, Message};
 use ferrobridge_operator_api::failures::Lane;
 use fhir_types::codec::Value;
 
@@ -32,7 +33,7 @@ use super::signed::ENTRY;
 use super::stored::{REPORT, Settling};
 use crate::hl7v2::answer::{Settled, left_aside};
 use crate::hl7v2::known::open::Open;
-use crate::hl7v2::{Face, failed, groups, status, times};
+use crate::hl7v2::{Face, failed, file, groups, status, times};
 use crate::identity::placed::{Digest, Key};
 use crate::identity::result::{ResultRecord, Stored};
 use crate::identity::store::Store;
@@ -68,6 +69,8 @@ pub enum Fault {
     Time(Vec<Location>),
     /// Their value or a code of theirs reaches no resource.
     Lost(Vec<Location>),
+    /// Their files cannot be read, for this reason.
+    File(EncapsulatedError, Vec<Location>),
     /// The mapping cannot convert them, with why when it says so without a value.
     Unconverted(Vec<Location>, Option<String>),
 }
@@ -81,9 +84,10 @@ impl Fault {
                 let at = |place: &usize| Location::segment("OBX", *place).with_field(11);
                 results.iter().map(at).collect()
             }
-            Self::Time(places) | Self::Lost(places) | Self::Unconverted(places, _) => {
-                places.clone()
-            }
+            Self::Time(places)
+            | Self::Lost(places)
+            | Self::File(_, places)
+            | Self::Unconverted(places, _) => places.clone(),
         }
     }
 
@@ -101,6 +105,7 @@ impl Fault {
                 Settled::Time(times::Fault::Unreadable(first))
             }
             Self::Lost(places) | Self::Unconverted(places, _) => Settled::Lost(places),
+            Self::File(why, places) => Settled::File(why, places),
         }
     }
 
@@ -121,6 +126,7 @@ impl Fault {
                 "time-unreadable",
                 "its time (OBX-14) is no date or time that exists: let the laboratory send it with the time it was measured at, or with an empty OBX-14",
             ),
+            Self::File(why, _) => file::reason(*why),
             Self::Lost(_) => (
                 "value-lost",
                 "it holds a value or a code this receiver cannot store: read this result at the laboratory",
@@ -201,6 +207,21 @@ impl HeldBack {
     /// Returns the warning its sender gets.
     pub(in crate::hl7v2) fn told(&self) -> Error {
         left_aside(self.at.clone(), &self.text())
+    }
+
+    /// Returns what the sender of a message that is refused whole is told of it.
+    pub(super) fn refused(&self) -> Error {
+        Error {
+            severity: Severity::Error,
+            locations: self.at.clone(),
+            code: ErrorCode::Application,
+            text: self.reason.clone().into_owned(),
+        }
+    }
+
+    /// Whether the message alone shows what is wrong with it.
+    pub(super) const fn is_unreadable(&self) -> bool {
+        self.refusal.is_none()
     }
 
     /// Returns what the failures queue knows it by, `None` for one that is held back with
@@ -525,10 +546,11 @@ impl<'o, 'a> Held<'o, 'a> {
         Some((one.key.as_str(), !one.beside.is_empty()))
     }
 
-    /// Leaves those alone of which it is known which result that stands they speak against.
+    /// Leaves those alone of which it is known which result that stands they speak against,
+    /// and those that the message alone shows to be wrong.
     pub(super) fn keep_disputing(&mut self) {
-        let why = |one: &HeldBack| one.refusal.as_ref().map(|refusal| refusal.why);
-        (self.results).retain(|one| why(one).is_some_and(Why::names_what_stands));
+        let names = |refusal: &Refusal| refusal.why.names_what_stands();
+        (self.results).retain(|one| one.refusal.as_ref().is_none_or(names));
     }
 
     /// Returns the first OBX of each result of which a line is stored.

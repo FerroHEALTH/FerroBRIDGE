@@ -69,6 +69,27 @@ async fn each_entry_names_the_segment_it_came_from() {
     assert_eq!(at("OBX", &[1, 2, 3]), of("Observation"));
 }
 
+#[tokio::test]
+async fn a_report_lists_a_text_of_several_lines_once() {
+    let mapped = run(
+        "ORU^R01^ORU_R01",
+        "2.5.1",
+        &[
+            &order("PLC-1", "FIL-1", "A"),
+            "OBX|1|TX|A1^One^L||Heart normal.||||||F",
+            "OBX|2|TX|A1^One^L||||||||F",
+            "OBX|3|TX|A1^One^L||No infiltrate.||||||F",
+            "OBX|4|NM|A2^Two^L||5.4|mmol/L|||||F",
+        ],
+    )
+    .await;
+    let reports = reports(&mapped);
+    let [(_, listed)] = reports.as_slice() else {
+        panic!("one report: {reports:?}");
+    };
+    assert_eq!(*listed, ["A1", "A2"]);
+}
+
 /// An OBR of the order `placer` and `filler` for the test `code`, final.
 fn order(placer: &str, filler: &str, code: &str) -> String {
     format!("OBR|1|{placer}|{filler}|{code}^Panel^L{}F", "|".repeat(21))

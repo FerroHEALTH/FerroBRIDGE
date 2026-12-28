@@ -46,7 +46,7 @@ fn apart(message: &str) -> String {
 
 impl Laboratory {
     /// Sends `message`, which is accepted, and returns the answer.
-    async fn taken(&self, message: &str) -> Result<String, Box<dyn Error>> {
+    pub(super) async fn taken(&self, message: &str) -> Result<String, Box<dyn Error>> {
         let ack = self.serving.send(message.as_bytes()).await?;
         assert!(ack.contains("MSA|AA|"), "{ack}");
         Ok(ack)
@@ -185,6 +185,9 @@ async fn a_specimen_type_that_says_more_is_the_same_type() -> Result<(), Box<dyn
         ("BLD^Bloed^HL70487", "BLD^Bloed", 1),
         ("BLD^Bloed^HL70487", "BLD^Bloed^L", 1),
         ("BLD^^HL70487", "BLD^Bloed", 1),
+        // The terminology server of these cases knows `LIQ` in the table, and not `BLD`.
+        ("LIQ^Liquor^HL70487", "LIQ^Liquor", 1),
+        ("LIQ^Liquor^HL70487", "LIQ^Liquor^L", 1),
         ("BLD^Bloed^HL70487", "UR^Urine", 2),
         ("WANG^^99LAB", "WANG^Wangslijmvlies^99LAB", 1),
         ("WANG ^Wangslijmvlies", "WANG^Wangslijmvlies", 1),

@@ -26,6 +26,486 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.47] - 2026-12-28
+
+**Messages that hospital systems send every day, and that v0.0.46 refused, now end in the record:** a patient number with a name and an OID, a second number beside your own, a cancelled transfer, an INR without a unit, a test or an organism with the laboratory's own code, and a comment of several lines. The specimen that an order names itself is in the record too. And one result that a person has to look at no longer holds back the others of its message.
+
+**This changes what an `AA` means. It can now say that one result of the message was not stored.** Read "Before you upgrade" to the end first. One step, the OID of your own hospital, has to be done while v0.0.46 still runs. Then look at "What to check in your records", since an upgrade corrects nothing that is already stored.
+
+#### The six problems that v0.0.46 named
+
+| What a sender sends | v0.0.46 | Now |
+|---|---|---|
+| A patient number whose authority has a name and an OID, `123^^^HOSPITAL&2.999.1.1&ISO` in PID-3 (#3658) | `AE` | Read by the OID. A name that you registered without that OID has to get it before the upgrade |
+| A second number of an authority you did not register, such as an insurer (#3644) | `AE`, the registration included | `AA` with a warning. Your own number says who the patient is, and the other one is not stored |
+| A cancelled transfer in the form of HL7 v2.5, `ADT^A12^ADT_A12` (#3643) | `AR` | `AA`, and the patient is back on the ward they never left |
+| A number without a unit (OBX-6), such as an INR or a pH | `AE`, the other results were lost with it | `AA` with a warning. Stored as a text that says so, `2.4 (no unit given)`. Name the test in the source, and it is a number |
+| A test with a code and no coding system, `K^Kalium` in OBX-3 or OBR-4 | `AE` | `AA` with a warning. Stored with its name, and the code as the sender's own |
+| Several remark lines (`NTE`) under a result | Only the first was stored | Every line is stored, those under the order too |
+
+#### What you will notice
+
+**Laboratory results over HL7 v2**
+
+- **One result that needs a person no longer holds back the others.** A final potassium that comes again with another value, without a correction, is not stored. The sodium beside it is. The sender gets `AA` with a warning at that OBX, and the failures queue lists the result with its reason. A laboratory that acts on `AE` alone does not see this.
+- **A report says when a value is in dispute.** The value that stands is not touched. The report reads Partial, with a comment such as "the laboratory sent something else about Potassium, and it was not stored". Over FHIR the result has the same words as a `note`. The comment goes when the laboratory corrects or withdraws the test, or when a person dismisses the entry in the failures queue. That entry closes by itself in the first case.
+- **Numbers without a unit.** No unit is made up. A query on numbers does not find such a text. Tests that have no unit, such as an INR, are named once in the source (`tests_without_unit`), and are then a number with the unit `1`. FerroBRIDGE lists for you which tests of a source came without one. When the unit comes later for the same number, it completes the result.
+- **Codes of the laboratory itself.** A code without a coding system, or with `L`, stands under an address of its own for each sender. Until now the `K` of two laboratories under `L` was one code. You can name the system yourself (`test_code_system`), and a map on your terminology server that adds LOINC (`test_concept_map`).
+- **Coded values and specimens without a coding system.** A culture that names its organism as `SA^S. aureus` was refused. It is stored with its name, and the code as the sender's own. A specimen type such as `LIQ^Liquor` keeps the name the laboratory gave it, where it was stored as "Liquid, Unspecified".
+- **The specimen named in the order** (OBR-15) is stored, with its type, how it was taken and the body site. Until now it was lost without a word, so nobody could see whether a value was measured in blood or in urine. An `SPM` still goes first when both come. A specimen is known again in another spelling, with a name that was missing, and with or without `HL70487` behind its code, so an order sent again gives no second report.
+- **A number written otherwise is the same number.** A report sent again with 5.40 in the place of 5.4 is no longer refused.
+
+**Where a patient lies**
+
+- A cancelled transfer is taken in the form of every HL7 version.
+- **From the emergency department to the ward (A06), and back to outpatient (A07).** Both change the class and the place of the visit. They were refused. The visit stays one and begins at the arrival, so a length of stay counted from its start has the hours in the emergency department in it.
+- **A visit without a clinician** has the sending system as its author. FerroEHR stores it when you give FerroBRIDGE a grant for that ([how](https://ferrobridge.eu/docs/operate/hl7v2-face.html#a-visit-that-names-no-clinician)).
+- A cancelled admission (A11) after an A06 is refused, since it would take out the emergency visit too. An A07 says that the admission did not take place.
+- After an undone merge a discharge or a cancel waits until the visit is moved. It was lost.
+
+**Messages that come again, and two instances**
+
+- **A message whose answer was lost** is taken when it comes again, also when another message stored a part of it meanwhile. It was answered `AR` each time, and a sender that keeps its order stopped there. FerroBRIDGE now looks in the CDR what the first delivery stored, and stores nothing twice.
+- Two messages about one patient at two instances at one moment no longer leave a wrong death in the patient index.
+- After an undone merge, a corrected result or a changed allergy waits for a person from the first moment. Until the hourly check had run, it was refused or could change that of the other person.
+
+**Patients**
+
+- **An erased patient (GDPR Art. 17).** When the CDR erases a record, everything FerroBRIDGE keeps of it goes too: ids, what messages told, entries in the failures queue, shared links. `ferrobridge forget` does it for a site without the change feed and for whoever was erased before.
+- **One patient is one person.** Two creates of one `Patient` at the same moment, or one that was sent again after its answer was lost, stored two persons on one record. The second now gets a `409` that names the first.
+- A write to the FHIR address of a merged patient goes to the record of the survivor.
+
+**Problems, allergies and alerts over FHIR**
+
+- **An illness that came back reads as active.** A `recurrence` beside an earlier date of resolution went out as an illness of the past. The date now stands in a note, and an update does not take it out.
+- **An update keeps what the entry holds and no read shows**, such as the cause of a diagnosis that another application stored. It took that out without a word. Ask for `Prefer: return=OperationOutcome`, and the answer names what stays and what goes. The severity of a diagnosis stays too when it comes back unchanged. What a read does show goes when you leave it out, such as the number of the order of a medicine (`basedOn`). The answer now names that number.
+- **A patient who was recorded as dead by mistake** reads as living after one update.
+- A `transaction` can carry a `Device` or a `Medication` as an entry of its own.
+- An allergy that is stored in words is told to the sender and listed, since the words can say "no known allergies".
+- An alert whose status is in words now reaches a search.
+- Somebody who changes a line that quotes the record is told that the value itself did not change.
+
+**Medicines and reports over FHIR**
+
+- **Medicines of one order keep their id** when the dose changes or one is stopped. A client that syncs by id kept a stopped medicine as an active one. All these ids change once with this release.
+- **A laboratory report with panels can be read back.** A culture gives each organism with its own antibiotic results.
+- **The measurements of an ECG and of a spirometry** are results of their report, each with its unit and time. They are `preliminary` until a person has judged the test.
+- A number with more or fewer decimal places than the template asks, such as an FEV1 of 2.1 L, is stored as it was sent. Its whole report was refused.
+- A corrected value reaches your other FHIR server also when that server answers a deletion with an error.
+
+**Received documents and OMOP**
+
+- A laboratory document that several persons signed is stored, with each of them. Authors that a document names by a relative reference are stored with their name, and procedures in a section inside another section are stored as data.
+- `$toopenehr` refuses an observation, an alert, a device statement or an advance directive that does not stand, such as one entered in error, when the record has no place to say so.
+- A first `etl run` with visits no longer breaks off, and names each visit it left out.
+
+#### Before you upgrade
+
+You need no newer FerroEHR, FerroPIX or FerroTERM than for v0.0.46: 6.0.0-rc17, 0.0.74 and 0.8.6. If you come from an earlier release, do first what [the page of v0.0.46](https://github.com/FerroHEALTH/FerroBRIDGE/releases/tag/v0.0.46) asks. [The upgrade page](https://ferrobridge.eu/docs/operate/upgrades.html#stop-every-older-replica-0047) has every step in one list, for the days before, the night and the days after. These are the ones that cannot be made good later:
+
+1. **Put the OID beside a registered name, while v0.0.46 runs.** Look at one message of each sender. When PID-3 has a name and an OID, and the `NamingSystem` on your terminology server has the name and not the OID, add the OID there. v0.0.46 does not look at it. Without it, each message of that sender is answered `AR` and waits. Do not add the OID to `patient_domains`: every patient would be registered a second time ([an example](https://ferrobridge.eu/docs/operate/upgrades.html#an-authority-with-a-name-and-an-oid-0047)).
+2. **Tell your laboratories that an `AA` can name a result that was not stored.** Ask them which test codes have no coding system, and which tests have no unit.
+3. **Let your other systems read partial reports.** A system that takes only final reports does not see a report while one of its values is in dispute, also one that it showed before.
+4. **Rights in the CDR.** The scopes stay those of v0.0.46. Three things can be missing:
+   - Visits without a clinician need a `commit_composition` grant with the origin `device` in FerroEHR.
+   - FerroBRIDGE now reads a CONTRIBUTION (`GET /ehr/{ehr_id}/contribution/{contribution_uid}`) when an answer was lost. A gateway that grants routes one by one needs a rule for it.
+   - Laboratory results need `system/composition-*.crud`, as before. A dispute is a new version of the report, so without the `u` nobody sees it there.
+5. **Stop every older instance, and back up the state store.** None may run beside the new one. This release has a migration: the first start takes longer on a large store, and v0.0.46 does not start on the store any more. On Kubernetes, give the pod a `startupProbe`, or it is killed while it migrates. To go back you need the backup.
+6. **Erase nobody in the CDR until every instance runs v0.0.47.** An older one forgets only a part, and hears of the erasure once.
+7. **Patients written over FHIR** (`[cdr] demographic` on): give `[facade.party_search]` a `system_query` for `Patient`, and try it on a patient you know. The example in the book has changed.
+
+#### Directly after the upgrade
+
+1. **Complete the source of each laboratory** before it sends again: `test_code_system` and `tests_without_unit`. v0.0.46 refuses these keys, so it cannot be done before. Pause the source before the upgrade, and open it with the new keys.
+2. **Run `ferrobridge check`**, and do what it names.
+3. **Read the failures queue every day from now on.** A correction or a withdrawal that is listed there was not made, although the answer was `AA`. The old value still stands.
+4. **FHIR clients that keep ids** of medicines from an order with several: each of these ids answers `404`. Search again and take the old ones out in one step.
+5. **Queries on the coding system `L`** find only what was stored before. Ask for both systems, or for the name of the test.
+6. **Patients who were erased before this release:** run `ferrobridge forget` for each.
+
+#### What to check in your records
+
+- **Messages that were refused.** The failures queue of v0.0.46 lists each `AE` by its sender and message number. For the six cases above, let the sender send them again. Begin with registrations and cancelled transfers: a patient can still stand on a ward they never went to.
+- **Comments of a laboratory**, stored by v0.0.46 or earlier: only the first line is there. The queue has one entry for each such sender, `segment-not-in-record` for `NTE`.
+- **Patients admitted from the emergency department** whose A06 was refused: the visit keeps its old class until the next message that names one. An A08 corrects it.
+- **Two persons on one health record**, with `[cdr] demographic` on: search each patient by number, and compare when two come back.
+- **Illnesses that came back**, sent as `recurrence` with an earlier date of resolution: the date stands in the record without "Active". Send the status again.
+- **Diagnoses changed over FHIR** by v0.0.46 or earlier can have lost their severity, or a cause that another application stored. The version before still holds it.
+- **`$toopenehr`** made an observation, an alert, a device statement or an advance directive that was entered in error into one that stands. If you stored such compositions, compare them with the original.
+- **Reports of laboratories that name the specimen in OBR-15** have no specimen type. A missing type does not mean blood. The same report sent again does not add it. Only a correction of the whole report (OBX-11 `C`) brings it, and that marks the report as corrected.
+- **Letters sent as plain text** (OBX-2 `ED`, encoding `A`) since v0.0.44: a text with an `&` or a `^` that was not escaped, such as `&nbsp;` in HTML, was cut there under an `AA`. This release still does so (#3709). Compare the letters of such a sender with the source, and correct each one that is cut in the CDR. The same letter sent again under its number (TXA-12) is refused with `AE`. Let the sender use `Base64` from now on.
+- **Received discharge reports** keep their diagnoses without a status: one that was resolved reads as one that is there now.
+- **Reports with panels** that an earlier release stored cannot be read over FHIR. Send the whole report again with `PUT` to the id that the answer names. A second `POST` stores it twice.
+- **Specimen types without a coding system** that have the letters of HL7 table 0487: earlier releases stored the name of the table and dropped that of the laboratory. Ask for specimens named "Liquid, Unspecified" and compare them with the source.
+
+#### What a sender now gets another answer for
+
+Tell the people who run your sending systems before you upgrade.
+
+| Over HL7 v2 | The answer |
+|---|---|
+| A result that needs a person, beside others | `AA` with a warning at that OBX, where it was `AE`. The others are stored |
+| The same result alone | `AE`, as before. The report in the record says that the value is in dispute |
+| A number without a unit | `AA` with a warning, where it was `AE`. No warning once the source names the test |
+| A test code without a coding system | `AA` with a warning, where it was `AE`. No warning once the source names the system |
+| A coded value or a specimen type without a coding system | `AA` with a warning at the field |
+| A specimen in OBR-15 that says more than the stored report, or gives another name for a code that the terminology server knows in HL7 table 0487 | `AA` with a warning: the report keeps the type it has |
+| A part of OBR-15 that is not stored, or an OBR-15 that names another specimen than the `SPM` | `AA` with a warning |
+| A culture that may hold two organisms and does not say which result is of which | `AA` with a warning at the OBR, where it had none. It is stored as before |
+| A second line of a remark, or a remark under an order | `AA` without a warning: it is stored |
+| A second patient number of an unknown authority | `AA` with a warning at its place in PID-3, where it was `AE` |
+| A name and an OID, of which you registered the name alone | `AR` until the OID is registered. The answer names the entry to add |
+| An OID in `patient_domains` that is sent without its type `ISO`, beside a name registered for another system | `AE` |
+| A merge (A40, A47) whose two numbers are of different authorities, or are one number | `AE`, nobody is merged |
+| A cancelled transfer as `ADT^A12^ADT_A12` | `AA`, where it was `AR` |
+| An A06 or an A07 | `AA`, where it was `AE`. An A06 that gives the visit a new number (MRG-5) is refused |
+| An A06 or an A07 whose MRG-1 names another patient number | `AA` with a warning: nobody is merged. Send an A40 |
+| An A11 after an A06 | `AE`: send an A07 |
+| A discharge or a cancel after an undone merge, while the visit stands in the other record | `AR`: it waits |
+| Two messages about one patient at one moment, when the second waits longer than ten seconds | `AR`: send it again |
+| A further doctor in PV1-7, PV1-8 or PV1-9 | `AA` with a warning. The visit holds the first |
+| An allergy in words with a severity or a reaction | `AA` with a warning |
+| A message that takes something out of the record that no read shows | `AA` with a warning that names it |
+
+| Over FHIR | The answer |
+|---|---|
+| A create of a `Patient` who is stored already | `409` that names them, where it was a `500` and a second person. `200` with `If-None-Exist` |
+| A write to `Patient/<pseudonym>` that the patient index does not know | `422`. While the index does not answer, `502` or `503` |
+| An id of a medicine from an order of several, from before | `404` |
+| A search for `Observation` with `annex-x` that finds antibiotic results | The organism alone. A warning counts the others and names their report |
+| A `PUT` of a report that leaves out results the entry holds of another report | Refused |
+| `$toopenehr` of an entry that does not stand | `422` with the name of the element |
+| An update that may be about two parts of one entry | `422`, nothing is saved |
+| An update that takes something out of the record | `200` as before. With `Prefer: return=OperationOutcome` the answer names what went and what stays |
+
+#### What is known and not repaired yet
+
+Compare your senders with this list before you connect one.
+
+**HL7 v2: a message is refused**
+
+- **A laboratory result that names no clinician** (OBX-16, OBR-16, ORC-12) is refused whole, with `AE` (#3645). Let the sender fill in OBR-16. For an analyser, set `origin` to `device` in the source.
+- **A report that comes as a PDF inside a result message** (OBX-2 `ED`) is not stored (#3072). A letter with a PDF (`MDM^T02`) is.
+- **A line feed after each segment** is answered `AR`, "segment 2 has no valid segment id" (#3647). HL7 v2 ends a segment with a carriage return alone.
+- **A culture that groups antibiotic results by organism** (OBX-4, OBR-26) is refused when one test stands in two groups (#3228).
+- **A culture with two organisms whose results do not say in OBX-4 which organism they are of** is stored as one list, as in v0.0.46. The record says nothing of it: it does not show which antibiotic result belongs to which organism. The laboratory now gets a warning in the `AA`, but [not for every such culture](https://ferrobridge.eu/docs/operate/hl7v2-face.html#results-that-belong-together). A correction of one can take the place of both. So read such a culture at the laboratory (#3228).
+- **A result for a patient who is not registered yet** is refused, and the sender has to send it again after the registration (#3075).
+- An A06 that gives the visit a new number (MRG-5) is refused, and the emergency visit stays open (#3580).
+- The route of a vaccination is stored in the words of the FHIR code, `Injection, subcutaneous` for `SC^Subcutaan`, and not in those of the sender (#3648). The meaning is the same.
+- **A patient number with a blank behind it**, `10 ^^^HOSPITAL`, registers a second patient beside `10` (#3687). Ask each sender whether its numbers have blanks.
+
+**HL7 v2: something is not in the record, or not as you expect**
+
+- **A letter sent as plain text** (`MDM^T02`, OBX-2 `ED`, encoding `A`) is stored only up to the first `&` or `^` that its sender did not escape, and the answer is `AA` (#3709). `Potassium&nbsp;5.4` is stored as `Potassium`. Let the sender use `Base64`, or escape its separators (`\T\`, `\S\`).
+- **A report that comes as one OBX for each line** is stored as that many results with one name (#3646).
+- **Two specimens of one order with the same code count as one** when the first has `HL70487` behind the code, the terminology server knows that code in HL7 table 0487, and neither has a specimen number (SPM-2): `LIQ&Ascites` after `LIQ&Liquor&HL70487`. The results can then stand in one report under the name of the table, and the `AA` warns of it (#3692). Let the laboratory send SPM-2.
+- An order with an `SPM` can show a second specimen that has a time and no type. It is the same sample (#3690).
+- A laboratory that writes the specimen in OBR-15 as `BLD^Whole blood^HL70070` is shown as `BLD` alone, and with a system of its own there, such as `99LAB`, that stands as the collection method (#3689). Let it send `BLD&Whole blood&HL70487`.
+- A diagnosis (`DG1`) is not stored. The sender is told (#3406).
+- A field that FerroBRIDGE does not compare with the record can be lost without a warning (#3131). [The list](https://ferrobridge.eu/docs/operate/hl7v2-face.html#what-the-record-does-not-hold) says which ones it compares.
+- An allergy in a visit message without a clinician can be refused by a FerroEHR, and then stands in the failures queue and not in the record (#3575).
+- A value in dispute still reads as final when another result of the same refused message could not be read (#3611).
+- An antibiogram that comes in a later message than its held organism is stored beside the organism that stands (#3566).
+- Within the first hour after an undone merge, a new version of a letter or a corrected vaccination can change that of the other person (#3606).
+- Dismissing an entry `allergy-stored-in-words` settles these words for every later patient. Leave it open when they say that there is no allergy (#3600).
+- A number that a sender gives as text (`ST`) without a unit stays that text, and nothing says that the unit is missing (#3055).
+- A test named in `tests_without_unit` by mistake looks right in the record (#3654). Ask the laboratory before you name one.
+- A correction of a result that comes under another number of the same patient than the result did is refused (#3596). Let the laboratory send it under the first number.
+- A visit can stand twice after two faults at once (#3638). Two devices that v0.0.44 stored as one result are still one (#3552).
+- A report that is taken back as a whole leaves no word for somebody who opens the record (#3464). A sender that deletes an allergy is not told when a second one still stands (#3562).
+- A time in OBR-22 that does not exist is left out, and nobody is told (#3483).
+- The time of an admission from the emergency department is kept with the message and is no data in the record (#3595).
+
+**FHIR**
+
+- **A `MedicationRequest` does not show that a medicine was stopped.** Its `status` is `unknown` (#1401). A `MedicationStatement` shows it.
+- A laboratory report with a value that FHIR has no form for, such as a bleeding time as a duration, cannot be read (#3239). Read it in the CDR.
+- An update can lose the normal range or the term mapping of a value, and no answer says so (#3597).
+- An alert that is recorded as refuted, and is sent back, is stored as resolved (#3579).
+- A laboratory result has one id in a search and another beside its report (#3397). The id of a report can come to name another one when an entry before it is removed (#3463).
+- **A result that states another time than its report** gets the time of the report in the record (#3694). Send results of different times in reports of their own.
+- An update of a medicine may take out structured directions that another application stored, without a word (#3676). When you replace a medicine by another one, do not send the order number of the first, also when the answer advises it (#3697).
+- A record that the patient or a relative composed cannot be read (#3667).
+- A report without a time of its own is refused when its panels state different times (#3506).
+- A prescription with several dose steps is refused (#3287).
+- "No known medication" or "no known problems" in words is stored as a medicine or a problem (#3641). "None known" has no place in the record yet (#3405).
+- An allergy without a coded clinical status stands in the text of the patient summary, and not as an entry for software (#3420).
+- The official example documents of HL7 Europe for laboratory reports are mostly refused, since their sections name the results and not the report (#3628). A received imaging report loses its key images, its PDF and its status, and a discharge report the date a condition began, without a word (#3629, #3630, #3631).
+- `$toopenehr` does not refuse a report, a visit, a care plan or a specimen that does not stand (#3599). Check its status before you store what it returns.
+
+**Only with `[cdr] demographic` on** (off by default)
+
+- Two creates of one professional or organisation at the same moment can store two (#3557).
+- A death that the record calls unknown is given without `deceased[x]` (#3501), and a merged patient looks like one in use in a search (#3498).
+
+[What works today](https://ferrobridge.eu/docs/evaluate/what-works-today.html) says what works from the release as it is, and how each lane was tested.
+
+### Added
+
+- **A source names its tests without a unit** (`tests_without_unit`), such as an INR, by code and coding system. A number of one with an empty OBX-6 is then a quantity with the UCUM unit `1`, found by a query on numbers, and a `valueQuantity` as FHIR, without a warning. A unit the sender does give stands. The shipped settings name no test (#3055).
+- `GET /operator/sources/{id}/tests-without-unit` lists the tests of a source that came without a unit, by code and without a value or a patient, 500 at most (#3055).
+- `ferrobridge-hl7v2`: `Parsed::with_unwritten` and `Inbound::with_unwritten` read a field its sender left out with a value the receiver knows (#3055).
+- **A patient who is admitted from the emergency department (A06), or becomes an outpatient again
+  (A07), changes class and place in the record.** The visit stays one and begins at the arrival,
+  whatever order the messages come in and however often PV1-44 repeats the time of admission. That
+  time and its corrections stand in the audit of the visit, and the sender is told. A length of stay
+  counted from the start includes the hours in the emergency department. What is entered after a
+  downtime counts from when it happened, so a transfer of before the admission moves nobody. A
+  discharge (A03) is refused only when it lies before an arrival or an admission whose time a message
+  states. One before a time of entry (EVN-2) is taken, and listed as `visit-begins-at-its-end` (#3247).
+- The report of an electrocardiogram and of a spirometry holds the measurements. Each global value of the ECG (rates, PR,
+  QRS, QT, QTc with its algorithm, RR and the axes) and each finding is a result of its own, with its unit, its code
+  and its time. So is each volume, flow, pressure and ratio of a spirometry, with the predicted value, the share of it
+  and the kind of test beside it. A predicted value is never given as a normal range. A measurement is `final` only
+  when a person has judged the test, and `preliminary` otherwise. The technical quality of an ECG, the remark of either
+  test and the name of its event, such as one after a drug, stand in the `note` of each measurement (#3249).
+- A measurement of a received ECG or spirometry report is stored only when it stands: one that was withdrawn, that is of
+  another time than its report, or that is `preliminary` in a report a person concluded is left out, and the answer
+  names it (#3249).
+- What a received ECG or spirometry says in the `note` of a measurement, such as reversed leads or a drug that was given
+  before, is stored in the comment of the event, each text once, and goes out again with every measurement of it. A
+  measurement whose note has no words to store is left out and named (#3249).
+- Two numbers of one code in one received ECG or spirometry report whose notes differ, such as an FEV1 before and one
+  after a bronchodilator, are both left out and named, since the record has one comment for all of them. A write of
+  such a report through the FHIR API is refused by name, as is one whose note has no words. Send a report for each
+  moment (#3249).
+- A percentage in the record goes out with the UCUM code `%` beside its unit, and a received one is read by its code
+  first, so a program knows it for a percentage (#3249).
+- A name that a mapping writes into the record is stored where the template is an ADL 2 one too; such a write was refused
+  (#3249).
+
+### Changed
+
+- A received laboratory document that several persons wrote is stored. The author who attests it is the composer of the
+  composition, or else the first one, and each other person takes part in its context with the function `author`. The
+  answer names who is not the composer, and the document reads back with all of its authors. Each of them who has no
+  address states the type `Practitioner`, so another system can take the document in as it is. A patient or a relative
+  without an address who wrote beside a professional is named as not stored, because the record keeps a name and not who
+  that is (#3291).
+- An allergy of an HL7 v2 message that is stored for its severity or reaction, while its allergen is in words or in a
+  code the terminology server does not know, is now told to the sender and listed in the failures queue as
+  `allergy-stored-in-words`. The words can say "no known allergies". There is one entry for each sender and allergen,
+  and dismissing it settles those words for every later patient. So dismiss it only when the words name an allergen,
+  and leave it open when they say that there is none (#3509).
+- An allergen that is nothing but words, `^Penicillin` in an HL7 v2 message or a `coding` with a `display` alone over
+  FHIR, is stored as those words. It was refused, and an HL7 v2 message was stored without that allergy (#3509).
+- One laboratory result that needs a person no longer holds back the other results of its message. Those are stored, the refused one is not, and the record keeps what it held of that test. The sender gets `AA` with a warning (`W`) at that OBX, which says that only a part of the message is stored, and the failures queue lists the result with its reason. Before, the whole message was answered `AE` and none of it was stored. Read these entries every day: a correction that is listed there was not made, although the answer is `AA` (#3549).
+- This also holds for a result with a value and no status, one that contradicts its status, one whose value cannot be stored, and one whose time (OBX-14) is none. When the record holds nothing of that test, it stands by its name as Registered, without a value and with a comment that says so, and the report is Partial. The right result takes its place and closes the entry (#3549).
+- What means something only with the held result is held back with it, such as the antibiogram of an organism: the results after it in its group (OBX-4), the orders about it (OBR-26, OBR-29), and the results of its order without an OBX-4. A number, and an `S`, `I` or `R`, holds back no other result of its group (#3549).
+- A message is still refused whole when its fault is of the whole message, when an order has no filler number (OBR-3), or when the bridge keeps no failures queue (#3549).
+
+### Fixed
+
+- **A number without a unit no longer refuses its message.** An INR or a pH with an empty OBX-6 was answered `AE`, and every other result of the message was lost with it. It is now stored as a text that says so, `2.4 (no unit given)`, with its reference range in words and its flag, and the `AA` carries a warning at its OBX-6. No unit is made up, so a query on numbers does not find it. As FHIR it reads as a `valueString` (#3055).
+- One result the mapping cannot convert no longer refuses its message either, when the message has others. It is held back alone, named at its OBX in the `AA` and listed in the failures queue as `value-lost`, with the reason the mapping gives and no value (#3055).
+- A withdrawal (OBX-11 `D`, `W`) that names a number with its unit finds the same number that was stored without one (#3055).
+- `fhirconnect`: `EngineError::Referenced` says that the resource at a reference was refused, and `EngineError::referenced` returns the references on the way to it. `EngineError::without_value` and `LensError::without_value` say why a run refused without the value it refused (#3055).
+- **A test without a coding system no longer refuses its report.** Many laboratories send their own code and a name (`K^Kalium` in OBX-3, `CHEM^Chemie` in OBR-4), and the whole report was answered `AE`. It is now stored with the name as its text and the code under a coding system of that sender, `https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local/` with MSH-3 and MSH-4 behind it, and the `AA` carries one warning that names these fields. The code is never taken for LOINC or for the code of another sender (#3056).
+- An MLLP source can name that coding system (`test_code_system`) and the concept map on the terminology server that translates its codes (`test_concept_map`). The code of the map then comes first and the sender's own stays beside it. A correction still finds a result that was stored before the map (#3056).
+- A code with the system `L`, HL7's name for a local code (table 0396), stands under its sender in the same way, and the map reads it. Before, it stood under `L` for all senders alike, so the same code of two laboratories was one. A query on `L` finds the results of before the upgrade alone (#3056).
+- When the terminology server does not take the question for that map, such as for a map it does not hold, the `AA` says so in words of its own and the failures queue has one entry for the source (`test-map-unanswered`) (#3056).
+- **A write to the FHIR address of a merged patient goes to the survivor's record.** Where
+  `Patient/<id>` is the pseudonym itself (no `Patient` party context), the bridge kept writing
+  into the EHR of the merged person. It now asks the patient index which pseudonym the person has,
+  in each request, so after an undone merge the address stands for its own person again. FerroPIX
+  answers this from v0.0.74. A write is refused with `422` when the index knows nobody by the
+  pseudonym, and when it names several and marks none as `old`, since the bridge cannot tell who
+  survived (#3092).
+- **What the bridge holds of an erased patient goes with the record (GDPR Art. 17).** When the CDR
+  reports over its change feed that it erased a composition or an EHR, the bridge removed only the
+  patient numbers. It now also removes the ids and identifiers of the resources, whose EHR it was,
+  what HL7 v2 messages told of the visits, results, letters, vaccinations and allergies, the
+  claims of messages and the entries in the failures queue. What is known of a death and the patient
+  events go when the patient index deletes the patient. The migration builds indexes over the identity
+  map, so the first start after the upgrade takes longer on a large store. The book has the order of an
+  erasure, and what stays (#3139).
+- **`ferrobridge forget` removes what the bridge holds of one erased EHR, composition or patient.** It
+  is for a deployment that does not follow the change feed, for a restored backup, and for what was
+  erased before this release. It asks the CDR or the patient index first and stops while they still
+  hold the record. It also stops when the CDR holds no other EHR of the bridge, since it may then
+  be the wrong CDR. It says what it removes, removes it with `--confirm`, and records who asked and why (#3139).
+- **An order or an appointment whose status cannot be read is no longer left out without a word.**
+  Where a mapping of your own stores orders or appointments, a message sent for one is refused at
+  the field of the status. Beside a result, the result is stored and the `AA` names the order that
+  is not, and the failures queue lists it as `status-not-translated` (#3174).
+- **A first `etl run` with visits no longer breaks off.** With `[etl.visits]` and `[cdm]
+  person_policy = "existing"`, the run into an empty CDM stopped at the first visit, since no
+  person was written yet, and so did every run after it. The visits now follow the person. A
+  composition that is read before the one that writes its person is read again in the same run
+  and no longer refused. A visit whose person has no source is not written: the report of the
+  run lists it (#3190).
+- **A second doctor in one field of a visit is named to the sender.** A visit holds the first
+  doctor of PV1-7, PV1-8 and PV1-9, and any further one was lost without a word. The `AA` now
+  names its place, and the visit keeps the segment as it was sent. An event that changes no visit
+  here, such as a planned admission (A05), now says so too (#3195).
+- `$toopenehr` no longer stores an observation, an alert, a device statement or an advance directive as one that
+  stands when its status says something else, such as `entered-in-error`, and the mapping has no place for that. It
+  answers `422` and names the element, as it did for a medicine and a diagnosis. The same holds for an illness or an
+  allergy that is over, and for a status in words or in a code of another system, unless a code of FHIR beside it
+  says that the entry stands. One laboratory result with the status `unknown` refuses its report (#3216).
+- An observation that was `amended` or `corrected` after it was final is now stored where the mapping has no place for
+  that status, by `$toopenehr` and by the FHIR facade, which refused it. A warning at `Observation.status` asks the
+  sender to replace the earlier result (#3216).
+- A received discharge report stores the `clinicalStatus` of a diagnosis, so one that is resolved, inactive or in
+  remission no longer reads as one that is there now. A report stored by an earlier release keeps its diagnoses
+  without their status (#3216).
+- A received prescription or dispense names each element that is not stored, in the outcome and in the feeder audit
+  of the composition (#3216).
+- **The laboratory is warned when a culture may hold results of more than one organism and nothing ties a result to its organism.** Such a culture was stored as one list and answered with a plain `AA`. It is still stored as one list, and the answer now has a warning (`W`) at the order. The record itself does not say so, and a correction of one result can still take the place of both, so read such a culture at the laboratory. The warning comes when one antibiotic is answered twice in an order, or when one test has two codes beside an antibiotic. The book says which cultures it does not see (#3228).
+- A number whose decimal places the template does not admit is stored as it was sent, without a `precision`, where the
+  whole document or message was refused. An FEV1 of 2.1 L, where the archetype asks three places, and a heart rate of
+  72.5 per minute, where it asks none, are stored so. Nothing is rounded. A number whose places the template admits
+  keeps its `precision` (#3249).
+- **A visit that names no clinician has the system that sent it as its author.** Set
+  `device_identifier_issuer` in the source and give the bridge a `device` grant in FerroEHR for
+  the same issuer, and FerroEHR stores such a visit too (#3258).
+- **An update over FHIR keeps what the entry holds and no read shows**, such as the cause of a diagnosis that another
+  application stored. The update wrote the entry without it, and the answer said nothing. With
+  `Prefer: return=OperationOutcome` the answer now names in one line what stays beside a change, so that somebody can
+  check it. A resource that is sent back as it was read changes none of it.
+  It also names what goes: all that was said of a reaction that is taken out, of a diagnosis or a medicine that is
+  replaced by another one, and the old amount of a day beside a new dosage. Only an update that may be about two parts
+  of one entry is refused, with `422`, and nothing is saved (#3262).
+- An update of a `MedicationStatement` that leaves out `basedOn` names the number of the order that it takes out, and a
+  `basedOn` that only names the record it was read from is no longer stored as the number of the order (#3262).
+- **After an undone merge a change waits from the first moment.** Until the hourly check had
+  listed a result, its correction was refused as one of another patient, and a changed allergy
+  could change that of the other person. Both now wait for a person, under the
+  number of either patient. A correction under the number
+  of the record's own patient no longer waits where the result belongs to both (#3391).
+- A corrected value reaches the other FHIR server also when that server answers a deletion in the same event with a
+  `5xx`. The outgoing lane stayed at that event and the corrected value waited with it. The deletion is tried again and
+  then set aside for a person, by the name of the resource that stays there. A server that is down as a whole, or that
+  can be read but not written during maintenance, still leaves the event to be sent again (#3399).
+- Each medicine of an openEHR order that has several keeps its FHIR id when its dose is changed or it is stopped. The
+  id was made of all the medicine held, so a client that syncs by id got a new resource and kept a stopped medicine as
+  an active one. The id is now made of the medicine and the number of its order. **After the upgrade:** every id of
+  such a medicine from before answers `404`, so clients search again; the upgrade page says more. Orders of one
+  medicine keep their ids (#3415).
+- The medicines of one order no longer share one `MedicationRequest.identifier`. The number of the order is in
+  `groupIdentifier`, in a prescription and in a discharge report, and in `basedOn.identifier` of a
+  `MedicationStatement`, which says that it names a `MedicationRequest`. A `groupIdentifier` that comes in with a
+  prescription is stored and given back. A prescription that is read and sent back unchanged gets no number (#3415).
+- A discharge report says in the dosage when a medicine is planned to stop (`boundsPeriod.end`). The date was left out
+  (#3415).
+- **Two messages about one patient at two instances of FerroBRIDGE at one moment no longer leave
+  a wrong death in the patient index.** An A08 without PID-30 beside an A03 that states the death
+  could both be read before either was written, and the index lost the death. The second message now
+  waits for the first, whichever instance takes it. One that waited longer than ten seconds is
+  answered `AR`, with an `ERR` that says so, and the sender sends it again (#3427).
+- A section inside another section of a received document is read like any section. A discharge report that lists its
+  procedures under the medical history lost them as data, and only the original document held them (#3468).
+- A person a document names by a relative reference, such as `Practitioner/12`, is stored with the name and the
+  identifier the document states for them. The record held an address on this FerroBRIDGE, where that person is not,
+  and no name (#3476).
+- A document by a person and a device is stored with the person as its composer, and the answer names the device as not
+  stored (#3374) (#3476).
+- An alert whose status is in words, or in a code of another terminology, now reaches a FHIR client. It was left out
+  of a search. It has no `status` code, and the words of the record stand in an extension and in the narrative
+  (#3477).
+- The narrative of an alert the record calls refuted says so. Its `status` is `inactive`, as for one that is over
+  (#3477).
+- A laboratory report with panels can be read back over FHIR (`laboratory` and `annex-x`, #3489). Each panel is an `Observation` whose `hasMember` lists its results. An organism is the value of its `Observation`, with its own status, and lists its own antibiotic results, never those of another. Where the record does not say which result of a group is the organism, the answer says so. The status of a panel without a value is not stored and reads as `unknown`. A report with panels that was stored before this release is still refused: send the whole report again with `PUT` to the id the answer names. A document with two reports is refused too, and the answer says that the entry may hold more than one report. A `PUT` of one report that would take results of another out of the record is refused.
+- **Changed:** with `annex-x`, a search for `Observation` no longer gives an antibiotic result without its organism. Two results for one antibiotic, one resistant and one susceptible, did not say which organism each was about. The organism itself is still found. Where it has antibiotic results, a search and a read by its id say so in a `note` and with the tag `SUBSETTED`, and name the report. A search also warns, and says how many results it left out. For a report that an earlier release stored, any other result of a report with panels is given with a warning, since it may belong to another one (#3489).
+- A susceptibility result of which the record does not name the organism, such as one of a susceptibility panel without a value, says so: a search warns, a read of it or of its report carries the tag `SUBSETTED`, and `$tofhir` names it in its outcome. The result is known by its interpretation, such as `S`, `I` or `R`. A MIC without an interpretation is not recognised (#3571) (#3489).
+- With the set `laboratory`, a document (`Composition`) with panels keeps them when it is read back, and stores them as a report does (#3489).
+- A report whose organism and antibiotic results are both `contained` in it is stored. It was refused, because the reference from one contained resource to another was not followed (#3489).
+- A patient recorded as dead by mistake reads as living after one update with `deceasedBoolean` `false`, and an
+  approximate date of death is made exact in one update. Both were refused when the record also held who told of the
+  death or an approximate date. Who told of a death goes with it, and so does an approximate date,
+  and the answer names both (#3500).
+- A laboratory result that a mapping of your own puts where FerroBRIDGE does not find it again is listed in the failures queue, as `result-not-found-again`. When the same result comes once more and stands twice, the queue lists it as `result-stands-twice` and names both compositions, once for each order and test. Before, only the sender was told (#3548).
+- **A message whose answer was lost is taken when it is sent again, also after another message
+  stored a part of it.** It was answered `AR` each time, so a sender that keeps its order stopped
+  at that message. The bridge now finds in the CDR what the first delivery stored, stores nothing
+  again and answers `AA`. When a composition of it stands beside one of another message, the
+  sender is warned at MSH-10 and the failures queue lists it as `may-stand-twice`. That holds for
+  a visit alone too, which was taken without a word before and could then no longer be cancelled.
+  What the first delivery did not store so is told at its field and listed as
+  `left-out-at-first-delivery`, `differs-from-first-delivery` or `visit-not-withdrawn` (#3550).
+- One patient is stored as one person, whatever creates arrive. Two creates of one patient at the same moment, at one
+  replica or at several, and a create that was sent again because its answer was lost, stored two persons on one
+  health record. The second one now stores nobody: it is a `409` that names the `Patient`, or a `200` with the one that
+  exists when it carries an `If-None-Exist` that finds them. Compare the name and the date of birth before you use that
+  one (#3551).
+- After a create that the CDR gave no answer to, the next create of that patient first asks the CDR for the number, when
+  `[facade.party_search]` has a `system_query` for `Patient`. Otherwise a person has to look: the failures queue lists
+  the create as `a-create-got-no-answer`. The answers say that clinical data can be sent meanwhile (#3551).
+- A create goes on to its end when the client hangs up, so a patient is not left without the record of who they are
+  (#3551).
+- A patient who was deleted can be stored again. The create stored the person and then failed with a `500` (#3551).
+- A day of resolution or remission that stands beside a problem that is active, relapsed or recurrent, or beside a
+  refuted diagnosis, is now quoted in a note: "date of resolution in the record: 2004-05-10". FHIR has no place for it
+  there, so it was not given, and the next update of anything took it out of the record without a word. It now stays.
+  When such a problem gets the status `inactive`, `remission` or `resolved`, or its status is left out,
+  that earlier day goes and the answer names it (#3554).
+- When the record says in words how an illness stands, such as "Relapsed", and an update ends that illness, the
+  answer now says that the earlier date of resolution stays, and that another day goes in `abatementDateTime` (#3554).
+- A person who changes a line that quotes the record, such as "verificationStatus in the record: Refuted", is told that
+  the line is stored as a comment and that the value stays in the record. The answer said nothing of it (#3555).
+- A problem that a client sends as a `recurrence` is stored as Active with the occurrence Recurrence. It was stored as
+  the occurrence alone, so beside an earlier date of resolution an illness that came back read as one of the past. The
+  date now stays in the record, and a note quotes it (#3559).
+- A `transaction` can carry a `Device` or a `Medication` as an entry of its own beside the statement that refers to it.
+  It is stored with that statement, and what the record does not hold of it is named in the answer. The whole
+  `transaction` was refused with "no loaded mapping answers for Device" (#3561).
+- A laboratory report now says that a value is in dispute. When another result of a test is refused and waits for a person, the report reads Partial and a comment names the test: "the laboratory sent something else about Potassium, and it was not stored. What this report says of it may not hold. Ask the laboratory." The value that stands is not touched, and no value is in the comment. Before, the report read Final and complete, and only the failures queue knew of it. A refused result with the same value and another comment, range or method stays in the queue alone (#3564).
+- The comment goes, and the report is Final or Corrected again, when the laboratory settles the test or a person dismisses the entry. The entry of a refused result closes by itself when a later message corrects or withdraws that test, or brings the final result of one that was not final, so you no longer close it by hand (#3565) (#3564).
+- An entry stays open when its report could not be changed. `POST /operator/failures/dismiss` answers `report-not-reached` when the CDR did not answer, and `report-changed` when somebody else changed that report in the CDR (#3564).
+- An `Observation` whose value is in dispute says so in its `note` when a client reads or finds it without its report. Its status stays the one the laboratory gave (#3564).
+- A system that reads only final reports does not see a report while one of its values is in dispute. Let it read partial reports too (#3564).
+- The same number written otherwise, such as 5.40 for 5.4, is no other value, so a report that is sent again so is no longer refused. The unit has to be written the same or have the same UCUM code (#3564).
+- The FHIR facade gives the comments of an HL7 v2 laboratory report in the extension `http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note`, since a `DiagnosticReport` of FHIR R4 has no note (#3564).
+- **The cancel of an admission (A11) no longer withdraws the emergency visit it came from.** After an
+  A06 the A11 is refused, and the sender is told to send an A07 for an admission that did not take
+  place (#3577).
+- **A discharge or a cancel is no longer lost after an undone merge.** While the visit stands in the
+  record of the other person, the message is answered `AR`, so its sender keeps it and sends it
+  again. The number of the other person changes nothing of the visit. Once somebody moved the visit, the
+  message is taken, a cancel too (#3578).
+- A laboratory report also says that a value is in dispute when the message with the other result is refused whole, as when that result comes alone. The answer stays `AE` and says that the report is marked. The failures queue lists the result and not the message, so the entry closes when the laboratory settles the test or a person dismisses it. A message that is refused for another reason, such as another patient's result, marks no report (#3581).
+- **What the bridge keeps for apps and shared links goes with an erased patient too.** The SMART App
+  State, the launch Tasks and the SMART Health Links of a patient stayed after the CDR erased the
+  record. They now go with the EHR or the `Patient` party they are kept for, and a link that was
+  shared answers no more. Its end is in the audit trail, as `erased` (#3584).
+- **An entry of the failures queue whose move stopped half way can no longer be dismissed.** After
+  *Leave it here* the move could not be ended any more. The entry now stays open, and *Move* ends it (#3590).
+- **The acknowledgment of an HL7 v2 message names what the message took out of the record and no read shows**, such as
+  the comment of another application on a death that is taken back. It is an `ERR` of severity `W` beside the `AA`,
+  which said nothing of it. The day the entry was last updated is not named: every change takes it out (#3598).
+- An update of a diagnosis over FHIR that sends the severity back as it was read keeps it in the record. Every update
+  took it out, also one that changed only the onset (#3609).
+- **Every line of a laboratory's comment is stored.** Of several `NTE` below a result only the first was, and the others got a warning. The comment now has every line in its order, with an empty `NTE` as an empty line, also as FHIR (#3642).
+- The `NTE` below an order (OBR) are stored too, as the comment of its report. Before, the sender was told that they are not in the record (#3642).
+- The words of a test that gives no result (OBX-11 `X`) stand below the comment of that test and no longer beside it (#3642).
+- The lines of a comment that are not from the laboratory follow a line that says so, "From the orderer:" (NTE-2 `P`) or "From another system:" (`O`). Any other code there, and another kind of comment than a remark (NTE-4 other than `RE`), is stored with a warning that names that field (#3642).
+- A message that brings a part of an order adds its remark on the order to the one that stands and takes none away. Only a message with the whole order that changes it replaces the remark, and the `AA` says which of the two happened (#3642).
+- `ferrobridge-hl7v2`: `map::remark::lines` returns the lines of a comment (NTE-3), with its formatting commands as line breaks (#3642).
+- A cancelled transfer (ADT A12) of HL7 v2.5 and later is taken, so the patient is back on the ward they never left.
+  Those versions name its structure `ADT_A12`, which was answered `AR`; the name of v2.4, `ADT_A09`, is taken too, in
+  every version. The answer to a message the bridge has no map for says not to send it again (#3643).
+- A message whose PID-3 has a number of an insurer, a register or another hospital beside your own is taken. The number
+  in the `patient_domains` of the source says who the patient is. A number of an authority nobody registered is not
+  stored, is asked of nobody and is named to the sender in a warning. A merge (A40) with such numbers merges the two
+  numbers of your own authority, and never those of two authorities or a number and itself. With no number of a known
+  authority the message is refused as before, and the answer says what to set (#3644).
+- **A unit that comes later for the same number completes it**, in a new version of the report and without a correction. The same number without its unit leaves the one with a unit as it stands, and the `AA` says so at OBX-6. Both were held back for a person. Another number, range, flag or method still needs OBX-11 `C` (#3651).
+- A patient number whose authority has a name and an OID, as most hospital systems send it
+  (`123^^^HOSPITAL&2.999.1.1&ISO`), is read by the OID, so the name no longer has to be registered. The same holds
+  for the numbers of a merge, a visit, an order and a clinician. An OID whose type is not `ISO` is told in a warning.
+  **Before you upgrade, read the upgrade notes when your terminology server has a `NamingSystem` for such a name:**
+  without the OID in it, the messages of that sender are answered `AR` and wait (#3658).
+- **A coded result or a specimen type without a coding system no longer refuses its report or loses its code or its name.** A culture that names its organism as `SA^S. aureus` (OBX-5) was answered `AE`, and the code of a specimen type (SPM-4) without a system was left out beside its name. Both are now stored with the name as the text and the code under the address of the sender, and the `AA` has a warning at each such field, until the source names a `test_code_system`. Nothing is read from such a code, so an `S` or a `POS` stays the word that was sent. A specimen type is a code of HL7 table 0487 only when the message names that table: `LIQ^Liquor`, also with a system such as `99LAB`, was stored as "Liquid, Unspecified", and its own name was gone. `X^Name` and `X^Name^L` are one value and one specimen type (#3659).
+- An assigning authority whose universal id is written as the whole `urn:oid:` or `urn:uuid:` of a patient domain, as a
+  UUID in capitals or with blanks around the id, is read as that domain. When the name beside it is registered for another system, the message is
+  refused, so a number is never taken for one of another hospital. An A06 or A07 whose MRG-1 names another patient
+  number is answered with a warning that nobody was merged (#3668, #3673).
+- **The type, the collection method and the body site of the specimen are in the record when the order names them (OBR-15).** An order without an `SPM` segment, as older laboratories send it, lost them without a word, so nobody could see whether a value was measured in blood or in urine. The name the laboratory sends is shown and its code stands under the sender, as for SPM-4. An `SPM` goes before OBR-15, and an order that contradicts it has a warning, as has each part of OBR-15 that is not stored. A report that an earlier release stored is known again and not stored twice; it gets its specimen type with a correction (OBX-11 `C`) that holds the whole report. Another spelling of the name of a specimen type (`Liquor`, `liquor`), here and in SPM-4, is the same specimen, so an order that is sent again gives no second report. So is a type that says more than it did: a name beside the code, or HL7 table 0487 as its system, and one that leaves the table out again. Under a code that the terminology server knows in that table the code alone counts: the report keeps the name of the table, and the `AA` says that the name of the laboratory is not stored. A report without a specimen type says nothing about the specimen, so do not read it as blood (#3669).
+- **A fax or a pager number no longer says that its code could not be translated.** The kind of a
+  telephone number is read for what the number is and for how it is used. A kind that one of the two
+  took is no longer noted on the other as a code without a translation, and a kind that neither took
+  is noted once. The same holds for the type of an allergy (#3671).
+
 ## [0.0.46] - 2026-12-28
 
 **A result that a laboratory takes back now leaves the record.** So does a report of which every result is taken back. Until now FerroBRIDGE refused such a message, and the wrong value stood in the record until somebody corrected it by hand.
@@ -10382,7 +10862,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.46...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.47...HEAD
+[0.0.47]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.46...v0.0.47
 [0.0.46]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.45...v0.0.46
 [0.0.45]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.44...v0.0.45
 [0.0.44]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.43...v0.0.44

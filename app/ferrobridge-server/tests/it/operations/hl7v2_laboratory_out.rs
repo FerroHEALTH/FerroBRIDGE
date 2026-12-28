@@ -11,8 +11,10 @@
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 
+use std::collections::BTreeSet;
 use std::error::Error;
 
+use base64::Engine as _;
 use serde_json::{Value, json};
 
 use super::hl7v2_laboratory::{PROJECT, TEMPLATES, bundle, quantity, result, stored};
@@ -558,5 +560,332 @@ fn several_answers_come_back_as_the_components_they_were() -> Result<(), Box<dyn
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+// NOTE: FHIR R4 DiagnosticReport.presentedForm; versions.html names the extension of the result.
+#[test]
+fn a_file_among_results_comes_back_whole_with_its_type() -> Result<(), Box<dyn Error>> {
+    // Every byte there is, so nothing that reads the data as a text passes.
+    let bytes: Vec<u8> = (0..=u8::MAX).cycle().take(3000).collect();
+    let file = json!({
+        "contentType": "application/pdf",
+        "data": base64::engine::general_purpose::STANDARD.encode(bytes),
+        "title": "Laboratory report",
+    });
+    let read = answered(&stored(&bundle(
+        &[
+            result(
+                "2339-0",
+                "Glucose",
+                json!({"valueQuantity": quantity(5.4, "mmol/L")}),
+            ),
+            result(
+                "11502-2",
+                "Laboratory report",
+                json!({"extension": [{
+                "url": "http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value",
+                "valueAttachment": file}]}),
+            ),
+        ],
+        json!({}),
+        &[],
+    ))?)?;
+    let same = |found: &Value| {
+        ["contentType", "data", "title"]
+            .into_iter()
+            .all(|member| found[member] == file[member])
+    };
+    let [report] = read
+        .iter()
+        .filter(|one| one["resourceType"] == "DiagnosticReport")
+        .collect::<Vec<_>>()[..]
+    else {
+        return Err("one report".into());
+    };
+    let forms = report["presentedForm"].as_array().ok_or("a form")?;
+    assert!(matches!(forms.as_slice(), [one] if same(one)), "{forms:?}");
+    let files: Vec<(&Value, Vec<&Value>)> = read
+        .iter()
+        .filter(|one| one["resourceType"] == "Observation")
+        .map(|one| {
+            let extensions = one["extension"].as_array().into_iter().flatten();
+            let files = extensions.map(|extension| &extension["valueAttachment"]);
+            let code = &one["code"]["coding"][0]["code"];
+            (code, files.filter(|file| file.is_object()).collect())
+        })
+        .collect();
+    assert!(
+        matches!(files.as_slice(), [(glucose, none), (named, one)]
+            if *glucose == "2339-0" && none.is_empty()
+                && *named == "11502-2" && matches!(one.as_slice(), [one] if same(one))),
+        "{files:?}"
+    );
+    Ok(())
+}
+
+/// The report a result makes that is a file of the type `media`, read back with its result.
+fn of_a_file(media: &str) -> Result<[Value; 2], Box<dyn Error>> {
+    let file = json!({"contentType": media, "data": "JVBERi0xLjcKJSVFT0Y=", "title": "Curve"});
+    let read = answered(&stored(&bundle(
+        &[result(
+            "2865-4",
+            "Curve",
+            json!({"extension": [{
+            "url": "http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value",
+            "valueAttachment": file}]}),
+        )],
+        json!({}),
+        &[],
+    ))?)?;
+    let of = |kind: &str| {
+        let mut found = read.iter().filter(|one| one["resourceType"] == kind);
+        found.next().cloned().ok_or_else(|| format!("a {kind}"))
+    };
+    Ok([of("DiagnosticReport")?, of("Observation")?])
+}
+
+// NOTE: FHIR R4 DiagnosticReport.presentedForm: the "entire result as issued".
+#[test]
+fn an_image_of_one_test_is_no_form_of_the_whole_report() -> Result<(), Box<dyn Error>> {
+    for (media, is_report) in [
+        ("image/png", false),
+        ("application/pdf", true),
+        ("text/html", true),
+    ] {
+        let [report, result] = of_a_file(media)?;
+        let form = report.pointer("/presentedForm/0/contentType");
+        assert_eq!(is_report.then(|| json!(media)).as_ref(), form, "{report}");
+        let extensions = result["extension"].as_array().into_iter().flatten();
+        let mut files = extensions.filter_map(|one| one.pointer("/valueAttachment/contentType"));
+        assert_eq!(Some(&json!(media)), files.next(), "{result}");
+    }
+    Ok(())
+}
+
+// Each order of the two, since the form is asked of each file and not of the first.
+#[test]
+fn a_pdf_beside_an_image_is_the_one_form_of_the_report() -> Result<(), Box<dyn Error>> {
+    let file = |media: &str, code: &str| {
+        let file = json!({"contentType": media, "data": "JVBERi0xLjcKJSVFT0Y=", "title": code});
+        result(
+            code,
+            code,
+            json!({"extension": [{
+            "url": "http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value",
+            "valueAttachment": file}]}),
+        )
+    };
+    let pdf = || file("application/pdf", "11502-2");
+    let image = || file("image/png", "2865-4");
+    for (results, case) in [
+        ([pdf(), image()], "the PDF first"),
+        ([image(), pdf()], "the image first"),
+    ] {
+        let read = answered(&stored(&bundle(&results, json!({}), &[]))?)?;
+        let mut reports = read
+            .iter()
+            .filter(|one| one["resourceType"] == "DiagnosticReport");
+        let report = reports.next().ok_or("a report")?;
+        let forms = report["presentedForm"].as_array().ok_or("a form")?;
+        assert!(
+            matches!(forms.as_slice(), [one]
+                if one["contentType"] == "application/pdf" && one["title"] == "11502-2"),
+            "{case}: {forms:?}"
+        );
+        let held: BTreeSet<(&str, &str)> = read
+            .iter()
+            .filter(|one| one["resourceType"] == "Observation")
+            .filter_map(|one| {
+                let code = one["code"]["coding"][0]["code"].as_str()?;
+                let mut extensions = one["extension"].as_array()?.iter();
+                let media = extensions.find_map(|one| one.pointer("/valueAttachment/contentType"));
+                Some((code, media?.as_str()?))
+            })
+            .collect();
+        let both = [("11502-2", "application/pdf"), ("2865-4", "image/png")];
+        assert_eq!(BTreeSet::from(both), held, "{case}");
+    }
+    Ok(())
+}
+
+// An R4 reader that does not know the extension would find a final result without a value.
+#[test]
+fn a_result_that_is_a_file_says_why_it_shows_no_value() -> Result<(), Box<dyn Error>> {
+    let [_, result] = of_a_file("image/png")?;
+    assert_eq!(
+        json!([{"system": "http://terminology.hl7.org/CodeSystem/data-absent-reason",
+            "code": "unsupported"}]),
+        result["dataAbsentReason"]["coding"],
+        "{result}"
+    );
+    Ok(())
+}
+
+// The reason says that the file is no value of R4, and nothing of the record.
+#[test]
+fn a_file_that_comes_back_with_its_reason_is_stored_without_a_missing_value()
+-> Result<(), Box<dyn Error>> {
+    let mut file = json!({"extension": [{
+        "url": "http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value",
+        "valueAttachment": {"contentType": "application/pdf", "data": "JVBERi0xLjcKJSVFT0Y=",
+            "title": "Report"}}]});
+    let missing = |file: &Value| -> Result<usize, Box<dyn Error>> {
+        let results = [result("11502-2", "Laboratory report", file.clone())];
+        let composition = stored(&bundle(&results, json!({}), &[]))?;
+        Ok(composition.to_string().matches("\"null_flavour\"").count())
+    };
+    let without = missing(&file)?;
+    file["dataAbsentReason"] = json!({"coding": [{
+        "system": "http://terminology.hl7.org/CodeSystem/data-absent-reason",
+        "code": "unsupported"}]});
+    assert_eq!(without, missing(&file)?);
+    Ok(())
+}
+
+// Only a file takes the place of a value there: beside anything else the reason is the record's own.
+#[test]
+fn a_reason_beside_a_value_of_r5_that_is_no_file_is_stored() -> Result<(), Box<dyn Error>> {
+    let reason = json!([{"system": "http://terminology.hl7.org/CodeSystem/data-absent-reason",
+        "code": "error"}]);
+    let observations = read_back(&[result(
+        "2339-0",
+        "Glucose",
+        json!({"dataAbsentReason": {"coding": reason}, "extension": [{
+            "url": "http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value",
+            "valueString": "See the report"}]}),
+    )])?;
+    let [one] = observations.as_slice() else {
+        return Err(format!("{} results, not one", observations.len()).into());
+    };
+    assert_eq!(reason, one["dataAbsentReason"]["coding"], "{one}");
+    Ok(())
+}
+
+/// Gives each result in `composition` that is a quantity the value `held` instead, as another
+/// application can store a bleeding time.
+pub(crate) fn revalued(composition: &mut Value, held: &Value) {
+    match composition {
+        Value::Object(members) => {
+            let is_quantity = members
+                .get("value")
+                .is_some_and(|value| value["_type"] == "DV_QUANTITY");
+            if members.get("archetype_node_id") == Some(&json!("at0001")) && is_quantity {
+                members.insert(String::from("value"), held.clone());
+                return;
+            }
+            members
+                .values_mut()
+                .for_each(|member| revalued(member, held));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| revalued(item, held)),
+        _ => {}
+    }
+}
+
+// NOTE: R4 `Observation.value[x]` has no `Duration`, and `obs-6` has a reason stand only where no
+// value does.
+#[test]
+fn a_duration_goes_alone_with_its_reason_and_the_other_results_stay() -> Result<(), Box<dyn Error>>
+{
+    let minutes = |status: &str| json!({"_type": "DV_DURATION", "value": "PT4M30S", "magnitude_status": status});
+    let texts = [
+        (
+            "=",
+            "The record holds 4 minutes 30 seconds, which FHIR R4 has no form for here",
+        ),
+        (
+            "<",
+            "The record holds < 4 minutes 30 seconds, which FHIR R4 has no form for here",
+        ),
+    ];
+    for (status, text) in texts {
+        let mut composition = stored(&bundle(
+            &[
+                result(
+                    "",
+                    "Bleeding time",
+                    json!({"valueQuantity": quantity(270.0, "s"), "referenceRange": [{"text": "2 to 9 min"}]}),
+                ),
+                result("", "Culture", json!({"valueString": "No growth"})),
+            ],
+            json!({}),
+            &[],
+        ))?;
+        revalued(&mut composition, &minutes(status));
+        let read = answered(&composition)?;
+        let of = |name: &str| read.iter().find(|one| one["code"]["text"] == name);
+        let bleeding = of("Bleeding time").ok_or("the result comes back")?;
+        assert_eq!(
+            Vec::<String>::new(),
+            differs(
+                bleeding,
+                &[
+                    ("/dataAbsentReason/coding/0/code", json!("unsupported")),
+                    ("/dataAbsentReason/text", json!(text)),
+                    ("/referenceRange/0/text", json!("2 to 9 min")),
+                    ("/status", json!("final")),
+                ]
+            )
+        );
+        let has_value = bleeding
+            .as_object()
+            .is_some_and(|members| members.keys().any(|name| name.starts_with("value")));
+        assert!(!has_value, "no other value is made of it: {bleeding}");
+        let culture = of("Culture").ok_or("the other result comes back")?;
+        assert_eq!(json!("No growth"), culture["valueString"], "{culture}");
+        assert!(culture.get("dataAbsentReason").is_none(), "{culture}");
+        let told = read
+            .iter()
+            .find(|one| one["resourceType"] == "OperationOutcome")
+            .ok_or("the reader is told")?
+            .to_string();
+        assert!(told.contains("Observation.value"), "{told}");
+        assert!(told.contains("at0001"), "{told}");
+        assert!(
+            !told.contains("4 minutes") && !told.contains("PT4M30S"),
+            "what is told holds no value: {told}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_duration_among_several_answers_goes_alone_in_its_component() -> Result<(), Box<dyn Error>> {
+    let mut composition = stored(&bundle(
+        &[result(
+            "",
+            "Times",
+            json!({"component": [
+                {"code": {"text": "Times"}, "valueString": "Clotted"},
+                {"code": {"text": "Times"}, "valueQuantity": quantity(270.0, "s")}]}),
+        )],
+        json!({}),
+        &[],
+    ))?;
+    revalued(
+        &mut composition,
+        &json!({"_type": "DV_DURATION", "value": "PT4M30S"}),
+    );
+    let read = observations_of(&composition)?;
+    let one = read.first().ok_or("the result comes back")?;
+    assert_eq!(
+        Vec::<String>::new(),
+        differs(
+            one,
+            &[
+                ("/component/0/valueString", json!("Clotted")),
+                (
+                    "/component/1/dataAbsentReason/coding/0/code",
+                    json!("unsupported")
+                ),
+            ]
+        )
+    );
+    assert!(
+        one.pointer("/component/0/dataAbsentReason").is_none(),
+        "{one}"
+    );
+    assert!(one.get("dataAbsentReason").is_none(), "{one}");
     Ok(())
 }

@@ -54,6 +54,8 @@ pub(super) struct Part {
     /// The instances of `axes` the part is made of, each with what stands for
     /// it in an id.
     members: Vec<(Vec<RmPosition>, Vec<u32>)>,
+    /// Whether it is the analyte or specimen the run starts at, which its own resource is of.
+    is_start: bool,
     /// The part this one lies in.
     around: Option<Box<Self>>,
 }
@@ -121,6 +123,11 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
         self.part.as_ref().map(|part| part.digest.as_str())
     }
 
+    /// Whether the run stands in no part but the one it starts at.
+    pub(super) fn is_at_start(&self) -> bool {
+        self.part.as_ref().is_none_or(|part| part.is_start)
+    }
+
     /// Whether the run makes a resource of one part of an entry that has several.
     pub(super) const fn is_one_of_several(&self) -> bool {
         self.part.is_some()
@@ -143,6 +150,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             alike,
             axes: axes.to_vec(),
             members,
+            is_start: false,
             around: self.part.take().map(Box::new),
         });
     }
@@ -256,6 +264,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             alike: 1,
             axes: self.root.axes().to_vec(),
             members: vec![(instance.to_vec(), vec![1])],
+            is_start: true,
             around: None,
         });
         Ok(())
@@ -395,6 +404,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             alike: held.order,
             axes: binding.axes.clone(),
             members: vec![(binding.openehr.clone(), vec![held.among])],
+            is_start: false,
             around: self.part.clone().map(Box::new),
         }))
     }
@@ -477,6 +487,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             alike,
             axes: binding.axes.clone(),
             members: vec![(binding.openehr.clone(), place)],
+            is_start: false,
             around: self.part.clone().map(Box::new),
         }))
     }

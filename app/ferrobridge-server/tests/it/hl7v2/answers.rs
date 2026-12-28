@@ -39,8 +39,10 @@ async fn a_mapped_message_commits_one_contribution_and_is_answered_aa() -> Resul
     );
     let told = segments(&ack, "ERR");
     assert!(
-        matches!(told.as_slice(), [one] if one.starts_with("ERR||OBX^1^7|") && one.contains("|W|")),
-        "the one thing told is the range, which the mapping of the case does not store: {ack}"
+        matches!(told.as_slice(), [range, flag]
+            if range.starts_with("ERR||OBX^1^7|") && range.contains("|W|")
+                && flag.starts_with("ERR||OBX^1^8|") && flag.contains("|W|")),
+        "told are the range and the flag, which the mapping of the case does not store: {ack}"
     );
     assert!(
         ack.starts_with("MSH|^~\\&|EHR|SOUTHCLINIC|LAB|NORTHLAB|"),

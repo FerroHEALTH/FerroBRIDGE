@@ -12,6 +12,7 @@
 //! specification governs this: our own design.
 
 pub(super) mod step;
+mod words;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,12 +22,13 @@ use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
 use self::step::Step;
+use self::words::Written;
 use super::allergies::{ALLERGY, Act, Found, Place, Said, deleted, find, said};
 use super::allergy_apart;
 use super::allergy_held::{Against, Earlier, Patient};
 use super::allergy_latest::{Latest, latest};
 use super::allergy_words::Word;
-use super::beside::{Beside, LookAt};
+use super::beside::{Beside, Looked};
 use super::open::{Changed, Open};
 use super::{About, Note, Settling, Stands, Unsettled, digest, ehrs_of, first, row, stands};
 use crate::cdr::ids::EhrId;
@@ -51,6 +53,8 @@ struct Kept {
     key: Key,
     /// The revision it was read at.
     after: Option<i64>,
+    /// The allergies as they were read.
+    before: Vec<Allergy>,
     /// The allergies.
     held: Allergies,
     /// Whether the message changes the row.
@@ -168,7 +172,7 @@ impl Rows {
         mut self,
         facade: &Facade,
         ingested: Option<&Ingested>,
-        look_at: &mut Vec<LookAt>,
+        look_at: &mut Looked,
     ) -> Result<bool, StoreError> {
         // Those the message was held against.
         let met: BTreeSet<String> = (self.ehrs.iter())
@@ -176,6 +180,7 @@ impl Rows {
             .filter_map(|one| one.resource.clone())
             .collect();
         let mut fresh: Vec<(Allergy, Step, &Committed)> = Vec::new();
+        let mut written = Vec::new();
         for pending in std::mem::take(&mut self.pending) {
             let committed = ingested.and_then(|ingested| {
                 (ingested.committed()).find(|committed| committed.full_url == pending.url)
@@ -183,7 +188,12 @@ impl Rows {
             let Some(committed) = committed else {
                 continue;
             };
-            look_at.extend(pending.asked_of(&committed.version));
+            let (id, sequence) = pending.segment;
+            written.push(Written {
+                resource: committed.id.as_str().to_owned(),
+                at: Location::segment(id, sequence).with_field(3),
+                asked: pending.asked_of(&committed.version),
+            });
             let allergy = Allergy {
                 resource: Some(committed.id.as_str().to_owned()),
                 ..pending.next(Some(committed.version.value().to_owned()))
@@ -206,6 +216,7 @@ impl Rows {
                 self.ehrs.push(Kept {
                     key,
                     after,
+                    before: held.allergies.clone(),
                     held,
                     changed: false,
                 });
@@ -233,6 +244,13 @@ impl Rows {
                 row.changed = true;
             }
         }
+        let held = self.ehrs.iter().flat_map(|row| &row.held.allergies);
+        let before = self.ehrs.iter().flat_map(|row| &row.before);
+        words::ask(
+            (&before.collect::<Vec<_>>(), &held.collect::<Vec<_>>()),
+            written,
+            look_at,
+        );
         for row in self.ehrs.iter().filter(|row| row.changed) {
             if !placed::write(facade.store(), &row.key, &row.held, row.after).await? {
                 return Ok(false);
@@ -587,6 +605,7 @@ impl<'f> Settling<'f> {
             self.allergies.ehrs.push(Kept {
                 key: key.clone(),
                 after,
+                before: record.allergies.clone(),
                 held: record,
                 changed: false,
             });

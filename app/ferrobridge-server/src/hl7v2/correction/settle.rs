@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 
+use ferrobridge_hl7v2::map::lines::Lines;
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
@@ -72,13 +73,13 @@ pub(in crate::hl7v2) async fn settle<'f>(
     let mut first = None;
     if let Some(fault) = faults.first() {
         if !is_parted || !faults.iter().all(|fault| held.fault(fault)) {
-            return Err(Unsettled::Unstorable(fault.clone()));
+            return Err(Unsettled::Unstorable(fault.clone(), None));
         }
         // Without its line the report would read as complete.
         if !held.is_named(pairs.as_deref()) {
-            return Err(Unsettled::Unstorable(fault.clone()));
+            return Err(Unsettled::Unstorable(fault.clone(), None));
         }
-        first = Some(Unsettled::Unstorable(fault.clone()));
+        first = Some(Unsettled::Unstorable(fault.clone(), None));
     }
     all_ordered(message, &found)?;
     if found.is_empty() {
@@ -100,6 +101,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
                 Unsettled::Refused(Refusal::new(Why::Busy, ("OBR", sequence, 3)))
             })?);
     }
+    let further: BTreeSet<usize> = Lines::of(message).further().into_keys().collect();
     let mut patient = Patient::Unasked(run);
     let mut rows = Vec::new();
     // Each pass holds more back or is the last.
@@ -107,6 +109,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
         let mut settling = Settling::new(bundle);
         settling.changed_before.clone_from(&before);
         settling.message.clone_from(&of_message);
+        settling.further.clone_from(&further);
         settling.types.clone_from(types);
         settling.rows = std::mem::take(&mut rows);
         settling.hold(&held, (bundle, pairs.as_deref()))?;
@@ -165,7 +168,8 @@ fn key_of(facade: &Facade, order: &Order<'_>) -> Option<Key> {
 }
 
 /// Returns the results of `order` with their entries and its `key`, `None` when
-/// they are stored as new ones and not remembered.
+/// they are stored as new ones and not remembered. `pairs` are the entries of each OBX, which
+/// those at the places `further` have none of.
 ///
 /// # Errors
 ///
@@ -173,7 +177,7 @@ fn key_of(facade: &Facade, order: &Order<'_>) -> Option<Key> {
 fn readable<'b>(
     order: &Order<'_>,
     key: Option<Key>,
-    pairs: Option<&[Option<Entry<'b>>]>,
+    (pairs, further): (Option<&[Option<Entry<'b>>]>, &BTreeSet<usize>),
 ) -> Result<Option<(Vec<Sent<'b>>, Key)>, Unsettled> {
     let correction = order.units.iter().find(|unit| unit.said.status.corrects());
     let Some(key) = key else {
@@ -200,7 +204,11 @@ fn readable<'b>(
             .iter()
             .filter_map(|sequence| *pairs.get(sequence.checked_sub(1)?)?)
             .collect();
-        if entries.len() == unit.segments.len() {
+        let lines = unit
+            .segments
+            .iter()
+            .filter(|place| !further.contains(place));
+        if entries.len() == lines.count() {
             let unit = unit.clone();
             sent.push(Sent { unit, entries });
         } else if unit.said.status.corrects() {
@@ -227,7 +235,7 @@ impl<'f> Settling<'f> {
         for mut order in orders {
             let key = key_of(facade, &order);
             self.drop_entries(&order, pairs)?;
-            let told = readable(&order, key.clone(), pairs)?;
+            let told = readable(&order, key.clone(), (pairs, &self.further))?;
             let withdrawal = if order.withdrawn.is_empty() {
                 None
             } else {

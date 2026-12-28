@@ -28,6 +28,7 @@ use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::beside::Beside;
 use crate::hl7v2::checked::{Checked, checked};
+use crate::hl7v2::correction::disputed::Disputed;
 use crate::hl7v2::correction::held::{Fault, HeldBack};
 use crate::hl7v2::correction::marker;
 use crate::hl7v2::kept::{attributed, sender_of};
@@ -322,23 +323,11 @@ impl Face {
             routed.mllp().log_outcomes,
         )?;
         if answered.code == Code::Accept {
-            let tests = unitless::seen(inbound.parsed().message(), &tally);
+            let named = &routed.mllp().tests_without_unit;
+            let tests = unitless::seen(inbound.parsed().message(), &tally, named);
             self.saw(routed, &tests).await;
         }
         Some(answered)
-    }
-
-    /// Keeps `tests`, of which a message from the source of `routed` has a number without a
-    /// unit, for the person who names those that have none.
-    async fn saw(&self, routed: &Routed, tests: &[unitless::Test]) {
-        let Some(kept) = self.unitless.as_ref().filter(|_| !tests.is_empty()) else {
-            return;
-        };
-        if let Err(error) = kept.seen(routed.source.id, tests).await {
-            // NOTE: no specification governs this: our own design; the message is stored and its
-            // sender is told, so the next one with these tests brings them again.
-            tracing::warn!(reason = %crate::indicators::reason(&error), "the tests that came without a unit could not be kept");
-        }
     }
 
     /// Returns whether the terminology server holds the table maps a message
@@ -394,7 +383,7 @@ impl Face {
                 code,
                 reply,
                 open,
-                is_listed: matches!(settled, Settled::Results(refusal) if refusal.is_listed()),
+                is_listed: settled.disputed().is_some_and(Disputed::is_listed),
                 settled: brought
                     .iter()
                     .filter(|_| code == Code::Accept)
@@ -590,9 +579,6 @@ impl Face {
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
-        let mut settings = self.facade.settings().clone();
-        settings.ehr_policy = mllp.policy().unwrap_or(settings.ehr_policy);
-        settings.subject = settings.subject.accepting(mllp.domains());
         let ready = Ready {
             bundle,
             underway: Arc::new(Held::new(
@@ -606,7 +592,7 @@ impl Face {
                 key,
             },
             event: patient.registration,
-            settings,
+            settings: self.settings_of(mllp),
             responsible,
             beside,
             faults,

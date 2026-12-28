@@ -9,7 +9,8 @@ use ferrobridge_hl7v2::parse::Location;
 use fhir_types::codec::Value;
 
 use super::answer::{
-    Aside, DEVICE_LEFT_OUT, NOT_FOUND_AGAIN, REMARK_BESIDE, REMARK_REPLACED, UNIT_STAYS,
+    Aside, DEVICE_LEFT_OUT, FILE_REPLACED_ALONE, FILE_STAYS, NOT_FOUND_AGAIN, REMARK_BESIDE,
+    REMARK_REPLACED, UNIT_STAYS,
 };
 use super::bundle::{corrected, listed, of_kind, open_results};
 use super::changes::Planned;
@@ -19,6 +20,7 @@ use super::recorded::unfound;
 use super::sent::Sent;
 use super::stored::{REPORT, RESULT, Settling};
 use crate::facade::ingest::Ingested;
+use crate::facade::ingest::files::Apart;
 use crate::facade::ingest::remarks::Remarked;
 use crate::hl7v2::pending::Listing;
 use crate::hl7v2::status::{CORRECTED_UNFINISHED, UNFINISHED};
@@ -147,6 +149,24 @@ impl Settling<'_> {
                     Remarked::Replaced => REMARK_REPLACED,
                 };
                 Some((url, why))
+            })
+            .collect()
+    }
+
+    /// Returns what the sender is told of the files of the reports of `bundle`, the
+    /// message's, that stand apart from the results beside them now, each with the `fullUrl`
+    /// of the report and those of the results that changed.
+    #[must_use]
+    pub fn files<'b>(&self, bundle: &'b Value) -> Vec<(&'b str, &[String], &'static str)> {
+        let reports = of_kind(bundle, REPORT).into_iter();
+        reports
+            .filter_map(|(place, url, _)| {
+                let told = self.files.get(&place)?;
+                let why = match told.apart {
+                    Apart::File => FILE_STAYS,
+                    Apart::Results => FILE_REPLACED_ALONE,
+                };
+                Some((url, told.changed.as_slice(), why))
             })
             .collect()
     }

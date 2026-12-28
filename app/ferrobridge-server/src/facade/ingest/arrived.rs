@@ -22,6 +22,9 @@ pub struct Arrived {
     elements: BTreeMap<String, BTreeSet<String>>,
     /// The `fullUrl` of each entry the record held before.
     settled: BTreeSet<String>,
+    /// The url of each extension of a resource whose value, or the data of it, reached a
+    /// composition, by the `fullUrl` of the resource.
+    extensions: BTreeMap<String, BTreeSet<String>>,
     /// The `fullUrl` of the first mapped entry whose composition holds something of a
     /// resource, by that of the resource.
     holders: BTreeMap<String, String>,
@@ -33,12 +36,20 @@ impl Arrived {
     pub(super) fn of(mapped: &[Mapped], entries: &[Value], settled: &BTreeSet<usize>) -> Self {
         let mut elements: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut holders: BTreeMap<String, String> = BTreeMap::new();
+        let mut extensions: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for entry in mapped {
             for arrival in &entry.arrived {
                 let url = arrival.reference().unwrap_or(&entry.full_url);
                 (holders.entry(url.to_owned())).or_insert_with(|| entry.full_url.clone());
                 let paths = elements.entry(url.to_owned()).or_default();
                 paths.extend(arrival.location().fhir().map(without_indexes));
+                let path = arrival.location().fhir();
+                if let Some(extension) = path.and_then(|path| extension_at(entries, url, path)) {
+                    extensions
+                        .entry(url.to_owned())
+                        .or_default()
+                        .insert(extension.to_owned());
+                }
             }
         }
         let settled = settled
@@ -49,6 +60,7 @@ impl Arrived {
         Self {
             elements,
             settled,
+            extensions,
             holders,
         }
     }
@@ -80,11 +92,20 @@ impl Arrived {
             })
     }
 
+    /// Whether the record holds the value of the extension `extension` of the resource
+    /// `full_url`.
+    #[must_use]
+    pub fn holds_extension(&self, full_url: &str, extension: &str) -> bool {
+        let held = self.extensions.get(full_url);
+        self.settled.contains(full_url) || held.is_some_and(|held| held.contains(extension))
+    }
+
     /// Returns this without the resources at `dropped`, by their `fullUrl`, of which
     /// the record holds nothing.
     #[must_use]
     pub fn without(mut self, dropped: &BTreeSet<String>) -> Self {
         self.elements.retain(|url, _| !dropped.contains(url));
+        self.extensions.retain(|url, _| !dropped.contains(url));
         self.settled.retain(|url| !dropped.contains(url));
         self.holders.retain(|url, _| !dropped.contains(url));
         self
@@ -101,6 +122,24 @@ impl Arrived {
     pub fn has_settled(&self) -> bool {
         !self.settled.is_empty()
     }
+}
+
+/// Returns the url of the extension whose value, or the data of it, stands at `path` of
+/// the resource `full_url` of `entries`.
+fn extension_at<'e>(entries: &'e [Value], full_url: &str, path: &str) -> Option<&'e str> {
+    let (resource, rest) = path.split_once(".extension[")?;
+    let (index, below) = rest.split_once(']')?;
+    if resource.contains('.') || ![".value", ".value.data"].contains(&below) {
+        return None;
+    }
+    let index: usize = index.parse().ok()?;
+    let is_it = |entry: &&Value| entry.get("fullUrl").and_then(Value::as_str) == Some(full_url);
+    let extensions = entries
+        .iter()
+        .find(is_it)?
+        .get("resource")?
+        .get("extension")?;
+    extensions.as_array()?.get(index)?.get("url")?.as_str()
 }
 
 impl Ingest<'_> {

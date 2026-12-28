@@ -235,7 +235,7 @@ impl<'a> Merge<'a> {
         let is_read = is_whole || given(&mut stands, read);
         let Some(mine) = stands.iter().find(|part| part.place == place) else {
             return Ok(match sent.as_slice() {
-                [there] if self.stands_once(at) => Some(Found::At(there.place)),
+                [there] if self.stands_once(at, None) => Some(Found::At(there.place)),
                 _ => None,
             });
         };

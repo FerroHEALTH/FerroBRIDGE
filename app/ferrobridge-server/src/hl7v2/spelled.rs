@@ -18,7 +18,7 @@ use ferrobridge_hl7v2::parse::authority::Authority;
 use ferrobridge_hl7v2::parse::{Location, Message, Repetition};
 use fhir_types::codec::Value;
 
-use crate::hl7v2::number::{OF_PATIENT, number_of, patients, place_of, repetitions};
+use crate::hl7v2::number::{OF_PATIENT, number_of, patients, place_of, repetitions, value_of};
 use crate::identity_source::domains::Domains;
 
 /// How a universal id spells a domain of the source.
@@ -80,7 +80,7 @@ pub(super) fn read(
             numbers.map(move |(place, number)| (place_of(pid, field, place), number))
         });
         for (at, number) in written {
-            let spelled = spelled(number, domains).zip(number.text());
+            let spelled = spelled(number, domains).zip(value_of(number));
             let Some(((domain, spelling), text)) = spelled else {
                 continue;
             };

@@ -39,7 +39,7 @@ const TEMPLATE: &str = include_str!(concat!(
 ));
 
 /// The id of [`TEMPLATE`].
-const TEMPLATE_ID: &str = "ferrobridge_laboratory_report.v1.0.0";
+const TEMPLATE_ID: &str = "ferrobridge_laboratory_report.v1.1.0";
 
 /// The profile the face claims for a laboratory report.
 const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report";

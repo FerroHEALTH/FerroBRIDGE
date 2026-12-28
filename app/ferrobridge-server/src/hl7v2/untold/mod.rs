@@ -11,10 +11,12 @@
 
 pub(super) mod fields;
 pub mod queue;
+pub mod why;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::map::carried::Carried;
+use ferrobridge_hl7v2::map::encapsulated::FILE_OF_RESULT;
 use ferrobridge_hl7v2::parse::{Component, Field, Location, Message, Repetition, Segment};
 use fhirconnect::engine::origin::OriginalContent;
 
@@ -27,125 +29,17 @@ use crate::hl7v2::said;
 use crate::hl7v2::status::Absence;
 use crate::hl7v2::times;
 use crate::hl7v2::untold::fields::{
-    ADMINISTRATIVE, BILLING, CARE, ENVELOPE, IN_AN_SPM, OF_A_RESULT, OF_A_SOURCE, OF_AN_ALLERGY,
-    ORDER, SOURCE, VISIT, is_ordinary, lists,
+    ADMINISTRATIVE, BILLING, CARE, ENVELOPE, IN_AN_SPM, OF_A_SOURCE, ORDER, SOURCE, VISIT,
+    is_ordinary, is_passed_over, lists,
 };
+use crate::hl7v2::untold::why::Why;
 use crate::hl7v2::visit::read::is_read;
 
-/// Why a place of the message is not in the record.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Why {
-    /// A field that restricts who may see the content (the module `labels`).
-    Restriction,
-    /// A segment no mapping takes.
-    Segment,
-    /// A result line that is not stored.
-    Result,
-    /// The reference range of a result that is stored.
-    Range,
-    /// The value of a result that is final and stored, which the sender leaves out.
-    NoValue,
-    /// The value of such a result, which has a comment.
-    NoValueCommented,
-    /// The value of such a result, which the sender deletes.
-    ValueDeleted,
-    /// The value of such a result, for which another device has one.
-    NoValueOfDevice,
-    /// A field without a place.
-    Field,
-    /// A type or a body site in the order that is another than its SPM names.
-    OtherSpecimen,
-    /// A code without a translation, for want of which something the message brings
-    /// beside the rest is left out.
-    Uncoded,
-    /// A field of a visit that is stored.
-    AsSent,
-    /// A field of an allergy that is stored.
-    OfAnAllergy,
-    /// A discharge disposition without a death.
-    Disposition,
-    /// A discharge disposition that says that the patient died, without a death.
-    DispositionOfDeath,
-    /// A death outside a message about the patient.
-    Death,
-    /// A PID-30 that is neither `Y` nor `N`.
-    DeathUnread,
-    /// A death of an accident, which PID does not tell.
-    DeathOfAccident,
-}
+/// The position of the flag of a result.
+const FLAG: usize = 8;
 
-impl Why {
-    /// Returns what the sender is told.
-    #[must_use]
-    pub const fn text(self) -> &'static str {
-        match self {
-            Self::Restriction => labels::UNRESTRICTED,
-            Self::Segment => "this part of the message is not in the record: no mapping stores it",
-            Self::Result => {
-                "this test is not in the record: it has no value, or a status that is not stored, so nothing shows that it was asked for"
-            }
-            Self::Range => "the reference range of this result is not in the record",
-            Self::NoValue => {
-                "this result says that it is final and has no value (OBX-5 is empty). It is stored without one, and a unit alone is not stored: send it again as a correction (OBX-11 `C`) with its value, or with OBX-11 `X` when there is none"
-            }
-            Self::NoValueCommented => {
-                "this result says that it is final, has no value (OBX-5 is empty) and has a comment (NTE). It is stored without a value and with its comment, and a unit alone is not stored: when it has a value, send it again as a correction (OBX-11 `C`) with it, and send a test that gave none with OBX-11 `X`"
-            }
-            Self::ValueDeleted => {
-                "this result says that it is final and deletes its value (OBX-5 `\"\"`). It is stored without one, and a unit alone is not stored: when there is a value, send the result as a correction (OBX-11 `C`), or with OBX-11 `X` when there is none"
-            }
-            Self::NoValueOfDevice => {
-                "this result says that it is final and has no value, and another device (OBX-18) has one for this test, which stands. This one is stored without a value: when its device has one, send it as a correction (OBX-11 `C`) that names this device in OBX-18, and send OBX-11 `X` with this device when it has none"
-            }
-            Self::Field => "these fields are not in the record as data",
-            Self::OtherSpecimen => {
-                "the order (OBR-15) names another specimen type or body site than its SPM segment does. The record has that of the SPM (SPM-4, SPM-8), and this one is not in it: look which of the two is right, and send the report again as a correction when it is this one"
-            }
-            Self::Uncoded => {
-                "the terminology server has no translation for this code, and what it is the status of, such as the order of a result, is not in the record without it"
-            }
-            Self::AsSent => {
-                "these fields are not in the record as data: the visit keeps its PV1 and PV2 as they were sent, where no query finds them"
-            }
-            Self::OfAnAllergy => {
-                "these fields are not in the record as data: the allergy keeps its segment as it was sent, and its Comment quotes the severity and the clinical status"
-            }
-            Self::Disposition => {
-                "the discharge disposition is not in the record as data. If it says that the patient died, the record does not show the death: state it in PID-29 and PID-30. The terminology server does not say what the code means: load a ConceptMap from http://terminology.hl7.org/CodeSystem/v2-0112 to http://terminology.hl7.org/CodeSystem/discharge-disposition"
-            }
-            Self::DispositionOfDeath => {
-                "this code says that the patient died, and the record does not show the death: state it in PID-29 and PID-30"
-            }
-            Self::Death => "that the patient died is not in the record: send it in an ADT message",
-            Self::DeathUnread => {
-                "what this says of the death of the patient is not in the record: it is neither Y nor N"
-            }
-            Self::DeathOfAccident => {
-                "that the patient died in an accident is not in the record: state the death in PID-29 and PID-30"
-            }
-        }
-    }
-
-    /// Returns the reason code a person finds it under in the failures queue, `None`
-    /// for what the record keeps as it was sent.
-    const fn code(self) -> Option<&'static str> {
-        match self {
-            Self::Restriction => Some("restriction-not-kept"),
-            Self::Segment => Some("segment-not-in-record"),
-            Self::Result => Some("result-not-in-record"),
-            Self::Range => Some("range-not-in-record"),
-            Self::NoValue | Self::NoValueCommented | Self::NoValueOfDevice => {
-                Some("result-without-value")
-            }
-            Self::ValueDeleted => Some("result-value-deleted"),
-            Self::Field | Self::OtherSpecimen => Some("field-not-in-record"),
-            Self::Uncoded => Some("status-not-translated"),
-            Self::Disposition | Self::DispositionOfDeath => Some("disposition-not-in-record"),
-            Self::Death | Self::DeathUnread | Self::DeathOfAccident => Some("death-not-in-record"),
-            Self::AsSent | Self::OfAnAllergy => None,
-        }
-    }
-}
+/// The segments of an allergy, which keeps its own as it was sent.
+const ALLERGY: [&str; 2] = ["AL1", "IAM"];
 
 /// What the message says of a visit, and who keeps it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -323,6 +217,16 @@ impl<'a> Asked<'a> {
             .any(|one| one.field == field && self.arrived.holds_element(&one.full_url, &one.path))
     }
 
+    /// Whether the segment is a result that is a file, which the record does not hold.
+    fn has_file_left_out(&self) -> bool {
+        let mut of_the_value = self.written().filter(|one| one.field == 5);
+        self.segment.id() == "OBX"
+            && self.segment.text(2) == Some("ED")
+            && of_the_value
+                .next()
+                .is_some_and(|one| !self.arrived.holds_extension(&one.full_url, FILE_OF_RESULT))
+    }
+
     /// Returns the parts of the specimen source of an order that the record does not
     /// hold.
     fn of_the_source(&self) -> Vec<(Why, Location)> {
@@ -384,21 +288,46 @@ impl<'a> Asked<'a> {
         }
     }
 
-    /// Returns what of an order, its result or its specimen changes how the result is
-    /// read and is not in the record.
-    fn of_a_result(&self) -> Vec<(Why, Location)> {
-        let mut told = self.missing(&OF_A_RESULT, Why::Field);
-        told.extend(self.of_the_source());
+    /// Returns each field that is filled in and not in the record, but those of which nobody
+    /// is told ([`is_passed_over`]).
+    fn missing(&self) -> Vec<(Why, Location)> {
+        let id = self.segment.id();
+        let why = if ALLERGY.contains(&id) {
+            Why::OfAnAllergy
+        } else {
+            Why::Field
+        };
+        // The specimen source has parts that are asked for one by one.
+        let is_asked = |field: usize| {
+            (id, field) != ("OBR", SOURCE)
+                && !is_passed_over(id, field)
+                && !is_ordinary(self.segment, field)
+                && (field != FLAG || !self.is_judged())
+        };
+        valued(self.segment)
+            .filter(|field| is_asked(*field) && !self.holds(*field))
+            .map(|field| (why, self.at(field)))
+            .chain(self.of_the_source())
+            .collect()
+    }
+
+    /// Returns the same of a segment that the answer names already: the fields no map reads.
+    fn beside_the_answer(&self) -> Vec<(Why, Location)> {
+        let id = self.segment.id();
+        if ALLERGY.contains(&id) {
+            return Vec::new();
+        }
+        let is_read = |at: &Location| {
+            at.component.is_none() && self.written().any(|one| Some(one.field) == at.field)
+        };
+        let mut told = self.missing();
+        told.retain(|(_, at)| !is_read(at));
         told
     }
 
-    /// Returns the fields of `list` that the record does not hold, each told as `why`.
-    fn missing(&self, list: &[(&str, &[usize])], why: Why) -> Vec<(Why, Location)> {
-        valued(self.segment)
-            .filter(|field| lists(list, self.segment.id(), *field))
-            .filter(|field| !is_ordinary(self.segment, *field) && !self.holds(*field))
-            .map(|field| (why, self.at(field)))
-            .collect()
+    /// Whether the answer names the flag or the range of this result without a value.
+    fn is_judged(&self) -> bool {
+        self.segment.id() == "OBX" && self.about.judged.contains(&self.sequence)
     }
 
     /// Returns what a PID says of a death that is not in the record.
@@ -482,7 +411,7 @@ impl<'a> Asked<'a> {
             told.push((why, self.whole()));
             return told;
         }
-        told.extend(self.of_a_result());
+        told.extend(self.missing());
         if let Some(absence) = self.absence {
             let why = match absence {
                 Absence::LeftOut => Why::NoValue,
@@ -492,9 +421,10 @@ impl<'a> Asked<'a> {
             };
             told.push((why, self.at(5)));
         }
-        told.extend(self.missing(&OF_AN_ALLERGY, Why::OfAnAllergy));
-        let is_judged = self.about.judged.contains(&self.sequence);
-        if id == "OBX" && !is_judged && self.segment.field(7).is_some_and(Field::is_valued) {
+        if self.has_file_left_out() {
+            told.push((Why::File, self.at(5)));
+        }
+        if id == "OBX" && !self.is_judged() && self.segment.field(7).is_some_and(Field::is_valued) {
             // The run says a range that every answer shares once, on the result itself.
             let is_stored = self.written().filter(|one| one.field == 7).any(|one| {
                 let whole = one.path.replacen(".component.", ".", 1);
@@ -545,12 +475,17 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
         let is_told = about.told.contains(&(id.to_owned(), asked.sequence));
         // The parts of a document are held against the record one by one before it is stored.
         let told = if ENVELOPE.contains(&id)
-            || ["ORC", "ARV"].contains(&id)
-            || (is_document && ["TXA", "OBX", "NTE"].contains(&id))
+            || id == "ARV"
+            || (is_document && ["OBX", "NTE"].contains(&id))
         {
             Vec::new()
-        } else if is_told || (id == "OBR" && has_results(message, index)) {
-            asked.of_a_result()
+        } else if id == "ORC"
+            || (id == "TXA" && is_document)
+            || (id == "OBR" && has_results(message, index))
+        {
+            asked.missing()
+        } else if is_told {
+            asked.beside_the_answer()
         } else if id == "PID" {
             asked.of_the_patient()
         } else if VISIT.contains(&id) || ADMINISTRATIVE.contains(&id) {
@@ -575,7 +510,8 @@ mod tests {
     use ferrobridge_hl7v2::inbound::{Received, receive};
     use ferrobridge_hl7v2::parse::structure::structure_for;
 
-    use super::{About, Arrived, Disposition, Visit, Why, untold};
+    use super::why::Why;
+    use super::{About, Arrived, Disposition, Visit, untold};
     use crate::hl7v2::stamped::Stamped;
 
     /// Returns the places of `segments` in a message of `event` that are told, with
@@ -814,13 +750,20 @@ mod tests {
 
     /// Returns the fields told of `segment` beside a result and its order.
     fn read_with(segment: &str) -> Vec<String> {
-        let segments =
-            format!("PID|1||1^^^NORTHLAB^MR||Synthetic^Sam\rOBR|1||F-1|P^Panel^L\r{segment}");
+        // NOTE: HL7 v2.5.1 §7.3.1: the ORC of an order stands before its OBR, and one after it
+        // opens another order, which is refused without an OBR of its own.
+        let order = "OBR|1||F-1|P^Panel^L";
+        let order = if segment.starts_with("ORC") {
+            format!("{segment}\r{order}")
+        } else {
+            format!("{order}\r{segment}")
+        };
+        let segments = format!("PID|1||1^^^NORTHLAB^MR||Synthetic^Sam\r{order}");
         told(
             "ORU^R01^ORU_R01",
             &segments,
             &About {
-                told: BTreeSet::from([(String::from("SPM"), 1), (String::from("OBX"), 1)]),
+                told: ["SPM", "OBX", "TXA"].map(|id| (id.to_owned(), 1)).into(),
                 ..About::default()
             },
         )
@@ -904,6 +847,33 @@ mod tests {
         ] {
             let found = read_with(&with("SPM", field, value));
             assert_eq!(vec![format!("SPM^1^{field}")], found, "{value}");
+        }
+    }
+
+    #[test]
+    fn an_outside_laboratory_and_an_order_that_is_cancelled_are_told() {
+        // HL7 v2.5.1 §7.4.2.15 has OBX-15 name the producer, the one place of a v2.4 laboratory.
+        for (id, field, value) in [
+            ("OBX", 15, "REF^Reference Laboratory^L"),
+            ("ORC", 5, "CA"),
+            ("ORC", 5, "DC"),
+            ("ORC", 5, "CM^Synthetic^L"),
+            ("ORC", 35, "D"),
+            ("SPM", 13, "3"),
+            ("TXA", 20, "PU"),
+        ] {
+            let found = read_with(&with(id, field, value));
+            assert_eq!(vec![format!("{id}^1^{field}")], found, "{value}");
+        }
+        for (id, field, value) in [
+            ("ORC", 5, "CM"),
+            ("ORC", 5, "A"),
+            ("ORC", 35, "A"),
+            ("TXA", 20, "AC"),
+            ("TXA", 20, "AA"),
+        ] {
+            let found = read_with(&with(id, field, value));
+            assert_eq!(0, found.len(), "{id}-{field} with {value}: {found:?}");
         }
     }
 
