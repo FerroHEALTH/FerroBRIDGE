@@ -187,8 +187,7 @@ impl Tally {
             .next()
             .map(|stored| stored.version.value().to_owned());
         for stored in ingested.committed() {
-            let losses = stored.losses.iter();
-            let names: BTreeSet<&str> = losses.filter_map(|one| one.loss().taken_out()).collect();
+            let names = stored.taken_out();
             if names.is_empty() {
                 continue;
             }

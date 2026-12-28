@@ -65,7 +65,7 @@ mod mapped;
 mod merge;
 mod outside;
 pub(super) mod quoted;
-mod unread;
+pub(super) mod unread;
 
 use mapped::Mapped;
 use merge::ENTRIES;

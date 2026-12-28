@@ -1235,7 +1235,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | A death (PID-29, PID-30) | In a message that is no ADT message |
 | A death indicator (PID-30) other than `Y`, `N` and the explicit null | Beside a PID-29, which is read. Without a PID-29 the message is refused with `AE`, since the terminology server has no translation for the code |
 | A death in an accident (ACC-6 `Y`) | PID-29 and PID-30 do not tell the death |
-| What the record held and the message took out with something else, such as the comment of another application on a death that is taken back. The warning names the element by its name in the template, at the segment of the message | FerroBRIDGE does not show the element, so the sender cannot know of it. The version before still holds it. A message that is sent again does not get this warning |
+| What the record held and the message took out with something else, such as the comment of another application on a death that is taken back. The warning names the element by its name in the template, at the segment of the message | FerroBRIDGE does not show the element, so the sender cannot know of it. The version before still holds it. A message that is sent again does not get this warning. The day the entry was last updated is left out, since every change takes it out |
 
 These are not named, so that a sender does not get a warning for each message:
 

@@ -277,7 +277,7 @@ fn ways(index: &WebTemplateIndex, composition: &Json, mut path: RmPath) -> Vec<V
 
 /// Whether the element at `path` is one of [`LAST_UPDATED`]. An archetype can be specialised, as
 /// `device_summary-ferrobridge.v0` is.
-fn is_last_updated(path: &str) -> bool {
+pub(in crate::facade::ingest) fn is_last_updated(path: &str) -> bool {
     let entry = path.rsplit_once("[openEHR-EHR-EVALUATION.");
     entry
         .and_then(|(_, own)| own.split_once(']'))
