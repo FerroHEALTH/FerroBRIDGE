@@ -1,1 +1,0 @@
-- A document that `$toopenehr` refuses is answered with everything that was noted before the refusal, behind the error itself. A laboratory document whose section names a report that is not in the Bundle now names that reference, for example `Composition.section[0].entry[0]`, and says that it was not found (#3447).

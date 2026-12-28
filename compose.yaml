@@ -167,7 +167,7 @@ x-cdr: &cdr-environment
 
 services:
   ferrobridge:
-    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.44}
+    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.45}
     container_name: ferrobridge
     restart: unless-stopped
     # A service of a profile that is off is not waited for.
@@ -341,7 +341,7 @@ services:
   #
   #   docker compose --profile cdm run --rm cdm-init
   cdm-init:
-    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.44}
+    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.45}
     profiles: [cdm, etl]
     command: ["cdm", "init"]
     restart: "no"
@@ -370,7 +370,7 @@ services:
   #   FERROBRIDGE_VOCAB_DIR=/srv/athena/2026-09 \
   #     docker compose --profile vocab run --rm vocab-load
   vocab-load:
-    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.44}
+    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.45}
     profiles: [vocab, etl]
     command: ["vocab", "load", "/vocabulary", "--schema", "cdm"]
     restart: "no"
@@ -404,7 +404,7 @@ services:
   #
   #   docker compose --profile etl run --rm etl-run
   etl-run:
-    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.44}
+    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.45}
     profiles: [etl]
     command: ["etl", "run"]
     restart: "no"
@@ -587,7 +587,7 @@ services:
   # secrets/console.env (`APP_KEY=base64:` and 32 random bytes in base64);
   # without it the console refuses to start.
   console:
-    image: ghcr.io/ferrohealth/ferrobridge-console:${FERROBRIDGE_VERSION:-0.0.44}
+    image: ghcr.io/ferrohealth/ferrobridge-console:${FERROBRIDGE_VERSION:-0.0.45}
     profiles: [console]
     restart: unless-stopped
     depends_on:

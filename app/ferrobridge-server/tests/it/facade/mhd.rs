@@ -681,7 +681,9 @@ async fn a_batch_finds_and_reads_an_endpoint() -> Result<(), Box<dyn Error>> {
         super::batch::statuses(&body),
         "{body}"
     );
-    assert_eq!(&alone, matched(&body["entry"][0]["resource"])[0], "{body}");
+    // The facade itself is the other endpoint, and R4 gives a search without `_sort` no order.
+    let found = matched(&body["entry"][0]["resource"]);
+    assert!(found.contains(&&alone), "{body}");
     assert_eq!(alone, body["entry"][1]["resource"], "{body}");
     Ok(())
 }

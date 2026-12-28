@@ -32,7 +32,7 @@ use super::{DOCUMENTS, INFLUENZA, LETTER, PATIENT, Running, Set, VACCINATIONS};
 use super::{lane, mdm, send, start, stored, told, vxu};
 use crate::facade::stub::Echo;
 use crate::facade::{EHR_ID, ehr_body};
-use crate::hl7v2::CONTAINERS;
+use crate::hl7v2::{CONTAINERS, DOMAIN_NAME};
 
 /// The patient of the second letter under one number.
 const OTHER: &str = "synthetic-subject-0002";
@@ -264,7 +264,8 @@ async fn without_an_ehr(echo: Echo) -> Result<Running, Box<dyn Error>> {
 /// with the name of its domain.
 fn written_otherwise(control: &str) -> String {
     let list = vxu(control, &[("V-1", &[INFLUENZA])]);
-    let other = list.replace("^^^&2.999.1&ISO", "^^^NORTH&2.999.1&ISO");
+    let named = format!("^^^{DOMAIN_NAME}&2.999.1&ISO");
+    let other = list.replace("^^^&2.999.1&ISO", &named);
     assert_ne!(list, other, "the number is written in two ways");
     other
 }
