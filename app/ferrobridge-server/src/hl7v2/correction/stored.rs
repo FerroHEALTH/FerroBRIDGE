@@ -80,7 +80,8 @@ pub(in crate::hl7v2) const ORDER_WAIT: Duration = Duration::from_secs(10);
 
 /// What a message does to the results the bridge knows.
 #[derive(Debug, Default)]
-pub struct Settling<'f> {
+pub struct Settling<'f>        let local_types = self.local_types.clone();
+ {
     /// The entries the record holds already.
     pub(super) passed: BTreeSet<usize>,
     /// The entries that change a composition.
@@ -363,7 +364,7 @@ impl<'f> Settling<'f> {
                 .iter()
                 .find(|(place, _, _)| Some(*place) == of_report);
             let entry = entry.or_else(|| one.and_then(|one| one.entries.first()));
-            let read = (bundle, &self.local_types);
+            let read = (bundle, &local_types);
             let said = entry.map_or_default(|entry| frame(facade.store(), read, entry.2));
             let own = one.map(|one| one.unit.measured.clone());
             Frame {

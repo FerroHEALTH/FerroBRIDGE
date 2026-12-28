@@ -298,8 +298,9 @@ system is another than `L` is stored as sent, also beside one that has none
 A coded value (OBX-5 of the types `CE`, `CWE`, `CNE` and `CF`) and a specimen type (SPM-4) can
 come without a coding system too, such as `SA^S. aureus`. The report is stored: the name is the
 text, or the code when there is no name, and the code stands under the address of the sender,
-also when the source names a `test_code_system`, which is of tests. The `AA` has a warning at each such field, until the source names a
-`test_code_system`. A value with the system `L` stands there as well, without a warning.
+also when the source names a `test_code_system`, which is of tests.
+The `AA` has a warning at each such field, until the source names a `test_code_system`. A value
+with the system `L` stands there as well, without a warning.
 
 The specimen type in the order itself (OBR-15) is not stored, with or without a coding system.
 
