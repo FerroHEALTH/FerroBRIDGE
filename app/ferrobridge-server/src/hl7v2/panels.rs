@@ -38,7 +38,7 @@ struct Panel {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in crate::hl7v2) struct Panels {
     /// The blocks.
-    panels: Vec<Panel>,
+    blocks: Vec<Panel>,
     /// The words that stand beside a result.
     words: BTreeMap<String, String>,
     /// The sub-ID that stands beside an organism.
@@ -93,7 +93,7 @@ impl Panels {
                 .collect()
         };
         Some(Self {
-            panels: panels.into_values().collect(),
+            blocks: panels.into_values().collect(),
             words: beside(&blocks.words),
             numbers: beside(&blocks.numbers),
             unsaid,
@@ -148,7 +148,7 @@ impl Panels {
 
     /// Whether every result stands in the report itself, and nothing is said of one.
     pub(in crate::hl7v2) fn is_empty(&self) -> bool {
-        self.panels.is_empty() && self.words.is_empty() && self.numbers.is_empty()
+        self.blocks.is_empty() && self.words.is_empty() && self.numbers.is_empty()
     }
 
     /// Gives `bundle` an `Observation` for each block of each of its reports, which that
@@ -183,7 +183,7 @@ impl Panels {
             if report.get("resourceType").and_then(Value::as_str) != Some("DiagnosticReport") {
                 continue;
             }
-            for (index, panel) in self.panels.iter().enumerate() {
+            for (index, panel) in self.blocks.iter().enumerate() {
                 let Some(listed) = taken(report, panel, &format!("{url}#panel-{index}")) else {
                     continue;
                 };
@@ -330,7 +330,7 @@ mod tests {
         let (panels, is_refused) = of(&lines, &["600-7", "185-9"]);
         assert!(!is_refused, "it is stored");
         let panels = panels.expect("it is stored");
-        assert!(panels.panels.is_empty(), "no block: {panels:?}");
+        assert!(panels.blocks.is_empty(), "no block: {panels:?}");
         assert_eq!(2, panels.words.len(), "{panels:?}");
         let mut words = panels.words.values();
         assert!(

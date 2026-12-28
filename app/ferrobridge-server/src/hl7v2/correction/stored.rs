@@ -631,15 +631,7 @@ impl<'f> Settling<'f> {
         self.lists(report, &planned);
         self.take_over(&planned, part.is_some());
         self.finish(place, reports, leaves_open(report, &planned));
-        let is_unstored = |one: &Sent<'_>| self.unstored_times.contains(&one.sequence());
-        if said.time.is_none() || sent.iter().any(is_unstored) {
-            self.untimed.insert(place);
-        }
-        if said.time.is_none() {
-            if part.is_some() && report.frame.time.is_some() {
-                self.stands_in.insert(place);
-            }
-        }
+        self.keep_time((place, report), said, (sent, part.is_some()));
         // A correction of the time or the specimen alone changes no result, and is one.
         let moved = !takes && correction.is_some();
         let corrects = moved
@@ -678,6 +670,24 @@ impl<'f> Settling<'f> {
             self.unfinished.insert(place);
         } else {
             self.unfinished.remove(&place);
+        }
+    }
+
+    /// Notes that `report`, the entry at `place`, keeps its time when the message `said` none, or
+    /// one of its results `sent` stands at that time and not at its own. `is_part` says whether
+    /// a part of the report is changed.
+    fn keep_time(
+        &mut self,
+        (place, report): (usize, &Report),
+        said: &Frame,
+        (sent, is_part): (&[Sent<'_>], bool),
+    ) {
+        let is_unstored = |one: &Sent<'_>| self.unstored_times.contains(&one.sequence());
+        if said.time.is_none() || sent.iter().any(is_unstored) {
+            self.untimed.insert(place);
+        }
+        if said.time.is_none() && is_part && report.frame.time.is_some() {
+            self.stands_in.insert(place);
         }
     }
 
