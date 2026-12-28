@@ -45,10 +45,16 @@ async fn losing(queue: Option<Arc<Queue>>) -> Result<Running, Box<dyn Error>> {
 
 /// Has a CDR answer `status` to each read of a contribution of the patient.
 pub(super) fn unreadable(status: u16) -> Mock {
+    unreadable_while(status, Arc::new(AtomicBool::new(true)))
+}
+
+/// Has a CDR answer `status` to each of those reads while `is_silent` holds.
+fn unreadable_while(status: u16, is_silent: Arc<AtomicBool>) -> Mock {
     Mock::given(matchers::method("GET"))
         .and(matchers::path_regex(format!(
             "^/ehr/{EHR_ID}/contribution/[^/]+$"
         )))
+        .and(move |_: &Request| is_silent.load(Ordering::SeqCst))
         .respond_with(ResponseTemplate::new(status))
         .with_priority(1)
 }
@@ -56,10 +62,14 @@ pub(super) fn unreadable(status: u16) -> Mock {
 /// Sends `message`, which the CDR of `running` stores and whose answer it loses. It does
 /// not say either that it holds the message until the delivery is over.
 pub(super) async fn lost(running: &Running, message: &str) -> Result<(), Box<dyn Error>> {
-    let silent = unreadable(503).mount_as_scoped(&running.cdr).await;
+    // wiremock sorts its mocks by priority and ends a scoped one by the place it was mounted
+    // at, so a scoped mock with a priority would end another one.
+    let is_silent = Arc::new(AtomicBool::new(true));
+    let silent = unreadable_while(503, Arc::clone(&is_silent));
+    silent.mount(&running.cdr).await;
     let (code, errors) = send(running, message).await?;
     assert_ne!("AA", code, "nobody knows whether it is stored: {errors:?}");
-    drop(silent);
+    is_silent.store(false, Ordering::SeqCst);
     Ok(())
 }
 
