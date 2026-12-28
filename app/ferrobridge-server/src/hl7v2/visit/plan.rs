@@ -180,13 +180,16 @@ pub fn states_an_admission(record: &VisitRecord, said: &Said) -> bool {
     (said.stated()).is_some_and(|stated| !record.times.is_arrival(&stated))
 }
 
+/// The reason code of a visit that begins when it ended.
+pub const BEGINS_AT_ITS_END: &str = "visit-begins-at-its-end";
+
 /// Returns why a person should look at `said`, which ends the visit `record` before every
 /// time of an arrival: that one only says when it was entered, or there is none.
 #[must_use]
 pub fn begins_at_its_end(record: &VisitRecord, said: &Said) -> Option<&'static str> {
     let is_so = said.told(VisitField::End).is_some() && record.times.begins_at_its_end();
     is_so.then_some(
-        "no message states when the patient came, and the visit ended before the first time the bridge has of it, so the record begins it when it ended: check the end (PV1-45), and send the arrival (A04) or the admission (A01) with its time in PV1-44",
+        "no message states when the patient came, and the visit ended before the first time the bridge has of it, so the record begins it when it ended: check the end (PV1-45) with its year, and send the arrival (A04) or the admission (A01) with its time in PV1-44",
     )
 }
 
@@ -221,6 +224,9 @@ pub(super) fn take_times(times: &mut Times, said: &Said) {
     if let Trigger::Reclass { admits } = said.trigger {
         let event = said.as_move();
         times.changes_class(Reclassed { admits, event });
+    }
+    if said.trigger == Trigger::Discharge {
+        times.discharged = times.discharged.max(Some(said.at));
     }
     match said.told(VisitField::End) {
         Some(end) => times.ends(end),
@@ -320,6 +326,11 @@ fn applied(
         next.since = record.since.max(said.at);
         next.is_unadmitted &= !said.is_admission;
     }
+    // An A08 corrects the class whenever its event was.
+    let mut classed = said.as_move();
+    if said.trigger == Trigger::Update {
+        classed.happened = said.at.event();
+    }
     let mut edits = moved(record, &mut next, said);
     if next.times.backwards() {
         return Err(Refusal::EndsBeforeStart);
@@ -335,7 +346,7 @@ fn applied(
         let standing = record.marks.get(field);
         let is_older = standing.is_some_and(|standing| match &record.classed {
             Some(held) if *field == VisitField::Class => {
-                next.times.rank(&said.as_move()) < next.times.rank(held)
+                next.times.rank(&classed) < next.times.rank(held)
             }
             _ => said.at < standing.at,
         });
@@ -351,7 +362,7 @@ fn applied(
             continue;
         }
         if *field == VisitField::Class {
-            next.classed = Some(said.as_move());
+            next.classed = Some(classed.clone());
         }
         next.marks.insert(*field, mark(said, edit));
         let holds = standing.is_some_and(|mark| mark.holds != Holds::Nothing);

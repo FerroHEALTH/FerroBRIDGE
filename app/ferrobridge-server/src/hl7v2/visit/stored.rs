@@ -158,6 +158,8 @@ pub struct Due {
     withdrawn: Option<Held>,
     /// Why a person should look at the message, which is taken all the same.
     notice: Option<&'static str>,
+    /// Why a person should look at a visit that begins when the message ends it.
+    begins_at_its_end: Option<&'static str>,
     /// Whether the message states a time of admission that is not the start of the visit.
     keeps_start: bool,
     /// Whether its PV1-44 is such a time, so the segment is kept as it was sent.
@@ -179,6 +181,16 @@ impl Due {
             tally.notices.push((at, why));
         }
         let key = self.key.claim();
+        if let Some(why) = self.begins_at_its_end {
+            let at = Location::segment("PV1", 1).with_field(45);
+            tally.notices.push((at, why));
+            tally.open.push(Open {
+                key: format!("{key}/begins-at-its-end"),
+                code: plan::BEGINS_AT_ITS_END,
+                reason: why.into(),
+                composition: None,
+            });
+        }
         if self.keeps_start {
             let at = Location::segment("PV1", 1).with_field(44);
             tally.notices.push((at, START_KEPT));
@@ -445,6 +457,7 @@ pub async fn due(
         notice: held
             .as_ref()
             .and_then(|visit| plan::after_the_end(&visit.record, &said)),
+        begins_at_its_end: None,
         keeps_start: false,
         states_admission: false,
         elsewhere: None,
@@ -489,7 +502,7 @@ pub async fn due(
     due.keeps_start = stands.is_some_and(|visit| plan::keeps_its_start(visit, &said));
     due.states_admission = stands.is_some_and(|visit| plan::states_an_admission(visit, &said));
     let begins = |next| plan::begins_at_its_end(next, &said);
-    due.notice = due.notice.or(due.next.as_ref().and_then(begins));
+    due.begins_at_its_end = due.next.as_ref().and_then(begins);
     due.elsewhere = places::differs(held.as_ref(), &said, due.next.as_ref());
     let is_taken = due.next.as_ref().zip(said.event.as_ref());
     due.hour = is_taken

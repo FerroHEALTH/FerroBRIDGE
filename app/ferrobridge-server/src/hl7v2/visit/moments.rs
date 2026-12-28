@@ -15,8 +15,10 @@
 //! - **The arrival comes before the admission.** So an arrival that only says when it was
 //!   entered (EVN-2) gives way to an admission before that, and a PV1-44 that repeats the
 //!   arrival is not when an A01 or A06 happened.
+//! - **A PV1-44 orders its message** only between the arrival, when one is said, and the entry
+//!   of the message itself. Outside that it is what the message states and not when it happened.
 //! - **The start** is the arrival. When no message says when that happened, the visit begins
-//!   no later than the admission and the end.
+//!   no later than the admission, and no later than an end that an A03 tells.
 //! - **The admission** is the newest PV1-44 that speaks of it, or without one the event of
 //!   the A06. An A07 ends it.
 //! - **A correction and a cancel** go by when they were recorded: the newest stated time of an
@@ -68,10 +70,16 @@ impl Times {
         };
         let arrivals = self.stated.iter().filter(is_of_arrival).map(|it| &it.told);
         let mut arrivals = arrivals.chain(&self.start);
+        // An admission cannot have taken place at the arrival or before one that is said.
+        let is_too_early = |it: &Told| {
+            let is_said = it.source != TimeSource::Recorded;
+            is_same(&it.text, text) || is_said && instant_of(text) < span(&it.text).map(|it| it.0)
+        };
         let is_own = one.by == Arrival::Arrived
             || matches!(one.by, Arrival::Admitted | Arrival::Reclassed)
-                && !arrivals.any(|it| is_same(&it.text, text));
-        if let Ok(happened) = text.parse()
+                && !arrivals.any(is_too_early);
+        // One later than its own entry is planned or rounded, and orders nothing.
+        if let Some(happened) = instant_of(text).filter(|it| *it <= one.at.event())
             && is_own
         {
             one.since = Some(Told {
@@ -126,11 +134,20 @@ impl Times {
         arrivals.map(|one| &one.told).max_by_key(|one| one.at)
     }
 
-    /// Returns the start of the visit.
-    // NOTE: HL7 v2.5.1 §3.3.6: the patient of an A06 "was present for a non-admitted visit", which
-    // goes on, so the admission is no start of it.
+    /// Returns the start of the visit. One that only says when it was entered gives way to an
+    /// end before it.
     #[must_use]
     pub fn start(&self) -> Option<&Told> {
+        let begun = self.begun()?;
+        let is_before =
+            |end: &&Told| begun.source == TimeSource::Recorded && latest(end) < latest(begun);
+        self.end().filter(is_before).or(Some(begun))
+    }
+
+    /// Returns the start of the visit, whenever it ended.
+    // NOTE: HL7 v2.5.1 §3.3.6: the patient of an A06 "was present for a non-admitted visit", which
+    // goes on, so the admission is no start of it.
+    fn begun(&self) -> Option<&Told> {
         let entered = self.start.as_ref();
         let is_said = |one: &&Told| one.source != TimeSource::Recorded;
         let said = self.arrival().or(entered.filter(is_said));
@@ -142,7 +159,6 @@ impl Times {
             .into_iter()
             .chain(self.stated.last().map(|one| &one.told))
             .chain(self.admission())
-            .chain(self.end())
             .min_by_key(|one| latest(one))
     }
 
@@ -265,14 +281,22 @@ impl Times {
         self.ends.retain(|held| held.at > at);
     }
 
-    /// Whether the visit would end before a start or an admission that a message says,
-    /// whatever a time that is less than an instant means.
+    /// Whether the visit would end before a start or an admission that a message says, or
+    /// before the entry of its start while no A03 ended it, whatever a time that is less than
+    /// an instant means.
     #[must_use]
     pub fn backwards(&self) -> bool {
-        let said = self.start().into_iter().chain(self.admission());
-        let mut said = said.filter(|one| one.source != TimeSource::Recorded);
-        (self.end()).is_some_and(|end| said.any(|one| lies_after(one, end)))
+        let is_ended = (self.discharged).is_some_and(|at| Some(at) > self.reopened);
+        let is_said = |one: &&Told| one.source != TimeSource::Recorded;
+        let begun = self.begun().filter(|one| !is_ended || is_said(one));
+        let mut limits = begun.into_iter().chain(self.admission().filter(is_said));
+        (self.end()).is_some_and(|end| limits.any(|one| lies_after(one, end)))
     }
+}
+
+/// Returns the instant the FHIR `dateTime` `text` is, `None` for a day alone.
+fn instant_of(text: &str) -> Option<Timestamp> {
+    text.parse().ok()
 }
 
 /// Whether the FHIR `dateTime`s `one` and `other` are one time.

@@ -157,3 +157,41 @@ async fn an_event_time_to_the_hour_that_starts_a_visit_is_told() -> Result<(), B
     assert!(!is_told(&answer.1), "{}", answer.1);
     hospital.serving.stop().await
 }
+
+/// A discharge whose PV1-45 lies before the time the arrival was entered at: a downtime, or
+/// a mistyped year. The end of an earlier visit in an A08 is refused.
+#[tokio::test]
+async fn a_visit_that_ends_before_its_arrival_was_entered_is_told_and_listed()
+-> Result<(), Box<dyn Error>> {
+    const CODE: &str = "visit-begins-at-its-end";
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    let sent = |event, control, recorded| Adt {
+        admitted: "",
+        ..named(event, control, (recorded, "WARD-1"))
+    };
+    let ending = |adt: Adt<'_>| format!("{}{}202509251200+0200", adt.written(), "|".repeat(26));
+    accepted(&hospital.send(sent("A04", "ADT-1", "0900")).await?);
+    let stands = hospital.visit().await?;
+    let update = ending(sent("A08", "ADT-2", "0930"));
+    let (code, ack) = hospital.answered(update.as_bytes(), "ADT-2").await?;
+    assert_eq!("AE", code, "{ack}");
+    assert_eq!(stands, hospital.visit().await?, "the patient stays");
+    assert_eq!(1, hospital.listed("visit-ends-before-start").await?.len());
+    assert!(hospital.listed(CODE).await?.is_empty());
+
+    let discharge = ending(sent("A03", "ADT-3", "1700"));
+    let answer = hospital.answered(discharge.as_bytes(), "ADT-3").await?;
+    accepted(&answer);
+    let is_told = |err: &&str| err.contains("PV1^1^45") && err.contains("|W|");
+    assert!(
+        segments(&answer.1, "ERR").iter().any(is_told),
+        "{}",
+        answer.1
+    );
+    let listed = hospital.listed(CODE).await?;
+    assert_eq!(1, listed.len(), "{listed:?}");
+    assert_eq!("ADT-3", listed[0].record);
+    hospital.serving.stop().await
+}

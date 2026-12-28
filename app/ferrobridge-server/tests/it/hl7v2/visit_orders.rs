@@ -231,6 +231,56 @@ const TAKEN: &[(&str, &[Sent], Stay)] = &[
         ],
         ["0845", "I", "W1", "1000", ""],
     ),
+    (
+        "an admission registered before its planned hour",
+        &[
+            ("A01", ("0952", ""), ("I", "W1"), ("1000", "")),
+            ("A02", ("0957", ""), ("I", "W2"), ("1000", "")),
+        ],
+        ["1000", "I", "W2", "", ""],
+    ),
+    (
+        "the same with an A06",
+        &[
+            ARRIVED,
+            ("A06", ("0952", ""), ("I", "W1"), ("1000", "")),
+            ("A02", ("0957", ""), ("I", "W2"), ("1000", "")),
+        ],
+        ["0900", "I", "W2", "1000", ""],
+    ),
+    (
+        "an arrival registered before its planned hour",
+        &[
+            ("A04", ("0952", ""), ("E", "ED"), ("1000", "")),
+            ("A02", ("0957", ""), ("E", "OBS"), ("1000", "")),
+        ],
+        ["1000", "E", "OBS", "", ""],
+    ),
+    (
+        "an admission that states its day at midnight",
+        &[
+            ("A04", ("0830", ""), ("E", "ED"), ("0830", "")),
+            ("A01", ("1000", ""), ("I", "W1"), ("0000", "")),
+        ],
+        ["0000", "I", "W1", "", ""],
+    ),
+    (
+        "the same with an A06",
+        &[
+            ("A04", ("0830", ""), ("E", "ED"), ("0830", "")),
+            ("A06", ("1000", ""), ("I", "W1"), ("0000", "")),
+        ],
+        ["0830", "I", "W1", "1000", ""],
+    ),
+    (
+        "an A08 corrects the class with an old EVN-6",
+        &[
+            ("A01", ("0900", ""), ("O", "W1"), ("", "")),
+            ("A02", ("1100", ""), ("O", "W2"), ("", "")),
+            ("A08", ("1200", "0900"), ("I", "W2"), ("", "")),
+        ],
+        ["0900", "I", "W2", "", ""],
+    ),
 ];
 
 /// Returns what `sent` says.
@@ -447,6 +497,32 @@ fn an_end_is_refused_only_against_a_time_a_message_says() -> Result<(), Box<dyn 
         decide(record.as_ref(), &before),
         "the admission is stated"
     );
+    Ok(())
+}
+
+/// The end of an earlier visit, in a message that is no discharge.
+#[test]
+fn an_old_end_closes_no_visit_unless_an_a03_told_it() -> Result<(), Box<dyn Error>> {
+    let refused = Err(Refusal::EndsBeforeStart);
+    let old: Sent = ("A08", ("0930", ""), ("E", "ED"), ("", "0700"));
+    let arrived = classed(&[ARRIVED])?;
+    let (_, record) = after(&arrived)?;
+    assert_eq!(refused, decide(record.as_ref(), &said(old)?));
+    let opening: Sent = ("A04", ("0900", ""), ("E", "ED"), ("", "0700"));
+    assert_eq!(refused, decide(None, &said(opening)?));
+
+    // A person corrects the end an A03 told, by an A03 or by an A08.
+    let ended: Sent = ("A03", ("1700", ""), ("E", "ED"), ("", "0700"));
+    for event in ["A03", "A08"] {
+        let corrected: Sent = (event, ("1710", ""), ("E", "ED"), ("", "1650"));
+        let messages = classed(&[ARRIVED, ended, corrected])?;
+        holds(event, &messages, ["0900", "E", "ED", "", "1650"])?;
+    }
+    // Once an A13 took that end back, an A08 is refused again.
+    let reopened: Sent = ("A13", ("1720", ""), ("E", "ED"), ("", ""));
+    let late: Sent = ("A08", ("1730", ""), ("E", "ED"), ("", "0700"));
+    let (_, record) = after(&classed(&[ARRIVED, ended, reopened])?)?;
+    assert_eq!(refused, decide(record.as_ref(), &said(late)?));
     Ok(())
 }
 

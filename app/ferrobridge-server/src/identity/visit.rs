@@ -124,6 +124,9 @@ pub struct Times {
     pub reclassed: Vec<Reclassed>,
     /// The ends no message took back.
     pub ends: Vec<Told>,
+    /// When the newest discharge (A03) was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discharged: Option<Recorded>,
     /// When the newest message that took an end back was recorded.
     pub reopened: Option<Recorded>,
 }
