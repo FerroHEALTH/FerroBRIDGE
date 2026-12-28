@@ -206,6 +206,7 @@ fn taken_out(leaves: &[&Stored]) -> Result<Vec<Change>, Fault> {
             sent: Vec::new(),
             keeps_beside: false,
             place: Place::Stays,
+            number: None,
         })
     };
     let changes: Option<Vec<Change>> = leaves.iter().map(change).collect();

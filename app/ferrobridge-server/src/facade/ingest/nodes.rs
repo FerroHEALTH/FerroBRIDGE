@@ -86,6 +86,9 @@ pub struct Change {
     pub keeps_beside: bool,
     /// Where it goes.
     pub place: Place,
+    /// Its sub-ID when it is a new code or name, which it says when the report has another
+    /// result of its test.
+    pub number: Option<String>,
 }
 
 /// Gives the node of each result in each of `mapped` a `uid` ([`mark`]).
@@ -301,6 +304,9 @@ impl<'p> Goes<'p> {
                     if change.place == Place::Stays {
                         blocks::keep_words(node, old);
                     }
+                }
+                if let Some(id) = &change.number {
+                    blocks::number(node, id, standing);
                 }
             }
             goes.put(change, taken);

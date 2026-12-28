@@ -18,6 +18,7 @@ use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 
 use super::correction::read::{identifier, written};
 use super::groups::{group_of, has_code, has_words, is_repeated};
+use super::said::component;
 use super::{origin, unsaid};
 
 /// What opens the words beside a result that can be of several organisms.
@@ -44,7 +45,7 @@ pub(crate) fn is_number(line: &str) -> bool {
 }
 
 /// Returns what a reader is told of an organism with the sub-ID `id`.
-pub(super) fn words_of_number(id: &str) -> String {
+pub(crate) fn words_of_number(id: &str) -> String {
     format!("{NUMBERED}{id}.")
 }
 
@@ -71,6 +72,9 @@ pub(super) struct Blocks {
     /// The sub-ID of each OBX that is one organism of several, by which the order of an
     /// antibiogram can name it (OBR-26).
     pub(super) numbers: BTreeMap<usize, String>,
+    /// The place of each result that is of an organism by its sub-ID alone, with that of the
+    /// first one of its order.
+    pub(super) late: BTreeMap<usize, usize>,
     /// The place of each OBR whose results do not all say which organism they are of.
     pub(super) unsaid: BTreeSet<usize>,
     /// The place of each OBR of them that names a parent result (OBR-26).
@@ -181,7 +185,7 @@ impl<'m> Order<'m> {
     }
 
     /// Adds what it says to `blocks`.
-    fn place(&self, blocks: &mut Blocks) {
+    fn place(&self, blocks: &mut Blocks, named: &BTreeSet<[&str; 2]>) {
         let organisms = self.organisms();
         let groups = self.groups();
         for (id, group) in groups.iter().filter(|(id, _)| organisms.contains(*id)) {
@@ -240,13 +244,34 @@ impl<'m> Order<'m> {
             blocks.unsaid.insert(self.sequence);
             blocks.children.insert(self.sequence);
         }
-        self.number(blocks);
+        if organisms.is_empty() && self.has_answers() {
+            self.gather(blocks);
+        }
+        self.number(blocks, named);
+    }
+
+    /// Adds to `blocks` the antibiotics that come with a sub-ID and without their organism, and
+    /// what stands in a block with them. One event of the record may hold them all, which has
+    /// one time.
+    fn gather(&self, blocks: &mut Blocks) {
+        let with_id = self.lines.iter().filter(|line| line.group.is_some());
+        let late = with_id.filter(|line| {
+            unsaid::answers(line.segment) || blocks.placed.contains_key(&line.sequence)
+        });
+        let late: Vec<usize> = late.map(|line| line.sequence).collect();
+        if let Some(first) = late.first() {
+            blocks
+                .late
+                .extend(late.iter().map(|place| (*place, *first)));
+        }
     }
 
     /// Adds to `blocks` the sub-ID of each organism, and of each code or name whose test stands
-    /// under two of them. One whose words give its sub-ID already has no other.
+    /// under two of them. One whose words give its sub-ID already has no other. The lines of a
+    /// text are numbered as well, so a text is an organism only when `parents`, the test and
+    /// the sub-ID of each parent result the message names, hold one of its test.
     // NOTE: HL7 v2.5.1 §7.4.1.26 names the parent result by its sub-ID (OBR-26.2).
-    fn number(&self, blocks: &mut Blocks) {
+    fn number(&self, blocks: &mut Blocks, parents: &BTreeSet<[&str; 2]>) {
         let mut named: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         let subjects = self.lines.iter().filter(|line| line.is_subject());
         let subjects: Vec<(&Line<'_>, &str)> = subjects
@@ -257,8 +282,9 @@ impl<'m> Order<'m> {
         }
         for (line, _) in subjects {
             let placed = blocks.placed.get(&line.sequence);
-            // The lines of one text are numbered as well.
-            let is_text = matches!(line.segment.text(2), Some("TX" | "FT"));
+            let test = component(line.segment, 3, 1);
+            let is_text = is_long_text(line.segment)
+                && !parents.iter().any(|[parent, _]| Some(*parent) == test);
             let is_one_of = !is_text && named.get(&*line.test).is_some_and(|ids| ids.len() > 1);
             let is_organism = placed.is_some_and(|placed| placed.is_head) || is_one_of;
             if is_organism && !blocks.words.contains_key(&line.sequence) {
@@ -267,6 +293,11 @@ impl<'m> Order<'m> {
             }
         }
     }
+}
+
+/// Whether the value of the OBX `result` is of a type whose lines a laboratory numbers.
+pub(super) fn is_long_text(result: &Segment) -> bool {
+    matches!(result.text(2), Some("TX" | "FT"))
 }
 
 /// Returns what a reader is told of a result with the sub-ID `id`, empty for none.
@@ -336,21 +367,30 @@ impl Blocks {
                 _ => {}
             }
         }
+        let parents = orders.iter().filter_map(|order| {
+            let part = |position| component(order.segment, 26, position);
+            Some([part(1)?, part(2)?])
+        });
+        let parents = parents.collect();
         for order in &orders {
-            order.place(&mut blocks);
+            order.place(&mut blocks, &parents);
         }
         blocks
     }
 
-    /// Returns the place of each OBX that stands in a block with that of the first of it.
+    /// Returns the place of each OBX that stands in one event with others, with that of the
+    /// first of them.
     pub(super) fn firsts(&self) -> Vec<(usize, usize)> {
         let mut firsts: BTreeMap<(Option<&usize>, &str, bool), usize> = BTreeMap::new();
         let placed = self.placed.iter();
+        let late = self.late.iter().map(|(place, first)| (*place, *first));
         placed
+            .filter(|(place, _)| !self.late.contains_key(place))
             .map(|(place, one)| {
                 let key = (self.orders.get(place), one.group.as_str(), one.is_sure);
                 (*place, *firsts.entry(key).or_insert(*place))
             })
+            .chain(late)
             .collect()
     }
 
@@ -599,6 +639,19 @@ mod tests {
             "OBX|2|TX|REPORT^Report^L|2|and one more||||||F",
         ];
         assert_eq!(of(&[]), numbers(&[CULTURE, lines[0], lines[1]]));
+        // HL7 v2.5.1 §7.5.5.3 has the organisms as FT; the order of an antibiogram names one.
+        let organisms = [
+            "OBX|1|FT|600-7^Organism^LN|1|A||||||F",
+            "OBX|2|FT|600-7^Organism^LN|2|B||||||F",
+        ];
+        let gap = "|".repeat(22);
+        let child = format!("OBR|2||C-9|18769-0^Panel^LN{gap}600-7&Organism&LN^2|||^F");
+        let its = answer("", "185-9", "S");
+        assert_eq!(
+            of(&[(1, "1"), (2, "2")]),
+            numbers(&[CULTURE, organisms[0], organisms[1], &child, &its])
+        );
+        assert_eq!(of(&[]), numbers(&[CULTURE, organisms[0], organisms[1]]));
         assert_eq!(of(&[]), numbers(&[CULTURE, &one]), "one organism alone");
         let bare = [&organism("", "A"), &organism("", "B")];
         assert_eq!(of(&[]), numbers(&[CULTURE, bare[0], bare[1]]));

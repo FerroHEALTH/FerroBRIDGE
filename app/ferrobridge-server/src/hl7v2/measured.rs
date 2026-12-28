@@ -10,7 +10,7 @@
 //! one without its minute never takes the hour of another result.
 //! No specification governs how two precisions compare: our own design.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Message, Segment};
@@ -150,9 +150,9 @@ pub(super) fn stated(message: &Message, zones: &Zones<'_>) -> Vec<Option<Stated>
     times
 }
 
-/// Returns the place of each OBX of `message`, from one, whose own time (OBX-14) is not that
-/// of the event its block is stored in.
-pub(super) fn unstored(message: &Message, zones: &Zones<'_>) -> BTreeSet<usize> {
+/// Returns the own time (OBX-14) of each OBX of `message` by its place, from one, that is not
+/// the time of the event it is stored in.
+pub(super) fn unstored(message: &Message, zones: &Zones<'_>) -> BTreeMap<usize, Stated> {
     let times = of_each(message, zones);
     let at = |place: usize| times.get(place.checked_sub(1)?)?.as_ref();
     let is_unstored = |(place, first): &(usize, usize)| {
@@ -160,7 +160,10 @@ pub(super) fn unstored(message: &Message, zones: &Zones<'_>) -> BTreeSet<usize> 
         own.is_some_and(|own| at(*first).is_none_or(|time| !(own.agrees(time) || time.agrees(own))))
     };
     let firsts = Blocks::of(message).firsts().into_iter();
-    firsts.filter(is_unstored).map(|(place, _)| place).collect()
+    firsts
+        .filter(is_unstored)
+        .filter_map(|(place, _)| Some((place, at(place)?.clone())))
+        .collect()
 }
 
 impl Order<'_> {
@@ -238,7 +241,63 @@ mod tests {
     use ferrobridge_hl7v2::map::zone::Zones;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::{Source, stated};
+    use super::{Source, stated, unstored};
+
+    /// The hour of OBX-14 that counts for each of `lines`, results of one order: a test, a
+    /// sub-ID, a type, a value and an hour; with the places of those that are not stored.
+    fn hours(lines: &[[&str; 5]]) -> (Vec<String>, Vec<usize>) {
+        let mut text = String::from(
+            "MSH|^~\\&|LAB|NORTHLAB|||20260925150000+0000||ORU^R01|1|P|2.5.1\rOBR|1||F-1|A^Panel^L|||20260925\r",
+        );
+        for [test, id, kind, value, hour] in lines {
+            text += &format!(
+                "OBX|1|{kind}|{test}^Synthetic^LN|{id}|{value}||||||F|||20260925{hour}00+0000\r"
+            );
+        }
+        let message = lex(&text, Charset::Ascii)
+            .expect("the message lexes")
+            .message;
+        let zones = Zones::of(&message, None);
+        let times = stated(&message, &zones).into_iter().flatten();
+        let at = |place: usize| lines.get(place - 1).map_or("", |line| line[4]).to_owned();
+        let hours = times.filter_map(|time| match time.source {
+            Source::Result(place) => Some(at(place)),
+            _ => None,
+        });
+        let hours = hours.collect();
+        (hours, unstored(&message, &zones).into_keys().collect())
+    }
+
+    #[test]
+    fn late_antibiotics_of_one_order_have_one_time() {
+        for ids in [["1", "1"], ["1", "2"]] {
+            let [one, other] = ids;
+            let late = [
+                ["185-9", one, "ST", "S", "09"],
+                ["6932-8", other, "ST", "R", "10"],
+            ];
+            assert_eq!(
+                (vec![String::from("09"); 2], vec![2]),
+                hours(&late),
+                "{ids:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_curve_and_a_flat_culture_keep_the_time_of_each_result() {
+        let each = (vec![String::from("09"), String::from("10")], Vec::new());
+        let curve = [
+            ["GLU", "1", "NM", "5.4", "09"],
+            ["GLU", "2", "NM", "7.8", "10"],
+        ];
+        assert_eq!(each, hours(&curve));
+        let flat = [
+            ["600-7", "", "ST", "A", "09"],
+            ["185-9", "", "ST", "S", "10"],
+        ];
+        assert_eq!(each, hours(&flat));
+    }
 
     // The ORC of a report by specimen stands between the OBR and its results, and the specimen
     // before the orders made of it.

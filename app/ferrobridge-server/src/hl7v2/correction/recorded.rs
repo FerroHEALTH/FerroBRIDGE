@@ -174,6 +174,9 @@ fn place(
             } else {
                 disputed
             };
+            if !whole {
+                result.own_time = result.own_time.or(stood.own_time.take());
+            }
             *stood = result;
         }
         None => report.results.push(result),
@@ -287,6 +290,7 @@ impl Settling<'_> {
                 told: None,
                 of_one_device: true,
                 block: set.unit.kin.block,
+                own_time: set.unit.kin.own_time,
                 nodes: Vec::new(),
             };
             let Some((entry, nodes)) = found else {

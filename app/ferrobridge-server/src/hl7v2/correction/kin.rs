@@ -5,15 +5,16 @@
 
 use std::collections::BTreeMap;
 
-use ferrobridge_hl7v2::parse::{Message, Segment};
+use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 
 use super::read::{WHAT, identifier};
-use crate::hl7v2::blocks::Blocks;
-use crate::hl7v2::groups::{group_of, has_code};
+use crate::hl7v2::blocks::{Blocks, is_long_text};
+use crate::hl7v2::groups::{group_of, has_code, has_words};
 use crate::hl7v2::said::digest;
 use crate::hl7v2::unsaid;
 use crate::identity::block::{Block, Tie};
 use crate::identity::placed::Digest;
+use crate::identity::result::Measured;
 use crate::identity::store::Store;
 
 /// What the digest of a sub-ID is taken for.
@@ -30,6 +31,10 @@ pub struct Kin {
     pub id: Option<String>,
     /// What its test is known by in a result without a sub-ID.
     pub plain: Option<Digest>,
+    /// Its own time (OBX-14) when it is stored at another one, that of the results it stands with.
+    pub own_time: Option<Measured>,
+    /// Whether it is a code or a name, which can be that of an organism.
+    pub is_name: bool,
     /// Whether it answers an antibiotic or is a number, which can be about an organism.
     pub is_measure: bool,
     /// Whether each line of it is a result by itself: a code or an answer to an antibiotic,
@@ -86,6 +91,11 @@ pub(super) fn each(message: &Message, store: &dyn Store) -> Vec<Kin> {
                 group: (result.text(4)).map(|id| digest(store, GROUP, [group_of(id)])),
                 id: result.text(4).map(str::to_owned),
                 plain: Some(plain(store, result)),
+                own_time: None,
+                is_name: result.field(5).is_some_and(Field::is_valued)
+                    && !answers
+                    && !is_long_text(result)
+                    && (has_code(result) || has_words(result)),
                 is_measure: answers || matches!(result.text(2), Some("NM" | "SN")),
                 is_one_line: answers || has_code(result),
             }

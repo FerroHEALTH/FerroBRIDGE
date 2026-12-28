@@ -92,6 +92,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+- [Cultures that are still running](#cultures-that-are-still-running-0048): 0.0.48 refuses some later
+  results of a culture that an earlier release stored, until the laboratory sends it again.
 - [Stop every older replica](#stop-every-older-replica-0047): 0.0.47 is not rolled out one replica
   at a time either. Begin here.
 - [New ids of the medicines of one order](#new-ids-of-the-medicines-of-one-order-0047): 0.0.47
@@ -111,6 +113,21 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   its sender, and a query on `L` no longer finds new results.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
+
+### Cultures that are still running (0.0.48)
+
+From 0.0.48 each organism of a culture has its own antibiotics
+([results that belong together](hl7v2-face.md#results-that-belong-together)). A culture that 0.0.47
+or an earlier release stored has no such groups, also when the laboratory sent sub-IDs (OBX-4).
+
+When such a culture is not finished at the upgrade, the bridge refuses a later message with two or
+more antibiotics, or with another organism: `AE`, listed as `organism-unclear`. The old results stay
+as they were, so a preliminary one still stands in the record. This is so with one organism too.
+
+Ask the laboratory to take back the results of that culture (OBX-11 `D`) and to send the whole
+culture again, each organism and its antibiotics with a sub-ID of their own. Both can be in one
+message. Look at the failures queue for `organism-unclear` in the days after the upgrade, and read
+those cultures at the laboratory until then.
 
 ### Stop every older replica (0.0.47)
 

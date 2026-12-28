@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use super::nodes::{node_id, take, uid};
 use super::remarks::REMARK;
 use crate::hl7v2::absent;
-use crate::hl7v2::blocks::{TAKEN_BACK, is_number, is_of_no_organism};
+use crate::hl7v2::blocks::{TAKEN_BACK, is_number, is_of_no_organism, words_of_number};
 use crate::hl7v2::groups::is_answer;
 
 /// The archetype of a laboratory report.
@@ -307,6 +307,25 @@ pub(super) fn keep_words(node: &mut Value, stood: &Value) {
     }
 }
 
+/// Has the new result `node` say its sub-ID `id` when `standing` holds another result of its
+/// test, such as a second organism, by which an antibiogram in an order of its own names it.
+pub(super) fn number(node: &mut Value, id: &str, standing: &Value) {
+    let test = value_of(node, NAME).cloned();
+    if test.is_some_and(|test| names(standing, &test)) && !comments(node).any(is_of_no_organism) {
+        say(node, &words_of_number(id));
+    }
+}
+
+/// Whether `value` holds a result of the test `test`.
+fn names(value: &Value, test: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.iter().any(|item| names(item, test)),
+        Value::Object(_) if node_id(value) == Some(RESULT) => value_of(value, NAME) == Some(test),
+        Value::Object(members) => members.values().any(|member| names(member, test)),
+        _ => false,
+    }
+}
+
 /// Whether the result `node` answers an antibiotic.
 fn answers(node: &Value) -> bool {
     [VALUE, JUDGED].into_iter().any(|id| {
@@ -362,7 +381,7 @@ mod tests {
 
     use super::{
         Added, OF_NOBODY, OF_ONE, REPORT, RESULT, add_beside, close, comments, emptied, keep_words,
-        lift, made, misreads, put_back, results, say,
+        lift, made, misreads, number, put_back, results, say,
     };
     use crate::facade::ingest::nodes::uid;
 
@@ -459,6 +478,19 @@ mod tests {
         keep_words(&mut node, &stood);
         keep_words(&mut node, &stood);
         assert_eq!(vec![number], comments(&node).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_second_organism_that_comes_later_says_its_sub_id() {
+        let standing = composition(&[event("Any event", &[result("a", "org", "A")])]);
+        for (test, words) in [
+            ("org", vec!["FerroBRIDGE: sent with the sub-ID 2."]),
+            ("stain", Vec::new()),
+        ] {
+            let mut node = result("b", test, "B");
+            number(&mut node, "2", &standing);
+            assert_eq!(words, comments(&node).collect::<Vec<_>>(), "{test}");
+        }
     }
 
     #[test]

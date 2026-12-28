@@ -131,6 +131,10 @@ pub struct Stored {
     /// an earlier release.
     #[serde(default)]
     pub block: Option<Block>,
+    /// Its own time (OBX-14) when its report has another one, `None` otherwise and in a row of
+    /// an earlier release.
+    #[serde(default)]
+    pub own_time: Option<Measured>,
     /// The `uid` of each node of the composition that holds it; empty for a
     /// result that has a composition to itself.
     pub nodes: Vec<String>,
@@ -752,6 +756,7 @@ mod tests {
             told: None,
             of_one_device: true,
             block: None,
+            own_time: None,
             nodes: vec![(*test).to_owned()],
         };
         ResultRecord {

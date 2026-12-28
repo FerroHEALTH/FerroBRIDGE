@@ -115,7 +115,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
         settling.message.clone_from(&of_message);
         settling.types.clone_from(types);
         settling.panels.clone_from(&panels);
-        settling.unstored_times = unstored(message, zones);
+        settling.unstored_times = unstored(message, zones).into_keys().collect();
         settling.rows = std::mem::take(&mut rows);
         settling.hold(&held, (bundle, pairs.as_deref()))?;
         let asked = (ingest, bundle, &mut patient);

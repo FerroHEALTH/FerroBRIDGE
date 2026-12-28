@@ -20,15 +20,20 @@ use crate::identity::result::{Measured, Report, ResultRecord};
 pub(super) const TIME_UNSTORED: &str = "the time of this result (OBX-14) is not stored: the record holds one time for an organism and its antibiotics, and this result stands at that one";
 
 /// Whether `report` holds the block that `unit` belongs to by its sub-ID, or the result itself
-/// in a block without an organism, of an order whose specimen was taken when `ordered` says.
+/// in a block without an organism, of an order whose specimen was taken when `ordered` says. A
+/// result beside no other is found by the own time (OBX-14) it was sent with before.
 /// A result whose message brings that organism as well is of the time that says.
 fn holds(report: &Report, unit: &Unit, ordered: Option<&Measured>) -> bool {
     let told = unit.kin.block.as_ref();
     let told = told.filter(|block| block.tie == Tie::Organism);
+    let own_time = unit.kin.own_time.as_ref().or(unit.measured.as_ref());
     report.results.iter().any(|stored| {
-        stored.block.as_ref().is_some_and(|block| {
+        let is_same = told.is_none() && stored.what == unit.said.what;
+        let sent = stored.own_time.as_ref().zip(own_time);
+        let is_sent_before = is_same && sent.is_some_and(|(sent, own)| sent.is(own));
+        let is_in_block = stored.block.as_ref().is_some_and(|block| {
             let is_its_own = match block.tie {
-                Tie::Unsaid => told.is_none() && stored.what == unit.said.what,
+                Tie::Unsaid => is_same,
                 Tie::Organism | Tie::Closed => {
                     unit.kin.group.as_ref() == Some(&block.group)
                         && told.is_none_or(|told| told.test != block.test)
@@ -36,7 +41,8 @@ fn holds(report: &Report, unit: &Unit, ordered: Option<&Measured>) -> bool {
             };
             let taken = block.ordered.as_ref().or(report.frame.time.as_ref());
             is_its_own && ordered.is_none_or(|time| taken.is_some_and(|taken| taken.is(time)))
-        })
+        });
+        is_sent_before || is_in_block
     })
 }
 
@@ -81,10 +87,11 @@ pub(super) fn join(order: &mut Order<'_>, record: &ResultRecord) -> BTreeSet<usi
         if is_whole(home) || is_at(home) {
             continue;
         }
+        let time = home.frame.time.clone();
         if unit.timed && !unit.withdraws {
             unstored.extend(&unit.segments);
+            unit.kin.own_time.get_or_insert(own);
         }
-        let time = home.frame.time.clone();
         unit.measured = time;
     }
     unstored
@@ -151,6 +158,7 @@ mod tests {
             told: None,
             of_one_device: true,
             block: unit.kin.block.clone(),
+            own_time: unit.kin.own_time.clone(),
             nodes: Vec::new(),
         });
         let time = order.units.first().and_then(|unit| unit.measured.clone());
@@ -227,6 +235,24 @@ mod tests {
             joins(TUESDAY, &[own]),
             "another specimen"
         );
+    }
+
+    #[test]
+    fn an_antibiotic_stored_at_the_time_of_another_is_found_by_its_own() {
+        let first = [
+            line("185-9", "1", "S", ("P", MONDAY)),
+            line("6932-8", "2", "S", ("P", TUESDAY)),
+        ];
+        for (time, is_found) in [(TUESDAY, true), ("20260923090000+0000", false)] {
+            let later = line("6932-8", "2", "R", ("F", time));
+            with_order(SUNDAY, &first, |first| {
+                let record = stored(&first);
+                with_order(SUNDAY, std::slice::from_ref(&later), |mut order| {
+                    let expected: BTreeSet<usize> = is_found.then_some(1).into_iter().collect();
+                    assert_eq!(expected, join(&mut order, &record), "{time}");
+                });
+            });
+        }
     }
 
     #[test]

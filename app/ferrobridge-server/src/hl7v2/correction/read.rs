@@ -26,7 +26,7 @@ use super::quantity::{
 use crate::hl7v2::absent;
 use crate::hl7v2::blocks::Blocks;
 use crate::hl7v2::layout::Layout;
-use crate::hl7v2::measured::{Stated, ordered, stated};
+use crate::hl7v2::measured::{Stated, ordered, stated, unstored};
 use crate::hl7v2::origin;
 use crate::hl7v2::pending;
 use crate::hl7v2::said::{component, digest, named, number};
@@ -300,6 +300,11 @@ pub fn orders<'a>(
         }
     }
     relate(&mut orders, &kin::each(message, store));
+    let own_times = unstored(message, zones);
+    for unit in orders.iter_mut().flat_map(|order| &mut order.units) {
+        let own = (unit.segments.first()).and_then(|place| own_times.get(place));
+        unit.kin.own_time = own.map(|time| measured_at(store, time));
+    }
     // The text of a pending result is no value of it.
     let texts = pending::texts(message, zones);
     for unit in orders.iter_mut().flat_map(|order| &mut order.units) {

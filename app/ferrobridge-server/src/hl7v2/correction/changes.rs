@@ -228,6 +228,8 @@ fn part_of(
                 standing: stood.map_or_default(|stored| stored.nodes.clone()),
                 sent: one.urls(),
                 keeps_beside: gives_none(planned) || !alters(planned),
+                number: (one.unit.kin.id.clone())
+                    .filter(|_| stood.is_none() && one.unit.kin.is_name),
                 place,
             })
             .collect(),
@@ -310,6 +312,7 @@ mod tests {
             told: None,
             of_one_device: true,
             block: None,
+            own_time: None,
             nodes: Vec::new(),
         };
         let report = Report {

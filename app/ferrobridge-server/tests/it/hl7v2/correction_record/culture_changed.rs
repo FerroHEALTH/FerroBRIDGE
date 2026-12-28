@@ -420,3 +420,71 @@ async fn antibiotics_of_two_known_organisms_are_no_untied_ones() -> Result<(), B
     assert_eq!(expected, laboratory.one_culture().await?);
     Ok(())
 }
+
+#[tokio::test]
+async fn late_antibiotics_with_several_times_all_join_their_organisms() -> Result<(), Box<dyn Error>>
+{
+    let steps = [
+        (
+            ["2", "2"],
+            ["12", "13"],
+            [vec![], vec!["6932-8 R", "18998-5 S"]],
+        ),
+        (
+            ["1", "2"],
+            ["12", "13"],
+            [vec!["6932-8 R"], vec!["18998-5 S"]],
+        ),
+        (
+            ["1", "2"],
+            ["13", ""],
+            [vec!["6932-8 R"], vec!["18998-5 S"]],
+        ),
+    ];
+    for (ids, hours, joined) in steps {
+        let Some(laboratory) = Laboratory::with_culture(&TWO).await? else {
+            return Ok(());
+        };
+        let [one, other] = ids;
+        let later = [(OXA, one, "R", "F"), ("18998-5", other, "S", "F")];
+        let later = timed(&culture("ORU-2", 20, &later), &hours);
+        let later = later.replace("|||202609250000+0200", "");
+        let ack = laboratory.took(&later).await?;
+        told(&ack, "the time of this result (OBX-14) is not stored")?;
+        let mut expected = two();
+        for (block, results) in expected.iter_mut().zip(joined) {
+            block.1.extend(results.into_iter().map(str::to_owned));
+        }
+        assert_eq!(expected, laboratory.one_culture().await?, "{ids:?}");
+    }
+    Ok(())
+}
+
+// HL7 v2.5.1 §7.4.1.26: the order of an antibiogram names its organism by the sub-ID.
+#[tokio::test]
+async fn a_second_isolate_that_comes_alone_has_the_number_its_antibiogram_names()
+-> Result<(), Box<dyn Error>> {
+    let first = [(ORGANISM, "1", "E. coli", "F")];
+    let Some(laboratory) = Laboratory::with_culture(&first).await? else {
+        return Ok(());
+    };
+    let second = culture("ORU-2", 20, &[(ORGANISM, "2", "S. aureus", "F")]);
+    laboratory.took(&second).await?;
+    let organisms = ["600-7 E. coli", "600-7 S. aureus #2"];
+    assert_eq!(
+        vec![block(REPORT, &organisms)],
+        laboratory.one_culture().await?
+    );
+    let head = culture("ORU-3", 30, &[]);
+    let head = head.split("OBR|").next().ok_or("a header")?;
+    let order = child(2, "FILLED-2", "600-7^2|||^FILLED-1");
+    let answer = format!("OBX|1|ST|{CIPRO}^Synthetic {CIPRO}^LN||R||||||F\r");
+    laboratory.took(&format!("{head}{order}{answer}")).await?;
+    let record = laboratory.compositions().await?.concat();
+    assert_eq!(
+        2,
+        record.matches("sent with the sub-ID 2").count(),
+        "{record}"
+    );
+    Ok(())
+}
