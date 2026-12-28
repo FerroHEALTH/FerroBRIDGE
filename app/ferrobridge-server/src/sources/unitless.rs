@@ -39,7 +39,8 @@ impl UnitlessTests {
     /// it, and a named one that came without is counted when the list has it.
     ///
     /// The rows are locked in the order of system and code, and one another message is
-    /// counting is not deleted, so two messages with the same tests never wait for each other.
+    /// counting is not deleted, so two messages with the same tests never block each other
+    /// for good.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the store refuses a write, also for a source that is

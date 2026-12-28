@@ -1500,7 +1500,7 @@ These are not named, so that a sender does not get a warning for each message:
 | OBR-10, OBR-16, OBR-17, OBR-28, OBR-34, OBR-35 | Who drew the specimen, ordered, typed and gets a copy: they are stored only where one of them is the author of the report |
 | SPM-2, SPM-30, SPM-31, SPM-32 | The numbers of the specimen: the `FEEDER_AUDIT` holds the ones that name it |
 | SPM-11, SPM-17 | The role and the time of the specimen: checks of their own refuse what does not hold |
-| SPM-25, SPM-26 | What the containers are, and how many there are |
+| SPM-25, SPM-26 | How much of the specimen is left, and how many containers there are |
 | ORC-1, ORC-2, ORC-3, ORC-4, ORC-6, ORC-7, ORC-8, ORC-9, ORC-10, ORC-11, ORC-12, ORC-13, ORC-14, ORC-15, ORC-17, ORC-18, ORC-19, ORC-20, ORC-21, ORC-22, ORC-23, ORC-24, ORC-26, ORC-27, ORC-28, ORC-29, ORC-30, ORC-31, ORC-32, ORC-33, ORC-34, ORC-36, ORC-37, ORC-38 | The numbers of the order, which are in the `FEEDER_AUDIT`, how it was placed and by whom. Its confidentiality (ORC-28) is told by a check of its own |
 | NTE-3 | The comment: a note that is not stored is told as a whole |
 | RXA-1, RXA-2, RXA-21, RXA-25, RXA-26, RXA-29 | They number the dose, or say what is done with an earlier one, which is refused |

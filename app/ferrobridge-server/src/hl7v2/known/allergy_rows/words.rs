@@ -46,6 +46,15 @@ fn in_words<'a>(held: &[&'a Allergy]) -> BTreeMap<&'a str, &'a Allergy> {
         .collect()
 }
 
+/// Whether one of the allergies there were `before` still stands among those `held`, and
+/// nothing tells whether it names an allergen.
+fn still_in_words(before: &[&Allergy], held: &[&Allergy]) -> bool {
+    let mut doubted = held.iter().filter(|one| !one.is_known);
+    doubted.any(|one| {
+        one.resource.is_some() && before.iter().any(|was| was.resource == one.resource)
+    })
+}
+
 /// Returns what the failures queue knows the entry of `those` allergies by, `None` when there
 /// are none.
 fn key_of(those: &BTreeMap<&str, &Allergy>) -> Option<String> {
@@ -72,7 +81,10 @@ pub(super) fn ask(
 ) {
     let those = in_words(held);
     let (was, is) = (key_of(&in_words(before)), key_of(&those));
-    looked.over.extend(was.clone().filter(|_| was != is));
+    // Words that stand alone now are still a question, so their entry stays open.
+    let is_open = is.is_none() && still_in_words(before, held);
+    let over = was.clone().filter(|_| was != is && !is_open);
+    looked.over.extend(over);
     if let Some(key) = is.clone().filter(|_| was != is || !written.is_empty()) {
         let versions = those.values().filter_map(|one| one.version.as_deref());
         let compositions = versions.filter_map(|version| version.split("::").next());
@@ -224,6 +236,19 @@ mod tests {
         let after = [stands("a-1", "PEN", true), real];
         let looked = of(&before, &after, &[]);
         assert_eq!(vec![key(&first).to_owned()], looked.over);
+        assert_eq!(0, looked.open.len());
+    }
+
+    #[test]
+    fn words_that_stand_alone_once_the_other_is_deleted_stay_a_question() {
+        let words = stands("a-1", "NKDA", false);
+        let before = [words.clone(), stands("a-2", "7980", true)];
+        let deleted = Allergy {
+            resource: None,
+            ..stands("a-2", "7980", true)
+        };
+        let looked = of(&before, &[words, deleted], &[]);
+        assert_eq!(0, looked.over.len(), "nobody answered it");
         assert_eq!(0, looked.open.len());
     }
 

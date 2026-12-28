@@ -128,7 +128,7 @@ pub(super) const PASSED_OVER: [(&str, &[usize], &str); 29] = [
     (
         "SPM",
         &[25, 26],
-        "What the containers are, and how many there are",
+        "How much of the specimen is left, and how many containers there are",
     ),
     (
         "ORC",
