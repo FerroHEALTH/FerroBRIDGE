@@ -45,7 +45,7 @@ pub(super) fn fev1() -> String {
 }
 
 /// An FVC of 4.2 L.
-fn fvc() -> String {
+pub(super) fn fvc() -> String {
     cluster(
         "at0052",
         "at0065",

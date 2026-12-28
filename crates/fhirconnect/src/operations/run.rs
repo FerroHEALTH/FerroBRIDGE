@@ -422,20 +422,17 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         source: Box::new(source),
         warnings: noted,
     })?;
-    let mut turned = turned(
+    let turned = turned(
         &document,
         &|literal| references.entry(literal),
         (outcome.arrived(), outcome.displaced()),
     );
-    for one in unfit(
+    let turned = unfit(
         &document,
         &|literal| references.entry(literal),
         (outcome.arrived(), outcome.reads()),
-    ) {
-        if !turned.contains(&one) {
-            turned.push(one);
-        }
-    }
+    )
+    .settle(turned);
     if !turned.is_empty() {
         return Err(OperationError::Turned {
             turned,

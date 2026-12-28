@@ -279,10 +279,15 @@ mappings:
                         openehr: "$archetype/protocol[at0003]/items[at0102]"
 
                     - name: "remark"
-                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "note.text"
                         openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.text"
+                        operator: "one of"
+                        criteria: "Device interpretation"
+                      mappingCode: "gatheredTexts"
 
                     - name: "eventName"
                       unidirectional: "openEHR->fhir"
@@ -387,10 +392,15 @@ mappings:
                         openehr: "$archetype/protocol[at0003]/items[at0102]"
 
                     - name: "remark"
-                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "note.text"
                         openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "8894-8"
+                      mappingCode: "gatheredTexts"
 
                     - name: "eventName"
                       unidirectional: "openEHR->fhir"
@@ -492,10 +502,15 @@ mappings:
                         openehr: "$archetype/protocol[at0003]/items[at0102]"
 
                     - name: "remark"
-                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "note.text"
                         openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "8897-1"
+                      mappingCode: "gatheredTexts"
 
                     - name: "eventName"
                       unidirectional: "openEHR->fhir"
@@ -597,10 +612,15 @@ mappings:
                         openehr: "$archetype/protocol[at0003]/items[at0102]"
 
                     - name: "remark"
-                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "note.text"
                         openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "8625-6"
+                      mappingCode: "gatheredTexts"
 
                     - name: "eventName"
                       unidirectional: "openEHR->fhir"
@@ -702,10 +722,15 @@ mappings:
                         openehr: "$archetype/protocol[at0003]/items[at0102]"
 
                     - name: "remark"
-                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "note.text"
                         openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "8633-0"
+                      mappingCode: "gatheredTexts"
 
                     - name: "eventName"
                       unidirectional: "openEHR->fhir"
@@ -807,10 +832,15 @@ mappings:
                         openehr: "$archetype/protocol[at0003]/items[at0102]"
 
                     - name: "remark"
-                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "note.text"
                         openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "8634-8"
+                      mappingCode: "gatheredTexts"
 
                     - name: "eventName"
                       unidirectional: "openEHR->fhir"
@@ -912,10 +942,15 @@ mappings:
                         openehr: "$archetype/protocol[at0003]/items[at0102]"
 
                     - name: "remark"
-                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "note.text"
                         openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "8636-3"
+                      mappingCode: "gatheredTexts"
 
                     - name: "eventName"
                       unidirectional: "openEHR->fhir"
@@ -1027,10 +1062,15 @@ mappings:
                         openehr: "$archetype/protocol[at0003]/items[at0102]"
 
                     - name: "remark"
-                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "note.text"
                         openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "8637-1"
+                      mappingCode: "gatheredTexts"
 
                     - name: "eventName"
                       unidirectional: "openEHR->fhir"
@@ -1137,10 +1177,15 @@ mappings:
                         openehr: "$archetype/protocol[at0003]/items[at0102]"
 
                     - name: "remark"
-                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "note.text"
                         openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "8626-4"
+                      mappingCode: "gatheredTexts"
 
                     - name: "eventName"
                       unidirectional: "openEHR->fhir"
@@ -1247,10 +1292,15 @@ mappings:
                         openehr: "$archetype/protocol[at0003]/items[at0102]"
 
                     - name: "remark"
-                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "note.text"
                         openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "8632-2"
+                      mappingCode: "gatheredTexts"
 
                     - name: "eventName"
                       unidirectional: "openEHR->fhir"
@@ -1357,10 +1407,15 @@ mappings:
                         openehr: "$archetype/protocol[at0003]/items[at0102]"
 
                     - name: "remark"
-                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "note.text"
                         openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "8638-9"
+                      mappingCode: "gatheredTexts"
 
                     - name: "eventName"
                       unidirectional: "openEHR->fhir"
@@ -1475,10 +1530,15 @@ mappings:
                         openehr: "$archetype/protocol[at0003]/items[at0102]"
 
                     - name: "remark"
-                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "note.text"
                         openehr: "$archetype/data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.text"
+                        operator: "one of"
+                        criteria: "Finding"
+                      mappingCode: "gatheredTexts"
 
                     - name: "eventName"
                       unidirectional: "openEHR->fhir"

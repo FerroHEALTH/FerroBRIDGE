@@ -143,6 +143,7 @@ fn the_library_registers_each_function_with_its_ports() {
             "dosageTexts",
             "dosageToDirections",
             "ehrStatusAddExternalREF",
+            "gatheredTexts",
             "givenNames",
             "joinedConcepts",
             "joinedTexts",

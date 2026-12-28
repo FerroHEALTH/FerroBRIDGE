@@ -7,3 +7,6 @@
 - A measurement of a received ECG or spirometry report is stored only when it stands: one that was withdrawn, that is of
   another time than its report, or that is `preliminary` in a report a person concluded is left out, and the answer
   names it (#3249).
+- What a received ECG or spirometry says in the `note` of a measurement, such as reversed leads or a drug that was given
+  before, is stored in the comment of the event, each text once, and goes out again with every measurement of it. A
+  measurement whose note has no words to store is left out and named (#3249).

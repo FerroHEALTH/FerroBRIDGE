@@ -44,18 +44,21 @@ fn picked(bundle: &mut Value, is: impl Fn(&Value) -> bool) -> Result<&mut Value,
 }
 
 /// The result of `bundle` whose code reads `name`.
-fn named<'a>(bundle: &'a mut Value, name: &str) -> Result<&'a mut Value, Box<dyn Error>> {
+pub(super) fn named<'a>(
+    bundle: &'a mut Value,
+    name: &str,
+) -> Result<&'a mut Value, Box<dyn Error>> {
     picked(bundle, |resource| resource["code"]["text"] == name)
 }
 
 /// The document `bundle` received through `context`.
-fn taken(context: &str, bundle: &Value) -> Result<ReceivedComposition, Box<dyn Error>> {
+pub(super) fn taken(context: &str, bundle: &Value) -> Result<ReceivedComposition, Box<dyn Error>> {
     let document = ReceivedDocument::read(&bundle.to_string())?;
     Ok(mapping(context)?.to_openehr(&document, &receive_settings())?)
 }
 
 /// What the event of the one entry of `kept` holds, as text.
-fn event_of(kept: &ReceivedComposition) -> Result<String, Box<dyn Error>> {
+pub(super) fn event_of(kept: &ReceivedComposition) -> Result<String, Box<dyn Error>> {
     let canonical: Value = serde_json::from_str(kept.composition())?;
     Ok(canonical["content"][0]["data"].to_string())
 }

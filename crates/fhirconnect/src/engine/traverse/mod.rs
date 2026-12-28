@@ -36,6 +36,7 @@ pub mod event;
 mod flags;
 mod frame;
 pub mod functions;
+mod gathered;
 mod identified;
 pub mod inward;
 pub mod links;

@@ -670,10 +670,10 @@ mappings:
                           # NOTE: R4 Observation.note: "Comments about the observation or the results". A doubt about the
                           # recording and the name of its event, such as one after a drug, belong to each value of it.
                           - name: "remark"
-                            unidirectional: "openEHR->fhir"
                             with:
                               fhir: "note.text"
                               openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+                            mappingCode: "gatheredTexts"
 
                           - name: "eventName"
                             unidirectional: "openEHR->fhir"
@@ -1151,10 +1151,10 @@ mappings:
                               openehr: "$archetype/data[at0001]/events[at0002]/time"
 
                           - name: "remark"
-                            unidirectional: "openEHR->fhir"
                             with:
                               fhir: "note.text"
                               openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+                            mappingCode: "gatheredTexts"
 
                           - name: "eventName"
                             unidirectional: "openEHR->fhir"
@@ -1414,10 +1414,10 @@ mappings:
                               openehr: "$archetype/data[at0001]/events[at0002]/time"
 
                           - name: "remark"
-                            unidirectional: "openEHR->fhir"
                             with:
                               fhir: "note.text"
                               openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+                            mappingCode: "gatheredTexts"
 
                           - name: "eventName"
                             unidirectional: "openEHR->fhir"
@@ -1707,10 +1707,10 @@ mappings:
                               openehr: "$archetype/data[at0001]/events[at0002]/time"
 
                           - name: "remark"
-                            unidirectional: "openEHR->fhir"
                             with:
                               fhir: "note.text"
                               openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+                            mappingCode: "gatheredTexts"
 
                           - name: "eventName"
                             unidirectional: "openEHR->fhir"

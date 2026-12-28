@@ -8,12 +8,17 @@
 //! was withdrawn, that is of another time than its report, or that nobody verified
 //! while a person concluded the report, would read back as a value like the others.
 //! [`unfit`] names each one. A result whose status the composition holds, as a
-//! laboratory result does, stands for itself and is never named. No specification
-//! governs this: our own design.
+//! laboratory result does, stands for itself and is never named. Neither is a value
+//! stored without the note that came with it, which may say that a drug was given
+//! before or that two leads were exchanged. No specification governs this: our own
+//! design.
+
+use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
 
 use super::contained;
+use super::covers;
 use super::local;
 use super::paths_of;
 use super::settled::agree;
@@ -31,6 +36,9 @@ const CONCLUSION: &str = "DiagnosticReport.conclusion";
 /// The element that says whether a result stands.
 const STATUS: &str = "Observation.status";
 
+/// The element that holds the remarks on a result.
+const NOTE: &str = "Observation.note";
+
 /// The statuses of a report that takes its results back (R4 diagnostic-report-status).
 const TAKEN_BACK: [&str; 2] = ["cancelled", "entered-in-error"];
 
@@ -39,6 +47,40 @@ const VERIFIED: [&str; 3] = ["final", "amended", "corrected"];
 
 /// The status of a result that nobody verified yet.
 const PRELIMINARY: &str = "preliminary";
+
+/// What was found of the results that stand in the event of their report.
+#[derive(Debug, Default)]
+pub struct Judged {
+    /// The element that makes a result unfit, of each that is.
+    unfit: Vec<Turned>,
+    /// The places in the Bundle of the results that were asked.
+    entries: BTreeSet<usize>,
+    /// Whether each stored result that the mapped resource contains was asked.
+    contained: bool,
+}
+
+impl Judged {
+    /// Returns `turned`, less what it says of the status of a result that was asked,
+    /// with each result that is unfit.
+    ///
+    /// [`super::turned::turned`] asks of one resource alone, to which an early value is
+    /// no result yet. Here its report has said whether it reads back as an early one.
+    #[must_use]
+    pub fn settle(self, mut turned: Vec<Turned>) -> Vec<Turned> {
+        turned.retain(|one| {
+            let asked = one
+                .entry()
+                .map_or(self.contained, |place| self.entries.contains(&place));
+            !(asked && one.path() == STATUS)
+        });
+        for one in self.unfit {
+            if !turned.contains(&one) {
+                turned.push(one);
+            }
+        }
+        turned
+    }
+}
 
 /// Returns the element that makes each such result unfit for the event of its report.
 ///
@@ -51,7 +93,7 @@ pub fn unfit<'a>(
     document: &'a Value,
     entry: &dyn Fn(&str) -> Option<(usize, &'a Value)>,
     (arrived, reads): (&[Arrival], &[Location]),
-) -> Vec<Turned> {
+) -> Judged {
     let mut reports: Vec<(Option<&str>, &Value)> = vec![(None, document)];
     for literal in arrived.iter().filter_map(Arrival::reference) {
         if reports.iter().all(|(held, _)| *held != Some(literal))
@@ -60,7 +102,8 @@ pub fn unfit<'a>(
             reports.push((Some(literal), resource));
         }
     }
-    let mut found = Vec::new();
+    let mut found = Judged::default();
+    let mut asked: BTreeSet<&str> = BTreeSet::new();
     for (reference, report) in reports {
         if text(report, "resourceType") != Some(REPORT) {
             continue;
@@ -88,15 +131,35 @@ pub fn unfit<'a>(
                     None => continue,
                 },
             };
-            if let Some(path) = against(result, report, concluded && !gives_back(result, reads)) {
+            found.entries.extend(place);
+            if place.is_none() && reference.is_none() {
+                asked.insert(literal);
+            }
+            let verified_alone = concluded && !gives_back(result, literal, reads);
+            let path = against(result, report, verified_alone)
+                .or_else(|| is_bare(result, &held).then(|| String::from(NOTE)));
+            if let Some(path) = path {
                 let one = Turned::new(place, path);
-                if !found.contains(&one) {
-                    found.push(one);
+                if !found.unfit.contains(&one) {
+                    found.unfit.push(one);
                 }
             }
         }
     }
+    found.contained = contained(document).iter().all(|one| {
+        local(one).is_none_or(|literal| {
+            text(one, "resourceType") != Some("Observation")
+                || paths_of(arrived, Some(&literal)).is_empty()
+                || asked.contains(literal.as_str())
+        })
+    });
     found
+}
+
+/// Whether `result` says something in a note of which `held`, the elements of it that
+/// the composition holds, has nothing.
+fn is_bare(result: &Value, held: &[&str]) -> bool {
+    result.get("note").is_some() && !held.iter().any(|path| covers(NOTE, path))
 }
 
 /// Returns the element that speaks against storing `result` as a value of `report`.
@@ -117,16 +180,17 @@ fn against(result: &Value, report: &Value, verified_alone: bool) -> Option<Strin
         .then(|| String::from("Observation.effective"))
 }
 
-/// Whether a mapping read the status of `result`, so that the composition reads back
-/// with it.
-fn gives_back(result: &Value, reads: &[Location]) -> bool {
-    let Some(id) = text(result, "id") else {
-        return false;
-    };
-    let named = format!("Observation/{id}");
+/// Whether a mapping read the status of `result`, which the report names as `literal`,
+/// so that the composition reads back with it.
+fn gives_back(result: &Value, literal: &str, reads: &[Location]) -> bool {
+    let named = text(result, "id").map(|id| format!("Observation/{id}"));
     reads
         .iter()
-        .any(|read| read.fhir() == Some(STATUS) && read.resource() == Some(named.as_str()))
+        .filter(|read| read.fhir() == Some(STATUS))
+        .any(|read| match named.as_deref() {
+            Some(named) => read.resource() == Some(named),
+            None => read.reference() == Some(literal),
+        })
 }
 
 /// Returns the string `resource` holds under `name`.
@@ -138,7 +202,10 @@ fn text<'a>(resource: &'a Value, name: &str) -> Option<&'a str> {
 mod tests {
     use fhir_types::codec::Value;
 
+    use super::Judged;
+    use super::Turned;
     use super::against;
+    use super::is_bare;
 
     fn read(text: &str) -> Value {
         serde_json::from_str(text).expect("the resource should be JSON")
@@ -198,6 +265,52 @@ mod tests {
         ] {
             assert_eq!(says("final", time, true).as_deref(), named, "{time}");
         }
+    }
+
+    #[test]
+    fn a_value_whose_note_the_composition_does_not_hold_is_named() {
+        let noted = read(r#"{"resourceType":"Observation","note":[{"text":"synthetic"}]}"#);
+        assert!(is_bare(&noted, &["Observation.value"]));
+        assert!(!is_bare(
+            &noted,
+            &["Observation.value", "Observation.note[0].text"]
+        ));
+        let plain = read(r#"{"resourceType":"Observation"}"#);
+        assert!(!is_bare(&plain, &["Observation.value"]));
+    }
+
+    // A judge of one resource alone names each early result, since the record holds no
+    // status of it; the report says which of them reads back as an early one.
+    #[test]
+    fn an_early_result_of_a_report_is_not_lost_to_the_judge_of_one_resource() {
+        let status = |place| Turned::new(place, String::from("Observation.status"));
+        let judged = |unfit: Vec<Turned>, contained: bool| Judged {
+            unfit,
+            entries: [1, 2].into(),
+            contained,
+        };
+        assert!(
+            judged(Vec::new(), true)
+                .settle(vec![status(Some(1)), status(Some(2)), status(None)])
+                .is_empty(),
+            "each was asked and stands"
+        );
+        assert_eq!(
+            judged(vec![status(Some(2))], false).settle(vec![
+                status(Some(1)),
+                status(Some(2)),
+                status(None)
+            ]),
+            [status(None), status(Some(2))],
+            "one was not asked, and one is unfit"
+        );
+        let medicine = Turned::new(Some(1), String::from("MedicationRequest.status"));
+        let other = status(Some(3));
+        assert_eq!(
+            judged(Vec::new(), true).settle(vec![medicine.clone(), other.clone()]),
+            [medicine, other],
+            "what is no result of the report stays"
+        );
     }
 
     #[test]

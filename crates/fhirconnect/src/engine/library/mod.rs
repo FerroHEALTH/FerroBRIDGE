@@ -298,6 +298,18 @@ const FUNCTIONS: &[Function] = &[
         standing: None,
     },
     Function {
+        code: joined::GATHERED_TEXTS,
+        ports: joined::PORTS,
+        repeating: &[],
+        to_fhir: joined::apart,
+        to_openehr: joined::to_openehr,
+        subject: None,
+        join: Some(joined::gather),
+        whole_list: true,
+        reads: &[],
+        standing: None,
+    },
+    Function {
         code: request::CARE_PLAN_STATUS,
         ports: &[],
         repeating: &[],
