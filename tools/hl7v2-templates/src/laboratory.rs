@@ -87,7 +87,11 @@ fn analyte() -> ArchetypeUse {
     let mut device = using(DEVICE);
     device.narrowings = vec![coded_or_text("/items[at0003]")];
     // OBX-18 names the device of one result, so it stands with that result.
-    analyte.fills = vec![placed("/items[at0014]", device)];
+    // A result can be a file, such as the report as a PDF, and no class of a value holds one.
+    analyte.fills = vec![
+        placed("/items[at0014]", device),
+        placed("/items[at0014]", using(MEDIA_FILE)),
+    ];
     analyte
 }
 
@@ -123,7 +127,7 @@ pub(crate) fn definition() -> TemplateDefinition {
         filler: result(),
     }];
     About {
-        id: "ferrobridge_laboratory_report.v1.0.0",
+        id: "ferrobridge_laboratory_report.v1.1.0",
         purpose: "One report of a laboratory or of a device beside the patient, as an HL7 v2 message \
                   carries it: the test, its results, the specimens and the devices.",
         keywords: ["laboratory", "result"],

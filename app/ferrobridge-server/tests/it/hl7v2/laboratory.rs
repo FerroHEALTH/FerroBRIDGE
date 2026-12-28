@@ -71,6 +71,19 @@ fn by_specimen() -> Result<Vec<u8>, Box<dyn Error>> {
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 async fn start(origin: &str, profiles: serde_json::Value) -> Result<Running, Box<dyn Error>> {
+    start_over(Path::new(PROJECT), origin, profiles).await
+}
+
+/// Starts what [`start`] starts, over the mappings of the directory `project`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn start_over(
+    project: &Path,
+    origin: &str,
+    profiles: serde_json::Value,
+) -> Result<Running, Box<dyn Error>> {
     let mut lane = face_settings(false);
     lane.source()["profiles"] = profiles;
     lane.source()["origin"] = origin.into();
@@ -83,11 +96,7 @@ async fn start(origin: &str, profiles: serde_json::Value) -> Result<Running, Box
         (lane.listeners, routes, lane.inbox, lane.failures),
         ResponseTemplate::new(200).set_body_string(ehr_body()),
         None,
-        (
-            Path::new(PROJECT),
-            "ferrobridge_laboratory_report.v1.0.0",
-            &opt,
-        ),
+        (project, "ferrobridge_laboratory_report.v1.1.0", &opt),
     ))
     .await
 }
@@ -113,7 +122,7 @@ async fn a_result_of_a_sender_that_names_no_mapping_is_stored() -> Result<(), Bo
     };
     let stored = std::str::from_utf8(body)?;
     for wanted in [
-        "ferrobridge_laboratory_report.v1.0.0",
+        "ferrobridge_laboratory_report.v1.1.0",
         "2345-7",
         "\"magnitude\":5.4",
         "\"mmol/L\"",
@@ -171,7 +180,7 @@ async fn the_results_an_analyser_sends_by_specimen_are_one_report() -> Result<()
     assert_eq!(
         1,
         stored
-            .matches("\"value\":\"ferrobridge_laboratory_report.v1.0.0\"")
+            .matches("\"value\":\"ferrobridge_laboratory_report.v1.1.0\"")
             .count(),
         "one order is one report: {stored}"
     );
@@ -188,4 +197,64 @@ async fn the_results_an_analyser_sends_by_specimen_are_one_report() -> Result<()
         assert!(stored.contains(wanted), "{wanted}: {stored}");
     }
     running.stop().await
+}
+
+/// The shipped set as a site copied it, which reads another extension than that of a file.
+fn without_files() -> Result<tempfile::TempDir, Box<dyn Error>> {
+    let own = tempfile::tempdir()?;
+    let mut rows = 0;
+    for file in std::fs::read_dir(PROJECT)? {
+        let file = file?;
+        let text = std::fs::read_to_string(file.path())?;
+        rows += text.matches("extension-Observation.value'").count();
+        let text = text.replace(
+            "extension-Observation.value'",
+            "extension-Observation.other'",
+        );
+        std::fs::write(own.path().join(file.file_name()), text)?;
+    }
+    assert_eq!(1, rows, "one row reads the file of a result");
+    Ok(own)
+}
+
+// OBX-19 is in an extension the mapping reads, so an extension alone does not count as the file.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_file_the_mapping_of_a_site_leaves_out_is_told_at_its_place() -> Result<(), Box<dyn Error>>
+{
+    let own = without_files()?;
+    let data = "JVBERi0xLjcKJSVFT0Y=";
+    let mut message = report()?;
+    message.extend(
+        format!("OBX|9|ED|11502-2^Laboratory report^LN||^application^pdf^Base64^{data}||||||F||||||||20260925130000+0200\r")
+            .into_bytes(),
+    );
+    for (project, is_told) in [(Path::new(PROJECT), false), (own.path(), true)] {
+        let running = start_over(project, "clinician", serde_json::json!({})).await?;
+        let ack = running.send(&message).await?;
+        assert!(ack.contains("MSA|AA|"), "{ack}");
+        let bodies = running
+            .requests("POST", &format!("/ehr/{EHR_ID}/contribution"))
+            .await;
+        let [body] = bodies.as_slice() else {
+            return Err(format!("{} contributions, not one", bodies.len()).into());
+        };
+        let stored = std::str::from_utf8(body)?;
+        assert!(stored.contains("\"magnitude\":5.4"), "{stored}");
+        assert_eq!(!is_told, stored.contains(data), "{stored}");
+        let errors = segments(&ack, "ERR");
+        let told: Vec<_> = errors
+            .into_iter()
+            .filter(|error| error.contains("this file is not in the record"))
+            .collect();
+        assert_eq!(usize::from(is_told), told.len(), "{ack}");
+        assert!(told.iter().all(|error| error.contains("|W|")), "{ack}");
+        assert!(told.iter().all(|error| error.contains("OBX^2^5")), "{ack}");
+        assert!(!ack.contains(data), "the answer holds no part of a file");
+        running.stop().await?;
+    }
+    Ok(())
 }

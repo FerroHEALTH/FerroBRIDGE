@@ -18,6 +18,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::ack::Error;
+use ferrobridge_hl7v2::map::encapsulated::EncapsulatedError;
 use ferrobridge_hl7v2::parse::{Location, Message};
 use ferrobridge_operator_api::failures::Lane;
 use fhir_types::codec::Value;
@@ -32,7 +33,7 @@ use super::signed::ENTRY;
 use super::stored::{REPORT, Settling};
 use crate::hl7v2::answer::{Settled, left_aside};
 use crate::hl7v2::known::open::Open;
-use crate::hl7v2::{Face, failed, groups, status, times};
+use crate::hl7v2::{Face, failed, file, groups, status, times};
 use crate::identity::placed::{Digest, Key};
 use crate::identity::result::{ResultRecord, Stored};
 use crate::identity::store::Store;
@@ -68,6 +69,8 @@ pub enum Fault {
     Time(Vec<Location>),
     /// Their value or a code of theirs reaches no resource.
     Lost(Vec<Location>),
+    /// Their files cannot be read, for this reason.
+    File(EncapsulatedError, Vec<Location>),
     /// The mapping cannot convert them, with why when it says so without a value.
     Unconverted(Vec<Location>, Option<String>),
 }
@@ -81,9 +84,10 @@ impl Fault {
                 let at = |place: &usize| Location::segment("OBX", *place).with_field(11);
                 results.iter().map(at).collect()
             }
-            Self::Time(places) | Self::Lost(places) | Self::Unconverted(places, _) => {
-                places.clone()
-            }
+            Self::Time(places)
+            | Self::Lost(places)
+            | Self::File(_, places)
+            | Self::Unconverted(places, _) => places.clone(),
         }
     }
 
@@ -101,6 +105,7 @@ impl Fault {
                 Settled::Time(times::Fault::Unreadable(first))
             }
             Self::Lost(places) | Self::Unconverted(places, _) => Settled::Lost(places),
+            Self::File(why, places) => Settled::File(why, places),
         }
     }
 
@@ -121,6 +126,7 @@ impl Fault {
                 "time-unreadable",
                 "its time (OBX-14) is no date or time that exists: let the laboratory send it with the time it was measured at, or with an empty OBX-14",
             ),
+            Self::File(why, _) => file::reason(*why),
             Self::Lost(_) => (
                 "value-lost",
                 "it holds a value or a code this receiver cannot store: read this result at the laboratory",

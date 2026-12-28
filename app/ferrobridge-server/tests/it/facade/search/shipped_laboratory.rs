@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use super::super::outbound::{put, sent};
-use super::super::stub::COMPLETE;
+use super::super::stub::{COMPLETE, mount_read};
 use super::super::{EHR_ID, Harness, VERSION_ONE, call, client, harness_built, settings};
 use super::{
     AQL, OTHER_CONTAINER, PSEUDONYM, SUBJECT, get, matches, mount_rows, node_row, result_set, row,
@@ -40,7 +40,7 @@ use crate::support::{PIX_PATH, pseudonym_answer};
 const NAMESPACE: &str = "http://example.org/fhir";
 
 /// The template of the set.
-const TEMPLATE: &str = "ferrobridge_laboratory_report.v1.0.0";
+const TEMPLATE: &str = "ferrobridge_laboratory_report.v1.1.0";
 
 #[tokio::test]
 async fn a_report_is_found_with_its_results_and_each_says_when_and_what()
@@ -269,6 +269,41 @@ async fn the_results_of_a_merged_person_are_found_in_both_records() -> Result<()
     };
     assert_eq!(vec![of(5.4), of(6.1)], read, "{body}");
     assert_eq!(json!(2), body["total"], "{body}");
+    Ok(())
+}
+
+// The reports of a site stay under the template they were stored with when a release adds to it.
+#[tokio::test]
+async fn a_report_an_earlier_release_stored_is_found_and_read() -> Result<(), Box<dyn Error>> {
+    let earlier = "ferrobridge_laboratory_report.v1.0.0";
+    let harness = laboratory().await?;
+    let composition: Value =
+        serde_json::from_str(&potassium(5.4)?.to_string().replace(TEMPLATE, earlier))?;
+    let rows = [stated_row(VERSION_ONE, &composition, COMPLETE)];
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(AQL))
+        .and(matchers::body_string_contains(TEMPLATE))
+        .and(matchers::body_string_contains(earlier))
+        .respond_with(ResponseTemplate::new(200).set_body_json(result_set(&rows)))
+        .mount(&harness.cdr)
+        .await;
+    mount_read(&harness.cdr, VERSION_ONE, &composition).await;
+    for (kind, value) in [
+        ("DiagnosticReport", Value::Null),
+        ("Observation", json!(5.4)),
+    ] {
+        let (status, body) = get(&harness, &format!("{kind}?patient={SUBJECT}")).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        let found = matches(&body);
+        let [one] = found.as_slice() else {
+            return Err(format!("{} of {kind}, not one: {body}", found.len()).into());
+        };
+        assert_eq!(value, one["resource"]["valueQuantity"]["value"], "{body}");
+        let id = one["resource"]["id"].as_str().ok_or("an id")?;
+        let (status, read) = get(&harness, &format!("{kind}/{id}")).await?;
+        assert_eq!(StatusCode::OK, status, "{read}");
+        assert_eq!(value, read["valueQuantity"]["value"], "{read}");
+    }
     Ok(())
 }
 

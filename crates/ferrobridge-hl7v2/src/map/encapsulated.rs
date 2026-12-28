@@ -66,6 +66,12 @@ const TOP_LEVEL: [&str; 9] = [
     "video",
 ];
 
+/// The extension of an `Observation` that holds the file of its result.
+// NOTE: FHIR R4 has no `Observation.valueAttachment`, and https://hl7.org/fhir/R4/versions.html#extensions
+// names the extension for an element of another release: `http://hl7.org/fhir/[version]/StructureDefinition/extension-[Path]`.
+pub const FILE_OF_RESULT: &str =
+    "http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value";
+
 /// Why the data of an `ED` cannot be kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -76,8 +82,8 @@ pub enum EncapsulatedError {
     /// ED.4 is no encoding of table 0299.
     #[error("ED.4 names no encoding of HL7 table 0299")]
     Encoding,
-    /// ED.5 does not decode as ED.4 says.
-    #[error("ED.5 does not decode in the encoding ED.4 names")]
+    /// ED.5 does not decode as ED.4 says, or a separator parts it.
+    #[error("ED.5 does not decode in the encoding ED.4 names, or holds a separator")]
     Data,
 }
 
@@ -117,7 +123,20 @@ impl Encapsulated {
         let media_type = media_type(part(2), part(3))
             .or_else(|| types.of(part(2), part(3)))
             .ok_or(EncapsulatedError::MediaType)?;
-        let data = part(5).ok_or(EncapsulatedError::Data)?;
+        // NOTE: HL7 v2.5.1 §2.7.1: a separator within a value is escaped, so one that is not
+        // parts the data, and what stands before it is a piece of the file.
+        let is_parted = value
+            .component(5)
+            .is_some_and(|data| data.subcomponents().len() > 1)
+            || (value.components().iter().skip(5)).any(|component| {
+                component
+                    .subcomponents()
+                    .iter()
+                    .any(|part| !part.is_empty())
+            });
+        let data = part(5)
+            .filter(|_| !is_parted)
+            .ok_or(EncapsulatedError::Data)?;
         let bytes = match part(4) {
             Some(name) if name.eq_ignore_ascii_case("Base64") => {
                 let packed: String = data.split_whitespace().collect();
@@ -196,7 +215,48 @@ fn unhex(data: &str) -> Option<Vec<u8>> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{MediaTypes, media_type, unhex};
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
+
+    use super::{Encapsulated, EncapsulatedError, MediaTypes, media_type, unhex};
+    use crate::decode::Charset;
+    use crate::parse::lex::lex;
+
+    /// The file an OBX-5 of `value` holds.
+    fn read(value: &str) -> Result<Encapsulated, EncapsulatedError> {
+        let text = format!(
+            "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925||ORU^R01|M1|P|2.5.1\rOBX|1|ED|1^Report^L||{value}\r"
+        );
+        let lexed = lex(&text, Charset::Ascii).expect("the message lexes");
+        let segment = lexed.message.segments().last().expect("an OBX");
+        let field = segment.field(5).expect("an OBX-5");
+        let first = field.repetitions().first().expect("a value");
+        Encapsulated::read(first, &MediaTypes::default())
+    }
+
+    #[test]
+    fn a_text_that_a_bare_separator_parts_is_no_whole_file() {
+        for data in [
+            "<p>Potassium&nbsp;5.4 mmol/L</p>",
+            "10^9 cells",
+            "Potassium 5.4&",
+        ] {
+            assert_eq!(
+                Err(EncapsulatedError::Data),
+                read(&format!("^text^html^A^{data}")),
+                "{data}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_text_with_escaped_separators_is_whole() {
+        let file = read(r"^text^html^A^<p>Potassium\T\nbsp;5.4, 10\S\9</p>").expect("a file");
+        assert_eq!(
+            STANDARD.encode("<p>Potassium&nbsp;5.4, 10^9</p>"),
+            file.base64()
+        );
+    }
 
     #[test]
     fn a_site_names_the_type_of_what_its_sender_writes() {

@@ -400,7 +400,7 @@ async fn facade_over(
             )),
         ),
         (
-            "ferrobridge_laboratory_report.v1.0.0",
+            "ferrobridge_laboratory_report.v1.1.0",
             include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../crates/eehrxf/templates/hl7v2-laboratory/ferrobridge_laboratory_report.opt"

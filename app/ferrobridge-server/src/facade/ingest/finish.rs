@@ -33,6 +33,7 @@ use super::{
     Update, nodes,
 };
 use crate::cdr::ids::{ContributionUid, EhrId};
+use crate::cdr::versions::reads;
 use crate::facade::commit;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::identity::message::MessageKey;
@@ -150,7 +151,7 @@ fn bound(
     for (entry, ((source, target), version)) in mapped.into_iter().zip(of_entries) {
         let Some(version) = version else {
             let mut created = apart.iter().filter(|one| one.is_first);
-            let is_apart = created.any(|one| one.template_id == entry.template_id);
+            let is_apart = created.any(|one| reads(&entry.template_id, &one.template_id));
             slots.push(Some(Pending::Skipped(Skipped {
                 resource_type: String::from(entry.inbound.resource_type()),
                 full_url: entry.full_url,

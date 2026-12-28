@@ -296,7 +296,9 @@ impl Run<'_> {
         }
         let (entries, origins) = entries.into_iter().unzip();
         enter(&mut bundle, entries, &mut self.outcomes);
-        Ok((bundle, origins, self.carried, self.outcomes))
+        let carried = core::mem::take(&mut self.carried);
+        let carried = self.with_lines(carried);
+        Ok((bundle, origins, carried, self.outcomes))
     }
 
     /// Removes every reference a kept entry holds to a resource left out of

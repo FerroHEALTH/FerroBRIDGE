@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ferrobridge_hl7v2::map::lines::Lines;
 use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
 
@@ -93,15 +94,23 @@ pub(in crate::hl7v2) fn paired<'b>(
     results: &[Entry<'b>],
 ) -> Option<Vec<Option<Entry<'b>>>> {
     let codes = codes(message);
-    aligned(&codes, results).or_else(|| {
-        let silent = withdrawn_without_value(message);
-        let told = codes.iter().zip(&silent).filter(|(_, silent)| !**silent);
+    // A further line of a text has no entry: that of the first line holds them all.
+    let lines = Lines::of(message).further();
+    let further = (1..=codes.len()).map(|sequence| lines.contains_key(&sequence));
+    let further: Vec<bool> = further.collect();
+    let without = |silent: &[bool]| {
+        let told = codes.iter().zip(silent).filter(|(_, silent)| !**silent);
         let told: Vec<&str> = told.map(|(code, _)| *code).collect();
         let mut found = aligned(&told, results)?.into_iter();
         let pairs = silent
             .iter()
             .map(|silent| if *silent { None } else { found.next()? });
         Some(pairs.collect())
+    };
+    without(&further).or_else(|| {
+        let withdrawn = withdrawn_without_value(message).into_iter();
+        let silent = withdrawn.zip(&further).map(|(one, other)| one || *other);
+        without(&silent.collect::<Vec<bool>>())
     })
 }
 

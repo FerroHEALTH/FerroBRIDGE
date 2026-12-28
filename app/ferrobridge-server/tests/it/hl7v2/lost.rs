@@ -35,12 +35,12 @@ async fn a_text_result_is_taken() -> Result<(), Box<dyn Error>> {
 #[tokio::test]
 async fn a_message_that_would_lose_a_result_is_refused_ae_at_its_value()
 -> Result<(), Box<dyn Error>> {
-    // OBX-11 `N`, "Not asked", has no FHIR status, and the guide writes an ED into an R5 extension alone.
+    // OBX-11 `N`, "Not asked", has no FHIR status, and `AP^PDF` names no media type of a file.
     // A number of two parts would keep its first alone.
     for result in [
         "OBX|2|NM|2345-7^Glucose^LN||5.4&6.1|mmol/L|||||F|||20260925130000+0200",
         "OBX|2|NM|2345-7^Glucose^LN||6.1|mmol/L|||||N|||20260925130000+0200",
-        "OBX|2|ED|2345-7^Glucose^LN||^application^pdf^Base64^SGVsbG8=||||||F|||20260925130000+0200",
+        "OBX|2|ED|2345-7^Glucose^LN||^AP^PDF^Base64^SGVsbG8=||||||F|||20260925130000+0200",
     ] {
         let running = Running::start(true, Duration::ZERO).await?;
         let message = with_result(result);

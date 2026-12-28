@@ -15,6 +15,7 @@ pub mod queue;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::map::carried::Carried;
+use ferrobridge_hl7v2::map::encapsulated::FILE_OF_RESULT;
 use ferrobridge_hl7v2::parse::{Component, Field, Location, Message, Repetition, Segment};
 use fhirconnect::engine::origin::OriginalContent;
 
@@ -43,6 +44,8 @@ pub enum Why {
     Result,
     /// The reference range of a result that is stored.
     Range,
+    /// The file of a result that is stored.
+    File,
     /// The value of a result that is final and stored, which the sender leaves out.
     NoValue,
     /// The value of such a result, which has a comment.
@@ -85,6 +88,9 @@ impl Why {
                 "this test is not in the record: it has no value, or a status that is not stored, so nothing shows that it was asked for"
             }
             Self::Range => "the reference range of this result is not in the record",
+            Self::File => {
+                "this file is not in the record: the mapping of this source stores the result and not the file. Get the file from the sender. To store the next ones, let the mapping of your site read the extension `http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value` of the Observation, as the shipped set `hl7v2-laboratory` does"
+            }
             Self::NoValue => {
                 "this result says that it is final and has no value (OBX-5 is empty). It is stored without one, and a unit alone is not stored: send it again as a correction (OBX-11 `C`) with its value, or with OBX-11 `X` when there is none"
             }
@@ -134,6 +140,7 @@ impl Why {
             Self::Segment => Some("segment-not-in-record"),
             Self::Result => Some("result-not-in-record"),
             Self::Range => Some("range-not-in-record"),
+            Self::File => Some("file-not-in-record"),
             Self::NoValue | Self::NoValueCommented | Self::NoValueOfDevice => {
                 Some("result-without-value")
             }
@@ -323,6 +330,16 @@ impl<'a> Asked<'a> {
             .any(|one| one.field == field && self.arrived.holds_element(&one.full_url, &one.path))
     }
 
+    /// Whether the segment is a result that is a file, which the record does not hold.
+    fn has_file_left_out(&self) -> bool {
+        let mut of_the_value = self.written().filter(|one| one.field == 5);
+        self.segment.id() == "OBX"
+            && self.segment.text(2) == Some("ED")
+            && of_the_value
+                .next()
+                .is_some_and(|one| !self.arrived.holds_extension(&one.full_url, FILE_OF_RESULT))
+    }
+
     /// Returns the parts of the specimen source of an order that the record does not
     /// hold.
     fn of_the_source(&self) -> Vec<(Why, Location)> {
@@ -491,6 +508,9 @@ impl<'a> Asked<'a> {
                 Absence::OfAnotherDevice => Why::NoValueOfDevice,
             };
             told.push((why, self.at(5)));
+        }
+        if self.has_file_left_out() {
+            told.push((Why::File, self.at(5)));
         }
         told.extend(self.missing(&OF_AN_ALLERGY, Why::OfAnAllergy));
         let is_judged = self.about.judged.contains(&self.sequence);

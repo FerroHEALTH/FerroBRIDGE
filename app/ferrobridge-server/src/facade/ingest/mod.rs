@@ -21,6 +21,7 @@ pub(crate) mod binding;
 pub(crate) mod claim;
 mod ehr_status;
 mod entries;
+pub mod files;
 pub(crate) mod finish;
 mod held;
 mod ingested;
