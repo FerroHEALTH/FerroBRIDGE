@@ -639,7 +639,9 @@ async fn an_age_at_onset_is_stored_as_one_and_comes_back_in_words() -> Result<()
 }
 
 /// The statement that there are no devices, held by another entry of the same Bundle
-/// (#3520): the entry that refers to it is refused, and nothing is stored.
+/// (#3520). No mapping takes a `Device` that is an entry itself, whatever it says, and a
+/// transaction is stored whole or not at all (R4 http.html §3.1.0.11): the answer names
+/// that entry, and nothing is stored.
 #[tokio::test]
 async fn a_statement_of_none_behind_another_entry_is_refused() -> Result<(), Box<dyn Error>> {
     const DEVICE: &str = "urn:uuid:5d0c0e1c-6f0b-4b53-8f0e-0d5b3f1a3520";
@@ -673,9 +675,17 @@ async fn a_statement_of_none_behind_another_entry_is_refused() -> Result<(), Box
     });
     let (status, body) = crate::facade::post_transaction(&harness, &bundle).await?;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    let told = body["issue"].to_string();
     assert!(
-        body.to_string().contains("states that there is none"),
+        told.contains(DEVICE) && told.contains("no loaded mapping answers for Device"),
         "{body}"
+    );
+    let requests = harness.cdr.received_requests().await.ok_or("recorded")?;
+    assert!(
+        !requests
+            .iter()
+            .any(|request| request.url.path().ends_with("/contribution")),
+        "nothing is stored"
     );
     Ok(())
 }

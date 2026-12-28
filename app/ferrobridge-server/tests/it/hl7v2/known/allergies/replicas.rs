@@ -159,7 +159,10 @@ async fn an_allergy_another_message_stored_meanwhile_is_told() -> Result<(), Box
     assert_eq!("AA", send(&other, &message).await?.0);
     let key = Key::of_ehr::<Allergies>(other.facade.store(), &EhrId::new(EHR_ID)?);
     let row = placed::read::<Allergies>(other.facade.store(), &key).await?;
-    let row = row.ok_or("the allergy is known")?.record;
+    let mut row = row.ok_or("the allergy is known")?.record;
+    // The two CDRs of this case hand out the same ids, and one CDR gives each composition its own.
+    let known = row.allergies.first_mut().ok_or("one allergy")?;
+    known.resource = Some(String::from("3c9d6a70-0000-4000-8000-0000000000ff"));
     other.stop().await?;
 
     let (running, _names) = start(None).await?;

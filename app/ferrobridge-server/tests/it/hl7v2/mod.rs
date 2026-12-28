@@ -272,8 +272,12 @@ impl Respond for Tables {
 /// The assigning authority the stub's identifier registry holds.
 pub(crate) const REGISTERED: &str = "NORTHHOSP";
 
+/// The name the registry holds for the domain [`PATIENTS`].
+const DOMAIN_NAME: &str = "NORTH";
+
 /// Has `server` translate, hold `maps` of each table map and register
-/// [`REGISTERED`] under the testkit's patient system.
+/// [`REGISTERED`] under the testkit's patient system and [`DOMAIN_NAME`] under
+/// [`PATIENTS`].
 async fn mount_terminology(server: &MockServer, maps: u32) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path("/r4/ConceptMap"))
@@ -287,16 +291,18 @@ async fn mount_terminology(server: &MockServer, maps: u32) {
             .mount(server)
             .await;
     }
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path("/r4/NamingSystem"))
-        .and(matchers::query_param("value", REGISTERED))
-        .respond_with(terminology::naming_systems(&[(
-            REGISTERED,
-            crate::support::PATIENT_SYSTEM,
-        )]))
-        .with_priority(1)
-        .mount(server)
-        .await;
+    for named in [
+        (REGISTERED, crate::support::PATIENT_SYSTEM),
+        (DOMAIN_NAME, PATIENTS),
+    ] {
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path("/r4/NamingSystem"))
+            .and(matchers::query_param("value", named.0))
+            .respond_with(terminology::naming_systems(&[named]))
+            .with_priority(1)
+            .mount(server)
+            .await;
+    }
     for named in NAMED_SYSTEMS {
         Mock::given(matchers::method("GET"))
             .and(matchers::path("/r4/NamingSystem"))
