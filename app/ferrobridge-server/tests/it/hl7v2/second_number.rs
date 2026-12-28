@@ -196,6 +196,7 @@ const BY_UUID: &str = "urn:uuid:0b6a3f9e-0000-4000-8000-000000000001";
 async fn a_name_never_decides_against_another_spelling_of_a_domain_of_the_source()
 -> Result<(), Box<dyn Error>> {
     let domains = [PATIENTS, REGISTER, BY_UUID];
+    let mut wrong = Vec::new();
     for id in [
         "urn:oid:2.999.77&URI",
         "urn:oid:2.999.77&ISO",
@@ -214,15 +215,17 @@ async fn a_name_never_decides_against_another_spelling_of_a_domain_of_the_source
         let numbers = format!("10^^^NORTH&{id}^MR~11^^^&2.999.1&ISO^MR");
         let message = oru_r01(CONTROL_ID);
         let (ack, asked, committed) = answered(&message, &numbers, (None, &domains)).await?;
-        let refused = vec![format!("MSA|AE|{CONTROL_ID}")];
-        assert_eq!(refused, segments(&ack, "MSA"), "{id}: {ack}");
-        let errors = segments(&ack, "ERR");
-        let is_told =
-            |error: &&str| error.starts_with("ERR||PID^1^3^1|") && error.contains("send ISO");
-        assert!(errors.iter().any(is_told), "{id}: {ack}");
-        assert_eq!("", asked, "{id}");
-        assert_eq!(0, committed, "{id}");
+        let is_refused = segments(&ack, "MSA") == [format!("MSA|AE|{CONTROL_ID}")];
+        let is_told = segments(&ack, "ERR")
+            .iter()
+            .any(|error| error.starts_with("ERR||PID^1^3^1|") && error.contains("send ISO"));
+        if !(is_refused && is_told && asked.is_empty() && committed == 0) {
+            wrong.push(format!(
+                "{id}: committed {committed}, asked {asked:?}: {ack}"
+            ));
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     Ok(())
 }
 
@@ -232,6 +235,7 @@ async fn a_name_never_decides_against_another_spelling_of_a_domain_of_the_source
 async fn an_id_that_spells_a_domain_of_the_source_is_read_as_that_domain()
 -> Result<(), Box<dyn Error>> {
     let domains = [PATIENTS, REGISTER, BY_UUID];
+    let mut wrong = Vec::new();
     for (authority, domain, is_warned) in [
         ("&urn:oid:2.999.77&URI", REGISTER, false),
         ("&urn:oid:2.999.77&ISO", REGISTER, false),
@@ -255,16 +259,21 @@ async fn an_id_that_spells_a_domain_of_the_source_is_read_as_that_domain()
         let numbers = format!("synthetic-subject-0001^^^{authority}^MR");
         let message = oru_r01(CONTROL_ID);
         let (ack, asked, committed) = answered(&message, &numbers, (None, &domains)).await?;
-        let taken = vec![format!("MSA|AA|{CONTROL_ID}")];
-        assert_eq!(taken, segments(&ack, "MSA"), "{authority}: {ack}");
-        let errors = segments(&ack, "ERR");
-        let warned = errors.iter().any(|error| error.starts_with("ERR||PID^1^3"));
-        assert_eq!(is_warned, warned, "{authority}: {ack}");
-        for one in domains {
-            assert_eq!(one == domain, asked.contains(one), "{authority}: {asked}");
+        let is_taken = segments(&ack, "MSA") == [format!("MSA|AA|{CONTROL_ID}")];
+        let warned = segments(&ack, "ERR")
+            .iter()
+            .any(|error| error.starts_with("ERR||PID^1^3"));
+        let in_domains: Vec<&str> = domains
+            .into_iter()
+            .filter(|one| asked.contains(*one))
+            .collect();
+        if !(is_taken && warned == is_warned && in_domains == [domain] && committed == 1) {
+            wrong.push(format!(
+                "{authority}: committed {committed}, asked in {in_domains:?}: {ack}"
+            ));
         }
-        assert_eq!(1, committed, "{authority}");
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     Ok(())
 }
 
@@ -288,23 +297,29 @@ async fn a_prior_patient_number_in_an_a06_is_told_not_to_be_merged() -> Result<(
 #[tokio::test]
 async fn an_oid_of_a_wrong_or_empty_type_is_told_beside_the_name_that_decides()
 -> Result<(), Box<dyn Error>> {
+    let mut wrong = Vec::new();
     for (id, is_told) in [
         ("2.999.66&iso", true),
         ("2.999.66&L", true),
         ("2.999.66", true),
+        // The name is registered for the OID itself, which still lacks its type.
+        ("2.999.1", true),
+        ("2.999.1 &L", true),
         ("north.example.org&DNS", false),
     ] {
         let numbers = format!("synthetic-subject-0001^^^NORTH&{id}^MR");
         let (ack, asked, committed) = sent(&numbers, false).await?;
-        let taken = vec![format!("MSA|AA|{CONTROL_ID}")];
-        assert_eq!(taken, segments(&ack, "MSA"), "{id}: {ack}");
+        let is_taken = segments(&ack, "MSA") == [format!("MSA|AA|{CONTROL_ID}")];
         let warned = segments(&ack, "ERR").iter().any(|error| {
             error.starts_with("ERR||PID^1^3^1|") && error.contains("|W|") && error.contains("ISO")
         });
-        assert_eq!(is_told, warned, "{id}: {ack}");
-        assert!(asked.contains(PATIENTS), "{id}: {asked}");
-        assert_eq!(1, committed, "{id}");
+        if !(is_taken && warned == is_told && asked.contains(PATIENTS) && committed == 1) {
+            wrong.push(format!(
+                "{id}: committed {committed}, asked {asked:?}: {ack}"
+            ));
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     Ok(())
 }
 

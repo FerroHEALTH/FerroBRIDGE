@@ -105,6 +105,9 @@ pub(super) fn read(
             if spelling == Spelling::Untyped {
                 continue;
             }
+            let mut held = patient.identifiers.iter().filter_map(number_of);
+            // The name is registered for the domain the id spells.
+            let is_read = held.any(|(system, value)| system == domain && value == text);
             let identifier = patient.identifiers.iter_mut().find(|identifier| {
                 let system = identifier.get("system").and_then(Value::as_str);
                 let value = identifier.get("value").and_then(Value::as_str);
@@ -112,6 +115,8 @@ pub(super) fn read(
             });
             if let Some(Value::Object(members)) = identifier {
                 members.insert(String::from("system"), Value::String(domain.to_owned()));
+                found.push((at, domain.to_owned()));
+            } else if is_read {
                 found.push((at, domain.to_owned()));
             }
         }
