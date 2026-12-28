@@ -90,6 +90,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+- [A new laboratory template](#a-new-laboratory-template-0048): 0.0.48 needs it in the CDR before
+  it stores a result from HL7 v2.
 - [Stop every older replica](#stop-every-older-replica-0047): 0.0.47 is not rolled out one replica
   at a time either. Begin here.
 - [New ids of the medicines of one order](#new-ids-of-the-medicines-of-one-order-0047): 0.0.47
@@ -109,6 +111,25 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   its sender, and a query on `L` no longer finds new results.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
+
+### A new laboratory template (0.0.48)
+
+Reports from HL7 v2 are stored under `ferrobridge_laboratory_report.v1.1.0`, which has a
+place for a file. Do this in order:
+
+1. **Get the template into the CDR before the new release takes messages.** Set
+   `[mappings] store_templates = true`, or write it to a file with
+   `ferrobridge mapping templates --directory DIR hl7v2-laboratory` and load it. Replace
+   nothing: `v1.0.0` stays in the CDR. Until the CDR holds `v1.1.0`, each laboratory message
+   is answered `AR`, so the sender sends it again.
+2. **Stop every older replica.** It neither finds nor reads a report under `v1.1.0`.
+
+Reports under `v1.0.0` stay as they are, and are found and read. A correction of one, or a
+file that joins it, stores its next version under `v1.1.0`. A query of your own that names
+`v1.0.0` has to name both.
+
+A set you copied from `hl7v2-laboratory` keeps working over `v1.0.0` and stores no file. The
+`AA` names each file it leaves out.
 
 ### Stop every older replica (0.0.47)
 

@@ -13,6 +13,7 @@
 
 use std::error::Error;
 
+use base64::Engine as _;
 use serde_json::{Value, json};
 
 use super::hl7v2_laboratory::{PROJECT, TEMPLATES, bundle, quantity, result, stored};
@@ -558,5 +559,66 @@ fn several_answers_come_back_as_the_components_they_were() -> Result<(), Box<dyn
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+// NOTE: FHIR R4 DiagnosticReport.presentedForm; versions.html names the extension of the result.
+#[test]
+fn a_file_among_results_comes_back_whole_with_its_type() -> Result<(), Box<dyn Error>> {
+    // Every byte there is, so nothing that reads the data as a text passes.
+    let bytes: Vec<u8> = (0..=u8::MAX).cycle().take(3000).collect();
+    let file = json!({
+        "contentType": "application/pdf",
+        "data": base64::engine::general_purpose::STANDARD.encode(bytes),
+        "title": "Laboratory report",
+    });
+    let read = answered(&stored(&bundle(
+        &[
+            result(
+                "2339-0",
+                "Glucose",
+                json!({"valueQuantity": quantity(5.4, "mmol/L")}),
+            ),
+            result(
+                "11502-2",
+                "Laboratory report",
+                json!({"extension": [{
+                "url": "http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value",
+                "valueAttachment": file}]}),
+            ),
+        ],
+        json!({}),
+        &[],
+    ))?)?;
+    let same = |found: &Value| {
+        ["contentType", "data", "title"]
+            .into_iter()
+            .all(|member| found[member] == file[member])
+    };
+    let [report] = read
+        .iter()
+        .filter(|one| one["resourceType"] == "DiagnosticReport")
+        .collect::<Vec<_>>()[..]
+    else {
+        return Err("one report".into());
+    };
+    let forms = report["presentedForm"].as_array().ok_or("a form")?;
+    assert!(matches!(forms.as_slice(), [one] if same(one)), "{forms:?}");
+    let files: Vec<(&Value, Vec<&Value>)> = read
+        .iter()
+        .filter(|one| one["resourceType"] == "Observation")
+        .map(|one| {
+            let extensions = one["extension"].as_array().into_iter().flatten();
+            let files = extensions.map(|extension| &extension["valueAttachment"]);
+            let code = &one["code"]["coding"][0]["code"];
+            (code, files.filter(|file| file.is_object()).collect())
+        })
+        .collect();
+    assert!(
+        matches!(files.as_slice(), [(glucose, none), (named, one)]
+            if *glucose == "2339-0" && none.is_empty()
+                && *named == "11502-2" && matches!(one.as_slice(), [one] if same(one))),
+        "{files:?}"
+    );
     Ok(())
 }

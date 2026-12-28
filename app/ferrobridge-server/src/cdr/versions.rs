@@ -20,6 +20,17 @@ use openehr_its::rest::generated::definition::client::DefinitionTemplateAdl2List
 use crate::cdr::CdrClient;
 use crate::cdr::error::CdrError;
 
+/// The earlier versions of each shipped OPT 1.4 template, after the present one.
+///
+/// The id of an OPT 1.4 template is a name without a rule for its versions, so nothing
+/// follows from the id of a site's own. A pair stands here only when the present version
+/// adds to the earlier one, so a mapping over it reads every record under that. No
+/// specification governs this: our own design.
+const EARLIER: [(&str, &str); 1] = [(
+    "ferrobridge_laboratory_report.v1.1.0",
+    "ferrobridge_laboratory_report.v1.0.0",
+)];
+
 /// Returns the start every version of the template `id` with its major version
 /// shares, `openEHR-EHR-COMPOSITION.report.v1.` for its `v1.1.0`.
 ///
@@ -42,11 +53,13 @@ pub fn line(id: &str) -> Option<&str> {
 }
 
 /// Whether a mapping over the template `mapped` reads a record of the
-/// template `stored`: the same one, or another version of it with the same
-/// major version.
+/// template `stored`: the same one, another version of it with the same major
+/// version, or an earlier version of a shipped OPT 1.4 template.
 #[must_use]
 pub fn reads(mapped: &str, stored: &str) -> bool {
-    mapped == stored || line(mapped).is_some_and(|major| line(stored) == Some(major))
+    mapped == stored
+        || line(mapped).is_some_and(|major| line(stored) == Some(major))
+        || EARLIER.contains(&(mapped, stored))
 }
 
 /// Whether the template `one` is a later major version of the definition `other`
@@ -70,7 +83,8 @@ impl CdrClient {
     /// (ITS-REST 1.1.0 `definition_template_adl2_list`, `template_id`), so a
     /// version stored a moment ago counts. Without `version` it lists the
     /// latest of each template alone (`filter_version.yaml`). An id with no
-    /// such version is answered alone, with no call.
+    /// such version is answered with no call, with its earlier versions when it is a
+    /// shipped OPT 1.4 template that has some.
     ///
     /// # Errors
     ///
@@ -79,6 +93,8 @@ impl CdrClient {
     pub async fn versions(&self, mapped: &str) -> Result<Vec<String>, CdrError> {
         let mut versions = vec![mapped.to_owned()];
         let Some(major) = line(mapped) else {
+            let earlier = EARLIER.iter().filter(|(present, _)| *present == mapped);
+            versions.extend(earlier.map(|(_, earlier)| String::from(*earlier)));
             return Ok(versions);
         };
         let client = self.call(crate::cdr::representation())?;
@@ -130,6 +146,17 @@ mod tests {
         ] {
             assert!(!reads(SUMMARY, other), "{other}");
         }
+    }
+
+    #[test]
+    fn a_shipped_opt14_template_reads_the_records_of_its_earlier_version_and_not_the_reverse() {
+        let (earlier, present) = (
+            "ferrobridge_laboratory_report.v1.0.0",
+            "ferrobridge_laboratory_report.v1.1.0",
+        );
+        assert!(reads(present, earlier));
+        assert!(!reads(earlier, present));
+        assert!(!reads(present, "ferrobridge_laboratory_report.v2.0.0"));
     }
 
     #[test]

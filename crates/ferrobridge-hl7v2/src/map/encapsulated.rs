@@ -66,6 +66,12 @@ const TOP_LEVEL: [&str; 9] = [
     "video",
 ];
 
+/// The extension of an `Observation` that holds the file of its result.
+// NOTE: FHIR R4 has no `Observation.valueAttachment`, and https://hl7.org/fhir/R4/versions.html#extensions
+// names the extension for an element of another release: `http://hl7.org/fhir/[version]/StructureDefinition/extension-[Path]`.
+pub const FILE_OF_RESULT: &str =
+    "http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value";
+
 /// Why the data of an `ED` cannot be kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]

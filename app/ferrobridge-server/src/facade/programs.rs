@@ -268,7 +268,9 @@ impl Programs {
     #[must_use]
     pub(crate) fn resource_on(&self, template: &str) -> Option<&str> {
         let mut loaded = self.loaded.iter().map(Loaded::program);
-        let program = loaded.find(|program| program.template().id().as_str() == template)?;
+        let program = loaded.find(|program| {
+            crate::cdr::versions::reads(program.template().id().as_str(), template)
+        })?;
         Some(program.resource().as_str())
     }
 

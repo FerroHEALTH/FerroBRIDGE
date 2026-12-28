@@ -898,7 +898,8 @@ accepts again; it never stops the bridge.
    number in the message. The values are those of a result, the vaccine, time, dose and
    lot of a vaccination, and the content of each part of a document. This holds whatever
    the cause, and no setting turns it off. A value that no line of the mapping names is
-   left out by its author's choice, and FerroBRIDGE does not refuse for it.
+   left out by its author's choice, and FerroBRIDGE does not refuse for it. For a file
+   among the results the `AA` [says so](#what-the-record-does-not-hold).
 7. The Bundle's entries go through the ingest service as one transaction. The
    programs are selected as the facade selects them, and the subject is read
    from the `Patient` entry's first identifier. Each composition's
@@ -1281,6 +1282,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | A result line (`OBX`) | It is not stored, as for a line that states no result: OBX-11 `N` (not asked) or `O` (order detail), with an empty OBX-5 |
 | The value of a result that says it is final (OBX-11 `F`, `C`, `A`, `B` or `V`), at its OBX-5 | OBX-5 is empty, or `""`, which deletes the value. The result is stored without a value, with the status it has, and a unit alone (OBX-6) is not stored. The warning says which of the two it is. An empty line of a text whose other lines hold something is not named, also when one of the two lines has only the name of the test (OBX-3) and the other has it beside the code. A line of another device (OBX-18) is no such other line: the warning then says that the value of that device stands, and that the one of this device has to name it. A result that is passed over is not named either: a newer message set it, or the record says that the test gives none (OBX-11 `X`), and the `AA` then says that |
 | A reference range (OBX-7) | Its result is stored without it |
+| A file (OBX-2 `ED`), at its OBX-5 | Its result is stored and the mapping of your site reads no file. Get the file from the sender, and let the mapping read the extension `http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value` of the `Observation`, as `hl7v2-laboratory` does |
 | Fields of an order that change how its result is read: the volume (OBR-9), the danger code (OBR-12), the clinical information (OBR-13), the reason (OBR-31), the comment of the collector (OBR-39), the modifier of the procedure (OBR-45), and what the placer and the filler add to the test, such as its side or the position of the patient (OBR-46, OBR-47) | The record does not hold the field, also when the rest of the segment is stored |
 | Who a comment is from (NTE-2) in a code that is none of HL7 table 0105 (`L`, `P`, `O`), and the kind of comment (NTE-4) other than a remark (`RE`) | As above. The text of the comment is stored |
 | The additives, the modifier of the body site, such as the side, and the modifier of the collection method in the specimen source of an order (OBR-15.2, OBR-15.5, OBR-15.6) | As above. The warning names the component |
@@ -1322,7 +1324,7 @@ one entry for each sender, segment and reason code, and one for each field under
 `field-not-in-record`, with the number of messages that brought
 it and the control id of the newest. An entry names the fields and never a value. The codes
 are `segment-not-in-record`, `result-not-in-record`, `result-without-value`,
-`result-value-deleted`, `range-not-in-record`,
+`result-value-deleted`, `range-not-in-record`, `file-not-in-record`,
 `field-not-in-record`, `disposition-not-in-record`, `death-not-in-record` and
 `restriction-not-kept`. The fields
 that a visit keeps as they were sent are not listed. **An entry you dismiss stays

@@ -17,7 +17,7 @@ use base64::engine::general_purpose::STANDARD;
 use fhir_types::codec::Value;
 
 use crate::map::Outcome;
-use crate::map::run::lines::FILE;
+use crate::map::encapsulated::FILE_OF_RESULT;
 use crate::map::run::text::{holds_all, is_lined};
 use crate::map::run::{Resource, Run, Write};
 use crate::parse::Field;
@@ -139,7 +139,7 @@ fn text_of_parts(document: &Value) -> Option<String> {
 
 /// Whether an `Observation` holds a value, its own or a component's.
 ///
-/// The file of an `ED` is one, in the extension [`FILE`] with its bytes. The guide writes
+/// The file of an `ED` is one, in the extension [`FILE_OF_RESULT`] with its bytes. The guide writes
 /// the reference of an `RP` into an extension of its own, whose bytes the message does not
 /// have, so that is none.
 fn holds_value(observation: &Value) -> bool {
@@ -150,7 +150,7 @@ fn holds_value(observation: &Value) -> bool {
     let holds_file = |extension: &Value| {
         let url = extension.get("url").and_then(Value::as_str);
         let data = || extension.get("valueAttachment")?.get("data")?.as_str();
-        url == Some(FILE) && data().is_some_and(|data| !data.is_empty())
+        url == Some(FILE_OF_RESULT) && data().is_some_and(|data| !data.is_empty())
     };
     let extensions = observation.get("extension").and_then(Value::as_array);
     valued(observation)

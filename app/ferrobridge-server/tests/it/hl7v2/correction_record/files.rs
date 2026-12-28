@@ -7,9 +7,13 @@
 //! Every message, person, number and file here is invented.
 
 use std::error::Error;
+use std::sync::Arc;
+
+use ferrobridge_server::terminology::Translator;
+use serde_json::json;
 
 use super::statuses::told;
-use super::{Laboratory, Oru, PANEL};
+use super::{Laboratory, MAPPING, Oru, PANEL, TEMPLATE};
 use crate::operations::hl7v2_laboratory::{nodes, text};
 
 /// `%PDF-1.7`, a line feed and `%%EOF`, in base64.
@@ -171,5 +175,52 @@ async fn a_text_with_an_obx_for_each_line_is_one_result_that_a_correction_replac
         "{stored}"
     );
     assert!(!stored.contains("not enlarged"), "{stored}");
+    Ok(())
+}
+
+/// The template of the shipped set, and the one releases up to 0.0.47 shipped.
+const TEMPLATES: [&str; 2] = [
+    "ferrobridge_laboratory_report.v1.1.0",
+    "ferrobridge_laboratory_report.v1.0.0",
+];
+
+// A record under v1.0.0 is the same under the present text with that id, which only adds a place.
+#[tokio::test]
+async fn a_file_joins_the_report_an_earlier_release_stored() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let [present, earlier] = TEMPLATES;
+    let template = TEMPLATE.replace(present, earlier);
+    assert_ne!(TEMPLATE, template, "the template names its id");
+    let base = laboratory.cdr.base_url().to_owned();
+    crate::facade_e2e::upload_published(&base, &template).await?;
+    let mapping = tempfile::tempdir()?;
+    for file in std::fs::read_dir(MAPPING)? {
+        let file = file?;
+        let text = std::fs::read_to_string(file.path())?.replace(present, earlier);
+        std::fs::write(mapping.path().join(file.file_name()), text)?;
+    }
+    let (_names, term) = super::super::terminology_stub().await;
+    let old = laboratory.replica_of(mapping.path(), &base).await?;
+    let old = Arc::new(old.with_translator(Translator::new(Some(term))));
+    let (serving, _source) = Laboratory::serve(old, None).await?;
+    let ack = serving.send(PANEL.message().as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    let under = || {
+        laboratory
+            .rows("SELECT c/archetype_details/template_id/value FROM EHR e CONTAINS COMPOSITION c")
+    };
+    assert_eq!(vec![json!([earlier])], under().await?);
+
+    let message = with("ORU-2", 20, &[file("application^pdf^Base64", FIRST, "F")]);
+    laboratory.taken(&message).await?;
+    let pdf = vec![["application/pdf".to_owned(), FIRST.to_owned()]];
+    assert_eq!(
+        (String::from("2"), 3, pdf),
+        laboratory.with_files().await?,
+        "the next version of the one report, with its two results and the file"
+    );
+    assert_eq!(vec![json!([present])], under().await?);
     Ok(())
 }

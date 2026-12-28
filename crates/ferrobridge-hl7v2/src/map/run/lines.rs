@@ -17,19 +17,13 @@ use std::sync::Arc;
 use fhir_types::codec::Value;
 
 use crate::map::carried::Carried;
-use crate::map::encapsulated::Encapsulated;
+use crate::map::encapsulated::{Encapsulated, FILE_OF_RESULT};
 use crate::map::lines::Lines;
 use crate::map::run::document::title;
 use crate::map::run::text::line_of;
 use crate::map::run::{Base, Identity, Pending, Run, Slot};
 use crate::map::{Outcome, RowRef};
 use crate::parse::{Field, Location, Segment};
-
-/// The extension that holds the file of a result.
-// NOTE: FHIR R4 has no `Observation.valueAttachment`, and https://hl7.org/fhir/R4/versions.html#extensions
-// names the extension for an element of another release: `http://hl7.org/fhir/[version]/StructureDefinition/extension-[Path]`.
-pub(super) const FILE: &str =
-    "http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value";
 
 /// The row a text of several OBX segments is written under.
 const TEXT: RowRef = RowRef {
@@ -113,7 +107,7 @@ impl<'a> Run<'a> {
             let name = title(segment);
             let of_file = |member: &str| vec![slot("valueAttachment", ""), slot(member, "")];
             let mut writes = vec![
-                (vec![slot("url", "")], &FILE_URL, FILE),
+                (vec![slot("url", "")], &FILE_URL, FILE_OF_RESULT),
                 (of_file("contentType"), &FILE_VALUE, file.media_type()),
                 (of_file("data"), &FILE_VALUE, file.base64()),
             ];

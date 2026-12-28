@@ -60,8 +60,17 @@ impl Laboratory {
 
     /// Returns another replica over the same identity map, which reaches the CDR at `url`.
     pub(super) async fn replica(&self, url: &str) -> Result<Facade, Box<dyn Error>> {
+        self.replica_of(std::path::Path::new(MAPPING), url).await
+    }
+
+    /// Returns what [`Laboratory::replica`] returns, with the mappings of the directory `mapping`.
+    pub(super) async fn replica_of(
+        &self,
+        mapping: &std::path::Path,
+        url: &str,
+    ) -> Result<Facade, Box<dyn Error>> {
         let client = CdrClient::new(&CdrConfig::new(self.cdr.base_url().parse()?))?;
-        let set = programs::read_set(std::path::Path::new(MAPPING))?;
+        let set = programs::read_set(mapping)?;
         let sets = std::slice::from_ref(&set);
         let templates = programs::fetch_templates(sets, &client, None).await?;
         let compiled = programs::compile_sets(sets, &templates)?;
