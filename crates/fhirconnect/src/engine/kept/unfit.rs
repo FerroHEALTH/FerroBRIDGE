@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The results of a report that the composition would hold as good ones.
+//! The results of a report that the composition would hold as good     // An observation that is mapped by itself has no report that could speak for its status.
+    found.contained = !asked.is_empty()
+        && contained(document).iter().all(|one| {s.
 //!
 //! An archetype such as the one of an electrocardiogram holds the values of a
 //! report in one event, with one time and no status of each value. A result that
@@ -70,7 +72,7 @@ pub struct Judged {
     unfit: Vec<Turned>,
     /// The places in the Bundle of the results that were asked.
     entries: BTreeSet<usize>,
-    /// Whether each stored result that the mapped resource contains was asked.
+    /// Whether the mapped resource contains stored results and each of them was asked.
     contained: bool,
 }
 
