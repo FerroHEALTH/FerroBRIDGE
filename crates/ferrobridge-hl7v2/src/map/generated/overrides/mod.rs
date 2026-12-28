@@ -54,7 +54,7 @@ mod segment_rxa_to_immunization;
 mod segment_sch_to_appointment;
 
 /// Every structure map of FerroBRIDGE's overrides, in id order.
-pub(crate) static MAPS: [&Declared; 45] = [
+pub(crate) static MAPS: [&Declared; 46] = [
     &datatype_ce_to_codeableconcept::MAP,
     &datatype_cf_to_codeableconcept::MAP,
     &datatype_cwe_to_codeableconcept::MAP,
