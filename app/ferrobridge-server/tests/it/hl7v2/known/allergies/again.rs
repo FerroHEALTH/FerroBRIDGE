@@ -76,7 +76,11 @@ async fn twice(queue: Option<&Queue>, expected: &[&str]) -> Result<(), Box<dyn E
             found.insert(*of.ok_or_else(|| format!("another one: {key}"))?);
         }
     }
-    assert_eq!(expected.iter().copied().collect::<BTreeSet<_>>(), found);
+    assert_eq!(
+        expected.iter().copied().collect::<BTreeSet<_>>(),
+        found,
+        "each composition that stands beside another"
+    );
     Ok(())
 }
 
@@ -149,7 +153,7 @@ async fn all_stored_meanwhile(queue: Option<Arc<Queue>>) -> Result<(), Box<dyn E
     let told = taken(&running, &first).await?;
     assert!(is_apart(&told), "{told:?}");
     twice(queue.as_deref(), &CONTAINERS[..2]).await?;
-    assert_eq!(vec![1, 1], stored(&running).await?);
+    assert_eq!(vec![1, 1], stored(&running).await?, "nothing is sent again");
     running.stop().await
 }
 
@@ -171,7 +175,7 @@ async fn two_answers_lost(queue: Option<Arc<Queue>>) -> Result<(), Box<dyn Error
     let told = taken(&running, &second).await?;
     assert!(is_apart(&told), "{told:?}");
     twice(queue.as_deref(), &CONTAINERS[1..2]).await?;
-    assert_eq!(vec![1, 1], stored(&running).await?);
+    assert_eq!(vec![1, 1], stored(&running).await?, "nothing is sent again");
     running.stop().await
 }
 
