@@ -625,7 +625,7 @@ mod tests {
 
     /// Whether the report of `comes` is the one that stands by `stood`, and whether its sender is
     /// told that what it adds is not stored.
-    fn is_one(store: &MemoryStore, stood: Frame, comes: &(Value, Types)) -> (bool, bool) {
+    fn is_one(store: &MemoryStore, stood: &Frame, comes: &(Value, Types)) -> (bool, bool) {
         let record = holding(stood.clone());
         let said = said(store, comes, &record);
         let is_one = stood.takes(&said);
@@ -685,7 +685,7 @@ mod tests {
                     let first = read(&terms, place(stands, one.as_str())).await;
                     let next = read(&terms, place(comes, other.as_str())).await;
                     let stood = said(&store, &first, &ResultRecord::default());
-                    let found = is_one(&store, stood, &next);
+                    let found = is_one(&store, &stood, &next);
                     if found != (same, is_told) {
                         wrong.push((codes, stands, comes, is_of_the_order, found));
                     }
@@ -704,7 +704,7 @@ mod tests {
             let sent = read(&terms, ("", "BLD^Whole blood^HL70487")).await;
             let earlier = (sent.0.clone(), Types::new());
             let stood = said(&store, &earlier, &ResultRecord::default());
-            assert_eq!((true, false), is_one(&store, stood, &sent), "{codes:?}");
+            assert_eq!((true, false), is_one(&store, &stood, &sent), "{codes:?}");
         }
     }
 }
