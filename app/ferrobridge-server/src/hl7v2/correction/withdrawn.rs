@@ -327,6 +327,9 @@ impl Settling<'_> {
         let is_repeated = is_carried_out(&gone, self.message.as_ref());
         let mut leaving: BTreeMap<usize, Leaving<'u>> = BTreeMap::new();
         for unit in &order.withdrawn {
+            if !is_repeated && order.is_unsaid(&known, unit) {
+                return Err(Fault::Unsaid.of(unit));
+            }
             let entries: Vec<Entry<'_>> = unit
                 .segments
                 .iter()

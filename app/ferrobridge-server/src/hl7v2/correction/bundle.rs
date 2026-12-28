@@ -224,6 +224,7 @@ pub(super) fn frame(
         conclusion: resource.get("conclusion").and_then(digest),
         numbers,
         corrected: corrected(resource),
+        unsaid: BTreeSet::new(),
     }
 }
 

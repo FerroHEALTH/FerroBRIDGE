@@ -167,14 +167,14 @@ const ANSWERS: [&str; 12] = [
 ];
 
 /// Whether `value` is one of [`ANSWERS`].
-fn is_answer(value: &str) -> bool {
+pub(super) fn is_answer(value: &str) -> bool {
     let value = value.trim();
     ANSWERS.iter().any(|one| one.eq_ignore_ascii_case(value))
 }
 
 /// Whether the value of the OBX `line` is of a type that is a code, and none of
 /// [`ANSWERS`].
-fn has_code(line: &Segment) -> bool {
+pub(super) fn has_code(line: &Segment) -> bool {
     let mut values = line.field(5).map_or_default(Field::repetitions).iter();
     line.text(2).is_some_and(|kind| CODES.contains(&kind))
         && !values.any(|value| absent::name_of(value).is_some_and(|name| is_answer(&name)))

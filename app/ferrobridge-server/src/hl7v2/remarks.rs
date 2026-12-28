@@ -268,6 +268,35 @@ pub(super) fn state(bundle: &mut Value, remarks: &[Remark], placed: &[Carried]) 
     }
 }
 
+/// Adds `words` to the remark of `report`, as a line of their own below what it says, unless it
+/// says them.
+pub(super) fn add_to_report(report: &mut BTreeMap<String, Value>, words: &str) {
+    let extensions = report
+        .entry(String::from("extension"))
+        .or_insert_with(|| Value::Array(Vec::new()));
+    let Value::Array(extensions) = extensions else {
+        return;
+    };
+    let is_note = |one: &&mut Value| one.get("url").and_then(Value::as_str) == Some(REPORT_NOTE);
+    let held = extensions.iter_mut().find(is_note);
+    let said = (held.as_ref())
+        .and_then(|note| note.get("valueAnnotation")?.get("text")?.as_str())
+        .map(str::to_owned);
+    let text = match said {
+        Some(said) if says(&said, words) => return,
+        Some(said) => format!("{said}\n{words}"),
+        None => words.to_owned(),
+    };
+    let note = object([
+        ("url", Value::String(String::from(REPORT_NOTE))),
+        ("valueAnnotation", object([("text", Value::String(text))])),
+    ]);
+    match held {
+        Some(held) => *held = note,
+        None => extensions.push(note),
+    }
+}
+
 /// Adds `words`, which are of the laboratory, to the comment of `result`, as lines of their
 /// own below what it says, unless it says them.
 pub(super) fn add(result: &mut BTreeMap<String, Value>, words: &str) {

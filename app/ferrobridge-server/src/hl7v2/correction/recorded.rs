@@ -150,8 +150,11 @@ fn place(
     let corrected = frame.corrected.clone().or(report.frame.corrected.take());
     if whole {
         report.frame = frame;
-    } else if report.frame.conclusion.is_none() {
-        report.frame.conclusion = frame.conclusion;
+    } else {
+        report.frame.unsaid.extend(frame.unsaid);
+        if report.frame.conclusion.is_none() {
+            report.frame.conclusion = frame.conclusion;
+        }
     }
     report.frame.corrected = corrected;
     match report

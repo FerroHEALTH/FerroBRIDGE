@@ -50,6 +50,9 @@ pub enum Why {
     Unpaired,
     /// The order number names several results of the same test.
     Ambiguous,
+    /// The test stands more than once in a report that does not say which organism a result
+    /// is of.
+    Unsaid,
     /// The result stands in the record of another patient, and in none of this
     /// one.
     OtherPatient,

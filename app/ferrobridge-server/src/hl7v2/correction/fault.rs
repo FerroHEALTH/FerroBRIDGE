@@ -15,6 +15,9 @@ pub enum Fault {
     /// Results of the test stand, and the message does not say for certain which
     /// one it takes back.
     Unclear,
+    /// The test stands more than once in a report that does not say which organism a result
+    /// is of.
+    Unsaid,
     /// It can mean a result that was stored and not found again.
     Unfound,
     /// Its order has no filler number (OBR-3), or it stands under no order.
@@ -42,6 +45,10 @@ impl Fault {
             Self::Unclear => (
                 "withdrawal-unclear",
                 "the result was not taken back and still stands: the message does not say for certain which one it means: let the laboratory send it with the value, the time (OBX-14), the specimen and the device the result was sent with, or correct the record by hand",
+            ),
+            Self::Unsaid => (
+                "withdrawal-organism-unsaid",
+                "nothing was taken back and the results still stand: this test stands more than once in the report, and its message did not say which organism each result is of, so nothing says which one is taken back: ask the laboratory, and correct the record by hand",
             ),
             Self::Unfound => (
                 "withdrawal-original-unfound",

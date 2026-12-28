@@ -1889,6 +1889,17 @@ such as one of two organisms, is refused as well. So is a radiology report with 
 impression and a description under each number, until such reports are stored as the
 document they are (#3201).
 
+A culture with two organisms can also leave the sub-id out, give it to the organisms alone, or
+use it to count the lines. Nothing ties the results then. The report is stored as one list,
+the answer has a warning at the OBR, and a comment of the report in the record says that the
+laboratory did not say which organism each result belongs to. A correction or a withdrawal of a
+test that stands twice in it changes nothing. The failures queue lists it as
+`correction-organism-unsaid` or `withdrawal-organism-unsaid`: ask the laboratory, and correct
+the record by hand. The bridge takes an order for such a culture when one antibiotic is answered
+twice in it, or when one test has two codes beside an antibiotic or beside a number that stands
+twice. It does not see organisms written as text without an antibiotic in common, antibiotics in
+an order of their own that names no parent, or a report that a release before 0.0.47 stored.
+
 ### Results of several lines
 
 A text result can have many lines, as a microbiology or radiology report does.
