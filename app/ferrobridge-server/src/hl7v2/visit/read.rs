@@ -180,9 +180,10 @@ pub(super) fn is_not_taken(message: &Message) -> bool {
         && (message.message_type(2)).is_some_and(|event| NOT_TAKEN.contains(&event))
 }
 
-/// Returns the field of MRG in which `message` says that its visit had another number
-/// before: the prior visit (MRG-5), or the prior account (MRG-3) when that is the number
-/// of neither the visit (PV1-19) nor its account (PID-18).
+/// Returns the field of MRG that gives the visit of `message` another number before.
+///
+/// It is the prior visit (MRG-5), or the prior account (MRG-3) when that is the number of
+/// neither the visit (PV1-19) nor its account (PID-18).
 // NOTE: HL7 v2.5.1 §3.3.6: "If an MRG segment is included, the MRG-3 ... contains the old
 // account number", and PID-18 the new one.
 #[must_use]

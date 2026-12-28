@@ -580,6 +580,29 @@ impl Face {
         }
     }
 
+    /// Returns what the maps made of a message, as [`checked`] does, and notes in `tally`
+    /// where each field went and what is left out for want of its status. What the message
+    /// was sent for is among the values that are lost then.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`checked`].
+    fn held(
+        &self,
+        inbound: &Inbound,
+        mapped: Mapped,
+        mllp: &Mllp,
+        tally: &mut Tally,
+    ) -> Result<Checked, Settled> {
+        tally.about.carried = mapped.carried().to_vec();
+        let message = inbound.parsed().message();
+        let uncoded = uncoded::of(message, mapped.outcomes(), |kind| self.takes(mllp, kind));
+        let mut checked = checked(inbound, mapped, mllp, tally)?;
+        checked.lost.extend(uncoded.refused);
+        tally.about.uncoded = uncoded.told;
+        Ok(checked)
+    }
+
     /// Makes the mapped message ready for the ingest service, as `routed`'s
     /// source says, its patient events stored in a [`Run::Delivery`], and
     /// reads through `client` what it does to its visit.
@@ -597,11 +620,7 @@ impl Face {
     ) -> Result<(Ready, Option<stored::Due>), Settled> {
         let mllp = routed.mllp();
         let message = inbound.parsed().message();
-        tally.about.carried = mapped.carried().to_vec();
-        let uncoded = uncoded::of(message, mapped.outcomes(), |kind| self.takes(mllp, kind));
-        let mut checked = checked(inbound, mapped, mllp, tally)?;
-        checked.lost.extend(uncoded.refused);
-        tally.about.uncoded = uncoded.told;
+        let mut checked = self.held(inbound, mapped, mllp, tally)?;
         let (key, patient) = self
             .admitted(
                 message,
