@@ -14,7 +14,7 @@ use crate::hl7v2::visit::read::Unreadable;
 use crate::hl7v2::visit::stored;
 
 /// What the sender of a visit that names no clinician is told when the CDR refuses it.
-const UNATTENDED: &str = "the message names no clinician with a number and the authority that gave it, and the clinical data repository did not take the visit: it can ask for one, so send the operator (EVN-5) or a doctor (PV1-7) with both; what it answered follows";
+const UNATTENDED: &str = "the message names no clinician with a number and the authority that gave it, and the clinical data repository did not take the visit: it can ask for one, so send the operator (EVN-5) or a doctor (PV1-7) with both, or have the bridge name the sending system as the author (`device_identifier_issuer` in its source); what it answered follows";
 
 /// Returns the error of a message whose visit the CDR refused for its content while
 /// the message names no clinician, `None` for any other.
