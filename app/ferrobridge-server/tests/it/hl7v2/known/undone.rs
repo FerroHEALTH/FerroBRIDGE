@@ -226,15 +226,20 @@ async fn once_it_was_moved_each_patient_has_their_own() -> Result<(), Box<dyn Er
     let dictated = |control: &str| mdm(control, ("DOC-0087", "", "DI"), &[LETTER]);
     let given = |control: &str| vxu(control, &[("V-1", &[INFLUENZA])]);
     let of_other = |message: String| message.replace(PATIENT, OTHER);
-    let letters = ("hl7v2-document", [dictated("M-1"), signed("M-2")]);
-    let doses = ("hl7v2-vaccination", [given("M-1"), given("M-2")]);
-    for (set, [first, next]) in [letters, doses] {
+    // The other one has a record of their own, by which the check knows whose it is.
+    let letter = mdm("M-0", ("DOC-0080", "", "AU"), &[LETTER]);
+    let dose = vxu("M-0", &[("V-9", &[PNEUMOCOCCAL])]);
+    let letters = ("hl7v2-document", [letter, dictated("M-1"), signed("M-2")]);
+    let doses = ("hl7v2-vaccination", [dose, given("M-1"), given("M-2")]);
+    for (set, [own, first, next]) in [letters, doses] {
         let Some((_postgres, store)) = crate::store::sealed_store().await? else {
             return Ok(());
         };
         let map = Arc::new(StateStore::open(&store).await?);
         let started = Record::shipping_all(&[set], (lane(), None), map).await?;
         let record = started.ok_or("the harness is admitted")?;
+        let (code, errors) = record.answered(&of_other(own)).await?;
+        assert_eq!("AA", code, "{set}: {errors:?}");
         let merge = crate::support::merged(&record.answering.0, (OTHER, PATIENT)).await;
         let (code, errors) = record.answered(&first).await?;
         assert_eq!("AA", code, "{set}: {errors:?}");
@@ -248,11 +253,11 @@ async fn once_it_was_moved_each_patient_has_their_own() -> Result<(), Box<dyn Er
             }
             let (code, errors) = record.answered(&theirs).await?;
             assert_eq!("AR", code, "{set}, listed {is_listed}: {errors:?}");
-            assert_eq!(vec![1], record.held().await?, "{set}, listed {is_listed}");
+            assert_eq!(vec![2], record.held().await?, "{set}, listed {is_listed}");
         }
 
         carried(&record.facade, &store).await?;
-        for (message, held) in [(&next, vec![1]), (&theirs, vec![1, 1])] {
+        for (message, held) in [(&next, vec![1, 1]), (&theirs, vec![2, 1])] {
             let (code, errors) = record.answered(message).await?;
             assert_eq!("AA", code, "{set}: {errors:?}");
             assert_eq!(held, record.held().await?, "{set}");
