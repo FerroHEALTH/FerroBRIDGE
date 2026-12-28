@@ -39,6 +39,9 @@ pub(super) struct Mapped {
     /// The paths of the nodes it writes, with the attributes below them, each
     /// with the element of the resource it is written from, when one is named.
     pub(super) paths: BTreeMap<String, Option<String>>,
+    /// The path of each node it writes, with the names the template tells two of one id apart by,
+    /// and the element of the resource it is written from.
+    pub(super) named: Vec<(RmPath, String)>,
     /// The functions of the participations it writes.
     pub(super) functions: BTreeSet<String>,
     /// The nodes a row only reads, by their path with the name the template tells two sections
@@ -169,6 +172,10 @@ impl Mapped {
         );
         if !written {
             return;
+        }
+        if let Some(element) = element {
+            let node = target.node().rm_path().clone();
+            self.named.push((node, element.clone()));
         }
         for segment in &target.tail().segments {
             path.push('/');

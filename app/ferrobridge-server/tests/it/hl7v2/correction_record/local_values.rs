@@ -55,36 +55,49 @@ impl Laboratory {
 
 #[tokio::test]
 async fn a_code_with_and_without_l_is_one_value() -> Result<(), Box<dyn Error>> {
-    for [first, next] in [
+    // Most laboratories send no OBX-4.
+    let alone: fn(&str) -> String = str::to_owned;
+    let ways = [
+        ("with OBX-4", apart as fn(&str) -> String),
+        ("without OBX-4", alone),
+    ];
+    let pairs = [
         ["SA^S. aureus", "SA^S. aureus^L"],
         ["SA^S. aureus^L", "SA^S. aureus"],
-    ] {
+    ];
+    for ([first, next], (how, sent)) in pairs
+        .into_iter()
+        .flat_map(|pair| ways.map(|way| (pair, way)))
+    {
         let Some((laboratory, queue, _state)) = listing().await? else {
             return Ok(());
         };
         laboratory
-            .taken(&apart(&coded("ORU-1", 10, (first, "F"), "")))
+            .taken(&sent(&coded("ORU-1", 10, (first, "F"), "")))
             .await?;
         let before = laboratory.report_versions().await?;
         let ack = laboratory
-            .taken(&apart(&coded("ORU-2", 20, (next, "F"), "")))
+            .taken(&sent(&coded("ORU-2", 20, (next, "F"), "")))
             .await?;
-        assert!(!ack.contains(IN_PART), "{first}, {next}: {ack}");
-        assert_eq!(before, laboratory.report_versions().await?, "{next}");
-        assert!(listed_as(&queue, FINAL).await?.is_empty(), "{next}");
+        assert!(!ack.contains(IN_PART), "{how}, {first}, {next}: {ack}");
+        assert_eq!(before, laboratory.report_versions().await?, "{how}, {next}");
+        assert!(listed_as(&queue, FINAL).await?.is_empty(), "{how}, {next}");
 
         // Another organism is another value, however its code is named.
         for (control, other) in [("ORU-3", "EC^E. coli^L"), ("ORU-4", "EC^E. coli")] {
             let ack = laboratory
-                .taken(&apart(&coded(control, 30, (other, "F"), "")))
+                .taken(&sent(&coded(control, 30, (other, "F"), "")))
                 .await?;
-            assert!(ack.contains(IN_PART), "{other}: {ack}");
-            assert!(!listed_as(&queue, FINAL).await?.is_empty(), "{other}");
+            assert!(ack.contains(IN_PART), "{how}, {other}: {ack}");
+            assert!(
+                !listed_as(&queue, FINAL).await?.is_empty(),
+                "{how}, {other}"
+            );
             let held = laboratory.compositions().await?.concat();
-            assert!(held.contains("S. aureus"), "{other}: {held}");
+            assert!(held.contains("S. aureus"), "{how}, {other}: {held}");
         }
         laboratory
-            .taken(&apart(&coded("ORU-5", 40, ("EC^E. coli^L", "C"), "")))
+            .taken(&sent(&coded("ORU-5", 40, ("EC^E. coli^L", "C"), "")))
             .await?;
         let held = laboratory.compositions().await?.concat();
         assert!(held.contains("E. coli"), "a correction is made: {held}");

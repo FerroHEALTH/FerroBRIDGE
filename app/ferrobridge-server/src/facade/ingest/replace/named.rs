@@ -83,11 +83,12 @@ fn numbers(resource: &Value) -> impl Iterator<Item = &Value> {
 
 /// Returns what is said when `sent`, an update by `program` of the entry `target` of
 /// `standing`, names no order and `read`, what that entry alone reads as, gives the number of one.
+/// When the update `is_another` medicine, that number is not one to send with it.
 pub(super) fn left_out(
     program: &Loaded,
     (standing, target): (&CanonicalComposition, &Entry),
     read: Option<&Value>,
-    sent: Sent<'_>,
+    (sent, is_another): (Sent<'_>, bool),
 ) -> Option<Warning> {
     let read = read?;
     let own = Own::of(standing.value(), target.item(standing)?);
@@ -97,7 +98,12 @@ pub(super) fn left_out(
         let about = String::from("number of the order");
         let kind = program.program().resource().as_str();
         let at = Location::default().with_fhir(format!("{kind}.{BASED_ON}"));
-        Warning::new(Loss::LeftOut { about }, at)
+        let loss = if is_another {
+            Loss::LeftBehind { about }
+        } else {
+            Loss::LeftOut { about }
+        };
+        Warning::new(loss, at)
     })
 }
 

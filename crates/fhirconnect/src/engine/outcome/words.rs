@@ -101,6 +101,10 @@ impl fmt::Display for Loss {
                 f,
                 "the update leaves this element out, so the {about} is no longer in the record: send the element to keep it"
             ),
+            Self::LeftBehind { ref about } => write!(
+                f,
+                "the update is about something else than the entry was, so the {about} that belonged to it is no longer in the record: the version before still holds it"
+            ),
             Self::Unseen { ref about } => write!(
                 f,
                 "the record held {about}, which a read does not show, with what this update replaces or takes out: it is no longer in the record, and the version before still holds it. Record it again if it is still true"

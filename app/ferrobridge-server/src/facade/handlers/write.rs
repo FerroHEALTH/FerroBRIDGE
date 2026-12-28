@@ -49,6 +49,7 @@ use crate::facade::handlers::entry_plan;
 use crate::facade::handlers::read;
 use crate::facade::handlers::render;
 use crate::facade::handlers::render::Rendered;
+use crate::facade::handlers::updated;
 use crate::facade::ingest;
 use crate::facade::ingest::Ingest;
 use crate::facade::ingest::Provenance;
@@ -354,8 +355,13 @@ async fn answer(
         ))
     }));
     match (prefer, shown) {
-        (media::Prefer::Representation, Some((_, rendered))) => {
+        (media::Prefer::Representation, Some((_, mut rendered))) => {
             render::log_outcome(&rendered);
+            updated::tell(
+                &mut rendered.body,
+                program.program().resource().as_str(),
+                &written.losses,
+            );
             Ok(reply::resource(status, &rendered.body, &response_headers))
         }
         (media::Prefer::Representation, None) => {

@@ -363,7 +363,14 @@ impl Ingest<'_> {
             None => None,
         };
         let mut told = replaced.unwrap_or_default();
-        told.extend(named::left_out(program, (&standing, &target), read, sent));
+        let is_another = whole.as_ref().is_some_and(|whole| whole.is_another);
+        let left_out = (sent, is_another);
+        told.extend(named::left_out(
+            program,
+            (&standing, &target),
+            read,
+            left_out,
+        ));
         let (whole, stands) = whole.map_or_default(|whole| {
             told.extend(whole.told);
             (Some(whole.built), whole.stands)
@@ -493,11 +500,9 @@ impl Ingest<'_> {
 }
 
 /// Logs what of `told` the next version of the composition `revision` names does not hold any
-/// more, by name and never by value: the answer says it only to a client that asks for it.
+/// more, by name and place and never by value.
 fn logged(revision: &Revision<'_>, told: &[Warning]) {
-    let gone: Vec<&str> = (told.iter())
-        .filter_map(|warning| warning.loss().taken_out())
-        .collect();
+    let gone = no_longer_held(told);
     if !gone.is_empty() {
         tracing::warn!(
             version = revision.preceding.value(),
@@ -505,6 +510,17 @@ fn logged(revision: &Revision<'_>, told: &[Warning]) {
             "an update replaced this version, which holds more than the one after it"
         );
     }
+}
+
+/// Returns the name of each value in `told` that is no longer in the record, with the element of
+/// the resource it belonged to.
+fn no_longer_held(told: &[Warning]) -> Vec<String> {
+    let names = told.iter().filter_map(|warning| {
+        let about = warning.loss().no_longer_held()?;
+        let at = warning.location().fhir();
+        Some(at.map_or_else(|| about.to_owned(), |at| format!("{about} ({at})")))
+    });
+    names.collect()
 }
 
 /// Refuses an update that makes the analyte or the specimen named `path` another
@@ -653,4 +669,36 @@ fn without_uid(composition: &CanonicalComposition) -> CanonicalComposition {
         members.remove("uid");
     }
     CanonicalComposition::new(value, composition.template_id(), composition.generation())
+}
+
+#[cfg(test)]
+mod tests {
+    use fhirconnect::engine::outcome::{Location, Loss, Warning};
+
+    use super::no_longer_held;
+
+    #[test]
+    fn the_log_names_what_went_by_its_place() {
+        let about = String::from("number of the order");
+        let at = || Location::default().with_fhir("MedicationStatement.basedOn");
+        let went = [
+            Loss::LeftOut {
+                about: about.clone(),
+            },
+            Loss::LeftBehind {
+                about: about.clone(),
+            },
+            Loss::Unseen {
+                about: about.clone(),
+            },
+        ];
+        for loss in went {
+            assert_eq!(
+                vec!["number of the order (MedicationStatement.basedOn)"],
+                no_longer_held(&[Warning::new(loss, at())])
+            );
+        }
+        let stays = Warning::new(Loss::StillHeld { about }, at());
+        assert!(no_longer_held(&[stays]).is_empty(), "it is still there");
+    }
 }
