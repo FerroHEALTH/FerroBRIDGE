@@ -24,6 +24,7 @@ use super::encounter;
 use super::moments;
 use super::places;
 use super::plan::{self, Plan, Refusal};
+use super::prior::{self, Prior};
 use super::read::{self, Edit, NoVisit, Trigger, Unreadable};
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
@@ -171,6 +172,8 @@ pub struct Due {
     hour: Option<Location>,
     /// What the message does to the death of the patient.
     death: Outcome,
+    /// What the bridge holds under the number the visit had before.
+    prior: Option<Prior>,
 }
 
 impl Due {
@@ -195,6 +198,9 @@ impl Due {
             let at = Location::segment("PV1", 1).with_field(44);
             tally.notices.push((at, START_KEPT));
         }
+        if let Some(prior) = &self.prior {
+            prior.tell(tally);
+        }
         if let Some(at) = &self.hour {
             tally.notices.push((at.clone(), times::FULL_HOUR));
         }
@@ -209,6 +215,34 @@ impl Due {
             });
         }
         self.death.tell(Some(&key), tally);
+    }
+
+    /// Asks `ingest` whether the visit the message names as the one before is one of the
+    /// patient of `bundle`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Fault`] when the state or the record cannot be read.
+    pub async fn look_at_prior(
+        &mut self,
+        facade: &Facade,
+        ingest: &Ingest<'_>,
+        bundle: &Value,
+    ) -> Result<(), Fault> {
+        if let Some(prior) = self.prior.take() {
+            let patient = resource(bundle, "Patient").map(|(_, patient)| patient);
+            self.prior = Some(prior.of_patient(facade, ingest, patient).await?);
+        }
+        Ok(())
+    }
+
+    /// Returns what the failures queue lists of a visit that was to be ended, once this
+    /// message ends or cancels it.
+    #[must_use]
+    pub fn settles(&self) -> Vec<String> {
+        let next = self.next.iter();
+        let is_over = next.filter(|next| !prior::is_open(next));
+        is_over.map(|_| prior::to_be_ended(&self.key)).collect()
     }
 
     /// Adds the visit number to the identifiers of the sending system, and what
@@ -452,12 +486,18 @@ pub async fn due(
             Issuer::Sender { application, .. } => Some(application.to_owned()),
         },
     };
+    let before = read::prior(message, issuer, sender.1);
     let key = Key::of::<VisitRecord>(facade.store(), issuer, number);
     let held = placed::read::<VisitRecord>(facade.store(), &key).await?;
-    if matches!(trigger, Trigger::Reclass { .. })
+    let mut prior = None;
+    if let Trigger::Reclass { admits } = trigger
         && let Some(field) = read::renumbered(message, held.is_some())
     {
-        return Err(Fault::Refused(Refusal::Renumbered(field)));
+        let Some((issuer, number)) = before.filter(|_| admits && field == read::PRIOR_VISIT) else {
+            return Err(Fault::Refused(Refusal::Renumbered(field)));
+        };
+        let key = Key::of::<VisitRecord>(facade.store(), issuer, number);
+        prior = Prior::held(facade, key).await?;
     }
     let mut said = read::said(message, trigger, zones)?;
     let ward = encounter::visit_field(message, 3).map(|place| encounter::parts(message, place));
@@ -482,6 +522,7 @@ pub async fn due(
         elsewhere: None,
         hour: None,
         death,
+        prior,
     };
     let written = held
         .as_ref()
@@ -548,7 +589,7 @@ async fn unshared((facade, client): (&Facade, &CdrClient), held: &Held) -> Resul
 }
 
 /// Returns the id and the place of the stored `encounter`.
-async fn bound(
+pub(super) async fn bound(
     facade: &Facade,
     encounter: Option<&str>,
 ) -> Result<(FhirResourceId, CompositionBinding), Fault> {

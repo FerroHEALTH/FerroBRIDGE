@@ -768,9 +768,6 @@ impl Face {
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
-        let mut settings = self.facade.settings().clone();
-        settings.ehr_policy = mllp.policy().unwrap_or(settings.ehr_policy);
-        settings.subject = settings.subject.accepting(mllp.domains());
         let ready = Ready {
             bundle,
             underway: Arc::new(Held::new(
@@ -784,7 +781,7 @@ impl Face {
                 key,
             },
             event: patient.registration,
-            settings,
+            settings: self.settings_of(mllp),
             responsible,
             beside,
             faults,

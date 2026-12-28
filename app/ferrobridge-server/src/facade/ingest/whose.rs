@@ -10,11 +10,14 @@
 //! is their own again. What changes nothing goes into the EHR of the current
 //! pseudonym. No specification governs this: our own design.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use fhir_types::codec::Value;
 use http::StatusCode;
+use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use secrecy::ExposeSecret as _;
 
 use super::refusal::{ehr_refusal, store_refusal, stored_identifier};
 use super::{Cause, Ingest, Mapped, Refused};
@@ -32,6 +35,11 @@ pub enum Touch {
     Change,
     /// It is deleted, with all it holds.
     Withdrawal,
+}
+
+/// Whether `one` and `other` are the same number of the same domain.
+fn is_one_number(one: &SourceIdentifier, other: &SourceIdentifier) -> bool {
+    one.system() == other.system() && one.value().expose_secret() == other.value().expose_secret()
 }
 
 /// Returns the refusal of `entry`, which updates a resource of another person.
@@ -191,20 +199,12 @@ impl Ingest<'_> {
             return Ok(());
         }
         let named = self.person_of(self.subject_of(patient)?).await?;
-        let identity = self.settings.subject.identity();
         let mut is_anothers = false;
         for number in &numbers {
-            match identity.recorded(number, &self.on_behalf).await {
-                Ok(Some(person)) if person.current() == named.person.current() => {
-                    if what == Touch::Change {
-                        return Ok(());
-                    }
-                }
-                Ok(Some(_)) => is_anothers = true,
-                Err(error) if error.transient() => return Err(refused(&error)),
-                // NOTE: no specification governs this: our own design; a number that names
-                // nobody says nothing of whose the composition is.
-                Ok(None) | Err(_) => {}
+            match self.is_number_of(&named, number).await? {
+                Some(true) if what == Touch::Change => return Ok(()),
+                Some(false) => is_anothers = true,
+                Some(true) | None => {}
             }
         }
         if !is_anothers {
@@ -217,6 +217,81 @@ impl Ingest<'_> {
         } else {
             Ok(())
         }
+    }
+
+    /// Returns whether `number` names the person `named` now, `None` when it names nobody.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of an identity source that does not answer.
+    async fn is_number_of(
+        &self,
+        named: &Named,
+        number: &SourceIdentifier,
+    ) -> Result<Option<bool>, Refused> {
+        let identity = self.settings.subject.identity();
+        match identity.recorded(number, &self.on_behalf).await {
+            Ok(Some(person)) => Ok(Some(person.current() == named.person.current())),
+            Err(error) if error.transient() => Err(refused(&error)),
+            // NOTE: no specification governs this: our own design; a number that names nobody
+            // says nothing of whose the composition is.
+            Ok(None) | Err(_) => Ok(None),
+        }
+    }
+
+    /// Returns those of the version `containers` in the record of `patient` whose numbers
+    /// all name another person now, as [`Ingest::is_of_the_patient`] tells it of a change.
+    ///
+    /// Each number is asked about once, so a long list costs no question for each entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of a store or an identity source that does not answer.
+    pub async fn of_another(
+        &self,
+        patient: &Value,
+        containers: BTreeSet<String>,
+    ) -> Result<BTreeSet<String>, Refused> {
+        let mut numbered = Vec::new();
+        for container in containers {
+            let numbers = self.store.numbers_of(&container).await;
+            let numbers = numbers.map_err(|error| store_refusal(&error))?;
+            if !numbers.is_empty() {
+                numbered.push((container, numbers));
+            }
+        }
+        let mut others = BTreeSet::new();
+        if numbered.is_empty() {
+            return Ok(others);
+        }
+        let named = self.person_of(self.subject_of(patient)?).await?;
+        let mut asked: Vec<(SourceIdentifier, Option<bool>)> = Vec::new();
+        for (container, numbers) in numbered {
+            let mut said = Vec::new();
+            for number in &numbers {
+                let known = asked.iter().find(|(one, _)| is_one_number(one, number));
+                said.push(if let Some((_, known)) = known {
+                    *known
+                } else {
+                    let found = self.is_number_of(&named, number).await?;
+                    asked.push((number.clone(), found));
+                    found
+                });
+            }
+            if said.contains(&Some(false)) && !said.contains(&Some(true)) {
+                others.insert(container);
+            }
+        }
+        if others.is_empty() {
+            return Ok(others);
+        }
+        let of_others = asked.into_iter().filter(|(_, found)| *found == Some(false));
+        let of_others: Vec<SourceIdentifier> = of_others.map(|(number, _)| number).collect();
+        let undismissed = self.store.came_under(&of_others).await;
+        let undismissed = undismissed.map_err(|error| store_refusal(&error))?;
+        let undismissed: BTreeSet<String> = undismissed.into_iter().map(|(_, one)| one).collect();
+        others.retain(|container| undismissed.contains(container));
+        Ok(others)
     }
 
     /// Refuses the changes and the withdrawals this makes for `patient` while a person has

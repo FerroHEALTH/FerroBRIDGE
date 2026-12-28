@@ -60,6 +60,10 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
             "vaccination-awaits-move",
             "this vaccination was not stored: one with the same order number (ORC-3), or the same vaccine (RXA-5), lot (RXA-15) and time (RXA-3), and other content stands in the record of another person since a merge that was undone. Move that one to this patient first (failures queue, lane Patient record), then send this one again",
         ),
+        Why::OfAnother => (
+            "vaccination-awaits-decision",
+            "this vaccination was not stored: one with the same order number (ORC-3), or the same vaccine (RXA-5), lot (RXA-15) and time (RXA-3), stands in the record of this patient and belongs to another person since a merge that was undone. Decide first in whose record that one belongs (failures queue, lane Patient record), then send this one again",
+        ),
         Why::DocumentTime => (
             "document-time-left-out",
             "this version of the document was not stored, and the one stored before is unchanged: that one states when the document was made and this one names no time (TXA-4, TXA-6): send it again with the time",
@@ -112,7 +116,9 @@ pub(super) fn waited_for(why: Why, earlier: Option<&Sent>) -> (&'static str, Str
 /// be sent again as it is, `AE` for any other.
 pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
     let (code, error) = match refusal.why {
-        Why::Busy | Why::Unfinished | Why::AwaitsMove => (Code::Reject, ErrorCode::Application),
+        Why::Busy | Why::Unfinished | Why::AwaitsMove | Why::OfAnother => {
+            (Code::Reject, ErrorCode::Application)
+        }
         Why::DocumentNumber | Why::VaccinationNumber | Why::InPart => {
             (Code::Error, ErrorCode::DuplicateKeyIdentifier)
         }
@@ -173,6 +179,9 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
         }
         Note::UnsureAway => {
             "this vaccination is stored, and one that may be the same stands in the record of another person since a merge that was undone: once that one was moved to this patient (failures queue, lane Patient record), look whether they are one"
+        }
+        Note::UnsureOfAnother => {
+            "this vaccination is stored, and one that may be the same stands in the record of this patient and belongs to another person since a merge that was undone: once somebody decided about that one (failures queue, lane Patient record), look whether they are one"
         }
         Note::AnotherWriter => {
             "this document names more than one person who wrote it (TXA-9): the first is stored as its author, and this name is not stored"

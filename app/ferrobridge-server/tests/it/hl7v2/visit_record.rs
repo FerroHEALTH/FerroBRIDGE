@@ -16,6 +16,7 @@ mod draft;
 mod moved;
 mod opened;
 mod registered;
+mod renumbered;
 mod told;
 mod untold;
 

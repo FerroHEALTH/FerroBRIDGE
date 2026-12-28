@@ -226,6 +226,9 @@ pub fn trigger(message: &Message) -> Option<Trigger> {
     }
 }
 
+/// The field of MRG with the number the visit had before.
+pub(super) const PRIOR_VISIT: usize = 5;
+
 /// The events of a visit that the bridge does not take (HL7 v2.5.1 §3.3): what is
 /// planned or pending, a leave, the tracking of a patient, a change of a doctor alone,
 /// and the cancels of these.
@@ -251,8 +254,8 @@ pub(super) fn is_not_taken(message: &Message) -> bool {
 pub fn renumbered(message: &Message, is_known: bool) -> Option<usize> {
     let of = |id: &str, field: usize| segment(message, id).and_then(|one| one.text(field));
     let visit = of("PV1", 19);
-    if let Some(prior) = of("MRG", 5) {
-        return (Some(prior) != visit).then_some(5);
+    if let Some(prior) = of("MRG", PRIOR_VISIT) {
+        return (Some(prior) != visit).then_some(PRIOR_VISIT);
     }
     let prior = of("MRG", 3).filter(|_| !is_known)?;
     let is_its_own = [visit, of("PID", 18)].contains(&Some(prior));
@@ -279,28 +282,50 @@ pub fn number<'a>(
         Some("P") => return Err(NoVisit::Planned),
         _ => {}
     }
-    let number = visit
-        .field(19)
-        .and_then(|field| field.repetitions().first())
-        .ok_or(NoVisit::Unnumbered)?;
+    let (issuer, id) = identified(visit, 19).ok_or(NoVisit::Unnumbered)?;
+    let sender = Issuer::Sender {
+        application,
+        facility,
+    };
+    Ok((of_facility(issuer, facility).unwrap_or(sender), id))
+}
+
+/// Returns the number a visit had before `message` gave it the one in PV1-19 (MRG-5), with
+/// who assigned it: `issuer`, that of PV1-19, when the field names nobody.
+#[must_use]
+pub fn prior<'a>(
+    message: &'a Message,
+    issuer: Issuer<'a>,
+    facility: &'a str,
+) -> Option<(Issuer<'a>, &'a str)> {
+    let (named, id) = identified(segment(message, "MRG")?, PRIOR_VISIT)?;
+    Some((of_facility(named, facility).unwrap_or(issuer), id))
+}
+
+/// Who assigned a number, as its field names them.
+type Named<'a> = (Option<&'a str>, Option<(&'a str, &'a str)>);
+
+/// Returns the issuer `named`, a namespace being one of `facility`; `None` when the field
+/// names nobody.
+fn of_facility<'a>((namespace, universal): Named<'a>, facility: &'a str) -> Option<Issuer<'a>> {
+    match (namespace, universal) {
+        (_, Some((id, kind))) => Some(Issuer::Universal { id, kind }),
+        (Some(id), None) => Some(Issuer::Namespace { id, facility }),
+        (None, None) => None,
+    }
+}
+
+/// Returns the first number in `field` of `segment` with who assigned it, `None` when it
+/// holds none.
+fn identified(segment: &Segment, field: usize) -> Option<(Named<'_>, &str)> {
+    let number = segment.field(field)?.repetitions().first()?;
     let part = |component: usize, subcomponent: usize| {
         number
             .component(component)
             .and_then(|component| component.subcomponent(subcomponent))
     };
-    let id = part(1, 1).ok_or(NoVisit::Unnumbered)?;
-    let issuer = match (part(4, 1), part(4, 2)) {
-        (_, Some(id)) => Issuer::Universal {
-            id,
-            kind: part(4, 3).unwrap_or_default(),
-        },
-        (Some(id), None) => Issuer::Namespace { id, facility },
-        (None, None) => Issuer::Sender {
-            application,
-            facility,
-        },
-    };
-    Ok((issuer, id))
+    let universal = part(4, 2).map(|id| (id, part(4, 3).unwrap_or_default()));
+    Some(((part(4, 1), universal), part(1, 1)?))
 }
 
 /// Returns what `message`, whose trigger is `trigger`, states about its
