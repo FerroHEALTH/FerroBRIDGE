@@ -42,6 +42,12 @@ const OVERTAKEN: &str = "a later message brought the patient back to the visit o
 /// What the sender is told of one the bridge does not hold.
 const NOT_HELD: &str = "the patient is stored under the visit of PV1-19, and this receiver holds no visit of this patient under the number before (MRG-5), so none is ended: when that visit was sent here under another number, send an A03 for it";
 
+/// The reason code of a visit before that is of another patient.
+const OF_ANOTHER: &str = "visit-before-of-another-patient";
+
+/// What the sender is told of one that stands open under another patient.
+const ANOTHERS: &str = "the patient is stored under the visit of PV1-19, and this receiver holds no visit of this patient under the number before (MRG-5): the visit open under it is of another patient, so it is not ended. When the two are one person, send the merge of the two patient numbers (A40); else correct the patient number (PID-3) or MRG-5";
+
 /// What the sender of an A06 is told that names the account before alone.
 const OF_ACCOUNT: &str = "this receiver did not know the visit of PV1-19, so the admission opens it. A visit is not found by its account (MRG-3): when the patient was here under another visit number, send an A03 for that visit, with the time it ended";
 
@@ -63,6 +69,8 @@ enum Before {
     Overtaken,
     /// One that is over already.
     Over,
+    /// An open one in the record of another patient.
+    OfAnother(Key),
     /// None of this patient.
     NotHeld,
     /// The message names the account before (MRG-3) alone.
@@ -143,9 +151,9 @@ impl Prior {
         })
     }
 
-    /// Returns this visit as one that stands in a record of the patient of `bundle`, and as
-    /// one the bridge does not hold when it stands in none: a number can be mistyped, and
-    /// nobody is asked to end the visit of another patient.
+    /// Returns this visit as one that stands in a record of the patient of `bundle`, or as
+    /// one of another patient: a number can be mistyped or a merge can be missing, so a
+    /// person looks, and nobody is asked to end that visit.
     ///
     /// # Errors
     ///
@@ -176,7 +184,7 @@ impl Prior {
         } = self.before
         {
             self.before = match bound(facade, Some(&encounter)).await {
-                Ok((id, binding)) if !own.contains(&binding.ehr(&id)?) => Before::NotHeld,
+                Ok((id, binding)) if !own.contains(&binding.ehr(&id)?) => Before::OfAnother(key),
                 Ok(_) if is_overtaken => Before::Overtaken,
                 Ok((_, binding)) => Before::Stands(key, binding.versioned_object_uid),
                 Err(Fault::Gone) => Before::NotHeld,
@@ -192,7 +200,7 @@ impl Prior {
         !matches!(self.before, Before::Overtaken | Before::Account)
     }
 
-    /// Notes in `tally` that a visit has to be ended, or that the bridge holds none before.
+    /// Notes in `tally` that a visit has to be ended, or that the bridge holds none of the patient before.
     /// `opened` is the visit of the message when that opens it.
     pub(super) fn tell(&self, opened: Option<&Key>, tally: &mut Tally) {
         let at = |field| Location::segment("MRG", 1).with_field(field);
@@ -206,6 +214,16 @@ impl Prior {
                 return;
             }
             (Before::Over, _) | (Before::Overtaken, None) => return,
+            (Before::OfAnother(key), _) => {
+                tally.notices.push((at(PRIOR_VISIT), ANOTHERS));
+                tally.open.push(Open {
+                    key: format!("{}/of-another-patient", key.claim()),
+                    code: OF_ANOTHER,
+                    reason: ANOTHERS.into(),
+                    composition: None,
+                });
+                return;
+            }
             (Before::Overtaken, Some(key)) => (key, None, OVERTAKEN),
             (Before::Stands(key, composition), _) => {
                 let why = if self.admits {

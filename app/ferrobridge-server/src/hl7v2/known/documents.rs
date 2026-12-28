@@ -24,7 +24,7 @@ use super::{
 };
 use crate::facade::Facade;
 use crate::facade::ingest::whose::Touch;
-use crate::facade::ingest::{Cause, Ingest, Refused};
+use crate::facade::ingest::{Cause, Ingest};
 use crate::hl7v2::author::is_same;
 use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::correction::patient::{awaits, is_its_own};
@@ -199,9 +199,8 @@ fn other_signers(header: &Segment) -> impl Iterator<Item = Location> + '_ {
         })
 }
 
-/// Returns the refusal of a letter that comes under the number of one that `stands` where a
-/// person has to decide in whose record it belongs, listed for one or not yet; `None` when
-/// nobody has to.
+/// Whether a letter comes under the number of one that `stands` where a person has to decide
+/// in whose record it belongs, listed for one or not yet.
 ///
 /// # Errors
 ///
@@ -210,18 +209,18 @@ async fn undecided(
     ingest: &Ingest<'_>,
     bundle: &Value,
     stands: &Stands,
-) -> Result<Option<Refused>, Unsettled> {
+) -> Result<bool, Unsettled> {
     let judged = match stands {
         Stands::Here(update) => {
             let container = update.binding.container(&update.id)?;
             is_its_own((ingest, bundle), (&container, Touch::Change)).await
         }
         Stands::Elsewhere(container) => awaits(ingest, bundle, container).await,
-        Stands::Nowhere => return Ok(None),
+        Stands::Nowhere => return Ok(false),
     };
     match judged {
-        Ok(()) => Ok(None),
-        Err(refused) if refused.cause() == Some(Cause::AwaitsDecision) => Ok(Some(refused)),
+        Ok(()) => Ok(false),
+        Err(refused) if refused.cause() == Some(Cause::AwaitsDecision) => Ok(true),
         Err(refused) => Err(Unsettled::Upstream(refused)),
     }
 }
@@ -277,14 +276,14 @@ impl<'f> Settling<'f> {
         let mut record = said(facade.store(), message, zones);
         let (_, held) = row::<Documents>(facade, &key).await?;
         let mut elsewhere = false;
-        let mut waits = None;
+        let mut waits = false;
         if !held.documents.is_empty() {
             let ehrs = ehrs_of(ingest, bundle, run).await?;
             for document in held.documents {
                 let stands = stands(facade, (DOCUMENT, &document.reference), &ehrs).await?;
-                if let Some(refused) = undecided(ingest, bundle, &stands).await? {
+                if undecided(ingest, bundle, &stands).await? {
                     // The patient can have a letter of their own under the number too.
-                    waits = Some(refused);
+                    waits = true;
                     continue;
                 }
                 let update = match stands {
@@ -315,10 +314,9 @@ impl<'f> Settling<'f> {
                 }
             }
         }
-        if self.next.is_none()
-            && let Some(refused) = waits
-        {
-            return Err(Unsettled::Upstream(refused));
+        if self.next.is_none() && waits {
+            let why = Why::DocumentWaits;
+            return Err(Unsettled::Refused(Box::new(Refusal::new(why, at))));
         }
         if elsewhere {
             self.notes.push((at.clone(), Note::OtherPatient));

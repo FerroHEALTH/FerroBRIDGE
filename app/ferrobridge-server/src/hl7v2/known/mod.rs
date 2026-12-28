@@ -90,6 +90,9 @@ pub enum Why {
     /// A vaccination has the order number, or the vaccine, lot and time, of one that stands
     /// in the record of its patient and is of another person since a merge was undone.
     OfAnother,
+    /// A document has the number of one of which a person has to decide in whose record
+    /// it belongs, since a merge was undone.
+    DocumentWaits,
     /// A new version of a document leaves out the time the one that stands states.
     DocumentTime,
     /// An allergy stands with a change somebody else made. It refuses no message.

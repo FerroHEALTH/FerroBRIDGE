@@ -173,7 +173,9 @@ async fn a_letter_of_another_person_is_not_changed_before_the_check() -> Result<
         ("M-5", "DI", PATIENT),
     ] {
         let message = letter(control, status).replace(PATIENT, patient);
-        waits(&send(&running, &message).await?, "separated again");
+        let answer = send(&running, &message).await?;
+        waits(&answer, "separated again");
+        waits(&answer, "TXA^1^12");
     }
     assert_eq!(vec![1], stored(&running).await?, "the letter is unchanged");
     let own = running

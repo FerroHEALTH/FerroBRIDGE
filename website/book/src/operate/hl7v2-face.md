@@ -798,7 +798,11 @@ MRG-5 of the A06. The bridge does not join two visits:
   that is over.
 - The bridge cannot end the visit itself. Who reads the queue asks the sender for the A03. A dismissed
   entry leaves the visit open, and nothing tells of it any more.
-- When the bridge holds no visit of this patient under MRG-5, the warning says that. When MRG-5
+- When the bridge holds no visit of this patient under MRG-5, the warning says that. When an open
+  visit of another patient has that number, the failures queue lists it as
+  `visit-before-of-another-patient`: a merge (A40) of the two patient numbers is missing, or PID-3
+  or MRG-5 is wrong. Dismiss the entry once the sender has corrected it.
+- When MRG-5
   names no authority, that of PV1-19 is taken. The same number of two authorities is two visits.
 - HL7 v2.5.1 §3.3.6 names the prior account for this message (MRG-3), and not the prior visit. An A06
   with MRG-3 alone, whose PV1-19 is unknown here, opens the visit too. A visit is not found by its
