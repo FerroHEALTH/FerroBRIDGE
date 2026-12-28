@@ -33,6 +33,17 @@ fn coded(control: &str, minute: u8, (value, status): (&str, &str), kind: &str) -
     }
 }
 
+/// Returns `message` with each result in a group of its own (OBX-4), so that none can be about the
+/// code beside it.
+fn apart(message: &str) -> String {
+    let mut message = message.to_owned();
+    for (place, code) in [(1, POTASSIUM), (2, SODIUM)] {
+        let test = format!("|{code}^Synthetic {code}^LN|");
+        message = message.replacen(&format!("{test}|"), &format!("{test}{place}|"), 1);
+    }
+    message
+}
+
 impl Laboratory {
     /// Sends `message`, which is accepted, and returns the answer.
     async fn taken(&self, message: &str) -> Result<String, Box<dyn Error>> {
@@ -52,11 +63,11 @@ async fn a_code_with_and_without_l_is_one_value() -> Result<(), Box<dyn Error>> 
             return Ok(());
         };
         laboratory
-            .taken(&coded("ORU-1", 10, (first, "F"), ""))
+            .taken(&apart(&coded("ORU-1", 10, (first, "F"), "")))
             .await?;
         let before = laboratory.report_versions().await?;
         let ack = laboratory
-            .taken(&coded("ORU-2", 20, (next, "F"), ""))
+            .taken(&apart(&coded("ORU-2", 20, (next, "F"), "")))
             .await?;
         assert!(!ack.contains(IN_PART), "{first}, {next}: {ack}");
         assert_eq!(before, laboratory.report_versions().await?, "{next}");
@@ -65,7 +76,7 @@ async fn a_code_with_and_without_l_is_one_value() -> Result<(), Box<dyn Error>> 
         // Another organism is another value, however its code is named.
         for (control, other) in [("ORU-3", "EC^E. coli^L"), ("ORU-4", "EC^E. coli")] {
             let ack = laboratory
-                .taken(&coded(control, 30, (other, "F"), ""))
+                .taken(&apart(&coded(control, 30, (other, "F"), "")))
                 .await?;
             assert!(ack.contains(IN_PART), "{other}: {ack}");
             assert!(!listed_as(&queue, FINAL).await?.is_empty(), "{other}");
@@ -73,7 +84,7 @@ async fn a_code_with_and_without_l_is_one_value() -> Result<(), Box<dyn Error>> 
             assert!(held.contains("S. aureus"), "{other}: {held}");
         }
         laboratory
-            .taken(&coded("ORU-5", 40, ("EC^E. coli^L", "C"), ""))
+            .taken(&apart(&coded("ORU-5", 40, ("EC^E. coli^L", "C"), "")))
             .await?;
         let held = laboratory.compositions().await?.concat();
         assert!(held.contains("E. coli"), "a correction is made: {held}");
@@ -206,10 +217,10 @@ async fn a_coded_value_that_is_held_back_is_never_called_stored() -> Result<(), 
     };
     let kind = "WANG^Wangslijmvlies";
     laboratory
-        .taken(&coded("ORU-1", 10, ("NEG", "F"), kind))
+        .taken(&apart(&coded("ORU-1", 10, ("NEG", "F"), kind)))
         .await?;
     let ack = laboratory
-        .taken(&coded("ORU-2", 20, ("POS", "F"), kind))
+        .taken(&apart(&coded("ORU-2", 20, ("POS", "F"), kind)))
         .await?;
     assert!(ack.contains(IN_PART), "{ack}");
     let errors = segments(&ack, "ERR");
@@ -221,5 +232,29 @@ async fn a_coded_value_that_is_held_back_is_never_called_stored() -> Result<(), 
         return Err(format!("the specimen type is told: {ack}").into());
     };
     assert!(one.contains("SPM^1^4") && !one.contains("OBX^"), "{one}");
+    Ok(())
+}
+
+/// Without a sub-ID (OBX-4) the other results of the order can be about the code, as an
+/// antibiogram is about its organism, so they are held back with it and nothing is left to store.
+#[tokio::test]
+async fn another_code_in_an_order_without_groups_holds_back_the_whole_order()
+-> Result<(), Box<dyn Error>> {
+    let Some((laboratory, _queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    laboratory
+        .taken(&coded("ORU-1", 10, ("NEG", "F"), ""))
+        .await?;
+    let message = coded("ORU-2", 20, ("POS", "F"), "");
+    let ack = laboratory.serving.send(message.as_bytes()).await?;
+    assert!(ack.contains("MSA|AE|"), "{ack}");
+    assert!(ack.contains("OBX^1^11"), "the value is named: {ack}");
+    assert!(!ack.contains(IN_PART), "{ack}");
+    let held = laboratory.compositions().await?.concat();
+    assert!(
+        held.contains("\"NEG\"") && !held.contains("\"POS\""),
+        "{held}"
+    );
     Ok(())
 }
