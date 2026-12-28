@@ -217,11 +217,50 @@ async fn the_words_of_a_test_that_gives_none_are_its_comment() -> Result<(), Box
 }
 
 #[tokio::test]
+async fn words_that_begin_with_a_number_or_are_typed_as_one_are_its_comment()
+-> Result<(), Box<dyn Error>> {
+    for (is_text, words) in [
+        (true, "3+ haemolysis"),
+        (true, ">2 h old"),
+        (true, "24h oud"),
+        (true, "2+ lipaemic"),
+        (false, "HAEMOLYSED"),
+    ] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        let results = [(SODIUM, "128", "F"), (POTASSIUM, words, "X")];
+        let sent = potassium("ORU-1", 10, &results);
+        if is_text {
+            laboratory.worded(sent, "AA").await?;
+        } else {
+            laboratory.accepted(sent).await?;
+        }
+        assert_eq!(
+            vec![
+                line(POTASSIUM, false, "Cancelled"),
+                line(SODIUM, true, "Final")
+            ],
+            laboratory.lines().await?.1,
+            "{words}"
+        );
+        let held = laboratory.held().await?;
+        assert!(held.contains(words), "{words}: {held}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn words_take_no_final_value_away_and_a_number_is_none() -> Result<(), Box<dyn Error>> {
     let Some(laboratory) = Laboratory::open().await? else {
         return Ok(());
     };
-    for (control, value) in [("ORU-1", "5.4"), ("ORU-2", "<5")] {
+    for (control, value) in [
+        ("ORU-1", "5.4"),
+        ("ORU-2", "<5"),
+        ("ORU-5", "5.4 mmol/L"),
+        ("ORU-6", "5.4 mmol/L HH"),
+    ] {
         let number = [(SODIUM, "128", "F"), (POTASSIUM, value, "X")];
         let ack = laboratory
             .worded(potassium(control, 10, &number), "AE")

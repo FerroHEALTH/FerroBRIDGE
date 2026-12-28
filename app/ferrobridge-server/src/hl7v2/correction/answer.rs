@@ -96,7 +96,7 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
         ),
         Why::WhichDevice => (
             "correction-ambiguous",
-            "this change was not made and what stands was not changed: several devices (OBX-18) have a result of this test, and nothing says which of them this one is about: let the laboratory send it with the device in OBX-18",
+            "this change was not made and what stands was not changed: several devices (OBX-18) have a result of this test, or an earlier release stored its lines without saying whose they are, and nothing says which of them this one is about: let the laboratory send it with the device in OBX-18",
         ),
         Why::ValueLeftOut => (
             "result-value-left-out",

@@ -8,7 +8,8 @@
 //! laboratories write the reason, such as "HAEMOLYSED", where the value stands. The
 //! words contradict nothing, so the test stands without a value and they are stored
 //! as a comment of it. A number beside `X` can be the result all the same: such a
-//! message is refused ([`crate::hl7v2::status`]). No specification says what a
+//! message is refused ([`crate::hl7v2::status`]). In doubt they are words: a comment
+//! shows all that was sent, and a refusal hides the other results of the message. No specification says what a
 //! receiver does with either: our own design, which reads no word of any language.
 
 use std::collections::BTreeMap;
@@ -29,6 +30,10 @@ const VALUE: usize = 5;
 
 /// The fields that judge a value: the reference range and the flags.
 const OF_A_VALUE: [usize; 2] = [7, 8];
+
+/// The flags that can stand behind a number.
+// NOTE: HL7 table 0078: below and above the normal and the critical limits, abnormal and normal.
+const FLAGS: [&str; 6] = ["L", "H", "LL", "HH", "A", "N"];
 
 /// What the sender is told of the words of a test that gives no result.
 pub(super) const WORDS: &str = "this test gives no result (OBX-11 `X`): its words are stored as a comment and not as a value, and a code beside them is not stored";
@@ -69,14 +74,15 @@ pub(super) fn words(message: &Message, zones: &Zones<'_>) -> BTreeMap<usize, Str
 }
 
 /// Returns the words `result` has in the place of its value, `None` for a result that does
-/// not say that there is none, and for a number or a type that is no text.
-// NOTE: HL7 v2.5.1 §7.4.2.2: OBX-2 "must be valued" unless OBX-11 is `X`, so it can be empty here.
+/// not say that there is none, for a number, and for a time, a file or a pointer.
+// NOTE: HL7 v2.5.1 §7.4.2.2 asks for OBX-2 only when OBX-11 is not `X`, so it can be empty here,
+// and a test that is set up as a number (`NM`) keeps its type beside words.
 fn words_of(result: &Segment) -> Option<String> {
     if result.text(11) != Some(ABSENT) {
         return None;
     }
     let read: fn(&Repetition) -> Option<String> = match result.text(2) {
-        None | Some("ST" | "TX" | "FT") => text_of,
+        None | Some("ST" | "TX" | "FT" | "NM" | "SN") => text_of,
         Some("CE" | "CWE" | "CNE" | "CF") => name_of,
         Some(_) => return None,
     };
@@ -111,21 +117,28 @@ fn name_of(code: &Repetition) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Whether the whole of `text` reads as a number, with or without what compares it, a unit
-/// or a flag of one letter.
+/// Whether the whole of `text` reads as a number: digits with or without what compares
+/// them, then one unit at most, attached or apart, and one of [`FLAGS`] at most. Digits and
+/// signs without a letter are one too, such as a range.
 fn is_number(text: &str) -> bool {
-    let is_sign = |one: char| one.is_whitespace() || "<>=≤≥~+-.,(".contains(one);
+    if !text.contains(char::is_alphabetic) {
+        return text.contains(char::is_numeric);
+    }
+    let is_sign = |one: char| one.is_whitespace() || "<>=≤≥~+-.,".contains(one);
     let digits = text.trim_start_matches(is_sign);
     if !digits.starts_with(char::is_numeric) {
         return false;
     }
-    let is_word = |part: &&str| {
+    let mut parts = digits.split_whitespace();
+    let is_plain = |part: &str| {
         part.chars()
-            .filter(|one| one.is_alphabetic())
-            .nth(1)
-            .is_some()
+            .all(|one| one.is_numeric() || ".,".contains(one))
     };
-    digits.split_whitespace().filter(is_word).nth(1).is_none()
+    if parts.next().is_some_and(is_plain) {
+        // The unit stands apart.
+        parts.next();
+    }
+    parts.next().is_none_or(|flag| FLAGS.contains(&flag)) && parts.next().is_none()
 }
 
 /// Whether `result` says that it has no value: its test gives none, or the value is deleted.
@@ -274,6 +287,15 @@ mod tests {
             ("ST", "one~two", "one; two"),
             ("CWE", "HEM^Haemolysed^L", "Haemolysed"),
             ("CE", "HEM", "HEM"),
+            ("NM", "HAEMOLYSED", "HAEMOLYSED"),
+            ("SN", "HAEMOLYSED", "HAEMOLYSED"),
+            ("ST", "haemolysed 3+", "haemolysed 3+"),
+            ("ST", "sample 2 clotted", "sample 2 clotted"),
+            ("ST", "3+ haemolysis", "3+ haemolysis"),
+            ("NM", "3+ haemolysis", "3+ haemolysis"),
+            ("ST", ">2 h old", ">2 h old"),
+            ("ST", "24h oud", "24h oud"),
+            ("ST", "2+ lipaemic", "2+ lipaemic"),
         ] {
             let message = report(&[("NM", "A", "128", "", "F"), (kind, "B", value, "", "X")]);
             assert_eq!(
@@ -296,11 +318,13 @@ mod tests {
             ("ST", "-1,5"),
             ("ST", "5.4 mmol/L"),
             ("ST", "5.4 mmol/L H"),
-            ("ST", "5 x 10^9"),
+            ("ST", "5.4 mmol/L HH"),
+            ("ST", "5.4mmol/L"),
+            ("ST", "3+"),
+            ("SN", "^2^-^3"),
             ("", "5.4"),
             ("CWE", "5.4^5.4 mmol/L^L"),
             ("ST", "HAEMOLYSED~5.4"),
-            ("NM", "HAEMOLYSED"),
             ("TS", "20260925"),
         ] {
             let message = report(&[(kind, "A", value, "", "X")]);

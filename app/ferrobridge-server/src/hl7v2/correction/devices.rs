@@ -151,10 +151,11 @@ fn second<'r>(
     (standing, gone): (&[&'r Stored], &[&'r Stored]),
 ) -> Result<Option<&'r Stored>, Unsettled> {
     let said = &unit.said;
-    // NOTE: no specification governs this: our own design; a row of an earlier release holds the
-    // lines of two devices as one result, and nothing tells it from the lines of one.
+    // NOTE: no specification governs this: our own design; nothing in a row of an earlier release
+    // tells the lines of two devices from those of one.
     let mut in_parts = (standing.iter())
-        .filter(|stored| stored.nodes.len() > 1 && stored.mark.is_of_another_device(&said.mark));
+        .filter(|stored| !stored.of_one_device && stored.nodes.len() > 1)
+        .filter(|stored| stored.mark.is_of_another_device(&said.mark));
     if said.status.corrects() && in_parts.next().is_some() {
         return Err(unclear(unit, standing));
     }
@@ -331,6 +332,11 @@ mod tests {
 
     /// The report `units` left.
     fn report(units: Vec<Unit>) -> Report {
+        report_of(units, true)
+    }
+
+    /// The report `units` left, in a row of an earlier release unless it `is_new`.
+    fn report_of(units: Vec<Unit>, is_new: bool) -> Report {
         let stored = |unit: Unit| Stored {
             what: unit.said.what,
             apart: unit.said.apart,
@@ -344,6 +350,7 @@ mod tests {
             corrected: None,
             at: None,
             told: None,
+            of_one_device: is_new,
             nodes: vec![String::from("node"); unit.segments.len()],
         };
         Report {
@@ -459,12 +466,15 @@ mod tests {
     }
 
     #[test]
-    fn a_correction_of_another_device_leaves_a_result_in_parts() {
-        let mut first = unit(("A", "F", "5.4"), false);
-        first.segments.push(2);
-        let stands = [report(vec![first])];
-        assert!(meant(&stands, vec![unit(("B", "C", "4.5"), false)]).is_err());
-        assert!(meant(&stands, vec![unit(("A", "C", "4.5"), false)]).is_ok());
+    fn a_correction_of_another_device_leaves_an_old_result_in_parts() {
+        for is_new in [true, false] {
+            let mut first = unit(("A", "F", "5.4"), false);
+            first.segments.push(2);
+            let stands = [report_of(vec![first], is_new)];
+            let of = |device| meant(&stands, vec![unit((device, "C", "4.5"), false)]);
+            assert_eq!(is_new, of("B").is_ok(), "a rerun on another device");
+            assert!(of("A").is_ok(), "its own device");
+        }
     }
 
     #[test]

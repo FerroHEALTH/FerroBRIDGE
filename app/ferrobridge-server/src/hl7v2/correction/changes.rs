@@ -275,6 +275,7 @@ mod tests {
             corrected: None,
             at: None,
             told: None,
+            of_one_device: true,
             nodes: Vec::new(),
         };
         let report = Report {

@@ -113,6 +113,10 @@ pub struct Stored {
     /// the one of [`Stored::at`].
     #[serde(default)]
     pub told: Option<Timestamp>,
+    /// Whether its lines are of one device, as [`Stored::mark`] names it. A row of an earlier
+    /// release does not say so: it holds the lines of two devices as one result.
+    #[serde(default)]
+    pub of_one_device: bool,
     /// The `uid` of each node of the composition that holds it; empty for a
     /// result that has a composition to itself.
     pub nodes: Vec<String>,
@@ -705,6 +709,7 @@ mod tests {
             corrected: None,
             at: None,
             told: None,
+            of_one_device: true,
             nodes: vec![(*test).to_owned()],
         };
         ResultRecord {

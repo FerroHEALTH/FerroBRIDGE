@@ -229,6 +229,7 @@ impl Settling<'_> {
                 corrected: set.corrected,
                 at: set.unit.said.at,
                 told: None,
+                of_one_device: true,
                 nodes: Vec::new(),
             };
             let Some((entry, nodes)) = found else {

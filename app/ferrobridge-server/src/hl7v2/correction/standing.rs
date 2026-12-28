@@ -343,6 +343,7 @@ mod tests {
             corrected: None,
             at: said.at,
             told: None,
+            of_one_device: true,
             nodes: Vec::new(),
         }
     }

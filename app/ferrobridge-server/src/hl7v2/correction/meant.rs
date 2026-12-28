@@ -366,6 +366,7 @@ mod tests {
                 corrected: None,
                 at: at(minute),
                 told: None,
+                of_one_device: true,
                 nodes: Vec::new(),
             }],
         }

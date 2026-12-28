@@ -392,6 +392,7 @@ mod tests {
             corrected: (said.status == Status::Corrects).then(|| String::from("corrected")),
             at: said.at,
             told: None,
+            of_one_device: true,
             nodes: Vec::new(),
         }
     }

@@ -237,3 +237,33 @@ async fn two_devices_after_one_of_them_stand_side_by_side() -> Result<(), Box<dy
     assert_eq!(vec![line(POTASSIUM, true, "Final"); 2], lines);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_culture_in_several_lines_is_corrected_by_another_device() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let text = [format!("|NM|{POTASSIUM}"), format!("|ST|{POTASSIUM}")];
+    let sent = |results| Oru { results, ..PANEL };
+    let lines = ["S. aureus", "heavy growth", "in both bottles"];
+    let culture = lines.map(|line| (POTASSIUM, line, "F"));
+    let first = lines.map(|line| by(line, "F", "BACTEC"));
+    let mut edits = vec![(text[0].as_str(), text[1].as_str())];
+    edits.extend(first.iter().map(|(from, to)| (from.as_str(), to.as_str())));
+    laboratory.accepted_edited(sent(&culture), &edits).await?;
+    assert_eq!(3, laboratory.lines().await?.1.len());
+
+    let correction = Oru {
+        results: &[(POTASSIUM, "S. epidermidis", "C")],
+        ..CORRECTED
+    };
+    let (from, to) = by("S. epidermidis", "C", "VITEK");
+    let edits = [(text[0].as_str(), text[1].as_str()), (&from, &to)];
+    laboratory.accepted_edited(correction, &edits).await?;
+    assert_eq!(
+        vec![line(POTASSIUM, true, "Corrected")],
+        laboratory.lines().await?.1,
+        "the correction takes the place of the whole"
+    );
+    Ok(())
+}
