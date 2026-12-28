@@ -659,9 +659,11 @@ does more harm. The sender is told each time one is stored, and the failures que
 `allergy-stored-in-words`. The queue has one entry for each sender and allergen as it was sent,
 whatever the number of patients. The entry names the composition of the last patient, and its history
 that of each. When the words name an allergen, dismiss the entry: it stays closed for those words of
-that sender. When they say that there is none, delete each of those allergies from the record by hand,
-and have the sender leave the severity and the reaction out. Without a terminology server no code
-is known, so then each allergen of each sender comes up once.
+that sender. When they say that there is none, delete the
+allergy from the record by hand for each patient in the history of the entry, and have the sender leave
+the severity and the reaction out. Leave the entry open until the sender has done so, and look at its
+history again meanwhile: a dismissed entry asks about no later patient. Without a terminology server no
+code is known, so then each allergen of each sender comes up once.
 
 A message without any `AL1` says nothing of the allergies sent before, so nothing is told
 of them. Two senders that state one allergy give two

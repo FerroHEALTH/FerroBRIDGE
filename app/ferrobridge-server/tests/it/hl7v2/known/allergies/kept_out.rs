@@ -569,6 +569,8 @@ async fn an_allergy_stored_in_words_is_listed_once_for_a_person() -> Result<(), 
     let named = "LAB^NORTHLAB: AL1-2, AL1-3, AL1-4, AL1-5: ";
     assert!(one.reason.starts_with(named), "{}", one.reason);
     assert!(!one.reason.contains("NKDA"), "a value: {}", one.reason);
+    let open = "a dismissed entry asks about no later patient";
+    assert!(one.reason.contains(open), "{}", one.reason);
     // Another reaction is another version of the allergy, and the same words.
     let changed = none.replace("Rash", "Hives");
     let (code, errors) = send(&running, &admission("M-3", &[&changed])).await?;
