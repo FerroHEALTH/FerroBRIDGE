@@ -11,9 +11,9 @@
 //! corrects it. No specification governs how a receiver decides it: our own
 //! design.
 
-pub(super) mod again;
-pub(super) mod status;
-pub(super) mod verified;
+pub mod again;
+pub mod status;
+pub mod verified;
 
 use std::collections::{BTreeMap, BTreeSet};
 
