@@ -185,7 +185,7 @@ mod tests {
             "OBX|4|TX|2^Plan^L||Rest.||||||F",
         ]);
         assert_eq!(lines.texts(), [vec![1, 2, 3]]);
-        assert_eq!(lines.apart(), []);
+        assert_eq!(lines.apart(), Vec::<usize>::new());
         assert_eq!(
             lines.further().into_iter().collect::<Vec<_>>(),
             [(2, 1), (3, 1)]
@@ -217,7 +217,7 @@ mod tests {
             "NTE|1||Read twice.",
             "OBX|2|TX|1^Report^L||No infiltrate.||||||F",
         ]);
-        assert_eq!(lines.texts(), []);
+        assert_eq!(lines.texts(), Vec::<Vec<usize>>::new());
         assert_eq!(lines.apart(), [2]);
     }
 

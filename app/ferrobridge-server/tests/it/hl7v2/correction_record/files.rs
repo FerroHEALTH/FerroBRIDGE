@@ -50,7 +50,7 @@ impl Laboratory {
 
     /// Returns the version of the one report with the number of its results and the
     /// media type and the data of each of its files.
-    async fn held(&self) -> Result<(String, usize, Vec<[String; 2]>), Box<dyn Error>> {
+    async fn with_files(&self) -> Result<(String, usize, Vec<[String; 2]>), Box<dyn Error>> {
         let rows = self
             .rows("SELECT c/uid/value, c FROM EHR e CONTAINS COMPOSITION c")
             .await?;
@@ -64,8 +64,8 @@ impl Laboratory {
         let mut held = Vec::new();
         for file in files {
             held.push([
-                text(file, "at0001", "/value/media_type/code_string")?,
-                text(file, "at0001", "/value/data")?,
+                text(file, "at0001", "/value/media_type/code_string")?.to_owned(),
+                text(file, "at0001", "/value/data")?.to_owned(),
             ]);
         }
         Ok((version.ok_or("a version")?.to_owned(), results.len(), held))
@@ -81,16 +81,16 @@ async fn a_file_is_stored_with_the_results_beside_it_and_once() -> Result<(), Bo
     laboratory.taken(&message).await?;
     let pdf = |data: &str| vec![["application/pdf".to_owned(), data.to_owned()]];
     let stored = (String::from("1"), 3, pdf(FIRST));
-    assert_eq!(stored, laboratory.held().await?);
+    assert_eq!(stored, laboratory.with_files().await?);
 
     laboratory.taken(&message).await?;
-    assert_eq!(stored, laboratory.held().await?, "the same message");
+    assert_eq!(stored, laboratory.with_files().await?, "the same message");
 
     let corrected = with("ORU-2", 20, &[file("application^pdf^Base64", SECOND, "C")]);
     laboratory.taken(&corrected).await?;
     assert_eq!(
         (String::from("2"), 3, pdf(SECOND)),
-        laboratory.held().await?,
+        laboratory.with_files().await?,
         "the new file in the place of the old one"
     );
     Ok(())
@@ -112,7 +112,7 @@ async fn a_file_that_cannot_be_read_is_named_and_holds_back_no_result() -> Resul
         let warned = told(&ack, why)?;
         assert!(warned.contains("OBX^3^5"), "{warned}");
         assert!(!ack.contains(data), "the answer holds no part of a file");
-        let (_, _, files) = laboratory.held().await?;
+        let (_, _, files) = laboratory.with_files().await?;
         assert!(files.is_empty(), "{files:?}");
         let (_, results) = laboratory.report().await?;
         assert!(
@@ -141,7 +141,10 @@ async fn a_text_with_an_obx_for_each_line_is_one_result_that_a_correction_replac
     laboratory
         .taken(&with("ORU-1", 10, &lines(&words, "F")))
         .await?;
-    assert_eq!((String::from("1"), 3, vec![]), laboratory.held().await?);
+    assert_eq!(
+        (String::from("1"), 3, vec![]),
+        laboratory.with_files().await?
+    );
     let written = || async {
         let rows = laboratory
             .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
@@ -158,7 +161,10 @@ async fn a_text_with_an_obx_for_each_line_is_one_result_that_a_correction_replac
     laboratory
         .taken(&with("ORU-2", 20, &lines(&words, "C")))
         .await?;
-    assert_eq!((String::from("2"), 3, vec![]), laboratory.held().await?);
+    assert_eq!(
+        (String::from("2"), 3, vec![]),
+        laboratory.with_files().await?
+    );
     let stored = written().await?;
     assert!(
         stored.contains(r"Heart enlarged.\nNo infiltrate."),
