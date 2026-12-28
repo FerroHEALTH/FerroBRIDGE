@@ -268,6 +268,24 @@ fn next(
     Ok(Next::Shared(replaced))
 }
 
+/// Returns the refusal of an update of `target`, an entry of the version `standing` of
+/// `revision` that the program does not map: a result of a report names where it is read.
+fn unadmitted(target: &Entry, standing: &CanonicalComposition, revision: &Revision<'_>) -> Refused {
+    if target.standing().is_none() {
+        return not_admitted("the resource to update");
+    }
+    let report = String::from("the DiagnosticReport of the same composition");
+    let place = match unnamed_events(standing.value()) {
+        Some(unnamed) => Place::Unread {
+            report,
+            composition: revision.preceding.value().to_owned(),
+            unnamed,
+        },
+        None => Place::Report(report),
+    };
+    of_another_result("the resource to update", &place)
+}
+
 impl Ingest<'_> {
     /// Returns the composition an update of one entry commits: the standing one
     /// of `revision` with that entry replaced by the one of `sent`, and what is said of each
@@ -316,19 +334,7 @@ impl Ingest<'_> {
             return Err(about_another("the resource to update"));
         }
         if !target.is_admitted() {
-            if target.standing().is_some() {
-                let report = String::from("the DiagnosticReport of the same composition");
-                let place = match unnamed_events(standing.value()) {
-                    Some(unnamed) => Place::Unread {
-                        report,
-                        composition: revision.preceding.value().to_owned(),
-                        unnamed,
-                    },
-                    None => Place::Report(report),
-                };
-                return Err(of_another_result("the resource to update", &place));
-            }
-            return Err(not_admitted("the resource to update"));
+            return Err(unadmitted(&target, &standing, revision));
         }
         super::several::refuse(program, &target, &standing)?;
         super::several::refuse_left_out(
