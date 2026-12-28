@@ -1,0 +1,91 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+# What is held back with a result of each sample message under crates/ferrobridge-hl7v2/vendor
+# (HL7 v2.5.1 §7.4.1.26, §7.4.1.29, §7.4.2.4): the message, then for each OBX with a code or
+# words that takes others along its place, and theirs. A message without one is not listed.
+fhir-converter/data/SampleData/Hl7v2/MDM-T02-02.hl7	1:2
+fhir-converter/data/SampleData/Hl7v2/MDM-T02-03.hl7	1:2-29	2:3-29	3:4-29	4:5-29	5:6-29	6:7-29	7:8-29	8:9-29	9:10-29	10:11-29	11:12-29	12:13-29	13:14-29	14:15-29	15:16-29	16:17-29	17:18-29	18:19-29	19:20-29	20:21-29	21:22-29	22:23-29	23:24-29	24:25-29	25:26-29	26:27-29	27:28-29	28:29
+fhir-converter/data/SampleData/Hl7v2/MDM-T06-02.hl7	1:2
+fhir-converter/data/SampleData/Hl7v2/MDM-T10-02.hl7	1:2
+fhir-converter/data/SampleData/Hl7v2/ORU-R01-01.hl7	3:4-5
+fhir-converter/data/SampleData/Hl7v2/OUL-R22-01.hl7	2:1
+fhir-converter/data/SampleData/Hl7v2/OUL-R22-02.hl7	2:1	5:3-4
+fhir-converter/data/SampleData/Hl7v2/OUL-R23-01.hl7	2:1
+fhir-converter/data/SampleData/Hl7v2/OUL-R23-02.hl7	2:1	5:3-4
+fhir-converter/data/SampleData/Hl7v2/OUL-R24-01.hl7	3:2,4-7
+fhir-converter/data/SampleData/Hl7v2/OUL-R24-02.hl7	3:2,4-5
+fhir-converter/data/SampleData/Hl7v2/REF-I12-02.hl7	1:2
+fhir-converter/data/SampleData/Hl7v2/REF-I14-02.hl7	1:2
+reportstream/prime-router/src/testIntegration/resources/datatests/CSV_to_HL7/sample-single-pdi-20210608-0002.hl7	1:2-6	2:1,3-6	3:1-2,4-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/mars_unwanted_condition_to_notes.hl7	1:2-6	2:1,3-6	3:1-2,4-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_AK_20240220-0001.hl7	1:2-8	2:1,3-8	3:1-2,4-8	4:1-3,5-8	6:1-5,7-8	7:1-6,8	8:1-7
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_AL_20240624-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_AOE_1_20230220-0001-custom-datetime.hl7	2:21-26	5:6-10,21-26	6:7-10,21-26	7:8-10,21-26	8:9-10,21-26	9:10,21-26	10:4-9,21-26	11:12-20	12:13-20	13:14-20	15:16-20	16:17-20	17:18-20	18:19-20	19:20
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_AOE_1_20230220-0001.hl7	2:21-26	5:6-10,21-26	6:7-10,21-26	7:8-10,21-26	8:9-10,21-26	9:10,21-26	10:4-9,21-26	11:12-20	12:13-20	13:14-20	15:16-20	16:17-20	17:18-20	18:19-20	19:20
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_AOE_2_20230220-0001.hl7	2:21-26	5:6-10,21-26	6:7-10,21-26	7:8-10,21-26	8:9-10,21-26	9:10,21-26	10:4-9,21-26	11:12-20	12:13-20	13:14-20	15:16-20	16:17-20	17:18-20	18:19-20	19:20
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_AR_20240805-0001.hl7	1:2-3	2:1,3	3:1-2
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_AZ_20240424-0001.hl7	1:2	2:1
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_CA_20240729-0001.hl7	1:2-3	2:1,3	3:1-2
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_CO_20240403.hl7	1:2-9	2:1,3-9	3:1-2,4-9	4:1-3,5-9	6:1-5,7-9	7:1-6,8-9	8:1-7,9	9:1-8
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_FL_20240702-0001.hl7	1:2-8	2:1,3-8	3:1-2,4-8	4:1-3,5-8	6:1-5,7-8	7:1-6,8	8:1-7
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_HI_20240304-0001.hl7	1:2-9	2:1,3-9	3:1-2,4-9	4:1-3,5-9	6:1-5,7-9	7:1-6,8-9	8:1-7,9	9:1-8
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_ID_20240624-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_IN_20240618-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_KS_20240429-0001.hl7	1:2-8	2:1,3-8	3:1-2,4-8	4:1-3,5-8	6:1-5,7-8	7:1-6,8	8:1-7
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_MA_20240805-0001.hl7	1:2	2:1
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_MH_20240701-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_MH_20241226-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_MN_20240816-0001.hl7	1:2-6	2:1,3-6	3:1-2,4-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_MO_20240628-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_MT_20240614-0001.hl7	1:2-3	2:1,3	3:1-2
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_ND_20240819-0001.hl7	1:2-6	2:1,3-6	3:1-2,4-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_NH_202407016-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_NJ_20240719-0001.hl7	1:2-8	2:1,3-8	3:1-2,4-8	4:1-3,5-8	6:1-5,7-8	7:1-6,8	8:1-7
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_NM_20240702-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_NV_20240212-0001.hl7	1:2-4	2:1,3-4	3:1-2,4	4:1-3
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_NV_20240304-0002.hl7	1:2-3	2:1,3	3:1-2
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_OH_20240718-0001.hl7	1:2-6	2:1,3-6	3:1-2,4-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_OK_20240628-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_OML_20230831-0001.hl7	3:4-7,9-12	4:5-7,9-12	5:6-7,9-12	6:7,9-12	7:9-12	9:10-12	10:11-12	11:12
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_OML_20231013-0002.hl7	3:4-7,9-12	4:5-7,9-12	5:6-7,9-12	6:7,9-12	7:9-12	9:10-12	10:11-12	11:12
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_OR_20240724-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_PA_20240703-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_PR_20240624-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_RADx_MARS_20230406-0001.hl7	1:2-5	2:1,3-5	3:1-2,4-5	4:1-3,5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_RADx_MARS_20230406-0002.hl7	2:21-26	5:6-10,21-26	6:7-10,21-26	7:8-10,21-26	8:9-10,21-26	9:10,21-26	10:4-9,21-26	11:12-20	12:13-20	13:14-20	15:16-20	16:17-20	17:18-20	18:19-20	19:20
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_RI_20231213-0001.hl7	1:2-6	2:1,3-6	3:1-2,4-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_SC_20240305-0001.hl7	1:2-8	2:1,3-8	3:1-2,4-8	4:1-3,5-8	6:1-5,7-8	7:1-6,8	8:1-7
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_SD_20240718-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_SR_1_20230302-0001-missing-data.hl7	1:2-3	2:1,3	3:1-2
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_SR_1_20230302-0001.hl7	1:2-3	2:1,3	3:1-2
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_SR_2_20231024-0002.hl7	1:2-6	2:1,3-6	3:1-2,4-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_SR_CSVUPLOADER_20240819-0001.hl7	1:2	2:1
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_TN_20240701-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_UT_20240624-0001.hl7	1:2-6	2:1,3-6	4:1-3,5-6	5:1-4,6	6:1-5
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_VI_20231228-0001.hl7	1:2-8	2:1,3-8	3:1-2,4-8	4:1-3,5-8	5:1-4,6-8	6:1-5,7-8	7:1-6,8	8:1-7
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_VT_20240628-0001.hl7	1:2-3	2:1,3	3:1-2
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_bundle_multiple_observations_keepall.hl7	1:2-5	2:1,3-5	3:1-2,4-5	4:1-3,5	5:1-4
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_bundle_some_filtered_observations.hl7	1:2	2:1
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/sample_truncate_CA_20230406-0001.hl7	1:2-3	2:1,3	3:1-2
+reportstream/prime-router/src/testIntegration/resources/datatests/FHIR_to_HL7/simple_report_with_date_aoe_question.hl7	1:2-3	2:1,3	3:1-2
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_FHIR/sample_oml_20240319-001.hl7	3:4-7,9-12	4:5-7,9-12	5:6-7,9-12	6:7,9-12	7:9-12	9:10-12	10:11-12	11:12
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_FHIR/sample_orm_20230809-001.hl7	3:4-7,9-12	4:5-7,9-12	5:6-7,9-12	6:7,9-12	7:9-12	9:10-12	10:11-12	11:12
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_FHIR/sample_oru_20241015-001.hl7	1:2-8	2:3-8	3:4-8	4:5-8	5:6-8	6:7-8	50:51-57	52:53-57	53:54-57	54:55-57	56:57	77:78	116:117	119:120	122:123	125:126	127:128	130:131	133:134	136:137	140:141	143:144-145	144:145	147:148
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_FHIR/sample_oru_CDPH_NBS_20241021-001.hl7	8:7,9	9:7	17:16,18	18:16
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_FHIR_to_HL7/ORU_deidentified-expected.hl7	1:2-4	3:1-2,4
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_FHIR_to_HL7/ORU_deidentified.hl7	1:2-4	3:1-2,4
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_FHIR_to_HL7/elims_2_52_5068110_35230_NoPII-expected.hl7	1:2
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_FHIR_to_HL7/elims_2_52_5068110_35230_NoPII.hl7	1:2
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_FHIR_to_HL7/elims_47_3_04608717_11184_mega_specimen-expected.hl7	3:4
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_FHIR_to_HL7/elims_47_3_04608717_11184_mega_specimen.hl7	3:4
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_FHIR_to_HL7/etor_ORU_20240220-expected.hl7	1:2-11	2:1,3-11	3:1-2,4-11	4:1-3,5-11	5:1-4,6-11	8:1-5,9-11	9:1-5,10-11	10:1-5,11	11:1-10
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_FHIR_to_HL7/etor_ORU_20240220.hl7	1:2-11	2:1,3-11	3:1-2,4-11	4:1-3,5-11	5:1-4,6-11	8:1-5,9-11	9:1-5,10-11	10:1-5,11	11:1-10
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_FHIR_to_HL7/mmtc-msh5-msh6-sender-override-expected.hl7	1:2
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_FHIR_to_HL7/mmtc-msh5-msh6-sender-override.hl7	1:2
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_INTERNAL/CA-20211001-sully.hl7	1:2-16	2:1,3-16	3:1-2,4-16	4:1-3,5-16	5:1-4,6-16	6:1-5,7-16	7:1-6,8-16	8:1-7,9-16	9:1-8,10-16	10:1-9,11-16	11:1-10,12-16	12:1-11,13-16	13:1-12,14-16	14:1-13,15-16	15:1-14,16	16:1-15
+reportstream/prime-router/src/testIntegration/resources/datatests/HL7_to_INTERNAL/CE-20200415-0001.hl7	1:2-3	3:1-2
+reportstream/prime-router/src/testIntegration/resources/datatests/mappinginventory/catchall/omlo21/oml_o21-full.hl7	1:2
+reportstream/prime-router/src/testIntegration/resources/datatests/mappinginventory/catchall/ormo01/orm_o01-full.hl7	1:2
+reportstream/prime-router/src/testIntegration/resources/datatests/mappinginventory/catchall/orur01/oru_r01-full.hl7	1:2-3	2:1,3	4:5
+v2-to-fhir/derived/MDM_T02.hl7	1:2-4	2:1,3-4	3:1-2,4
+v2-to-fhir/derived/VXU_V04.hl7	3:4

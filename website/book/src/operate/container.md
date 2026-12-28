@@ -323,6 +323,18 @@ connect count it down. Each check is bounded, so a wedged upstream cannot hang
 the probe. In Kubernetes, point `livenessProbe` at `/health/liveness` and
 `readinessProbe` at `/health/readiness`.
 
+The server opens its port once the state store is migrated. A release that builds indexes
+over a large store can take minutes for it, and a `livenessProbe` that finds no port kills
+the pod, which rolls the migration back and begins again. Give the pod a `startupProbe`:
+Kubernetes asks no other probe until it succeeds. This one allows an hour:
+
+```yaml
+startupProbe:
+  httpGet: { path: /health/liveness, port: 8080 }
+  periodSeconds: 10
+  failureThreshold: 360
+```
+
 The server fetches the templates its mappings name from the CDR before it
 serves. When the CDR does not answer that fetch yet (a refused connection, a
 timeout, or a `5xx` other than `501`), the process stays up: it binds the

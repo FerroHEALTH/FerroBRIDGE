@@ -43,11 +43,12 @@ The compositions stand in the failures queue of the operator console, in the lan
 | Reason code | What it is | What you can do |
 |---|---|---|
 | `another-persons-record` | The composition belongs to the other person | Move it, or leave it here |
-| `mixed` | Its versions came in under the numbers of both | Correct both records by hand |
+| `mixed` | Its versions came in under the numbers of both | Correct both records by hand, and dismiss the entry after it: until then a message that waits for it is answered `AR` |
 | `number-not-kept` | Other compositions in the same record have no number: they are from before FerroBRIDGE kept it, or somebody else wrote them in the CDR. The entry counts them, and its history names the newest 20 | Look at them by hand |
 
 *Leave it here* dismisses the entry and changes nothing in the CDR. It comes back
-only when the patient index names yet another person.
+only when the patient index names yet another person. A move that stopped half way is
+ended with *Move*: the entry is not dismissed while the composition is on its way.
 
 ## What a move does
 
@@ -71,6 +72,9 @@ says where it stopped. Move it again, and it goes on from there.
 
 A link from another composition to the one that was moved still names the old one.
 
+A visit goes on in the record it was moved to: its next transfer, its discharge and its cancel are
+taken there.
+
 A result that was corrected in the record of the merged patient while the merge
 stood is theirs, and stays there. When the correction came under the other number it
 is listed as `mixed`: look whether it belongs to that patient, and dismiss the entry
@@ -82,6 +86,18 @@ FerroBRIDGE takes no change to a composition you still have to decide about: it
 would go into the record of the other person. An HL7 v2 message is answered `AR`,
 so its sender keeps it and sends it again, and a FHIR write `409`. Both say that a
 person has to decide first.
+
+An HL7 v2 result, visit or allergy waits already before the check has listed the composition, which
+it does within the hour: FerroBRIDGE holds the number it came in under, and sees that this
+number names the other person now. That holds under the number of either patient. A FHIR write waits from the moment it is listed.
+
+One change does not wait. When the entry is `mixed` and an HL7 v2 message comes under the
+number of the patient whose record it is in, the change belongs there and is made. One under
+the other number waits. So does a message that would take the whole composition away: what
+came in under the other number would go with it.
+
+After a merge that stands, a new report can stand in the older record of the patient, beside
+the ones before it. A query on one `ehr_id` alone can miss it: ask for both records.
 
 ## A list of vaccinations
 

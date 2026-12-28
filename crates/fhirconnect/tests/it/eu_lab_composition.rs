@@ -8,6 +8,8 @@
 //! carries the test's code and references the `DiagnosticReport-eu-lab`, which
 //! references its results and specimens.
 
+mod authors;
+
 use core::error::Error;
 use std::sync::Arc;
 
@@ -25,6 +27,8 @@ use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::defaults::Defaults;
 use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::groups::Unnamed;
+use fhirconnect::engine::traverse::groups::unnamed_events;
 use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::engine::traverse::to_openehr;
 use fhirconnect::model::load::load_set;
@@ -48,6 +52,7 @@ const FILES: &[&str] = &[
     "ferrobridge_report_result.v1.Composition.yml",
     "ferrobridge_eu_lab_composition.yml",
     "ferrobridge_eu_lab_composition_report.yml",
+    "ferrobridge_eu_laboratory_panels.yml",
     "ferrobridge_laboratory_test_result.v1.yml",
     "ferrobridge_laboratory_test_analyte.v1.yml",
     "ferrobridge_specimen.v1.yml",
@@ -408,6 +413,8 @@ fn two_reports_of_one_section_are_each_an_event_of_their_own() -> Result<(), Box
     )?;
     assert!(into.displaced().is_empty(), "{:?}", into.displaced());
     let stored = into.value().document();
+    // Nothing in the record says which of the two is a report, and no release is to be named.
+    assert_eq!(Some(Unnamed::Every), unnamed_events(stored));
     let events: Vec<String> = stored
         .get("content")
         .and_then(serde_json::Value::as_array)
@@ -565,11 +572,26 @@ fn authored(
     authors: &[serde_json::Value],
     members: Vec<(&str, serde_json::Value)>,
 ) -> Result<Outcome<CanonicalComposition>, Box<dyn Error>> {
+    attested(authors, &[], members)
+}
+
+/// Runs the synthetic document into openEHR as [`authored`] does, attested by
+/// `attesters`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn attested(
+    authors: &[serde_json::Value],
+    attesters: &[serde_json::Value],
+    members: Vec<(&str, serde_json::Value)>,
+) -> Result<Outcome<CanonicalComposition>, Box<dyn Error>> {
     let (mut composition, mut referenced) = document();
-    composition
-        .as_object_mut()
-        .ok_or("the composition")?
-        .insert(String::from("author"), authors.into());
+    let held = composition.as_object_mut().ok_or("the composition")?;
+    held.insert(String::from("author"), authors.into());
+    if !attesters.is_empty() {
+        held.insert(String::from("attester"), attesters.into());
+    }
     referenced.extend(
         members
             .into_iter()
@@ -672,34 +694,6 @@ fn of_a_person_and_an_organisation_the_person_is_the_composer() -> Result<(), Bo
             assert_eq!(left, [named], "{authors:?}");
         }
     }
-    Ok(())
-}
-
-/// Nothing says which of two persons is the one responsible for the content, so
-/// the one that lost its place is named and the caller refuses the document.
-#[test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
-fn of_two_persons_none_is_chosen_as_the_composer() -> Result<(), Box<dyn Error>> {
-    let stored = authored(
-        &[
-            serde_json::json!({ "reference": DOCTOR, "display": "Synthetic Doctor" }),
-            serde_json::json!({ "reference": "Practitioner/second", "display": "Synthetic Second" }),
-        ],
-        both(),
-    )?;
-    let lost: Vec<&str> = stored
-        .displaced()
-        .iter()
-        .filter_map(|arrival| arrival.location().fhir())
-        .collect();
-    assert!(
-        lost.iter()
-            .any(|path| path.starts_with("Composition.author")),
-        "{lost:?}"
-    );
     Ok(())
 }
 

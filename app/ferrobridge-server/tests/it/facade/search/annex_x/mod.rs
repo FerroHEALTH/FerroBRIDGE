@@ -167,6 +167,7 @@ mod class;
 mod compiled;
 mod consent;
 mod corrected;
+mod culture;
 mod devices;
 mod directive;
 mod dose;

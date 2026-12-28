@@ -14,7 +14,7 @@ use crate::hl7v2::visit::read::Unreadable;
 use crate::hl7v2::visit::stored;
 
 /// What the sender of a visit that names no clinician is told when the CDR refuses it.
-const UNATTENDED: &str = "the message names no clinician with a number and the authority that gave it, and the clinical data repository did not take the visit: it can ask for one, so send the operator (EVN-5) or a doctor (PV1-7) with both; what it answered follows";
+const UNATTENDED: &str = "the message names no clinician with a number and the authority that gave it, and the clinical data repository did not take the visit: it can ask for one, so send the operator (EVN-5) or a doctor (PV1-7) with both, or have the bridge name the sending system as the author (`device_identifier_issuer` in its source); what it answered follows";
 
 /// Returns the error of a message whose visit the CDR refused for its content while
 /// the message names no clinician, `None` for any other.
@@ -49,9 +49,14 @@ pub(super) fn of_visit(fault: &stored::Fault) -> (Code, Vec<Error>) {
             (Code::Error, Some(("PV1", 44)))
         }
         stored::Fault::Refused(Refusal::EndsBeforeStart) => (Code::Error, Some(("PV1", 45))),
+        stored::Fault::Refused(Refusal::Renumbered(field)) => (Code::Error, Some(("MRG", *field))),
         stored::Fault::Refused(Refusal::Unplaced) => (Code::Error, Some(("PV1", 3))),
         stored::Fault::Refused(
-            Refusal::Cancelled | Refusal::ChangedSince | Refusal::Ended | Refusal::Shared,
+            Refusal::Cancelled
+            | Refusal::ChangedSince
+            | Refusal::AdmittedSince
+            | Refusal::Ended
+            | Refusal::Shared,
         )
         | stored::Fault::Gone
         | stored::Fault::OtherPatient => (Code::Error, Some(("PV1", 19))),
@@ -79,6 +84,10 @@ pub(super) fn reason_of_visit(fault: &stored::Fault) -> Option<(&'static str, &'
             "visit-changed-since",
             "the message cancels a visit that a later message changed: check at the sender whether the visit took place",
         )),
+        stored::Fault::Refused(Refusal::AdmittedSince) => Some((
+            "visit-admitted-since",
+            "an A11 withdraws the whole visit, and the patient of this one arrived before they were admitted (A06): send an A07 for an admission that did not take place, and an A11 after it only when the patient never came. When the visit is no longer in the record, send the arrival again with a new EVN-2 and its time in PV1-44, and the A06 after it with a new EVN-2 too",
+        )),
         stored::Fault::Refused(Refusal::EndsBeforeStart) => Some((
             "visit-ends-before-start",
             "the visit would end before it began: send the admission first, or correct PV1-44 or PV1-45 at the sender",
@@ -90,6 +99,10 @@ pub(super) fn reason_of_visit(fault: &stored::Fault) -> Option<(&'static str, &'
         stored::Fault::Refused(Refusal::Shared) => Some((
             "visit-shared",
             "the message cancels a visit into which another application wrote too, so nothing is withdrawn: look at what it wrote, then withdraw the visit by hand",
+        )),
+        stored::Fault::Refused(Refusal::Renumbered(_)) => Some((
+            "visit-renumbered",
+            "the patient was admitted or released under another visit number than before, and two visits are not joined: send the message under the number the visit has, or end that visit with an A03 and open the new one with an A01",
         )),
         stored::Fault::Refused(Refusal::Unplaced) => Some((
             "visit-place-unnamed",

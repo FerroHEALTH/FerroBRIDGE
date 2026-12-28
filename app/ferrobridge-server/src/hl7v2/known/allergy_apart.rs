@@ -22,6 +22,7 @@ use super::allergy_words::Word;
 use super::{Settling, Stands, Unsettled, away_from, row, stands};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
+use crate::facade::ingest::whose::Touch;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, UnmappedEntries};
 use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::exchange::Run;
@@ -63,7 +64,7 @@ pub(super) async fn left_away(
 ///
 /// Returns the refusal of an identity map that cannot be read.
 pub(super) async fn unless_undecided(
-    ingest: &Ingest<'_>,
+    (ingest, patient): (&Ingest<'_>, Option<&Value>),
     step: &Step,
     (fate, is_away): (Fate, bool),
 ) -> Result<Fate, Unsettled> {
@@ -84,7 +85,15 @@ pub(super) async fn unless_undecided(
     let Some(container) = container.and_then(|id| HierObjectId::new(id).ok()) else {
         return Ok(fate);
     };
-    match ingest.decided(&container).await {
+    let (listed, what) = match fate {
+        Fate::Deleted(_) => (ingest.decided(&container).await, Touch::Withdrawal),
+        _ => (ingest.changeable(&container).await, Touch::Change),
+    };
+    let judged = match (listed, patient) {
+        (Ok(()), Some(patient)) => ingest.is_of_the_patient(patient, (&container, what)).await,
+        (judged, _) => judged,
+    };
+    match judged {
         Ok(()) => Ok(fate),
         Err(refused) if refused.cause() == Some(Cause::AwaitsDecision) => {
             Ok(Fate::Told(Word::Awaits))

@@ -4,11 +4,12 @@
 //! The replica's copy of the identity map's record-once rows.
 //!
 //! The rows it holds (a person's EHR, an EHR's sealed person, a sender's id
-//! and a resource's binding) are written once, so a row found once stays true:
-//! a copy needs no expiry, only a bound on its size, and it drops its oldest
-//! entry first. A composition moved to another record changes its bindings
-//! alone, and the notification of the move drops the copy on every replica. A row the store did not hold is
-//! never copied, since another replica may write it next. The copy serves
+//! and a resource's binding) are written once and change in two ways: a
+//! composition moved to another record changes its bindings, and an erasure
+//! removes them. Both notify every replica, which drops its copy, and a row that
+//! was read before the drop is not copied after it. A copy so needs no expiry,
+//! only a bound on its size, and it drops its oldest entry first. A row the store
+//! did not hold is never copied, since another replica may write it next. The copy serves
 //! only while the replica's `LISTEN` session is connected, and every connect
 //! or loss of that session drops it whole, as the state held in memory does
 //! everywhere else (`crate::store::listen`). No specification governs the
@@ -160,7 +161,7 @@ impl fmt::Debug for SealedPerson {
 
 /// The copied rows, one bounded map per table.
 pub struct Rows {
-    /// How often the rows were dropped, so a binding read before a drop is not
+    /// How often the rows were dropped, so a row read before a drop is not
     /// copied after it.
     drops: AtomicU64,
     /// A person, as its namespace and the digest of its id, to its EHR.
@@ -186,16 +187,23 @@ impl Rows {
         }
     }
 
-    /// Returns how often the rows were dropped, to be read before a binding is.
+    /// Returns how often the rows were dropped, to be read before a row is.
     #[must_use]
     pub fn drops(&self) -> u64 {
         self.drops.load(Ordering::Acquire)
     }
 
-    /// Copies the binding read since `drops` was, unless the rows were dropped
-    /// meanwhile: a move may have changed it.
-    pub fn put_binding(&self, drops: u64, key: (String, String), binding: CompositionBinding) {
-        self.bindings.put_if(key, binding, || self.drops() == drops);
+    /// Copies `value`, read since `drops` was, under `key` of `into`, one of these maps,
+    /// unless the rows were dropped meanwhile: a move may have changed it, and an
+    /// erasure removed it.
+    pub fn copy<K: Ord + Clone, V: Clone>(
+        &self,
+        drops: u64,
+        into: &Bounded<K, V>,
+        key: K,
+        value: V,
+    ) {
+        into.put_if(key, value, || self.drops() == drops);
     }
 
     /// Drops every entry of every map.
@@ -313,6 +321,19 @@ mod tests {
     fn a_copy_serves_nothing_until_its_listener_connects() {
         let copy = IdentityCopy::new(4).expect("a copy of four entries");
         assert!(copy.serving().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_row_read_before_the_rows_were_dropped_is_not_copied_after_it() {
+        let rows = Rows::new(4);
+        let person = ("ns".to_owned(), vec![1]);
+        let ehr = crate::cdr::ids::EhrId::new("an-erased-ehr").expect("an id");
+        let read = rows.drops();
+        rows.notified("erased").await;
+        rows.copy(read, &rows.ehrs, person.clone(), ehr.clone());
+        assert!(rows.ehrs.is_empty(), "the person has no such EHR any more");
+        rows.copy(rows.drops(), &rows.ehrs, person, ehr);
+        assert_eq!(1, rows.ehrs.len());
     }
 
     #[tokio::test]

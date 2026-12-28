@@ -432,10 +432,12 @@ number. A read of such an entry answers `404`.
 A record can hold what a resource has no place for. The resource then has the tag
 `SUBSETTED` (system `http://terminology.hl7.org/CodeSystem/v3-ObservationValue`) in
 `meta.tag`. FHIR R4 defines the tag for a resource "that only contains a subset of
-the data" (`http.html` §3.1.0.2). It marks two kinds of loss:
+the data" (`http.html` §3.1.0.2). It marks three kinds of loss:
 
 - an element of the entry that no mapping reads;
-- a value left out because the element of FHIR takes one and the entry holds more.
+- a value left out because the element of FHIR takes one and the entry holds more;
+- laboratory results that belong together and are not given together, such as an organism without its
+  antibiotic results ([a panel and its results](../evaluate/laboratory-mapping.md#a-panel-and-its-results)).
 
 A resource without the tag can still say less than its entry: a code with no FHIR
 equal is left out, for example, and `$tofhir` names that in its `outcome`. Two more things are left out of the tag:
@@ -456,7 +458,8 @@ To see what is missing, read the extensions of the tag:
 
 | Extension | What it says |
 |---|---|
-| `https://ferrobridge.eu/fhir/StructureDefinition/not-carried` | the openEHR path of one element the resource does not carry, never its value |
+| `https://ferrobridge.eu/fhir/StructureDefinition/not-carried` | what the resource does not carry, never its value: the openEHR path of one element, or `hasMember` or words for a laboratory result that belongs with others |
+| `https://ferrobridge.eu/fhir/StructureDefinition/carried-in` | where to read a laboratory result together with the results it belongs with: a `valueReference` to the `DiagnosticReport`, or a `valueString` that names the composition when no read gives that report |
 | `https://ferrobridge.eu/fhir/StructureDefinition/later-draft` | an unfinished version stands above the one you read |
 
 To read the value itself, ask the openEHR server for the version in `meta.source`.

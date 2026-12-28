@@ -25,9 +25,10 @@ use crate::hl7v2::labels;
 use crate::hl7v2::status::Absence;
 use crate::hl7v2::times;
 use crate::hl7v2::untold::fields::{
-    ADMINISTRATIVE, BILLING, CARE, ENVELOPE, OF_A_RESULT, OF_A_SOURCE, OF_AN_ALLERGY, ORDER, READ,
+    ADMINISTRATIVE, BILLING, CARE, ENVELOPE, OF_A_RESULT, OF_A_SOURCE, OF_AN_ALLERGY, ORDER,
     SOURCE, VISIT, is_ordinary, lists,
 };
+use crate::hl7v2::visit::read::is_read;
 
 /// Why a place of the message is not in the record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -50,6 +51,9 @@ pub enum Why {
     NoValueOfDevice,
     /// A field without a place.
     Field,
+    /// A code without a translation, for want of which something the message brings
+    /// beside the rest is left out.
+    Uncoded,
     /// A field of a visit that is stored.
     AsSent,
     /// A field of an allergy that is stored.
@@ -90,6 +94,9 @@ impl Why {
                 "this result says that it is final and has no value, and another device (OBX-18) has one for this test, which stands. This one is stored without a value: when its device has one, send it as a correction (OBX-11 `C`) that names this device in OBX-18, and send OBX-11 `X` with this device when it has none"
             }
             Self::Field => "these fields are not in the record as data",
+            Self::Uncoded => {
+                "the terminology server has no translation for this code, and what it is the status of, such as the order of a result, is not in the record without it"
+            }
             Self::AsSent => {
                 "these fields are not in the record as data: the visit keeps its PV1 and PV2 as they were sent, where no query finds them"
             }
@@ -125,6 +132,7 @@ impl Why {
             }
             Self::ValueDeleted => Some("result-value-deleted"),
             Self::Field => Some("field-not-in-record"),
+            Self::Uncoded => Some("status-not-translated"),
             Self::Disposition | Self::DispositionOfDeath => Some("disposition-not-in-record"),
             Self::Death | Self::DeathUnread | Self::DeathOfAccident => Some("death-not-in-record"),
             Self::AsSent | Self::OfAnAllergy => None,
@@ -155,6 +163,8 @@ pub struct About {
     pub is_death_told: bool,
     /// What the discharge disposition (PV1-36) says of a death.
     pub disposition: Disposition,
+    /// The codes without a translation for want of which something is left out.
+    pub uncoded: Vec<Location>,
     /// The segments the answer names already, each with its place among those of
     /// its id.
     pub told: BTreeSet<(String, usize)>,
@@ -189,16 +199,17 @@ impl About {
 pub type Aside = (Vec<Location>, Why);
 
 /// Returns PV1 and PV2 of `message` as they were sent, when one has a field the
-/// composition of a visit has no place for.
+/// composition of a visit has no place for, or `is_open` says so of a time in it.
 #[must_use]
-pub fn as_sent(message: &Message) -> Option<OriginalContent> {
+pub fn as_sent(message: &Message, is_open: bool) -> Option<OriginalContent> {
     let visit = || {
         let segments = message.segments().iter();
         segments.filter(|segment| VISIT.contains(&segment.id()))
     };
-    let is_open =
-        |segment: &Segment| valued(segment).any(|field| !lists(&READ, segment.id(), field));
-    visit().any(is_open).then(|| {
+    let has_open = |segment: &Segment| {
+        valued(segment).any(|field| !is_read(segment.id(), field) || is_repeated(segment, field))
+    };
+    (is_open || visit().any(has_open)).then(|| {
         let separator = message.delimiters().field;
         let lines: Vec<String> = visit().map(|one| written(one, separator)).collect();
         OriginalContent {
@@ -227,6 +238,22 @@ fn valued(segment: &Segment) -> impl Iterator<Item = usize> {
         .skip(numbers)
         .filter(|(_, field)| field.is_valued() && field.written() != "\"\"")
         .map(|(position, _)| position)
+}
+
+/// Returns the place, from 1, of each valued repetition of `field` of `segment` after its
+/// first: the visit holds one value of each field it is made from.
+fn further(segment: &Segment, field: usize) -> impl Iterator<Item = usize> {
+    let repetitions = segment.field(field).map_or_default(Field::repetitions);
+    (1_usize..)
+        .zip(repetitions)
+        .skip(1)
+        .filter(|(_, one)| one.is_valued())
+        .map(|(place, _)| place)
+}
+
+/// Whether `field` of `segment` has a valued repetition after its first.
+fn is_repeated(segment: &Segment, field: usize) -> bool {
+    further(segment, field).next().is_some()
 }
 
 /// Whether the order (OBR) at `index` of `message` has result lines, each of which is
@@ -351,11 +378,19 @@ impl<'a> Asked<'a> {
             return Vec::new();
         }
         let is_written = is_visit && self.about.visit == Visit::Written;
+        let further = valued(self.segment)
+            .filter(|field| is_written && is_read(id, *field))
+            .flat_map(|field| further(self.segment, field).map(move |place| (field, place)))
+            .map(|(field, repetition)| {
+                let mut at = self.at(field);
+                at.repetition = Some(repetition);
+                (Why::AsSent, at)
+            });
         valued(self.segment)
             .filter(|field| !labels::is_about_access(id, *field))
             .filter(|field| {
                 if is_written {
-                    !lists(&READ, id, *field) && !lists(&BILLING, id, *field)
+                    !is_read(id, *field) && !lists(&BILLING, id, *field)
                 } else {
                     lists(&CARE, id, *field)
                 }
@@ -371,6 +406,7 @@ impl<'a> Asked<'a> {
                 };
                 (why, self.at(field))
             })
+            .chain(further)
             .collect()
     }
 
@@ -474,6 +510,9 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
             asides.entry(why).or_default().push(at);
         }
     }
+    if !about.uncoded.is_empty() {
+        asides.insert(Why::Uncoded, about.uncoded.clone());
+    }
     asides.into_iter().map(|(why, at)| (at, why)).collect()
 }
 
@@ -568,6 +607,39 @@ mod tests {
         }
         let found = told("ADT^A08^ADT_A01", &patient("Y"), &About::default());
         assert_eq!(vec![(at(&["PID^1^30"]), Why::Death)], found);
+    }
+
+    #[test]
+    fn a_further_doctor_and_the_service_of_a_visit_are_told() {
+        // PV1-9 is the consulting doctor and PV1-10 the hospital service.
+        let segments =
+            format!("{PATIENT}\rPV1|1|I|||||||DR-1^One~DR-2^Two~DR-3^Three|SYNTHETIC-SERVICE");
+        let about = About {
+            visit: Visit::Written,
+            ..About::default()
+        };
+        assert_eq!(
+            vec![(at(&["PV1^1^10", "PV1^1^9^2", "PV1^1^9^3"]), Why::AsSent)],
+            told("ADT^A01^ADT_A01", &segments, &about)
+        );
+        assert_eq!(
+            0,
+            told("ADT^A01^ADT_A01", &segments, &About::default()).len()
+        );
+    }
+
+    #[test]
+    fn a_status_without_a_translation_is_told_at_its_field() {
+        let order = ferrobridge_hl7v2::parse::Location::segment("ORC", 1).with_field(1);
+        let about = About {
+            uncoded: vec![order],
+            ..About::default()
+        };
+        let segments = "PID|1||1^^^NORTHLAB^MR||Synthetic^Sam\rORC|NW|F-1\rOBR|1|F-1||P^Panel^L";
+        assert!(
+            told("ORU^R01^ORU_R01", segments, &about).contains(&(at(&["ORC^1^1"]), Why::Uncoded))
+        );
+        assert_eq!(Some("status-not-translated"), Why::Uncoded.code());
     }
 
     #[test]

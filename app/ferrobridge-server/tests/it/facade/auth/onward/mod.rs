@@ -152,7 +152,7 @@ struct World {
     trusted: SmartSettings,
     /// The patient index of the facade. It is no part of the CDR, which a case may
     /// serve another facade from, with a pseudonym domain of its own.
-    _index: MockServer,
+    index: MockServer,
     /// The bridge's client assertion key, kept on disk for the case.
     _assertion_key: tempfile::NamedTempFile,
     /// The CDR lane the world resolved, for a facade a case builds itself.
@@ -232,7 +232,7 @@ impl World {
             issuer,
             key,
             harness: Harness { cdr, store, facade },
-            _index: index,
+            index,
             _assertion_key: assertion_key,
             cdr_config,
         })

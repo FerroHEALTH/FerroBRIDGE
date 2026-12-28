@@ -151,9 +151,7 @@ impl Patients<'_> {
     /// Returns the person `subject` is written under, `None` for a patient who
     /// has no pseudonym and so no record. Nobody gets one by this question.
     ///
-    /// It is for what concerns one EHR alone: a pseudonym `subject` itself names
-    /// is answered as it stands, as [`Patients::person`] does, without a question
-    /// about any other of theirs.
+    /// It is for what concerns one EHR alone, the one [`Patients::person`] names.
     ///
     /// # Errors
     ///
@@ -196,6 +194,9 @@ impl Patients<'_> {
     /// merged patient's id stands for the survivor, and after the merge is
     /// undone for its own person again (no specification governs this: our own
     /// design). The map answers alone for a party the CDR no longer holds.
+    ///
+    /// Without that context the id is a pseudonym, and the identity source is asked
+    /// which one its person has now, so a merge and its undo reach it as well.
     ///
     /// # Errors
     ///
@@ -242,11 +243,17 @@ impl Patients<'_> {
             let Ok(pseudonym) = self.link.person_of_pseudonym(id) else {
                 return Ok(Found::Nobody);
             };
-            if ask != Ask::Look {
-                return Ok(unasked(Some(pseudonym)));
-            }
+            let person = match ask {
+                Ask::Look => self.of_pseudonym(&pseudonym).await?,
+                Ask::Write | Ask::Current => self
+                    .link
+                    .identity()
+                    .written_under(&pseudonym, &self.on_behalf)
+                    .await
+                    .map_err(|error| refused(&error))?,
+            };
             let named = Named {
-                person: self.of_pseudonym(&pseudonym).await?,
+                person,
                 number: None,
             };
             self.remember(id, &named);

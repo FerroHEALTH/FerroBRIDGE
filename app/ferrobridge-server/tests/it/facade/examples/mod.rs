@@ -337,13 +337,15 @@ fn claiming(resource: &serde_json::Value, profile: &str) -> serde_json::Value {
     claimed
 }
 
-/// Returns the application over a fresh facade that runs `compiled` over `cdr`.
-fn app_of(compiled: &Compiled, cdr: &MockServer) -> axum::Router {
+/// Returns the application over a fresh facade that runs `compiled` over `cdr`, which
+/// answers for the identity source too.
+async fn app_of(compiled: &Compiled, cdr: &MockServer) -> axum::Router {
+    let settings = crate::support::served_identity(cdr, compiled.context.settings()).await;
     let facade = Arc::new(Facade::new(
         Programs::new(compiled.loaded.clone()),
         handle(&Arc::new(MemoryStore::default())),
         client(cdr),
-        compiled.context.settings(),
+        settings,
     ));
     let state = AppState::with_health(Registry::default()).with_facade(facade);
     ferrobridge_server::router(Arc::new(state), &server_settings())
@@ -367,7 +369,7 @@ async fn unnamed(
         .body(Body::from(
             claiming(resource, compiled.context.profile()).to_string(),
         ))?;
-    let (status, body) = call(app_of(compiled, &cdr), request).await?;
+    let (status, body) = call(app_of(compiled, &cdr).await, request).await?;
     let named = body["issue"].as_array().into_iter().flatten().any(|issue| {
         issue["severity"] == "warning"
             && issue["expression"][0]
@@ -407,10 +409,10 @@ async fn trip(
         .mount(&cdr)
         .await;
     mount_history(&cdr, &[VERSION_ONE], COMMITTED).await;
+    let app = app_of(compiled, &cdr).await;
     // NOTE: #3398, https://github.com/LukeMathWalker/wiremock-rs/issues/180: a stub
     // server dropped on a spent cooperative budget blocks its test for good.
     tokio::task::yield_now().await;
-    let app = app_of(compiled, &cdr);
     let resource_type = resource["resourceType"].as_str().unwrap_or_default();
     let claimed = claiming(resource, compiled.context.profile());
     let create = Request::post(format!("/fhir/{resource_type}"))

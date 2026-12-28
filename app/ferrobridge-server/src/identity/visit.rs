@@ -101,27 +101,61 @@ pub struct Told {
     pub source: TimeSource,
 }
 
-/// The times the messages of a visit named for its start and its end, as far as
-/// one of them stands or can still come to stand.
+/// What the messages of a visit say of its times, from which its start, its admission and
+/// its end are computed (`hl7v2::visit::moments`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Times {
-    /// The start.
+    /// The best time an A01 or A04 without PV1-44 has of its event. A row written before the
+    /// stated ones were kept can hold one of those here.
     pub start: Option<Told>,
+    /// Each PV1-44, in the order of the messages, without those in the middle of a row of
+    /// the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stated: Vec<Stated>,
+    /// Whether the patient arrived (A04), so that an A01 is an admission.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_arrival: bool,
+    /// The earliest event of any other message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earliest: Option<Told>,
+    /// Each A06 and A07, in their order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reclassed: Vec<Reclassed>,
     /// The ends no message took back.
     pub ends: Vec<Told>,
+    /// When the newest discharge (A03) was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discharged: Option<Recorded>,
     /// When the newest message that took an end back was recorded.
     pub reopened: Option<Recorded>,
+}
+
+/// The PV1-44 of a message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stated {
+    /// Whether the message is an A04 or an A01, and `Named` for any other.
+    pub by: Arrival,
+    /// The time.
+    pub told: Told,
 }
 
 /// How a message names a place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Arrival {
-    /// The patient was admitted or arrived there (A01, A04).
+    /// The patient arrived there (A04).
+    Arrived,
+    /// The patient was admitted there (A01). In a row written before the two were told
+    /// apart, or arrived there.
     Admitted,
     /// The patient was moved there (A02).
     Transferred,
+    /// The patient was there when an A06 or A07 changed the class.
+    Reclassed,
+    /// The patient is back there, since an A12 took the transfer back.
+    Returned,
     /// The patient is there, and the message says nothing of how they came.
     Named,
 }
@@ -132,8 +166,8 @@ pub enum Arrival {
 pub struct Move {
     /// When the message's event was recorded.
     pub at: Recorded,
-    /// When the newest admission or transfer to the place happened, which orders
-    /// the places. For a message that only names it, when its event happened.
+    /// When the event of the message happened, which orders the places, but for a PV1-44
+    /// that says it.
     pub happened: Timestamp,
     /// When the patient came there, `None` when no message says it.
     pub since: Option<Told>,
@@ -141,19 +175,27 @@ pub struct Move {
     pub by: Arrival,
     /// The digest of the place, `None` for one a message took away.
     pub ward: Option<Digest>,
+    /// The PV1-44 of the message, a FHIR `dateTime`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stated: Option<String>,
 }
 
-/// The places the messages of a visit named, but those a cancel took back.
+/// The places the messages of a visit named and the cancels of its transfers, from which
+/// the place of the patient is computed (`hl7v2::visit::places`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Places {
-    /// The places.
+    /// The places, in the order of the messages.
     pub moves: Vec<Move>,
-    /// The cancels whose transfer has not arrived.
+    /// The cancels, in the order of the messages.
     pub cancels: Vec<CancelledMove>,
+    /// The place the record shows, when it is not the one the patient is at: the message
+    /// that brought that to light does not name the place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outdated: Option<Digest>,
 }
 
-/// The cancel of a transfer that has not arrived.
+/// The cancel of a transfer (A12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CancelledMove {
@@ -184,6 +226,16 @@ pub enum Standing {
     Cancelled,
 }
 
+/// A message that made an outpatient an inpatient (A06), or the other way round (A07).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reclassed {
+    /// Whether it admits the patient (A06).
+    pub admits: bool,
+    /// When it happened.
+    pub event: Move,
+}
+
 /// What the bridge knows of one visit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -201,6 +253,9 @@ pub struct VisitRecord {
     pub since: Recorded,
     /// The message that last set each part.
     pub marks: BTreeMap<VisitField, Mark>,
+    /// The message that last set the class, `None` in a row written before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classed: Option<Move>,
     /// The times of the visit.
     pub times: Times,
     /// Where the patient was and is.
@@ -210,6 +265,23 @@ pub struct VisitRecord {
 }
 
 impl VisitRecord {
+    /// Returns the record of a visit that is `standing` since `since` and of which nothing
+    /// else is known.
+    #[must_use]
+    pub fn blank(standing: Standing, since: Recorded) -> Self {
+        Self {
+            encounter: None,
+            standing,
+            is_unadmitted: false,
+            since,
+            marks: BTreeMap::new(),
+            classed: None,
+            times: Times::default(),
+            places: Places::default(),
+            written: Written::default(),
+        }
+    }
+
     /// Returns this record naming `encounter` as the resource the visit is
     /// stored as.
     #[must_use]
@@ -277,6 +349,7 @@ mod tests {
                     holds: Holds::Time(source),
                 },
             )]),
+            classed: None,
             times: Times::default(),
             places: Places::default(),
             written: Written::default(),

@@ -191,12 +191,7 @@ pub(in crate::hl7v2) fn of_results(refusal: &Refusal) -> (Code, Vec<Error>) {
         ErrorCode::Application
     };
     let (_, text) = of_result(refusal.why);
-    let named = if refusal.devices.is_empty() {
-        String::new()
-    } else {
-        let devices = refusal.devices.join(" and ");
-        format!(". The devices that have a value are named in {devices}")
-    };
+    let named = refusal.named_devices().unwrap_or_default();
     let error = Error {
         severity: Severity::Error,
         locations: vec![Location::segment(segment, sequence).with_field(field)],
@@ -227,11 +222,7 @@ mod tests {
 
     #[test]
     fn an_order_that_stays_busy_is_ar_and_asks_for_the_message_again() {
-        let (code, errors) = of_results(&Refusal {
-            why: Why::Busy,
-            devices: Vec::new(),
-            at: ("OBR", 1, 3),
-        });
+        let (code, errors) = of_results(&Refusal::new(Why::Busy, ("OBR", 1, 3)));
         assert_eq!(Code::Reject, code);
         let texts: Vec<&str> = errors.iter().map(|error| error.text.as_str()).collect();
         assert_eq!(

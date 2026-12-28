@@ -36,6 +36,7 @@ pub mod event;
 mod flags;
 mod frame;
 pub mod functions;
+pub mod groups;
 mod identified;
 pub mod inward;
 pub mod links;
@@ -301,7 +302,7 @@ pub fn to_openehr<T: Table + ?Sized>(
         document,
         seams,
         (defaults, context),
-        &mut Vec::new(),
+        &mut Outcome::clean(()),
     )
 }
 
@@ -366,12 +367,13 @@ pub fn to_fhir<T: Table + ?Sized>(
         (program.first_root(), Vec::new()),
         |&(_, root, ref first)| (root, first.clone()),
     );
+    let told = groups::told(composition);
     let mut outcome = read_out(
         program,
         root,
         table,
         index,
-        &composition.shown(),
+        &told.shown(),
         Some(composition),
         seams,
         context,
@@ -473,6 +475,7 @@ pub fn to_fhir_each<T: Table + ?Sized>(
 ) -> Result<Vec<Each>, EngineError> {
     composition_program(program)?;
     let names = occurrence::names(program, index, composition)?;
+    let told = groups::told(composition);
     let mut each = Vec::new();
     for (_, root, instance) in occurrence::root_instances(program, index, composition)? {
         let occurrence: Vec<u32> = instance.iter().map(|position| position.get()).collect();
@@ -490,7 +493,7 @@ pub fn to_fhir_each<T: Table + ?Sized>(
             root,
             table,
             index,
-            &composition.shown(),
+            &told.shown(),
             Some(composition),
             seams,
             context,

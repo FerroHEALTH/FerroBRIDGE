@@ -136,6 +136,9 @@ pub enum Settled {
     /// The patient event could not be stored in the inbound intake, or the state
     /// of what was stored before could not be read, so the message may be sent again.
     Unstored,
+    /// Another message about the same patient is still being stored, so this one may be
+    /// sent again.
+    PatientBusy,
     /// A patient trigger names no identifier its event can be keyed by.
     Unidentified(crate::hl7v2::intake::Unidentified),
 }
@@ -285,7 +288,8 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         | Settled::Paused
         | Settled::TableMaps
         | Settled::Unrecorded
-        | Settled::Unstored => receiver::of_receiver(settled),
+        | Settled::Unstored
+        | Settled::PatientBusy => receiver::of_receiver(settled),
         Settled::Unregistered(unsettled) => (
             Code::Error,
             unsettled.iter().map(Unsettled::error).collect(),
@@ -516,7 +520,7 @@ const DOMAIN_UNKNOWN: &str = "the identity source does not know the domain of th
 
 /// What has to happen before a composition that stands in the record of another
 /// person changes.
-const AWAITS_DECISION: &str = "two patients were separated again and this result stands in the record of the other one: a person decides about it in the failures queue of the bridge, then send the message again";
+const AWAITS_DECISION: &str = "two patients were separated again, and what this message changes stands in the record of the other one or holds content of both: the bridge lists it within the hour and a person decides about it in its failures queue, then send the message again";
 
 /// What has to happen before anything is stored for a survivor without a
 /// record, where the bridge makes none.
@@ -524,7 +528,7 @@ const MERGED_WITHOUT_RECORD: &str = "the patient was merged and has no record un
 
 /// What a sender has to do about a message that changes both records of a
 /// merged patient.
-const TWO_RECORDS: &str = "the patient was merged and has two records, and the message changes something in each, so nothing of it is stored: send each order in a message of its own";
+const TWO_RECORDS: &str = "the patient was merged and has two records, and the message changes something in each, so nothing of it is stored: send each order in a message of its own, or correct the records by hand";
 /// What a person has to do about a change of a composition somebody is still
 /// writing.
 ///

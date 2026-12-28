@@ -210,3 +210,42 @@ async fn the_status_of_a_report_without_a_translation_is_named_and_never_dropped
         "{needed:?}"
     );
 }
+
+/// An order and an appointment have no FHIR status then, so neither is in the Bundle,
+/// and the run names the field. The guide names no table for ORC-5 at all.
+#[tokio::test]
+async fn an_order_and_an_appointment_without_a_translated_status_are_named() {
+    let order = |control: &str| format!("ORC|{control}|PLC-1|FIL-1");
+    let of_status = format!("{}||ZZ", order(""));
+    let appointment = format!("SCH|APT-1{}ZZ^Synthetic^L", "|".repeat(24));
+    let patient = patient("M");
+    let request = "OBR|1|PLC-1|FIL-1|1^First^L";
+    for (event, segments, resource, place) in [
+        (
+            "ORM^O01^ORM_O01",
+            vec![&*patient, &*order("ZZ"), request],
+            "ServiceRequest",
+            ("ORC", 1),
+        ),
+        (
+            "ORM^O01^ORM_O01",
+            vec![&*patient, &*of_status, request],
+            "ServiceRequest",
+            ("ORC", 5),
+        ),
+        (
+            "SIU^S12^SIU_S12",
+            vec![&*appointment, &*patient],
+            "Appointment",
+            ("SCH", 25),
+        ),
+    ] {
+        let mapped = mapped(event, &segments).await.expect("the message maps");
+        assert_eq!(0, resources(mapped.bundle(), resource).len(), "{event}");
+        let named = mapped.outcomes().iter().any(|outcome| {
+            matches!(outcome, Outcome::ResourceUncoded { at, resource: of, .. }
+                if of == resource && (&*at.segment, at.field) == (place.0, Some(place.1)))
+        });
+        assert!(named, "{event} {place:?}: {:?}", mapped.outcomes());
+    }
+}

@@ -91,10 +91,12 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         | Loss::OneWayFallback { .. }
         | Loss::UnmappedOccurrences { .. }
         | Loss::Unread { .. }
+        | Loss::Beside { .. }
         | Loss::NotStored
         | Loss::Corrected
         | Loss::PartyParts { .. }
         | Loss::InWords
+        | Loss::FurtherAuthor
         | Loss::Replaced { .. }
         | Loss::LeftOut { .. }
         | Loss::Unseen { .. }

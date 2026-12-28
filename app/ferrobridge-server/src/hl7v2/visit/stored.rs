@@ -24,7 +24,7 @@ use super::encounter;
 use super::moments;
 use super::places;
 use super::plan::{self, Plan, Refusal};
-use super::read::{self, Edit, NoVisit, Unreadable};
+use super::read::{self, Edit, NoVisit, Trigger, Unreadable};
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
@@ -46,6 +46,9 @@ pub const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2
 
 /// The type of a visit number as an identifier (HL7 table 0203).
 const VISIT_NUMBER: &str = "VN";
+
+/// What the sender of a time of admission that is not the start of the visit is told.
+const START_KEPT: &str = "the visit keeps the start it has, since the patient changed class (A06, A07) after they came: this time (PV1-44) is no start, and the record names the time of an admission beside its parts. If the start is wrong, send the arrival (A04) with the right time in PV1-44";
 
 /// The R4 type a visit is.
 const ENCOUNTER: &str = "Encounter";
@@ -155,6 +158,12 @@ pub struct Due {
     withdrawn: Option<Held>,
     /// Why a person should look at the message, which is taken all the same.
     notice: Option<&'static str>,
+    /// Why a person should look at a visit that begins when the message ends it.
+    begins_at_its_end: Option<&'static str>,
+    /// Whether the message states a time of admission that is not the start of the visit.
+    keeps_start: bool,
+    /// Whether its PV1-44 is such a time, so the segment is kept as it was sent.
+    states_admission: bool,
     /// Why a person should look at the place the message names, when the patient stays
     /// at another.
     elsewhere: Option<places::Differs>,
@@ -172,6 +181,20 @@ impl Due {
             tally.notices.push((at, why));
         }
         let key = self.key.claim();
+        if let Some(why) = self.begins_at_its_end {
+            let at = Location::segment("PV1", 1).with_field(45);
+            tally.notices.push((at, why));
+            tally.open.push(Open {
+                key: format!("{key}/begins-at-its-end"),
+                code: plan::BEGINS_AT_ITS_END,
+                reason: why.into(),
+                composition: None,
+            });
+        }
+        if self.keeps_start {
+            let at = Location::segment("PV1", 1).with_field(44);
+            tally.notices.push((at, START_KEPT));
+        }
         if let Some(at) = &self.hour {
             tally.notices.push((at.clone(), times::FULL_HOUR));
         }
@@ -257,6 +280,13 @@ impl Due {
             Some((_, patient)) => ingest.known_ehrs(patient).await,
             None => Ok(Vec::new()),
         })
+    }
+
+    /// Whether the message states when the patient was admitted during the visit (PV1-44),
+    /// which only the segment as it was sent holds.
+    #[must_use]
+    pub const fn states_admission(&self) -> bool {
+        self.states_admission
     }
 
     /// Returns the place in the Bundle of the `Encounter` a composition is written
@@ -424,6 +454,11 @@ pub async fn due(
     };
     let key = Key::of::<VisitRecord>(facade.store(), issuer, number);
     let held = placed::read::<VisitRecord>(facade.store(), &key).await?;
+    if matches!(trigger, Trigger::Reclass { .. })
+        && let Some(field) = read::renumbered(message, held.is_some())
+    {
+        return Err(Fault::Refused(Refusal::Renumbered(field)));
+    }
     let mut said = read::said(message, trigger, zones)?;
     let ward = encounter::visit_field(message, 3).map(|place| encounter::parts(message, place));
     said.ward =
@@ -441,6 +476,9 @@ pub async fn due(
         notice: held
             .as_ref()
             .and_then(|visit| plan::after_the_end(&visit.record, &said)),
+        begins_at_its_end: None,
+        keeps_start: false,
+        states_admission: false,
         elsewhere: None,
         hour: None,
         death,
@@ -479,6 +517,11 @@ pub async fn due(
         }
         Plan::Superseded => replace(bundle, position, unclaimed(told)),
     }
+    let stands = due.next.as_ref().or(held.as_ref());
+    due.keeps_start = stands.is_some_and(|visit| plan::keeps_its_start(visit, &said));
+    due.states_admission = stands.is_some_and(|visit| plan::states_an_admission(visit, &said));
+    let begins = |next| plan::begins_at_its_end(next, &said);
+    due.begins_at_its_end = due.next.as_ref().and_then(begins);
     due.elsewhere = places::differs(held.as_ref(), &said, due.next.as_ref());
     let is_taken = due.next.as_ref().zip(said.event.as_ref());
     due.hour = is_taken
@@ -610,7 +653,11 @@ fn replace(bundle: &mut Value, position: usize, resource: Value) {
 /// The caller asks it for a message [`due`] took no visit of.
 #[must_use]
 pub fn unkept(message: &Message, sender: (&str, &str)) -> Option<&'static str> {
-    read::trigger(message)?;
+    if read::trigger(message).is_none() {
+        let is_visit =
+            read::is_not_taken(message) && read::number(message, sender) != Err(NoVisit::Absent);
+        return is_visit.then_some("what the message says of the visit is not stored: this event (MSH-9) changes no visit here. Send what holds of the visit in an A01, A02, A03, A06, A07 or A08");
+    }
     match read::number(message, sender) {
         Ok(_) => Some(
             "the visit is not stored: no loaded mapping takes it; list the set hl7v2-visit in [mappings] shipped, and its profile in the source when the source names profiles",

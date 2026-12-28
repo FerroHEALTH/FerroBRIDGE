@@ -99,7 +99,8 @@ pub fn listed(
                     .into_iter()
                     .map(|field| (format!("{key}/{field}"), field))
                     .collect(),
-                Why::Death
+                Why::Uncoded
+                | Why::Death
                 | Why::DeathUnread
                 | Why::DeathOfAccident
                 | Why::NoValue

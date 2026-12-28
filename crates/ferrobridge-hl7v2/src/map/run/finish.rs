@@ -28,7 +28,7 @@ use crate::map::run::text::has_all;
 use crate::map::run::undated;
 use crate::map::run::unit;
 use crate::map::run::write::resolve_path;
-use crate::map::run::{Identity, Pending, Request, Resource, Run, Write};
+use crate::map::run::{Identity, Kept, Pending, Request, Resource, Run, Write};
 use crate::map::{MapError, Outcome};
 use crate::parse::Location;
 use ferrobridge_term::client::Client;
@@ -106,6 +106,7 @@ impl Run<'_> {
             let unanswered: Vec<Outcome> = self
                 .requests
                 .iter()
+                .filter(|request| request.kept != Kept::Open)
                 .map(|request| Outcome::NoTerminology {
                     at: request.at.clone(),
                     row: request.row.clone(),
@@ -139,7 +140,7 @@ impl Run<'_> {
         let unanswered: Vec<Outcome> = self
             .requests
             .iter()
-            .filter(|request| request.answer.is_none())
+            .filter(|request| request.answer.is_none() && request.kept != Kept::Open)
             .map(|request| Outcome::Untranslated {
                 at: request.at.clone(),
                 row: request.row.clone(),
@@ -149,6 +150,28 @@ impl Run<'_> {
         self.outcomes.extend(unanswered);
         self.keep_untranslated();
         Ok(asked)
+    }
+
+    /// Returns each code without a translation that an element R4 requires is read from:
+    /// the full url of its resource among `resources`, the element, and the outcome when
+    /// the resource is left out for lack of it.
+    fn uncoded(&self, resources: &[Resource]) -> Vec<(String, String, Outcome)> {
+        let requests = self.requests.iter().filter(|request| {
+            request.answer.is_none() && matches!(request.kept, Kept::Nowhere | Kept::Open)
+        });
+        requests
+            .filter_map(|request| {
+                let resource = resources.get(request.leaf.resource)?;
+                let element = request.leaf.slots.first()?;
+                let outcome = Outcome::ResourceUncoded {
+                    at: request.at.clone(),
+                    row: request.row.clone(),
+                    resource: resource.type_name.clone(),
+                    full_url: resource.full_url.clone(),
+                };
+                Some((resource.full_url.clone(), element.name.to_string(), outcome))
+            })
+            .collect()
     }
 
     /// Applies every write and returns the envelope's document, when it was
@@ -177,6 +200,7 @@ impl Run<'_> {
         for full_url in dose::settle(&mut documents) {
             self.outcomes.push(Outcome::AmountNotKnown { full_url });
         }
+        let uncoded = self.uncoded(&resources);
         let mut entries: Vec<(&Resource, Value)> = Vec::new();
         let mut envelope = None;
         for (resource, mut document) in documents {
@@ -186,6 +210,10 @@ impl Run<'_> {
                 continue;
             }
             if !complete {
+                let of_it = uncoded.iter().filter(|(url, ..)| *url == resource.full_url);
+                let lacking = of_it.filter(|(_, element, _)| document.get(element).is_none());
+                let lacking = lacking.map(|(_, _, outcome)| outcome.clone());
+                self.outcomes.extend(lacking);
                 continue;
             }
             if let Value::Object(object) = &document {
