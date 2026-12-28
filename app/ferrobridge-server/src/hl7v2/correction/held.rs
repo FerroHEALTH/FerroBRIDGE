@@ -193,6 +193,11 @@ pub(in crate::hl7v2) struct HeldBack {
 }
 
 impl HeldBack {
+    /// Returns the place of each of its OBX, from one.
+    pub(in crate::hl7v2) fn results(&self) -> &[usize] {
+        &self.segments
+    }
+
     /// Returns the warning its sender gets.
     pub(in crate::hl7v2) fn told(&self) -> Error {
         left_aside(self.at.clone(), &self.text())

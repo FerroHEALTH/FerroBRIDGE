@@ -200,7 +200,7 @@ async fn a_result_the_mapping_cannot_convert_holds_back_no_other_one() -> Result
     let faulty = faulty.replacen("|5.4|", "|^5^/^731|", 1);
     let warned = laboratory.stored_in_part(&faulty, 1).await?;
     assert!(warned.contains("OBX^1^5"), "{warned}");
-    assert!(warned.contains("with Ratio"), "why: {warned}");
+    assert!(warned.contains("as Ratio"), "why: {warned}");
     let expected = (
         String::from("Partial"),
         vec![
@@ -214,7 +214,7 @@ async fn a_result_the_mapping_cannot_convert_holds_back_no_other_one() -> Result
         return Err(format!("one entry: {open:?}").into());
     };
     assert!(reason.starts_with("OBX[1]-5: "), "{reason}");
-    assert!(reason.contains("with Ratio"), "why: {reason}");
+    assert!(reason.contains("as Ratio"), "why: {reason}");
     assert!(!reason.contains("731"), "and no value: {reason}");
 
     let right = of("ORU-2", 20, &results, "");

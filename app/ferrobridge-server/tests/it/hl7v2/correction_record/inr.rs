@@ -108,8 +108,9 @@ async fn a_dispute_of_an_inr_comes_and_goes_beside_its_remarks() -> Result<(), B
                 sorted(report_notes(&answered(report)?)),
                 "{what}: a client reads each once, and the time tells the rest"
             );
-            let waiting = open(&queue).await?.len();
-            assert_eq!(usize::from(is_disputed), waiting, "{what}");
+            let waiting = open(&queue).await?;
+            let wanted = usize::from(is_disputed);
+            assert_eq!(wanted, waiting.len(), "{what}: {waiting:?}");
         }
     }
     Ok(())

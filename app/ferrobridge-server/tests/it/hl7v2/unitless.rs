@@ -23,7 +23,9 @@ use ferrobridge_server::sources::document::Document;
 use ferrobridge_server::sources::store::Commit;
 use serde_json::Value;
 
-use super::reports::{answered, compositions, message, nodes, order, started, started_as};
+use super::reports::{
+    answered, compositions, message, nodes, order, reporting, started, started_as,
+};
 use super::{Serving, Wiring, face_settings, segments};
 use crate::operations::hl7v2_laboratory_out::observations_of;
 
@@ -264,6 +266,7 @@ async fn the_source_keeps_the_tests_that_came_without_a_unit() -> Result<(), Box
     };
     let sources = Arc::new(Sources::open(&store, None)?);
     let mut lane = face_settings(true);
+    reporting(&mut lane);
     lane.source()["tests_without_unit"] =
         serde_json::json!([{ "code": "34714-6", "system": "LN" }]);
     let write = Write {

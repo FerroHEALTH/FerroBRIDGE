@@ -30,7 +30,7 @@ use tower::ServiceExt as _;
 use super::devices::BOTH;
 use super::partly::{FINAL, ORGANISM, culture, of};
 use super::pending::{listed_as, listing};
-use super::{CHLORIDE, CdrConfig, Laboratory, MAPPING, POTASSIUM, SODIUM, analyte};
+use super::{CHLORIDE, CdrConfig, Laboratory, MAPPING, Oru, PANEL, POTASSIUM, SODIUM, analyte};
 use crate::facade::auth::{Issuer, SigningKey, authority, bearing, ec_key, mint};
 
 /// What a report says of a test in dispute.
@@ -91,6 +91,18 @@ pub(super) async fn open(queue: &Queue) -> Result<Vec<String>, Box<dyn Error>> {
         .collect();
     keys.sort();
     Ok(keys)
+}
+
+/// The message with which a laboratory settles a dispute by `results`, which calls its report
+/// corrected as well (OBR-25 `C`).
+const fn settling<'a>(results: &'a [(&'a str, &'a str, &'a str)]) -> Oru<'a> {
+    Oru {
+        control: "ORU-3",
+        minute: 30,
+        status: "C",
+        results,
+        ..PANEL
+    }
 }
 
 /// The report as it is without a dispute.
@@ -173,7 +185,7 @@ async fn the_laboratory_settles_a_dispute() -> Result<(), Box<dyn Error>> {
         assert_eq!(disputed(1), laboratory.shows().await?, "{name}");
         // The sign is the bridge's own version, so it still takes the result back itself.
         laboratory
-            .takes(("ORU-3", 30), &[(POTASSIUM, value, status)])
+            .accepted(settling(&[(POTASSIUM, value, status)]))
             .await?;
         let shown = laboratory.shows().await?;
         assert_eq!((expected, 0), (shown.0.as_str(), shown.1), "{name}");
@@ -356,7 +368,7 @@ async fn a_message_refused_whole_shows_in_the_report_it_disputes() -> Result<(),
 
         if settles {
             laboratory
-                .takes(("ORU-3", 30), &[(POTASSIUM, "4.5", "C")])
+                .accepted(settling(&[(POTASSIUM, "4.5", "C")]))
                 .await?;
             let shown = laboratory.shows().await?;
             assert_eq!(("Corrected", 0), (shown.0.as_str(), shown.1), "{name}");

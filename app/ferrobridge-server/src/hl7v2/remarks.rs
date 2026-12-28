@@ -12,7 +12,7 @@
 //! Lines that are not of the laboratory (NTE-2) have one before them that says whose they
 //! are, so a reader does not take the words of an orderer for those of the laboratory.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ferrobridge_hl7v2::map::carried::Carried;
@@ -191,6 +191,17 @@ pub(super) fn read(message: &Message) -> Vec<Remark> {
     remarks
 }
 
+/// Returns the place of each NTE of `message` that is about one of `results`, each the place
+/// of an OBX, all from one.
+#[must_use]
+pub(super) fn below(message: &Message, results: &BTreeSet<usize>) -> Vec<usize> {
+    let remarks = read(message).into_iter();
+    let about = remarks.filter(|one| one.about.0 == "OBX" && results.contains(&one.about.1));
+    about
+        .flat_map(|one| one.said.into_iter().chain(one.empty))
+        .collect()
+}
+
 /// Returns where each of `remarks` stands once [`state`] wrote it, by what the run
 /// `carried` of the OBX or OBR it is about.
 #[must_use]
@@ -289,14 +300,14 @@ fn object<const N: usize>(members: [(&str, Value); N]) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use ferrobridge_hl7v2::decode::Charset;
     use ferrobridge_hl7v2::parse::lex::lex;
 
     use fhir_types::codec::Value;
 
-    use super::{Remark, add, read};
+    use super::{Remark, add, below, read};
 
     /// The remarks of a report of `segments`.
     fn of(segments: &[&str]) -> Vec<Remark> {
@@ -308,6 +319,20 @@ mod tests {
             .expect("the message lexes")
             .message;
         read(&message)
+    }
+
+    #[test]
+    fn the_lines_of_a_remark_go_with_its_result() {
+        let text = "MSH|^~\\&|LAB|NORTHLAB|||20261201||ORU^R01|1|P|2.5.1\rOBR|1\r\
+                    NTE|1||Of the order\rOBX|1\rNTE|1||Of the first\rNTE|2|L\rOBX|2\r\
+                    NTE|1||Of the second\r";
+        let message = lex(text, Charset::Ascii)
+            .expect("the message lexes")
+            .message;
+        for (results, notes) in [(vec![1], vec![2, 3]), (vec![2], vec![4]), (vec![], vec![])] {
+            let results: BTreeSet<usize> = results.into_iter().collect();
+            assert_eq!(notes, below(&message, &results), "{results:?}");
+        }
     }
 
     #[test]

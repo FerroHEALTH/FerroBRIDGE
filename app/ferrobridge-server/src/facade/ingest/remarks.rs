@@ -74,8 +74,12 @@ pub(super) fn became(standing: &Value, merged: &Value, said: &Value) -> Option<R
     if stood.iter().any(|words| !has(&now, words)) {
         return Some(Remarked::Replaced);
     }
-    let is_new = |words: &&str| !has(&stood, words) && has(&now, words);
-    (!stood.is_empty() && told.iter().any(is_new)).then_some(Remarked::Beside)
+    let is_new = |words: &str| !has(&stood, words) && has(&now, words);
+    // One that has the lines of the earlier one and stands alone says what both say.
+    let is_beside = |words: &str| now.iter().any(|one| *one != words && has(&stood, one));
+    let mut told = told.iter();
+    told.any(|words| is_new(words) && is_beside(words))
+        .then_some(Remarked::Beside)
 }
 
 /// Returns the text of each remark of a laboratory on a report of `composition`.
@@ -135,6 +139,12 @@ mod tests {
             ),
             (vec!["One"], vec!["Two"], "Two", Some(Remarked::Replaced)),
             (vec!["One"], vec!["One\nTwo"], "One\nTwo", None),
+            (
+                vec!["One"],
+                vec!["One", "One\nTwo"],
+                "One\nTwo",
+                Some(Remarked::Beside),
+            ),
             (vec!["One\nTwo"], vec!["One\nTwo"], "Two", None),
             (vec![], vec!["Two"], "Two", None),
             (vec![time], vec![time, "Two"], "Two", None),

@@ -204,7 +204,7 @@ impl Face {
             let again = self.tried_ready(of_message, (&parted, visit), asked, (tried, tally));
             return Box::pin(again).await;
         }
-        tally.settled(&results, &known, &ready.bundle);
+        tally.settled(&results, &known, (message, &ready.bundle));
         note(tried, &found)?;
         if let Err(settled) = self.in_part(ready, found.refused.as_ref()).await {
             return Ok(Some(settled));

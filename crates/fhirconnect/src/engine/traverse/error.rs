@@ -623,17 +623,22 @@ impl EngineError {
             Self::UnknownDisplay { system, .. } => {
                 Some(format!("a code has no display in {system}"))
             }
+            Self::UnknownElement { element, .. } => {
+                Some(format!("no data type of the record carries {element}"))
+            }
             _ => None,
         }
     }
 
     /// Returns this refusal as one of the resource at `reference`. One of several resources, or of
-    /// a chain of references, is not of that one alone and stays as it is.
+    /// a chain of references, is not of that one alone, and one of a link names the resource
+    /// itself, so these stay as they are.
     pub(crate) fn of_referenced(self, reference: String) -> Self {
         match self {
             Self::SeveralInOne { .. }
             | Self::SeveralForResource { .. }
-            | Self::ReferenceCycle { .. } => self,
+            | Self::ReferenceCycle { .. }
+            | Self::LinkTarget { .. } => self,
             refused => Self::Referenced {
                 reference,
                 source: Box::new(refused),
