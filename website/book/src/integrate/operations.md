@@ -99,6 +99,12 @@ where no other is stated. One warning at `Composition.author` names the further
 identifiers, and the `code`, `specialty` and `organization` of a
 `PractitionerRole`, which the composition does not hold as facts of the author.
 
+A laboratory document may name several persons as its authors, and a composition has one
+composer. The author who also attests the document (`Composition.attester`) is the
+composer, or else the first one. Each other person takes part in the context of the
+composition with the function `author`, and a warning at their place in
+`Composition.author` says so. They all read back as authors.
+
 An entry of a discharge report that says there is none ("No known problems", as the
 IPS guide asks for) has no place in the record yet. The composition holds the rest.
 The `outcome` names the entry left out, and a canonical composition names it in its
