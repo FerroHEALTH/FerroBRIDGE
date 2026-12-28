@@ -625,32 +625,7 @@ impl CdmWriter {
                 }
                 Err(error) => return Err(error),
             };
-            let found = transaction
-                .query_opt(
-                    &format!(
-                        "SELECT visit_occurrence_id FROM {bridge}.visit
-                         WHERE ehr_id = $1 AND visit_source = $2"
-                    ),
-                    &[&key.ehr_id().value(), &key.source().as_str()],
-                )
-                .await
-                .map_err(database(Step::Read))?;
-            let id: i32 = if let Some(row) = found {
-                row.try_get(0).map_err(database(Step::Read))?
-            } else {
-                let id = allocate(&transaction, bridge, table.name).await?;
-                transaction
-                    .execute(
-                        &format!(
-                            "INSERT INTO {bridge}.visit (ehr_id, visit_source, visit_occurrence_id)
-                             VALUES ($1, $2, $3)"
-                        ),
-                        &[&key.ehr_id().value(), &key.source().as_str(), &id],
-                    )
-                    .await
-                    .map_err(database(Step::Record))?;
-                id
-            };
+            let id = visit_id(&transaction, bridge, key).await?;
             let (shift, source) = visit_identity(pseudonymiser.as_ref(), key);
             ids.push(id);
             rows.push(
@@ -703,6 +678,40 @@ impl CdmWriter {
             without_person,
         })
     }
+}
+
+/// Returns the `visit_occurrence_id` of the visit `key` names, a new one from the
+/// sequence when it has none.
+async fn visit_id(
+    transaction: &Transaction<'_>,
+    bridge: &SchemaName,
+    key: &VisitKey,
+) -> Result<i32, WriteError> {
+    let found = transaction
+        .query_opt(
+            &format!(
+                "SELECT visit_occurrence_id FROM {bridge}.visit
+                 WHERE ehr_id = $1 AND visit_source = $2"
+            ),
+            &[&key.ehr_id().value(), &key.source().as_str()],
+        )
+        .await
+        .map_err(database(Step::Read))?;
+    if let Some(row) = found {
+        return row.try_get(0).map_err(database(Step::Read));
+    }
+    let id = allocate(transaction, bridge, "visit_occurrence").await?;
+    transaction
+        .execute(
+            &format!(
+                "INSERT INTO {bridge}.visit (ehr_id, visit_source, visit_occurrence_id)
+                 VALUES ($1, $2, $3)"
+            ),
+            &[&key.ehr_id().value(), &key.source().as_str(), &id],
+        )
+        .await
+        .map_err(database(Step::Record))?;
+    Ok(id)
 }
 
 /// What became of the visits [`CdmWriter::write_visits`] was given.

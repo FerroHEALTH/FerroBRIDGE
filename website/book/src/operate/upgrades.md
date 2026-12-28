@@ -86,10 +86,23 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - During a rolling upgrade to 0.0.46, a replica of an earlier version cannot read what a newer one
   claims for a letter, vaccinations or an allergy, nor what it keeps of a laboratory result. It
   answers `AR` to HL7 v2 messages about them until it is replaced; their senders send them again.
+- [Erased and merged patients](#erased-and-merged-patients-0047): 0.0.47 forgets what was erased,
+  and asks the patient index at each write to a pseudonym.
 - [Your own ADL 1.4 files](#your-own-adl-14-files-0046): 0.0.46 does not start the operations with
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+
+### Erased and merged patients (0.0.47)
+
+- The first start builds indexes over the identity map of the state store. On a large
+  store that takes a while, and the server serves once it is done.
+- An erasure in the CDR now takes [everything the bridge keeps of
+  it](patient-numbers.md#an-erased-patient). For what was erased before the upgrade
+  the feed says nothing again, so what was kept of it stays.
+- A write to `Patient/<pseudonym>` asks the patient index who the patient is now. It is
+  refused while the index does not answer, and with `422` when the index names several
+  pseudonyms and marks none as `old` ([After a merge](configuration.md#after-a-merge)).
 
 ### Your own ADL 1.4 files (0.0.46)
 
