@@ -101,9 +101,19 @@ This concerns a client that sends `If-None-Exist` with the create of a `Patient`
 `Practitioner`, a `PractitionerRole`, an `Organization` or a `RelatedPerson`.
 
 Earlier releases ignored the header and stored the person. From 0.0.46 the bridge
-[looks for the person first](../integrate/fhir-facade.md#party-resources). Without
-`[facade.party_search]` for the type it answers `400` and stores nothing, so configure the search
-before you upgrade.
+[looks for the person first](../integrate/fhir-facade.md#party-resources), by `identifier` or
+`_id`. What it cannot look for it refuses, and it then stores nothing:
+
+- **No `[facade.party_search]` for the type:** a `400`. Configure the search before you upgrade.
+- **A CDR that does not serve the
+  [AQL demographic extension](configuration.md#facadeparty_search):** no search by `identifier` can
+  run on it. Take the header out of the client. The bridge then does not look, as it never did.
+- **A caller with the scope to create alone,** such as `Patient.c`: a `403`. Give it the scope to
+  search too, such as `Patient.cs`.
+- **A `RelatedPerson`:** always a `400`, since `[facade.party_search]` has no search for one. Take
+  the header out.
+- **A `name` in the header:** a `400`, since a name does not tell one person from another. Send
+  `identifier=<system>|<value>`.
 
 ### New ids of laboratory results and specimens (0.0.45)
 

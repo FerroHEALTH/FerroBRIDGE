@@ -475,15 +475,20 @@ stand in the extension
 `https://ferrobridge.eu/fhir/StructureDefinition/recorded-value`, and a `note` quotes
 them. No specification governs these forms: our own design.
 
-An update that sends such a quote back stores no comment. The line is taken out when it equals what the
-version you update holds, and the value it quotes stays in the record, unless the resource states
-another one in its own element. The certainty and the status of a diagnosis are both
-`Condition.verificationStatus`, so one that the version you read did not give replaces both. One that you
-send back as you read it keeps both. `Condition.clinicalStatus` stands in the same way for the
-resolution phase, the remission status, the episodicity and whether the problem is current
-or active. With `Prefer: return=OperationOutcome` the answer names each quoted part that a new status
-took the place of, never its words, also when the update did not send the note back. The occurrence and the date of resolution are no part of a status
-and stay. Any other line is stored as it is, and a create keeps every line.
+An update that sends such a quote back stores no comment: the line is taken out when it equals what
+the version you update holds. The value it quotes stays in the record, also when the update leaves
+the note out or changes the line, unless the resource states another one in its own element. So a
+program that shows no notes loses no resolution, no date of it and no occurrence. Any other line is
+stored as it is, and a create keeps every line.
+
+The certainty and the status of a diagnosis are both `Condition.verificationStatus`, so one that the
+version you read did not give replaces both. One that you send back as you read it keeps both.
+`Condition.clinicalStatus` stands in the same way for the resolution phase, the remission status, the
+episodicity and whether the problem is current or active. To take such words out, send another
+status. With `Prefer: return=OperationOutcome` the answer names each quoted part that a new status
+took the place of, never its words. The occurrence and the date of resolution are no part of a status
+and stay. Another `abatementDateTime` replaces the date. FHIR has no element for the occurrence, so
+correct that one in the CDR.
 
 ### When a resource would need one of several values
 
@@ -1159,9 +1164,10 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   not answer, the search or the history fails as a whole.
   A search on behalf of a caller (`[cdr.endpoint.credentials.onward]`) can match a person the CDR
   does not let that caller see. It gives the others and one warning (`suppressed`) that this is
-  not all there is, so that nobody registers the person again. When it has nobody to give, the
-  search is a `403` with the same words, also by `_id` and with `_count=0`: a program that counts
-  the matches would read a `200` as "not known here". Neither says who it is, but both confirm that
+  not all there is, so that nobody registers the person again. When it has nobody to give and no
+  other page, the search is a `403` with the same words, also by `_id` and with `_count=0`: a program
+  that counts the matches would read a `200` as "not known here". A later page that has nobody to
+  give is a `200` with the warning, since you have the pages before it. Neither says who it is, but both confirm that
   somebody who fits the search is known. A CDR that leaves the person out of the result of the query,
   and does not answer `403`, gives no sign of it, so the answer cannot warn. A `403` on the
   bridge's own credential says nothing of one person, and fails the search.
@@ -1171,7 +1177,10 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
 - **A person is not registered twice.** Send a create
   with `If-None-Exist: identifier=<system>|<value>`, or `request.ifNoneExist` in a batch. The
   bridge runs the search that a `GET` of the type runs, for the same caller, so it needs
-  `[facade.party_search]` and the scope to search. It takes `_id`, `identifier` or `name`, one at a time.
+  `[facade.party_search]` and the scope to search. It takes `identifier` or `_id`, one at a time.
+  Send the system with the number: a bare `identifier=1234` matches that number of any hospital, so
+  you would be given somebody else's patient. A `name` is a `400`, because it does not tell one
+  person from another: `name=jans` also finds Jansen.
 
   | The search finds | Answer |
   |---|---|
