@@ -150,7 +150,7 @@ pub struct Refused {
     /// which a face finishes it.
     earlier: Option<Arc<finish::Earlier>>,
     /// The entry that was refused for what stands, with the version it was compared with.
-    standing: Option<(String, String)>,
+    standing: Option<Box<(String, String)>>,
 }
 
 /// A cause of a refusal that a lane names in words of its own.
@@ -264,7 +264,7 @@ impl Refused {
     /// Returns this refusal as one of the entry at `full_url` for what the `version` holds.
     #[must_use]
     pub fn with_standing(mut self, full_url: &str, version: &str) -> Self {
-        self.standing = Some((full_url.to_owned(), version.to_owned()));
+        self.standing = Some(Box::new((full_url.to_owned(), version.to_owned())));
         self
     }
 
@@ -272,7 +272,7 @@ impl Refused {
     /// was compared with, `None` for any other refusal.
     #[must_use]
     pub fn standing(&self) -> Option<(&str, &str)> {
-        let standing = self.standing.as_ref();
+        let standing = self.standing.as_deref();
         standing.map(|(full_url, version)| (full_url.as_str(), version.as_str()))
     }
 
