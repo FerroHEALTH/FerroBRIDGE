@@ -28,7 +28,7 @@ const NAMING: [&str; 2] = ["identifier", "groupIdentifier"];
 
 /// Whether `document` has an element [`take_out`] looks at.
 pub(super) fn names(document: &Object) -> bool {
-    NAMING.iter().any(|element| document.contains_key(element))
+    NAMING.iter().any(|element| document.contains_key(*element))
 }
 
 /// Takes each identifier out of `body` that is the `uid` of the composition
