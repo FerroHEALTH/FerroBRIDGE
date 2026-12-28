@@ -1733,10 +1733,13 @@ names no test of its own.
   the test was named, so show the texts beside it.
 
 To see what to name, ask the operator API for the tests of the source that came without a
-unit, each by its code with the number of messages:
+unit, each by its code with the number of messages that brought it without one and with one:
 [`GET /operator/sources/{id}/tests-without-unit`](operator-api.md#get-operatorsourcesidtests-without-unit).
-A test whose unit was forgotten stands on that list too, so ask the laboratory about each
-one before you name it.
+Compare the two counts. **A test that also comes with a unit has one**, and somebody forgot
+it: 3 without and 4,120 with is such a test, so do not name it. One that never comes with a
+unit may have none: ask the laboratory before you name it. A test you named stays on the list
+when messages bring it with a unit, which says that it was named by mistake, or that the
+laboratory began to send its unit.
 
 **A test that was named by mistake:**
 

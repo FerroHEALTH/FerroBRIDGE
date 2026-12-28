@@ -2919,7 +2919,7 @@ moves its watermark, so with idempotent `PUT` and `DELETE` entries
 each effect lands once at the endpoint. The inbound sources (`0008`)
 are versioned rows: one write validates the kind's document, appends the
 version with its committer and the reason (`0017`), keeps the tests that came
-without a unit, by code alone (`0026`), derives the tenants and MLLP routes and
+without a unit, by code alone, and how often each came with one (`0026`, `0027`), derives the tenants and MLLP routes and
 notifies `ferrobridge_sources`, and each replica reloads the named source
 into a snapshot behind one pointer swap; a source names its secrets, which
 resolve through the `[secrets]` directory of `ferrohealth-secret`. The

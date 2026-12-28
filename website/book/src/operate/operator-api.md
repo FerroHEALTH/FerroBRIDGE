@@ -974,11 +974,12 @@ reason was asked for has no `reason`.
 
 ### `GET /operator/sources/{id}/tests-without-unit`
 
-The tests an MLLP source sent a number of without a unit (OBX-6) and does not name in
-[`tests_without_unit`](hl7v2-face.md#tests-without-a-unit), the one most messages brought
-first: `system` and `code` as OBX-3 has them, the accepted `messages`, `first_seen` and
-`last_seen`. It names no value and no patient. A test on the list may have a unit that was
-forgotten, so ask the laboratory before you name it. The bridge keeps the 500 tests of a source
+The tests an MLLP source sent a number of without a unit (OBX-6), the one most messages brought
+so first: `system` and `code` as OBX-3 has them, the accepted `messages` without a unit, those
+`with_unit`, `first_seen` and `last_seen`. It names no value and no patient. One that the source
+names in [`tests_without_unit`](hl7v2-face.md#tests-without-a-unit) is listed when messages bring
+it with a unit. A test that comes with one has one, so do not name it. The bridge counts the
+messages with a unit from the moment a test is on the list or named. The bridge keeps the 500 tests of a source
 it saw last.
 
 ### `POST /operator/sources`

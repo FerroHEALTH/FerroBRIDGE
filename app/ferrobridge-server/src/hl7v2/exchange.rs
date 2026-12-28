@@ -334,23 +334,11 @@ impl Face {
             routed.mllp().log_outcomes,
         )?;
         if answered.code == Code::Accept {
-            let tests = unitless::seen(inbound.parsed().message(), &tally);
+            let named = &routed.mllp().tests_without_unit;
+            let tests = unitless::seen(inbound.parsed().message(), &tally, named);
             self.saw(routed, &tests).await;
         }
         Some(answered)
-    }
-
-    /// Keeps `tests`, of which a message from the source of `routed` has a number without a
-    /// unit, for the person who names those that have none.
-    async fn saw(&self, routed: &Routed, tests: &[unitless::Test]) {
-        let Some(kept) = self.unitless.as_ref().filter(|_| !tests.is_empty()) else {
-            return;
-        };
-        if let Err(error) = kept.seen(routed.source.id, tests).await {
-            // NOTE: no specification governs this: our own design; the message is stored and its
-            // sender is told, so the next one with these tests brings them again.
-            tracing::warn!(reason = %crate::indicators::reason(&error), "the tests that came without a unit could not be kept");
-        }
     }
 
     /// Returns whether the terminology server holds the table maps a message

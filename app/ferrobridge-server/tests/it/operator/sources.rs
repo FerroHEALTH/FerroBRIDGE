@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrobridge_operator_api::sources::{Source, Sources as Listing, UnitlessTests, Versions};
-use ferrobridge_server::hl7v2::unitless::Test;
+use ferrobridge_server::hl7v2::unitless::{Seen, Test};
 use ferrobridge_server::inbound::intake::{Intake, routes};
 use ferrobridge_server::inbound::store::InboxStore;
 use ferrobridge_server::sources::Sources;
@@ -745,8 +745,13 @@ async fn a_source_shows_the_tests_that_came_without_a_unit_until_they_are_named(
         code,
     };
     let (inr, ph) = (test("34714-6".into()), test("2744-1".into()));
-    kept.seen(id, &[ph, inr.clone()]).await?;
-    kept.seen(id, std::slice::from_ref(&inr)).await?;
+    let without = |test: &Test| Seen {
+        test: test.clone(),
+        has_unit: false,
+        is_named: false,
+    };
+    kept.seen(id, &[without(&ph), without(&inr)]).await?;
+    kept.seen(id, &[without(&inr)]).await?;
     let read_tests = async || -> Result<Vec<(String, u64)>, Box<dyn Error>> {
         let answer = case.get(&listed, Some(OPERATOR)).await?;
         assert_eq!(StatusCode::OK, answer.status());
@@ -765,7 +770,9 @@ async fn a_source_shows_the_tests_that_came_without_a_unit_until_they_are_named(
     assert_eq!(vec![(String::from("2744-1"), 1)], read_tests().await?);
 
     // Those seen last stay, 500 at most.
-    let many: Vec<Test> = (0..510).map(|one| test(format!("9{one:04}-0"))).collect();
+    let many: Vec<Seen> = (0..510)
+        .map(|one| without(&test(format!("9{one:04}-0"))))
+        .collect();
     kept.seen(id, &many).await?;
     let left = read_tests().await?;
     assert_eq!(500, left.len());
@@ -773,5 +780,72 @@ async fn a_source_shows_the_tests_that_came_without_a_unit_until_they_are_named(
         !left.iter().any(|(code, _)| code == "2744-1"),
         "the oldest goes"
     );
+    Ok(())
+}
+
+/// A potassium named by mistake comes with its unit nearly every time, and that shows (#3654).
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_test_that_comes_with_a_unit_shows_both_counts_also_once_it_is_named()
+-> Result<(), Box<dyn Error>> {
+    let Some(Sourced { case, store, _kept }) = sourced().await? else {
+        return Ok(());
+    };
+    let named = json!([{"code": "2823-3", "system": "LN"}, {"code": "34714-6", "system": "LN"}]);
+    let created = case
+        .write_source(
+            Method::POST,
+            "/operator/sources",
+            OPERATOR,
+            None,
+            Some(&mllp(&named)),
+        )
+        .await?;
+    let (_, source) = read(created).await?;
+    let listed = format!("/operator/sources/{}/tests-without-unit", source.id);
+    let kept = SourceStore::new(store.pool().clone()).unitless_tests();
+    let id: uuid::Uuid = source.id.parse()?;
+    let seen = |code: &str, has_unit, is_named| Seen {
+        test: Test {
+            system: String::from("LN"),
+            code: code.to_owned(),
+        },
+        has_unit,
+        is_named,
+    };
+    let counts = async || -> Result<Vec<(String, u64, u64)>, Box<dyn Error>> {
+        let answer = case.get(&listed, Some(OPERATOR)).await?;
+        let tests: UnitlessTests = serde_json::from_slice(&bytes(answer).await?)?;
+        let tests = tests.tests.into_iter();
+        Ok(tests
+            .map(|one| (one.code, one.messages, one.with_unit))
+            .collect())
+    };
+    let of = |code: &str, without, with| (code.to_owned(), without, with);
+
+    // A test that always has its unit is no row, and a named one that never has asks nothing.
+    kept.seen(
+        id,
+        &[seen("2951-2", true, false), seen("34714-6", false, true)],
+    )
+    .await?;
+    assert_eq!(0, counts().await?.len());
+
+    // The potassium came without once, was named, and comes with its unit from then on.
+    kept.seen(id, &[seen("2823-3", false, false)]).await?;
+    for _ in 0..3 {
+        kept.seen(id, &[seen("2823-3", true, true)]).await?;
+    }
+    // One message can bring it both ways, and one more without.
+    kept.seen(
+        id,
+        &[seen("2823-3", false, true), seen("2823-3", true, true)],
+    )
+    .await?;
+    kept.seen(id, &[seen("2823-3", false, true)]).await?;
+    assert_eq!(vec![of("2823-3", 3, 4)], counts().await?);
     Ok(())
 }
