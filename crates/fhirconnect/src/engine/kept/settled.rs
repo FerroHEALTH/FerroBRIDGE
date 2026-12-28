@@ -190,12 +190,27 @@ fn partner<'a>(
     back: &Value,
     created: &'a [Value],
 ) -> Option<&'a Value> {
-    let named = reference_beside(document, back, literal)?;
+    let of_a_contained = || {
+        contained(document).iter().find_map(|holder| {
+            let returned = named(reference_beside(document, back, &local(holder)?)?, created)?;
+            reference_beside(holder, returned, literal)
+        })
+    };
+    named(
+        reference_beside(document, back, literal).or_else(of_a_contained)?,
+        created,
+    )
+}
+
+/// Returns the one of `created` that `reference` names.
+fn named<'a>(reference: &str, created: &'a [Value]) -> Option<&'a Value> {
     created.iter().find(|resource| {
         let part = |name: &str| resource.get(name).and_then(Value::as_str);
         part("resourceType")
             .zip(part("id"))
-            .is_some_and(|(kind, id)| named.strip_prefix(kind) == Some(format!("/{id}").as_str()))
+            .is_some_and(|(kind, id)| {
+                reference.strip_prefix(kind) == Some(format!("/{id}").as_str())
+            })
     })
 }
 
@@ -533,6 +548,38 @@ mod tests {
                 left,
                 settled(missing(), &sent, &back, &created(id, time)).len(),
                 "{id} at {time}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_result_a_contained_one_lists_is_held_against_the_one_listed_in_its_place() {
+        let sent = read(
+            r##"{"resourceType":"DiagnosticReport","result":[{"reference":"#group"}],"contained":[
+                {"resourceType":"Observation","id":"group","hasMember":[{"reference":"#member"}]},
+                {"resourceType":"Observation","id":"member","effectiveDateTime":"2026-03-01"}]}"##,
+        );
+        let back =
+            read(r#"{"resourceType":"DiagnosticReport","result":[{"reference":"Observation/x"}]}"#);
+        for (time, left) in [("2026-03-01", 0), ("2026-03-02", 1)] {
+            let created = [
+                read(
+                    r#"{"resourceType":"Observation","id":"x","hasMember":[{"reference":"Observation/y"}]}"#,
+                ),
+                read(&format!(
+                    r#"{{"resourceType":"Observation","id":"y","effectiveDateTime":"{time}"}}"#
+                )),
+            ];
+            let missing = vec![Missing {
+                weight: Weight::Meaning,
+                path: String::from("DiagnosticReport.contained[1].effective"),
+                code: None,
+                excluded: false,
+            }];
+            assert_eq!(
+                left,
+                settled(missing, &sent, &back, &created).len(),
+                "{time}"
             );
         }
     }
