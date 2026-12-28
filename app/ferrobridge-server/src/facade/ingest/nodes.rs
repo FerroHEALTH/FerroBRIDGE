@@ -26,6 +26,7 @@ use serde_json::Value;
 
 use super::binding::strict_read;
 use super::plan::Mapped;
+use super::remarks::{archetype_of, is_remark, stands};
 use super::standing::additions;
 use super::{Cause, Provenance, Refused};
 use crate::facade::outcome::{Issue, IssueType};
@@ -236,9 +237,9 @@ pub(super) fn corrected(
         }
     }
     if !part.restates {
-        said = additions(standing.value(), &said);
+        said = additions(standing.value(), &said, "");
     }
-    let mut merged = overlaid(standing.value(), &said);
+    let mut merged = overlaid(standing.value(), &said, "");
     let places = edits.replaced.len();
     if edits.apply(&mut merged) != places || !edits.added.is_empty() {
         return Err(unclear(&mapped.full_url));
@@ -265,8 +266,8 @@ pub(super) fn corrected(
 /// Adds to `node`, a result, each plain text of `stood`, the one it takes the place
 /// of, that it does not say itself.
 ///
-/// A comment stands beside another one. Any other text of the result is one, so the
-/// one of `node` holds.
+/// A comment stands beside another one, unless that has its lines. Any other text of the
+/// result is one, so the one of `node` holds.
 fn keep_texts(node: &mut Value, stood: &Value) {
     let (Some(Value::Array(items)), Some(Value::Array(old))) =
         (node.get_mut("items"), stood.get("items"))
@@ -274,7 +275,7 @@ fn keep_texts(node: &mut Value, stood: &Value) {
         return;
     };
     let named = |item: &Value| item.pointer("/name/value").cloned();
-    let text = |item: &Value| item.pointer("/value/value").cloned();
+    let text = |item: &Value| Some(item.pointer("/value/value")?.as_str()?.to_owned());
     for item in old {
         if item.pointer("/value/_type").and_then(Value::as_str) != Some("DV_TEXT") {
             continue;
@@ -283,7 +284,10 @@ fn keep_texts(node: &mut Value, stood: &Value) {
             .iter()
             .filter(|one| node_id(one) == node_id(item) && named(one) == named(item));
         let is_said = if node_id(item) == Some(COMMENT) {
-            alike.any(|one| text(one) == text(item))
+            alike.any(|one| {
+                let both = text(one).zip(text(item));
+                both.is_some_and(|(one, item)| says(&one, &item))
+            })
         } else {
             alike.next().is_some()
         };
@@ -291,6 +295,14 @@ fn keep_texts(node: &mut Value, stood: &Value) {
             items.push(item.clone());
         }
     }
+}
+
+/// Whether the comment `held` has the lines of `words`, one after the other.
+#[must_use]
+pub(crate) fn says(held: &str, words: &str) -> bool {
+    let held: Vec<&str> = held.split('\n').collect();
+    let words: Vec<&str> = words.split('\n').collect();
+    held.windows(words.len()).any(|lines| lines == words)
 }
 
 /// The refusal of a correction whose place in the record is not certain.
@@ -389,19 +401,23 @@ impl Edits {
 /// An `ELEMENT` that both hold once is taken from `said`, such as the status,
 /// and one that `standing` lacks is added. Everything else stays: the times, the
 /// specimens and each further node that stands hold for the other results too,
-/// and a time the message does not name is one the engine filled in.
-fn overlaid(standing: &Value, said: &Value) -> Value {
+/// and a time the message does not name is one the engine filled in. A remark on
+/// the report joins the ones that stand. Both are in the archetype `outer`.
+fn overlaid(standing: &Value, said: &Value, outer: &str) -> Value {
     let (Value::Object(old), Value::Object(new)) = (standing, said) else {
         return standing.clone();
     };
     if node_id(standing).is_none() || node_id(standing) != node_id(said) {
         return standing.clone();
     }
+    let archetype = archetype_of(standing, outer);
     let mut merged = old.clone();
     for (name, value) in new {
         let taken = match (old.get(name), value) {
-            (Some(Value::Array(stood)), Value::Array(told)) => Value::Array(lists(stood, told)),
-            (Some(stood), told) => overlaid(stood, told),
+            (Some(Value::Array(stood)), Value::Array(told)) => {
+                Value::Array(lists(stood, told, archetype))
+            }
+            (Some(stood), told) => overlaid(stood, told, archetype),
             (None, Value::Array(told)) if told.iter().all(|item| node_id(item).is_some()) => {
                 value.clone()
             }
@@ -417,8 +433,8 @@ pub(super) fn node_id(value: &Value) -> Option<&str> {
     value.get("archetype_node_id")?.as_str()
 }
 
-/// Returns the list `old` with what `new` states of the report in it.
-fn lists(old: &[Value], new: &[Value]) -> Vec<Value> {
+/// Returns the list `old` with what `new` states of the report in it, both in `archetype`.
+fn lists(old: &[Value], new: &[Value], archetype: &str) -> Vec<Value> {
     let alike = |list: &[Value], node: &Value| {
         list.iter()
             .filter(|item| node_id(item) == node_id(node))
@@ -431,6 +447,12 @@ fn lists(old: &[Value], new: &[Value]) -> Vec<Value> {
         if node_id(told).is_none() {
             continue;
         }
+        if is_remark(archetype, told) {
+            if !stands(&merged, told) {
+                merged.push(told.clone());
+            }
+            continue;
+        }
         let once = alike(old, told) == 1 && alike(new, told) == 1;
         let new_one = element(told) && !merged.contains(told);
         let stood = merged
@@ -439,7 +461,7 @@ fn lists(old: &[Value], new: &[Value]) -> Vec<Value> {
         match stood {
             None => merged.push(told.clone()),
             Some(stood) if once && element(told) => *stood = told.clone(),
-            Some(stood) if once && !cluster(told) => *stood = overlaid(stood, told),
+            Some(stood) if once && !cluster(told) => *stood = overlaid(stood, told, archetype),
             Some(_) if new_one => merged.push(told.clone()),
             Some(_) => {}
         }
@@ -453,7 +475,7 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{Edits, keep_texts, overlaid, take};
+    use super::{Edits, keep_texts, overlaid, says, take};
 
     /// The node of a result with the `uid`, holding `value`.
     fn result(uid: &str, value: &str) -> Value {
@@ -555,7 +577,11 @@ mod tests {
             (vec![comment("first")], vec![comment("first"), method]),
             (
                 vec![comment("second"), other.clone()],
-                vec![comment("second"), other, comment("first")],
+                vec![comment("second"), other.clone(), comment("first")],
+            ),
+            (
+                vec![comment("first\nsecond"), other.clone()],
+                vec![comment("first\nsecond"), other],
             ),
         ] {
             let of = |texts: Vec<Value>| {
@@ -566,6 +592,14 @@ mod tests {
             keep_texts(&mut node, &old);
             assert_eq!(of(kept), node);
         }
+    }
+
+    #[test]
+    fn a_comment_says_whole_lines_and_no_part_of_one() {
+        assert!(says("One\nTwo\nThree", "Two\nThree"));
+        assert!(says("One", "One"));
+        assert!(!says("One\nTwo", "Tw"));
+        assert!(!says("One", "One\nTwo"));
     }
 
     #[test]
@@ -603,7 +637,7 @@ mod tests {
                 element("at0073", "corrected"),
                 element("at0075", "issued"),
             ]),
-            overlaid(&standing, &said)
+            overlaid(&standing, &said, "")
         );
     }
 
@@ -633,7 +667,7 @@ mod tests {
                     "08:00",
                     &[specimen("A"), specimen("B"), element("at0073", "corrected")]
                 ),
-                overlaid(&standing, &event("12:00", &items)),
+                overlaid(&standing, &event("12:00", &items), ""),
                 "{told:?}"
             );
         }
@@ -646,7 +680,11 @@ mod tests {
         let valued = element("at0001", "5.4");
         assert_eq!(
             report(std::slice::from_ref(&valued)),
-            overlaid(&report(&[absent]), &report(std::slice::from_ref(&valued)))
+            overlaid(
+                &report(&[absent]),
+                &report(std::slice::from_ref(&valued)),
+                ""
+            )
         );
     }
 }

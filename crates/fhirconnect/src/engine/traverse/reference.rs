@@ -209,7 +209,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let of_a_report = [REPORT, RESULT].contains(&resource.as_str());
         let held = of_a_report.then(|| fetched.clone());
         let level = self.enter_frame(fetched, binding);
-        self.references.push(literal);
+        self.references.push(literal.clone());
         if let Some(held) = held {
             self.resolved.insert(self.references.clone(), held);
         }
@@ -217,7 +217,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let ran = self.takes_place(mappings, &inner);
         self.references.pop();
         self.leave_frame();
-        if !ran? {
+        if !ran.map_err(|refused| refused.of_referenced(literal))? {
             let location = self.locate(mapping, input);
             self.warnings.push(Warning::new(
                 Loss::Skipped {

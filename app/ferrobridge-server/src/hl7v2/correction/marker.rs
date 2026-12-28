@@ -21,7 +21,8 @@ use fhir_types::codec::Value;
 use super::bundle::{of_kind, paired};
 use super::held::Fault;
 use super::meant::{late, of_test};
-use super::plan::{Said, Status};
+use super::plan::Said;
+use super::plan::status::Status;
 use super::read::{Unit, Written, lines};
 use super::sent::Sent;
 use super::stored::{RESULT, Settling};
@@ -61,6 +62,9 @@ pub(super) fn of(unit: &Unit, key: Option<&str>) -> Unit {
             values: BTreeSet::new(),
             verified: BTreeMap::new(),
             number: None,
+            is_bare: false,
+            fills: Vec::new(),
+            quantities: None,
             clears: false,
             content: BTreeSet::from([comment.clone()]),
             mark: Mark {
@@ -150,7 +154,7 @@ impl Settling<'_> {
         let told = stands
             .into_iter()
             .filter(|stored| stored.value.is_some() || !stored.finality.is_open());
-        let told: Vec<Option<Digest>> = told.map(|stored| stored.value.clone()).collect();
+        let told: Vec<Stored> = told.cloned().collect();
         if !told.is_empty() {
             self.stood.insert(one.sequence(), told);
         }

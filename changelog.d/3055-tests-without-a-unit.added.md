@@ -1,0 +1,3 @@
+- **A source names its tests without a unit** (`tests_without_unit`), such as an INR, by code and coding system. A number of one with an empty OBX-6 is then a quantity with the UCUM unit `1`, found by a query on numbers, and a `valueQuantity` as FHIR, without a warning. A unit the sender does give stands. The shipped settings name no test.
+- `GET /operator/sources/{id}/tests-without-unit` lists the tests of a source that came without a unit, by code and without a value or a patient, 500 at most.
+- `ferrobridge-hl7v2`: `Parsed::with_unwritten` and `Inbound::with_unwritten` read a field its sender left out with a value the receiver knows.

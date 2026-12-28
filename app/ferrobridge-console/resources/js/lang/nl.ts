@@ -82,7 +82,8 @@ export const nl: ConsoleMessages = {
         }),
         'failures-dismissed-some': (count: number) => ({
             title: `${count} van de geselecteerde fouten afgewezen`,
-            description: 'De andere waren al gesloten.',
+            description:
+                'De andere waren al gesloten, of hun verslag zegt nog dat een uitslag ter discussie staat: hun geschiedenis zegt waarom.',
         }),
         'failures-assigned': (count: number) => ({
             title: count === 1 ? '1 fout toegewezen' : `${count} fouten toegewezen`,

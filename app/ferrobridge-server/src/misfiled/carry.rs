@@ -26,10 +26,8 @@ use openehr_its::rest::generated::ehr::Versionable;
 use openehr_its::rest::generated::ehr::client::{
     ContributionCreateOutcome, ContributionGetOutcome, VersionedCompositionRevisionHistoryOutcome,
 };
-use openehr_rm::v1_2::common::generic::audit_details::AuditDetails;
 use openehr_rm::v1_2::common::generic::revision_history_item::RevisionHistoryItem;
 use openehr_rm::v1_2::composition::composition::Composition;
-use openehr_rm::v1_2::data_types::text::dv_text::DvText;
 use openehr_term::codes::VersionLifecycleState;
 
 use super::judge::Verdict;
@@ -661,15 +659,10 @@ pub(crate) async fn moved_from(
 /// [`MOVED_TO`].
 fn named_after(words: &str, item: &RevisionHistoryItem) -> Option<ObjectVersionId> {
     item.audits.iter().find_map(|audit| {
-        let description = match audit {
-            AuditDetails::AuditDetails(audit) => audit.description.as_deref(),
-            AuditDetails::Attestation(attestation) => attestation.description.as_deref(),
-        }?;
-        let text = match description {
-            DvText::DvText(text) => text.value.as_str(),
-            DvText::DvCodedText(coded) => coded.value.as_str(),
-        };
-        let version = text.strip_prefix(words)?.split_whitespace().next()?;
+        let version = commit::described(audit)?
+            .strip_prefix(words)?
+            .split_whitespace()
+            .next()?;
         // NOTE: text that names no version legitimately says nothing of a move.
         ObjectVersionId::new(version.trim_end_matches('.')).ok()
     })

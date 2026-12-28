@@ -16,9 +16,11 @@
 use std::error::Error;
 use std::sync::Arc;
 
+use ferrobridge_server::facade::{Facade, programs};
 use ferrobridge_server::sources::Source;
+use ferrobridge_server::terminology::Translator;
 use serde_json::Value;
-use wiremock::ResponseTemplate;
+use wiremock::{MockServer, ResponseTemplate};
 
 use super::{CONTROL_ID, Lane, Running, face_settings, segments};
 use crate::facade::{EHR_ID, ehr_body};
@@ -160,9 +162,34 @@ pub(super) async fn started() -> Result<(Running, Arc<Source>), Box<dyn Error>> 
     started_as(face_settings(true)).await
 }
 
+/// Has the sender of `lane` claim the profile of a laboratory report.
+pub(super) fn reporting(lane: &mut Lane) {
+    lane.source()["profiles"] = serde_json::json!({ "DiagnosticReport": PROFILE });
+}
+
+/// The facade of `running` with a terminology server, as the server gives its own one, and
+/// that server.
+pub(super) async fn translating(
+    running: &Running,
+) -> Result<(Arc<Facade>, MockServer), Box<dyn Error>> {
+    let set = programs::read_set(std::path::Path::new(PROJECT))?;
+    let sets = std::slice::from_ref(&set);
+    let client = running.facade.client().clone();
+    let templates = programs::fetch_templates(sets, &client, None).await?;
+    let (names, term) = super::terminology_stub().await;
+    let facade = Facade::new(
+        programs::compile_sets(sets, &templates)?,
+        running.facade.store_handle(),
+        client,
+        running.facade.settings().clone(),
+    );
+    let facade = facade.with_translator(Translator::new(Some(term)));
+    Ok((Arc::new(facade), names))
+}
+
 /// The face [`started`] gives, for the sender of `lane`.
 pub(super) async fn started_as(mut lane: Lane) -> Result<(Running, Arc<Source>), Box<dyn Error>> {
-    lane.source()["profiles"] = serde_json::json!({ "DiagnosticReport": PROFILE });
+    reporting(&mut lane);
     let source = super::trial::source(&lane, true)?;
     let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
     let routes = lane.routes()?;

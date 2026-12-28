@@ -2918,7 +2918,8 @@ moves its watermark, so with idempotent `PUT` and `DELETE` entries
 (<https://hl7.org/fhir/R4/http.html#transaction>) and one leader per lane
 each effect lands once at the endpoint. The inbound sources (`0008`)
 are versioned rows: one write validates the kind's document, appends the
-version with its committer and the reason (`0017`), derives the tenants and MLLP routes and
+version with its committer and the reason (`0017`), keeps the tests that came
+without a unit, by code alone (`0026`), derives the tenants and MLLP routes and
 notifies `ferrobridge_sources`, and each replica reloads the named source
 into a snapshot behind one pointer swap; a source names its secrets, which
 resolve through the `[secrets]` directory of `ferrohealth-secret`. The
