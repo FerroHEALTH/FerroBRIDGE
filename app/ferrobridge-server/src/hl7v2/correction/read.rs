@@ -643,16 +643,23 @@ fn written(segment: &Segment, position: usize) -> &str {
 /// another: its code with the code's system, or its name without a code. A field with
 /// the alternate code or name alone is known by that.
 // NOTE: HL7 v2.5.1 chapter 2A, `CWE`: components 4 to 6 are the alternate identifier, its text
-// and its coding system.
+// and its coding system. §2.A.1.6: a coding system that is absent "will be taken to mean the
+// locally-defined system", which HL7 table 0396 names `L`.
 pub(in crate::hl7v2) fn identifier(segment: &Segment, field: usize) -> String {
     let part = |position| component(segment, field, position).unwrap_or_default();
     let is_alternate = part(1).is_empty() && part(2).is_empty();
     let [code, name, system] = if is_alternate { [4, 5, 6] } else { [1, 2, 3] }.map(part);
     match code {
         "" => format!("{NAMED}{name}"),
-        code => format!("code:{}:{code}{system}", code.len()),
+        code => {
+            let system = if system.is_empty() { LOCAL } else { system };
+            format!("code:{}:{code}{system}", code.len())
+        }
     }
 }
+
+/// The coding system of a sender's own codes (HL7 table 0396).
+const LOCAL: &str = "L";
 
 /// What opens the identifier of a test that has a name and no code.
 const NAMED: &str = "name:";
@@ -738,6 +745,10 @@ mod tests {
             (["^^^^Potassium", "^^^^Sodium"], false, "Sodium"),
             (["A^Test^L", "A^Test^L^2823-3^Potassium^LN"], true, "A"),
             (["^Test", "^Test^^2823-3^Potassium^LN"], true, "Test"),
+            (["K^Kalium", "K^Kalium^L"], true, "K"),
+            (["K^Kalium", "K^Kalium^99LAB"], false, "K"),
+            (["K^Kalium", "K^Kalium^LN"], false, "K"),
+            (["^Kalium", "^Natrium"], false, "Natrium"),
         ] {
             let results = tests.map(|test| format!("OBX|1|NM|{test}||5.4|mmol/L|||||F\r"));
             let text = format!(

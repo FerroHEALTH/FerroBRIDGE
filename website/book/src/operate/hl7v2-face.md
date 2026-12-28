@@ -91,6 +91,8 @@ read and committed. Its document:
 | `media_types` | `{}` | The media type of a file whose sender writes none, by what it writes in ED.2 and ED.3 joined by `^`: `{"AP^PDF": "application/pdf", "IM^JPEG": "image/jpeg"}`. A file with neither is refused |
 | `facility_identifier_issuer` | none | The `DV_IDENTIFIER.issuer` a facility's namespace id (HD.1) is written under, the issuer the CDR client's declared facilities name it by; unset, the identifier names no issuer, and a CDR that checks facilities refuses the commit |
 | `patient_number_system` | none | The identifier system of a patient number that names no assigning authority, one more domain of this source alone ([patient numbers without an authority](#patient-numbers-without-an-authority)); unset, a message with one is refused |
+| `test_code_system` | none | The coding system of a test (OBX-3, OBR-4) whose code names none, an absolute URI without a parenthesis ([tests without a coding system](#tests-without-a-coding-system)); unset, the system is one of this sender's own codes |
+| `test_concept_map` | none | The URL of the `ConceptMap` on the terminology server that translates the codes of `test_code_system`, and named with it only |
 | `time_zone` | none | The time zone of the senders, a name of the IANA database such as `Europe/Amsterdam`, never an offset ([times without a time zone](#times-without-a-time-zone)); unset, a message with a time that names no zone is refused and can be sent again |
 | `control_marks` | `[]` | The places this sender marks a quality control in, beside the standard's: each a `segment`, a `field`, a `component` (the first unless named) and the `value` that marks a control ([production messages alone](#production-messages-alone)) |
 | `log_outcomes` | `false` | Whether an `AE` or `AR` also logs the counted outcomes of the run, by kind, at debug level |
@@ -233,6 +235,36 @@ again from the device.
 **The bridge does not judge a number, so a mistyped number that belongs to
 somebody else puts the result in that person's record.** The check belongs at the
 device: scan the bar code of the wristband or the label.
+
+## Tests without a coding system
+
+Many laboratories name a test by a code of their own and its name, `K^Kalium`, and leave
+the coding system (the third component of OBX-3 and OBR-4) empty. HL7 v2.5.1 §2.A.1.6 takes
+a coding system that is absent "to mean the locally-defined system". So the result is stored
+with the name as its text and the code as the sender's own. The code is never taken for
+LOINC or for the same code of another sender.
+
+| The source names | The coding system in the record | The sender is told |
+|---|---|---|
+| nothing | `https://ferrobridge.eu/fhir/CodeSystem/hl7v2-local/` followed by MSH-3, and by MSH-4 when the sender fills it, such as `.../hl7v2-local/LAB/NORTHLAB` | A warning (`W`) in the `AA` that names each such field |
+| `test_code_system` | That system | Nothing |
+| `test_code_system` and `test_concept_map` | The code of the map comes first, as LOINC, and the sender's own code stays beside it | A warning that names each test the map has no single answer for |
+
+Name a `test_code_system` before the first result comes: a query by code and system finds the
+results of before it under the other system. Then load a `ConceptMap` from that system into
+your terminology server when you want LOINC beside the codes. Your laboratory knows which of
+its codes is which LOINC code, and the maker of an analyser can have a list (LIVD). FerroBRIDGE
+has none and guesses none. A map that gives two codes for one test gives none.
+
+- A correction or a withdrawal finds the result by the code that was sent, so a system or a map
+  that you add later changes nothing of that. The corrected result then has the new codes.
+- A code without a system and the same code with the system `L`, HL7's name for a local code
+  (table 0396), are one test of that sender.
+- A test with a name and no code (`^Kalium`) is stored by its name as a text.
+- A code whose system is given is stored as sent, also beside one that has none
+  (`K^Kalium^^2823-3^Potassium^LN`).
+- When the terminology server does not answer, the message is answered `AR` and the sender sends
+  it again, as for [every translation](#a-code-without-a-translation).
 
 ## Try a message before a sender goes live
 
@@ -1134,6 +1166,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | The value of a result that says it is final (OBX-11 `F`, `C`, `A`, `B` or `V`), at its OBX-5 | OBX-5 is empty, or `""`, which deletes the value. The result is stored without a value, with the status it has, and a unit alone (OBX-6) is not stored. The warning says which of the two it is. An empty line of a text whose other lines hold something is not named, also when one of the two lines has only the name of the test (OBX-3) and the other has it beside the code. A line of another device (OBX-18) is no such other line: the warning then says that the value of that device stands, and that the one of this device has to name it. A result that is passed over is not named either: a newer message set it, or the record says that the test gives none (OBX-11 `X`), and the `AA` then says that |
 | A reference range (OBX-7) | Its result is stored without it |
 | Fields of an order that change how its result is read: the volume (OBR-9), the danger code (OBR-12), the clinical information (OBR-13), the reason (OBR-31), the comment of the collector (OBR-39), the modifier of the procedure (OBR-45), and what the placer and the filler add to the test, such as its side or the position of the patient (OBR-46, OBR-47) | The record does not hold the field, also when the rest of the segment is stored |
+| Who a comment is from (NTE-2) other than the laboratory (`L`), and the kind of comment (NTE-4) other than a remark (`RE`) | As above. The text of the comment is stored |
 | The additives, the modifier of the body site, such as the side, and the modifier of the collection method in the specimen source of an order (OBR-15.2, OBR-15.5, OBR-15.6) | As above. The warning names the component |
 | Fields of a result that change how it is read: its probability (OBX-9), the kind of normal range it is held against, such as one of an age or a sex (OBX-10), the site that was observed (OBX-20) and its mood, such as a goal (OBX-22) | As above |
 | Fields of a specimen that change how its results are read: the modifier of its type (SPM-5), the additives (SPM-6), the modifier of the source site, such as the side (SPM-9), the collection site (SPM-10), the amount (SPM-12), the description (SPM-14), the risk (SPM-16), the availability (SPM-20), the reject reason (SPM-21), the quality (SPM-22), the appropriateness (SPM-23), the condition (SPM-24), and the type and the condition of the container (SPM-27, SPM-28) | As above |

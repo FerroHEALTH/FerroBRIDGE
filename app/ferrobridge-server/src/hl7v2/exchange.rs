@@ -630,6 +630,8 @@ impl Face {
         let (mapped, lost) = self.named(inbound, mapped, mllp).await?;
         tally.about.carried = mapped.carried().to_vec();
         let mut checked = checked(inbound, (mapped, lost), mllp, tally)?;
+        self.name_tests(message, routed, (&mut checked.bundle, &mut *tally))
+            .await?;
         let (key, patient) = self
             .admitted(
                 message,

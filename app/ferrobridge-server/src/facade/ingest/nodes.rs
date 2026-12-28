@@ -265,7 +265,7 @@ pub(super) fn corrected(
 /// Adds to `node`, a result, each plain text of `stood`, the one it takes the place
 /// of, that it does not say itself.
 ///
-/// A comment stands beside another one. Any other text of the result is one, so the
+/// A comment stands beside another one, unless that has its lines. Any other text of the result is one, so the
 /// one of `node` holds.
 fn keep_texts(node: &mut Value, stood: &Value) {
     let (Some(Value::Array(items)), Some(Value::Array(old))) =
@@ -274,7 +274,7 @@ fn keep_texts(node: &mut Value, stood: &Value) {
         return;
     };
     let named = |item: &Value| item.pointer("/name/value").cloned();
-    let text = |item: &Value| item.pointer("/value/value").cloned();
+    let text = |item: &Value| Some(item.pointer("/value/value")?.as_str()?.to_owned());
     for item in old {
         if item.pointer("/value/_type").and_then(Value::as_str) != Some("DV_TEXT") {
             continue;
@@ -283,7 +283,10 @@ fn keep_texts(node: &mut Value, stood: &Value) {
             .iter()
             .filter(|one| node_id(one) == node_id(item) && named(one) == named(item));
         let is_said = if node_id(item) == Some(COMMENT) {
-            alike.any(|one| text(one) == text(item))
+            alike.any(|one| {
+                let both = text(one).zip(text(item));
+                both.is_some_and(|(one, item)| says(&one, &item))
+            })
         } else {
             alike.next().is_some()
         };
@@ -291,6 +294,14 @@ fn keep_texts(node: &mut Value, stood: &Value) {
             items.push(item.clone());
         }
     }
+}
+
+/// Whether the comment `held` has the lines of `words`, one after the other.
+#[must_use]
+pub(crate) fn says(held: &str, words: &str) -> bool {
+    let held: Vec<&str> = held.split('\n').collect();
+    let words: Vec<&str> = words.split('\n').collect();
+    held.windows(words.len()).any(|lines| lines == words)
 }
 
 /// The refusal of a correction whose place in the record is not certain.
@@ -453,7 +464,7 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{Edits, keep_texts, overlaid, take};
+    use super::{Edits, keep_texts, overlaid, says, take};
 
     /// The node of a result with the `uid`, holding `value`.
     fn result(uid: &str, value: &str) -> Value {
@@ -555,7 +566,11 @@ mod tests {
             (vec![comment("first")], vec![comment("first"), method]),
             (
                 vec![comment("second"), other.clone()],
-                vec![comment("second"), other, comment("first")],
+                vec![comment("second"), other.clone(), comment("first")],
+            ),
+            (
+                vec![comment("first\nsecond"), other.clone()],
+                vec![comment("first\nsecond"), other],
             ),
         ] {
             let of = |texts: Vec<Value>| {
@@ -566,6 +581,14 @@ mod tests {
             keep_texts(&mut node, &old);
             assert_eq!(of(kept), node);
         }
+    }
+
+    #[test]
+    fn a_comment_says_whole_lines_and_no_part_of_one() {
+        assert!(says("One\nTwo\nThree", "Two\nThree"));
+        assert!(says("One", "One"));
+        assert!(!says("One\nTwo", "Tw"));
+        assert!(!says("One", "One\nTwo"));
     }
 
     #[test]

@@ -29,6 +29,7 @@ use std::sync::Arc;
 use fhir_types::codec::Value;
 
 use crate::map::encapsulated::Encapsulated;
+use crate::map::remark;
 use crate::map::run::text::{line_of, with_unit};
 use crate::map::run::{Base, Kept, Pending, Run, Slot};
 use crate::map::{Outcome, RowRef};
@@ -465,13 +466,8 @@ impl Run<'_> {
 /// the document or with no text.
 fn note(segment: &Segment, at: Location, parts: &[Part], delimiters: &Delimiters) -> Option<Part> {
     let on = parts.last()?;
-    let lines: Vec<String> = segment
-        .field(3)
-        .filter(|text| text.is_valued())?
-        .repetitions()
-        .iter()
-        .map(|line| line_of("FT", line, delimiters))
-        .collect();
+    let comment = segment.field(3).filter(|text| text.is_valued())?;
+    let lines = remark::lines(comment, delimiters);
     Some(Part {
         title: on.title.clone(),
         body: Body::Text {

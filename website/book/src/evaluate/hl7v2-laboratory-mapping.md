@@ -35,7 +35,8 @@ Knowledge Manager.
 | The name of a result (OBX-3) | Analyte name |
 | Its value, bound and unit (OBX-5, OBX-6) | Analyte result. A repeated OBX-5 gives one element for each value, each named "Analyte result (one of several)" |
 | Its range (OBX-7) | The words of the sender, in a comment element named "Reference range". Beside a number, a range of numbers such as `3.5-5.6`, `<5` or `>60` is also the normal range of the value, and `<5` leaves 5 out where `<=5` counts it in |
-| The laboratory's comment on it (NTE) | Comment |
+| The laboratory's comment on it (the NTE lines below the OBX) | Comment, one text with every line in its order. An empty NTE is an empty line between two others, and nothing at the end |
+| Its comment on the whole order (the NTE lines below the OBR) | The Comment of the report, in the same way |
 | Its flag (OBX-8) | Reference range guidance, as the sender wrote it, and the normal status of the value for the flags openEHR has too (`HHH` to `LLL`, and `N`) |
 | Its status (OBX-11) | Result status. A test that is still pending (`I`) stands in the report as **Registered**, without a value, until its result comes |
 | Its method (OBX-17) | Test method |
@@ -53,8 +54,10 @@ line.
 The mapping holds no list of codes. A test name, a unit, a flag and a specimen
 type are stored as the sender wrote them, with the code system the message names.
 A coded name is a coded text and one without a code a text, so a query finds a test
-by its code (`defining_code`). To store LOINC beside a sender's own test
-names, put a concept map on your terminology server.
+by its code (`defining_code`). A code whose sender names no coding system stands under
+[one of that sender](../operate/hl7v2-face.md#tests-without-a-coding-system). To store LOINC
+beside a sender's own codes, put a concept map on your terminology server and name it in
+the source.
 
 The status is the one exception, because the archetypes fix its codes. A result
 that HL7 v2 calls preliminary, not verified or partial is stored as **Partial**:
@@ -95,7 +98,7 @@ Two things to know when you write your own query:
   one answer, name the element: `a/items[at0001 and name/value='Analyte result']`.
 - `a/items[at0003]` finds the laboratory's comments and the range in words. Name the one
   you want: `a/items[at0003 and name/value='Comment']` or
-  `a/items[at0003 and name/value='Reference range']`.
+  `a/items[at0003 and name/value='Reference range']`. A comment can have several lines.
 
 ## Reading a result over FHIR
 
@@ -127,6 +130,10 @@ A result of the first way claims the profile `hl7v2-laboratory-result`. That pro
 and searched alone: a create or an update under it is refused with `405`, since a result is
 written with its report. `$tofhir` and the outbound lane give the report with each of its
 results once, under the ids of the second way.
+
+The comment of a result is its `note`, one with all lines. R4 has no `note` on a
+`DiagnosticReport`, so the comment on an order goes out in the extension FHIR has for that
+of R5, `http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note`.
 
 A titre goes out as `valueRatio`, with its bound on the numerator. A result with
 several answers has a `component` for each. The range is one `referenceRange` with the
