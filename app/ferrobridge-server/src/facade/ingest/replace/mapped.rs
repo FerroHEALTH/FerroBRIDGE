@@ -141,7 +141,6 @@ impl Mapped {
         (method, written): (&Method, bool),
     ) {
         let node = target.node();
-        let path = unnamed(node.aql_path().as_str());
         match method {
             Method::Value if !written && target.tail().segments.is_empty() => {
                 let read = (node.rm_path().clone(), element.to_owned());
