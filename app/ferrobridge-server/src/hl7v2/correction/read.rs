@@ -287,12 +287,7 @@ fn add<'a>(
     let value = valued.then(|| value_of(store, segment));
     let (number, how) = number_of(store, segment);
     let number = number.filter(|_| valued);
-    let is_number = number.is_some() || (valued && units::is_measured(segment));
-    let fills = if is_number {
-        fills(store, segment)
-    } else {
-        Vec::new()
-    };
+    let fills = (value.as_ref()).map_or_else(Vec::new, |_| fills(store, segment));
     let clears = written(segment, 5) == NULL;
     let comments: Vec<String> = comments
         .flat_map(|comment| named(comment).filter(|(position, _)| *position != 1))

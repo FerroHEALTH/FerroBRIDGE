@@ -242,7 +242,7 @@ mod tests {
     use super::status::Status;
     use super::{Plan, Refusal, Said, decide};
     use crate::identity::placed::Digest;
-    use crate::identity::result::{Finality, Mark, Stored};
+    use crate::identity::result::{Mark, Stored};
 
     /// What a message of `minute` says with the OBX-11 `status` and `value`,
     /// which is empty for none, and no comment.

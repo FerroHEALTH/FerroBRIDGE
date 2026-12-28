@@ -56,7 +56,8 @@ fn with_unit(store: &dyn Store, result: &Segment, unit: &str) -> Digest {
 /// Returns the values the number of `result` takes the place of by its unit alone
 /// ([`crate::hl7v2::correction::plan::Said::fills`]), as they are written and as they are
 /// meant: the same number without a unit, and with the one its source gave it. The source
-/// decides anew with each message, so its unit goes when it no longer names the test.
+/// decides anew with each message, so its unit goes when it no longer names the test. Any
+/// other value has none.
 pub(super) fn fills(store: &dyn Store, result: &Segment) -> Vec<Digest> {
     let others: &[Given] = match units::given(result) {
         Given::Sent => &[Given::No, Given::Named],
@@ -65,6 +66,9 @@ pub(super) fn fills(store: &dyn Store, result: &Segment) -> Vec<Digest> {
     };
     let number = number_in(result);
     let mut fills = Vec::new();
+    if number.is_none() && !units::is_measured(result) {
+        return fills;
+    }
     for other in others {
         let unit = if *other == Given::Named {
             OF_THE_SOURCE
