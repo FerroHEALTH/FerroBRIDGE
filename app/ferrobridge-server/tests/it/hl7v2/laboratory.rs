@@ -213,8 +213,45 @@ fn without_files() -> Result<tempfile::TempDir, Box<dyn Error>> {
         );
         std::fs::write(own.path().join(file.file_name()), text)?;
     }
-    assert_eq!(1, rows, "one row reads the file of a result");
+    assert_eq!(
+        2, rows,
+        "one row reads the file of a result, and that of a missing value asks for it"
+    );
     Ok(own)
+}
+
+// A laboratory sends the report itself as a PDF, with no other result beside it.
+#[tokio::test]
+async fn a_report_that_is_one_file_is_stored_with_every_byte() -> Result<(), Box<dyn Error>> {
+    let data = "JVBERi0xLjQKJSVFT0YK";
+    let mut kept: Vec<String> = String::from_utf8(report()?)?
+        .split_terminator('\r')
+        .filter(|segment| !segment.starts_with("OBX") && !segment.starts_with("NTE"))
+        .map(str::to_owned)
+        .collect();
+    kept.push(format!(
+        "OBX|1|ED|11502-2^Laboratory report^LN||^application^pdf^Base64^{data}||||||F"
+    ));
+    let running = start("clinician", serde_json::json!({})).await?;
+    let ack = running
+        .send(format!("{}\r", kept.join("\r")).as_bytes())
+        .await?;
+    assert_eq!(
+        vec![format!("MSA|AA|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    let bodies = running
+        .requests("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await;
+    let [body] = bodies.as_slice() else {
+        return Err(format!("{} contributions, not one", bodies.len()).into());
+    };
+    let stored = std::str::from_utf8(body)?;
+    for wanted in ["openEHR-EHR-CLUSTER.media_file.v1", "application/pdf", data] {
+        assert!(stored.contains(wanted), "{wanted}: {stored}");
+    }
+    running.stop().await
 }
 
 // OBX-19 is in an extension the mapping reads, so an extension alone does not count as the file.
