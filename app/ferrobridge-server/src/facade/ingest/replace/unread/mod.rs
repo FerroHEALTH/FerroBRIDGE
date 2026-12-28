@@ -15,7 +15,7 @@
 //!   when the update takes the node out. Nothing of it stays behind as a node of its own.
 //! - What a new value makes untrue goes with the old value: what says a dosage again in
 //!   another form ([`Mapped::outdated`]), the day of the last update ([`LAST_UPDATED`]), and
-//!   the rest of a concept that a row spreads over several elements ([`Merge::said_as`]).
+//!   the rest of a concept that stands for several elements ([`Merge::said_as`]).
 //! - Words that a row writes by itself, such as that nobody stated a time, are the resource
 //!   that was sent before: what is sent now decides whether they stand ([`Mapped::words`]).
 //!
@@ -401,13 +401,16 @@ impl Merge<'_> {
         words.any(|(at, words)| held == Some(words.as_str()) && rest_of(&path, at) == Some(""))
     }
 
-    /// Returns the element of the resource that the update changes and that a row writes the
-    /// element at `path` from, when it is one concept, such as a status: what each row makes
-    /// of it was said together.
+    /// Returns the element of the resource that the update changes and that stands for the element
+    /// at `path` with others, or that a row writes it from, when it is one concept, such as a
+    /// status: its parts were said together.
     fn said_as(&self, path: &str) -> Option<&str> {
         let rows = self.mapped.paths.iter();
         let rows = rows.filter(|(row, _)| rest_of(row, path).is_some());
-        let mut elements = rows.filter_map(|(_, from)| own_element(self.kind, from.as_ref()?));
+        let written = rows.filter_map(|(_, from)| own_element(self.kind, from.as_ref()?));
+        let parts = self.mapped.concepts.iter();
+        let parts = parts.filter(|(part, _)| rest_of(part, path).is_some());
+        let mut elements = written.chain(parts.map(|&(_, element)| element));
         elements.find(|element| {
             let read = member(self.read, element);
             read.is_some_and(|(_, value)| value.get("coding").is_some()) && self.changes(element)

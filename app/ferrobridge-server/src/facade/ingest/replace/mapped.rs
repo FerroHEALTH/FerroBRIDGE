@@ -29,6 +29,7 @@ use openehr_rm::v1_2::paths::RmPath;
 
 use super::merge::function_of;
 use super::outside::element_of;
+use super::quoted::concepts;
 
 /// What of a composition the rows of a program map.
 #[derive(Default)]
@@ -46,6 +47,9 @@ pub(super) struct Mapped {
     /// The nodes that say again what a function reads of the nodes beside them, each with the
     /// element that function gives.
     pub(super) said_again: Vec<(String, String)>,
+    /// The nodes that an element of the resource stands for together with others, though no row
+    /// may write them, each with that element ([`concepts`]).
+    pub(super) concepts: Vec<(String, &'static str)>,
     /// The words a row writes by itself, each with the path of the element that holds them.
     pub(super) words: BTreeSet<(String, String)>,
 }
@@ -57,6 +61,7 @@ impl Mapped {
         for root in program.roots() {
             mapped.take(root.mappings(), true);
         }
+        mapped.concepts = concepts(program);
         mapped
     }
 
@@ -120,7 +125,7 @@ impl Mapped {
         for (target, value) in written {
             let is_value = target.tail().segments.is_empty() || has(target, "value");
             if let (ManualValue::Literal(words), true) = (value, is_value) {
-                let path = unnamed(target.node().aql_path().as_str());
+                let path = path_of(target);
                 let path = path.strip_suffix("/value").unwrap_or(&path);
                 self.words.insert((path.to_owned(), words.clone()));
             }
@@ -144,6 +149,7 @@ impl Mapped {
             }
             Method::Programmed { code, .. } if code == overall::ORDER_DIRECTIONS => {
                 let again = overall::SAID_AGAIN.iter();
+                let path = path_of(target);
                 let again = again.map(|port| (format!("{path}/{port}"), element.to_owned()));
                 self.said_again.extend(again);
             }
@@ -259,6 +265,22 @@ pub(super) fn own_element<'p>(kind: &str, path: &'p str) -> Option<&'p str> {
         .strip_prefix(kind)
         .is_some_and(|rest| rest.starts_with('.'));
     element_of(path).filter(|_| is_own)
+}
+
+/// Returns the path of `target` with the steps below its node, such as the tree an activity is
+/// described in, which a Web Template has no node for.
+fn path_of(target: &OpenehrTarget) -> String {
+    let mut path = unnamed(target.node().aql_path().as_str());
+    for step in &target.tail().segments {
+        path.push('/');
+        path.push_str(&step.attribute);
+        if let Some(id) = &step.predicate.archetype_node_id {
+            path.push('[');
+            path.push_str(id);
+            path.push(']');
+        }
+    }
+    path
 }
 
 /// Returns the openEHR `path` with each step named by its node id alone, without

@@ -124,14 +124,6 @@ struct Quote {
 }
 
 impl Quote {
-    /// Returns the element of [`STANDS_FOR`] that stands for it with others.
-    fn stated_by(&self) -> Option<&'static str> {
-        STANDS_FOR
-            .iter()
-            .find(|(_, values)| values.iter().any(|value| value.about == self.name))
-            .map(|&(element, _)| element)
-    }
-
     /// Returns what is said of it when `element` of the `resource_type` has a new value,
     /// which it does not stand beside.
     fn replaced_by(&self, resource_type: &str, element: &str) -> Warning {
@@ -225,7 +217,7 @@ pub(super) fn with_quoted(
     }
     let mut spoken = BTreeMap::new();
     for (element, _) in STANDS_FOR {
-        let is_quoted = |quote: &Quote| quote.stated_by() == Some(element) && counts(quote);
+        let is_quoted = |quote: &Quote| stated_by(&quote.name) == Some(element) && counts(quote);
         if quotes.iter().any(is_quoted) {
             spoken.insert(element, said(read, (sent.document, element)));
         }
@@ -241,7 +233,7 @@ pub(super) fn with_quoted(
     let is_ended = outdated.is_none() && ends(read, sent.document);
     let mut told = Vec::new();
     for quote in quotes.iter().filter(|quote| counts(quote)) {
-        let element = quote.stated_by();
+        let element = stated_by(&quote.name);
         match element.and_then(|element| Some((element, spoken.get(element)?))) {
             Some((element, Said::Another)) => {
                 told.push(quote.replaced_by(resource_type, element));
@@ -400,7 +392,7 @@ fn restore(
     stood: &serde_json::Value,
     quote: &Quote,
 ) -> Result<(), Refused> {
-    if quote.stated_by().is_some() {
+    if stated_by(&quote.name).is_some() {
         take_away(item, &quote.path);
     }
     put_back(item, stood, &quote.path);
@@ -494,6 +486,26 @@ fn below<'p>(path: &'p str, own: &str) -> &'p str {
         }
     }
     path
+}
+
+/// Returns the path of each node that an element of [`STANDS_FOR`] stands for in `program`, with
+/// that element, whether the node holds a code or words.
+pub(super) fn concepts(program: &Program) -> Vec<(String, &'static str)> {
+    let mut rows = BTreeSet::new();
+    for root in program.roots() {
+        quoting(root.mappings(), &mut rows);
+    }
+    let rows = rows.into_iter();
+    rows.filter_map(|(name, path)| Some((path, stated_by(&name)?)))
+        .collect()
+}
+
+/// Returns the element of [`STANDS_FOR`] that stands for the value `name` with others.
+fn stated_by(name: &str) -> Option<&'static str> {
+    let mut elements = STANDS_FOR.iter();
+    elements
+        .find(|(_, values)| values.iter().any(|value| value.about == name))
+        .map(|&(element, _)| element)
 }
 
 /// Returns each value of the entry `item` that a resource of `program` quotes when

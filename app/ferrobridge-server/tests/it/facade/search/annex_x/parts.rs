@@ -38,7 +38,7 @@ const ITEMS: &str = "/content/0/items/0/data/items";
 const EVENT: &str = "openEHR-EHR-CLUSTER.adverse_reaction_event.v1";
 
 /// Returns the element `code` with `value`.
-fn element(code: &str, value: &Value) -> Value {
+pub(super) fn element(code: &str, value: &Value) -> Value {
     json!({
         "_type": "ELEMENT",
         "name": { "_type": "DV_TEXT", "value": "A synthetic name" },
@@ -53,7 +53,7 @@ fn text(words: &str) -> Value {
 }
 
 /// Returns the code `code` of the archetype itself with the words `words`.
-fn local(code: &str, words: &str) -> Value {
+pub(super) fn local(code: &str, words: &str) -> Value {
     json!({
         "_type": "DV_CODED_TEXT",
         "value": words,
@@ -66,7 +66,10 @@ fn local(code: &str, words: &str) -> Value {
 }
 
 /// Returns the list at `pointer` of `value`.
-fn list<'v>(value: &'v mut Value, pointer: &str) -> Result<&'v mut Vec<Value>, Box<dyn Error>> {
+pub(super) fn list<'v>(
+    value: &'v mut Value,
+    pointer: &str,
+) -> Result<&'v mut Vec<Value>, Box<dyn Error>> {
     let found = value.pointer_mut(pointer).and_then(Value::as_array_mut);
     found.ok_or_else(|| format!("a list at {pointer}").into())
 }
@@ -77,7 +80,7 @@ fn concept(code: &str) -> Value {
 }
 
 /// Returns the texts of the warnings of `answered` that say `words`, with their expressions.
-fn told(answered: &Answered, words: &str) -> Vec<(String, String)> {
+pub(super) fn told(answered: &Answered, words: &str) -> Vec<(String, String)> {
     let issues = answered.body()["issue"].as_array();
     issues
         .into_iter()
@@ -89,7 +92,7 @@ fn told(answered: &Answered, words: &str) -> Vec<(String, String)> {
 
 /// Holds `answered` to one warning for each of `names` that it is no longer in the record, at
 /// the element `at`.
-fn tells_what_went(answered: &Answered, names: &[&str], at: &str) {
+pub(super) fn tells_what_went(answered: &Answered, names: &[&str], at: &str) {
     let gone = told(answered, "no longer in the record");
     assert_eq!(names.len(), gone.len(), "{}", answered.body());
     for name in names {
@@ -102,7 +105,7 @@ fn tells_what_went(answered: &Answered, names: &[&str], at: &str) {
 }
 
 /// Has a client send the resource of `group` after `change` over `stood`.
-async fn sent(
+pub(super) async fn sent(
     (harness, stood, group): (Harness, Value, Group),
     change: impl FnOnce(&mut Value),
 ) -> Result<Answered, Box<dyn Error>> {
@@ -435,7 +438,7 @@ async fn diagnosis(
 }
 
 /// Returns the diagnosis of `group` as [`diagnosis`] does.
-async fn diagnosis_of(
+pub(super) async fn diagnosis_of(
     group: Group,
     items: &[Value],
     is_dated: bool,
@@ -529,30 +532,6 @@ async fn a_diagnosis_in_words_is_the_same_one_in_other_capitals_and_punctuation(
         let gone: &[&str] = if is_same { &[] } else { &["cause"] };
         tells_what_went(&answered, gone, "Condition.code");
     }
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_new_status_takes_out_every_part_of_the_one_it_replaces() -> Result<(), Box<dyn Error>> {
-    // A recurrence is written as two parts, "Active" (CKM problem_qualifier.v2 at0026) among them.
-    let status = |code: &str| {
-        json!({ "coding": [{
-            "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
-            "code": code
-        }] })
-    };
-    let mut group = group_named("EHDSCondition")?;
-    group.resource["clinicalStatus"] = status("recurrence");
-    let stood = diagnosis_of(group, &[], false).await?;
-    assert!(stood.1.to_string().contains("at0026"), "{}", stood.1);
-    let answered = sent(stood, |condition| {
-        condition["clinicalStatus"] = status("resolved");
-    })
-    .await?;
-    let committed = answered.committed().await?.to_string();
-    assert!(committed.contains("at0084"), "{committed}");
-    assert!(!committed.contains("at0026"), "{committed}");
-    tells_what_went(&answered, &["active"], "Condition.clinicalStatus");
     Ok(())
 }
 
