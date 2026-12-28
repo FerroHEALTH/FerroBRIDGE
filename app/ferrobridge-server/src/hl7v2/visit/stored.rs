@@ -295,6 +295,12 @@ impl Due {
         };
         let next = match self.opened {
             None => match self.update.as_ref() {
+                // An earlier delivery stored the visit apart from this composition.
+                Some((position, _))
+                    if ingested.is_some_and(|of| stored(of, *position).is_none()) =>
+                {
+                    return Ok(());
+                }
                 Some((position, _)) => {
                     next.rewritten(ingested.and_then(|of| version(of, *position, false)))
                 }

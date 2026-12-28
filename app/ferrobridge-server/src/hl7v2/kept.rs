@@ -21,6 +21,7 @@ use crate::hl7v2::correction;
 use crate::hl7v2::death::Outcome;
 use crate::hl7v2::exchange::{Ready, Run, alone, local, references_of, registered};
 use crate::hl7v2::known;
+use crate::hl7v2::known::again::Before;
 use crate::hl7v2::known::underway::Ended;
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, origin, parties, sending_facility};
@@ -53,6 +54,16 @@ impl<'a> Stored<'a> {
                     version: committed.version.value(),
                     template_id: &committed.template_id,
                 })
+                // What its first delivery stored has no import record yet.
+                .chain(
+                    ingested
+                        .apart()
+                        .iter()
+                        .map(|one| crate::audit::hl7v2::Imported {
+                            version: one.version.value(),
+                            template_id: &one.template_id,
+                        }),
+                )
                 .collect(),
         })
     }
@@ -419,11 +430,30 @@ impl Face {
                 Box::pin(committed).await
             }
         };
-        let mut outcome = commit(known.apply_to(results.apply_to(made()))).await;
-        while let Err(refused) = &outcome
+        let before = self.before(&made(), (&results, &known), ready).await?;
+        let mut outcome = if let Before::Stored(earlier) = &before {
+            known.finish(&ready.underway).await?;
+            let ingest = known.apply_to(results.apply_to(made()));
+            let ingest = ingest.with_references(&references);
+            let finished = ingest.finish_bundle(&stated, unmapped, &ready.provenance, earlier);
+            Box::pin(finished).await
+        } else {
+            commit(known.apply_to(results.apply_to(made()))).await
+        };
+        if let Ok(ingested) = &outcome {
+            known.tell(ingested);
+        }
+        while !matches!(before, Before::Stored(_))
+            && let Err(refused) = &outcome
             && known.without_allergies(refused)
         {
             outcome = commit(known.apply_to(results.apply_to(made()))).await;
+        }
+        if let Before::Unknown(unknown) = before
+            && (outcome.as_ref().err()).and_then(Refused::cause) == Some(Cause::NothingMapped)
+        {
+            // The record holds all of it, and maybe a part of it twice.
+            outcome = Err(unknown);
         }
         self.in_part(ready, outcome.as_ref().err()).await?;
         let applied = || known.apply_to(results.apply_to(made()));
@@ -487,7 +517,11 @@ impl Face {
 
     /// Whether an earlier delivery of the message `key` names, whose maps wrote
     /// `bundle`, was stored.
-    async fn stored_before(&self, bundle: &Value, key: &MessageKey) -> Result<bool, Settled> {
+    pub(super) async fn stored_before(
+        &self,
+        bundle: &Value,
+        key: &MessageKey,
+    ) -> Result<bool, Settled> {
         let entries = bundle.get("entry").and_then(Value::as_array);
         for position in 0..entries.map_or(0, <[Value]>::len) {
             let found = self.facade.store().consumed(&key.entry(position)).await;

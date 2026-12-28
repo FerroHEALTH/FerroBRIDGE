@@ -1382,6 +1382,15 @@ rows, the message is not acknowledged. Its sender sends it again:
 - The same message is recognised. Each message names the CONTRIBUTION it is stored in, so
   the CDR refuses it a second time, and the bridge finishes what it began. This needs a
   CDR that keeps the uid it is given, as ITS-REST describes it.
+- When another message stored a part of it meanwhile, the bridge asks the CDR for that
+  CONTRIBUTION first. The same message is answered `AA`, nothing is stored, and each part is
+  known by its own composition from then on. A composition of it that stands beside what the
+  other message stored gets a warning at MSH-10, and the failures queue lists it as
+  `may-stand-twice`: look in the record of the patient whether it stands twice, or still says
+  what a later message changed or took away, and delete it by hand then. A part the first
+  delivery was stored without, such as an allergy the CDR refused, gets a warning at its field
+  and is listed as `left-out-at-first-delivery`: when the record does not hold it, it has to
+  come in a new message.
 - Another message about the same document or patient is answered `AR`. For five minutes it
   is `sent-at-the-same-time`, since the commit may still arrive. After that the bridge asks
   the CDR in the record the first message was written to, whatever patient the new one is

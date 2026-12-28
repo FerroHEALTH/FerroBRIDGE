@@ -14,11 +14,11 @@ use ferrobridge_hl7v2::parse::Location;
 use fhir_types::codec::Value;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 
 use super::open::Open;
 use super::underway::Holder;
 use super::{Sent, answer};
-use crate::facade::ingest::Committed;
 
 /// The reason code such a thing is listed under.
 const CODE: &str = "may-stand-twice";
@@ -32,6 +32,9 @@ pub(super) enum Beside {
     LetGo(Vec<Option<Sent>>),
     /// Another message stored one while this one was stored.
     Another,
+    /// An earlier delivery of the message stored it, and nobody knew when later
+    /// messages were stored.
+    Unacknowledged,
 }
 
 /// Something that is stored and may stand in the record twice.
@@ -85,13 +88,16 @@ impl Beside {
             Self::Another => format!(
                 "this is stored, and it may stand twice: another message stored one like it at the same time: {COMPARE}"
             ),
+            Self::Unacknowledged => String::from(
+                "the first delivery of this message stored this composition and was not acknowledged, and later messages were stored meanwhile without it: look in the record of the patient whether it stands twice, or still says what a later message changed or took away, and delete it by hand then",
+            ),
         }
     }
 
-    /// Returns what is told of `one`, stored for the field `at` shows, which a person
-    /// finds at its sender by `who`.
-    pub(super) fn told(&self, at: Location, who: &str, one: &Committed) -> Twice {
-        let composition = one.version.versioned_object_id().value().to_owned();
+    /// Returns what is told of the composition of `version`, stored for the field `at`
+    /// shows, which a person finds at its sender by `who`.
+    pub(super) fn told(&self, at: Location, who: &str, version: &ObjectVersionId) -> Twice {
+        let composition = version.versioned_object_id().value().to_owned();
         Twice {
             at,
             open: Open {

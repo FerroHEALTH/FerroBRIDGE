@@ -13,6 +13,7 @@
 //! the message is mapped to the record and written after it is committed. No
 //! specification governs how a receiver finds something again: our own design.
 
+pub(in crate::hl7v2) mod again;
 pub(in crate::hl7v2) mod allergies;
 mod allergy_apart;
 mod allergy_held;
@@ -168,6 +169,11 @@ pub enum Note {
     OtherPatient,
     /// It is stored although an earlier message may have brought it too.
     Beside,
+    /// The first delivery of the message stored something that later messages did not
+    /// know of.
+    Unacknowledged,
+    /// The first delivery of the message was stored without it.
+    LeftOutBefore,
     /// The vaccination may be one the record holds.
     Unsure,
     /// Another vaccination of the same vaccine stands beside it, and one of the
@@ -214,9 +220,11 @@ impl<R> New<R> {
     fn stored<'i>(&self, ingested: &'i Ingested, twice: &mut Vec<Twice>) -> Option<&'i Committed> {
         let one = ingested
             .committed()
-            .find(|entry| entry.full_url == self.url)?;
+            .find(|entry| entry.full_url == self.url)
+            // The row says what stands, which is no longer this one.
+            .filter(|entry| !ingested.is_written_since(entry))?;
         let beside = self.beside.as_ref();
-        twice.extend(beside.map(|beside| beside.told(self.at.clone(), "", one)));
+        twice.extend(beside.map(|beside| beside.told(self.at.clone(), "", &one.version)));
         Some(one)
     }
 }
@@ -246,6 +254,10 @@ pub struct Settling<'f> {
     allergies: Rows,
     /// What the sender is told.
     notes: Vec<(Location, Note)>,
+    /// The EHRs of the patient, as far as they were asked for.
+    ehrs: BTreeSet<EhrId>,
+    /// The names the allergies of the message are claimed by.
+    names: BTreeSet<String>,
     /// The claims on the rows, so no other message changes them meanwhile.
     claims: Vec<Claim<'f>>,
 }
@@ -423,6 +435,7 @@ impl<'f> Settling<'f> {
         underway.follow(Of::Vaccinations);
         // The message it waited for may have made the record of the patient.
         let ehrs = ehrs_of(ingest, bundle, run).await?;
+        self.ehrs.extend(ehrs.iter().cloned());
         let keys: Vec<Key> = ehrs
             .iter()
             .map(|ehr| Key::of_ehr::<Vaccinations>(facade.store(), ehr))

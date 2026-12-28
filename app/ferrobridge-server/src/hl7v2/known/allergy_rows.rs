@@ -128,6 +128,13 @@ impl Step {
         }
     }
 
+    /// Returns the field that shows the allergy of the entry `url`, and what a person
+    /// finds it at its sender by, when this is that one.
+    pub(super) fn shown_for(&self, url: &str) -> Option<(Location, &str)> {
+        let at = Location::segment(self.segment.0, self.segment.1).with_field(3);
+        (self.url == url).then_some((at, self.fields.as_str()))
+    }
+
     /// Returns what the queue lists it under for `word`.
     fn listed_by(&self, word: Word) -> String {
         let key = match word {
@@ -208,7 +215,7 @@ pub(super) struct Rows {
     /// What the queue may list those under that the record already holds as stated.
     held: Vec<String>,
     /// The segments the answer names already or that ask for nothing more.
-    handled: Vec<(String, usize)>,
+    pub(super) handled: Vec<(String, usize)>,
 }
 
 impl Rows {
@@ -323,7 +330,7 @@ impl Rows {
                     if let Some(beside) = step.beside.clone().or(another) {
                         let at = Location::segment(step.segment.0, step.segment.1);
                         let who = format!("{}: ", step.fields);
-                        twice.push(beside.told(at.with_field(3), &who, committed));
+                        twice.push(beside.told(at.with_field(3), &who, &committed.version));
                     }
                 }
                 let fresh = fresh.into_iter().map(|(new, _, _)| new);
@@ -596,6 +603,7 @@ impl<'f> Settling<'f> {
         let patient = patient.map(ferrobridge_hl7v2::parse::Field::written);
         let patient = digest(store, PATIENT, patient);
         let ehrs = ehrs_of(ingest, bundle, run).await?;
+        self.ehrs.extend(ehrs.iter().cloned());
         let keys: Vec<Key> = (ehrs.iter())
             .map(|ehr| Key::of_ehr::<Allergies>(store, ehr))
             .collect();

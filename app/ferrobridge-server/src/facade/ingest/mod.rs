@@ -21,6 +21,7 @@ pub(crate) mod binding;
 pub(crate) mod claim;
 mod ehr_status;
 mod entries;
+pub(crate) mod finish;
 mod held;
 mod ingested;
 pub(crate) mod linked;
@@ -423,6 +424,11 @@ pub enum SkipReason {
     },
     /// The program that answers for the entry writes nothing into openEHR.
     ReadOnly,
+    /// An earlier delivery stored what the entry says as a composition of its own, and
+    /// another message stored the one the entry would change now.
+    StoredApart,
+    /// An earlier delivery of the same message was stored without the entry.
+    LeftOutBefore,
 }
 
 /// One Bundle entry the service skipped.
@@ -521,6 +527,9 @@ pub struct Ingested {
     entries: Vec<EntryOutcome>,
     /// What the compositions hold of the Bundle.
     arrived: arrived::Arrived,
+    /// The versions an earlier delivery of the Bundle committed that are none of its
+    /// entries now.
+    apart: Vec<finish::Apart>,
 }
 
 /// The ingest pipeline over one deployment's programs, store, CDR and

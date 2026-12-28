@@ -305,6 +305,29 @@ impl Held {
         found.into_values().collect()
     }
 
+    /// Whether an earlier delivery of the message left one of the names it holds now.
+    pub(in crate::hl7v2) fn again(&self) -> bool {
+        self.names().values().any(|taken| taken.again)
+    }
+
+    /// Takes those of `names` back that an earlier delivery of the message left, so that
+    /// they are let go of with the others.
+    pub(super) async fn take_back(&self, names: &BTreeSet<String>) -> Result<(), StoreError> {
+        for name in names {
+            let key = Key::of_name::<Underway>(self.store.as_ref(), name);
+            if self.names().contains_key(&key) {
+                continue;
+            }
+            let (after, age, Underway { by, let_go }) = self.read(&key).await?;
+            if let Some(holder) = by.filter(|one| one.contribution == self.contribution) {
+                let row = self.holding(Some((holder, age)), let_go);
+                // A `false` says that the same message took it in another replica.
+                self.put(key, (row, true), after).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// Has the message claim `one` of its patient under the EHR it commits in too,
     /// which nobody may know before.
     pub(super) fn follow(&self, one: Of) {

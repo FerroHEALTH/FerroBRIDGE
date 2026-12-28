@@ -100,7 +100,7 @@ async fn start_listing(
     holds: Arc<Holds>,
     queue: Option<Arc<Queue>>,
 ) -> Result<(Running, MockServer), Box<dyn Error>> {
-    start_as(holds, queue, |face| face).await
+    start_as(holds, (queue, Echo::Sent), |face| face).await
 }
 
 /// Starts the face over both sets whose messages wait for no other one, with the
@@ -108,7 +108,15 @@ async fn start_listing(
 pub(super) async fn start_at_once(
     queue: Option<Arc<Queue>>,
 ) -> Result<(Running, MockServer), Box<dyn Error>> {
-    start_as(held(None), queue, |face| {
+    start_losing(0, queue).await
+}
+
+/// Starts the same over a CDR that loses the answers of the first `lost` contributions.
+pub(super) async fn start_losing(
+    lost: usize,
+    queue: Option<Arc<Queue>>,
+) -> Result<(Running, MockServer), Box<dyn Error>> {
+    start_as(held(None), (queue, Echo::Losing(lost)), |face| {
         face.with_order_wait(Duration::ZERO)
     })
     .await
@@ -117,7 +125,7 @@ pub(super) async fn start_at_once(
 /// Starts the same as [`start_listing`], as `made` makes the face.
 async fn start_as(
     holds: Arc<Holds>,
-    queue: Option<Arc<Queue>>,
+    (queue, echo): (Option<Arc<Queue>>, Echo),
     made: impl FnOnce(Face) -> Face,
 ) -> Result<(Running, MockServer), Box<dyn Error>> {
     let cdr = MockServer::start().await;
@@ -126,7 +134,7 @@ async fn start_as(
         .respond_with(ResponseTemplate::new(200).set_body_string(ehr_body()))
         .mount(&cdr)
         .await;
-    mount_echo(&cdr, CONTAINERS, Echo::Sent).await;
+    mount_echo(&cdr, CONTAINERS, echo).await;
     let compiled = compiled(&cdr, holds).await?;
     let (names, term) = terminology_stub().await;
     let store = Arc::new(MemoryStore::default());

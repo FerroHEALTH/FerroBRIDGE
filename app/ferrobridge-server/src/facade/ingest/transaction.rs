@@ -420,6 +420,7 @@ impl Ingest<'_> {
             commit: Commit::Contribution(contribution),
             entries: outcomes(partition, placed),
             arrived,
+            apart: Vec::new(),
         })
     }
 

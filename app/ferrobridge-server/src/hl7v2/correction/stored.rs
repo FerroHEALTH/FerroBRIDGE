@@ -784,9 +784,14 @@ impl<'f> Settling<'f> {
     /// Whether the record holds every result of the message already.
     #[must_use]
     pub fn whole(&self) -> bool {
+        self.has_results() && self.results.is_subset(&self.passed)
+    }
+
+    /// Whether the message brings a result, or takes one back.
+    #[must_use]
+    pub fn has_results(&self) -> bool {
         // The maps can write no entry for a result that is taken back.
-        let has_results = !(self.results.is_empty() && self.dropped_results.is_empty());
-        has_results && self.results.is_subset(&self.passed)
+        !(self.results.is_empty() && self.dropped_results.is_empty())
     }
 
     /// Whether the message is about a result the bridge stored before.

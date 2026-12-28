@@ -123,7 +123,7 @@ pub(super) fn one_contribution(committed: &[Option<CommittedSource>]) -> Option<
 /// order, so [`pair`] matches each version to its entry. A version of a
 /// composition in `withdrawn` is its deletion, holds no data and binds no
 /// entry, so it is left out.
-fn listed_versions(
+pub(super) fn listed_versions(
     contribution: &ContributionUid,
     stored: &Contribution,
     (expected, withdrawn): (usize, &[HierObjectId]),
@@ -308,6 +308,7 @@ impl Ingest<'_> {
             commit: Commit::AlreadyConsumed,
             entries: outcomes(partition, placed),
             arrived,
+            apart: Vec::new(),
         })
     }
 
@@ -339,6 +340,7 @@ impl Ingest<'_> {
             commit: Commit::AlreadyConsumed,
             entries: outcomes(partition, placed),
             arrived,
+            apart: Vec::new(),
         })
     }
 
@@ -492,7 +494,7 @@ impl Ingest<'_> {
     }
 
     /// Returns the composition the CDR holds as `version`.
-    async fn version_of(
+    pub(super) async fn version_of(
         &self,
         ehr_id: &EhrId,
         version: &ObjectVersionId,
