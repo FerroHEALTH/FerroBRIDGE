@@ -282,7 +282,15 @@ fn name(resource: &Object, entries: &[Entry<'_>], holder: usize) -> Option<Strin
 fn state(path: &str, resource: &Object) -> String {
     let member = path.split_once('.').map_or(path, |(_, member)| member);
     let value = resource.get(member);
+    let is_report =
+        resource.get("resourceType").and_then(Value::as_str) == Some("DiagnosticReport");
     match (member, value) {
+        ("status", _) if path == "DiagnosticReport.status" && !is_report => {
+            String::from("its report was taken back")
+        }
+        ("effective", _) => String::from("of another time than its report"),
+        ("note", Some(_)) => String::from("with a note the record has no place for"),
+        ("note", None) => String::from("another result of its code has a note, and it has none"),
         ("doNotPerform", Some(_)) => {
             let medicine = path.starts_with("Medication");
             String::from(if medicine {

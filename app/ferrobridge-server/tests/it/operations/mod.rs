@@ -22,6 +22,7 @@ mod laboratory_documents;
 mod laboratory_panels;
 mod laboratory_read_back;
 mod laboratory_times;
+mod laboratory_written;
 mod lane;
 mod refusals;
 mod round_trip;

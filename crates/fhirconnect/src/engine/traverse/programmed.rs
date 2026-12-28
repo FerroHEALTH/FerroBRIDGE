@@ -379,8 +379,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     self.arrivals.narrow(member);
                 }
             }
-            let entries = Value::Array(entries.clone());
-            if self.programmed_in(mapping, code, ports, &entries, binding)? {
+            if self.gathered_in(mapping, (code, ports), &entries, binding)? {
                 for input in inputs {
                     self.takes(mapping, input, members);
                 }
@@ -409,7 +408,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Runs the function over one FHIR element, writes each port it returns and
     /// says whether it returned anything.
-    fn programmed_in(
+    pub(super) fn programmed_in(
         &mut self,
         mapping: &Mapping,
         code: &str,
@@ -681,7 +680,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
 ///
 /// An open coded node holds a `DV_TEXT` too (Simplified Formats, §Open
 /// Value-Sets), as `text_place` reads it for a cell.
-fn admitted<'port>(port: &'port Port, class: &str) -> Option<&'port OpenehrTarget> {
+pub(super) fn admitted<'port>(port: &'port Port, class: &str) -> Option<&'port OpenehrTarget> {
     port.value_of(class).or_else(|| {
         port.value_of(CODED_TEXT)
             .filter(|target| class == TEXT && target.node().list_open())
@@ -700,7 +699,7 @@ fn stands_in(anchor: &OpenehrTarget, node: &OpenehrTarget) -> bool {
 
 /// Returns `bound` as far as the node of `port` stands in it: each axis below a
 /// node above the one the mapping binds is dropped, and so is the port's own.
-fn above(
+pub(super) fn above(
     bound: &[RmPosition],
     mapping: &Mapping,
     port: &Port,
@@ -753,7 +752,7 @@ fn instance(mapping: &Mapping, index: usize) -> Result<RmPosition, EngineError> 
 }
 
 /// Wraps a function's refusal with the mapping that called it.
-fn refusal(mapping: &Mapping, code: &str, source: MappingCodeError) -> EngineError {
+pub(super) fn refusal(mapping: &Mapping, code: &str, source: MappingCodeError) -> EngineError {
     EngineError::MappingCode {
         mapping: String::from(mapping.name()),
         code: String::from(code),
