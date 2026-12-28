@@ -383,6 +383,10 @@ missing reason answers `400`
 Settles each selected failure without running it again, through its lane:
 a change-feed failure discards its dead letter and an inbound failure its
 work item. The body and the answer are those of a retry.
+An HL7 v2 result that a report calls in dispute closes after the report no longer says so.
+When that did not work the failure stays open, and its history says why:
+`report-not-reached` when the CDR or the state store did not answer, so ask again, and
+`report-changed` when somebody else changed the report in the CDR, so correct it by hand first.
 
 ### `POST /operator/failures/assign`
 

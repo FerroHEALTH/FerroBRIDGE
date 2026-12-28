@@ -4,7 +4,7 @@
 //! What a row remembers of the results a message was stored with: where each
 //! stands and what it said.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 
@@ -13,7 +13,8 @@ use super::stored::Settling;
 use super::withdrawn::is_own;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
-use crate::facade::ingest::{Committed, Ingest, Ingested};
+use crate::facade::ingest::nodes::Correction;
+use crate::facade::ingest::{Committed, Ingest, Ingested, Update};
 use crate::identity::dispute::{self, Disputes};
 use crate::identity::placed::{self, Digest, Key};
 use crate::identity::result::{Finality, Frame, Report, ResultRecord, Stored};
@@ -83,6 +84,15 @@ pub(super) fn unfound<'i>(ingested: &'i Ingested, urls: &[String]) -> Option<&'i
 pub(super) fn holder<'i>(ingested: &'i Ingested, urls: &[String]) -> Option<&'i Committed> {
     let found = stored(ingested, urls).map(|(entry, _)| entry);
     found.or_else(|| unfound(ingested, urls))
+}
+
+/// Whether one of `corrected`, the changes of a message, wrote `entry` with what the message
+/// says of the report itself, such as its status.
+fn restates(corrected: &BTreeMap<usize, (Update, Correction)>, entry: &Committed) -> bool {
+    corrected.values().any(|(update, change)| {
+        let part = change.part.as_ref();
+        update.id == entry.id && part.is_none_or(|part| part.restates)
+    })
 }
 
 /// Whether `entry`, which an earlier delivery of a message stored, holds `result` of it
@@ -292,12 +302,7 @@ impl Settling<'_> {
                     };
                     let begins = begins_own(ingest, (ingested.ehr_id(), report), entry).await;
                     // What the message says of the report took the place of the status the sign set.
-                    let mut changes = self.corrected.values();
-                    let restates = changes.any(|(update, change)| {
-                        let part = change.part.as_ref();
-                        update.id == entry.id && part.is_none_or(|part| part.restates)
-                    });
-                    if restates && row.record.restate((kind, id)) {
+                    if restates(&self.corrected, entry) && row.record.restate((kind, id)) {
                         changed.insert(index);
                     }
                     if row

@@ -349,8 +349,7 @@ impl Face {
                     && refused.cause() == Some(Cause::NothingMapped) =>
             {
                 let (mut place, message, peer) = sent;
-                let mut settled = Settled::Repeated;
-                let mut is_part = false;
+                let (mut settled, mut is_part) = (Settled::Repeated, false);
                 if results.whole() && results.takes_back() {
                     let sent = (place.take(), message, peer);
                     settled = self.taken_back(results, &ingest, sent).await;
@@ -359,10 +358,7 @@ impl Face {
                     }
                     is_part = true;
                 } else {
-                    let disputes = results.in_dispute();
-                    // It holds the claim on the orders these are of.
-                    drop(results);
-                    Box::pin(self.bring_in_line(disputes)).await;
+                    Box::pin(self.look_again(results)).await;
                 }
                 tally.compare(message, &arrived);
                 match Box::pin(self.allergies_alone(&mut known, &ingest)).await {

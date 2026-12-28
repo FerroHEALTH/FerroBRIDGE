@@ -477,7 +477,7 @@ fn put(
             });
             before = Some(stands);
         } else if wanted.is_empty() && stands.code == PARTIAL && !is_open {
-            next = before.clone();
+            next.clone_from(&before);
         }
         if let Some(Term { code, text }) = next {
             if let Some(at) = status.pointer_mut("/defining_code/code_string") {

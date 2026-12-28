@@ -151,6 +151,14 @@ impl<'f> Settling<'f> {
 }
 
 impl Face {
+    /// Does what [`Face::bring_in_line`] does for the `results` of a message that stores nothing
+    /// new, and lets go of the claim they hold on their orders first.
+    pub(in crate::hl7v2) async fn look_again(&self, results: Settling<'_>) {
+        let disputes = results.in_dispute();
+        drop(results);
+        self.bring_in_line(disputes).await;
+    }
+
     /// Brings each report of the rows of `disputes` in line with what is in dispute of it,
     /// once their message is recorded, and closes the entries the message settled.
     ///

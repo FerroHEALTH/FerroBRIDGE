@@ -216,6 +216,14 @@ impl Operator {
     }
 }
 
+/// What the failures are settled through: the queue, what moves a composition to another
+/// record, and the facade a report in dispute is changed through.
+type Settling = (
+    Option<Arc<crate::failures::queue::Queue>>,
+    Option<Arc<crate::misfiled::Misfiled>>,
+    Option<Arc<crate::facade::Facade>>,
+);
+
 /// Returns the operator routes, every one guarded by the gate of `smart` and its
 /// operator scope.
 ///
@@ -228,11 +236,7 @@ pub fn routes(
     smart: &crate::smart::Smart,
     concept_maps: Option<Arc<crate::hl7v2::directory::Directory>>,
     launcher: Option<Arc<crate::etl::launch::Launcher>>,
-    (queue, misfiled, disputed): (
-        Option<Arc<crate::failures::queue::Queue>>,
-        Option<Arc<crate::misfiled::Misfiled>>,
-        Option<Arc<crate::facade::Facade>>,
-    ),
+    (queue, misfiled, disputed): Settling,
     connections: crate::connections::Listing,
 ) -> Router {
     let operator = Arc::clone(&sources.operator);
