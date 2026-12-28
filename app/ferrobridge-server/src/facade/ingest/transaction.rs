@@ -615,8 +615,8 @@ impl Ingest<'_> {
                 |composition: &Composition, like: &Mapped| canonical_of(composition, &like.built);
             let before = correction.map(|_| written(&standing, entry)).transpose()?;
             let part = correction.and_then(|correction| correction.part.as_ref());
-            let spliced = if let Some((part, before)) = part.zip(before.as_ref()) {
-                nodes::corrected(before, entry, part)?
+            let (spliced, replaced) = if let Some((part, before)) = part.zip(before.as_ref()) {
+                (nodes::corrected(before, entry, part)?, Vec::new())
             } else {
                 let sent = Sent {
                     document: entry.inbound.document(),
@@ -632,6 +632,7 @@ impl Ingest<'_> {
                     .await
                     .map_err(|refused| refused.at(&entry.full_url))?
             };
+            entry.losses.extend(replaced);
             let changed = strict_read(&spliced)?;
             if let Some(before) = before {
                 let after = written(&changed, entry)?;

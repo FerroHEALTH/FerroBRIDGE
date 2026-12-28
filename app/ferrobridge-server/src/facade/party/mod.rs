@@ -82,7 +82,7 @@ use openehr_its::rest::client::ClientError;
 pub const LABEL: &str = "ITS-REST 1.1.0 Demographic API, DEVELOPMENT";
 
 /// The `RESOURCE` of the `CapabilityStatement` documentation of a party type.
-pub const DOCUMENTATION: &str = "Served from a demographic PARTY over the ITS-REST 1.1.0 Demographic API, DEVELOPMENT. The id is the party's versioned_object_uid and meta.versionId its version tree id. The Demographic API has no search or list operation, so this type offers no search.";
+pub const DOCUMENTATION: &str = "Served from a demographic PARTY over the ITS-REST 1.1.0 Demographic API, DEVELOPMENT. The id is the party's versioned_object_uid and meta.versionId its version tree id. The Demographic API has no search or list operation, so this type offers no search, and a create with If-None-Exist is refused.";
 
 /// The `RESOURCE` of the `CapabilityStatement` documentation of a party type
 /// `[facade.party_search]` searches.
@@ -380,12 +380,17 @@ async fn fetch(
 }
 
 /// Returns the refusal of a read of one party that `error` ended, marked as one that
-/// says something of the party when its body does not decode.
+/// says something of the party when its body does not decode or the CDR answers `403`.
 fn unread(error: &CdrError) -> Refused {
     let refused = client_refusal(error);
     match *error {
         CdrError::Client { ref source, .. } if matches!(**source, ClientError::Body { .. }) => {
             refused.with_cause(Cause::PartyUnreadable)
+        }
+        CdrError::Client { ref source, .. }
+            if matches!(**source, ClientError::Forbidden { .. }) =>
+        {
+            refused.with_cause(Cause::PartyWithheld)
         }
         _ => refused,
     }

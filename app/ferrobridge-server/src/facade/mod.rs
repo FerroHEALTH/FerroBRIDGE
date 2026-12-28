@@ -64,7 +64,6 @@ use fhirconnect::engine::demographics::NoDemographics;
 use axum::Router;
 use axum::routing::get;
 use axum::routing::post;
-use axum::routing::put;
 
 use crate::cdr::CdrClient;
 use crate::facade::programs::Programs;
@@ -772,8 +771,7 @@ fn operations() -> Router<Arc<Facade>> {
 /// Only what is implemented is mounted: the conformance statement, a
 /// type-level create and search (`GET` and `POST _search`), `$validate`, an
 /// instance read and update, a vread, `Composition/$document`, and a
-/// system-level transaction. Batch has
-/// no route, so a request for it answers `404`
+/// system-level transaction or batch
 /// (<https://hl7.org/fhir/R4/http.html>). `shape`
 /// says whether the same router serves the FHIRconnect operations, whether
 /// the HL7 v2 face runs and which authorization server guards the facade,
@@ -820,46 +818,20 @@ pub fn routes(
             &format!("{BASE_PATH}/{{resource_type}}/{{id}}"),
             get(handlers::read_route)
                 .put(handlers::update_route)
-                .delete(handlers::party_only_route),
+                .delete(handlers::delete_route),
         )
         .route(
             &format!("{BASE_PATH}/{{resource_type}}/{{id}}/_history"),
-            get(handlers::party_only_route),
+            get(handlers::history_route),
         )
         .layer(axum::Extension(operator));
     let router = if facade.app_state().is_some() {
-        router
-            .route(
-                &format!("{BASE_PATH}/Basic"),
-                post(app_state::interactions::create)
-                    .get(owned::answer::search(app_state::interactions::searched)),
-            )
-            .route(
-                &format!("{BASE_PATH}/Basic/_search"),
-                post(owned::answer::search(app_state::interactions::searched)),
-            )
-            .route(
-                &format!("{BASE_PATH}/Basic/{{id}}"),
-                put(app_state::interactions::update).delete(app_state::interactions::delete),
-            )
+        router.merge(app_state::routes())
     } else {
         router
     };
     let router = if facade.launch_tasks().is_some() {
-        router
-            .route(
-                &format!("{BASE_PATH}/Task"),
-                post(launch_task::interactions::create)
-                    .get(owned::answer::search(launch_task::interactions::searched)),
-            )
-            .route(
-                &format!("{BASE_PATH}/Task/_search"),
-                post(owned::answer::search(launch_task::interactions::searched)),
-            )
-            .route(
-                &format!("{BASE_PATH}/Task/{{id}}"),
-                get(launch_task::interactions::read),
-            )
+        router.merge(launch_task::routes())
     } else {
         router
     };

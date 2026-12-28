@@ -13,6 +13,7 @@ use wiremock::Mock;
 use wiremock::ResponseTemplate;
 use wiremock::matchers;
 
+use crate::facade_demographic_e2e::with_body;
 use crate::facade_e2e::app;
 use crate::facade_e2e::call;
 use crate::facade_party_meaning::PARTY;
@@ -116,5 +117,34 @@ async fn a_patient_is_deleted_only_when_no_record_can_exist() -> Result<(), Box<
             "{case}"
         );
     }
+    Ok(())
+}
+
+/// The person a health record is about stays: a batch entry is refused in the words the
+/// delete alone is.
+#[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+async fn a_batch_deletes_no_person_a_record_is_about() -> Result<(), Box<dyn Error>> {
+    let (facade, cdr) = holding(&standing()).await?;
+    let alone =
+        http::Request::delete(format!("/fhir/Patient/{PARTY}")).body(axum::body::Body::empty())?;
+    let (status, refused) = call(app(&facade), alone).await?;
+    assert_eq!(StatusCode::CONFLICT, status, "{refused}");
+    let bundle = json!({
+        "resourceType": "Bundle",
+        "type": "batch",
+        "entry": [{"request": {"method": "DELETE", "url": format!("Patient/{PARTY}")}}]
+    });
+    let batch = with_body(Method::POST, "/fhir", &bundle, None)?;
+    let (status, answer) = call(app(&facade), batch).await?;
+    assert_eq!(StatusCode::OK, status, "{answer}");
+    let response = &answer["entry"][0]["response"];
+    assert_eq!("409 Conflict", response["status"], "{answer}");
+    assert_eq!(refused["issue"], response["outcome"]["issue"], "{answer}");
+    let asked = cdr.received_requests().await.unwrap_or_default();
+    assert!(
+        asked.iter().all(|request| request.method != Method::DELETE),
+        "nobody is deleted"
+    );
     Ok(())
 }

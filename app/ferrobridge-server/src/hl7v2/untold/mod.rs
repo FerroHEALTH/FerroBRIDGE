@@ -46,6 +46,8 @@ pub enum Why {
     NoValueCommented,
     /// The value of such a result, which the sender deletes.
     ValueDeleted,
+    /// The value of such a result, for which another device has one.
+    NoValueOfDevice,
     /// A field without a place.
     Field,
     /// A field of a visit that is stored.
@@ -84,6 +86,9 @@ impl Why {
             Self::ValueDeleted => {
                 "this result says that it is final and deletes its value (OBX-5 `\"\"`). It is stored without one, and a unit alone is not stored: when there is a value, send the result as a correction (OBX-11 `C`), or with OBX-11 `X` when there is none"
             }
+            Self::NoValueOfDevice => {
+                "this result says that it is final and has no value, and another device (OBX-18) has one for this test, which stands. This one is stored without a value: when its device has one, send it as a correction (OBX-11 `C`) that names this device in OBX-18, and send OBX-11 `X` with this device when it has none"
+            }
             Self::Field => "these fields are not in the record as data",
             Self::AsSent => {
                 "these fields are not in the record as data: the visit keeps its PV1 and PV2 as they were sent, where no query finds them"
@@ -115,7 +120,9 @@ impl Why {
             Self::Segment => Some("segment-not-in-record"),
             Self::Result => Some("result-not-in-record"),
             Self::Range => Some("range-not-in-record"),
-            Self::NoValue | Self::NoValueCommented => Some("result-without-value"),
+            Self::NoValue | Self::NoValueCommented | Self::NoValueOfDevice => {
+                Some("result-without-value")
+            }
             Self::ValueDeleted => Some("result-value-deleted"),
             Self::Field => Some("field-not-in-record"),
             Self::Disposition | Self::DispositionOfDeath => Some("disposition-not-in-record"),
@@ -153,6 +160,9 @@ pub struct About {
     pub told: BTreeSet<(String, usize)>,
     /// Each result that is final and holds no value, by its OBX from one, with why.
     pub valueless: BTreeMap<usize, Absence>,
+    /// Each result without a value whose flag or range the answer names already, by its
+    /// OBX from one.
+    pub judged: BTreeSet<usize>,
 }
 
 impl About {
@@ -396,11 +406,13 @@ impl<'a> Asked<'a> {
                 Absence::LeftOut => Why::NoValue,
                 Absence::Commented => Why::NoValueCommented,
                 Absence::Deleted => Why::ValueDeleted,
+                Absence::OfAnotherDevice => Why::NoValueOfDevice,
             };
             told.push((why, self.at(5)));
         }
         told.extend(self.missing(&OF_AN_ALLERGY, Why::OfAnAllergy));
-        if id == "OBX" && self.segment.field(7).is_some_and(Field::is_valued) {
+        let is_judged = self.about.judged.contains(&self.sequence);
+        if id == "OBX" && !is_judged && self.segment.field(7).is_some_and(Field::is_valued) {
             // The run says a range that every answer shares once, on the result itself.
             let is_stored = self.written().filter(|one| one.field == 7).any(|one| {
                 let whole = one.path.replacen(".component.", ".", 1);

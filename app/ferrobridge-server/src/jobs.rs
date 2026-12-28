@@ -16,6 +16,36 @@ use crate::config;
 use crate::config::Settings;
 use crate::etl;
 
+/// Checks the servers `settings` names and prints what each one lacks.
+///
+/// The exit code is a failure when a thing is missing.
+#[expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "the report is the job's output on stdout, and a refusal goes to stderr"
+)]
+pub(crate) async fn setup_check_command(
+    settings: &Settings,
+    format: crate::cli::ReportFormat,
+) -> std::process::ExitCode {
+    let report = Box::pin(crate::setup::check(settings)).await;
+    match format {
+        crate::cli::ReportFormat::Text => println!("{report}"),
+        crate::cli::ReportFormat::Json => match serde_json::to_string_pretty(&report) {
+            Ok(text) => println!("{text}"),
+            Err(error) => {
+                eprintln!("ferrobridge check: {error}");
+                return std::process::ExitCode::FAILURE;
+            }
+        },
+    }
+    if report.is_complete() {
+        std::process::ExitCode::SUCCESS
+    } else {
+        std::process::ExitCode::FAILURE
+    }
+}
+
 /// Writes the logical model of the schema `schema` of the `OpenAPI` document
 /// at `openapi`, with the canonical `url`, to stdout as JSON.
 #[expect(
@@ -311,7 +341,7 @@ pub(crate) async fn etl_fhir_command(
 
 /// Opens the one-connection pool a job reads the CDM database `schema`
 /// through, over the TLS `[cdm]` settles.
-async fn cdm_pool(
+pub(crate) async fn cdm_pool(
     cdm: &config::CdmSettings,
     schema: omop_cdm::ddl::SchemaName,
 ) -> anyhow::Result<omop_cdm::database::CdmPool> {
@@ -341,7 +371,7 @@ async fn cdm_pool(
 /// database.
 async fn vocabulary_diagnostics(
     cdm: &config::CdmSettings,
-    files: &[std::path::PathBuf],
+    files: &crate::mappings::tree::Tree,
 ) -> anyhow::Result<Vec<openehr_mapping_core::diagnostic::Diagnostic>> {
     use anyhow::Context;
 
@@ -391,7 +421,6 @@ pub(crate) async fn mapping_check_command(
     };
     let inputs =
         crate::check::inputs(settings, cdr.as_ref()).map_err(CheckFailure::Configuration)?;
-    let omocl = inputs.omocl.map(std::path::Path::to_path_buf);
     let mut report = crate::check::check(inputs)
         .await
         .context("checking the mapping set")
@@ -400,16 +429,12 @@ pub(crate) async fn mapping_check_command(
         let cdm = settings.cdm.as_ref().ok_or(CheckFailure::Configuration(
             crate::check::Error::NoVocabulary,
         ))?;
-        let files = match omocl {
-            Some(directory) => {
-                crate::check::omocl_files(&directory).map_err(CheckFailure::Configuration)?
-            }
-            None => {
-                return Err(CheckFailure::Configuration(
-                    crate::check::Error::NoVocabulary,
-                ));
-            }
-        };
+        let files = crate::check::omocl_tree(&inputs)
+            .context("reading the OMOCL files")
+            .map_err(CheckFailure::Run)?
+            .ok_or(CheckFailure::Configuration(
+                crate::check::Error::NoVocabulary,
+            ))?;
         let diagnostics = vocabulary_diagnostics(cdm, &files)
             .await
             .map_err(CheckFailure::Run)?;

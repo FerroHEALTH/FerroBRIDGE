@@ -10,9 +10,11 @@
 
 use std::collections::BTreeSet;
 
+use super::devices::is_apart;
 use super::fault::Fault;
+use super::plan::decide;
 use super::read::Unit;
-use super::refusal::Unsettled;
+use super::refusal::{Unsettled, Why};
 use super::sent::Sent;
 use crate::identity::placed::Digest;
 use crate::identity::result::{Frame, Report, Stored};
@@ -210,6 +212,45 @@ pub(super) fn is_lost(
         })
 }
 
+/// Whether the result `one`, which corrects none and of whose report the message says
+/// `said`, is stored beside the same one among `lost`, the results of its patient that were
+/// stored and not found again. `held` is the report among `known` that holds it.
+///
+/// One of another time or specimen is a result of its own, as beside one that was found,
+/// and so is one of another device that agrees. A copy that its own message left is no
+/// other one.
+///
+/// # Errors
+///
+/// Returns the refusal of one that the lost result, if it were found, would refuse.
+// NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
+pub(super) fn stands_beside_lost(
+    (lost, known): (&[Report], &[Report]),
+    held: Option<&Report>,
+    (test, said): (&Digest, &Frame),
+    one: &Sent<'_>,
+) -> Result<bool, Unsettled> {
+    if held.is_some_and(|held| held.frame.takes(said)) {
+        return Ok(false);
+    }
+    let unit = &one.unit;
+    let mut is_beside = false;
+    for found in of_test(lost, (test, unit)) {
+        let (_, report, stored) = found;
+        let is_own =
+            stored.at.is_some() && stored.at == unit.said.at && stored.content == unit.said.content;
+        if is_own || !report.frame.takes(said) || is_stored_again(&found, known, (test, unit)) {
+            continue;
+        }
+        let unfound = |_refusal| one.refused(Why::Unfound);
+        if !is_apart(stored, &unit.said).map_err(unfound)? {
+            decide(stored, &unit.said).map_err(unfound)?;
+            is_beside = true;
+        }
+    }
+    Ok(is_beside)
+}
+
 /// Whether the withdrawal `unit`, which is `about` one of `known` or of `gone`, can mean
 /// one of `lost` ([`is_lost`]). One that names a value means no lost result of another,
 /// and means a lost one when no result that stands has that value.
@@ -314,6 +355,7 @@ mod tests {
             withdrawn_by: BTreeSet::new(),
             results: vec![Stored {
                 what: Digest::of(b"potassium"),
+                apart: None,
                 value: digest(value),
                 number: digest(value),
                 verified: BTreeMap::new(),
@@ -324,6 +366,7 @@ mod tests {
                 corrected: None,
                 at: at(minute),
                 told: None,
+                of_one_device: true,
                 nodes: Vec::new(),
             }],
         }
@@ -345,10 +388,12 @@ mod tests {
             pending: None,
             withdraws: true,
             timed,
+            noted: false,
             written: Written::Whole,
             said: Said {
                 status: Status::Final,
                 what: Digest::of(b"potassium"),
+                apart: None,
                 value: digest(value),
                 values: digest(value).into_iter().collect(),
                 verified: BTreeMap::new(),

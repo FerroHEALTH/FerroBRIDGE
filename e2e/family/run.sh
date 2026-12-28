@@ -26,7 +26,8 @@
 # rights.tsv lists for the lanes that work, and no other.
 #
 # The demo gives the bridge only files its image ships, and codes only from
-# FerroTERM: no mapping, template or code map of a test directory. Needs bash,
+# FerroTERM: no mapping, template or code map of a test directory. The OMOP
+# vocabulary is a licensed download, so its lane loads a made-up one. Needs bash,
 # curl, jq, openssl, tar, xxd and docker compose. Messages, patient, names
 # and numbers are invented.
 set -euo pipefail
@@ -259,6 +260,16 @@ grant() {
   done
 }
 
+# setup_check: runs `ferrobridge check` beside the server, which asks each product
+# for what the bridge needs of it, and keeps the report in $WORK/answer.
+setup_check() {
+  docker compose exec -T ferrobridge /usr/local/bin/ferrobridge check >"$WORK/answer" 2>"$WORK/check.log" || {
+    sed "s/^/family:   /" "$WORK/answer"
+    return 1
+  }
+  sed "s/^/family:   /" "$WORK/answer"
+}
+
 up() {
   local status tool
   local -a operations
@@ -290,11 +301,14 @@ up() {
   grant family-demo query_system_wide
   docker compose up -d ferrobridge
   wait_for FerroBRIDGE "$BRIDGE/health/readiness"
+  setup_check && fail "ferrobridge check does not miss the sender that is not named yet"
+  grep -q "MISSING  HL7 v2 senders" "$WORK/answer" || fail "ferrobridge check does not name the missing sender"
   say "adding the hospital as a sender of messages"
   status="$(call POST "$BRIDGE/operator/sources" -u "operator:$(cat "$WORK/demo/operator")" \
     -H 'Content-Type: application/json' -H 'Ferrobridge-Reason: the hospital of the demo' \
     --data-binary @source.json)"
   [[ "$status" == 201 ]] || fail "FerroBRIDGE answered $status to the new source"
+  setup_check || fail "ferrobridge check misses something in a complete set-up"
   : >"$WORK/answer"
 }
 
@@ -462,6 +476,34 @@ lane_laboratory() {
 lane_laboratory_code() {
   aql "$RESULTS_QUERY" || return 1
   jq -e '[.rows[][2]] == ["http://loinc.org"]' "$WORK/answer" >/dev/null
+}
+
+# omop_steps STEP...: runs docker compose, or a script that calls it, over the
+# product's own compose.yaml in the folder a reader would make.
+omop_steps() {
+  (
+    cd "$WORK/omop"
+    export COMPOSE_PROJECT_NAME=ferrobridge-family-omop
+    export COMPOSE_FILE="compose.yaml:$here/omop.compose.yaml"
+    export FAMILY_WORK="$WORK" CDR_PASSWORD="" FERROBRIDGE_VOCAB_DIR="$root/tools/ferrobridge-testkit/fixtures/vocabulary"
+    FAMILY_CDR_SCOPE="$(cd "$here" && cdr_scope)"
+    export FAMILY_CDR_SCOPE
+    export FERROBRIDGE__CDR__ENDPOINT__URL="$CDR"
+    export FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__ISSUER="$SMART"
+    export FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__CLIENT_ID=ferrobridge
+    "$@"
+  )
+}
+
+# The steps of the book's page about the OMOP load, as it shows them. The first
+# run finds no person with a year of birth and says so, the second writes a
+# placeholder person, and the laboratory result is a row a researcher can count.
+lane_omop() {
+  mkdir -p "$WORK/omop"
+  cp "$root/compose.yaml" "$WORK/omop/"
+  omop_steps bash "$root/scripts/quickstart/omop.sh" 2>&1 | tee "$WORK/answer" || return 1
+  grep -q '^NOTHING WAS WRITTEN\.$' "$WORK/answer" || { say "the first run does not say that it wrote nothing"; return 1; }
+  grep -Eq '2026-12-01 .*\| +5\.4 \| mmol/L +\| +3\.9 \| +5\.8' "$WORK/answer"
 }
 
 # The admission, a transfer, the discharge and its cancel are one visit: one
@@ -693,8 +735,9 @@ logs() {
 }
 
 down() {
+  if [[ -f "$WORK/omop/compose.yaml" ]]; then omop_steps docker compose --profile etl down -v; fi
   docker compose down -v --remove-orphans
-  rm -rf "${WORK:?}/smart" "${WORK:?}/pix" "${WORK:?}/ehr" "${WORK:?}/bridge" "${WORK:?}/demo"
+  rm -rf "${WORK:?}/smart" "${WORK:?}/pix" "${WORK:?}/ehr" "${WORK:?}/bridge" "${WORK:?}/demo" "${WORK:?}/omop"
   rm -f "${WORK:?}"/*.ack "${WORK:?}"/*.person "${WORK:?}/report.tsv" "${WORK:?}/bridge.env"
 }
 

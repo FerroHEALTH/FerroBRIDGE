@@ -233,7 +233,7 @@ jobs:
           : > secrets/terminology_password
           : > secrets/console_oidc_client_secret
           docker compose --profile console config
-          docker compose --profile cdm --profile vocab --profile console config --quiet
+          docker compose --profile cdm --profile vocab --profile etl --profile console config --quiet
           docker compose --profile facade --profile summary config --quiet
           docker compose -f compose.yaml -f compose.caddy.yaml --profile console config --quiet
           docker compose -f compose.yaml -f compose.quickstart.yaml config --quiet
@@ -247,7 +247,7 @@ jobs:
       - name: compose.yaml mounts nothing from the repository
         run: |
           set -euo pipefail
-          sources="$(docker compose --profile facade --profile summary --profile cdm --profile vocab --profile console config --format json \
+          sources="$(docker compose --profile facade --profile summary --profile cdm --profile vocab --profile etl --profile console config --format json \
             | jq -r --arg root "$PWD/" '[.services[].volumes[]? | select(.type == "bind") | .source] + [.secrets[]?.file] + [.configs[]?.file // empty] | .[] | ltrimstr($root)')"
           if grep -vE '^(secrets|config|operator-mappings|vocabulary)(/|$)' <<< "$sources"; then
             echo "::error::compose.yaml reads the host paths above from the repository; inline them as configs" >&2
@@ -437,6 +437,9 @@ jobs:
       - run: bash scripts/checks/upstream-rows.sh --self-test
       # The patches that correct a vendored text, against fixture trees (#2928).
       - run: bash scripts/checks/spec-patches.sh --self-test
+      # A shipped template never changes under an id it was released with (#3198).
+      - run: bash scripts/checks/published-templates.sh --self-test
+      - run: bash scripts/checks/published-templates.sh
       # Every released changelog section against its text at its tag, which
       # it fetches from origin when the shallow checkout lacks it.
       - run: bash scripts/checks/changelog-released.sh

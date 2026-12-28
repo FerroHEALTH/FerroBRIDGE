@@ -663,3 +663,25 @@ async fn a_batch_finds_and_reads_a_document_reference() -> Result<(), Box<dyn Er
     );
     Ok(())
 }
+
+/// The responder's `Endpoint` is found and read in a batch as it is alone.
+#[tokio::test]
+async fn a_batch_finds_and_reads_an_endpoint() -> Result<(), Box<dyn Error>> {
+    let harness = responder().await?;
+    let (_, alone) = get(&harness, "/fhir/Endpoint/mhd").await?;
+    let batch = super::batch::batch_of(&[
+        super::batch::entry("GET", "Endpoint", None),
+        super::batch::entry("GET", "Endpoint/mhd", None),
+        super::batch::entry("GET", "Endpoint/other", None),
+    ]);
+    let (status, body) = super::post_transaction(&harness, &batch).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(
+        vec!["200 OK", "200 OK", "404 Not Found"],
+        super::batch::statuses(&body),
+        "{body}"
+    );
+    assert_eq!(&alone, matched(&body["entry"][0]["resource"])[0], "{body}");
+    assert_eq!(alone, body["entry"][1]["resource"], "{body}");
+    Ok(())
+}

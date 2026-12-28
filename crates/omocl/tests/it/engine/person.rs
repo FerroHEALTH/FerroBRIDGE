@@ -187,7 +187,7 @@ async fn a_person_mapping_that_omits_a_key_it_could_write_is_refused() -> Result
 /// FerroBRIDGE's `Person` mapping for `KDS_Person`.
 const KDS_PERSON_DATA: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/tests/fixtures/projects/ferrobridge/kds_person/kds_person_data.yml"
+    "/mappings/kds-person/person_data/person_data_v0.yml"
 );
 
 /// Runs FerroBRIDGE's KDS `Person` mapping over the person `flat` describes.

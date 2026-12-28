@@ -63,6 +63,7 @@ use ferrobridge_server::smart::SmartSettings;
 mod committer;
 mod consent;
 mod kinds;
+mod withheld;
 
 /// The bridge's client id at the authorization server.
 const BRIDGE_CLIENT: &str = "ferrobridge";

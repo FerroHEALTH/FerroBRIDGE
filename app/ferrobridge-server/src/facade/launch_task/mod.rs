@@ -17,6 +17,13 @@
 pub mod interactions;
 pub mod profile;
 
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::Path;
+use axum::routing::get;
+use axum::routing::post;
 use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::resource::Compartment;
 use ferrohealth_smart::scope::Permission;
@@ -24,12 +31,15 @@ use fhir_types::r4::capability_statement::CapabilityStatementRestResource;
 use http::StatusCode;
 
 use crate::facade::Facade;
+use crate::facade::context::Entry;
 use crate::facade::guard;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::owned::OwnedStore;
+use crate::facade::owned::answer;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
+use crate::mount::BASE_PATH;
 
 /// The resource type a launch request is.
 pub const TASK: &str = "Task";
@@ -86,6 +96,29 @@ pub fn capability() -> CapabilityStatementRestResource {
         ]),
         ..CapabilityStatementRestResource::default()
     }
+}
+
+/// Whether the endpoint serves `resource_type` on `facade`.
+#[must_use]
+pub fn serves(facade: &Facade, resource_type: &str) -> bool {
+    resource_type == TASK && facade.launch_tasks().is_some()
+}
+
+/// Returns the routes of the endpoint, the ones [`guard::LAUNCH_TASK`] classifies.
+pub(crate) fn routes() -> Router<Arc<Facade>> {
+    let search = |entry: Entry, form: Bytes| async move {
+        answer::search(entry.context(), interactions::searched, &form).await
+    };
+    let create = |entry: Entry, body: Bytes| async move {
+        interactions::create(entry.context(), &body).await
+    };
+    let read = |entry: Entry, Path(id): Path<String>| async move {
+        interactions::read(entry.context(), &id).await
+    };
+    Router::new()
+        .route(&format!("{BASE_PATH}/Task"), post(create).get(search))
+        .route(&format!("{BASE_PATH}/Task/_search"), post(search))
+        .route(&format!("{BASE_PATH}/Task/{{id}}"), get(read))
 }
 
 /// Returns the launch `Task` store, or the `404` of a facade that serves

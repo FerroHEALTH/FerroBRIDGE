@@ -114,14 +114,20 @@ impl AdlTree {
         Ok(())
     }
 
-    /// Adds the ADL 1.4 archetype `text` at `path` in its ADL 2 form, whose
+    /// Adds the ADL file at `path` holding `text` in its ADL 2 form, whose
     /// every object node has an identifier, as AOM2 asks (VCOID, openEHR AM
-    /// Release-2.4.0 AOM2 `master04.5`). The ADL 1.4 codes stay as written.
+    /// Release-2.4.0 AOM2 `master04.5`), and which states the occurrences that
+    /// ADL 1.4 leaves to a default (ADL 1.4 `master05` §Occurrences). The ADL 1.4
+    /// codes stay as written.
     ///
     /// # Errors
     ///
-    /// Returns [`AdlError::Convert`] when the archetype does not convert.
-    pub(super) fn insert_converted(&mut self, text: &str) -> Result<(), AdlError> {
+    /// Returns [`AdlError::Convert`] when an ADL 1.4 archetype does not convert,
+    /// and [`AdlError::Parse`] when an ADL 2 artefact does not parse.
+    pub(super) fn insert_as_adl2(&mut self, path: &Path, text: &str) -> Result<(), AdlError> {
+        if !crate::walk::has_extension(path, &[ADL14_EXTENSION]) {
+            return self.insert(path, text);
+        }
         let converted = parse_and_convert(
             text,
             &ConvertConfig::default(),

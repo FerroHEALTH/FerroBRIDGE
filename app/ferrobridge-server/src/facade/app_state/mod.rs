@@ -22,6 +22,13 @@
 pub mod interactions;
 pub mod profile;
 
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::Path;
+use axum::routing::post;
+use axum::routing::put;
 use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::resource::Compartment;
 use ferrohealth_smart::scope::Constraint;
@@ -30,12 +37,15 @@ use fhir_types::r4::capability_statement::CapabilityStatementRestResource;
 use http::StatusCode;
 
 use crate::facade::Facade;
+use crate::facade::context::Entry;
 use crate::facade::guard;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::owned::OwnedStore;
+use crate::facade::owned::answer;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
+use crate::mount::BASE_PATH;
 
 /// The resource type App State is kept as.
 pub const BASIC: &str = "Basic";
@@ -110,6 +120,35 @@ pub fn capability() -> CapabilityStatementRestResource {
         ]),
         ..CapabilityStatementRestResource::default()
     }
+}
+
+/// Whether the endpoint serves `resource_type` on `facade`.
+#[must_use]
+pub fn serves(facade: &Facade, resource_type: &str) -> bool {
+    resource_type == BASIC && facade.app_state().is_some()
+}
+
+/// Returns the routes of the endpoint, the ones [`guard::APP_STATE`] classifies.
+pub(crate) fn routes() -> Router<Arc<Facade>> {
+    let search = |entry: Entry, form: Bytes| async move {
+        answer::search(entry.context(), interactions::searched, &form).await
+    };
+    let create = |entry: Entry, body: Bytes| async move {
+        interactions::create(entry.context(), &body).await
+    };
+    let update = |entry: Entry, Path(id): Path<String>, body: Bytes| async move {
+        interactions::update(entry.context(), &id, &body).await
+    };
+    let delete = |entry: Entry, Path(id): Path<String>| async move {
+        interactions::delete(entry.context(), &id).await
+    };
+    Router::new()
+        .route(&format!("{BASE_PATH}/Basic"), post(create).get(search))
+        .route(&format!("{BASE_PATH}/Basic/_search"), post(search))
+        .route(
+            &format!("{BASE_PATH}/Basic/{{id}}"),
+            put(update).delete(delete),
+        )
 }
 
 /// Returns the App State store, or the `404` of a facade that serves none.

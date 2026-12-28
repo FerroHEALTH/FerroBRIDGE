@@ -180,3 +180,38 @@ async fn a_batch_without_a_token_is_refused_whole() -> Result<(), Box<dyn Error>
     assert_eq!(StatusCode::UNAUTHORIZED, response.status());
     Ok(())
 }
+
+/// Each delete and each history of a batch needs what its route needs, the scope for a
+/// delete being `d` (SMART App Launch 2.2.0, Scopes and Launch Context).
+#[tokio::test]
+async fn a_delete_and_a_history_in_a_batch_need_the_scope_of_their_routes()
+-> Result<(), Box<dyn Error>> {
+    let key = ec_key("k1", Algorithm::ES256);
+    let issuer = Issuer::start(&[&key]).await;
+    let (cdr, facade) = crate::facade::demographic::harness().await?;
+    let harness = crate::facade::Harness {
+        cdr,
+        store: std::sync::Arc::default(),
+        facade,
+    };
+    let authority = authority(issuer.settings()).await;
+    let at = format!("Patient/{}", crate::facade::demographic::UID);
+    let batch = batch_of(&[
+        entry("DELETE", &at, None),
+        entry("GET", &format!("{at}/_history"), None),
+    ]);
+    for (scope, delete, history) in [
+        ("system/Patient.r", true, false),
+        ("system/Patient.d", false, true),
+    ] {
+        let token = mint(&key, &issuer.machine_claims(scope));
+        let (status, body) = send(secured(&harness, &authority), &batch, &token).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        let refused: Vec<bool> = statuses(&body)
+            .into_iter()
+            .map(|status| status == "403 Forbidden")
+            .collect();
+        assert_eq!(vec![delete, history], refused, "{scope}: {body}");
+    }
+    Ok(())
+}

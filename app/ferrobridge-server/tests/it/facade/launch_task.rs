@@ -251,3 +251,38 @@ async fn the_capability_statement_declares_both_launch_profiles() -> Result<(), 
     assert_eq!(vec!["patient", "status", "code"], parameters);
     Ok(())
 }
+
+/// "In the case of a batch each entry is treated as if an individual interaction or
+/// operation" (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11).
+#[tokio::test]
+async fn a_batch_creates_reads_and_finds_a_task() -> Result<(), Box<dyn Error>> {
+    let Some(case) = Case::new().await? else {
+        return Ok(());
+    };
+    let (_, held) = call(case.app(), post_task(EHR_LAUNCH)).await?;
+    let at = format!("Task/{}", held["id"].as_str().ok_or("an id")?);
+    let entry = super::batch::entry;
+    let batch = super::batch::batch_of(&[
+        entry(
+            "POST",
+            "Task",
+            Some(serde_json::from_str(STANDALONE_LAUNCH)?),
+        ),
+        entry("GET", &at, None),
+        entry("GET", "Task?patient=123", None),
+        entry("DELETE", &at, None),
+    ]);
+    let sent = Request::post("/fhir")
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(batch.to_string()))?;
+    let (status, body) = call(case.app(), sent).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(
+        vec!["201 Created", "200 OK", "200 OK", "405 Method Not Allowed"],
+        super::batch::statuses(&body),
+        "{body}"
+    );
+    assert_eq!(held, body["entry"][1]["resource"], "{body}");
+    assert_eq!(json!(2), body["entry"][2]["resource"]["total"], "{body}");
+    Ok(())
+}

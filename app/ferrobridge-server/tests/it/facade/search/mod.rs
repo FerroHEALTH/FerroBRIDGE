@@ -18,7 +18,7 @@ mod load;
 mod not_given;
 mod paging;
 mod parameters;
-mod party;
+pub(super) mod party;
 mod record;
 mod reference_identifier;
 mod sectioned;

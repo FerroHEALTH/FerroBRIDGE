@@ -7,22 +7,14 @@
 //! `POST /Basic`, `PUT /Basic/[id]` and `DELETE /Basic/[id]` with
 //! `If-Match`, and `GET /Basic?code={}&subject={}`.
 
-use std::sync::Arc;
-
-use axum::body::Bytes;
-use axum::extract::Path;
-use axum::extract::State;
 use axum::response::Response;
-use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::scope::Permission;
 use fhir_search::token::Token;
 use fhir_types::codec::Object;
 use http::HeaderMap;
 use http::StatusCode;
-use http::Uri;
 use http::header;
 
-use crate::facade::Facade;
 use crate::facade::app_state::BASIC;
 use crate::facade::app_state::CODE;
 use crate::facade::app_state::SUBJECT;
@@ -32,6 +24,7 @@ use crate::facade::app_state::profile;
 use crate::facade::app_state::profile::Intent;
 use crate::facade::app_state::reach;
 use crate::facade::app_state::store;
+use crate::facade::context::Context;
 use crate::facade::handlers::Body;
 use crate::facade::handlers::guard;
 use crate::facade::outcome::Issue;
@@ -57,15 +50,9 @@ use crate::facade::reply::Refusal;
 /// Returns the media refusals, the refusals of [`profile::read`], the `403`
 /// of a token that does not reach the state, and a `500` when the store
 /// fails.
-pub async fn create(
-    State(facade): State<Arc<Facade>>,
-    access: Access,
-    headers: HeaderMap,
-    uri: Uri,
-    body: Bytes,
-) -> Result<Response, Refusal> {
-    let facade = facade.as_ref();
-    let (store, state) = written(facade, &access, (&headers, &uri, &body), Intent::Create)?;
+pub async fn create(cx: Context<'_>, body: &[u8]) -> Result<Response, Refusal> {
+    let facade = cx.facade;
+    let (store, state) = written(cx, body, Intent::Create)?;
     let created = store
         .create(BASIC, state.resource)
         .await
@@ -73,7 +60,7 @@ pub async fn create(
     Ok(answer(
         facade,
         StatusCode::CREATED,
-        &headers,
+        cx.headers,
         Written {
             resource_type: BASIC,
             resource: &created,
@@ -90,18 +77,10 @@ pub async fn create(
 /// changed `subject` or `code`; `404` for an id never issued; the refusals
 /// of [`profile::read`]; the `403` of a token that does not reach the state;
 /// and a `500` when the store fails.
-pub async fn update(
-    State(facade): State<Arc<Facade>>,
-    access: Access,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-    uri: Uri,
-    body: Bytes,
-) -> Result<Response, Refusal> {
-    let facade = facade.as_ref();
-    let id = id.as_str();
-    let expected = if_match(&headers)?;
-    let (store, state) = written(facade, &access, (&headers, &uri, &body), Intent::Update(id))?;
+pub async fn update(cx: Context<'_>, id: &str, body: &[u8]) -> Result<Response, Refusal> {
+    let facade = cx.facade;
+    let expected = if_match(cx.headers)?;
+    let (store, state) = written(cx, body, Intent::Update(id))?;
     let base = facade.settings().base_url.clone();
     let held = store
         .change(BASIC, id, |held| {
@@ -120,7 +99,7 @@ pub async fn update(
         Held::Live { version, resource } => Ok(answer(
             facade,
             StatusCode::OK,
-            &headers,
+            cx.headers,
             Written {
                 resource_type: BASIC,
                 resource: &resource,
@@ -139,18 +118,11 @@ pub async fn update(
 /// Returns `412` for a missing or stale `If-Match` or an id already deleted,
 /// `404` for an id never issued, the `403` of a token that does not reach
 /// the state, and a `500` when the store fails.
-pub async fn delete(
-    State(facade): State<Arc<Facade>>,
-    access: Access,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Result<Response, Refusal> {
-    let facade = facade.as_ref();
-    let id = id.as_str();
+pub async fn delete(cx: Context<'_>, id: &str) -> Result<Response, Refusal> {
+    let facade = cx.facade;
     let store = store(facade)?;
-    guard(&headers, &uri, Body::Absent)?;
-    let expected = if_match(&headers)?;
+    guard(cx.headers, cx.uri, Body::Absent)?;
+    let expected = if_match(cx.headers)?;
     let base = facade.settings().base_url.clone();
     store
         .change(BASIC, id, |held| {
@@ -158,7 +130,7 @@ pub async fn delete(
             let persisted = profile::read(&encoded(prior)?, Intent::Update(id), &base)?;
             admit(
                 facade,
-                &access,
+                cx.access,
                 Permission::Delete,
                 &persisted.code,
                 persisted.subject.as_deref(),
@@ -245,13 +217,13 @@ pub fn searched<'a>(search: &'a Search<'a>) -> SearchFuture<'a> {
 /// Returns the store and the App State a create or an update carries, checked
 /// against the profile and admitted for the interaction `intent` names.
 fn written<'a>(
-    facade: &'a Facade,
-    access: &Access,
-    (headers, uri, body): (&HeaderMap, &Uri, &[u8]),
+    cx: Context<'a>,
+    body: &[u8],
     intent: Intent<'_>,
 ) -> Result<(&'a OwnedStore, profile::State), Refusal> {
+    let facade = cx.facade;
     let store = store(facade)?;
-    guard(headers, uri, Body::Present)?;
+    guard(cx.headers, cx.uri, Body::Present)?;
     let state = profile::read(body, intent, &facade.settings().base_url)?;
     let permission = match intent {
         Intent::Create => Permission::Create,
@@ -259,7 +231,7 @@ fn written<'a>(
     };
     admit(
         facade,
-        access,
+        cx.access,
         permission,
         &state.code,
         state.subject.as_deref(),

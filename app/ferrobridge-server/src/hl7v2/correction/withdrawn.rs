@@ -131,6 +131,7 @@ pub(super) fn all_ordered(message: &Message, orders: &[Order<'_>]) -> Result<(),
     outside.map_or(Ok(()), |(sequence, _)| {
         Err(Unsettled::Refused(Refusal {
             why: Why::Withdrawal(Fault::Unnumbered),
+            devices: Vec::new(),
             at: ("OBX", sequence, 11),
         }))
     })
@@ -268,6 +269,7 @@ impl Settling<'_> {
             let Some(pairs) = pairs else {
                 return Err(Unsettled::Refused(Refusal {
                     why: Why::Withdrawal(Fault::Unclear),
+                    devices: Vec::new(),
                     at: ("OBX", *sequence, 11),
                 }));
             };
@@ -491,6 +493,7 @@ impl Settling<'_> {
         let gone = |()| {
             Unsettled::Refused(Refusal {
                 why: Why::Gone,
+                devices: Vec::new(),
                 at: ("OBX", first.segments.first().copied().unwrap_or(1), 11),
             })
         };
@@ -697,10 +700,12 @@ mod tests {
             pending: None,
             withdraws: true,
             timed: false,
+            noted: false,
             written: Written::Whole,
             said: Said {
                 status: Status::Final,
                 what: Digest::of(b"potassium"),
+                apart: None,
                 value: None,
                 values: BTreeSet::new(),
                 verified: BTreeMap::new(),

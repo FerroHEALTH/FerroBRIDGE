@@ -278,3 +278,29 @@ async fn every_app_state_route_reaches_its_handler_under_a_full_scope() -> Resul
     }
     Ok(())
 }
+
+/// A granular scope is decided against the state in a batch as it is alone.
+#[tokio::test]
+async fn a_granular_code_scope_reaches_its_own_state_code_in_a_batch() -> Result<(), Box<dyn Error>>
+{
+    let Some(guarded) = Guarded::new().await? else {
+        return Ok(());
+    };
+    let mut other = preferences();
+    other["subject"]["reference"] = serde_json::json!(at_base("Patient/123"));
+    let batch = crate::facade::batch::batch_of(&[
+        crate::facade::batch::entry("POST", "Basic", Some(keys("a"))),
+        crate::facade::batch::entry("POST", "Basic", Some(other)),
+    ]);
+    let token = guarded.token(MOBILE, Some("123"));
+    let (status, body) = guarded
+        .send(with_body("POST", "/fhir", &batch), &token)
+        .await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(
+        vec!["201 Created", "403 Forbidden"],
+        crate::facade::batch::statuses(&body),
+        "{body}"
+    );
+    Ok(())
+}

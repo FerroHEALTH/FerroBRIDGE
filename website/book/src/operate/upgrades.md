@@ -81,8 +81,42 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - [The patient definition](#the-patient-definition-0045): 0.0.45 writes patients under the
   definition FerroEHR uses.
 - During a rolling upgrade to 0.0.46, a replica of an earlier version cannot read what a newer one
-  claims for a letter, vaccinations or an allergy, and answers `AR` to HL7 v2 messages about them
-  until it is replaced; their senders send them again.
+  claims for a letter, vaccinations or an allergy, nor what it keeps of a laboratory result. It
+  answers `AR` to HL7 v2 messages about them until it is replaced; their senders send them again.
+- [Your own ADL 1.4 files](#your-own-adl-14-files-0046): 0.0.46 does not start the operations with
+  a file that does not convert to ADL 2.
+- [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
+  refuses it.
+
+### Your own ADL 1.4 files (0.0.46)
+
+This concerns you when `[mappings] templates` names a directory with `.adl` files.
+
+From 0.0.46 the bridge also reads each of them in its ADL 2 form, to know which elements are
+mandatory. A file that parses and does not convert ends the start of the operations, also when no
+mapping uses it. A site that ran on 0.0.45 can stop for that reason. Run `ferrobridge mapping check`
+of the new release against your configuration before you upgrade: it names each such file. Repair
+the file or take it out of the directory.
+
+### `If-None-Exist` on a person (0.0.46)
+
+This concerns a client that sends `If-None-Exist` with the create of a `Patient`, a
+`Practitioner`, a `PractitionerRole`, an `Organization` or a `RelatedPerson`.
+
+Earlier releases ignored the header and stored the person. From 0.0.46 the bridge
+[looks for the person first](../integrate/fhir-facade.md#party-resources), by `identifier` or
+`_id`. What it cannot look for it refuses, and it then stores nothing:
+
+- **No `[facade.party_search]` for the type:** a `400`. Configure the search before you upgrade.
+- **A CDR that does not serve the
+  [AQL demographic extension](configuration.md#facadeparty_search):** no search by `identifier` can
+  run on it. Take the header out of the client. The bridge then does not look, as it never did.
+- **A caller with the scope to create alone,** such as `Patient.c`: a `403`. Give it the scope to
+  search too, such as `Patient.cs`.
+- **A `RelatedPerson`:** always a `400`, since `[facade.party_search]` has no search for one. Take
+  the header out.
+- **A `name` in the header:** a `400`, since a name does not tell one person from another. Send
+  `identifier=<system>|<value>`.
 
 ### New ids of laboratory results and specimens (0.0.45)
 
