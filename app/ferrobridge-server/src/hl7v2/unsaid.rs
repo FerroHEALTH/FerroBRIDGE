@@ -279,15 +279,15 @@ mod tests {
     #[test]
     fn lines_of_text_beside_antibiotics_are_not_found() {
         let line = |text: &str| format!("OBX|1|TX|600-7^Culture^LN||{text}||||||F");
-        assert!(
+        assert_eq!(
             found(&[
                 ORDER,
                 &line("Synthetic organism"),
                 &line("heavy growth"),
                 &antibiotic("", "185-9", "S"),
                 &antibiotic("", "6932-8", "R"),
-            ])
-            .is_empty()
+            ]),
+            Vec::<String>::new()
         );
     }
 
@@ -307,10 +307,16 @@ mod tests {
     #[test]
     fn a_curve_and_two_orders_are_not_found() {
         let glucose = |value: &str| format!("OBX|1|NM|GLU^Glucose^L||{value}|mmol/L|||||F");
-        assert!(found(&[ORDER, &glucose("5.4"), &glucose("7.8")]).is_empty());
+        assert_eq!(
+            found(&[ORDER, &glucose("5.4"), &glucose("7.8")]),
+            Vec::<String>::new()
+        );
         let (one, other) = (organism("", "A"), organism("", "B"));
         let (its, second) = (antibiotic("", "185-9", "S"), antibiotic("", "185-9", "R"));
-        assert!(found(&[ORDER, &one, &its, ORDER, &other, &second]).is_empty());
+        assert_eq!(
+            found(&[ORDER, &one, &its, ORDER, &other, &second]),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
