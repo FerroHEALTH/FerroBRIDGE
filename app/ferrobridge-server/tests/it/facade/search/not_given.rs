@@ -163,7 +163,7 @@ pub(super) fn told(body: &Value) -> Vec<&Value> {
         .filter(|issue| {
             issue["diagnostics"]
                 .as_str()
-                .is_some_and(|words| words.contains("is not given, and no other"))
+                .is_some_and(|words| words.contains(" is not given"))
         })
         .collect()
 }
@@ -171,12 +171,27 @@ pub(super) fn told(body: &Value) -> Vec<&Value> {
 #[tokio::test]
 async fn one_entry_with_several_values_is_named_and_the_others_are_given()
 -> Result<(), Box<dyn Error>> {
-    let crowds: [(Crowd, &str); 3] = [
-        (events, "/events[at0002]"),
-        (statuses, "/items[at0073]"),
-        (orders, "/items[at0094]"),
+    // The mapping reads the names of the events, so several without one are groups of results.
+    let groups = [
+        " in the CDR",
+        "several groups of results in one entry",
+        "does not say which of them is the report",
+        "read the entry /content[",
     ];
-    for (crowd, path) in crowds {
+    let several = |path| {
+        [
+            " holds",
+            path,
+            "no other DiagnosticReport of the same entry is",
+            "Read the whole entry in the CDR",
+        ]
+    };
+    let crowds: [(Crowd, &str, [&str; 4]); 3] = [
+        (events, "/events[at0002]", groups),
+        (statuses, "/items[at0073]", several("/items[at0073]")),
+        (orders, "/items[at0094]", several("/items[at0094]")),
+    ];
+    for (crowd, path, [after_day, own @ ..]) in crowds {
         let harness = laboratory().await?;
         // The entry that is given stands in the same record, behind the other one.
         let whole = crowded(crowd)?;
@@ -196,14 +211,8 @@ async fn one_entry_with_several_values_is_named_and_the_others_are_given()
         let words = issue["diagnostics"].as_str().ok_or("words")?;
         let start = whole["context"]["start_time"]["value"].as_str();
         let day = start.and_then(|start| start.get(..10)).ok_or("a day")?;
-        for part in [
-            VERSION_ONE,
-            &format!(" of {day} holds"),
-            path,
-            "/content[",
-            "no other DiagnosticReport of the same entry is",
-            "Read the whole entry in the CDR",
-        ] {
+        let dated = format!(" of {day}{after_day}");
+        for part in [VERSION_ONE, &dated, "/content["].into_iter().chain(own) {
             assert!(words.contains(part), "{part}: {words}");
         }
         for value in ["7.77", "SYNTH-ORDER"] {

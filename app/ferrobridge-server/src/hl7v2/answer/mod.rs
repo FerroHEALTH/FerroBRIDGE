@@ -647,6 +647,10 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
     if let Some(text) = waits {
         return one(Code::Reject, None, ErrorCode::Application, text.to_owned());
     }
+    if refused.cause() == Some(Cause::OrganismUnclear) {
+        let text = String::from(correction::answer::ORGANISM_UNCLEAR);
+        return one(Code::Error, None, ErrorCode::Application, text);
+    }
     if refused.number_reused() {
         let text = refused
             .issues()
@@ -749,6 +753,7 @@ pub(super) fn left_aside(at: Vec<Location>, why: &str) -> Error {
 
 #[cfg(test)]
 mod tests {
+    use super::correction::answer::ORGANISM_UNCLEAR;
     use super::{Settled, acknowledgment, reason};
     use crate::facade::ingest::refusal::ehr_refusal;
     use crate::facade::ingest::{Cause, Refused};
@@ -789,6 +794,16 @@ mod tests {
                 .iter()
                 .all(|error| error.code == ErrorCode::Application && error.locations.is_empty())
         );
+    }
+
+    #[test]
+    fn an_antibiotic_that_would_read_as_one_of_two_says_what_the_laboratory_does() {
+        let refused = Refused::of(StatusCode::CONFLICT, Vec::new());
+        let settled = Settled::Refused(refused.with_cause(Cause::OrganismUnclear));
+        let (code, errors) = acknowledgment(&settled);
+        assert_eq!(Code::Error, code);
+        let told: Vec<&str> = errors.iter().map(|error| error.text.as_str()).collect();
+        assert_eq!(vec![ORGANISM_UNCLEAR], told);
     }
 
     #[test]

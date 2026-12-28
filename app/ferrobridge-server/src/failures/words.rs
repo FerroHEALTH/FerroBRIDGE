@@ -184,7 +184,7 @@ impl Queue {
             "SELECT composition, ehr, says, waiting FROM ( \
                SELECT one.*, count(*) FILTER (WHERE says IS NULL) OVER () AS waiting, \
                  row_number() OVER (PARTITION BY says IS NULL \
-                   ORDER BY stated_at DESC, composition) AS place \
+                   ORDER BY stated_at DESC, one.composition) AS place \
                FROM failure, allergies_in_words(failure.record_key) one \
                WHERE failure.id = $1 AND failure.lane = $2) listed \
              WHERE place <= $3 ORDER BY says IS NOT NULL, place",

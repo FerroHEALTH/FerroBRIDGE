@@ -138,6 +138,11 @@ impl Panels {
         self.numbers.extend(numbers);
     }
 
+    /// Has the results at `urls`, which are no organism, say no sub-ID.
+    pub(in crate::hl7v2) fn unnumber(&mut self, urls: &[String]) {
+        self.numbers.retain(|url, _| !urls.contains(url));
+    }
+
     /// Returns the place of each OBR whose results did not name their organism and are stored
     /// with it all the same, since the record knows it.
     pub(in crate::hl7v2) fn tied(&self) -> BTreeSet<usize> {

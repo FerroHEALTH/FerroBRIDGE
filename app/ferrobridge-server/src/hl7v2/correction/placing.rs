@@ -368,7 +368,15 @@ impl Settling<'_> {
             if block.as_ref().is_some_and(is_told) {
                 self.panels.forget(&one.urls());
             }
-            let is_head = block.as_ref().is_some_and(|block| block.is_head);
+            let leads = |block: &Block| block.is_head;
+            let is_head = block.as_ref().is_some_and(leads);
+            // A remark can lead the results of its message and join an organism that stands.
+            if block.as_ref().is_some_and(is_told)
+                && !is_head
+                && one.unit.kin.block.as_ref().is_some_and(leads)
+            {
+                self.panels.unnumber(&one.urls());
+            }
             if let Some(id) = one.unit.kin.id.as_ref().filter(|_| is_head) {
                 self.panels.number(&one.urls(), id);
             }
