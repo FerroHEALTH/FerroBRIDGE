@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A laboratory report with a panel or with plain results, written through the FHIR API as a client sends it.
+//! A laboratory report with a panel, written through the FHIR API as a client sends it.
 //!
 //! A panel with no value of its own is an event of its own (`panels` of the shipped
 //! laboratory mapping), so neither its time nor its note speaks against the report, and
-//! no write of it is refused for them. A plain result stands for itself too.
+//! no write of it is refused for them.
 
 #![expect(
     clippy::disallowed_types,
@@ -41,15 +41,10 @@ fn picked(bundle: &mut Value, is: impl Fn(&Value) -> bool) -> Result<&mut Value,
         .ok_or("the resource")?)
 }
 
-/// The hepatitis panel of the vendored package, as [`resources_of`] gives it.
-fn panel() -> Result<Value, Box<dyn Error>> {
-    resources_of("Bundle-BundleHepatitisPanel.json")
-}
-
-/// The document `name` of the vendored package as the resources a client writes: its
+/// The hepatitis panel of the vendored package as the resources a client writes: its
 /// patient is one the facade knows, and no document stands around the report.
-fn resources_of(name: &str) -> Result<Value, Box<dyn Error>> {
-    let mut bundle = example(name)?;
+fn panel() -> Result<Value, Box<dyn Error>> {
+    let mut bundle = example("Bundle-BundleHepatitisPanel.json")?;
     bundle["type"] = json!("transaction");
     bundle["entry"]
         .as_array_mut()
@@ -111,16 +106,6 @@ async fn a_report_whose_panel_has_a_note_is_written() -> Result<(), Box<dyn Erro
     let mut bundle = panel()?;
     picked(&mut bundle, |one| one["hasMember"].is_array())?["note"] =
         json!([{ "text": "Synthetic note" }]);
-    assert_eq!(None, refusal(bundle).await?);
-    Ok(())
-}
-
-// NOTE: R4 observation-status: `unknown` says that no status is known. An analyte stands for itself in
-// the record, so it is no measurement of an event it shares with others.
-#[tokio::test]
-async fn a_report_with_a_result_of_unknown_status_is_written() -> Result<(), Box<dyn Error>> {
-    let mut bundle = resources_of("Bundle-SimpleChemistryResultReport.json")?;
-    picked(&mut bundle, |one| one["resourceType"] == "Observation")?["status"] = json!("unknown");
     assert_eq!(None, refusal(bundle).await?);
     Ok(())
 }

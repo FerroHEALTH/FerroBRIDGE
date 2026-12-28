@@ -50,20 +50,23 @@ fn after_a_drug() -> Result<String, Box<dyn Error>> {
 
 // NOTE: R4 Observation.note: "Comments about the observation or the results". The archetypes have one
 // comment for the whole event (at0090 and at0101), so it stands there and goes out with each value.
+// Nobody concluded the spirometry, so its report is `unknown`, a status the record has no place for.
 #[test]
 fn a_doubt_comes_back_with_each_value_and_stays_the_same() -> Result<(), Box<dyn Error>> {
-    for (context, sent, values, said) in [
+    for (context, sent, values, said, told) in [
         (
             ECG_CONTEXT,
             reversed()?,
             &["QTc interval global", "QRS axis", "Finding"][..],
             &["Synthetic limb leads reversed", "Synthetic repeat."][..],
+            &[][..],
         ),
         (
             SPIROMETRY_CONTEXT,
             after_a_drug()?,
             &["FEV1", "FVC"],
             &["Post bronchodilator"],
+            &["DiagnosticReport.status"],
         ),
     ] {
         let notes: Vec<Value> = said
@@ -76,7 +79,7 @@ fn a_doubt_comes_back_with_each_value_and_stays_the_same() -> Result<(), Box<dyn
             "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e230",
         )?;
         let kept = taken(context, &first)?;
-        assert!(kept.not_carried().is_empty(), "{:?}", kept.not_carried());
+        assert_eq!(kept.not_carried(), told, "{context}");
         let second = document_of(
             context,
             &committed(kept.composition())?,

@@ -78,7 +78,8 @@ fn a_measurement_is_stored_with_the_places_it_was_sent_with() -> Result<(), Box<
         let written = bundle.to_string().replace(&PLACEHOLDER.to_string(), sent);
         let document = ReceivedDocument::read(&written)?;
         let kept = mapping(context)?.to_openehr(&document, &receive_settings())?;
-        assert!(kept.not_carried().is_empty(), "{:?}", kept.not_carried());
+        // Nobody concluded either report, and the record has no place for its status `unknown`.
+        assert_eq!(kept.not_carried(), ["DiagnosticReport.status"], "{sent}");
         let magnitude = sent.parse::<f64>()?;
         let canonical: Value = serde_json::from_str(kept.composition())?;
         let stored = quantities(&canonical["content"], units);

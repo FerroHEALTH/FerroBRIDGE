@@ -32,8 +32,12 @@ use fhirconnect::engine::traverse::to_openehr;
 use http::Method;
 use http::StatusCode;
 use serde_json::json;
+use wiremock::Mock;
 use wiremock::MockServer;
+use wiremock::ResponseTemplate;
+use wiremock::matchers;
 
+use crate::facade::ehr_body;
 use crate::facade_demographic_e2e::with_body;
 use crate::facade_e2e::app;
 use crate::facade_e2e::call;
@@ -115,6 +119,11 @@ fn refuses_the_note(outcome: &serde_json::Value) -> bool {
 async fn a_report_whose_volumes_would_share_a_note_is_refused_by_name() -> Result<(), Box<dyn Error>>
 {
     let cdr = MockServer::start().await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/ehr"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(ehr_body()))
+        .mount(&cdr)
+        .await;
     let set = Shipped::named("test-report").ok_or("the set ships")?;
     let facade = facade_of(&programs::read_sets(&[set], None)?, &cdr.uri(), &cdr).await?;
     for (one, other, stands) in noted() {
