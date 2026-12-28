@@ -141,12 +141,15 @@ pub(super) const CASES: &[Case] = &[
         ],
         person: "",
     },
-    // NOTE: HL7 v2.3.1 §2.8.27, NM: a number has digits, a sign and a point alone, so "<5" is
-    // none, and the sender has to hear which line it is.
+    // NOTE: FerroBRIDGE #3274: an NM with a bound is no number by HL7 v2.3.1 §2.8.27, and it
+    // is taken with its bound, since nothing of it is guessed.
     Case {
         name: "lab-less-than-numeric",
-        answer: "AE E@OBX-5",
-        record: &[],
+        answer: "AA",
+        record: &[
+            "2026-12-01 09:20 CRP <5 mg/L (<10) Final",
+            "2026-12-01 09:20 Kreatinine 79 umol/L (60-110) Final",
+        ],
         person: "",
     },
     Case {
@@ -219,7 +222,8 @@ pub(super) const CASES: &[Case] = &[
         ],
         person: "",
     },
-    // NOTE: HL7 v2.3.1 §7.3.2.4: lines of one OBX-3 and OBX-4 are one text.
+    // A reader of a report sees one text. No specification governs lines that each have an OBX
+    // of their own: our own design.
     Case {
         name: "lab-text-in-lines",
         answer: "AA",
@@ -279,54 +283,70 @@ pub(super) const CASES: &[Case] = &[
         record: &["2026-12-01 10:30 Natrium 144 mmol/L (135-145) Final"],
         person: "",
     },
-    // NOTE: HL7 v2.5.1 §3.4.3: PV1-2 is required in a PV1 that is sent, so an empty one is
-    // refused by name.
+    // An empty PV1 says nothing of the visit. An empty required field refuses no message but in
+    // MSH-9, MSH-10 and MSH-12: our own design.
     Case {
         name: "lab-empty-visit",
-        answer: "AE E@PV1-2",
+        answer: "AA",
+        record: &["2026-12-01 10:30 Natrium 145 mmol/L (135-145) Final"],
+        person: "",
+    },
+    // NOTE: HL7 v2.5.1 §2.5.4: a segment ends in a carriage return, which no sender may change.
+    Case {
+        name: "lab-line-feeds",
+        answer: "AR E@",
         record: &[],
+        person: "",
+    },
+    // NOTE: HL7 v2.5.1 §2.A.36, HD: a name beside a universal id names the same authority.
+    Case {
+        name: "lab-number-with-name-and-oid",
+        answer: "AA",
+        record: &["2026-12-01 10:30 Natrium 142 mmol/L (135-145) Final"],
         person: "",
     },
     Case {
         name: "visit-admission",
         answer: "AA",
-        record: &["2026-12-02 08:45 to open, CHI, 12, 2, IMP, by Alex Arts"],
+        record: &["2026-12-02 08:45 to open, CHI, 12, 2, inpatient encounter, by Alex Arts"],
         person: "Hendrik Proefpersoon 1951-06-20 male",
     },
     Case {
         name: "visit-transfer",
         answer: "AA W@PV1-6",
-        record: &["2026-12-02 08:45 to open, IC, 3, 1, IMP, by Alex Arts"],
+        record: &["2026-12-02 08:45 to open, IC, 3, 1, inpatient encounter, by Alex Arts"],
         person: "Hendrik Proefpersoon 1951-06-20 male",
     },
     Case {
         name: "visit-transfer-cancelled",
         answer: "AA",
-        record: &["2026-12-02 08:45 to open, CHI, 12, 2, IMP, by Alex Arts"],
+        record: &["2026-12-02 08:45 to open, CHI, 12, 2, inpatient encounter, by Alex Arts"],
         person: "Hendrik Proefpersoon 1951-06-20 male",
     },
     Case {
         name: "visit-update",
         answer: "AA",
-        record: &["2026-12-02 08:45 to open, CHI, 12, 2, IMP, by Sam Specialist"],
+        record: &["2026-12-02 08:45 to open, CHI, 12, 2, inpatient encounter, by Sam Specialist"],
         person: "Hendrik Proefpersoon 1951-06-20 male",
     },
     Case {
         name: "visit-discharge",
         answer: "AA",
-        record: &["2026-12-02 08:45 to 2026-12-04 10:55, CHI, 12, 2, IMP, by Sam Specialist"],
+        record: &[
+            "2026-12-02 08:45 to 2026-12-04 10:55, CHI, 12, 2, inpatient encounter, by Sam Specialist",
+        ],
         person: "Hendrik Proefpersoon 1951-06-20 male",
     },
     Case {
         name: "visit-discharge-cancelled",
         answer: "AA",
-        record: &["2026-12-02 08:45 to open, CHI, 12, 2, IMP, by Sam Specialist"],
+        record: &["2026-12-02 08:45 to open, CHI, 12, 2, inpatient encounter, by Sam Specialist"],
         person: "Hendrik Proefpersoon 1951-06-20 male",
     },
     Case {
         name: "visit-admission-to-cancel",
         answer: "AA",
-        record: &["2026-12-02 09:30 to open, CAR, 4, 1, IMP, by Alex Arts"],
+        record: &["2026-12-02 09:30 to open, CAR, 4, 1, inpatient encounter, by Alex Arts"],
         person: "Willem Proefpersoon 1962-02-14 male",
     },
     Case {
@@ -338,7 +358,7 @@ pub(super) const CASES: &[Case] = &[
     Case {
         name: "visit-outpatient",
         answer: "AA",
-        record: &["2026-12-02 10:00 to open, POLI-INT, AMB, by Alex Arts"],
+        record: &["2026-12-02 10:00 to open, POLI-INT, ambulatory, by Alex Arts"],
         person: "Karin Proefpersoon 1983-09-01 female",
     },
     // The diagnosis and the fields a visit has no place for are named to the sender.
@@ -346,21 +366,21 @@ pub(super) const CASES: &[Case] = &[
         name: "visit-admission-full",
         answer: "AA W@DG1 W@PV1-10 W@PV1-14 W@PV1-18",
         record: &[
-            "2026-12-02 10:15 to open, NEU, 7, 1, IMP, R, Verwardheid sinds gisteren, by Alex Arts, by Hanna Huisarts",
+            "2026-12-02 10:15 to open, NEU, 7, 1, inpatient encounter, Routine, Verwardheid sinds gisteren, by Alex Arts, by Hanna Huisarts",
         ],
         person: "Gerda Proefpersoon 1945-03-17 female",
     },
     Case {
         name: "visit-doctor-bare-number",
         answer: "AA",
-        record: &["2026-12-02 10:20 to open, CHI, 14, 1, IMP, by A. Arts"],
+        record: &["2026-12-02 10:20 to open, CHI, 14, 1, inpatient encounter, by A. Arts"],
         person: "Otto Proefpersoon 1970-04-12 male",
     },
     // NOTE: HL7 v2.4 §3.4.3: PV1-7 is optional, and an emergency visit starts without a doctor.
     Case {
         name: "visit-without-doctor",
         answer: "AA",
-        record: &["2026-12-02 10:30 to open, SEH, EMER"],
+        record: &["2026-12-02 10:30 to open, SEH, emergency"],
         person: "Nel Proefpersoon 1934-05-06 female",
     },
     // A visit is told from another by its number, so the sender hears that it is missing.
@@ -428,7 +448,8 @@ pub(super) const CASES: &[Case] = &[
         record: &["2026-12-03 08:30 Polibrief by Alex Arts, AU: application/pdf of 15 bytes"],
         person: "",
     },
-    // NOTE: HL7 tables 0191 and 0291: AP with PDF is the form HL7 v2 itself gives a PDF.
+    // NOTE: HL7 table 0191 has AP for other application data and table 0291 no PDF, so the source
+    // says which type the sender means (`media_types`).
     Case {
         name: "letter-pdf-table-codes",
         answer: "AA",

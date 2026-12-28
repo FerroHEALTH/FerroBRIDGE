@@ -179,7 +179,8 @@ pub(super) async fn open(
 
 impl Hospital {
     /// Waits for the bridge and names the hospital as a sender, with what a
-    /// site says of itself: its time zone and whose numbers have no authority.
+    /// site says of itself: its time zone, whose numbers have no authority and what
+    /// its senders call a PDF.
     async fn starts(&mut self) -> Result<(), Box<dyn Error>> {
         let ready = format!("{}/health/readiness", self.bridge);
         let deadline = tokio::time::Instant::now() + WAIT;
@@ -201,6 +202,7 @@ impl Hospital {
             "patient_number_system": PATIENTS,
             "facility_identifier_issuer": "urn:oid:2.999.7.1",
             "time_zone": "Europe/Amsterdam",
+            "media_types": {"AP^PDF": "application/pdf"},
         }});
         let named = self
             .http
@@ -474,7 +476,7 @@ fn place(at: &str) -> String {
 /// (HL7 table 0211), with a carriage return after each segment. One message
 /// ends its segments as a text file of Windows does, as some senders do.
 fn encoded(message: &str, set: &str) -> Vec<u8> {
-    let end = if message.contains("|OD-LAB-27|") {
+    let end = if message.contains("|OD-LAB-34|") {
         "\r\n"
     } else {
         "\r"

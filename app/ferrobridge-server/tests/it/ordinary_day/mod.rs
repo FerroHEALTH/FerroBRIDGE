@@ -6,8 +6,8 @@
 //! record afterwards.
 //!
 //! [`expected::CASES`] says for each message under `messages/` how it is
-//! answered and what a clinician finds, written from HL7 v2 and the book and
-//! never from an answer. [`differs::DIFFERS`] says what this bridge does
+//! answered and what a clinician finds, from HL7 v2 and the book. An answer alone
+//! is no reason to change one. [`differs::DIFFERS`] says what this bridge does
 //! otherwise, each row with its issue. That list only shrinks: a row that no
 //! longer holds fails the case. Every person, number and value is invented.
 //! The case runs only when `FERROBRIDGE_E2E=1` admits the harness.
