@@ -15,16 +15,16 @@
 //! line. No specification governs a dry run of the face: our own design.
 
 use ferrobridge_hl7v2::ack::{Code, Error, Header};
-use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
+use ferrobridge_hl7v2::inbound::{Inbound, Received};
 use ferrobridge_hl7v2::parse::Location;
-use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_operator_api::hl7v2::{AckError, Acknowledgment, Refused, Transformed};
 use fhir_types::codec::Value;
 
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{self, Settled};
 use crate::hl7v2::checked::{checked, lost_in};
-use crate::hl7v2::exchange::{charset_of, printable};
+use crate::hl7v2::exchange::printable;
+use crate::hl7v2::line_feed;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::{Face, Routed, undated, unitless};
 
@@ -58,15 +58,14 @@ impl Face {
         };
         let stamped = Stamped::now();
         let routed = self.route(message).await;
-        let inbound =
-            match inbound::receive(message, charset_of(&routed), structure_for, stamped.stamp()) {
-                Received::Parsed(inbound) => inbound,
-                Received::Answered { code, errors, .. } => {
-                    transformed.refused = refused(code, &errors);
-                    return Ok(transformed);
-                }
-                Received::Unanswerable => return Err(DryRunError::Unanswerable),
-            };
+        let inbound = match line_feed::receive(message, &routed, stamped.stamp()) {
+            Received::Parsed(inbound) => inbound,
+            Received::Answered { code, errors, .. } => {
+                transformed.refused = refused(code, &errors);
+                return Ok(transformed);
+            }
+            Received::Unanswerable => return Err(DryRunError::Unanswerable),
+        };
         let parsed = inbound.parsed();
         transformed.structure = Some(parsed.structure_name().to_owned());
         transformed.version = parsed.message().version().map(str::to_owned);

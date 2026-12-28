@@ -10,14 +10,13 @@ use std::time::{Duration, Instant};
 
 use ferrobridge_hl7v2::ack::{self, Code, Header, Reply, Severity};
 use ferrobridge_hl7v2::decode::Charset;
-use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
+use ferrobridge_hl7v2::inbound::{Inbound, Received};
 use ferrobridge_hl7v2::map::Mapped;
 use ferrobridge_hl7v2::map::maps::Maps;
 use ferrobridge_hl7v2::map::terminology::Terminology;
 use ferrobridge_hl7v2::map::zone::{LocalZone, Reading, Zones};
 use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
-use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_hl7v2::parse::{Location, Message, Parsed};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::{ItemId, MessageControlId, MessageType, SourceItem};
@@ -35,6 +34,7 @@ use crate::hl7v2::correction::marker;
 use crate::hl7v2::kept::{attributed, sender_of};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::known::underway::{Ended, Held};
+use crate::hl7v2::line_feed;
 use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::SenderZone;
@@ -247,7 +247,7 @@ impl Face {
             let stamped = Stamped::now();
             let stamp = stamped.stamp();
             let routed = self.route(message).await;
-            match inbound::receive(message, charset_of(&routed), structure_for, stamp) {
+            match line_feed::receive(message, &routed, stamp) {
                 Received::Unanswerable => {
                     tracing::warn!("the message names no readable header and is not answered");
                     None
