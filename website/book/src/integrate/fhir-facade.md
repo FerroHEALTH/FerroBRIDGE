@@ -495,11 +495,12 @@ not ended. A problem that is active, relapsed or recurrent, and a refuted diagno
 too, such as the day of a remission before the relapse. FHIR takes no `abatement[x]` beside them, so a
 `note` quotes it: "date of resolution in the record: 2004-05-10". It stays while the status stays. When
 such a problem then gets `inactive`, `remission` or `resolved`, the date goes and the answer names it,
-since it is the day of an earlier end: send the new one as `abatementDateTime`. A `recurrence` takes the
-date out by name too, because the record holds it as an occurrence, which beside a date reads as an
-illness of the past. When an update leaves `clinicalStatus` out of a problem that is active, relapsed or
-recurrent, the status goes, as R4 replaces what is sent, and the date goes with it: alone it would read as
-an illness that is over. The answer names both, so always send `clinicalStatus` back. Another
+since it is the day of an earlier end: send the new one as `abatementDateTime`. When the record says in
+words how the illness stands, such as a resolution phase "Relapsed", the bridge does not read them. The
+date then stays beside a new `inactive`, `remission` or `resolved`, and the answer says so: send
+`abatementDateTime` when this illness ended on another day. When an update leaves `clinicalStatus` out
+of a problem that is active, relapsed or recurrent, the status goes, as R4 replaces what is sent, and the
+date goes with it: alone it would read as an illness that is over. The answer names both, so always send `clinicalStatus` back. Another
 `abatementDateTime` replaces the date. FHIR has no element for the occurrence, so
 correct that one in the CDR.
 

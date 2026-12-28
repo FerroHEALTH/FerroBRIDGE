@@ -112,8 +112,10 @@ typed wrongly names somebody else.
 
 Configure [`[facade.party_search]`](configuration.md#facadeparty_search) for `Patient` with a `query` and
 a `system_query`. After a create the CDR gave no answer to, the bridge then looks for the patient itself.
-Without the `system_query` a person has to look, and to settle an entry of the failures queue. See to it
-that the CDR and any proxy before it end a request within five minutes.
+Without the `system_query` a person has to look, and to settle an entry of the failures queue. The
+example there fits the shipped mappings. Search a patient you know by `identifier=<system>|<number>`
+first. Do not use a query that does not find them, since the bridge then stores a second person. See to
+it that the CDR and any proxy before it end a request within five minutes.
 
 During a rolling upgrade a replica of an earlier version does not hold the patient, so two creates at
 one moment can still store two persons until it is replaced.

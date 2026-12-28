@@ -287,6 +287,9 @@ illness came back. So beside one of them none of the rows that end it holds (`re
 a `note` quotes the words, and the summary lists the problem among the current ones.
 A status that says the illness is still there stays.
 
+A `recurrence` that a client sends is stored as Active with Recurrence, since FHIR R4 makes it a child
+of `active`. So an earlier date of resolution can stay beside it, and the problem reads as a current one.
+
 A statement wins over a date, since the archetype's date is one "of resolution or
 remission": an illness that came back after a remission is a current one. The date
 leaves as `abatementDateTime` beside `inactive`, `resolved` or `remission` alone

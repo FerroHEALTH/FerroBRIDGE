@@ -548,6 +548,9 @@ pub enum Loss {
         /// What went out of the record: the name a note calls the value by, or the element.
         about: String,
     },
+    /// The day an illness ended, which the record holds beside words, stays beside a new status
+    /// that ends it, the element the loss is located at. The words can say that it came back.
+    DayKept,
     /// A line of a note that has the form of a quote of the record, with other words than
     /// the value the record holds ([`crate::engine::library::quoted`]).
     QuoteChanged {
@@ -636,6 +639,9 @@ impl fmt::Display for Loss {
             Self::LeftOut { ref about } => write!(
                 f,
                 "the update leaves this status out, so the {about} is no longer in the record: send the status to keep it"
+            ),
+            Self::DayKept => f.write_str(
+                "the date of resolution that the record holds stays: when this illness ended on another day, send that day in abatementDateTime",
             ),
             Self::QuoteChanged { ref about } => write!(
                 f,
