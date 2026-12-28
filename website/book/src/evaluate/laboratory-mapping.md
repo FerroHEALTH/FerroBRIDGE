@@ -161,7 +161,7 @@ those of another organism. The record does not say which of the results is the o
 
 The event of a panel is told from the one of the report by its name, `Panel of results`, or
 `Result with results of its own` where the panel has a value. A report with panels that was stored
-before v0.0.46 has no such names. It is still refused as one that holds several values, and the
+before v0.0.47 has no such names. It is still refused as one that holds several values, and the
 answer names it. Send it again to store it with the names.
 
 A search for `Observation` with the set `annex-x` does not give an organism or its antibiotic

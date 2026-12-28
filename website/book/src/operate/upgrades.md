@@ -91,6 +91,16 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
 
+### Laboratory reports with panels (0.0.47)
+
+This is about the mapping sets `laboratory` and `annex-x`. A report with panels can be read back
+over FHIR when this release or a later one stored it. One that an earlier release stored is still
+refused, and the answer names it. Send such a report again to make it readable.
+
+With `annex-x`, a search for `Observation` no longer gives an organism or its antibiotic results by
+themselves, and the answer says how many it left out. A client that reads them that way has to read
+the `DiagnosticReport` ([Laboratory reports](../evaluate/laboratory-mapping.md)).
+
 ### Your own ADL 1.4 files (0.0.46)
 
 This concerns you when `[mappings] templates` names a directory with `.adl` files.
