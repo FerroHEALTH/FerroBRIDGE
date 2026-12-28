@@ -580,6 +580,53 @@ async fn an_allergy_stored_in_words_is_listed_once_for_a_person() -> Result<(), 
     running.stop().await
 }
 
+/// Words that a person dismissed are asked about again beside a real allergy (#3600). The
+/// entry is of the allergy as it stands, so of one patient.
+#[tokio::test]
+async fn dismissed_words_are_asked_about_beside_a_real_allergy() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let (running, _names) = start_listing(held(None), Some(Arc::clone(&queue))).await?;
+    let none = "AL1|1|DA|NKDA^No Known Drug Allergies^L|SV|Rash";
+    let (code, errors) = send(&running, &admission("M-1", &[none])).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let beside = "allergy-in-words-beside-another";
+    let codes = |listed: Vec<FailureSummary>| -> Vec<String> {
+        listed.into_iter().map(|one| one.reason_code).collect()
+    };
+    assert_eq!(
+        vec![String::from("allergy-stored-in-words")],
+        codes(listed(&queue).await?),
+        "nothing else stands"
+    );
+    // A person settles the words, and the real one comes later.
+    let dismissed = sqlx::query("UPDATE failure SET state = 'dismissed'");
+    dismissed.execute(store.pool()).await?;
+    let real = PENICILLIN.replace("AL1|1", "AL1|2");
+    let (code, errors) = send(&running, &admission("M-2", &[none, &real])).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert!(
+        (errors.iter()).any(|one| one.contains("AL1^2^3") && one.contains("beside another one")),
+        "{errors:?}"
+    );
+    let one = entry(&queue, beside).await?;
+    assert_eq!(State::NeedsDecision, one.state);
+    for value in ["NKDA", "No Known", "Penicillin", "7980"] {
+        assert!(!one.reason.contains(value), "a value: {}", one.reason);
+    }
+    // The same list once more asks nothing new.
+    let (code, errors) = send(&running, &admission("M-3", &[none, &real])).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(1, entry(&queue, beside).await?.tries);
+    let words = entry(&queue, "allergy-stored-in-words").await?;
+    assert_eq!(State::Dismissed, words.state);
+    running.stop().await
+}
+
 /// Somebody writes the allergy between the reading of it and the commit.
 #[tokio::test]
 async fn a_change_the_cdr_refuses_leaves_the_rest_stored() -> Result<(), Box<dyn Error>> {

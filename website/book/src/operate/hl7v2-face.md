@@ -799,8 +799,15 @@ that of each. When the words name an allergen, dismiss the entry: it stays close
 that sender. When they say that there is none, delete the
 allergy from the record by hand for each patient in the history of the entry, and have the sender leave
 the severity and the reaction out. Leave the entry open until the sender has done so, and look at its
-history again meanwhile: a dismissed entry asks about no later patient. Without a terminology server no
-code is known, so then each allergen of each sender comes up once.
+history again meanwhile: a dismissed entry asks about no later patient who has no other allergy. Without
+a terminology server no code is known, so then each allergen of each sender comes up once.
+
+Beside another allergy of the same patient such words can contradict it, so then the queue asks for
+each patient, as `allergy-in-words-beside-another`, whatever became of the entry on the words. It asks
+whichever of the two came first, and names the composition of the one in words. **Dismissing it covers
+that allergy of that patient alone.** It compares the allergies that HL7 v2 messages brought, and not one
+that an application wrote to the record itself. Load the codes your senders use for allergens on the
+terminology server: an allergen in a code it knows is never asked about.
 
 A message without any `AL1` says nothing of the allergies sent before, so nothing is told
 of them. Two senders that state one allergy give two
