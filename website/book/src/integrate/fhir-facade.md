@@ -963,7 +963,7 @@ with `422`, and names what the record holds, in two cases:
   one is not said of the other: send a new resource.
 
 A term mapping or a normal range that stands with a value goes when the update writes that value
-again, and no answer says so ([#3262](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3262)).
+again, and no answer says so ([#3597](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3597)).
 
 A requester or author that other content shares and that has the same
 identifier is the same person: when the update writes another `display` beside

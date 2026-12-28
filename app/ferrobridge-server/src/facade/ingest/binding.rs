@@ -421,7 +421,7 @@ impl Ingest<'_> {
         let arrived: BTreeSet<&str> = built
             .arrived()
             .iter()
-            .filter_map(fhirconnect::engine::arrival::Arrival::reference)
+            .filter_map(Arrival::reference)
             .filter(|literal| !literal.starts_with('#'))
             .filter(|literal| !built.consumed().iter().any(|taken| taken == literal))
             .collect();

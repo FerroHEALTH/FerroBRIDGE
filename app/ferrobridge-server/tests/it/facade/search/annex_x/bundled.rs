@@ -23,6 +23,10 @@ use crate::facade::stub::mount_ehr;
 const COMMITTED: &[&str] = &["8849182c-82ad-4088-a07f-48ead4180515"];
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn what_a_statement_refers_to_is_stored_with_it_from_an_entry_of_its_own()
 -> Result<(), Box<dyn Error>> {
     const REFERRED: &str = "urn:uuid:5d0c0e1c-6f0b-4b53-8f0e-0d5b3f1a3561";
