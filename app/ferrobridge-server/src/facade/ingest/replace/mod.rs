@@ -363,11 +363,12 @@ impl Ingest<'_> {
             None => None,
         };
         let mut told = replaced.unwrap_or_default();
-        if let (Some(read), Some(item)) = (read, target.item(&standing)) {
-            let kind = program.program().resource().as_str();
-            let stood = (standing.value(), item);
-            told.extend(named::left_out(kind, (read, sent.document), stood));
-        }
+        told.extend(named::left_out(
+            program,
+            (&standing, &target),
+            read,
+            sent.document,
+        ));
         let (whole, stands) = whole.map_or_default(|whole| {
             told.extend(whole.told);
             (Some(whole.built), whole.stands)

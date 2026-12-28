@@ -29,6 +29,10 @@ use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Warning;
 use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
+use openehr_mapping_core::composition::CanonicalComposition;
+
+use crate::facade::engine::entry::Entry;
+use crate::facade::programs::Loaded;
 
 /// The elements that name a resource, or what several of them belong to.
 const NAMING: [&str; 2] = ["identifier", "groupIdentifier"];
@@ -76,19 +80,22 @@ fn numbers(resource: &Value) -> impl Iterator<Item = &Value> {
         .filter_map(|order| order.get("identifier"))
 }
 
-/// Returns what is said when `document`, an update of a `resource_type`, names no order and
-/// `read`, what the entry `item` of `standing` alone reads as, gives the number of one.
+/// Returns what is said when `document`, an update by `program` of the entry `target` of
+/// `standing`, names no order and `read`, what that entry alone reads as, gives the number of one.
 pub(super) fn left_out(
-    resource_type: &str,
-    (read, document): (&Value, &Value),
-    (standing, item): (&serde_json::Value, &serde_json::Value),
+    program: &Loaded,
+    (standing, target): (&CanonicalComposition, &Entry),
+    read: Option<&Value>,
+    document: &Value,
 ) -> Option<Warning> {
-    let own = Own::of(standing, item);
+    let read = read?;
+    let own = Own::of(standing.value(), target.item(standing)?);
     let is_lost =
         numbers(read).any(|number| !own.has(number)) && numbers(document).next().is_none();
     is_lost.then(|| {
         let about = String::from("number of the order");
-        let at = Location::default().with_fhir(format!("{resource_type}.{BASED_ON}"));
+        let kind = program.program().resource().as_str();
+        let at = Location::default().with_fhir(format!("{kind}.{BASED_ON}"));
         Warning::new(Loss::LeftOut { about }, at)
     })
 }
