@@ -13,7 +13,7 @@ use jiff::Timestamp;
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
 use crate::identity::recorded::Recorded;
-use crate::identity::visit::{TimeSource, Told, VisitField};
+use crate::identity::visit::{Arrival, Move, Stated, TimeSource, Told, VisitField};
 
 /// What an ADT trigger does to a visit (HL7 v2.4 §3.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,18 +86,54 @@ impl Said {
         }
     }
 
-    /// Returns the PV1-44 of the message.
-    #[must_use]
-    pub fn stated(&self) -> Option<Told> {
-        let start = self.told(VisitField::Start);
-        start.filter(|start| start.source == TimeSource::Stated)
+    /// Returns how the message names a place.
+    const fn by(&self) -> Arrival {
+        match self.trigger {
+            Trigger::Open if self.is_admission => Arrival::Admitted,
+            Trigger::Open => Arrival::Arrived,
+            Trigger::Transfer => Arrival::Transferred,
+            Trigger::Reclass { .. } => Arrival::Reclassed,
+            Trigger::CancelTransfer => Arrival::Returned,
+            _ => Arrival::Named,
+        }
     }
 
-    /// Returns when the event took place, or was recorded when nothing names an
-    /// instant for it.
+    /// Returns the PV1-44 of the message.
+    #[must_use]
+    pub fn stated(&self) -> Option<Stated> {
+        let told = self.told(VisitField::Start);
+        let told = told.filter(|told| told.source == TimeSource::Stated)?;
+        let is_open = self.trigger == Trigger::Open;
+        let by = if is_open { self.by() } else { Arrival::Named };
+        Some(Stated { by, told })
+    }
+
+    /// Returns when the message says its event happened, and nothing of the place it names.
+    #[must_use]
+    pub fn as_move(&self) -> Move {
+        let by = self.by();
+        // The PV1-44 of an A07 is no time of its own.
+        let is_release = self.trigger == Trigger::Reclass { admits: false };
+        let stated = self.stated().filter(|_| !is_release);
+        Move {
+            at: self.at,
+            happened: self.happened(),
+            since: self.event.clone().filter(|_| by.is_event()),
+            by,
+            ward: None,
+            stated: stated.map(|stated| stated.told.text),
+        }
+    }
+
+    /// Returns when the event took place (EVN-6, or the PV1-45 of an A03), or was recorded
+    /// when nothing names an instant for it.
     #[must_use]
     pub fn happened(&self) -> Timestamp {
-        let told = self.event.as_ref();
+        let event = self.event.as_ref();
+        let is_occurred = event.is_some_and(|told| told.source == TimeSource::Occurred);
+        let ended = self.told(VisitField::End);
+        let ended = ended.filter(|_| self.trigger == Trigger::Discharge && !is_occurred);
+        let told = ended.as_ref().or(event);
         told.and_then(|told| told.text.parse().ok())
             .unwrap_or(self.at.event())
     }

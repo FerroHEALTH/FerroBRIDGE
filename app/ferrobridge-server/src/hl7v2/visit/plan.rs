@@ -5,16 +5,18 @@
 //!
 //! Messages about one visit can arrive out of order. So the bridge keeps what each said of
 //! the times and the places, and computes from all of it when the visit began and ended
-//! ([`super::moments`]) and where the patient is ([`super::places`]). Every other part keeps
-//! when the message that last set it was recorded, and a message changes only what an older
-//! one set. No specification governs these rules: our own design.
+//! ([`super::moments`]) and where the patient is ([`super::places`]). The class is that of the
+//! last event to happen. Every other part keeps when the message that last set it was
+//! recorded, and a message changes only what an older one set. No specification governs these
+//! rules: our own design.
 
 use std::collections::BTreeMap;
 
 use super::moments;
 use super::read::{Edit, Said, Trigger};
 use crate::identity::visit::{
-    Arrival, Holds, Mark, Reclassed, Standing, TimeSource, Times, Told, VisitField, VisitRecord,
+    Arrival, Holds, Mark, Reclassed, Standing, Stated, TimeSource, Times, Told, VisitField,
+    VisitRecord,
 };
 
 /// What a message does to its visit.
@@ -172,10 +174,20 @@ pub fn after_the_end(record: &VisitRecord, said: &Said) -> Option<&'static str> 
 }
 
 /// Whether the PV1-44 of `said` is no start of the visit `record`, which is the visit once
-/// `said` is applied: an A06 or A07 came before it.
+/// `said` is applied.
 #[must_use]
 pub fn states_an_admission(record: &VisitRecord, said: &Said) -> bool {
-    said.stated().is_some() && record.times.is_after_a_change(said.at)
+    (said.stated()).is_some_and(|stated| !record.times.is_arrival(&stated))
+}
+
+/// Returns why a person should look at `said`, which ends the visit `record` before every
+/// time of an arrival: that one only says when it was entered, or there is none.
+#[must_use]
+pub fn begins_at_its_end(record: &VisitRecord, said: &Said) -> Option<&'static str> {
+    let is_so = said.told(VisitField::End).is_some() && record.times.begins_at_its_end();
+    is_so.then_some(
+        "no message states when the patient came, and the visit ended before the first time the bridge has of it, so the record begins it when it ended: check the end (PV1-45), and send the arrival (A04) or the admission (A01) with its time in PV1-44",
+    )
 }
 
 /// Whether `said` states such a time and the visit `record` has another start.
@@ -184,14 +196,22 @@ pub fn keeps_its_start(record: &VisitRecord, said: &Said) -> bool {
     let start = record.times.start();
     states_an_admission(record, said)
         && said.stated().is_some_and(|stated| {
-            start.is_none_or(|start| !moments::is_same(&start.text, &stated.text))
+            start.is_none_or(|start| !moments::is_same(&start.text, &stated.told.text))
         })
 }
 
 /// Applies what `said` says of the times of the visit to `times`.
-fn take_times(times: &mut Times, said: &Said) {
-    if let Some(start) = said.told(VisitField::Start) {
-        times.begins(start);
+pub(super) fn take_times(times: &mut Times, said: &Said) {
+    // A row of an earlier release holds the one start that stood here, stated or not.
+    if let Some(told) = (times.start).take_if(|one| one.source == TimeSource::Stated) {
+        let by = Arrival::Arrived;
+        times.states(Stated { by, told });
+    }
+    times.has_arrival |= said.trigger == Trigger::Open && !said.is_admission;
+    match (said.stated(), said.told(VisitField::Start)) {
+        (Some(stated), _) => times.states(stated),
+        (None, Some(start)) => times.begins(start),
+        (None, None) => {}
     }
     if let Some(event) = &said.event
         && said.trigger != Trigger::Open
@@ -199,11 +219,8 @@ fn take_times(times: &mut Times, said: &Said) {
         times.sees(event);
     }
     if let Trigger::Reclass { admits } = said.trigger {
-        times.changes_class(Reclassed {
-            at: said.at,
-            admits,
-            event: said.event.clone(),
-        });
+        let event = said.as_move();
+        times.changes_class(Reclassed { admits, event });
     }
     match said.told(VisitField::End) {
         Some(end) => times.ends(end),
@@ -243,7 +260,7 @@ fn withdrawn(record: &VisitRecord, said: &Said) -> Result<Plan, Refusal> {
     }
     let mut before = record.times.reclassed.iter().rev();
     if before
-        .find(|one| one.at <= said.at)
+        .find(|one| one.event.at <= said.at)
         .is_some_and(|last| last.admits)
     {
         return Err(Refusal::AdmittedSince);
@@ -316,24 +333,30 @@ fn applied(
             continue;
         }
         let standing = record.marks.get(field);
-        match (effect(*field, standing, said, edit), standing) {
-            (Effect::Taken, _) => {
-                next.marks.insert(*field, mark(said, edit));
-                let holds = standing.is_some_and(|mark| mark.holds != Holds::Nothing);
-                if *edit != Edit::Clear || holds {
-                    edits.insert(*field, edit.clone());
-                }
+        let is_older = standing.is_some_and(|standing| match &record.classed {
+            Some(held) if *field == VisitField::Class => {
+                next.times.rank(&said.as_move()) < next.times.rank(held)
             }
-            (Effect::Confirmed, Some(standing)) => {
-                next.marks.insert(
-                    *field,
-                    Mark {
-                        at: said.at,
-                        holds: standing.holds,
-                    },
-                );
-            }
-            (Effect::Confirmed, None) | (Effect::Passed, _) => {}
+            _ => said.at < standing.at,
+        });
+        if is_older {
+            continue;
+        }
+        // A later message that repeats the death without its time takes no time away.
+        if (field, edit) == (&VisitField::Death, &Edit::Take)
+            && let Some(holds @ Holds::Time(_)) = standing.map(|mark| mark.holds)
+        {
+            let at = said.at;
+            next.marks.insert(*field, Mark { at, holds });
+            continue;
+        }
+        if *field == VisitField::Class {
+            next.classed = Some(said.as_move());
+        }
+        next.marks.insert(*field, mark(said, edit));
+        let holds = standing.is_some_and(|mark| mark.holds != Holds::Nothing);
+        if *edit != Edit::Clear || holds {
+            edits.insert(*field, edit.clone());
         }
     }
     Ok((edits, next))
@@ -353,7 +376,8 @@ fn placed(
 ) -> Result<Option<(VisitField, Edit)>, Refusal> {
     next.places.outdated = None;
     next.places.take(said);
-    let (shown, stands) = (record.places.shown(), next.places.ward().cloned());
+    let shown = record.places.shown(&record.times);
+    let stands = next.places.ward(&next.times);
     if let Some(edit) = said.edits.get(&VisitField::Place) {
         let mark = Mark {
             at: said.at,
@@ -366,12 +390,12 @@ fn placed(
             at: held.at.max(said.at),
             ..mark
         };
-        if stands.as_ref() != shown && (stands == said.ward || stands.is_none()) {
+        if stands != shown && (stands == said.ward || stands.is_none()) {
             let cleared = stands.map_or(Edit::Clear, |_place| edit.clone());
             return Ok(Some((VisitField::Place, cleared)));
         }
     }
-    if stands.as_ref() == shown {
+    if stands == shown {
         return Ok(None);
     }
     // NOTE: HL7 v2.4 §3.3.12: "PV1-3 - assigned patient location must show the location of the
@@ -381,7 +405,7 @@ fn placed(
     {
         return Err(Refusal::Unplaced);
     }
-    next.places.outdated = shown.cloned();
+    next.places.outdated = shown;
     Ok(None)
 }
 
@@ -409,32 +433,4 @@ fn moved(record: &VisitRecord, next: &mut VisitRecord, said: &Said) -> BTreeMap<
         next.marks.insert(field, Mark { at, holds });
     }
     edits
-}
-
-/// What a message does to one part of a standing visit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Effect {
-    /// The part takes what the message says.
-    Taken,
-    /// The part keeps what it holds, and an older message changes it no more.
-    Confirmed,
-    /// A newer message stands.
-    Passed,
-}
-
-/// Returns what `edit` of `said` does to `field`, a part other than the start
-/// and the end, which the message `standing` marks last set.
-fn effect(field: VisitField, standing: Option<&Mark>, said: &Said, edit: &Edit) -> Effect {
-    let Some(standing) = standing else {
-        return Effect::Taken;
-    };
-    if said.at < standing.at {
-        return Effect::Passed;
-    }
-    // A later message that repeats the death without its time takes no time away.
-    if field == VisitField::Death && *edit == Edit::Take && matches!(standing.holds, Holds::Time(_))
-    {
-        return Effect::Confirmed;
-    }
-    Effect::Taken
 }

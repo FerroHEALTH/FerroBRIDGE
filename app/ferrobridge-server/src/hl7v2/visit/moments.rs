@@ -2,28 +2,28 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! When a visit began, when the patient was admitted during it and when it ended, computed
-//! from what its messages said.
+//! from what its messages said, in whatever order they arrived.
 //!
-//! A message has a time of its event, when it happened (EVN-6) or was recorded (EVN-2), and
-//! can state one of the visit (PV1-44, PV1-45). Which moment a PV1-44 speaks of depends on
-//! when its message was recorded: before the patient changed class (A06, A07) it is the
-//! arrival, and from then on it is the admission, whichever message has it.
+//! **When an event counts** is when it happened: EVN-6, or else the time an A01, A04 or A06
+//! itself states (PV1-44) and an A03 states (PV1-45), or else EVN-2 or MSH-7. A tie goes by
+//! when the message was recorded and made.
 //!
-//! - **The start** is the arrival: the newest PV1-44 of before the change, or without one
-//!   the earliest event of an A01 or A04. A visit that never changed class has its start by
-//!   the same rule from all its messages.
-//! - **A start nobody said.** Without an A01 or A04 the visit that changed class began at
-//!   the earliest moment any message has the patient in the house, so no end lies before it.
-//!   An arrival that is only known by when it was entered (EVN-2) gives way to an admission
-//!   before it: whoever was admitted at ten was there at ten.
-//! - **The admission** is the newest PV1-44 from the A06 on that does not repeat the arrival,
-//!   or without one the event of the A06. An A07 ends it, and what is stated after it is none.
-//! - **The end** is what the newest message says happened (EVN-6). Between two
-//!   times of entry (EVN-2) the earliest stands, since the same discharge can be
-//!   sent again days later. An A13 takes back the ends told up to it.
+//! **What a PV1-44 speaks of:** in a visit without an A06 or A07 it is the start, whichever
+//! message has it. With one it is the arrival in an A04 of before that change (or in an A01,
+//! when no A04 is known), and the admission in every other message.
 //!
-//! The result is the same in every order of arrival. No specification governs these
-//! rules: our own design.
+//! - **The arrival comes before the admission.** So an arrival that only says when it was
+//!   entered (EVN-2) gives way to an admission before that, and a PV1-44 that repeats the
+//!   arrival is not when an A01 or A06 happened.
+//! - **The start** is the arrival. When no message says when that happened, the visit begins
+//!   no later than the admission and the end.
+//! - **The admission** is the newest PV1-44 that speaks of it, or without one the event of
+//!   the A06. An A07 ends it.
+//! - **A correction and a cancel** go by when they were recorded: the newest stated time of an
+//!   end stands, and an A13 takes back the ends told up to it. Of ends that only say when they
+//!   were entered (EVN-2) the earliest stands.
+//!
+//! No specification governs these rules: our own design.
 
 use fhirconnect::engine::origin::ItemId;
 use jiff::civil::{Date, Time};
@@ -31,7 +31,9 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan as _};
 
 use crate::identity::recorded::Recorded;
-use crate::identity::visit::{Reclassed, TimeSource, Times, Told, VisitField, VisitRecord};
+use crate::identity::visit::{
+    Arrival, Move, Reclassed, Stated, TimeSource, Times, Told, VisitField, VisitRecord,
+};
 
 /// The hours by which a day somewhere begins before, and ends after, the day in
 /// UTC.
@@ -42,19 +44,86 @@ const BEHIND: i64 = 12;
 /// the visit `record`, or since when the patient is at its place.
 #[must_use]
 pub fn takes(record: &VisitRecord, event: &Told) -> bool {
-    let place = record.places.standing();
-    let since = place.and_then(|place| place.since.as_ref());
+    let place = record.places.standing(&record.times);
+    let since = place.as_ref().and_then(|place| place.since.as_ref());
     [record.times.start(), record.times.end(), since].contains(&Some(event))
 }
 
 impl Times {
-    /// Returns the PV1-44 that is the arrival: the newest one of before the patient changed
-    /// class.
+    /// Whether an A01 or A04, `by`, says that the patient came. After an A04 an A01 is the
+    /// admission.
+    fn opens(&self, by: Arrival) -> bool {
+        by == Arrival::Arrived || by == Arrival::Admitted && !self.has_arrival
+    }
+
+    /// Returns the message `one` with when its event happened.
+    pub(super) fn settled(&self, one: &Move) -> Move {
+        let mut one = one.clone();
+        let is_occurred = (one.since.as_ref()).is_some_and(|it| it.source == TimeSource::Occurred);
+        let Some(text) = one.stated.as_deref().filter(|_| !is_occurred) else {
+            return one;
+        };
+        let is_of_arrival = |it: &&Stated| {
+            it.by == Arrival::Arrived || one.by == Arrival::Reclassed && self.opens(it.by)
+        };
+        let arrivals = self.stated.iter().filter(is_of_arrival).map(|it| &it.told);
+        let mut arrivals = arrivals.chain(&self.start);
+        let is_own = one.by == Arrival::Arrived
+            || matches!(one.by, Arrival::Admitted | Arrival::Reclassed)
+                && !arrivals.any(|it| is_same(&it.text, text));
+        if let Ok(happened) = text.parse()
+            && is_own
+        {
+            one.since = Some(Told {
+                at: one.at,
+                text: text.to_owned(),
+                source: TimeSource::Stated,
+            });
+            one.happened = happened;
+        }
+        one
+    }
+
+    /// Returns when the patient was admitted, when the A01 or A04 `one`, which is settled,
+    /// only says that it was entered after that.
+    pub(super) fn admitted_before(&self, one: &Move) -> Option<Timestamp> {
+        let is_entered = (one.since.as_ref()).is_none_or(|it| it.source == TimeSource::Recorded);
+        if !is_entered || !self.opens(one.by) {
+            return None;
+        }
+        let is_admission = |it: &&Stated| (one.by, it.by) == (Arrival::Arrived, Arrival::Admitted);
+        let admissions = self.stated.iter().filter(is_admission);
+        let admissions = admissions.filter_map(|it| it.told.text.parse().ok());
+        let first = admissions.chain(self.changed()).min();
+        first.filter(|first| *first < one.happened)
+    }
+
+    /// Returns what orders the message `one` among those that name the class.
+    pub(super) fn rank(&self, one: &Move) -> (Timestamp, bool, Recorded) {
+        let one = self.settled(one);
+        let before = self.admitted_before(&one);
+        (before.unwrap_or(one.happened), before.is_none(), one.at)
+    }
+
+    /// Returns when the patient first changed class.
+    fn changed(&self) -> Option<Timestamp> {
+        let happened = |one: &Reclassed| self.settled(&one.event).happened;
+        self.reclassed.iter().map(happened).min()
+    }
+
+    /// Whether the PV1-44 `one` can be the start of the visit.
+    #[must_use]
+    pub fn is_arrival(&self, one: &Stated) -> bool {
+        self.changed().is_none_or(|changed| {
+            let is_before = |(began, _): (Timestamp, _)| began < changed;
+            self.opens(one.by) && span(&one.told.text).is_some_and(is_before)
+        })
+    }
+
+    /// Returns the PV1-44 that is the arrival: the newest one.
     fn arrival(&self) -> Option<&Told> {
-        let is_stated = |one: &&Told| one.source == TimeSource::Stated;
-        let stated = self.start.iter().filter(is_stated).chain(&self.stated);
-        let before = stated.filter(|one| !self.is_after_a_change(one.at));
-        before.max_by_key(|one| one.at)
+        let arrivals = self.stated.iter().filter(|one| self.is_arrival(one));
+        arrivals.map(|one| &one.told).max_by_key(|one| one.at)
     }
 
     /// Returns the start of the visit.
@@ -62,53 +131,63 @@ impl Times {
     // goes on, so the admission is no start of it.
     #[must_use]
     pub fn start(&self) -> Option<&Told> {
-        let arrival = self.arrival();
         let entered = self.start.as_ref();
-        if arrival.is_some()
-            || self.reclassed.is_empty()
-            || entered.is_some_and(|one| one.source == TimeSource::Occurred)
-        {
-            return arrival.or(entered);
+        let is_said = |one: &&Told| one.source != TimeSource::Recorded;
+        let said = self.arrival().or(entered.filter(is_said));
+        if said.is_some() || entered.is_none() && self.reclassed.is_empty() {
+            return said;
         }
-        let known = entered.into_iter().chain(self.stated.last());
-        let known = known.chain(self.admission());
-        if entered.is_some() {
-            return known.min_by_key(|one| latest(one));
-        }
-        known
-            .chain(&self.earliest)
+        entered
+            .or(self.earliest.as_ref())
+            .into_iter()
+            .chain(self.stated.last().map(|one| &one.told))
+            .chain(self.admission())
             .chain(self.end())
             .min_by_key(|one| latest(one))
+    }
+
+    /// Whether nothing says when the visit began but its end, before which no message has it.
+    #[must_use]
+    pub fn begins_at_its_end(&self) -> bool {
+        let both = self.start().zip(self.end());
+        both.is_some_and(|(start, end)| std::ptr::eq(start, end))
     }
 
     /// Returns when the patient was admitted during the visit, `None` when no A06 says so.
     #[must_use]
     pub fn admission(&self) -> Option<&Told> {
-        let (mut from, mut until) = (None::<&Reclassed>, None);
-        let mut is_admitted = false;
-        for one in &self.reclassed {
-            match (one.admits, is_admitted) {
-                (true, false) => (from, until) = (Some(one), None),
-                (false, true) => until = Some(one.at),
-                _ => {}
+        let settled = |one| (self.settled(&one.event).happened, one.event.at, one);
+        let mut changes: Vec<(_, _, &Reclassed)> = self.reclassed.iter().map(settled).collect();
+        changes.sort_by_key(|(happened, at, _)| (*happened, *at));
+        // The A06, and the A07 before and after it.
+        let (mut from, mut after, mut until) = (None::<&Reclassed>, None, None);
+        for (_, at, one) in changes {
+            if !one.admits {
+                until = until.or(Some(at));
+            } else if from.is_none() || until.is_some() {
+                (from, after, until) = (Some(one), until, None);
             }
-            is_admitted = one.admits;
         }
         let from = from?;
-        // A sender can repeat the time of the arrival in every message.
-        let is_arrival =
-            |one: &Told| (self.arrival()).is_some_and(|it| is_same(&it.text, &one.text));
-        let is_within = |one: &&Told| {
-            one.at >= from.at && until.is_none_or(|until| one.at < until) && !is_arrival(one)
+        let arrival = self.arrival().or(self.start.as_ref());
+        // Only an arrival that says when it was entered can lie after the admission.
+        let is_later = |one: &Told| {
+            arrival.is_none_or(|it| {
+                let is_before = it.source != TimeSource::Recorded && lies_after(it, one);
+                !is_before && !is_same(&it.text, &one.text)
+            })
         };
-        let stated = self.stated.iter().filter(is_within);
-        stated.max_by_key(|one| one.at).or(from.event.as_ref())
-    }
-
-    /// Whether the PV1-44 of a message recorded at `at` is no start of the visit.
-    #[must_use]
-    pub fn is_after_a_change(&self, at: Recorded) -> bool {
-        self.reclassed.first().is_some_and(|one| one.at <= at)
+        let is_admission = |one: &&Stated| {
+            let at = one.told.at;
+            after.is_none_or(|after| at > after)
+                && until.is_none_or(|until| at < until)
+                && !self.is_arrival(one)
+                && is_later(&one.told)
+        };
+        let stated = self.stated.iter().filter(is_admission).map(|one| &one.told);
+        stated
+            .max_by_key(|one| one.at)
+            .or(from.event.since.as_ref())
     }
 
     /// Returns the end that stands.
@@ -129,20 +208,21 @@ impl Times {
         }
     }
 
-    /// Takes the time of the event of an A01 or A04, or a PV1-44.
+    /// Takes the time of the event of an A01 or A04.
     pub(super) fn begins(&mut self, told: Told) {
-        let is_stated = |one: &mut Told| one.source == TimeSource::Stated;
-        self.stated.extend(self.start.take_if(is_stated));
-        if told.source == TimeSource::Stated {
-            if !self.stated.contains(&told) {
-                self.stated.push(told);
-            }
-            self.stated.sort_by_key(|one| one.at);
-            thin(&mut self.stated, |one, other| {
-                is_same(&one.text, &other.text)
-            });
-        } else if (self.start.as_ref()).is_none_or(|held| starts_better(&told, held)) {
+        if (self.start.as_ref()).is_none_or(|held| starts_better(&told, held)) {
             self.start = Some(told);
+        }
+    }
+
+    /// Takes the PV1-44 `one`.
+    pub(super) fn states(&mut self, one: Stated) {
+        if !self.stated.contains(&one) {
+            self.stated.push(one);
+            self.stated.sort_by_key(|one| one.told.at);
+            thin(&mut self.stated, |one, other| {
+                one.by == other.by && is_same(&one.told.text, &other.told.text)
+            });
         }
     }
 
@@ -157,7 +237,7 @@ impl Times {
     pub(super) fn changes_class(&mut self, one: Reclassed) {
         if !self.reclassed.contains(&one) {
             self.reclassed.push(one);
-            self.reclassed.sort_by_key(|one| one.at);
+            self.reclassed.sort_by_key(|one| one.event.at);
         }
     }
 
@@ -186,17 +266,13 @@ impl Times {
         self.ends.retain(|held| held.at > at);
     }
 
-    /// Whether the visit would end before it began, whatever a time that is less
-    /// than an instant means.
+    /// Whether the visit would end before a start or an admission that a message says,
+    /// whatever a time that is less than an instant means.
     #[must_use]
     pub fn backwards(&self) -> bool {
-        let (Some(start), Some(end)) = (self.start(), self.end()) else {
-            return false;
-        };
-        matches!(
-            (span(&start.text), span(&end.text)),
-            (Some((began, _)), Some((_, ended))) if ended < began
-        )
+        let said = self.start().into_iter().chain(self.admission());
+        let mut said = said.filter(|one| one.source != TimeSource::Recorded);
+        (self.end()).is_some_and(|end| said.any(|one| lies_after(one, end)))
     }
 }
 
@@ -274,6 +350,7 @@ pub(super) fn span(text: &str) -> Option<(Timestamp, Timestamp)> {
 #[must_use]
 pub fn time_items(record: &VisitRecord, issuer: Option<&str>) -> Vec<ItemId> {
     let mut items = since_items(record.times.admission(), "visit-admitted-since", issuer);
+    let at_its_end = record.times.begins_at_its_end();
     let read = [
         (VisitField::Start, "visit-start-read-from"),
         (VisitField::End, "visit-end-read-from"),
@@ -283,6 +360,7 @@ pub fn time_items(record: &VisitRecord, issuer: Option<&str>) -> Vec<ItemId> {
         let id = match record.time_source(field)? {
             TimeSource::Recorded => "EVN-2",
             TimeSource::Occurred => "EVN-6",
+            TimeSource::Stated if field == VisitField::Start && at_its_end => "PV1-45",
             TimeSource::Stated => return None,
         };
         Some(ItemId {

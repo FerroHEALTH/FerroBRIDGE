@@ -10,7 +10,9 @@ use std::error::Error;
 
 use ferrobridge_server::hl7v2::visit::moments::time_items;
 use ferrobridge_server::hl7v2::visit::places::{Differs, differs};
-use ferrobridge_server::hl7v2::visit::plan::{Plan, Refusal, decide, keeps_its_start};
+use ferrobridge_server::hl7v2::visit::plan::{
+    Plan, Refusal, begins_at_its_end, decide, keeps_its_start,
+};
 use ferrobridge_server::hl7v2::visit::read::{Edit, Said};
 use ferrobridge_server::identity::placed::Digest;
 use ferrobridge_server::identity::visit::{Standing, VisitField, VisitRecord};
@@ -18,7 +20,8 @@ use ferrobridge_server::identity::visit::{Standing, VisitField, VisitRecord};
 use super::visit::{Adt, orders, run};
 
 /// One message: its event, when it was recorded (EVN-2) and happened (EVN-6), its class and
-/// place, and its PV1-44 and PV1-45, each time an hour and a minute of one day.
+/// place, and its PV1-44 and PV1-45, each time an hour and a minute of one day. When it was
+/// made (MSH-7) can follow EVN-2 after a slash.
 type Sent = (
     &'static str,
     (&'static str, &'static str),
@@ -37,7 +40,7 @@ const DISCHARGED: Sent = ("A03", ("1700", ""), ("I", "W2"), ("1000", ""));
 const CANCELLED: Sent = ("A11", ("1200", ""), ("I", "W1"), ("", ""));
 
 /// The orders of arrival whose messages all are taken, each with what the record says.
-const TAKEN: [(&str, &[Sent], Stay); 11] = [
+const TAKEN: &[(&str, &[Sent], Stay)] = &[
     (
         "1: each in its turn",
         &[ARRIVED, ADMITTED, MOVED, UPDATED, DISCHARGED],
@@ -111,7 +114,7 @@ const TAKEN: [(&str, &[Sent], Stay); 11] = [
             ARRIVED,
             ADMITTED,
             ("A06", ("1020", ""), ("I", "W1"), ("1000", "")),
-            ("A04", ("1030", ""), ("I", "ED"), ("", "")),
+            ("A04", ("1030", ""), ("E", "ED"), ("", "")),
         ],
         ["0900", "I", "W1", "1000", ""],
     ),
@@ -126,6 +129,108 @@ const TAKEN: [(&str, &[Sent], Stay); 11] = [
         ],
         ["0900", "I", "W1", "1000", ""],
     ),
+    (
+        "15: a downtime, and the patient is still in the house",
+        &[
+            ("A04", ("1800", ""), ("E", "ED"), ("", "")),
+            ("A06", ("1801", ""), ("I", "W1"), ("1000", "")),
+            ("A02", ("1802", "1100"), ("I", "W2"), ("", "")),
+        ],
+        ["1000", "I", "W2", "1000", ""],
+    ),
+    (
+        "15 with an A01 in place of the A06",
+        &[
+            ("A04", ("1800", ""), ("E", "ED"), ("", "")),
+            ("A01", ("1801", ""), ("I", "W1"), ("1000", "")),
+            ("A02", ("1802", "1100"), ("I", "W2"), ("", "")),
+        ],
+        ["1000", "I", "W2", "", ""],
+    ),
+    (
+        "a downtime of which all is entered in one minute",
+        &[
+            ("A04", ("1800/1801", ""), ("E", "ED"), ("", "")),
+            ("A06", ("1800/1802", ""), ("I", "W1"), ("1000", "")),
+            ("A02", ("1800/1803", "1100"), ("I", "W2"), ("", "")),
+            ("A03", ("1800/1804", ""), ("I", "W2"), ("1000", "1600")),
+        ],
+        ["1000", "I", "W2", "1000", "1600"],
+    ),
+    (
+        "16: two transfers of one minute, and a cancel",
+        &[
+            ARRIVED,
+            ("A02", ("1100/1101", ""), ("E", "W2"), ("", "")),
+            ("A02", ("1100/1102", ""), ("E", "W3"), ("", "")),
+            ("A12", ("1200", ""), ("E", "W2"), ("", "")),
+        ],
+        ["0900", "E", "W2", "", ""],
+    ),
+    (
+        "17: another system states the arrival",
+        &[
+            ARRIVED,
+            ADMITTED,
+            ("A08", ("1200", ""), ("I", "W1"), ("0900", "")),
+        ],
+        ["0900", "I", "W1", "1000", ""],
+    ),
+    (
+        "18: a discharge, its cancel and a later discharge",
+        &[
+            ARRIVED,
+            ("A03", ("1700", ""), ("E", "ED"), ("", "")),
+            ("A13", ("1730", ""), ("E", "ED"), ("", "")),
+            ("A03", ("1800", ""), ("E", "ED"), ("", "")),
+        ],
+        ["0900", "E", "ED", "", "1800"],
+    ),
+    (
+        "19: the arrival is entered after the admission",
+        &[
+            ADMITTED,
+            ("A04", ("1020", ""), ("E", "ED"), ("0900", "")),
+            MOVED,
+        ],
+        ["0900", "I", "W2", "1000", ""],
+    ),
+    (
+        "20: the time of admission in a message made before the A06",
+        &[
+            ARRIVED,
+            ("A08", ("0958", ""), ("E", "ED"), ("1000", "")),
+            ADMITTED,
+        ],
+        ["0900", "I", "W1", "1000", ""],
+    ),
+    (
+        "7 without PV1-44 in the A06",
+        &[
+            ARRIVED,
+            ("A06", ("1000", ""), ("I", "W1"), ("", "")),
+            ("A02", ("1005", "0930"), ("I", "OBS"), ("", "")),
+        ],
+        ["0900", "I", "W1", "1000", ""],
+    ),
+    (
+        "every message repeats the arrival",
+        &[
+            ("A04", ("0900", ""), ("E", "ED"), ("0900", "")),
+            ("A06", ("1000", ""), ("I", "W1"), ("0900", "")),
+            ("A08", ("1200", ""), ("I", "W1"), ("0900", "")),
+        ],
+        ["0900", "I", "W1", "1000", ""],
+    ),
+    (
+        "the arrival is corrected after the admission",
+        &[
+            ARRIVED,
+            ADMITTED,
+            ("A04", ("1200", ""), ("E", "ED"), ("0845", "")),
+        ],
+        ["0845", "I", "W1", "1000", ""],
+    ),
 ];
 
 /// Returns what `sent` says.
@@ -136,9 +241,11 @@ fn said(
         "" => String::new(),
         hour => format!("20260301{hour}00+0000"),
     };
-    let (recorded, occurred) = (at(recorded), at(occurred));
+    let (recorded, made) = recorded.split_once('/').unwrap_or((recorded, ""));
+    let (recorded, made, occurred) = (at(recorded), at(made), at(occurred));
     let (admitted, discharged) = (at(admitted), at(discharged));
     Adt {
+        made: &made,
         recorded: &recorded,
         occurred: &occurred,
         class,
@@ -254,7 +361,7 @@ fn in_every_order(name: &str, sent: &[Sent], stay: Stay) -> Result<usize, Box<dy
 #[test]
 fn each_order_gives_the_start_the_class_the_place_the_admission_and_the_end()
 -> Result<(), Box<dyn Error>> {
-    for (name, sent, stay) in TAKEN {
+    for &(name, sent, stay) in TAKEN {
         holds(name, &classed(sent)?, stay)?;
     }
     Ok(())
@@ -262,7 +369,7 @@ fn each_order_gives_the_start_the_class_the_place_the_admission_and_the_end()
 
 #[test]
 fn every_order_of_arrival_gives_the_same_record() -> Result<(), Box<dyn Error>> {
-    for (name, sent, stay) in TAKEN {
+    for &(name, sent, stay) in TAKEN {
         assert!(in_every_order(name, sent, stay)? > 1, "{name}");
     }
     Ok(())
@@ -311,6 +418,65 @@ fn a_start_nobody_said_refuses_no_end() -> Result<(), Box<dyn Error>> {
         ([entered, seen], ["0920", "I", "W1", "1000", ""]),
     ] {
         assert_eq!(1, in_every_order("no arrival", &sent, stay)?);
+    }
+    Ok(())
+}
+
+/// An arrival that only says when it was entered refuses no end. The visit begins when it
+/// ended then, which is told and named in the record until an arrival is stated.
+#[test]
+fn an_end_is_refused_only_against_a_time_a_message_says() -> Result<(), Box<dyn Error>> {
+    let entered: Sent = ("A04", ("1800", ""), ("E", "ED"), ("", ""));
+    let ended: Sent = ("A03", ("1802", ""), ("E", "ED"), ("", "1600"));
+    let stated: Sent = ("A04", ("1810", ""), ("E", "ED"), ("0900", ""));
+    let both = classed(&[entered, ended])?;
+    holds("entered", &both, ["1600", "E", "ED", "", "1600"])?;
+    let record = after(&both)?.1.ok_or("the visit")?;
+    assert!(begins_at_its_end(&record, &said(ended)?).is_some());
+    let items = time_items(&record, None);
+    let is_named = |(kind, id): (&str, &str)| items.iter().any(|it| it.kind == kind && it.id == id);
+    assert!(is_named(("visit-start-read-from", "PV1-45")), "{items:?}");
+    let messages = classed(&[entered, ended, stated])?;
+    holds("stated", &messages, ["0900", "E", "ED", "", "1600"])?;
+    let record = after(&messages)?.1.ok_or("the visit")?;
+    assert_eq!(None, begins_at_its_end(&record, &said(ended)?));
+
+    let (record, _) = after(&classed(&[ARRIVED, ADMITTED])?)?;
+    let before = said(("A03", ("1100", ""), ("I", "W1"), ("", "0930")))?;
+    assert_eq!(
+        Err(Refusal::EndsBeforeStart),
+        decide(record.as_ref(), &before),
+        "the admission is stated"
+    );
+    Ok(())
+}
+
+/// A transfer that happened before the admission was entered moves nobody, and the sender is
+/// told unless the admission says when it took place.
+#[test]
+fn a_transfer_nobody_can_order_is_told() -> Result<(), Box<dyn Error>> {
+    let entered: Sent = ("A06", ("1000", ""), ("I", "W1"), ("", ""));
+    let late = said(("A02", ("1005", "0930"), ("I", "OBS"), ("", "")))?;
+    for (admitted, expected) in [(entered, Some(Differs::Unordered)), (ADMITTED, None)] {
+        let mut messages = all(&[ARRIVED, admitted])?;
+        let (held, _) = run(&messages)?;
+        messages.push(late.clone());
+        let (next, _) = run(&messages)?;
+        let told = differs(held.as_ref(), &late, next.as_ref());
+        assert_eq!(expected, told, "{admitted:?}");
+    }
+    Ok(())
+}
+
+/// An A06 whose PV1-44 repeats the arrival took place after the transfers before it.
+#[test]
+fn an_admission_that_repeats_the_arrival_counts_from_its_own_event() -> Result<(), Box<dyn Error>> {
+    let arrived: Sent = ("A04", ("0900", ""), ("E", "ED"), ("0900", ""));
+    let moved: Sent = ("A02", ("0930", ""), ("E", "OBS"), ("0900", ""));
+    let admitted: Sent = ("A06", ("1000", ""), ("I", "W1"), ("0900", ""));
+    for order in [[arrived, moved, admitted], [arrived, admitted, moved]] {
+        let stay = ["0900", "I", "W1", "1000", ""];
+        holds("the arrival again", &classed(&order)?, stay)?;
     }
     Ok(())
 }

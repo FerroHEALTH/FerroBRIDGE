@@ -4,8 +4,8 @@
 //! Where the patient of a visit is, computed from what its messages said of places.
 //!
 //! - **An arrival, an admission, a transfer** and an A06 or A07 that states a place count
-//!   from when they happened (EVN-6, or EVN-2 without it), since a transfer can be entered
-//!   long after it took place.
+//!   from when they happened ([`Times::settled`]), since each can be entered long after it
+//!   took place.
 //! - **A message that only names a place,** such as an A08, says nothing of when the patient
 //!   came there, so it stands after the last of those recorded before it.
 //! - **A cancel** (A12) takes back the transfer it names by EVN-6, or else the newest one
@@ -24,16 +24,17 @@ use fhirconnect::engine::origin::ItemId;
 use jiff::Timestamp;
 
 use super::moments;
+use super::plan;
 use super::read::{Edit, Said, Trigger};
 use crate::identity::placed::Digest;
 use crate::identity::recorded::Recorded;
 use crate::identity::visit::{
-    Arrival, CancelledMove, Move, Places, TimeSource, Told, VisitField, VisitRecord,
+    Arrival, CancelledMove, Move, Places, TimeSource, Times, Told, VisitField, VisitRecord,
 };
 
 impl Arrival {
     /// Whether the message says when the patient came to the place.
-    const fn is_event(self) -> bool {
+    pub(super) const fn is_event(self) -> bool {
         !matches!(self, Self::Returned | Self::Named)
     }
 
@@ -86,11 +87,11 @@ struct Course<'a> {
 }
 
 impl<'a> Course<'a> {
-    /// Returns what is left of `places`.
-    fn of(places: &'a Places) -> Self {
-        let mut moves: Vec<&Move> = places.moves.iter().collect();
+    /// Returns what the `cancels` leave of `places`, which are settled by `times`.
+    fn of(places: &'a [Move], cancels: &[CancelledMove], times: &Times) -> Self {
+        let mut moves: Vec<&Move> = places.iter().collect();
         let mut returned = BTreeMap::new();
-        for cancel in &places.cancels {
+        for cancel in cancels {
             let is_named = |one: &&Move| {
                 one.by == Arrival::Transferred
                     && one.at <= cancel.at
@@ -119,7 +120,7 @@ impl<'a> Course<'a> {
             repeats: Vec::new(),
         };
         for one in opens {
-            if course.is_repeat(one, &known) {
+            if times.admitted_before(one).is_some() || course.is_repeat(one, &known) {
                 course.repeats.push(one);
             } else {
                 course.moves.push(one);
@@ -176,6 +177,11 @@ impl<'a> Course<'a> {
 }
 
 impl Places {
+    /// Returns the places, each with when it happened by `times`.
+    fn settled(&self, times: &Times) -> Vec<Move> {
+        self.moves.iter().map(|one| times.settled(one)).collect()
+    }
+
     /// Returns the place the patient is at, by the message that says since when they are
     /// there, or by the last one that names it when none does.
     ///
@@ -183,8 +189,9 @@ impl Places {
     /// unless they were somewhere else in between. A second transfer to the place corrects
     /// the first by its EVN-6.
     #[must_use]
-    pub fn standing(&self) -> Option<&Move> {
-        let course = Course::of(self);
+    pub fn standing(&self, times: &Times) -> Option<Move> {
+        let settled = self.settled(times);
+        let course = Course::of(&settled, &self.cancels, times);
         let mut moves = course.moves.clone();
         moves.sort_by_key(|one| course.rank(&course.moves, one));
         let last = moves.last().copied()?;
@@ -197,22 +204,24 @@ impl Places {
             .or_else(|| transfers.next())
             .or_else(|| stay.clone().find(|one| one.by.is_event()))
             .or(Some(last))
+            .cloned()
     }
 
     /// Returns the place the patient is at.
-    pub(super) fn ward(&self) -> Option<&Digest> {
-        self.standing()?.ward.as_ref()
+    pub(super) fn ward(&self, times: &Times) -> Option<Digest> {
+        self.standing(times)?.ward
     }
 
     /// Returns the place the record shows.
-    pub(super) fn shown(&self) -> Option<&Digest> {
-        self.outdated.as_ref().or_else(|| self.ward())
+    pub(super) fn shown(&self, times: &Times) -> Option<Digest> {
+        self.outdated.clone().or_else(|| self.ward(times))
     }
 
     /// Whether the A01 or A04 `said`, which these places hold, only sends an admission
     /// again.
-    fn repeats(&self, said: &Said) -> bool {
-        let repeats = Course::of(self).repeats;
+    fn repeats(&self, said: &Said, times: &Times) -> bool {
+        let settled = self.settled(times);
+        let repeats = Course::of(&settled, &self.cancels, times).repeats;
         said.trigger == Trigger::Open && repeats.iter().any(|one| one.at == said.at)
     }
 
@@ -231,21 +240,9 @@ impl Places {
         let Some(edit) = edit.filter(|edit| !is_cancel || **edit == Edit::Take) else {
             return;
         };
-        let by = match said.trigger {
-            Trigger::Open if said.is_admission => Arrival::Admitted,
-            Trigger::Open => Arrival::Arrived,
-            Trigger::Transfer => Arrival::Transferred,
-            Trigger::Reclass { .. } => Arrival::Reclassed,
-            Trigger::CancelTransfer => Arrival::Returned,
-            _ => Arrival::Named,
-        };
         let told = Move {
-            at: said.at,
-            happened: said.happened(),
-            since: said.event.clone().filter(|_| by.is_event()),
-            by,
             ward: said.ward.clone().filter(|_| *edit != Edit::Clear),
-            stated: said.stated().map(|stated| stated.text),
+            ..said.as_move()
         };
         if !self.moves.contains(&told) {
             self.moves.push(told);
@@ -259,9 +256,10 @@ impl Places {
 /// one the patient of `record` is at.
 #[must_use]
 pub fn admitted_elsewhere(record: &VisitRecord, said: &Said) -> bool {
-    let mut places = record.places.clone();
+    let VisitRecord { places, times, .. } = &mut record.clone();
+    plan::take_times(times, said);
     places.take(said);
-    said.ward.is_some() && places.ward() != said.ward.as_ref() && places.repeats(said)
+    said.ward.is_some() && places.ward(times) != said.ward && places.repeats(said, times)
 }
 
 /// Why a person should look at an admission sent again whose PV1-3 is not where the
@@ -278,6 +276,10 @@ const ELSEWHERE: &str = "the message cancels a transfer, and the place it names 
 /// the patient, and does not name theirs.
 const OUTDATED: &str = "the place the record shows was changed since, and this message does not name the one the patient is at (PV1-3): check at the sender where the patient is, and send it in an A02 or A08";
 
+/// Why a person should look at a transfer that happened before the admission or arrival was
+/// entered, and was entered after it.
+const UNORDERED: &str = "the transfer happened before the admission or arrival of the patient was entered (EVN-2), and no message says when that one took place, so the place it names stands: check at the sender where the patient is, and send an A02 or A08 when it is the place this message names (PV1-3)";
+
 /// Why the place a message names (PV1-3) is not where the patient stays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Differs {
@@ -287,6 +289,8 @@ pub enum Differs {
     Cancelled,
     /// The record shows a place the patient is not at, and the message names no other.
     Outdated,
+    /// Nobody can tell whether a transfer was before the admission or arrival.
+    Unordered,
 }
 
 impl Differs {
@@ -297,6 +301,7 @@ impl Differs {
             Self::AdmittedAgain => ADMITTED_BEFORE,
             Self::Cancelled => ELSEWHERE,
             Self::Outdated => OUTDATED,
+            Self::Unordered => UNORDERED,
         }
     }
 
@@ -308,6 +313,7 @@ impl Differs {
             Self::AdmittedAgain => "place-admitted-again",
             Self::Cancelled => "place-transfer-cancelled",
             Self::Outdated => "place-outdated",
+            Self::Unordered => "place-transfer-unordered",
         }
     }
 }
@@ -328,7 +334,24 @@ pub fn differs(
     let next = next?;
     let is_outdated = next.places.outdated.is_some();
     let is_cancelled = elsewhere(next, said).then_some(Differs::Cancelled);
-    is_cancelled.or(is_outdated.then_some(Differs::Outdated))
+    is_cancelled
+        .or(is_outdated.then_some(Differs::Outdated))
+        .or(is_unordered(next, said).then_some(Differs::Unordered))
+}
+
+/// Whether the transfer `said` was entered after the admission or arrival the patient of
+/// `record` stays by, and happened before that one was entered.
+fn is_unordered(record: &VisitRecord, said: &Said) -> bool {
+    let is_entered = |one: &Move| {
+        let source = one.since.as_ref().map(|since| since.source);
+        one.by.is_event() && one.by != Arrival::Transferred && source == Some(TimeSource::Recorded)
+    };
+    let stands = record.places.standing(&record.times).filter(is_entered);
+    said.trigger == Trigger::Transfer
+        && said.ward.is_some()
+        && stands.is_some_and(|one| {
+            one.ward != said.ward && one.at < said.at && said.happened() < one.happened
+        })
 }
 
 /// Whether the cancelled transfer `said` names another place than the one the
@@ -336,7 +359,7 @@ pub fn differs(
 #[must_use]
 pub fn elsewhere(record: &VisitRecord, said: &Said) -> bool {
     let is_cancel = said.trigger == Trigger::CancelTransfer && said.ward.is_some();
-    is_cancel && said.ward.as_ref() != record.places.ward()
+    is_cancel && said.ward != record.places.ward(&record.times)
 }
 
 /// Returns the items the `FEEDER_AUDIT` of the visit `record` names for when the
@@ -346,9 +369,9 @@ pub fn elsewhere(record: &VisitRecord, said: &Said) -> bool {
 /// `issuer` is the sending system. `EVENT_CONTEXT.location` is one text and has no time of its own.
 #[must_use]
 pub fn place_items(record: &VisitRecord, issuer: Option<&str>) -> Vec<ItemId> {
-    let place = record.places.standing();
+    let place = record.places.standing(&record.times);
     moments::since_items(
-        place.and_then(|place| place.since.as_ref()),
+        place.as_ref().and_then(|place| place.since.as_ref()),
         "visit-place-since",
         issuer,
     )

@@ -742,12 +742,9 @@ fn the_first_admission_again_after_the_end_changes_no_time_and_is_named()
     let (record, _) = run(&[first.clone(), discharged.clone(), again.clone()])?;
     assert_eq!((Some(AT_NINE), Some(AT_NOON)), period(record.as_ref()));
 
-    // The late copy alone says that the visit began after its end.
-    let (record, _) = run(std::slice::from_ref(&again))?;
-    assert_eq!(
-        Err(Refusal::EndsBeforeStart),
-        decide(record.as_ref(), &discharged)
-    );
+    // The late copy alone only says when it was entered, and that refuses no end.
+    let (record, _) = run(&[again.clone(), discharged.clone()])?;
+    assert_eq!((Some(AT_NOON), Some(AT_NOON)), period(record.as_ref()));
     let (record, _) = run(&[again, first, discharged])?;
     assert_eq!((Some(AT_NINE), Some(AT_NOON)), period(record.as_ref()));
     Ok(())

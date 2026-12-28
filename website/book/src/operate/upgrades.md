@@ -99,7 +99,9 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   [a visit that names no clinician](hl7v2-face.md#a-visit-that-names-no-clinician): it needs
   `device_identifier_issuer` in the source and a `device` grant.
 - **A06 and A07 change the visit.** Until now they changed no visit. A visit whose A06 was
-  not taken keeps the class it has until the next message that names one, such as an A08.
+  not taken keeps the class it has until the next message that names one, such as an A08. The visit
+  begins at the arrival, so a length of stay counted from its start has the hours in the emergency
+  department in it.
 - **An A06 that gives the visit a new number (MRG-5) is refused:** ask your sender whether it does
   that. An A06 under a new number without MRG opens a visit of its own, and the one before it stays
   open until its A03.

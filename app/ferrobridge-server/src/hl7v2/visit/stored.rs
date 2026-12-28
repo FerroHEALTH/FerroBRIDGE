@@ -48,7 +48,7 @@ pub const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2
 const VISIT_NUMBER: &str = "VN";
 
 /// What the sender of a time of admission that is not the start of the visit is told.
-const START_KEPT: &str = "the visit keeps the start it has, since the patient changed class (A06, A07) after they came: this time (PV1-44) is no start, and the record names the time of an admission beside its parts. If the start is wrong, send the arrival (A04) with an EVN-2 of before the change and the right time in PV1-44";
+const START_KEPT: &str = "the visit keeps the start it has, since the patient changed class (A06, A07) after they came: this time (PV1-44) is no start, and the record names the time of an admission beside its parts. If the start is wrong, send the arrival (A04) with the right time in PV1-44";
 
 /// The R4 type a visit is.
 const ENCOUNTER: &str = "Encounter";
@@ -488,6 +488,8 @@ pub async fn due(
     let stands = due.next.as_ref().or(held.as_ref());
     due.keeps_start = stands.is_some_and(|visit| plan::keeps_its_start(visit, &said));
     due.states_admission = stands.is_some_and(|visit| plan::states_an_admission(visit, &said));
+    let begins = |next| plan::begins_at_its_end(next, &said);
+    due.notice = due.notice.or(due.next.as_ref().and_then(begins));
     due.elsewhere = places::differs(held.as_ref(), &said, due.next.as_ref());
     let is_taken = due.next.as_ref().zip(said.event.as_ref());
     due.hour = is_taken

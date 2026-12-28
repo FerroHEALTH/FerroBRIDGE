@@ -478,7 +478,11 @@ visit, with the time it ended in PV1-45.
   message changes nothing a newer one set, and is answered `AA`. Of two messages with
   the same EVN-2 the one that was made last (MSH-7) counts as the newer one. When those
   are the same too, the order of arrival decides.
-- **The place** is ordered by when each event happened (EVN-6, or EVN-2 without it), so
+- **The class and the place** are those of the last event to happen, which can be entered long
+  after it. An event happened at its EVN-6. Without one an A01, A04 or A06 happened at its PV1-44
+  and an A03 at its PV1-45, and else the time of entry stands in (EVN-2). A PV1-44 that repeats the
+  arrival is not when an A01 or A06 happened.
+- **The place** goes by when each event happened, so
   a transfer entered late moves nobody back to a ward they left. Only an arrival, an admission,
   a transfer and a change of class have a time here: an A08 that names the ward again does not hide a
   transfer that is entered after it. A bed an A08 named goes with the transfer that is
@@ -498,7 +502,9 @@ visit, with the time it ended in PV1-45.
   `visit-place-differs`: if the patient is there, send an A02. A day without an hour, in
   EVN-6 or PV1-44, does not say that it was after a move of that day. When a message shows that
   the record has the wrong place and does not name the right one, the record keeps what it shows,
-  and that message is warned of and listed under the same code.
+  and that message is warned of and listed under the same code. So is a transfer that happened
+  before the admission was entered and is entered after it, when the admission does not say when it
+  took place: nobody can tell which was first, and the place of the admission stays.
 - **The start** is PV1-44. Without it the event's own time stands in: EVN-6, or else
   EVN-2. The composition says in its `FEEDER_AUDIT` which one it was, so nobody
   takes the time of entry for a stated admission. The end (PV1-45) works the same.
@@ -537,7 +543,7 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `visit-place-unnamed` | A cancelled transfer that does not say where the patient is |
 | `visit-renumbered` | An A06 or A07 that gives the visit another number. Two visits are not joined |
 | `visit-admitted-since` | A cancel (A11) of a visit in which the patient was admitted (A06), or such an A06 that arrives after the cancel. An A11 withdraws the arrival too. Send an A07 for an admission that did not take place, and an A11 after it only when the patient never came |
-| `visit-place-differs` | A cancelled transfer, or an admission sent again after the patient was moved, whose PV1-3 is another place than the one the patient stays at. Or a message that shows that the patient is at another place than the record says, and does not name it. The message itself is taken |
+| `visit-place-differs` | A cancelled transfer, or an admission sent again after the patient was moved, whose PV1-3 is another place than the one the patient stays at. Or a message that shows that the patient is at another place than the record says, and does not name it. Or a transfer that happened before the admission was entered, when nobody can tell which was first. The message itself is taken |
 | `death-still-stated` | A cancelled discharge or admission of a patient who stays recorded as dead. |
 | `death-taken-back` | A cancelled discharge that alone stated the death, which is gone with it. |
 | `death-in-visit` | A patient who is not dead, while another visit holds the death. |
@@ -556,26 +562,33 @@ and the sender sends it again.
 ### An admission during a visit
 
 A patient who comes to the emergency department at 9:00 (A04) and is admitted at 10:00 (A06)
-has one visit, and it began at 9:00. Many systems repeat one PV1-44 in every message, so what it
-means depends on when its message was recorded, and never on when it arrived:
+has one visit, and it began at 9:00. Many systems repeat one PV1-44 in every message. What it
+means depends on the messages the bridge has of the visit, and never on their order of arrival:
 
-- **Before the A06 or A07** PV1-44 is the arrival, and the newest one is the start of the visit.
+- **Without an A06 or A07** PV1-44 is the start of the visit, whichever message has it.
+- **With one** only an arrival states the start: the PV1-44 of an A04 that lies before the change of
+  class, whenever it was entered, or that of an A01 when the visit has no A04. The newest one counts.
   Without one the start is the time of the A04 or A01 itself (EVN-6, or else EVN-2).
-- **From the A06 on** PV1-44 is the time of admission, whichever message has it, and a corrected
-  one replaces it. One that repeats the arrival says nothing of the admission. Without PV1-44
-  the A06 itself says when it was. An A07 ends the admission: a later PV1-44 is none.
-- **When nothing states the arrival,** the visit begins at the earliest moment a message has the
-  patient in the house, until an A04 arrives. No discharge is refused over such a start.
-- **An A04 entered after the fact,** with an EVN-2 later than the admission and no EVN-6 or PV1-44,
-  does not move the start past the admission: whoever was admitted at 10:00 was there at 10:00.
+- **The PV1-44 of every other message** is then the time of admission, also in a message of before
+  the A06, and a corrected one replaces it. One that repeats the arrival says nothing of the
+  admission. Without PV1-44 the A06 itself says when it was. An A07 ends the admission: a later
+  PV1-44 is none.
+- **The arrival comes before the admission.** An A04 with an EVN-2 later than the admission and no
+  EVN-6 or PV1-44 was entered after the fact, so the visit begins at the admission: whoever was
+  admitted at 10:00 was there at 10:00. Such an A04 changes neither the class nor the place.
+- **A discharge** is refused when it lies before an arrival or an admission whose time a message
+  states. A time of entry (EVN-2) refuses none. When the visit ended before the first time the bridge
+  has of it, the record begins it when it ended, says so (`visit-start-read-from` `PV1-45`), and the
+  sender gets a warning at PV1-19.
 
 The sender gets a warning at a PV1-44 that is not the start, and nothing is listed.
 
 - The time of admission stands in the `FEEDER_AUDIT` of the visit (`visit-admitted-since`), with
   the field it was read from. PV1 is kept there as it was sent too. The archetypes of the visit
   have no element for it, so it is no data value and a FHIR read does not show it.
-- To correct the start, send the A04 again with an EVN-2 of before the A06, a new MSH-7 and the
-  right time in PV1-44.
+- A length of stay counted from the start of the visit has the hours in the emergency department
+  in it.
+- To correct the start, send the A04 again with the right time in PV1-44.
 - An A07 changes the class back. The time of admission stays.
 
 ### A visit that names no clinician

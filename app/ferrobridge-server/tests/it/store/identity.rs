@@ -181,6 +181,7 @@ async fn a_visit_is_found_by_its_number_and_changes_one_revision_at_a_time()
                 holds: Holds::Time(TimeSource::Recorded),
             },
         )]),
+        classed: None,
         times: Times::default(),
         places: Places::default(),
         written: Written::default(),

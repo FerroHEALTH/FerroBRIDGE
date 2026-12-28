@@ -106,13 +106,16 @@ pub struct Told {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Times {
-    /// The best time an A01 or A04 has of its event. A row written before the stated ones
-    /// were kept can hold one of those here.
+    /// The best time an A01 or A04 without PV1-44 has of its event. A row written before the
+    /// stated ones were kept can hold one of those here.
     pub start: Option<Told>,
     /// Each PV1-44, in the order of the messages, without those in the middle of a row of
     /// the same.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub stated: Vec<Told>,
+    pub stated: Vec<Stated>,
+    /// Whether the patient arrived (A04), so that an A01 is an admission.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_arrival: bool,
     /// The earliest event of any other message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub earliest: Option<Told>,
@@ -123,6 +126,16 @@ pub struct Times {
     pub ends: Vec<Told>,
     /// When the newest message that took an end back was recorded.
     pub reopened: Option<Recorded>,
+}
+
+/// The PV1-44 of a message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stated {
+    /// Whether the message is an A04 or an A01, and `Named` for any other.
+    pub by: Arrival,
+    /// The time.
+    pub told: Told,
 }
 
 /// How a message names a place.
@@ -150,7 +163,8 @@ pub enum Arrival {
 pub struct Move {
     /// When the message's event was recorded.
     pub at: Recorded,
-    /// When the event of the message happened, which orders the places.
+    /// When the event of the message happened, which orders the places, but for a PV1-44
+    /// that says it.
     pub happened: Timestamp,
     /// When the patient came there, `None` when no message says it.
     pub since: Option<Told>,
@@ -213,12 +227,10 @@ pub enum Standing {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reclassed {
-    /// When its event was recorded.
-    pub at: Recorded,
     /// Whether it admits the patient (A06).
     pub admits: bool,
-    /// When its event took place, `None` when EVN does not say it.
-    pub event: Option<Told>,
+    /// When it happened.
+    pub event: Move,
 }
 
 /// What the bridge knows of one visit.
@@ -238,6 +250,9 @@ pub struct VisitRecord {
     pub since: Recorded,
     /// The message that last set each part.
     pub marks: BTreeMap<VisitField, Mark>,
+    /// The message that last set the class, `None` in a row written before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classed: Option<Move>,
     /// The times of the visit.
     pub times: Times,
     /// Where the patient was and is.
@@ -257,6 +272,7 @@ impl VisitRecord {
             is_unadmitted: false,
             since,
             marks: BTreeMap::new(),
+            classed: None,
             times: Times::default(),
             places: Places::default(),
             written: Written::default(),
@@ -330,6 +346,7 @@ mod tests {
                     holds: Holds::Time(source),
                 },
             )]),
+            classed: None,
             times: Times::default(),
             places: Places::default(),
             written: Written::default(),
