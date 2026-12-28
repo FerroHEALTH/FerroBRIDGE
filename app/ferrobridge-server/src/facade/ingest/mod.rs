@@ -145,6 +145,9 @@ pub struct Refused {
     upstream: Option<StatusCode>,
     /// Why, when a lane names the refusal by its cause.
     cause: Option<Cause>,
+    /// The commit of an earlier delivery of the message, which the CDR holds and from
+    /// which a face finishes it.
+    earlier: Option<Arc<finish::Earlier>>,
 }
 
 /// A cause of a refusal that a lane names in words of its own.
@@ -214,6 +217,7 @@ impl Refused {
             challenge: None,
             upstream: None,
             cause: None,
+            earlier: None,
         }
     }
 
@@ -227,6 +231,7 @@ impl Refused {
             challenge: answer.challenge().map(str::to_owned),
             upstream: None,
             cause: None,
+            earlier: None,
         }
     }
 
@@ -431,6 +436,9 @@ pub enum SkipReason {
     StoredApart,
     /// An earlier delivery of the same message was stored without the entry.
     LeftOutBefore,
+    /// An earlier delivery of the same message stored something on the template of the
+    /// entry that says something else, so neither is taken for the other.
+    DiffersBefore,
 }
 
 /// One Bundle entry the service skipped.
@@ -529,9 +537,9 @@ pub struct Ingested {
     entries: Vec<EntryOutcome>,
     /// What the compositions hold of the Bundle.
     arrived: arrived::Arrived,
-    /// The versions an earlier delivery of the Bundle committed that are none of its
-    /// entries now.
-    apart: Vec<finish::Apart>,
+    /// What does not fit between the Bundle and the commit of an earlier delivery it
+    /// was finished from.
+    leftover: finish::Leftover,
 }
 
 /// The ingest pipeline over one deployment's programs, store, CDR and
@@ -601,6 +609,8 @@ pub struct Ingest<'a> {
     corrections: BTreeMap<usize, nodes::Correction>,
     /// The compositions the Bundle's CONTRIBUTION withdraws.
     withdrawals: Vec<HierObjectId>,
+    /// Whether the face finishes a message from the commit of an earlier delivery.
+    finishes: bool,
     /// What the face holds for a Bundle in every replica while it is committed.
     hold: Option<&'a dyn claim::Hold>,
     /// The version each withdrawn composition has to stand at, of those whose
@@ -654,6 +664,7 @@ impl<'a> Ingest<'a> {
             updates: BTreeMap::new(),
             corrections: BTreeMap::new(),
             withdrawals: Vec::new(),
+            finishes: false,
             hold: None,
             withdrawn_at: Vec::new(),
             withdrawn_from: None,

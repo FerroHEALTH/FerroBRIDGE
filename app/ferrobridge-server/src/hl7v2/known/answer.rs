@@ -18,6 +18,22 @@ pub(super) const OTHER_PATIENT: (&str, &str) = (
     "this document is stored, and this receiver holds a document of another patient with the same number (TXA-12): ask the sender whether both patients are right",
 );
 
+/// Why something the first delivery of a message stored in other words is listed.
+pub(super) const DIFFERS_BEFORE: (&str, &str) = (
+    "differs-from-first-delivery",
+    "this is not stored: the first delivery of this message stored something of this kind that says something else now, and was not acknowledged, so compare the two in the record of the patient, and correct it by hand",
+);
+
+/// Why a visit the first delivery of a message did not withdraw is listed.
+pub(super) const NOT_WITHDRAWN: (&str, &str) = (
+    "visit-not-withdrawn",
+    "this visit is not withdrawn: the first delivery of this message was stored without that and was not acknowledged, and nothing more of the message is done now, so withdraw the visit by hand, or have the sender send the cancel in a new message",
+);
+
+/// Why something of a message is not stored that its first delivery did not store so,
+/// each until a later message brings it.
+pub(super) const OF_FIRST_DELIVERY: [(&str, &str); 2] = [LEFT_OUT_BEFORE, DIFFERS_BEFORE];
+
 /// Why something the first delivery of a message was stored without is listed.
 pub(super) const LEFT_OUT_BEFORE: (&str, &str) = (
     "left-out-at-first-delivery",
@@ -132,6 +148,8 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
             "something of this message may stand in the record twice, or still say what a later message changed or took away: its first delivery was stored and not acknowledged, and later messages were stored meanwhile without it, so look in the record of the patient and correct it by hand"
         }
         Note::LeftOutBefore => LEFT_OUT_BEFORE.1,
+        Note::DiffersBefore => DIFFERS_BEFORE.1,
+        Note::NotWithdrawn => NOT_WITHDRAWN.1,
         Note::Told => {
             "this vaccination is stored, and the record holds one of the same vaccine and day: one of the two is told from history (RXA-9) and the other is not, so look whether they are one"
         }

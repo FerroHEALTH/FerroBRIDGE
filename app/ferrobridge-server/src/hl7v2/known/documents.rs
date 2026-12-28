@@ -209,7 +209,6 @@ impl<'f> Settling<'f> {
         let mut elsewhere = false;
         if !held.documents.is_empty() {
             let ehrs = ehrs_of(ingest, bundle, run).await?;
-            self.ehrs.extend(ehrs.iter().cloned());
             for document in held.documents {
                 let update = match stands(facade, (DOCUMENT, &document.reference), &ehrs).await? {
                     Stands::Here(update) => update,

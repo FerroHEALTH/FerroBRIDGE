@@ -21,7 +21,6 @@ use crate::hl7v2::correction;
 use crate::hl7v2::death::Outcome;
 use crate::hl7v2::exchange::{Ready, Run, alone, local, references_of, registered};
 use crate::hl7v2::known;
-use crate::hl7v2::known::again::Before;
 use crate::hl7v2::known::underway::Ended;
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, origin, parties, sending_facility};
@@ -57,7 +56,8 @@ impl<'a> Stored<'a> {
                 // What its first delivery stored has no import record yet.
                 .chain(
                     ingested
-                        .apart()
+                        .leftover()
+                        .apart
                         .iter()
                         .map(|one| crate::audit::hl7v2::Imported {
                             version: one.version.value(),
@@ -295,7 +295,7 @@ impl Face {
         let references = references_of(&ready.bundle);
         let of_message = (message, visit.as_ref());
         let made = || ready.ingest((&self.facade, client.clone()), &references, of_message);
-        let of_ready = (message, ready);
+        let of_ready = (message, ready, visit.is_some());
         let mut tried = self.attempt(&made, of_ready, routed).await;
         if cause_of(&tried) == Some(Cause::TakenOver) {
             // Another message made the record of the patient meanwhile, so it is settled again.
@@ -405,6 +405,8 @@ impl Face {
     ///
     /// Where the CDR refuses the content, or the change of an allergy that stands, the
     /// message is committed once more without it, so that an allergy holds up nothing else.
+    /// Where the CDR holds an earlier delivery of it, it is finished from that one.
+    /// `visited` says that it is about a visit the bridge keeps.
     ///
     /// # Errors
     ///
@@ -412,7 +414,7 @@ impl Face {
     pub(super) async fn attempt<'i>(
         &self,
         made: &(impl Fn() -> Ingest<'i> + Sync),
-        (message, ready): (&Message, &Ready),
+        (message, ready, visited): (&Message, &Ready, bool),
         routed: &Routed,
     ) -> Result<Attempt<'_, 'i>, Settled> {
         let (results, mut known) = self
@@ -422,38 +424,39 @@ impl Face {
         let stated = results.stated(&ready.bundle);
         // A report reads its results through its references, so these say what is stated too.
         let references = references_of(&stated);
+        // Results are told apart by their own rows.
+        let finishes = !results.has_results();
         let commit = |ingest: Ingest<'i>| {
             let (references, stated) = (&references, &stated);
             async move {
-                let ingest = ingest.with_references(references);
+                let ingest = ingest.with_references(references).finishing(finishes);
                 let committed = ingest.ingest_bundle(stated, unmapped, &ready.provenance);
                 Box::pin(committed).await
             }
         };
-        let before = self.before(&made(), (&results, &known), ready).await?;
-        let mut outcome = if let Before::Stored(earlier) = &before {
-            known.finish(&ready.underway).await?;
-            let ingest = known.apply_to(results.apply_to(made()));
-            let ingest = ingest.with_references(&references);
-            let finished = ingest.finish_bundle(&stated, unmapped, &ready.provenance, earlier);
-            Box::pin(finished).await
-        } else {
-            commit(known.apply_to(results.apply_to(made()))).await
-        };
-        if let Ok(ingested) = &outcome {
-            known.tell(ingested);
-        }
-        while !matches!(before, Before::Stored(_))
-            && let Err(refused) = &outcome
+        let mut outcome = commit(known.apply_to(results.apply_to(made()))).await;
+        while let Err(refused) = &outcome
             && known.without_allergies(refused)
         {
             outcome = commit(known.apply_to(results.apply_to(made()))).await;
         }
-        if let Before::Unknown(unknown) = before
-            && (outcome.as_ref().err()).and_then(Refused::cause) == Some(Cause::NothingMapped)
-        {
-            // The record holds all of it, and maybe a part of it twice.
-            outcome = Err(unknown);
+        if finishes && let Err(refused) = &outcome {
+            let earlier = Box::pin(self.earlier_of(refused, &made(), (&known, ready, visited)));
+            match earlier.await? {
+                Ok(None) => {}
+                Ok(Some(earlier)) => {
+                    known.take_back(&ready.underway).await?;
+                    let ingest = known.apply_to(results.apply_to(made()));
+                    let ingest = ingest.with_references(&references);
+                    let (key, earlier) = (&ready.provenance, earlier.as_ref());
+                    let finished = ingest.finish_bundle(&stated, unmapped, key, earlier);
+                    outcome = Box::pin(finished).await;
+                    if let Ok(ingested) = &outcome {
+                        known.tell(ingested);
+                    }
+                }
+                Err(unknown) => outcome = Err(unknown),
+            }
         }
         self.in_part(ready, outcome.as_ref().err()).await?;
         let applied = || known.apply_to(results.apply_to(made()));

@@ -281,6 +281,22 @@ impl Due {
         }
     }
 
+    /// Whether an earlier delivery of the message, from which `ingested` was finished,
+    /// did not write what this one would now: it stored the visit as a composition of its
+    /// own, or did not withdraw the one that stands. The visit stays as it is known.
+    fn is_apart_from(&self, ingested: &Ingested) -> bool {
+        let leftover = ingested.leftover();
+        let withdrawn = self.withdrawn.as_ref();
+        let is_kept =
+            withdrawn.is_some_and(|one| leftover.undeleted.contains(one.container.value()));
+        let update = self.update.as_ref();
+        let is_unwritten = update.is_some_and(|(at, _)| stored(ingested, *at).is_none());
+        let mut apart = leftover.apart.iter();
+        let is_beside = self.opened.is_none()
+            && apart.any(|one| one.resource_type == ENCOUNTER && one.stands_alone());
+        is_kept || is_unwritten || is_beside
+    }
+
     /// Remembers the visit as the record now holds it, `ingested` being what
     /// the message stored.
     ///
@@ -293,14 +309,11 @@ impl Due {
         let Some(next) = self.next else {
             return Ok(());
         };
+        if ingested.is_some_and(|ingested| self.is_apart_from(ingested)) {
+            return Ok(());
+        }
         let next = match self.opened {
             None => match self.update.as_ref() {
-                // An earlier delivery stored the visit apart from this composition.
-                Some((position, _))
-                    if ingested.is_some_and(|of| stored(of, *position).is_none()) =>
-                {
-                    return Ok(());
-                }
                 Some((position, _)) => {
                     next.rewritten(ingested.and_then(|of| version(of, *position, false)))
                 }

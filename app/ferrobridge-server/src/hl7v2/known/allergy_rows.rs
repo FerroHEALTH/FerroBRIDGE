@@ -23,6 +23,7 @@ use super::allergy_apart;
 use super::allergy_held::{Against, Earlier, Patient};
 use super::allergy_latest::{Latest, latest};
 use super::allergy_words::Word;
+use super::answer::OF_FIRST_DELIVERY;
 use super::beside::{Beside, Twice};
 use super::open::{Changed, Open};
 use super::{About, Note, Settling, Stands, Unsettled, digest, ehrs_of, first, row, stands};
@@ -128,11 +129,12 @@ impl Step {
         }
     }
 
-    /// Returns the field that shows the allergy of the entry `url`, and what a person
-    /// finds it at its sender by, when this is that one.
-    pub(super) fn shown_for(&self, url: &str) -> Option<(Location, &str)> {
+    /// Returns the field that shows the allergy of the entry `url`, what a person finds
+    /// it at its sender by, and what the queue knows it by while it is not stored, when
+    /// this is that one.
+    pub(super) fn shown_for(&self, url: &str) -> Option<(Location, &str, &str)> {
         let at = Location::segment(self.segment.0, self.segment.1).with_field(3);
-        (self.url == url).then_some((at, self.fields.as_str()))
+        (self.url == url).then_some((at, self.fields.as_str(), self.unstored.as_str()))
     }
 
     /// Returns what the queue lists it under for `word`.
@@ -153,6 +155,7 @@ impl Step {
         words
             .flat_map(move |word| keys.map(|key| format!("{key}/{}", word.told().0)))
             .chain([self.listed_by(Word::Unfinished)])
+            .chain(OF_FIRST_DELIVERY.map(|(code, _)| format!("{}/{code}", self.unstored)))
     }
 
     /// Returns what the row remembers once the record says what the message says,
@@ -196,6 +199,13 @@ pub(super) struct Removal {
     container: HierObjectId,
     /// The version it has to stand at.
     version: String,
+}
+
+impl Removal {
+    /// Returns its container.
+    pub(super) const fn container(&self) -> &HierObjectId {
+        &self.container
+    }
 }
 
 /// What a message does to the allergies of its patient.
@@ -488,23 +498,26 @@ impl<'f> Settling<'f> {
         }
     }
 
-    /// Passes over each changed and each deleted allergy that stands in an EHR of which
+    /// Passes over each changed and each deleted allergy of whose EHR and container
     /// `is_kept_out` holds, tells `word` of it, and answers whether there was one.
     pub(super) fn turn_away_changes(
         &mut self,
         word: Word,
-        is_kept_out: impl Fn(&str) -> bool,
+        is_kept_out: impl Fn(&str, &str) -> bool,
     ) -> bool {
         let updates = self.allergies.updates.iter();
         let changed: BTreeSet<usize> = updates
-            .filter(|(_, update)| is_kept_out(&update.binding.ehr_id))
+            .filter(|(_, update)| {
+                let binding = &update.binding;
+                is_kept_out(&binding.ehr_id, &binding.versioned_object_uid)
+            })
             .map(|(position, _)| *position)
             .collect();
         self.turn_away(word, |step| changed.contains(&step.position));
         let removals = std::mem::take(&mut self.allergies.removals);
-        let (out, made): (Vec<_>, Vec<_>) = removals
-            .into_iter()
-            .partition(|(_, removal)| is_kept_out(removal.ehr_id.as_str()));
+        let (out, made): (Vec<_>, Vec<_>) = removals.into_iter().partition(|(_, removal)| {
+            is_kept_out(removal.ehr_id.as_str(), removal.container.value())
+        });
         self.allergies.removals = made;
         let is_any = !(changed.is_empty() && out.is_empty());
         for (step, _) in out {
@@ -533,7 +546,7 @@ impl<'f> Settling<'f> {
             refused.cause(),
             None | Some(Cause::WrittenSince | Cause::BeingWritten)
         ) && !is_no_answer(refused.upstream().unwrap_or(refused.status()));
-        is_of_change && self.turn_away_changes(Word::NotChanged, |_| true)
+        is_of_change && self.turn_away_changes(Word::NotChanged, |_, _| true)
     }
 
     /// Returns the segments the answer names already or that ask for nothing more.
@@ -603,7 +616,6 @@ impl<'f> Settling<'f> {
         let patient = patient.map(ferrobridge_hl7v2::parse::Field::written);
         let patient = digest(store, PATIENT, patient);
         let ehrs = ehrs_of(ingest, bundle, run).await?;
-        self.ehrs.extend(ehrs.iter().cloned());
         let keys: Vec<Key> = (ehrs.iter())
             .map(|ehr| Key::of_ehr::<Allergies>(store, ehr))
             .collect();

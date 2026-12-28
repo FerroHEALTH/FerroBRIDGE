@@ -32,9 +32,9 @@ pub(super) enum Beside {
     LetGo(Vec<Option<Sent>>),
     /// Another message stored one while this one was stored.
     Another,
-    /// An earlier delivery of the message stored it, and nobody knew when later
-    /// messages were stored.
-    Unacknowledged,
+    /// An earlier delivery of the message stored it, which is of this kind, and nobody
+    /// knew when later messages were stored.
+    Unacknowledged(&'static str),
 }
 
 /// Something that is stored and may stand in the record twice.
@@ -88,8 +88,8 @@ impl Beside {
             Self::Another => format!(
                 "this is stored, and it may stand twice: another message stored one like it at the same time: {COMPARE}"
             ),
-            Self::Unacknowledged => String::from(
-                "the first delivery of this message stored this composition and was not acknowledged, and later messages were stored meanwhile without it: look in the record of the patient whether it stands twice, or still says what a later message changed or took away, and delete it by hand then",
+            Self::Unacknowledged(kind) => format!(
+                "the first delivery of this message stored this {kind} and was not acknowledged, and later messages were stored meanwhile without it: look in the record of the patient whether it stands twice, or still says what a later message changed or took away, and delete it by hand then",
             ),
         }
     }

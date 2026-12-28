@@ -139,10 +139,12 @@ pub(super) fn nothing_mapped<P>(partition: &Partition<P>) -> Refused {
                     "the mapping for {} derives it from the record and writes nothing into openEHR",
                     skipped.resource_type
                 ),
-                SkipReason::StoredApart | SkipReason::LeftOutBefore => format!(
-                    "an earlier delivery was stored without this {}",
-                    skipped.resource_type
-                ),
+                SkipReason::StoredApart | SkipReason::LeftOutBefore | SkipReason::DiffersBefore => {
+                    format!(
+                        "an earlier delivery was stored without this {}",
+                        skipped.resource_type
+                    )
+                }
             };
             issues.push(
                 Issue::error(IssueType::NotSupported)

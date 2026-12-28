@@ -48,6 +48,7 @@ use super::Written;
 use super::binding::representation;
 use super::binding::resource_source;
 use super::binding::strict_read;
+use super::finish::Leftover;
 use super::pairing::pair;
 use super::refusal::cdr_refusal;
 use super::refusal::engine_refusal;
@@ -308,7 +309,7 @@ impl Ingest<'_> {
             commit: Commit::AlreadyConsumed,
             entries: outcomes(partition, placed),
             arrived,
-            apart: Vec::new(),
+            leftover: Leftover::default(),
         })
     }
 
@@ -340,7 +341,7 @@ impl Ingest<'_> {
             commit: Commit::AlreadyConsumed,
             entries: outcomes(partition, placed),
             arrived,
-            apart: Vec::new(),
+            leftover: Leftover::default(),
         })
     }
 

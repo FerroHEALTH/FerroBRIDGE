@@ -60,6 +60,7 @@ use super::claim::claim_keys;
 use super::claim::contended_entries;
 use super::claim::taken_over;
 use super::entries::Minted;
+use super::finish::{Leftover, is_refused_for_good};
 use super::nodes;
 use super::order::identified;
 use super::reconcile::one_contribution;
@@ -420,7 +421,7 @@ impl Ingest<'_> {
             commit: Commit::Contribution(contribution),
             entries: outcomes(partition, placed),
             arrived,
-            apart: Vec::new(),
+            leftover: Leftover::default(),
         })
     }
 
@@ -665,7 +666,9 @@ impl Ingest<'_> {
     ///
     /// A message names its contribution itself ([`MessageKey::contribution`]).
     /// When the answer is lost, or the CDR says it holds that uid, the
-    /// contribution is looked for, and one that is there was committed.
+    /// contribution is looked for, and one that is there was committed. A face that
+    /// finishes a message from it ([`Self::finishing`]) gets it with the refusal, since
+    /// other messages may have been stored between the two.
     pub(super) async fn commit_all(
         &self,
         ehr_id: &EhrId,
@@ -690,10 +693,14 @@ impl Ingest<'_> {
                 let refused = error
                     .upstream_status()
                     .is_some_and(|status| status.is_client_error());
-                if !refused && let Some(held) = self.held_already(ehr_id, named.as_deref()).await {
-                    return Ok((held, Returned::Minimal));
+                if refused {
+                    return Err(cdr_refusal(&error));
                 }
-                return Err(cdr_refusal(&error));
+                return match self.held_already(ehr_id, provenance).await {
+                    Ok(Some(held)) => Ok((held, Returned::Minimal)),
+                    Err(finished) if finished.earlier().is_some() => Err(finished),
+                    Ok(None) | Err(_) => Err(cdr_refusal(&error)),
+                };
             }
         };
         match answered.outcome {
@@ -729,7 +736,7 @@ impl Ingest<'_> {
                 &body,
             )),
             ContributionCreateOutcome::Conflict { body } => {
-                if let Some(held) = self.held_already(ehr_id, named.as_deref()).await {
+                if let Some(held) = self.held_already(ehr_id, provenance).await? {
                     return Ok((held, Returned::Minimal));
                 }
                 Err(refuse_all(
@@ -785,15 +792,28 @@ impl Ingest<'_> {
         })
     }
 
-    /// Returns the uid `named` when the CDR holds a contribution under it in the
-    /// EHR `ehr_id`: an earlier commit of the same message.
-    async fn held_already(&self, ehr_id: &EhrId, named: Option<&str>) -> Option<ContributionUid> {
-        // NOTE: no specification governs this: our own design; where the CDR does not say, the
-        // refusal of the commit stands and the sender sends the message again.
-        let uid = ContributionUid::new(named?).ok()?;
-        match self.client.contribution(ehr_id, &uid).await.ok()?.outcome {
-            ContributionGetOutcome::Ok { .. } => Some(uid),
-            ContributionGetOutcome::NotFound { .. } => None,
+    /// Returns the uid of the contribution of an earlier commit of the message
+    /// `provenance` names, when the CDR holds it in the EHR `ehr_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns that commit with the refusal for a face that finishes the message from
+    /// it, and to that face the refusal of a CDR that has no answer now.
+    async fn held_already(
+        &self,
+        ehr_id: &EhrId,
+        provenance: &Provenance,
+    ) -> Result<Option<ContributionUid>, Refused> {
+        let Provenance::Message { key, .. } = provenance else {
+            return Ok(None);
+        };
+        match self.earlier(key, [ehr_id]).await {
+            Ok(Some(earlier)) if self.finishes => Err(earlier.unfinished()),
+            Ok(found) => Ok(found.map(|earlier| earlier.uid)),
+            Err(refused) if self.finishes && !is_refused_for_good(&refused) => Err(refused),
+            // NOTE: no specification governs this: our own design; where the CDR does not say, the
+            // refusal of the commit stands.
+            Err(_refused) => Ok(None),
         }
     }
 }

@@ -56,7 +56,7 @@ async fn comes_again(running: &Running, first: &str) -> Result<(), Box<dyn Error
     let both = vxu("M-3", &[("V-1", &[INFLUENZA]), ("V-2", &[PNEUMOCOCCAL])]);
     let (code, errors) = send(running, &both).await?;
     assert_eq!("AA", code, "{errors:?}");
-    assert_eq!(vec![2, 1], stored(running).await?, "both are known");
+    assert_eq!(vec![2, 1, 1], stored(running).await?, "both are known");
     Ok(())
 }
 

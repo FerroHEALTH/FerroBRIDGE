@@ -305,11 +305,6 @@ impl Held {
         found.into_values().collect()
     }
 
-    /// Whether an earlier delivery of the message left one of the names it holds now.
-    pub(in crate::hl7v2) fn again(&self) -> bool {
-        self.names().values().any(|taken| taken.again)
-    }
-
     /// Takes those of `names` back that an earlier delivery of the message left, so that
     /// they are let go of with the others.
     pub(super) async fn take_back(&self, names: &BTreeSet<String>) -> Result<(), StoreError> {

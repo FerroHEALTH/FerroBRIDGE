@@ -4,145 +4,226 @@
 //! A message that comes again after the answer to its first delivery was lost, while
 //! later messages stored a part of what it says.
 //!
-//! The CDR is asked for the CONTRIBUTION of the message before anything is committed.
-//! When it is there, what it holds is bound and nothing is stored. A composition of it
-//! that later messages did not know of is told and listed, since the record may hold it
-//! twice, and so is what the first delivery was stored without. No specification
-//! governs this: our own design.
+//! The CDR is asked for the CONTRIBUTION of the message where it refuses to take that
+//! uid again, and where the record leaves nothing of the message to store. When it is
+//! there, what it holds is bound and nothing is stored. A composition of it that later
+//! messages did not know of is told and listed, since the record may hold it twice, and
+//! so is what the first delivery was stored without. No specification governs this: our
+//! own design.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use ferrobridge_hl7v2::parse::Location;
 
 use super::allergy_words::Word;
-use super::answer::LEFT_OUT_BEFORE;
+use super::answer::{DIFFERS_BEFORE, LEFT_OUT_BEFORE, NOT_WITHDRAWN};
 use super::beside::Beside;
 use super::open::Open;
 use super::underway::Held;
-use super::{Note, Settling};
+use super::{Note, Settling, Unsettled, ehrs_of};
 use crate::cdr::ids::ContributionUid;
-use crate::facade::ingest::finish::Earlier;
-use crate::facade::ingest::{Ingest, Ingested, Provenance, Refused, SkipReason};
+use crate::facade::ingest::finish::{Earlier, is_refused_for_good};
+use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused, SkipReason};
 use crate::hl7v2::Face;
 use crate::hl7v2::answer::Settled;
-use crate::hl7v2::correction;
-use crate::hl7v2::exchange::Ready;
+use crate::hl7v2::exchange::{Ready, Run};
+use crate::identity::store::StoreError;
 
-/// What the CDR says of an earlier delivery of a message.
-#[derive(Debug)]
-pub(in crate::hl7v2) enum Before {
-    /// It holds none, or nothing suggests that it does.
-    Nothing,
-    /// It holds this one, and nobody finished it.
-    Stored(Box<Earlier>),
-    /// It does not say.
-    Unknown(Refused),
+/// The R4 type a visit is.
+const VISIT: &str = "Encounter";
+
+/// Returns what a person calls what is stored as the R4 type `resource_type`.
+fn kind_of(resource_type: &str) -> &'static str {
+    match resource_type {
+        VISIT => "visit",
+        "AllergyIntolerance" => "allergy",
+        "Immunization" => "vaccination",
+        "DocumentReference" => "letter",
+        _ => "part of the message",
+    }
+}
+
+/// Returns how a message settles for which the state store answered with `error`.
+fn unread(error: &StoreError) -> Settled {
+    tracing::warn!(error = %ferrohealth_server::run::chain(error), "what an earlier delivery of a message left could not be read");
+    Settled::Unstored
 }
 
 impl Face {
-    /// Returns what the CDR says of an earlier delivery of the message that is `ready`.
+    /// Returns the commit of an earlier delivery of the message that is `ready`, which
+    /// was `refused` now, `None` when there is none.
     ///
-    /// It is asked where such a delivery left a claim, and where the record holds a part
-    /// of the message that is not known to come from it. A message with `results` is not
-    /// asked for: its results are told apart by their own rows.
+    /// The refusal names it where the CDR holds the uid of the message. Where nothing is
+    /// left to store, the CDR is asked with `ingest`: a letter, a vaccination, an allergy
+    /// or a visit can stand by this message and by another one. A CDR that refuses that
+    /// question for good holds up no message. The inner refusal is the one of a CDR or an
+    /// identity source that has no answer now.
     ///
     /// # Errors
     ///
     /// Returns how the message settles when the identity map cannot be read.
-    pub(in crate::hl7v2) async fn before(
+    pub(in crate::hl7v2) async fn earlier_of(
         &self,
+        refused: &Refused,
         ingest: &Ingest<'_>,
-        (results, known): (&correction::stored::Settling<'_>, &Settling<'_>),
-        ready: &Ready,
-    ) -> Result<Before, Settled> {
+        (known, ready, visited): (&Settling<'_>, &Ready, bool),
+    ) -> Result<Result<Option<Arc<Earlier>>, Refused>, Settled> {
+        if let Some(earlier) = refused.earlier() {
+            return Ok(Ok(Some(Arc::clone(earlier))));
+        }
         let Provenance::Message { key, .. } = &ready.provenance else {
-            return Ok(Before::Nothing);
+            return Ok(Ok(None));
         };
-        if results.has_results()
-            || !(known.meets() || ready.underway.again())
+        if refused.cause() != Some(Cause::NothingMapped)
+            || !(visited || known.meets())
             || self.stored_before(&ready.bundle, key).await?
         {
-            return Ok(Before::Nothing);
+            return Ok(Ok(None));
         }
-        Ok(match ingest.earlier(key, &known.ehrs).await {
-            Ok(Some(earlier)) => Before::Stored(Box::new(earlier)),
-            Ok(None) => Before::Nothing,
-            Err(refused) => Before::Unknown(refused),
+        let ehrs = match ehrs_of(ingest, &ready.bundle, Run::Delivery).await {
+            Ok(ehrs) => ehrs,
+            // Nothing is stored for a patient the identity source does not take.
+            Err(Unsettled::Upstream(refused)) if refused.status().is_client_error() => Vec::new(),
+            Err(Unsettled::Upstream(refused)) => return Ok(Err(refused)),
+            Err(Unsettled::State(error)) => return Err(unread(&error)),
+            Err(Unsettled::Refused(refusal)) => return Err(Settled::Known(refusal)),
+        };
+        Ok(match ingest.earlier(key, &ehrs).await {
+            Ok(earlier) => Ok(earlier.map(Arc::new)),
+            Err(refused) if is_refused_for_good(&refused) => {
+                tracing::warn!(status = ?refused.upstream(), "the CDR does not let the bridge read a contribution, so whether an earlier delivery of a message stands beside a later one is not told");
+                Ok(None)
+            }
+            Err(refused) => Err(refused),
         })
     }
 }
 
+/// Where something of a message that is not stored is shown.
+struct Shown {
+    /// The field.
+    at: Location,
+    /// What a person finds it at its sender by.
+    who: String,
+    /// What the queue knows it by.
+    key: String,
+}
+
 impl Settling<'_> {
-    /// Prepares the message for being finished from its earlier commit: it changes and
-    /// deletes no allergy any more, and `underway` lets go of all that commit claimed.
+    /// Has `underway` hold all that an earlier delivery of the message claimed for its
+    /// allergies, so that it is let go of with the rest.
     ///
     /// # Errors
     ///
     /// Returns how the message settles when the state store does not answer.
-    pub(in crate::hl7v2) async fn finish(&mut self, underway: &Held) -> Result<(), Settled> {
-        self.turn_away_changes(Word::NotChanged, |_| true);
-        underway.take_back(&self.names).await.map_err(|error| {
-            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "what an earlier delivery of a message claimed could not be read");
-            Settled::Unstored
-        })
+    pub(in crate::hl7v2) async fn take_back(&self, underway: &Held) -> Result<(), Settled> {
+        let taken = underway.take_back(&self.names).await;
+        taken.map_err(|error| unread(&error))
     }
 
-    /// Tells what `ingested` found of an earlier delivery of the message that the
-    /// sender or a person has to know.
+    /// Tells what `ingested`, finished from an earlier delivery of the message, found
+    /// that the sender or a person has to know.
     pub(in crate::hl7v2) fn tell(&mut self, ingested: &Ingested) {
-        let of_message = Location::segment("MSH", 1).with_field(10);
-        let uid = ingested
-            .contribution()
-            .map_or_default(ContributionUid::as_str);
-        let left_out = (ingested.skipped()).filter(|one| one.reason == SkipReason::LeftOutBefore);
-        for one in left_out {
-            let (at, who) = self.shown(&one.full_url).unwrap_or_else(|| {
-                let at = match one.resource_type.as_str() {
-                    "Encounter" => Location::segment("PV1", 1).with_field(19),
-                    _ => of_message.clone(),
-                };
-                (at, String::new())
-            });
-            let segment = (at.segment.to_string(), at.sequence);
-            let (code, reason) = LEFT_OUT_BEFORE;
+        let leftover = ingested.leftover();
+        let removed: BTreeSet<String> = (self.allergies.removals.iter())
+            .map(|(_, one)| one.container().value().to_owned())
+            .collect();
+        for visit in leftover.undeleted.difference(&removed) {
+            let (code, reason) = NOT_WITHDRAWN;
+            let at = Location::segment("PV1", 1).with_field(19);
+            self.notes.push((at, Note::NotWithdrawn));
             self.open.push(Open {
-                key: format!("{code}/{uid}/{}-{}", segment.0, segment.1),
+                key: format!("{code}/{visit}"),
                 code,
-                reason: Cow::Owned(format!("{who}{reason}")),
-                composition: None,
+                reason: Cow::Borrowed(reason),
+                composition: Some(visit.clone()),
             });
-            self.allergies.handled.push(segment);
-            self.notes.push((at, Note::LeftOutBefore));
         }
+        self.turn_away_changes(Word::NotChanged, |_, container| {
+            leftover.unmade.contains(container)
+        });
+        self.tell_unstored(ingested);
         let written_since = (ingested.committed()).filter(|one| {
             // The visit has rows of its own, which say who wrote it last.
-            one.resource_type != "Encounter" && ingested.is_written_since(one)
+            one.resource_type != VISIT && ingested.is_written_since(one)
         });
-        let apart = (ingested.apart().iter()).filter(|one| one.stands_alone());
-        let versions = (apart.map(|one| &one.version))
-            .chain(written_since.map(|one| &one.version))
+        let apart = leftover.apart.iter().filter(|one| one.stands_alone());
+        let versions = (apart.map(|one| (one.resource_type.as_str(), &one.version)))
+            .chain(written_since.map(|one| (one.resource_type.as_str(), &one.version)))
             .collect::<Vec<_>>();
         if versions.is_empty() {
             return;
         }
-        self.notes.push((of_message.clone(), Note::Unacknowledged));
-        let told = |version| Beside::Unacknowledged.told(of_message.clone(), "", version);
+        let at = Location::segment("MSH", 1).with_field(10);
+        self.notes.push((at.clone(), Note::Unacknowledged));
         self.open
-            .extend(versions.into_iter().map(|version| told(version).open));
+            .extend(versions.into_iter().map(|(kind, version)| {
+                let beside = Beside::Unacknowledged(kind_of(kind));
+                beside.told(at.clone(), "", version).open
+            }));
     }
 
-    /// Returns the field that shows the entry `url`, and what a person finds it at its
-    /// sender by, for one that was to be stored.
-    fn shown(&self, url: &str) -> Option<(Location, String)> {
+    /// Tells what of the message `ingested` did not find in the earlier delivery.
+    fn tell_unstored(&mut self, ingested: &Ingested) {
+        let uid = ingested
+            .contribution()
+            .map_or_default(ContributionUid::as_str);
+        for one in ingested.skipped() {
+            let (note, (code, reason)) = match one.reason {
+                SkipReason::LeftOutBefore => (Note::LeftOutBefore, LEFT_OUT_BEFORE),
+                SkipReason::DiffersBefore => (Note::DiffersBefore, DIFFERS_BEFORE),
+                _ => continue,
+            };
+            let shown = self.shown(&one.full_url, uid);
+            // A change of an allergy that was not made is told in its own words.
+            if shown.is_none() && one.resource_type == "AllergyIntolerance" {
+                continue;
+            }
+            let Shown { at, who, key } = shown.unwrap_or_else(|| {
+                let at = match one.resource_type.as_str() {
+                    VISIT => Location::segment("PV1", 1).with_field(19),
+                    _ => Location::segment("MSH", 1).with_field(10),
+                };
+                Shown {
+                    at,
+                    who: String::new(),
+                    key: format!("{uid}/{}", one.resource_type),
+                }
+            });
+            self.open.push(Open {
+                key: format!("{key}/{code}"),
+                code,
+                reason: Cow::Owned(format!("{who}{reason}")),
+                composition: None,
+            });
+            let segment = (at.segment.to_string(), at.sequence);
+            self.allergies.handled.push(segment);
+            self.notes.push((at, note));
+        }
+    }
+
+    /// Returns where the entry `url` of the message stored in `uid` is shown, for one
+    /// that was to be stored.
+    fn shown(&self, url: &str, uid: &str) -> Option<Shown> {
         let mut allergies = self.allergies.pending.iter();
-        if let Some((at, fields)) = allergies.find_map(|step| step.shown_for(url)) {
-            return Some((at, format!("{fields}: ")));
+        if let Some((at, fields, key)) = allergies.find_map(|step| step.shown_for(url)) {
+            return Some(Shown {
+                at,
+                who: format!("{fields}: "),
+                key: key.to_owned(),
+            });
         }
         let doses = self.doses.iter().map(|one| (&one.url, &one.at));
         let document = self.document.iter();
         let document = document.map(|(_, one)| (&one.url, &one.at));
         let mut others = doses.chain(document);
         let (_, at) = others.find(|(of, _)| *of == url)?;
-        Some((at.clone(), String::new()))
+        Some(Shown {
+            at: at.clone(),
+            who: String::new(),
+            key: format!("{uid}/{}-{}", at.segment, at.sequence),
+        })
     }
 }

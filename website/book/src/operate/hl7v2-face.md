@@ -1385,15 +1385,25 @@ rows, the message is not acknowledged. Its sender sends it again:
 - The same message is recognised. Each message names the CONTRIBUTION it is stored in, so
   the CDR refuses it a second time, and the bridge finishes what it began. This needs a
   CDR that keeps the uid it is given, as ITS-REST describes it.
-- When another message stored a part of it meanwhile, the bridge asks the CDR for that
-  CONTRIBUTION first. The same message is answered `AA`, nothing is stored, and each part is
-  known by its own composition from then on. A composition of it that stands beside what the
-  other message stored gets a warning at MSH-10, and the failures queue lists it as
-  `may-stand-twice`: look in the record of the patient whether it stands twice, or still says
-  what a later message changed or took away, and delete it by hand then. A part the first
-  delivery was stored without, such as an allergy the CDR refused, gets a warning at its field
-  and is listed as `left-out-at-first-delivery`: when the record does not hold it, it has to
-  come in a new message.
+- When another message stored a part of it meanwhile, also its visit alone, the same message is
+  answered `AA`. The bridge reads the CONTRIBUTION of the first delivery and stores nothing. A
+  part no other message stored is known by its own composition from then on.
+- A composition of it that stands beside what the other message stored gets a warning at
+  MSH-10, and the failures queue lists it as `may-stand-twice` with its kind (visit, allergy,
+  vaccination or letter): look in the record of the patient whether it stands twice, or still
+  says what a later message changed or took away, and delete it by hand then.
+- What the first delivery did not store so is told at its field, and nothing more is done for
+  it. The queue lists it as `left-out-at-first-delivery` for a part the message was stored
+  without, such as an allergy the CDR refused, as `differs-from-first-delivery` for a part that
+  is stored with other content, for example by an earlier mapping, and as
+  `visit-not-withdrawn` for a visit that still stands: correct the record by hand, or have the
+  sender state it in a new message. The entry of an allergy closes when a later message stores
+  it. Dismiss any other one by hand.
+- The bridge asks for the CONTRIBUTION when the CDR refuses its uid, and when the record leaves
+  nothing of a message to store. While the CDR has no answer to that question, the message is
+  answered `AR`. A CDR that refuses it for good, such as with a `403`, holds up no message whose
+  content the record holds already: that is taken, the log says that the bridge could not look,
+  and nobody is told of a second composition. Give the bridge the right to read a CONTRIBUTION.
 - Another message about the same document or patient is answered `AR`. For five minutes it
   is `sent-at-the-same-time`, since the commit may still arrive. After that the bridge asks
   the CDR in the record the first message was written to, whatever patient the new one is

@@ -10,7 +10,7 @@ use super::EntryOutcome;
 use super::Ingested;
 use super::Skipped;
 use super::arrived::Arrived;
-use super::finish::Apart;
+use super::finish::Leftover;
 use crate::cdr::ids::ContributionUid;
 use crate::cdr::ids::EhrId;
 
@@ -57,10 +57,10 @@ impl Ingested {
         })
     }
 
-    /// Returns the versions an earlier delivery of the Bundle committed that are none of
-    /// its entries now, since other deliveries came between the two.
-    pub(crate) fn apart(&self) -> &[Apart] {
-        &self.apart
+    /// Returns what does not fit between the Bundle and the commit of the earlier
+    /// delivery it was finished from, nothing for any other.
+    pub(crate) const fn leftover(&self) -> &Leftover {
+        &self.leftover
     }
 
     /// Whether the composition of `committed` was written again after an earlier

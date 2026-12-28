@@ -147,7 +147,7 @@ impl Settling<'_> {
                 Err(_refused) => return Ok(()),
             }
         };
-        self.turn_away_changes(Word::OtherRecord, |ehr| Some(ehr) != target.as_deref());
+        self.turn_away_changes(Word::OtherRecord, |ehr, _| Some(ehr) != target.as_deref());
         Ok(())
     }
 }

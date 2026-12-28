@@ -9,6 +9,9 @@
 //! committed. What is left on either side is named and never paired by guessing. No
 //! specification governs this: our own design.
 
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
 use fhir_types::codec::Value;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -23,7 +26,7 @@ use super::entries::Minted;
 use super::pairing::{Paired, Sought, pair_each};
 use super::plan::{Partition, Pending, Scope};
 use super::reconcile::listed_versions;
-use super::refusal::{cdr_refusal, stored_identifier, unbound};
+use super::refusal::{cdr_refusal, stored_identifier};
 use super::transaction::{committable, outcomes};
 use super::{
     Cause, Commit, Ingest, Ingested, Provenance, Refused, SkipReason, Skipped, UnmappedEntries,
@@ -31,6 +34,7 @@ use super::{
 };
 use crate::cdr::ids::{ContributionUid, EhrId};
 use crate::facade::commit;
+use crate::facade::outcome::{Issue, IssueType};
 use crate::identity::message::MessageKey;
 use crate::identity::record::SourceVersion;
 
@@ -43,9 +47,44 @@ pub(crate) struct Earlier {
     /// The EHR it is in.
     ehr_id: EhrId,
     /// Its uid.
-    uid: ContributionUid,
+    pub(super) uid: ContributionUid,
     /// What it committed.
     contribution: Contribution,
+}
+
+impl Earlier {
+    /// Returns the refusal of a new commit of the message, with this one to finish it from.
+    pub(super) fn unfinished(self) -> Refused {
+        let mut refused = Refused::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            Issue::error(IssueType::Transient).diagnosing(
+                "an earlier delivery of this message is in the CDR and is not finished; send it again",
+            ),
+        );
+        refused.earlier = Some(Arc::new(self));
+        refused
+    }
+}
+
+impl Refused {
+    /// Returns the commit of an earlier delivery of the message, when the refusal is
+    /// that the CDR holds one.
+    pub(crate) const fn earlier(&self) -> Option<&Arc<Earlier>> {
+        self.earlier.as_ref()
+    }
+}
+
+/// Whether `refused` is the CDR refusing a question whenever it is asked, such as for
+/// want of a right to it. A `5xx`, a renewed credential or a pause can answer later.
+pub(crate) fn is_refused_for_good(refused: &Refused) -> bool {
+    const PASSING: [StatusCode; 4] = [
+        StatusCode::UNAUTHORIZED,
+        StatusCode::PROXY_AUTHENTICATION_REQUIRED,
+        StatusCode::REQUEST_TIMEOUT,
+        StatusCode::TOO_MANY_REQUESTS,
+    ];
+    let status = refused.upstream().unwrap_or(refused.status());
+    status.is_client_error() && !PASSING.contains(&status)
 }
 
 /// A version of an earlier commit of the message that is none of its entries now.
@@ -55,6 +94,8 @@ pub(crate) struct Apart {
     pub(crate) version: ObjectVersionId,
     /// The template of its composition, empty when that names none.
     pub(crate) template_id: String,
+    /// The R4 type a mapping stores on that template, empty when none does.
+    pub(crate) resource_type: String,
     /// Whether it is the first of its composition, so that no other message made it.
     is_first: bool,
     /// Whether its composition was deleted since.
@@ -66,6 +107,19 @@ impl Apart {
     pub(crate) const fn stands_alone(&self) -> bool {
         self.is_first && !self.is_gone
     }
+}
+
+/// What does not fit between a message and the commit of its earlier delivery.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Leftover {
+    /// The versions of the commit that are none of the entries.
+    pub(crate) apart: Vec<Apart>,
+    /// The container of each composition that stands and that the message would delete
+    /// now, while the commit did not.
+    pub(crate) undeleted: BTreeSet<String>,
+    /// The container of each composition the message would change or delete now, while
+    /// its latest version is not the one the commit wrote.
+    pub(crate) unmade: BTreeSet<String>,
 }
 
 /// The entries that are bound to a version, each with its source, what it updates and
@@ -82,17 +136,13 @@ struct Bound {
 
 /// Leaves the entries of `partition` that `placed` gives a version, and passes over the
 /// others: what they say stands in one of `apart`, or the commit was made without it.
-///
-/// # Errors
-///
-/// Returns the refusal of an entry that creates a composition and has no version while
-/// one of `apart` is on its template: nothing says whether that one is this entry.
+/// Nothing says whether one of `apart` on the template of an entry that creates a
+/// composition is that entry, so the two are told and never bound.
 fn bound(
-    uid: &ContributionUid,
     partition: &mut Partition,
     (sources, targets): (Vec<Option<SourceVersion>>, Vec<Option<Update>>),
     (placed, apart): (Vec<Option<Stored>>, &[Apart]),
-) -> Result<Bound, Refused> {
+) -> Bound {
     let mut bound = Bound::default();
     let mut slots = Vec::with_capacity(placed.len());
     let of_entries = sources.into_iter().zip(targets).zip(placed);
@@ -101,17 +151,13 @@ fn bound(
         let Some(version) = version else {
             let mut created = apart.iter().filter(|one| one.is_first);
             let is_apart = created.any(|one| one.template_id == entry.template_id);
-            if is_apart && target.is_none() {
-                let why = format!("none of its versions matches {}", entry.full_url);
-                return Err(unbound(uid, &why));
-            }
             slots.push(Some(Pending::Skipped(Skipped {
                 resource_type: String::from(entry.inbound.resource_type()),
                 full_url: entry.full_url,
-                reason: if is_apart {
-                    SkipReason::StoredApart
-                } else {
-                    SkipReason::LeftOutBefore
+                reason: match (is_apart, target) {
+                    (false, _) => SkipReason::LeftOutBefore,
+                    (true, None) => SkipReason::DiffersBefore,
+                    (true, Some(_)) => SkipReason::StoredApart,
                 },
             })));
             continue;
@@ -129,10 +175,18 @@ fn bound(
             *slot = place;
         }
     }
-    Ok(bound)
+    bound
 }
 
 impl Ingest<'_> {
+    /// Returns this ingest handing the commit of an earlier delivery of a message to its
+    /// caller, who finishes the message from it, when `finishes`.
+    #[must_use]
+    pub(crate) const fn finishing(mut self, finishes: bool) -> Self {
+        self.finishes = finishes;
+        self
+    }
+
     /// Returns the commit of an earlier delivery of the message `key` names, when one of
     /// `ehrs` holds it.
     ///
@@ -168,16 +222,15 @@ impl Ingest<'_> {
     /// Binds what `earlier` committed of the message `bundle` stands for, and commits
     /// nothing.
     ///
-    /// The answer has every version of that commit no entry is bound to
-    /// ([`Ingested::apart`]). An entry without a version is skipped, for
-    /// [`SkipReason::StoredApart`] or [`SkipReason::LeftOutBefore`]. One that updates a
-    /// composition written again since names no change.
+    /// The answer has what does not fit ([`Ingested::leftover`]). An entry without a
+    /// version is skipped, for [`SkipReason::StoredApart`], [`SkipReason::LeftOutBefore`]
+    /// or [`SkipReason::DiffersBefore`]. One that updates a composition written again
+    /// since names no change.
     ///
     /// # Errors
     ///
     /// Returns the refusals of [`Ingest::ingest_bundle`] for what cannot be mapped, and a
-    /// `500` for an entry that cannot be told from a version, for a deletion the commit
-    /// does not hold, and when a version or the identity map cannot be read.
+    /// refusal when a version or the identity map cannot be read.
     pub(crate) async fn finish_bundle(
         &self,
         bundle: &Value,
@@ -210,10 +263,13 @@ impl Ingest<'_> {
         let is_deleted = |container: &HierObjectId| {
             (deleted.iter()).any(|version| version.versioned_object_id() == *container)
         };
-        if !self.withdrawals.iter().all(is_deleted) {
-            let why = "it does not delete what this message deletes";
-            return Err(unbound(uid, why));
+        let mut leftover = Leftover::default();
+        for container in self.withdrawals.iter().filter(|one| !is_deleted(one)) {
+            if !self.is_gone(ehr_id, container).await? {
+                leftover.undeleted.insert(container.value().to_owned());
+            }
         }
+        leftover.unmade.clone_from(&leftover.undeleted);
         let targets = self.targets(&partition.mapped);
         let sought: Vec<Sought<'_>> = (partition.mapped.iter().zip(&targets))
             .map(|(entry, target)| Sought {
@@ -224,15 +280,21 @@ impl Ingest<'_> {
             .collect();
         let Paired { placed, left } = pair_each(&sought, stored);
         let arrived = Arrived::of(&partition.mapped, entries, &self.matched);
-        let mut apart = Vec::with_capacity(left.len());
         for (version, composition) in left {
-            apart.push(self.set_apart(ehr_id, version, &composition).await?);
+            let apart = self.set_apart(ehr_id, version, &composition).await?;
+            leftover.apart.push(apart);
         }
+        let changed = (targets.iter().flatten()).map(|one| &one.binding.versioned_object_uid);
+        leftover.unmade.extend(changed.cloned());
         let Bound {
             sources,
             targets,
             versions,
-        } = bound(uid, &mut partition, (sources, targets), (placed, &apart))?;
+        } = bound(
+            &mut partition,
+            (sources, targets),
+            (placed, &leftover.apart),
+        );
         self.record_commitment(&sources, ehr_id, uid).await?;
         let mut placed = self
             .place(&partition.mapped, (&sources, &targets), ehr_id, versions)
@@ -245,6 +307,9 @@ impl Ingest<'_> {
                 let container = place.version.versioned_object_id();
                 let latest = self.finished(ehr_id, &container).await?;
                 let is_latest = latest.is_some_and(|one| one.uid == place.version);
+                if is_latest {
+                    leftover.unmade.remove(container.value());
+                }
                 is_latest.then_some(commit::Change::Modification)
             };
         }
@@ -253,7 +318,7 @@ impl Ingest<'_> {
             commit: Commit::Contribution(uid.clone()),
             entries: outcomes(partition, placed),
             arrived,
-            apart,
+            leftover,
         })
     }
 
@@ -286,19 +351,26 @@ impl Ingest<'_> {
         let details = composition.archetype_details.as_ref();
         let template = details.and_then(|details| details.template_id.as_ref());
         let template_id = template.map_or_default(|template| template.value.clone());
+        let resource_type = self.programs.resource_on(&template_id);
+        let resource_type = resource_type.map_or_default(str::to_owned);
         let is_first = version.version_tree_id().is_first();
-        let is_gone = is_first
-            && match self.finished(ehr_id, &version.versioned_object_id()).await {
-                Ok(standing) => standing.is_none(),
-                // Its author is still writing it, so it stands.
-                Err(refused) if refused.status() == StatusCode::CONFLICT => false,
-                Err(refused) => return Err(refused),
-            };
+        let is_gone = is_first && self.is_gone(ehr_id, &version.versioned_object_id()).await?;
         Ok(Apart {
             version,
             template_id,
+            resource_type,
             is_first,
             is_gone,
         })
+    }
+
+    /// Whether the composition `container` was deleted.
+    async fn is_gone(&self, ehr_id: &EhrId, container: &HierObjectId) -> Result<bool, Refused> {
+        match self.finished(ehr_id, container).await {
+            Ok(standing) => Ok(standing.is_none()),
+            // Its author is still writing it, so it stands.
+            Err(refused) if refused.status() == StatusCode::CONFLICT => Ok(false),
+            Err(refused) => Err(refused),
+        }
     }
 }
