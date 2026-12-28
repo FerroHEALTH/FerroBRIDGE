@@ -258,8 +258,8 @@ impl Due {
         if self.known.as_ref() == Some(&first.internal_id) {
             return Ok(());
         }
-        let standing = ingest.finished_version(&first.ehr()?, &first.container()?);
-        self.beside = match standing.await {
+        let (ehr_id, container) = (first.ehr()?, first.container()?);
+        self.beside = match ingest.finished_version(&ehr_id, &container).await {
             Ok(standing) => standing,
             Err(refused) => match gone(refused) {
                 Fault::Gone => None,
