@@ -295,7 +295,7 @@ impl Settling<'_> {
         // A result of the message that joined the block of such an organism has none either.
         for (row, (kind, id), groups) in closed {
             if let Some(row) = rows.get_mut(row) {
-                row.record.close((&kind, &id), &groups);
+                row.record.close_blocks((&kind, &id), &groups);
             }
         }
         for one in self.taken_again {

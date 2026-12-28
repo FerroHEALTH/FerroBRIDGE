@@ -12,6 +12,7 @@ use std::error::Error;
 use super::Laboratory;
 use super::culture::{Block, CIPRO, OF_ONE, OPEN, ORGANISM, OXA, REPORT, block, child, culture};
 use super::statuses::told;
+use crate::operations::hl7v2_laboratory_out::observations_of;
 
 /// A culture of two organisms, one that ciprofloxacin acts on and one that resists it.
 const TWO: [(&str, &str, &str, &str); 4] = [
@@ -197,6 +198,17 @@ async fn a_corrected_name_says_that_the_antibiotics_were_not_sent_again()
     let record = laboratory.compositions().await?.concat();
     let said = "changed the name of this organism after these results";
     assert_eq!(1, record.matches(said).count(), "in its block: {record}");
+    let rows = laboratory
+        .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
+        .await?;
+    let read = observations_of(&rows[0][0])?;
+    let told: Vec<_> = (read.iter())
+        .filter(|one| one["note"].to_string().contains(said))
+        .collect();
+    let [organism] = told.as_slice() else {
+        return Err(format!("the organism says it to a FHIR client: {read:?}").into());
+    };
+    assert_eq!("K. pneumoniae", organism["valueString"]);
     Ok(())
 }
 

@@ -330,7 +330,7 @@ impl<'p> Goes<'p> {
     /// `events` that stand beside it, or in one of the `shells` of the message. `firsts` are
     /// the first lines of the results the report has then.
     fn done(
-        mut self,
+        self,
         merged: &mut Value,
         (mut events, shells): (Vec<Value>, &[Shell]),
         (part, firsts): (&Part, &BTreeSet<String>),

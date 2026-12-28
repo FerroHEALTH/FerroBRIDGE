@@ -445,7 +445,7 @@ impl ResultRecord {
 
     /// Has the blocks `groups` of the report `id` of the type `kind` be without their
     /// organism, which was taken back.
-    pub fn close(&mut self, (kind, id): (&str, &str), groups: &BTreeSet<Digest>) {
+    pub fn close_blocks(&mut self, (kind, id): (&str, &str), groups: &BTreeSet<Digest>) {
         let is_one = |report: &&mut Report| report.kind == kind && report.id == id;
         let results = self.reports.iter_mut().filter(is_one);
         let blocks = results.flat_map(|report| &mut report.results);

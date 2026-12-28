@@ -33,6 +33,7 @@ Knowledge Manager.
 | The status of the report (OBR-25) | Overall test status |
 | The specimen (SPM) | Specimen detail |
 | The name of a result (OBX-3) | Analyte name |
+| An organism with its antibiotics (OBX-4) | [An event of its own](../operate/hl7v2-face.md#results-that-belong-together), named "Result with results of its own". Results whose organism nobody named stand in one named "Panel of results", and the comment of each says so |
 | Its value, bound and unit (OBX-5, OBX-6) | Analyte result. A repeated OBX-5 gives one element for each value, each named "Analyte result (one of several)" |
 | Its range (OBX-7) | The words of the sender, in a comment element named "Reference range". Beside a number, a range of numbers such as `3.5-5.6`, `<5` or `>60` is also the normal range of the value, and `<5` leaves 5 out where `<=5` counts it in |
 | The laboratory's comment on it (the NTE lines below the OBX) | Comment, one text with every line in its order. An empty NTE is an empty line between two others, and nothing at the end |
@@ -73,6 +74,12 @@ itself final and has a result that is not is stored as **Partial**
 ([results that are not final](../operate/hl7v2-face.md#results-that-are-not-final)). So read
 the status of each result (`at0005`) when you query for values.
 
+Each antibiotic is an analyte of its own, beside that of the organism. The analyte archetype says
+in its Misuse that a susceptibility belongs in a cluster of its own. Those clusters are drafts that
+are not published, hold a concentration as a quantity in two units alone (`<2/38` has no place) and
+have no status for one antibiotic, so a withdrawn or a preliminary one would look valid. The bridge
+therefore keeps the analyte until a published cluster holds what laboratories send.
+
 ## Finding a result
 
 This AQL query lists the results of one record: the time and the name
@@ -98,8 +105,11 @@ FROM EHR e CONTAINS COMPOSITION c
 WHERE e/ehr_id/value = $ehr_id
 ```
 
-Three things to know when you write your own query:
+Four things to know when you write your own query:
 
+- **Never read an antibiotic without its event.** Two organisms of one culture have the same
+  antibiotic with different answers. Take the event with it, and show the comment of the result: it
+  says when nobody named the organism.
 - **A row with a text and no number is a result.** An INR that came without a unit, and that
   its source does not name as a test without one, reads
   `8.0 (no unit given)`, and `value`, `unit`, `low`, `high` and `normal_status` are empty.
