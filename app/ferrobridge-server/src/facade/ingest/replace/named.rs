@@ -31,6 +31,7 @@ use fhirconnect::engine::outcome::Warning;
 use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
 use openehr_mapping_core::composition::CanonicalComposition;
 
+use super::Sent;
 use crate::facade::engine::entry::Entry;
 use crate::facade::programs::Loaded;
 
@@ -80,18 +81,18 @@ fn numbers(resource: &Value) -> impl Iterator<Item = &Value> {
         .filter_map(|order| order.get("identifier"))
 }
 
-/// Returns what is said when `document`, an update by `program` of the entry `target` of
+/// Returns what is said when `sent`, an update by `program` of the entry `target` of
 /// `standing`, names no order and `read`, what that entry alone reads as, gives the number of one.
 pub(super) fn left_out(
     program: &Loaded,
     (standing, target): (&CanonicalComposition, &Entry),
     read: Option<&Value>,
-    document: &Value,
+    sent: Sent<'_>,
 ) -> Option<Warning> {
     let read = read?;
     let own = Own::of(standing.value(), target.item(standing)?);
     let is_lost =
-        numbers(read).any(|number| !own.has(number)) && numbers(document).next().is_none();
+        numbers(read).any(|number| !own.has(number)) && numbers(sent.document).next().is_none();
     is_lost.then(|| {
         let about = String::from("number of the order");
         let kind = program.program().resource().as_str();
