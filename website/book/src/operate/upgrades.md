@@ -80,7 +80,7 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   before answers `404`.
 - [The patient definition](#the-patient-definition-0045): 0.0.45 writes patients under the
   definition FerroEHR uses.
-- During a rolling upgrade to 0.0.45, a replica of an earlier version cannot read what a newer one
+- During a rolling upgrade to 0.0.46, a replica of an earlier version cannot read what a newer one
   claims for a letter, vaccinations or an allergy, and answers `AR` to HL7 v2 messages about them
   until it is replaced; their senders send them again.
 
