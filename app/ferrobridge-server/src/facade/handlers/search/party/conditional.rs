@@ -6,9 +6,10 @@
 //! "If it finds one match, the server ignores the post and returns 200 OK" and "If it
 //! finds more than one match, the server returns a 412 Precondition Failed error"
 //! (<https://hl7.org/fhir/R4/http.html#ccreate>). The search is the one a `GET` of the type
-//! runs, for the same caller. The CDR may refuse that caller a match, and a create would
+//! runs on `_id` or `identifier`, for the same caller. A `name` is refused: the sender would
+//! take a namesake, or whoever's name starts alike, for the new person. The CDR may refuse that caller a match, and a create would
 //! then store a person a second time, so it is refused with the `403` the search answers.
-//! No specification governs that case: our own design.
+//! No specification governs either case: our own design.
 
 use axum::response::Response;
 use ferrohealth_smart::scope::Permission;
@@ -30,6 +31,7 @@ use crate::facade::reply::Header;
 use crate::facade::reply::Refusal;
 use crate::facade::search::bundle::Match;
 use crate::facade::search::criteria::Handling;
+use crate::facade::search::party::NAME;
 
 /// The header that makes a create conditional.
 const IF_NONE_EXIST: &str = "If-None-Exist";
@@ -72,15 +74,20 @@ pub(crate) async fn if_none_exist(
             ))
         })?;
     let pairs = media::query_pairs(query.trim_start_matches('?').as_bytes());
-    let taken = queries.parameters();
-    if let Some((name, _)) = pairs
-        .iter()
-        .find(|(name, _)| !taken.contains(&name.as_str()))
-    {
-        return Err(bad_request(&format!(
-            "{IF_NONE_EXIST} names {name}, and a {resource_type} is searched by one of {}",
-            taken.join(", ")
-        )));
+    let mut taken = queries.parameters();
+    taken.retain(|parameter| *parameter != NAME);
+    for (name, _) in &pairs {
+        if name == NAME {
+            return Err(bad_request(&format!(
+                "{IF_NONE_EXIST} does not take {NAME}, since a name does not tell one person from another: send an identifier. Nothing is stored"
+            )));
+        }
+        if !taken.contains(&name.as_str()) {
+            return Err(bad_request(&format!(
+                "{IF_NONE_EXIST} names {name}, and on a {resource_type} it takes one of {}",
+                taken.join(", ")
+            )));
+        }
     }
     let mut request = request::read(facade, resource_type, queries, &pairs, Handling::Strict)?;
     request.count = READ;

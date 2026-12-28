@@ -466,7 +466,7 @@ const PARTY_INTERACTIONS: [&str; 6] = [
 /// parameters its queries answer (`_id` always, `identifier` and `name` when
 /// configured), each carrying the standard R4 parameter's canonical; the two
 /// a query answers name the extension the search runs through.
-/// A create of it may be conditional, since `If-None-Exist` runs that search.
+/// A create of it may be conditional, since `If-None-Exist` runs that search, but for `name`.
 fn party_resource(name: &str, parties: Option<&PartySearch>) -> CapabilityStatementRestResource {
     let queries = parties.and_then(|search| search.of_type(name));
     let searched = queries.is_some();

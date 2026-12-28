@@ -966,6 +966,8 @@ async fn an_if_none_exist_that_runs_no_search_is_refused() -> Result<(), Box<dyn
         (&searched, "birthdate=1990-01-01"),
         (&searched, "identifier=SYN-0001&_count=0"),
         (&searched, ""),
+        // The search by name finds a Jansen, who is not the new patient Jan Jans.
+        (&searched, "name=jans"),
         (&unsearched, "identifier=SYN-0001"),
     ] {
         let (status, _, body, stored) = created_unless((cdr, facade), "Patient", query).await?;
