@@ -39,7 +39,9 @@ const TITLE: &str = "at0005";
 const OF_THE_STATUS: [&str; 2] = ["at0005", "at0006"];
 
 /// What the title of a file begins with that stood before a result beside it changed.
-pub(crate) const EARLIER: &str = "FerroBRIDGE: from before a later change of this report.";
+///
+/// The meaning comes first, since a list cuts a long title short.
+pub(crate) const EARLIER: &str = "OLDER THAN THE RESULTS (FerroBRIDGE)";
 
 /// What a message leaves apart between the files of a report and its other results.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -255,7 +257,7 @@ fn mark_title(items: &mut Vec<Value>) {
     if let Some(Value::String(words)) = title.pointer_mut("/value/value")
         && !words.starts_with(EARLIER)
     {
-        *words = format!("{EARLIER} {words}");
+        *words = format!("{EARLIER}: {words}");
     }
 }
 
@@ -353,7 +355,7 @@ mod tests {
         let files = BTreeSet::from([String::from("AA==")]);
         mark(&mut stood, &files);
         mark(&mut stood, &files);
-        let marked = format!("{EARLIER} Report");
+        let marked = format!("{EARLIER}: Report");
         assert_eq!(Some(marked.as_str()), title(&stood));
         let again = [file("q", "AA==", "Report")];
         assert_eq!(

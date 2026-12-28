@@ -31,7 +31,7 @@ const FILE: &str = "openEHR-EHR-CLUSTER.media_file.v1";
 const RESULT: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1";
 
 /// What the title of a file begins with that stood before a change of its report.
-const EARLIER: &str = "FerroBRIDGE: from before a later change of this report. ";
+const EARLIER: &str = "OLDER THAN THE RESULTS (FerroBRIDGE): ";
 
 /// What the sender is told of a result that changes while a file stands.
 const STAYS: &str = "a file of an earlier message stands in this report";

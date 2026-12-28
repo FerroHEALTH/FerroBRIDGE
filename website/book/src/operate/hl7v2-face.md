@@ -1938,11 +1938,12 @@ does not say whether it is the whole report or that of one test. An image is not
 A PDF below the last of several orders is in the report of that order alone.
 
 When a result of the report changes or is taken back and the file stays, the file can
-show the old value. Its title then begins with `FerroBRIDGE: from before a later change
-of this report.`, in the record and as FHIR, and the `AA` has a `W` at that result. A new
-file (OBX-11 `C`) comes without it. A file that is corrected alone gets a `W` that the
-results beside it stand as they were. A change in the report of another order marks
-nothing.
+show the old value. Its title then begins with `OLDER THAN THE RESULTS (FerroBRIDGE)`, in the
+record and as FHIR (`Attachment.title`), and the `AA` has a `W` at that result. A new file
+(OBX-11 `C`) comes without it. If you build an application, show that title in the list and
+where the file is open: nothing in the file itself says that it is older.
+A file that is corrected alone gets a `W` that the results beside it stand as they were. A
+change in the report of another order marks nothing.
 
 FerroBRIDGE does not check that the bytes are of the type the sender names. An
 application that shows a file does that in a sandbox, and never as HTML in a page of its

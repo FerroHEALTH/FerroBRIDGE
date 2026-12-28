@@ -11,6 +11,7 @@
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 
+use std::collections::BTreeSet;
 use std::error::Error;
 
 use base64::Engine as _;
@@ -658,6 +659,52 @@ fn an_image_of_one_test_is_no_form_of_the_whole_report() -> Result<(), Box<dyn E
         let extensions = result["extension"].as_array().into_iter().flatten();
         let mut files = extensions.filter_map(|one| one.pointer("/valueAttachment/contentType"));
         assert_eq!(Some(&json!(media)), files.next(), "{result}");
+    }
+    Ok(())
+}
+
+// Each order of the two, since the form is asked of each file and not of the first.
+#[test]
+fn a_pdf_beside_an_image_is_the_one_form_of_the_report() -> Result<(), Box<dyn Error>> {
+    let file = |media: &str, code: &str| {
+        let file = json!({"contentType": media, "data": "JVBERi0xLjcKJSVFT0Y=", "title": code});
+        result(
+            code,
+            code,
+            json!({"extension": [{
+            "url": "http://hl7.org/fhir/5.0/StructureDefinition/extension-Observation.value",
+            "valueAttachment": file}]}),
+        )
+    };
+    let pdf = || file("application/pdf", "11502-2");
+    let image = || file("image/png", "2865-4");
+    for (results, case) in [
+        ([pdf(), image()], "the PDF first"),
+        ([image(), pdf()], "the image first"),
+    ] {
+        let read = answered(&stored(&bundle(&results, json!({}), &[]))?)?;
+        let mut reports = read
+            .iter()
+            .filter(|one| one["resourceType"] == "DiagnosticReport");
+        let report = reports.next().ok_or("a report")?;
+        let forms = report["presentedForm"].as_array().ok_or("a form")?;
+        assert!(
+            matches!(forms.as_slice(), [one]
+                if one["contentType"] == "application/pdf" && one["title"] == "11502-2"),
+            "{case}: {forms:?}"
+        );
+        let held: BTreeSet<(&str, &str)> = read
+            .iter()
+            .filter(|one| one["resourceType"] == "Observation")
+            .filter_map(|one| {
+                let code = one["code"]["coding"][0]["code"].as_str()?;
+                let mut extensions = one["extension"].as_array()?.iter();
+                let media = extensions.find_map(|one| one.pointer("/valueAttachment/contentType"));
+                Some((code, media?.as_str()?))
+            })
+            .collect();
+        let both = [("11502-2", "application/pdf"), ("2865-4", "image/png")];
+        assert_eq!(BTreeSet::from(both), held, "{case}");
     }
     Ok(())
 }
