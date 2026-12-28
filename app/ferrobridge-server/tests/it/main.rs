@@ -57,6 +57,7 @@ mod mapping_claims;
 mod mapping_walk;
 mod memory_store;
 mod misfiled;
+mod noted_measurements;
 mod older_pseudonyms;
 mod omop;
 mod one_place;

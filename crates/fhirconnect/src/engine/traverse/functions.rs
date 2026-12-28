@@ -245,6 +245,10 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     ///
     /// The run writes it in place of `held`, so what it leaves out is gone.
     ///
+    /// A function that takes a whole list joins going into openEHR: `held` is the text
+    /// other resources wrote into its node, `told` the list of this one, and the answer
+    /// the list the function then writes.
+    ///
     /// # Errors
     ///
     /// Returns [`MappingCodeError::Unknown`] when the registry holds no such
