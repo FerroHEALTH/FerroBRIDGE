@@ -218,6 +218,7 @@ impl Settling<'_> {
             let pending = self.listing.texts_of(set.unit.segments.first(), own);
             let mut result = Stored {
                 what: set.unit.said.what,
+                apart: set.unit.said.apart,
                 value: set.unit.said.value,
                 number: set.unit.said.number,
                 content: set.unit.said.content,
@@ -228,6 +229,7 @@ impl Settling<'_> {
                 corrected: set.corrected,
                 at: set.unit.said.at,
                 told: None,
+                of_one_device: true,
                 nodes: Vec::new(),
             };
             let Some((entry, nodes)) = found else {

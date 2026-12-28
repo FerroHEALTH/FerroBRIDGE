@@ -13,6 +13,7 @@ use ferrobridge_hl7v2::parse::Location;
 use super::answer::{Aside, VERIFIED_PART_GONE};
 use super::changes::Planned;
 use super::plan::{Plan, Status, verified_gone};
+use super::standing::leaves_none;
 use super::stored::Settling;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
@@ -25,9 +26,10 @@ use crate::identity::result::{Report, Stored};
 /// then nobody knows whether it was the result, whatever else comes. A result that the
 /// message takes back and brings anew keeps the texts of the one that is `leaving`.
 pub(super) fn note(listing: &mut Listing, leaving: &[Stored], planned: &[Planned<'_, '_>]) {
-    for (one, stood, plan) in planned {
+    for planned @ (one, stood, plan) in planned {
         let unit = &one.unit;
-        if *plan == Some(Plan::Older) {
+        // Nothing of either is stored.
+        if *plan == Some(Plan::Older) || leaves_none(planned) {
             listing.past.extend(&unit.segments);
             continue;
         }

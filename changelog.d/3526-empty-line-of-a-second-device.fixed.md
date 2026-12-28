@@ -1,0 +1,1 @@
+- When two devices (OBX-18) measure one test and only one of them has a value, the empty final line of the other is now named in the `AA` and listed as `result-without-value`. The text says that the value of the first device stands, and that the other one names itself in OBX-18 when it sends its own.
