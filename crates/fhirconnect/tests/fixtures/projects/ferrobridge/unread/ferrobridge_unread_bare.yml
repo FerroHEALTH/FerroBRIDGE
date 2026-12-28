@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping of the CKM ACTION.medication.v1 that
-# reads the medication item alone.
+# gives the medication item alone, and takes the reason on the way in alone.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -20,3 +20,9 @@ mappings:
     with:
       fhir: "$resource.medication.as(CodeableConcept)"
       openehr: "$archetype/description[at0017]/items[at0020]"
+
+  - name: "reasonInward"
+    unidirectional: "fhir->openEHR"
+    with:
+      fhir: "$resource.reasonCode"
+      openehr: "$archetype/description[at0017]/items[at0021]"

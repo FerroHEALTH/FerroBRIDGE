@@ -499,11 +499,24 @@ fn commented(left_out: &[LeftOut], lost: &[String], received: &Value) -> String 
             left_out
                 .iter()
                 .find(|one| one.at() == *path)
-                .map_or_else(|| path.clone(), LeftOut::words)
+                .map_or_else(|| typed(path, received), LeftOut::words)
         })
         .collect();
     lines.push(format!("{COMMENT_LEAD}{}", paths.join("; ")));
     lines.join("\n")
+}
+
+/// Returns `path`, that of an entry of `received` with the type of its resource:
+/// `Bundle.entry[7] (DocumentReference)`.
+fn typed(path: &str, received: &Value) -> String {
+    let kind = path
+        .strip_prefix("Bundle.entry[")
+        .and_then(|rest| rest.strip_suffix(']')?.parse::<usize>().ok())
+        .and_then(|place| {
+            let entry = received.get("entry")?.as_array()?.get(place)?;
+            entry.get("resource")?.get("resourceType")?.as_str()
+        });
+    kind.map_or_else(|| path.to_owned(), |kind| format!("{path} ({kind})"))
 }
 
 /// Writes the comment `note` declares into `composition`'s

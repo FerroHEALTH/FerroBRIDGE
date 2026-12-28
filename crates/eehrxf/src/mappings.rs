@@ -21,6 +21,7 @@ use std::path::PathBuf;
 #[cfg(any(
     feature = "discharge",
     feature = "dispensation",
+    feature = "imaging",
     feature = "laboratory",
     feature = "prescription"
 ))]
@@ -332,7 +333,12 @@ pub const MPD: Project = Project {
         shipped!("mpd", "ferrobridge_eu_mpd_dispense.yml"),
     ],
     accounted: accounted::PRESCRIPTION,
-    followed: &[],
+    // NOTE: R4 medicationReference: the project maps the Medication an order or a dispense names, so
+    // a medicine that resolves to one it read is carried.
+    followed: &[
+        "MedicationRequest.medication",
+        "MedicationDispense.medication",
+    ],
     left_out: &[],
     slices: &[],
     parents: &[],
@@ -376,49 +382,7 @@ pub const IMAGING: Project = Project {
         shipped!("imaging", "ferrobridge_eu_imaging_report.yml"),
         shipped!("imaging", "ferrobridge_organisation.v1.yml"),
     ],
-    // NOTE: no specification governs this: our own design; every section and every element of the report and
-    // its study but identity, subject, choice elements and `imagingStudy` (whose studies declare their own) is accounted.
-    accounted: &[
-        "Composition.section",
-        "DiagnosticReport.extension",
-        "DiagnosticReport.modifierExtension",
-        "DiagnosticReport.identifier",
-        "DiagnosticReport.basedOn",
-        "DiagnosticReport.status",
-        "DiagnosticReport.category",
-        "DiagnosticReport.code",
-        "DiagnosticReport.encounter",
-        "DiagnosticReport.issued",
-        "DiagnosticReport.performer",
-        "DiagnosticReport.resultsInterpreter",
-        "DiagnosticReport.specimen",
-        "DiagnosticReport.result",
-        "DiagnosticReport.media",
-        "DiagnosticReport.conclusion",
-        "DiagnosticReport.conclusionCode",
-        "DiagnosticReport.presentedForm",
-        "ImagingStudy.extension",
-        "ImagingStudy.modifierExtension",
-        "ImagingStudy.identifier",
-        "ImagingStudy.status",
-        "ImagingStudy.modality",
-        "ImagingStudy.encounter",
-        "ImagingStudy.started",
-        "ImagingStudy.basedOn",
-        "ImagingStudy.referrer",
-        "ImagingStudy.interpreter",
-        "ImagingStudy.endpoint",
-        "ImagingStudy.numberOfSeries",
-        "ImagingStudy.numberOfInstances",
-        "ImagingStudy.procedureReference",
-        "ImagingStudy.procedureCode",
-        "ImagingStudy.location",
-        "ImagingStudy.reasonCode",
-        "ImagingStudy.reasonReference",
-        "ImagingStudy.note",
-        "ImagingStudy.description",
-        "ImagingStudy.series",
-    ],
+    accounted: accounted::IMAGING,
     // NOTE: HL7 Europe Imaging Report 1.0.0-ballot DiagnosticReportEuImaging.performer:organization; the
     // project maps the Organization a performer names, so a performer that resolves to one it read is carried.
     followed: &["DiagnosticReport.performer"],
@@ -464,13 +428,15 @@ pub const LABORATORY: Project = Project {
         shipped!("laboratory", "ferrobridge_eu_lab_composition_report.yml"),
     ],
     // NOTE: no specification governs this: our own design; a result read without its
-    // reference range or the order it answers is misread, so each loss of one is declared.
+    // reference range, its value or the order it answers is misread, and a signature is no authorship.
     accounted: &[
+        "Composition.attester",
         "DiagnosticReport.basedOn.reference",
         "DiagnosticReport.basedOn.identifier",
         "DiagnosticReport.basedOn.display",
         "DiagnosticReport.basedOn.extension",
         "Observation.basedOn",
+        "Observation.value",
         "Observation.referenceRange",
     ],
     followed: &[],
@@ -597,8 +563,9 @@ pub const HDR: Project = Project {
         shipped!("hdr", "ferrobridge_medication_order.v3.yml"),
     ],
     // NOTE: no specification governs this: our own design; every section and every element of an entry
-    // but its identity, subject, encounter (the stay the context carries) and choice elements is accounted.
+    // but its identity, subject and encounter (the stay the context carries) is accounted.
     accounted: medication_request![
+        "Composition.attester",
         "Composition.section",
         "Condition.extension",
         "Condition.modifierExtension",
@@ -609,6 +576,8 @@ pub const HDR: Project = Project {
         "Condition.severity",
         "Condition.code",
         "Condition.bodySite",
+        "Condition.onset",
+        "Condition.abatement",
         "Condition.recordedDate",
         "Condition.recorder",
         "Condition.asserter",
@@ -626,6 +595,7 @@ pub const HDR: Project = Project {
         "Procedure.statusReason",
         "Procedure.category",
         "Procedure.code",
+        "Procedure.performed",
         "Procedure.recorder",
         "Procedure.asserter",
         "Procedure.performer",
@@ -643,7 +613,7 @@ pub const HDR: Project = Project {
         "Procedure.usedReference",
         "Procedure.usedCode",
     ],
-    followed: &[],
+    followed: &["MedicationRequest.medication"],
     left_out: left_out::HDR_LEFT_OUT,
     slices: &[
         (left_out::HDR_DIAGNOSIS, "sectionDiagnosticSummary"),

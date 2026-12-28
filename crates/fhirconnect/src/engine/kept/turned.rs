@@ -22,6 +22,10 @@ use fhir_types::codec::Value;
 use super::REFERENCE_RANGE;
 use super::Walk;
 use super::Weight;
+use super::codes::ASSUMED;
+use super::codes::NEGATED;
+use super::codes::PUBLISHED;
+use super::codes::STANDING;
 use super::contained;
 use super::covers;
 use super::excluded::Excluded;
@@ -30,85 +34,14 @@ use super::paths_of;
 use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::arrival::Arrival;
 
-/// The codes a reader takes a medicine to have when the record states none; any
-/// other one turns it.
-///
-/// A result that was changed after it was final stands too, and its sender is told what
-/// the record does not say of it ([`super::corrected`]). `unknown` is one only where openEHR stores an order or a statement: an
-/// administration and a dispense are stored as a step that was carried out, and an
-/// observation as one that was made. A panel is judged by its results
-/// (`is_panel`).
-const ASSUMED: [(&str, &[&str]); 9] = [
-    ("Consent.status", &["active"]),
-    ("DeviceUseStatement.status", &["active"]),
-    ("Flag.status", &["active"]),
-    ("MedicationAdministration.status", &["completed"]),
-    ("MedicationDispense.status", &["completed"]),
-    ("MedicationRequest.intent", &["order", "original-order"]),
-    ("MedicationRequest.status", &["active", "unknown"]),
-    ("MedicationStatement.status", &["active", "unknown"]),
-    ("Observation.status", &["final", "amended", "corrected"]),
-];
-
-/// The codes that turn a resource of another kind. Its other codes say less or
-/// more of the same, which the loss of the element names.
-///
-/// A diagnosis with no status reads as an established one, so each code of
-/// `condition-ver-status` but `confirmed` turns it. An illness or an allergy with no
-/// clinical status reads as one that is there now, so each code that ends it does too.
-const NEGATED: [(&str, &[&str]); 7] = [
-    (
-        "AllergyIntolerance.clinicalStatus",
-        &["inactive", "resolved"],
-    ),
-    (
-        "AllergyIntolerance.verificationStatus",
-        &["refuted", "entered-in-error"],
-    ),
-    (
-        "Condition.clinicalStatus",
-        &["inactive", "remission", "resolved"],
-    ),
-    (
-        "Condition.verificationStatus",
-        &[
-            "unconfirmed",
-            "provisional",
-            "differential",
-            "refuted",
-            "entered-in-error",
-        ],
-    ),
-    ("Immunization.status", &["not-done", "entered-in-error"]),
-    (
-        "Procedure.status",
-        &["preparation", "not-done", "entered-in-error"],
-    ),
-    ("ServiceRequest.status", &["revoked", "entered-in-error"]),
-];
-
-/// The codes of FHIR for a status in a `CodeableConcept` that turn nothing: an illness or
-/// an allergy that is there, and one that was not denied.
-///
-/// An allergy that is not confirmed is still one to act on, where a diagnosis is not.
-const STANDING: [(&str, &[&str]); 4] = [
-    ("AllergyIntolerance.clinicalStatus", &["active"]),
-    (
-        "AllergyIntolerance.verificationStatus",
-        &["confirmed", "unconfirmed"],
-    ),
-    (
-        "Condition.clinicalStatus",
-        &["active", "recurrence", "relapse"],
-    ),
-    ("Condition.verificationStatus", &["confirmed"]),
-];
-
-/// Where HL7 publishes the code systems R4 binds each of these to.
-const PUBLISHED: &str = "http://terminology.hl7.org/CodeSystem/";
-
 /// The element of a request that says "do not give this" or "do not do this".
 const NOT_TO_BE_DONE: &str = "doNotPerform";
+
+/// The status of a document.
+const DOCUMENT_STATUS: &str = "Composition.status";
+
+/// The status of a report.
+const REPORT_STATUS: &str = "DiagnosticReport.status";
 
 /// The member that holds extensions no reader may ignore.
 const MODIFIER_EXTENSION: &str = "modifierExtension";
@@ -154,16 +87,37 @@ pub fn turned<'a>(
     entry: &dyn Fn(&str) -> Option<(usize, &'a Value)>,
     (arrived, displaced): (&[Arrival], &[Arrival]),
 ) -> Vec<Turned> {
+    let said = said_by_the_document(document, arrived);
     taken(document, entry, arrived)
         .iter()
         .flat_map(|one| {
-            let paths = of_resource(one.resource, one.reference.as_deref(), (arrived, displaced));
+            let mut paths =
+                of_resource(one.resource, one.reference.as_deref(), (arrived, displaced));
+            if said.is_some() && said == status_of(one.resource) {
+                paths.retain(|path| path != REPORT_STATUS);
+            }
             paths.into_iter().map(|path| Turned {
                 entry: one.entry,
                 path,
             })
         })
         .collect()
+}
+
+/// Returns the status that `document`, a `Composition`, gave the record.
+///
+/// A laboratory document speaks for its report: the record has one place for the status of both,
+/// so a report with the same status has it in the record.
+fn said_by_the_document<'a>(document: &'a Value, arrived: &[Arrival]) -> Option<&'a str> {
+    let is_held = paths_of(arrived, None)
+        .iter()
+        .any(|held| covers(held, DOCUMENT_STATUS));
+    status_of(document).filter(|_| is_held)
+}
+
+/// Returns the status of `resource`.
+fn status_of(resource: &Value) -> Option<&str> {
+    resource.get("status").and_then(Value::as_str)
 }
 
 /// A resource a run took into the composition.
@@ -671,6 +625,119 @@ mod tests {
                 !turns(&resource, &[&path]).contains(&path),
                 "the record holds it: {kind} {status}"
             );
+        }
+    }
+
+    #[test]
+    fn a_report_a_visit_a_plan_and_a_specimen_that_do_not_stand_are_named() {
+        let every: [(&str, &[&str], &[&str]); 4] = [
+            (
+                "DiagnosticReport",
+                &["cancelled", "entered-in-error"],
+                &[
+                    "registered",
+                    "partial",
+                    "preliminary",
+                    "final",
+                    "amended",
+                    "corrected",
+                    "appended",
+                    "unknown",
+                ],
+            ),
+            (
+                "Encounter",
+                &["planned", "cancelled", "entered-in-error"],
+                &[
+                    "arrived",
+                    "triaged",
+                    "in-progress",
+                    "onleave",
+                    "finished",
+                    "unknown",
+                ],
+            ),
+            (
+                "CarePlan",
+                &[
+                    "draft",
+                    "on-hold",
+                    "revoked",
+                    "completed",
+                    "entered-in-error",
+                ],
+                &["active", "unknown"],
+            ),
+            (
+                "Specimen",
+                &["unsatisfactory", "entered-in-error"],
+                &["available", "unavailable"],
+            ),
+        ];
+        let extension =
+            r#""modifierExtension":[{"url":"https://example.org/unless","valueCode":"a"}]"#;
+        for (kind, turning, standing) in every {
+            let path = format!("{kind}.status");
+            let sent = |status: &str| format!(r#"{{"resourceType":"{kind}","status":"{status}"}}"#);
+            for status in turning {
+                assert_eq!(
+                    [path.as_str()],
+                    turns_of(&sent(status), &[]).as_slice(),
+                    "{kind} {status}"
+                );
+                assert!(
+                    turns_of(&sent(status), &[&path]).is_empty(),
+                    "the record holds it: {kind} {status}"
+                );
+            }
+            for status in standing {
+                assert!(turns_of(&sent(status), &[]).is_empty(), "{kind} {status}");
+            }
+            assert_eq!(
+                [format!("{kind}.modifierExtension[0]")],
+                turns_of(&format!(r#"{{"resourceType":"{kind}",{extension}}}"#), &[]).as_slice(),
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_plan_that_is_only_proposed_is_named() {
+        for (intent, named) in [
+            ("plan", false),
+            ("order", false),
+            ("proposal", true),
+            ("option", true),
+        ] {
+            let text = format!(r#"{{"resourceType":"CarePlan","intent":"{intent}"}}"#);
+            assert_eq!(
+                turns_of(&text, &[]) == ["CarePlan.intent"],
+                named,
+                "{intent}"
+            );
+        }
+    }
+
+    // The record has one place for the status of a document and of its report.
+    #[test]
+    fn a_report_whose_status_its_document_gave_the_record_is_not_named() {
+        let read = |text: &str| -> Value { serde_json::from_str(text).expect("JSON") };
+        let report = read(r#"{"resourceType":"DiagnosticReport","status":"cancelled"}"#);
+        for (status, stored, named) in [
+            ("cancelled", "Composition.status", 0),
+            ("cancelled", "Composition.title", 1),
+            ("final", "Composition.status", 1),
+        ] {
+            let document = read(&format!(
+                r#"{{"resourceType":"Composition","status":"{status}"}}"#
+            ));
+            let entry = |_: &str| Some((1, &report));
+            let arrived = [
+                Arrival::of_own(stored),
+                Arrival::of_another("DiagnosticReport/1", "DiagnosticReport.code"),
+            ];
+            let found = turned(&document, &entry, (&arrived, &[]));
+            assert_eq!(named, found.len(), "{status}, {stored}: {found:?}");
         }
     }
 

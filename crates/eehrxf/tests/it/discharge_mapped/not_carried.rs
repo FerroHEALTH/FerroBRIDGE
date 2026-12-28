@@ -307,3 +307,53 @@ fn an_entry_that_says_there_is_none_is_left_out_and_named_and_the_rest_is_kept()
     assert!(!content.contains("no-known-problems"), "{content}");
     Ok(())
 }
+
+// NOTE: R4 json.html, Choice of data types: `onsetDateTime` is the element `onset` (#3631).
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_date_of_an_entry_that_is_not_stored_is_named() -> Result<(), Box<dyn Error>> {
+    let mut document: Value = serde_json::from_str(&noted()?)?;
+    let entries = document["entry"].as_array_mut().ok_or("the entries")?;
+    let subject = entries
+        .iter()
+        .find(|entry| entry["resource"]["resourceType"] == "Condition")
+        .map(|entry| entry["resource"]["subject"].clone())
+        .ok_or("the subject")?;
+    // Neither is in a section, so no mapping reads it.
+    entries.push(serde_json::json!({
+        "fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-000000003631",
+        "resource": {
+            "resourceType": "Condition", "id": "reason", "subject": subject.clone(),
+            "clinicalStatus": {"coding": [{
+                "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+                "code": "resolved"
+            }]},
+            "code": {"text": "Synthetic reason"},
+            "onsetDateTime": "2026-02-01", "abatementString": "Synthetic end"
+        }
+    }));
+    entries.push(serde_json::json!({
+        "fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-000000003632",
+        "resource": {
+            "resourceType": "Procedure", "id": "beside", "subject": subject,
+            "status": "completed", "code": {"text": "Synthetic procedure"},
+            "performedPeriod": {"start": "2026-02-02"}
+        }
+    }));
+    let composition = received(&serde_json::to_string(&document)?)?;
+    for path in [
+        "Condition.onset",
+        "Condition.abatement",
+        "Procedure.performed",
+    ] {
+        assert!(
+            composition.not_carried().iter().any(|held| held == path),
+            "{path}: {:?}",
+            composition.not_carried()
+        );
+    }
+    Ok(())
+}

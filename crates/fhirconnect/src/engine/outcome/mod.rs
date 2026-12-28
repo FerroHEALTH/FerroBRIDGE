@@ -564,6 +564,12 @@ pub enum Loss {
     /// R4 lets `AllergyIntolerance.code` be "either a positive or a negated/excluded
     /// statement", and words do not say which it is to a program that counts allergies.
     InWords,
+    /// A problem or a medicine that the resource states in words alone, stored in those words
+    /// ([`crate::engine::kept::worded`]).
+    StatedInWords {
+        /// What it is: `problem` or `medicine`.
+        about: String,
+    },
     /// An author of a document who is not its composer: the composition holds one, and
     /// this one as a participation of its context.
     FurtherAuthor,
@@ -620,6 +626,18 @@ pub enum Loss {
 }
 
 impl Loss {
+    /// Whether it is a mapping the run skipped because its marker names the other direction.
+    #[must_use]
+    pub(crate) const fn is_one_way(&self) -> bool {
+        matches!(
+            *self,
+            Self::Skipped {
+                reason: SkipReason::Unidirectional,
+                ..
+            }
+        )
+    }
+
     /// Returns the name of what an update took out of the record and no read showed, `None` for
     /// any other loss.
     #[must_use]

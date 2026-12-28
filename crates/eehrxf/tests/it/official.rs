@@ -216,6 +216,14 @@ fn lines(name: &str, text: &str, mapping: &Mapping) -> Result<Vec<String>, Box<d
     let told = told(&received);
     let plainly: Vec<String> = told.iter().map(|path| plain(path)).collect();
     let mut named = BTreeSet::new();
+    // An entry that is told of at its place is told of whole.
+    for (place, entry) in sent["entry"].as_array().into_iter().flatten().enumerate() {
+        if told.contains(&format!("Bundle.entry[{place}]"))
+            && let Some(url) = entry["fullUrl"].as_str()
+        {
+            named.insert(String::from(url));
+        }
+    }
     for (_, resource) in resources(&sent) {
         if resource["resourceType"] == "Composition" {
             told_entries(resource, "Composition", &told, &mut named);

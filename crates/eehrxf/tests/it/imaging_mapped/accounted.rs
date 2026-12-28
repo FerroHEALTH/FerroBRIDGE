@@ -324,3 +324,84 @@ fn held_uid(value: &Value) -> Option<&str> {
         _ => None,
     }
 }
+
+/// The received report after `edit` of its Bundle.
+fn edited(edit: impl FnOnce(&mut Value)) -> Result<String, Box<dyn Error>> {
+    let mut document: Value = serde_json::from_str(&received_text()?)?;
+    edit(&mut document);
+    Ok(serde_json::to_string(&document)?)
+}
+
+/// Gives the resource of the type `kind` in `document` the `status`.
+fn with_status(document: &mut Value, kind: &str, status: &str) {
+    for entry in document["entry"].as_array_mut().into_iter().flatten() {
+        if entry["resource"]["resourceType"] == kind {
+            entry["resource"]["status"] = status.into();
+        }
+    }
+}
+
+// NOTE: R4 Composition.status is a modifier element (#3630).
+#[test]
+fn a_document_that_claims_less_than_its_report_gives_the_record_its_status()
+-> Result<(), Box<dyn Error>> {
+    let text = edited(|document| {
+        with_status(document, "Composition", "preliminary");
+        with_status(document, "DiagnosticReport", "final");
+    })?;
+    let received = mapping()?.to_openehr(&ReceivedDocument::read(&text)?, &settings())?;
+    let content = serde_json::from_str::<Value>(received.composition())?["content"].to_string();
+    assert!(content.contains("at0075"), "it is preliminary: {content}");
+    assert!(!content.contains("at0076"), "it is not final: {content}");
+
+    let withdrawn = edited(|document| {
+        with_status(document, "Composition", "entered-in-error");
+        with_status(document, "DiagnosticReport", "final");
+    })?;
+    assert!(
+        mapping()?
+            .to_openehr(&ReceivedDocument::read(&withdrawn)?, &settings())
+            .is_err(),
+        "a withdrawn document is no report"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_header_of_a_received_document_is_named() -> Result<(), Box<dyn Error>> {
+    let declared = not_carried(&received_text()?)?;
+    for element in ["status", "type", "date", "title"] {
+        let path = format!("Composition.{element}");
+        assert!(declared.contains(&path), "{path}: {declared:?}");
+    }
+    Ok(())
+}
+
+// NOTE: HL7 Europe Imaging Report 1.0.0-ballot, Bundle-bundle-report-structured: nothing refers to its
+// key images (#3629).
+#[test]
+fn an_image_that_nothing_refers_to_is_named_at_its_place() -> Result<(), Box<dyn Error>> {
+    let mut place = 0;
+    let text = edited(|document| {
+        if let Some(entries) = document["entry"].as_array_mut() {
+            place = entries.len();
+            entries.push(serde_json::json!({
+                "fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-000000003629",
+                "resource": {"resourceType": "Binary", "contentType": "application/pdf"}
+            }));
+        }
+    })?;
+    let received = mapping()?.to_openehr(&ReceivedDocument::read(&text)?, &settings())?;
+    let path = format!("Bundle.entry[{place}]");
+    assert!(
+        received.not_carried().contains(&path),
+        "{:?}",
+        received.not_carried()
+    );
+    let context = serde_json::from_str::<Value>(received.composition())?["context"].to_string();
+    assert!(
+        context.contains(&format!("{path} (Binary)")),
+        "the reader is told: {context}"
+    );
+    Ok(())
+}

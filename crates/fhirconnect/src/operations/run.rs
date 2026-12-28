@@ -32,12 +32,12 @@ use crate::engine::kept::told;
 use crate::engine::kept::turned::Turned;
 use crate::engine::kept::turned::turned;
 use crate::engine::kept::unfit::unfit;
+use crate::engine::kept::worded;
 use crate::engine::origin::Origin;
 use crate::engine::origin::SourceItem;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::Outcome;
-use crate::engine::outcome::SkipReason;
 use crate::engine::outcome::Warning;
 use crate::engine::seam::BundleReferences;
 use crate::engine::seam::Seams;
@@ -46,6 +46,7 @@ use crate::engine::traverse;
 use crate::engine::traverse::defaults::Defaults;
 use crate::engine::traverse::defaults::language_code;
 use crate::engine::traverse::error::EngineError;
+use crate::operations::consistent;
 use crate::operations::contract::CompositionPayload;
 use crate::operations::contract::Format;
 use crate::operations::contract::ToFhirRequest;
@@ -268,8 +269,13 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
         }
     }
     refuse_duplicates(&targets)?;
+    // NOTE: no specification governs this: our own design; a mapping that runs into openEHR alone
+    // loses nothing on the way out, and what no other one reads is declared as `Loss::Unread`.
     for (_, _, outcome) in &occurrences {
-        let told = outcome.warnings().iter().filter(|loss| !runs_inward(loss));
+        let told = outcome
+            .warnings()
+            .iter()
+            .filter(|warning| !warning.loss().is_one_way());
         warnings.extend(told.cloned());
     }
     let source = match composition_uid(&composition) {
@@ -300,21 +306,6 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
     })
 }
 
-/// Returns whether `warning` says only that a mapping runs into openEHR alone.
-///
-/// Such a mapping loses nothing on the way out, so a reader is not told of it: an
-/// element of the composition no other mapping reads is declared as
-/// [`Loss::Unread`]. No specification governs this: our own design.
-const fn runs_inward(warning: &Warning) -> bool {
-    matches!(
-        *warning.loss(),
-        Loss::Skipped {
-            reason: SkipReason::Unidirectional,
-            ..
-        }
-    )
-}
-
 /// Refuses an answer in which two resources take one `<type>/<id>`.
 ///
 /// # Errors
@@ -331,6 +322,12 @@ fn refuse_duplicates(targets: &[String]) -> Result<(), OperationError> {
     }
     Ok(())
 }
+
+/// The `Bundle.type` of a document.
+const DOCUMENT: &str = "document";
+
+/// The type of a report.
+const REPORT: &str = "DiagnosticReport";
 
 /// Runs `$toopenehr`: one FHIR Bundle to one openEHR composition.
 ///
@@ -404,7 +401,9 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         &document,
         program,
     )?;
-    let (document, referrer, unlisted) = with_its_report(program, &mut addressed, document)?;
+    let is_document = request.bundle().r#type.value.as_deref() == Some(DOCUMENT);
+    let (document, referrer, unlisted) =
+        with_its_report(program, (&mut addressed, is_document), document)?;
     let labels = label_losses(request.bundle(), &addressed)?;
     let mut references = BundleReferences::new(addressed, seams.references());
     if let Some(full_url) = referrer {
@@ -448,6 +447,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     let answer = ToOpenehrResponse::new(serialized);
     let mut warnings = told::beside(outcome.warnings(), &document, outcome.arrived());
     warnings.extend(corrected(&document, &entry, outcome.arrived()));
+    warnings.extend(worded::of_a_run(&document, &entry, outcome.arrived()));
     warnings.extend(unlisted);
     warnings.extend(labels);
     let response = match issues::of_warnings(&warnings) {
@@ -471,9 +471,11 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
 ///
 /// A laboratory document of HL7 Europe gets its report and its results joined first
 /// ([`reports::join`]).
+/// A report that is mapped itself is held to the status of the document it stands in
+/// ([`consistent::with_the_document`]).
 fn with_its_report(
     program: &Program,
-    entries: &mut [(Option<String>, Value)],
+    (entries, is_document): (&mut [(Option<String>, Value)], bool),
     document: Value,
 ) -> Result<(Value, Option<String>, Vec<Warning>), OperationError> {
     let Some(at) = entries.iter().position(|(_, held)| *held == document) else {
@@ -482,6 +484,9 @@ fn with_its_report(
     let mut unlisted = Vec::new();
     if program.profile().url().as_str() == reports::COMPOSITION {
         unlisted = reports::join(entries, at)?;
+    }
+    if is_document && program.resource().as_str() == REPORT {
+        unlisted.extend(consistent::with_the_document(entries, at)?);
     }
     Ok(match entries.get(at) {
         Some((full_url, joined)) => (joined.clone(), full_url.clone(), unlisted),

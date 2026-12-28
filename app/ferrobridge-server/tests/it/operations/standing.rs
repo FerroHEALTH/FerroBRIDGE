@@ -187,3 +187,146 @@ fn a_device_statement_that_does_not_stand_is_refused_and_named() -> Result<(), B
     }
     Ok(())
 }
+
+/// A visit.
+fn visit() -> Value {
+    json!({
+        "resourceType": "Encounter",
+        "meta": {"profile": ["http://hl7.eu/fhir/hdr/StructureDefinition/encounter-eu-hdr"]},
+        "class": {
+            "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "IMP"
+        },
+        "period": {"start": "2026-09-01T08:00:00Z", "end": "2026-09-03T12:00:00Z"},
+        "subject": {"reference": "Patient/p-1"}
+    })
+}
+
+/// A plan.
+fn plan() -> Value {
+    json!({
+        "resourceType": "CarePlan",
+        "meta": {"profile": ["http://hl7.eu/fhir/hdr/StructureDefinition/carePlan-eu-hdr"]},
+        "intent": "plan",
+        "title": "Synthetic pacemaker plan",
+        "description": "Synthetic exercises",
+        "period": {"start": "2026-07-01T00:00:00Z"},
+        "subject": {"reference": "Patient/p-1"}
+    })
+}
+
+/// R4 encounter-status: a `planned` visit "has not yet started", and a `cancelled` one
+/// "has ended before it has begun".
+#[test]
+fn a_visit_that_did_not_take_place_is_refused_and_named() -> Result<(), Box<dyn Error>> {
+    for status in ["planned", "cancelled", "entered-in-error"] {
+        refused_for(mapped(visit(), status)?, "Encounter.status", status)?;
+    }
+    for status in [
+        "arrived",
+        "triaged",
+        "in-progress",
+        "onleave",
+        "finished",
+        "unknown",
+    ] {
+        let stored = mapped(visit(), status)?
+            .map_err(|error| format!("{status}: {}", ferrohealth_server::run::chain(&error)))?;
+        let composition = stored.composition.to_string();
+        assert!(
+            composition.contains("2026-09-01"),
+            "{status}: {composition}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_plan_that_does_not_stand_is_refused_and_named() -> Result<(), Box<dyn Error>> {
+    for status in [
+        "draft",
+        "on-hold",
+        "revoked",
+        "completed",
+        "entered-in-error",
+    ] {
+        refused_for(mapped(plan(), status)?, "CarePlan.status", status)?;
+    }
+    for status in ["active", "unknown"] {
+        assert!(mapped(plan(), status)?.is_ok(), "{status} is stored");
+    }
+    let mut proposed = plan();
+    proposed["intent"] = json!("proposal");
+    refused_for(mapped(proposed, "active")?, "CarePlan.intent", "proposal")
+}
+
+/// R4 `extensibility.html` §2.4.1.2.
+#[test]
+fn a_visit_and_a_plan_with_a_modifier_extension_are_refused() -> Result<(), Box<dyn Error>> {
+    for (mut resource, status, kind) in [
+        (visit(), "finished", "Encounter"),
+        (plan(), "active", "CarePlan"),
+    ] {
+        resource["modifierExtension"] =
+            json!([{"url": "https://example.org/unless", "valueCode": "synthetic"}]);
+        let element = format!("{kind}.modifierExtension[0]");
+        refused_for(mapped(resource, status)?, &element, kind)?;
+    }
+    Ok(())
+}
+
+/// A problem whose name is `code`.
+fn problem(code: &Value) -> Value {
+    json!({
+        "resourceType": "Condition",
+        "meta": {"profile": ["http://hl7.eu/fhir/base/StructureDefinition/condition-eu-core"]},
+        "code": code,
+        "subject": {"reference": "Patient/p-1"}
+    })
+}
+
+/// A statement of a medicine whose name is `code`.
+fn medicine(code: &Value) -> Value {
+    json!({
+        "resourceType": "MedicationStatement",
+        "meta": {"profile": [
+            "http://hl7.eu/fhir/base/StructureDefinition/medicationStatement-eu-core"
+        ]},
+        "status": "active",
+        "contained": [{"resourceType": "Medication", "id": "medicine", "code": code}],
+        "medicationReference": {"reference": "#medicine"},
+        "subject": {"reference": "Patient/p-1"}
+    })
+}
+
+/// The words "No known medication" are no medicine and stand in the record as one (#3641).
+#[test]
+fn a_problem_and_a_medicine_in_words_are_stored_and_told() -> Result<(), Box<dyn Error>> {
+    let words = json!({"text": "No known synthetic item"});
+    let coded = json!({
+        "coding": [{"system": "http://snomed.info/sct", "code": "73211009"}],
+        "text": "Synthetic item"
+    });
+    for (code, count) in [(&words, 1), (&coded, 0)] {
+        for (resource, path) in [
+            (problem(code), "Condition.code"),
+            (medicine(code), "MedicationStatement.medication"),
+        ] {
+            let stored = run(&resource)?.map_err(|error| ferrohealth_server::run::chain(&error))?;
+            let composition = stored.composition.to_string();
+            assert!(
+                composition.contains("ynthetic item"),
+                "{path}: {composition}"
+            );
+            let told: Vec<_> = (stored.warnings.iter())
+                .filter(|warning| matches!(*warning.loss(), Loss::StatedInWords { .. }))
+                .map(|warning| (warning.location().fhir(), warning.to_string()))
+                .collect();
+            assert_eq!(count, told.len(), "{path}: {told:?}");
+            for (at, said) in told {
+                assert_eq!(Some(path), at);
+                assert!(!said.contains("synthetic"), "a value is told: {said}");
+            }
+        }
+    }
+    Ok(())
+}

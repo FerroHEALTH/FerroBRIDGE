@@ -271,14 +271,7 @@ fn a_received_unverified_report_is_never_sent_on_as_final() -> Result<(), Box<dy
         (ECG_CONTEXT, electrocardiogram(), ecg),
         (SPIROMETRY_CONTEXT, spirometry(), &["status", "conclusion"]),
     ] {
-        for status in [
-            "registered",
-            "partial",
-            "preliminary",
-            "cancelled",
-            "entered-in-error",
-            "unknown",
-        ] {
+        for status in ["registered", "partial", "preliminary", "unknown"] {
             let kept = received_as(
                 context,
                 &sent,
@@ -454,5 +447,37 @@ fn a_device_interpretation_keeps_its_id_when_the_one_before_it_is_removed()
         !after.contains(removed),
         "{removed} names another: {after:?}"
     );
+    Ok(())
+}
+
+// NOTE: R4 conformance-rules.html §2.1.0.4: no receiver ignores a modifier element, and the archetype
+// has no place for the status of a report that was taken back (#3599).
+#[test]
+fn a_received_report_that_was_taken_back_is_refused_and_named() -> Result<(), Box<dyn Error>> {
+    for (context, sent) in [
+        (ECG_CONTEXT, electrocardiogram()),
+        (SPIROMETRY_CONTEXT, spirometry()),
+    ] {
+        for status in ["cancelled", "entered-in-error"] {
+            let refused = received_as(
+                context,
+                &sent,
+                "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e210",
+                |report| report["status"] = Value::from(status),
+            )
+            .err()
+            .ok_or_else(|| format!("{context}, {status}: refused"))?;
+            let mut said = refused.to_string();
+            let mut cause = refused.source();
+            while let Some(error) = cause {
+                said = format!("{said}: {error}");
+                cause = error.source();
+            }
+            assert!(
+                said.contains("DiagnosticReport.status"),
+                "{context}, {status}: {said}"
+            );
+        }
+    }
     Ok(())
 }

@@ -23,6 +23,7 @@ use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::lens::party_ref::NAMESPACE;
 use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::outcome::Warning;
+use fhirconnect::engine::seam::NoReferenceSource;
 use fhirconnect::engine::traverse::error::EngineError;
 use http::HeaderMap;
 use http::StatusCode;
@@ -542,7 +543,11 @@ async fn prepared(
         inbound.document(),
     )
     .await?;
-    let losses = meaning::losses(inbound.document(), &built, (&missing, None));
+    let losses = meaning::losses(
+        (inbound.document(), &NoReferenceSource),
+        &built,
+        (&missing, None),
+    );
     Ok(Prepared {
         party: built.into_value(),
         document: inbound.document().clone(),
