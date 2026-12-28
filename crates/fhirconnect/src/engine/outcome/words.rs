@@ -88,7 +88,7 @@ impl fmt::Display for Loss {
             ),
             Self::LeftOut { ref about } => write!(
                 f,
-                "the update leaves this status out, so the {about} is no longer in the record: send the status to keep it"
+                "the update leaves this element out, so the {about} is no longer in the record: send the element to keep it"
             ),
             Self::Unseen { ref about } => write!(
                 f,

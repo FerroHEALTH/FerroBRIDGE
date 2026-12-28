@@ -404,7 +404,8 @@ impl Merge<'_> {
     /// Returns the element of the resource that the update changes and that stands for the element
     /// at `path` with others, or that a row writes it from, when it is one concept, such as a
     /// status: its parts were said together. A read gives no status of a refuted illness, so one
-    /// that is stated now counts too.
+    /// that is stated now is a change by itself: what it maps to reads without one as well while
+    /// the illness stays refuted, and its old parts would win once it is confirmed.
     fn said_as(&self, path: &str) -> Option<&str> {
         let rows = self.mapped.paths.iter();
         let rows = rows.filter(|(row, _)| rest_of(row, path).is_some());
@@ -416,7 +417,11 @@ impl Merge<'_> {
             let is_coded = |resource| {
                 member(resource, element).is_some_and(|(_, value)| value.get("coding").is_some())
             };
-            (is_coded(self.read) || is_coded(self.document)) && self.changes(element)
+            if is_coded(self.read) {
+                self.changes(element)
+            } else {
+                is_coded(self.document)
+            }
         })
     }
 

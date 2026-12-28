@@ -63,6 +63,9 @@ use super::refusal::store_refusal;
 use super::replace::Part;
 use super::several::Several;
 
+/// The resource whose results share one entry of the record.
+const REPORT: &str = "DiagnosticReport";
+
 /// Returns the consumed-source key of one resource: its `resourceType`, `id`
 /// and `meta.versionId`, or nothing when it has no `id`.
 pub(super) fn resource_source(inbound: &Inbound) -> Option<SourceVersion> {
@@ -409,14 +412,21 @@ impl Ingest<'_> {
     ///
     /// A `reference` mapping writes such a resource into the entry of the one that refers to it
     /// (FHIRconnect v1.0.0 `types-of-mappings/concept-type/concept-mappings.adoc`). A contained
-    /// one is judged with the resource itself. No specification says what becomes of the entry
-    /// of a Bundle that holds one: our own design.
+    /// one is judged with the resource itself. A program that reads a report answers none: the
+    /// results and the specimens of a report stay entries that no mapping takes on its own, since
+    /// its results have a check of their own ([`fhirconnect::engine::kept::unfit`]) and a member of
+    /// a panel cannot be held against what is read back. No specification says what becomes of the
+    /// entry of a Bundle that holds one: our own design.
     fn entered_by(
         &self,
         program: &Loaded,
         built: &fhirconnect::engine::outcome::Outcome<CanonicalComposition>,
     ) -> Vec<(String, fhir_types::codec::Value)> {
         let mut types = fhirconnect::engine::kept::entered::entered(program.program());
+        let own = program.program().resource();
+        if own.as_str() == REPORT || types.iter().any(|kind| kind.as_str() == REPORT) {
+            return Vec::new();
+        }
         types.retain(|kind| !self.programs.supports(kind.as_str()));
         let arrived: BTreeSet<&str> = built
             .arrived()

@@ -329,7 +329,9 @@ one number, so compare `system` and `value`.
 
 Coming in, a `MedicationStatement.basedOn` gives the order its number only when its `type` is
 `MedicationRequest`. One that names a care plan, or does not say what it names, is not stored, and the
-answer says so.
+answer says so. An update that leaves `basedOn` out takes the number out of the record, and the answer names
+it with `Prefer: return=OperationOutcome`: send `basedOn` back as you read it. A `uid` that comes back is
+not stored as a number.
 
 A client that keeps medicines by id finds what became of one as follows. Search for the medicines of
 the patient again, and compare by `id`:
@@ -1022,7 +1024,7 @@ answer then says nothing of it.
 |---|---|
 | changes something else in the entry | it stays, and one line of the answer names all of it, so that a person can check that it is still true |
 | takes a part out, such as a reaction | it goes with that part |
-| makes the entry about something else, such as another diagnosis or another medicine | it goes, with the number of the order: what was said of the one is not said of the other |
+| makes the entry about something else, such as another diagnosis or another medicine | it goes: what was said of the one is not said of the other |
 | gives a new dosage | the old amount of a day, the directions for a machine, the specific directions and the reason for the dose go |
 | gives another status, or leaves it out | every part of the status that stood goes with it, such as "active" beside a recurrence |
 | changes anything | the day the entry was last updated goes. The day of its next review stays |
