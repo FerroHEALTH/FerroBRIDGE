@@ -9,6 +9,7 @@ use std::error::Error;
 
 use serde_json::{Value, json};
 
+use super::pending::listing;
 use super::statuses::told;
 use super::{CHLORIDE, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM};
 use crate::operations::hl7v2_laboratory::nodes;
@@ -155,6 +156,46 @@ async fn a_first_remark_in_a_repeat_stands_beside_the_sentence_on_the_time()
     let (held, read) = laboratory.remarks().await?;
     assert_eq!(2, held.len(), "{held:?}");
     assert_eq!(vec!["Sample haemolysed"], read);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_remark_outlives_a_dispute_and_a_correction_that_say_nothing_of_it()
+-> Result<(), Box<dyn Error>> {
+    // It begins as the sentence of the bridge on the time does.
+    let remark = "The sender did not state when the specimen was taken. The ward says at noon.";
+    let Some((laboratory, _queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    let first = Oru {
+        collected: "",
+        ..PANEL
+    };
+    let disputes = Oru {
+        control: "ORU-2",
+        minute: 20,
+        results: &[(POTASSIUM, "4.5", "F"), (CHLORIDE, "101", "F")],
+        ..first
+    };
+    let settles = Oru {
+        control: "ORU-3",
+        minute: 30,
+        collected: "",
+        ..CORRECTED
+    };
+    // Each with the remarks of the record and those a client reads.
+    for (message, held, read) in [
+        (remarked(first, remark), 2, 1),
+        (remarked(disputes, ""), 3, 2),
+        (remarked(settles, ""), 2, 1),
+    ] {
+        laboratory.took(&message).await?;
+        let (stands, notes) = laboratory.remarks().await?;
+        assert_eq!((held, read), (stands.len(), notes.len()), "{stands:?}");
+        for one in [&stands, &notes] {
+            assert!(one.iter().any(|text| text == remark), "{one:?}");
+        }
+    }
     Ok(())
 }
 

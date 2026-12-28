@@ -113,7 +113,9 @@ mappings:
 
         # The sentence is a row on the comment itself, so it takes a comment of its own and the row
         # `remark` writes the ones after it: a manual path below the event would share the first with it.
+        # Nothing reads it back: the name of the event says the same to `timeNotStated`.
         - name: "timeNotStatedComment"
+          unidirectional: "fhir->openehr"
           with:
             fhir: "$resource"
             openehr: "data[at0003]/items[at0101]"
@@ -121,18 +123,8 @@ mappings:
             targetRoot: "$resource"
             targetAttribute: "effective"
             operator: "empty"
-          openehrCondition:
-            targetRoot: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
-            targetAttribute: "value"
-            operator: "one of"
-            criteria: "The sender did not state when the specimen was taken. The time in this record is the latest it can be."
           manual:
             - name: "notStated"
-              openehrCondition:
-                targetRoot: "$openehrRoot"
-                targetAttribute: "value"
-                operator: "one of"
-                criteria: "The sender did not state when the specimen was taken. The time in this record is the latest it can be."
               openehr:
                 - path: "value"
                   value: "The sender did not state when the specimen was taken. The time in this record is the latest it can be."
