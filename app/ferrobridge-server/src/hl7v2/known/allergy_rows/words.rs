@@ -129,8 +129,8 @@ mod tests {
         let both = [words.clone(), real];
         assert_eq!(expected("AL1^2^3"), of(&both, vec![written("a-1", 2)]));
         assert_eq!(expected("AL1^1^3"), of(&both, vec![written("a-2", 1)]));
-        assert!(of(&both, Vec::new()).is_empty(), "nothing is new");
-        assert!(of(&[words], vec![written("a-1", 1)]).is_empty(), "alone");
+        assert_eq!(0, of(&both, Vec::new()).len(), "nothing is new");
+        assert_eq!(0, of(&[words], vec![written("a-1", 1)]).len(), "alone");
     }
 
     #[test]
@@ -141,12 +141,18 @@ mod tests {
             ..stands("a-2", "7980", true)
         };
         let twice = stands("a-3", "NKDA", false);
-        assert!(of(&[words, deleted, twice], vec![written("a-1", 1)]).is_empty());
+        assert_eq!(
+            0,
+            of(&[words, deleted, twice], vec![written("a-1", 1)]).len()
+        );
     }
 
     #[test]
     fn two_allergens_that_are_known_ask_nothing() {
         let held = [stands("a-1", "7980", true), stands("a-2", "91935009", true)];
-        assert!(of(&held, vec![written("a-1", 1), written("a-2", 2)]).is_empty());
+        assert_eq!(
+            0,
+            of(&held, vec![written("a-1", 1), written("a-2", 2)]).len()
+        );
     }
 }

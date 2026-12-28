@@ -259,7 +259,7 @@ impl<'f> Settling<'f> {
         let is_marked = |one: &HeldBack| one.entry().is_some_and(|entry| showing.contains(entry));
         let told = held.results.iter();
         let told = told.map(|one| (one.refused(), is_marked(one))).collect();
-        let disputes = Box::new(Disputed {
+        let whole = Box::new(Disputed {
             held: held.results,
             told,
             by_row,
@@ -268,8 +268,8 @@ impl<'f> Settling<'f> {
             is_shown: false,
         });
         match &mut refused {
-            Unsettled::Refused(refusal) => refusal.disputed = Some(disputes),
-            Unsettled::Unstorable(_, disputed) => *disputed = Some(disputes),
+            Unsettled::Refused(refusal) => refusal.disputed = Some(whole),
+            Unsettled::Unstorable(_, disputed) => *disputed = Some(whole),
             Unsettled::Upstream(_) | Unsettled::State(_) => {}
         }
         refused
