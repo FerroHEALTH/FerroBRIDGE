@@ -9,11 +9,9 @@ use ferrobridge_hl7v2::decode::{self, Charset};
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::Message;
 use ferrobridge_server::hl7v2::visit::moments::time_items;
-use ferrobridge_server::hl7v2::visit::plan::{
-    Plan, Refusal, after_the_end, decide, keeps_its_start,
-};
+use ferrobridge_server::hl7v2::visit::plan::{Plan, Refusal, after_the_end, decide};
 use ferrobridge_server::hl7v2::visit::read::{
-    Edit, NoVisit, Said, Trigger, Unreadable, number, renumbered, said, trigger,
+    Edit, NoVisit, Said, Trigger, Unreadable, number, said, trigger,
 };
 use ferrobridge_server::identity::placed::Issuer;
 use ferrobridge_server::identity::visit::{Holds, Standing, TimeSource, VisitField, VisitRecord};
@@ -33,7 +31,7 @@ pub(super) struct Adt<'a> {
     /// EVN-6, when it occurred.
     pub(super) occurred: &'a str,
     /// PV1-2, the patient class.
-    class: &'a str,
+    pub(super) class: &'a str,
     /// PV1-3, the place.
     place: &'a str,
     /// PV1-19, the visit number.
@@ -175,8 +173,8 @@ fn each_visit_trigger_is_read_and_no_other_message() -> Result<(), Box<dyn Error
         ("A03", Some(Trigger::Discharge)),
         ("A04", Some(Trigger::Open)),
         ("A05", None),
-        ("A06", Some(Trigger::Reclass)),
-        ("A07", Some(Trigger::Reclass)),
+        ("A06", Some(Trigger::Reclass { admits: true })),
+        ("A07", Some(Trigger::Reclass { admits: false })),
         ("A08", Some(Trigger::Update)),
         ("A11", Some(Trigger::CancelOpen)),
         ("A12", Some(Trigger::CancelTransfer)),
@@ -573,13 +571,13 @@ fn a_death_has_its_time_or_none_and_is_taken_back() -> Result<(), Box<dyn Error>
 }
 
 /// The times of `record`, its start and its end.
-fn period(record: Option<&VisitRecord>) -> (Option<&str>, Option<&str>) {
+pub(super) fn period(record: Option<&VisitRecord>) -> (Option<&str>, Option<&str>) {
     let text = |field| Some(record?.times.of(field)?.text.as_str());
     (text(VisitField::Start), text(VisitField::End))
 }
 
 /// Every order `messages` can arrive in.
-fn orders(messages: &[Said]) -> Vec<Vec<Said>> {
+pub(super) fn orders(messages: &[Said]) -> Vec<Vec<Said>> {
     if messages.len() < 2 {
         return vec![messages.to_vec()];
     }
@@ -596,13 +594,13 @@ fn orders(messages: &[Said]) -> Vec<Vec<Said>> {
 }
 
 /// The hours as the visit holds them.
-const AT_NINE: &str = "2026-03-01T09:00:00+00:00";
-const AT_TEN: &str = "2026-03-01T10:00:00+00:00";
+pub(super) const AT_NINE: &str = "2026-03-01T09:00:00+00:00";
+pub(super) const AT_TEN: &str = "2026-03-01T10:00:00+00:00";
 const AT_NOON: &str = "2026-03-01T12:00:00+00:00";
 
 /// The hour of a second discharge.
-const FIVE: &str = "20260301170000+0000";
-const AT_FIVE: &str = "2026-03-01T17:00:00+00:00";
+pub(super) const FIVE: &str = "20260301170000+0000";
+pub(super) const AT_FIVE: &str = "2026-03-01T17:00:00+00:00";
 
 #[test]
 fn an_admission_after_an_arrival_leaves_the_start_at_the_arrival() -> Result<(), Box<dyn Error>> {
@@ -812,61 +810,5 @@ fn an_end_before_the_start_is_refused_and_a_day_alone_is_the_whole_day()
     }
     .said("A03")?;
     assert_eq!(Err(Refusal::EndsBeforeStart), decide(None, &both));
-    Ok(())
-}
-
-/// A04 in the emergency department, A06 to a ward, and an A07 back (#3247).
-#[test]
-fn an_admitted_outpatient_changes_class_and_ward_and_keeps_the_start() -> Result<(), Box<dyn Error>>
-{
-    let arrived = Adt {
-        class: "E",
-        ..at(NINE, "ED")
-    };
-    let admitted = Adt {
-        admitted: TEN,
-        ..at(TEN, "W1")
-    };
-    let released = Adt {
-        class: "O",
-        ..at(ELEVEN, "CLINIC")
-    };
-    let first = [arrived.said("A04")?, admitted.said("A06")?];
-    let (record, plan) = run(&first)?;
-    let Plan::Change { edits, .. } = plan else {
-        return Err(format!("a change, not {plan:?}").into());
-    };
-    assert_eq!(Some(&Edit::Take), edits.get(&VisitField::Class));
-    assert_eq!(Some(&Edit::Take), edits.get(&VisitField::Place));
-    assert_eq!(None, edits.get(&VisitField::Start), "the visit goes on");
-    let record = record.ok_or("the visit")?;
-    assert!(keeps_its_start(&record, &admitted.said("A06")?));
-    assert!(!keeps_its_start(&record, &at(TEN, "W1").said("A06")?));
-    let (_, plan) = run(&[first[0].clone(), first[1].clone(), released.said("A07")?])?;
-    let Plan::Change { edits, .. } = plan else {
-        return Err(format!("a change, not {plan:?}").into());
-    };
-    assert_eq!(Some(&Edit::Take), edits.get(&VisitField::Class));
-    Ok(())
-}
-
-#[test]
-fn a_visit_that_gets_another_number_is_known_by_its_mrg() -> Result<(), Box<dyn Error>> {
-    // MRG-3 is the prior account and MRG-5 the prior visit; the visit is V-1.
-    for (prior, expected) in [
-        ("MRG|PAT-0002||V-1", None),
-        ("MRG|PAT-0002||V-0", Some(3)),
-        ("MRG|PAT-0002||ACC-0||V-1", None),
-        ("MRG|PAT-0002||||V-0", Some(5)),
-        ("MRG|PAT-0002", None),
-    ] {
-        let text = format!(
-            "MSH|^~\\&|ADMIT|NORTHHOSP|EHR|SOUTH|{NINE}||ADT^A06|MSG-1|P|2.4\rPID|1\r{prior}\rPV1|1|I{}V-1",
-            "|".repeat(17)
-        );
-        let decoded = decode::decode(text.as_bytes(), Charset::Ascii)?;
-        let message = ferrobridge_hl7v2::parse::lex::lex(&decoded.text, decoded.charset)?.message;
-        assert_eq!(expected, renumbered(&message), "{prior}");
-    }
     Ok(())
 }

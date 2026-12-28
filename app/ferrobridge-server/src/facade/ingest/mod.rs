@@ -38,7 +38,7 @@ pub(crate) mod single;
 pub mod standing;
 mod transaction;
 pub mod trial;
-mod whose;
+pub mod whose;
 pub mod withdrawal;
 
 use plan::{Mapped, Mapping, Partition, Pending, Placed, Recorded, Scope, Standing};

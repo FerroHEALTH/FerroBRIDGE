@@ -21,6 +21,7 @@ use super::allergy_words::Word;
 use super::{Settling, Stands, Unsettled, away_from, row, stands};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
+use crate::facade::ingest::whose::Touch;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, UnmappedEntries};
 use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::exchange::Run;
@@ -83,8 +84,12 @@ pub(super) async fn unless_undecided(
     let Some(container) = container.and_then(|id| HierObjectId::new(id).ok()) else {
         return Ok(fate);
     };
-    let judged = match (ingest.changeable(&container).await, patient) {
-        (Ok(()), Some(patient)) => ingest.is_of_the_patient(patient, &container).await,
+    let (listed, what) = match fate {
+        Fate::Deleted(_) => (ingest.decided(&container).await, Touch::Withdrawal),
+        _ => (ingest.changeable(&container).await, Touch::Change),
+    };
+    let judged = match (listed, patient) {
+        (Ok(()), Some(patient)) => ingest.is_of_the_patient(patient, (&container, what)).await,
         (judged, _) => judged,
     };
     match judged {

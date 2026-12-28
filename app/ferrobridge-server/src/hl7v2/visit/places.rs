@@ -331,7 +331,9 @@ pub fn admits_again(record: &VisitRecord, said: &Said) -> bool {
     let is_admitted_since = match said.edits.get(&VisitField::Start) {
         Some(Edit::Time { text, source }) if *source == TimeSource::Stated => {
             let known = record.times.start();
-            known.is_none_or(|start| start.text != *text) && is_after(text)
+            known.is_none_or(|start| start.text != *text)
+                && !record.times.is_admission(text)
+                && is_after(text)
         }
         _ => false,
     };

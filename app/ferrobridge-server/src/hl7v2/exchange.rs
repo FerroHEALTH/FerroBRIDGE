@@ -126,8 +126,11 @@ impl Ready {
     ) -> Ingest<'a> {
         let mut contents = self.beside.contents();
         contents.extend(known::allergies::contents(&self.allergies));
-        if let Some(position) = visit.and_then(stored::Due::position) {
-            contents.extend(untold::as_sent(message).map(|sent| (position, sent)));
+        if let Some(visit) = visit
+            && let Some(position) = visit.position()
+        {
+            let sent = untold::as_sent(message, visit.states_admission());
+            contents.extend(sent.map(|sent| (position, sent)));
         }
         let ingest = facade
             .ingest_under(client, &self.settings)

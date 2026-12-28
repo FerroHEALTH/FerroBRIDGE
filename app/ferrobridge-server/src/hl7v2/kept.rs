@@ -18,6 +18,7 @@ use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused};
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::correction;
+use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::death::Outcome;
 use crate::hl7v2::exchange::{Ready, Run, alone, local, references_of, registered};
 use crate::hl7v2::known;
@@ -223,6 +224,17 @@ impl Face {
                 // A number its sender used before is the first fault, whatever the message says.
                 let judged = ingest.unused_number(key).await;
                 judged.map_err(Settled::Refused)?;
+            }
+        }
+        if let Some((_, _, patient)) = of_kind(&ready.bundle, "Patient").first()
+            && let Err(refused) = ingest.touches_only_its_own(patient).await
+        {
+            let is_known = match key {
+                Some(key) => repeated || self.stored_before(&ready.bundle, key).await?,
+                None => false,
+            };
+            if !is_known {
+                return Err(Settled::Refused(refused));
             }
         }
         let mut known = known.map_err(|unsettled| match unsettled {

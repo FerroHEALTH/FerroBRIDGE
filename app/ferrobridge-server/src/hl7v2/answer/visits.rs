@@ -52,7 +52,11 @@ pub(super) fn of_visit(fault: &stored::Fault) -> (Code, Vec<Error>) {
         stored::Fault::Refused(Refusal::Renumbered(field)) => (Code::Error, Some(("MRG", *field))),
         stored::Fault::Refused(Refusal::Unplaced) => (Code::Error, Some(("PV1", 3))),
         stored::Fault::Refused(
-            Refusal::Cancelled | Refusal::ChangedSince | Refusal::Ended | Refusal::Shared,
+            Refusal::Cancelled
+            | Refusal::ChangedSince
+            | Refusal::AdmittedSince
+            | Refusal::Ended
+            | Refusal::Shared,
         )
         | stored::Fault::Gone
         | stored::Fault::OtherPatient => (Code::Error, Some(("PV1", 19))),
@@ -79,6 +83,10 @@ pub(super) fn reason_of_visit(fault: &stored::Fault) -> Option<(&'static str, &'
         stored::Fault::Refused(Refusal::ChangedSince) => Some((
             "visit-changed-since",
             "the message cancels a visit that a later message changed: check at the sender whether the visit took place",
+        )),
+        stored::Fault::Refused(Refusal::AdmittedSince) => Some((
+            "visit-admitted-since",
+            "an A11 withdraws the whole visit, and the patient of this one arrived before they were admitted (A06): send an A07 for an admission that did not take place, and an A11 after it only when the patient never came. When the visit is no longer in the record, send the arrival again",
         )),
         stored::Fault::Refused(Refusal::EndsBeforeStart) => Some((
             "visit-ends-before-start",

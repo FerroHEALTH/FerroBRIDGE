@@ -27,7 +27,10 @@ pub enum Trigger {
     /// A08: something about the patient or the visit changed.
     Update,
     /// A06 and A07: an outpatient was admitted, or an inpatient became an outpatient.
-    Reclass,
+    Reclass {
+        /// Whether the patient was admitted (A06).
+        admits: bool,
+    },
     /// A11: the A01 or A04 is cancelled.
     CancelOpen,
     /// A12: the A02 is cancelled.
@@ -157,7 +160,8 @@ pub fn trigger(message: &Message) -> Option<Trigger> {
         "A01" | "A04" => Some(Trigger::Open),
         "A02" => Some(Trigger::Transfer),
         "A03" => Some(Trigger::Discharge),
-        "A06" | "A07" => Some(Trigger::Reclass),
+        "A06" => Some(Trigger::Reclass { admits: true }),
+        "A07" => Some(Trigger::Reclass { admits: false }),
         "A08" => Some(Trigger::Update),
         "A11" => Some(Trigger::CancelOpen),
         "A12" => Some(Trigger::CancelTransfer),
@@ -183,19 +187,20 @@ pub(super) fn is_not_taken(message: &Message) -> bool {
 /// Returns the field of MRG that gives the visit of `message` another number before.
 ///
 /// It is the prior visit (MRG-5), or the prior account (MRG-3) when that is the number of
-/// neither the visit (PV1-19) nor its account (PID-18).
+/// neither the visit (PV1-19) nor its account (PID-18). `is_known` says that the bridge
+/// holds a visit under PV1-19: the message is about that one then, whatever its account was.
 // NOTE: HL7 v2.5.1 §3.3.6: "If an MRG segment is included, the MRG-3 ... contains the old
 // account number", and PID-18 the new one.
 #[must_use]
-pub fn renumbered(message: &Message) -> Option<usize> {
+pub fn renumbered(message: &Message, is_known: bool) -> Option<usize> {
     let of = |id: &str, field: usize| segment(message, id).and_then(|one| one.text(field));
     let visit = of("PV1", 19);
     if let Some(prior) = of("MRG", 5) {
         return (Some(prior) != visit).then_some(5);
     }
-    let prior = of("MRG", 3)?;
-    let is_known = [visit, of("PID", 18)].contains(&Some(prior));
-    (!is_known).then_some(3)
+    let prior = of("MRG", 3).filter(|_| !is_known)?;
+    let is_its_own = [visit, of("PID", 18)].contains(&Some(prior));
+    (!is_its_own).then_some(3)
 }
 
 /// Returns the visit number of `message` with who assigned it.

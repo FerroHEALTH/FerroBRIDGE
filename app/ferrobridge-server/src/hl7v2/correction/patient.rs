@@ -17,6 +17,7 @@ use super::sent::Sent;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::Ingest;
+use crate::facade::ingest::whose::Touch;
 use crate::hl7v2::exchange::Run;
 use crate::identity::FhirResourceId;
 use crate::identity::placed::Digest;
@@ -110,6 +111,30 @@ pub(super) async fn awaits(
         .came_under_another(patient, container)
         .await
         .map_err(Unsettled::Upstream)
+}
+
+/// Refuses to do `what` to the composition `container`, which stands in the record of the
+/// patient of `bundle` and may be of another person since a merge was undone.
+///
+/// # Errors
+///
+/// Returns that refusal, and those of a store or an identity source that does not
+/// answer.
+pub(super) async fn is_its_own(
+    (ingest, bundle): (&Ingest<'_>, &Value),
+    (container, what): (&HierObjectId, Touch),
+) -> Result<(), Unsettled> {
+    let listed = match what {
+        Touch::Change => ingest.changeable(container).await,
+        Touch::Withdrawal => ingest.decided(container).await,
+    };
+    listed.map_err(Unsettled::Upstream)?;
+    let patients = of_kind(bundle, "Patient");
+    let Some((_, _, patient)) = patients.first() else {
+        return Ok(());
+    };
+    let judged = ingest.is_of_the_patient(patient, (container, what)).await;
+    judged.map_err(Unsettled::Upstream)
 }
 
 /// Judges the result `one` of the ordered `test`, which no report of its own

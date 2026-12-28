@@ -31,7 +31,7 @@ use super::fault::Fault;
 use super::listed::Replaced;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::meant::{is_lost, late, stands_beside_lost};
-use super::patient::{Patient, of_nobody_else};
+use super::patient::{Patient, is_its_own, of_nobody_else};
 use super::plan::Plan;
 use super::read::{Order, STATUS_ALONE, Unit, orders};
 use super::recorded::{Row, Set};
@@ -42,6 +42,7 @@ use super::withdrawn::{Emptied, TakenAgain, TakenBack, all_ordered, changed_befo
 use crate::facade::Facade;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::nodes::Correction;
+use crate::facade::ingest::whose::Touch;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, UnmappedEntries, Update};
 use crate::hl7v2::collection;
 use crate::hl7v2::exchange::Run;
@@ -260,7 +261,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
         }
         if let Some(withdrawal) = withdrawal {
             let reports = of_kind(bundle, REPORT);
-            Box::pin(settling.take_back(facade, ingest, withdrawal, &reports)).await?;
+            Box::pin(settling.take_back(facade, (ingest, bundle), withdrawal, &reports)).await?;
         }
     }
     settling.results = results.iter().map(|(place, _, _)| *place).collect();
@@ -534,7 +535,7 @@ impl<'f> Settling<'f> {
                 continue;
             };
             let (recorded, whole) = self
-                .change(facade, (report, &reports, &said), &sent)
+                .change(facade, (ingest, bundle), (report, &reports, &said), &sent)
                 .await?;
             if several
                 && self.corrected.len() > settled
@@ -625,6 +626,7 @@ impl<'f> Settling<'f> {
     async fn change(
         &mut self,
         facade: &'f Facade,
+        asked: (&Ingest<'_>, &Value),
         (report, reports, said): (&Report, &[Entry<'_>], &Frame),
         sent: &[Sent<'_>],
     ) -> Result<(Vec<Digest>, bool), Unsettled> {
@@ -667,6 +669,7 @@ impl<'f> Settling<'f> {
             }
             return Ok(all());
         }
+        is_its_own(asked, (&binding.container(&id)?, Touch::Change)).await?;
         let place = if report.kind == REPORT {
             let urls: Vec<String> = sent.iter().flat_map(Sent::urls).collect();
             report_of(reports, &urls)

@@ -15,7 +15,7 @@ use super::{ADMITTED, Adt, Hospital, accepted};
 
 impl Hospital {
     /// Returns the open entries of the failures queue with the reason `code`.
-    async fn listed(&self, code: &str) -> Result<Vec<FailureSummary>, Box<dyn Error>> {
+    pub(super) async fn listed(&self, code: &str) -> Result<Vec<FailureSummary>, Box<dyn Error>> {
         let filter = Filter {
             states: vec![State::NeedsDecision],
             reason_code: Some(code.to_owned()),

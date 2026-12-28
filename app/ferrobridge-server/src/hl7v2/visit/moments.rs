@@ -11,6 +11,9 @@
 //! - **The start** is the earliest of those: an arrival and an admission are two
 //!   events of one visit, and whoever was recorded in the house at ten was there at
 //!   ten.
+//! - **The time of admission** an A06 or A07 states (PV1-44) is no start: the visit went on
+//!   from before it (HL7 v2.5.1 §3.3.6). Neither is the same time in any other message of
+//!   the visit. Only a visit of which nothing else tells a start begins at it.
 //! - **The end** is what the newest message says happened (EVN-6). Between two
 //!   times of entry (EVN-2) the earliest stands, since the same discharge can be
 //!   sent again days later. An A13 takes back the ends told up to it.
@@ -44,7 +47,26 @@ impl Times {
     /// Returns the start that stands.
     #[must_use]
     pub fn start(&self) -> Option<&Told> {
-        self.start.as_ref()
+        let is_start =
+            |one: &&Told| one.source != TimeSource::Stated || !self.is_admission(&one.text);
+        self.start
+            .iter()
+            .chain(&self.stated)
+            .filter(is_start)
+            .reduce(|held, told| {
+                if starts_better(told, held) {
+                    told
+                } else {
+                    held
+                }
+            })
+            .or_else(|| self.admissions.iter().min_by_key(|one| latest(one)))
+    }
+
+    /// Whether an A06 or A07 stated `text` as the time of admission.
+    #[must_use]
+    pub fn is_admission(&self, text: &str) -> bool {
+        self.admissions.iter().any(|one| is_same(&one.text, text))
     }
 
     /// Returns the end that stands.
@@ -67,13 +89,18 @@ impl Times {
 
     /// Takes the start `told`.
     pub(super) fn begins(&mut self, told: Told) {
-        if self
-            .start
-            .as_ref()
-            .is_none_or(|held| starts_better(&told, held))
-        {
+        let is_stated = |one: &mut Told| one.source == TimeSource::Stated;
+        self.stated.extend(self.start.take_if(is_stated));
+        if told.source == TimeSource::Stated {
+            newest_of_each(&mut self.stated, told);
+        } else if (self.start.as_ref()).is_none_or(|held| starts_better(&told, held)) {
             self.start = Some(told);
         }
+    }
+
+    /// Takes the time of admission `told` by an A06 or A07.
+    pub(super) fn admits(&mut self, told: Told) {
+        newest_of_each(&mut self.admissions, told);
     }
 
     /// Takes the end `told`, unless a later cancel took it back already.
@@ -112,6 +139,20 @@ impl Times {
             (span(&start.text), span(&end.text)),
             (Some((began, _)), Some((_, ended))) if ended < began
         )
+    }
+}
+
+/// Whether the FHIR `dateTime`s `one` and `other` are one time.
+pub(super) fn is_same(one: &str, other: &str) -> bool {
+    one == other || span(one).is_some_and(|time| Some(time) == span(other))
+}
+
+/// Adds `told` to `times`, which keep the newest message of each time.
+fn newest_of_each(times: &mut Vec<Told>, told: Told) {
+    let is_known = |held: &Told| is_same(&held.text, &told.text) && held.at > told.at;
+    if !times.iter().any(is_known) {
+        times.retain(|held| !is_same(&held.text, &told.text));
+        times.push(told);
     }
 }
 

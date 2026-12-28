@@ -25,6 +25,15 @@ use crate::identity::ehr;
 use crate::identity::person::Person;
 use crate::identity::subject::Subject;
 
+/// What a message does to a composition that stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Touch {
+    /// It gets a new version, and the earlier ones stay.
+    Change,
+    /// It is deleted, with all it holds.
+    Withdrawal,
+}
+
 /// Returns the refusal of `entry`, which updates a resource of another person.
 pub(super) fn in_another_ehr(entry: &Mapped) -> Refused {
     anothers().at(&entry.full_url)
@@ -160,10 +169,12 @@ impl Ingest<'_> {
         }
     }
 
-    /// Refuses a change by `patient` of the composition `container` in their record, when
-    /// each number it came in under that names somebody names another person now.
+    /// Refuses to do `what` to the composition `container` in the record of `patient`, who
+    /// asks for it, when the numbers it came in under name another person now: each of them
+    /// for a change, and one of them for a withdrawal, which takes what is of both.
     ///
-    /// A merge was undone then, and the check that lists the composition has yet to run.
+    /// A merge was undone then, and the check that lists the composition has yet to run. One
+    /// that a person left where it stands belongs here.
     ///
     /// # Errors
     ///
@@ -172,7 +183,7 @@ impl Ingest<'_> {
     pub async fn is_of_the_patient(
         &self,
         patient: &Value,
-        container: &HierObjectId,
+        (container, what): (&HierObjectId, Touch),
     ) -> Result<(), Refused> {
         let numbers = self.store.numbers_of(container.value()).await;
         let numbers = numbers.map_err(|error| store_refusal(&error))?;
@@ -184,7 +195,11 @@ impl Ingest<'_> {
         let mut is_anothers = false;
         for number in &numbers {
             match identity.recorded(number, &self.on_behalf).await {
-                Ok(Some(person)) if person.current() == named.person.current() => return Ok(()),
+                Ok(Some(person)) if person.current() == named.person.current() => {
+                    if what == Touch::Change {
+                        return Ok(());
+                    }
+                }
                 Ok(Some(_)) => is_anothers = true,
                 Err(error) if error.transient() => return Err(refused(&error)),
                 // NOTE: no specification governs this: our own design; a number that names
@@ -192,11 +207,66 @@ impl Ingest<'_> {
                 Ok(None) | Err(_) => {}
             }
         }
-        if is_anothers {
+        if !is_anothers {
+            return Ok(());
+        }
+        let undismissed = self.store.came_under(&numbers).await;
+        let undismissed = undismissed.map_err(|error| store_refusal(&error))?;
+        if undismissed.iter().any(|(_, one)| one == container.value()) {
             Err(undecided())
         } else {
             Ok(())
         }
+    }
+
+    /// Refuses the changes and the withdrawals this makes for `patient` while a person has
+    /// to decide in whose record one of the compositions belongs, and already before it is
+    /// listed for one.
+    ///
+    /// A patient nobody knows is left to the ingest, which refuses them itself.
+    ///
+    /// # Errors
+    ///
+    /// Returns that refusal, a `409` with [`Cause::AwaitsDecision`], and the refusals of a
+    /// store or an identity source that does not answer.
+    pub async fn touches_only_its_own(&self, patient: &Value) -> Result<(), Refused> {
+        let mut touched = Vec::new();
+        for update in self.updates.values() {
+            let of = |error| stored_identifier(&error);
+            let ehr = update.binding.ehr(&update.id).map_err(of)?;
+            let container = update.binding.container(&update.id).map_err(of)?;
+            touched.push((ehr, container, Touch::Change));
+        }
+        for (container, ehr) in self
+            .withdrawals
+            .iter()
+            .zip(self.withdrawn_from.iter().cycle())
+        {
+            touched.push((ehr.clone(), container.clone(), Touch::Withdrawal));
+        }
+        if touched.is_empty() {
+            return Ok(());
+        }
+        let own = match self.known_ehrs(patient).await {
+            Ok(own) => own,
+            Err(refused) if refused.status().is_server_error() => return Err(refused),
+            // NOTE: no specification governs this: our own design; the ingest asks for the same
+            // patient and refuses them with its own words.
+            Err(_refused) => return Ok(()),
+        };
+        for (ehr, container, what) in &touched {
+            if !own.contains(ehr) {
+                self.decided(container).await?;
+                self.came_under_another(patient, container).await?;
+                continue;
+            }
+            match what {
+                Touch::Change => self.changeable(container).await?,
+                Touch::Withdrawal => self.decided(container).await?,
+            }
+            self.is_of_the_patient(patient, (container, *what)).await?;
+        }
+        Ok(())
     }
 
     /// Returns the EHR in which something stands that this changes or withdraws, `None`

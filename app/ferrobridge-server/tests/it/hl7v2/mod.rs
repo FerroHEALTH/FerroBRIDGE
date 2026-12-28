@@ -976,6 +976,7 @@ mod trial;
 mod vaccination;
 mod vaccination_record;
 mod visit;
+mod visit_admitted;
 mod visit_death;
 mod visit_encounter;
 mod visit_places;

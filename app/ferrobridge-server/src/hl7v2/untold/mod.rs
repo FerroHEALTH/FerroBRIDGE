@@ -199,17 +199,17 @@ impl About {
 pub type Aside = (Vec<Location>, Why);
 
 /// Returns PV1 and PV2 of `message` as they were sent, when one has a field the
-/// composition of a visit has no place for.
+/// composition of a visit has no place for, or `is_open` says so of a time in it.
 #[must_use]
-pub fn as_sent(message: &Message) -> Option<OriginalContent> {
+pub fn as_sent(message: &Message, is_open: bool) -> Option<OriginalContent> {
     let visit = || {
         let segments = message.segments().iter();
         segments.filter(|segment| VISIT.contains(&segment.id()))
     };
-    let is_open = |segment: &Segment| {
+    let has_open = |segment: &Segment| {
         valued(segment).any(|field| !is_read(segment.id(), field) || is_repeated(segment, field))
     };
-    visit().any(is_open).then(|| {
+    (is_open || visit().any(has_open)).then(|| {
         let separator = message.delimiters().field;
         let lines: Vec<String> = visit().map(|one| written(one, separator)).collect();
         OriginalContent {

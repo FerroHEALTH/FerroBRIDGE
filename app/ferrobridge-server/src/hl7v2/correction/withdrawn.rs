@@ -20,13 +20,14 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 use super::bundle::{Entry, frame, listed, of_kind, report_of};
 use super::fault::Fault;
 use super::meant::{About, about, earlier_copies, gone_from, is_carried_out, means_lost, of_test};
-use super::patient::{Patient, awaits};
+use super::patient::{Patient, awaits, is_its_own};
 use super::read::{Order, Unit};
 use super::refusal::{Refusal, Unsettled, Why};
 use super::stored::{REPORT, Settling};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::{Change, Correction, Part};
+use crate::facade::ingest::whose::Touch;
 use crate::facade::ingest::{Ingest, Refused, Update};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::origin;
@@ -464,13 +465,13 @@ impl Settling<'_> {
     pub(super) async fn take_back(
         &mut self,
         facade: &Facade,
-        ingest: &Ingest<'_>,
+        asked: (&Ingest<'_>, &Value),
         withdrawal: Withdrawal<'_>,
         reports: &[Entry<'_>],
     ) -> Result<(), Unsettled> {
         for (report, one) in withdrawal.leaving {
             if let Some(report) = withdrawal.known.get(report) {
-                self.leave(facade, ingest, (withdrawal.row, report, reports), one)
+                self.leave(facade, asked, (withdrawal.row, report, reports), one)
                     .await?;
             }
         }
@@ -482,7 +483,7 @@ impl Settling<'_> {
     async fn leave(
         &mut self,
         facade: &Facade,
-        ingest: &Ingest<'_>,
+        (ingest, bundle): (&Ingest<'_>, &Value),
         (row, report, reports): (usize, &Report, &[Entry<'_>]),
         Leaving { place, said, units }: Leaving<'_>,
     ) -> Result<(), Unsettled> {
@@ -500,8 +501,19 @@ impl Settling<'_> {
         let binding = facade.store().binding_of(&report.kind, &id).await?;
         let binding = binding.ok_or_else(|| gone(()))?;
         let (ehr_id, container) = (binding.ehr(&id)?, binding.container(&id)?);
-        let decided = ingest.changeable(&container).await;
-        decided.map_err(Unsettled::Upstream)?;
+        let is_leaving = |stored: &&Stored| units.iter().any(|unit| unit.said.what == stored.what);
+        let changed = self
+            .corrected
+            .iter()
+            .find(|(_, (update, _))| update.id == id)
+            .map(|(place, _)| *place);
+        let is_emptied = changed.is_none() && report.results.iter().all(|one| is_leaving(&one));
+        let what = if is_emptied {
+            Touch::Withdrawal
+        } else {
+            Touch::Change
+        };
+        is_its_own((ingest, bundle), (&container, what)).await?;
         let latest = ingest.finished_version(&ehr_id, &container).await;
         let latest = latest.map_err(Unsettled::Upstream)?;
         for unit in &units {
@@ -535,11 +547,6 @@ impl Settling<'_> {
             self.leave_again(reports, place, latest.is_some());
             return Ok(());
         }
-        let changed = self
-            .corrected
-            .iter()
-            .find(|(_, (update, _))| update.id == id)
-            .map(|(place, _)| *place);
         let Some(latest) = latest else {
             // Somebody deleted it already, so the result stands nowhere.
             if changed.is_some() {
@@ -551,10 +558,9 @@ impl Settling<'_> {
         if !is_own {
             return Err(Fault::Shared.of(first));
         }
-        let is_leaving = |stored: &&Stored| units.iter().any(|unit| unit.said.what == stored.what);
         let (leaves, stays): (Vec<&Stored>, Vec<&Stored>) =
             report.results.iter().partition(is_leaving);
-        if stays.is_empty() && changed.is_none() {
+        if is_emptied {
             if self.emptied.iter().any(|one| one.ehr_id != ehr_id) {
                 return Err(Fault::Unclear.of(first));
             }

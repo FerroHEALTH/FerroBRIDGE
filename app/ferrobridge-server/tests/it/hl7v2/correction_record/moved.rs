@@ -20,6 +20,9 @@ use ferrobridge_server::store::Store;
 use super::merged::{OLD, OTHER};
 use super::{CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte};
 
+/// A test [`PANEL`] does not have.
+const CHLORIDE: &str = "2075-0";
+
 /// All that is left of [`PANEL`] after [`CORRECTED`], taken back.
 const LAST: Oru<'static> = Oru {
     control: "ORU-3",
@@ -91,6 +94,33 @@ async fn what_a_person_wrote_before_the_move_is_never_deleted() -> Result<(), Bo
             );
         }
 
+        // Under the number of the person whose record it stands in, it is not theirs either.
+        let stands = laboratory.sorted().await?;
+        for (control, status, results) in [
+            ("ORU-B1", "C", &[(POTASSIUM, "4.5", "C")][..]),
+            ("ORU-B2", "F", &[(POTASSIUM, "4.9", "F")]),
+            ("ORU-B3", "F", &[(CHLORIDE, "101", "F")]),
+            ("ORU-B4", "C", &[(POTASSIUM, "5.4", "D")]),
+            (
+                "ORU-B5",
+                "C",
+                &[(POTASSIUM, "5.4", "D"), (SODIUM, "140", "D")],
+            ),
+        ] {
+            let of_other = Oru {
+                control,
+                minute: 25,
+                status,
+                patient: OTHER.patient,
+                results,
+                ..PANEL
+            };
+            let (answered, ack) = laboratory.send(of_other).await?;
+            assert_eq!("AR", answered, "{control}: {ack}");
+            assert!(ack.contains("separated again"), "{control}: {ack}");
+            assert_eq!(stands, laboratory.sorted().await?, "{control}");
+        }
+
         let copy = laboratory.carried(&store).await?;
         let container = copy.strip_suffix("::1").ok_or("a first version")?;
         assert_eq!(before, laboratory.row().await?.1.record);
@@ -124,6 +154,53 @@ async fn what_a_person_wrote_before_the_move_is_never_deleted() -> Result<(), Bo
         assert_eq!(code, answered, "edited by a person {is_edited}: {ack}");
         let left = if is_edited { left } else { Vec::new() };
         assert_eq!(left, laboratory.record_of(OLD).await?, "edited {is_edited}");
+    }
+    Ok(())
+}
+
+/// Its versions came in under the numbers of both, before and after the check lists it.
+#[tokio::test]
+async fn a_report_of_two_persons_is_corrected_by_its_own_and_not_withdrawn()
+-> Result<(), Box<dyn Error>> {
+    for is_listed in [false, true] {
+        let Some((_postgres, store)) = crate::store::sealed_store().await? else {
+            return Ok(());
+        };
+        let map = Arc::new(StateStore::open(&store).await?);
+        let opened = Laboratory::open_over(Policy::CreateOnFirstWrite, map).await?;
+        let laboratory = opened.ok_or("the harness is admitted")?;
+        let merge = laboratory.merged().await;
+        laboratory.accepted(PANEL).await?;
+        let of_other = Oru {
+            patient: OTHER.patient,
+            ..CORRECTED
+        };
+        laboratory.accepted(of_other).await?;
+        drop(merge);
+        laboratory.accepted(OTHER).await?;
+        if is_listed {
+            let misfiled = Misfiled::open(Arc::clone(&laboratory.facade), &store).await?;
+            assert_eq!(1, misfiled.check(Scope::Reached(&[])).await?.mixed);
+        }
+        laboratory
+            .accepted(Oru {
+                control: "ORU-3",
+                minute: 30,
+                results: &[(POTASSIUM, "4.6", "C")],
+                ..of_other
+            })
+            .await?;
+        let stands = laboratory.sorted().await?;
+        let (answered, ack) = laboratory
+            .send(Oru {
+                control: "ORU-4",
+                minute: 40,
+                results: &[(POTASSIUM, "4.6", "W"), (SODIUM, "140", "W")],
+                ..of_other
+            })
+            .await?;
+        assert_eq!("AR", answered, "listed {is_listed}: {ack}");
+        assert_eq!(stands, laboratory.sorted().await?, "listed {is_listed}");
     }
     Ok(())
 }

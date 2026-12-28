@@ -14,7 +14,8 @@ use super::moments;
 use super::places::{self, Moved};
 use super::read::{Edit, Said, Trigger};
 use crate::identity::visit::{
-    Holds, Mark, Places, Standing, TimeSource, Times, Told, VisitField, VisitRecord, Written,
+    Holds, Mark, Places, Reclassed, Standing, TimeSource, Times, Told, VisitField, VisitRecord,
+    Written,
 };
 
 /// What a message does to its visit.
@@ -76,6 +77,11 @@ pub enum Refusal {
     /// The composition of the visit holds what another application wrote.
     #[error("the visit holds what another application wrote, so it is not withdrawn")]
     Shared,
+    /// An A11 would withdraw the arrival too, of a patient an A06 admitted from it.
+    #[error(
+        "the patient was admitted during the visit (A06), and an A11 withdraws the whole of it with the arrival; to take back the admission alone, send an A07"
+    )]
+    AdmittedSince,
     /// An A06 or A07 gives the visit another number, by this field of MRG.
     #[error(
         "the message gives the visit another number than it had (MRG-{0}), and two visits are not joined"
@@ -106,18 +112,15 @@ pub fn decide(record: Option<&VisitRecord>, said: &Said) -> Result<Plan, Refusal
     match (record.standing, said.trigger) {
         (Standing::Open, Trigger::CancelOpen) => withdrawn(record, said),
         (Standing::Open, Trigger::Open) if comes_back(record, said) => Err(Refusal::Ended),
-        (Standing::Open, Trigger::Reclass) => {
-            // NOTE: HL7 v2.5.1 §3.3.6: the patient "was present for a non-admitted visit", which
-            // goes on, so its start stays.
-            let mut said = said.clone();
-            said.edits.remove(&VisitField::Start);
-            changed(record, &said)
-        }
         (Standing::Open, _) => changed(record, said),
         (Standing::Cancelled, Trigger::CancelOpen) if said.at > record.since => {
             Ok(Plan::Remember {
                 next: cancelled(record.encounter.clone(), said),
             })
+        }
+        // The A11 arrived first, and took the arrival with it.
+        (Standing::Cancelled, Trigger::Reclass { admits: true }) if said.at <= record.since => {
+            Err(Refusal::AdmittedSince)
         }
         (Standing::Cancelled, _) if said.at <= record.since => Ok(Plan::Superseded),
         (Standing::Cancelled, Trigger::Open) => opened(said, Refusal::Unstarted),
@@ -188,22 +191,32 @@ pub fn after_the_end(record: &VisitRecord, said: &Said) -> Option<&'static str> 
     )
 }
 
-/// Whether `said`, an A06 or A07, states a time of admission (PV1-44) that is another than
-/// the start of the visit `record`, which stays.
+/// Whether the PV1-44 of `said` is a time of admission that an A06 or A07 of the visit
+/// `record` stated, `record` being the visit once `said` is applied.
+#[must_use]
+pub fn states_an_admission(record: &VisitRecord, said: &Said) -> bool {
+    let stated = told(said, VisitField::Start).filter(|told| told.source == TimeSource::Stated);
+    stated.is_some_and(|stated| record.times.is_admission(&stated.text))
+}
+
+/// Whether `said` states such a time and the visit `record` has another start.
 #[must_use]
 pub fn keeps_its_start(record: &VisitRecord, said: &Said) -> bool {
-    let stated = told(said, VisitField::Start).filter(|_| said.trigger == Trigger::Reclass);
-    record.standing == Standing::Open
-        && stated.is_some_and(|stated| {
-            let start = record.times.start();
-            start.is_none_or(|start| start.text != stated.text)
-        })
+    let stated = told(said, VisitField::Start).filter(|_| states_an_admission(record, said));
+    let start = record.times.start();
+    stated.is_some_and(|stated| {
+        start.is_none_or(|start| !moments::is_same(&start.text, &stated.text))
+    })
 }
 
 /// Applies what `said` says of the start and the end to `times`.
 fn take_times(times: &mut Times, said: &Said) {
-    if let Some(start) = told(said, VisitField::Start) {
-        times.begins(start);
+    // NOTE: HL7 v2.5.1 §3.3.6: the patient "was present for a non-admitted visit", which goes
+    // on, so the admission is no start of it.
+    match (told(said, VisitField::Start), said.trigger) {
+        (Some(admitted), Trigger::Reclass { .. }) => times.admits(admitted),
+        (Some(start), _) => times.begins(start),
+        (None, _) => {}
     }
     match told(said, VisitField::End) {
         Some(end) => times.ends(end),
@@ -245,6 +258,7 @@ fn opened(said: &Said, unstarted: Refusal) -> Result<Plan, Refusal> {
             encounter: None,
             standing: Standing::Open,
             is_unadmitted: said.trigger == Trigger::Open && !said.is_admission,
+            reclassed: reclassed(said),
             since: said.at,
             marks,
             times,
@@ -254,12 +268,24 @@ fn opened(said: &Said, unstarted: Refusal) -> Result<Plan, Refusal> {
     })
 }
 
+/// Returns what `said`, an A06 or A07, makes of the patient, `None` for another message.
+fn reclassed(said: &Said) -> Option<Reclassed> {
+    match said.trigger {
+        Trigger::Reclass { admits } => Some(Reclassed {
+            at: said.at,
+            admits,
+        }),
+        _ => None,
+    }
+}
+
 /// Returns the record of a visit that `said` cancels.
 fn cancelled(encounter: Option<String>, said: &Said) -> VisitRecord {
     VisitRecord {
         encounter,
         standing: Standing::Cancelled,
         is_unadmitted: false,
+        reclassed: None,
         since: said.at,
         marks: BTreeMap::new(),
         times: Times::default(),
@@ -272,6 +298,9 @@ fn cancelled(encounter: Option<String>, said: &Said) -> VisitRecord {
 fn withdrawn(record: &VisitRecord, said: &Said) -> Result<Plan, Refusal> {
     if said.at < record.since {
         return Ok(Plan::Superseded);
+    }
+    if (record.reclassed).is_some_and(|last| last.admits && last.at <= said.at) {
+        return Err(Refusal::AdmittedSince);
     }
     if record.marks.values().any(|mark| mark.at > said.at) {
         return Err(Refusal::ChangedSince);
@@ -296,6 +325,8 @@ fn changed(record: &VisitRecord, said: &Said) -> Result<Plan, Refusal> {
         next.since = record.since.max(said.at);
         next.is_unadmitted &= !said.is_admission;
     }
+    let newer = |one: &Reclassed| record.reclassed.is_none_or(|last| last.at <= one.at);
+    next.reclassed = reclassed(said).filter(newer).or(next.reclassed);
     let mut edits = moved(record, &mut next, said);
     if next.times.backwards() {
         return Err(Refusal::EndsBeforeStart);

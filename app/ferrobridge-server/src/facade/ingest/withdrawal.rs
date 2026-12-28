@@ -223,7 +223,8 @@ impl Ingest<'_> {
             {
                 continue;
             }
-            self.changeable(container).await?;
+            // What came in under the number of another person would go with it.
+            self.decided(container).await?;
             let Some(standing) = self.finished(ehr_id, container).await? else {
                 continue;
             };

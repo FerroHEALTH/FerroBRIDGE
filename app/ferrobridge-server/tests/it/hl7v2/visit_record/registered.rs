@@ -78,3 +78,126 @@ async fn an_emergency_patient_who_is_admitted_stays_one_visit() -> Result<(), Bo
     );
     hospital.serving.stop().await
 }
+
+/// A sender that fills PV1-44 in every message, as HL7 means it: the time of admission
+/// (#3247).
+#[tokio::test]
+async fn an_admission_time_that_is_repeated_moves_no_start_and_stays_in_the_segment()
+-> Result<(), Box<dyn Error>> {
+    // The A04 arrives first, or after the A06.
+    for order in [["A04", "A06"], ["A06", "A04"]] {
+        let Some(hospital) = Hospital::open().await? else {
+            return Ok(());
+        };
+        let sent = |event: &'static str| match event {
+            "A04" => ("ADT-1", "0900", "ED-1", ""),
+            "A06" => ("ADT-2", "1000", "WARD-1", "202609251000+0200"),
+            "A02" => ("ADT-3", "1100", "WARD-2", "202609251000+0200"),
+            _ => ("ADT-4", "1130", "WARD-2", "202609251000+0200"),
+        };
+        for (place, event) in order.into_iter().chain(["A02", "A08"]).enumerate() {
+            let (control, recorded, ward, admitted) = sent(event);
+            let answer = hospital
+                .send(Adt {
+                    event,
+                    control,
+                    recorded,
+                    place: ward,
+                    admitted,
+                    ..ADMITTED
+                })
+                .await?;
+            accepted(&answer);
+            let is_told =
+                (answer.1.split('\r')).any(|err| err.contains("PV1^1^44") && err.contains("|W|"));
+            let is_start = place == 0 || event == "A04";
+            assert_eq!(!is_start, is_told, "{order:?} {event}: {}", answer.1);
+        }
+        let encounter = hospital.encounter().await?;
+        let start = encounter["period"]["start"].as_str().ok_or("a start")?;
+        assert!(
+            start.starts_with("2026-09-25T09:00"),
+            "{order:?}: {encounter}"
+        );
+        let (_, composition) = hospital.visit().await?;
+        let kept = composition["feeder_audit"]["original_content"]["value"].to_string();
+        assert!(kept.contains("202609251000+0200"), "{composition}");
+        let listed = hospital.listed("visit-start-kept").await?;
+        assert!(listed.is_empty(), "nothing to do about it: {listed:?}");
+        hospital.serving.stop().await?;
+    }
+    Ok(())
+}
+
+/// The admission opens a new account (PID-18) for the visit it already is (#3247).
+#[tokio::test]
+async fn an_admission_under_a_new_account_is_taken_and_its_cancel_leaves_the_arrival()
+-> Result<(), Box<dyn Error>> {
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    let step = |event, control, recorded, place| Adt {
+        event,
+        control,
+        recorded,
+        place,
+        admitted: "",
+        ..ADMITTED
+    };
+    let admitted = step("A06", "ADT-2", "1000", "WARD-1").written();
+    let admitted = admitted.replace("|M\rPV1|", "|M||||||||||ACC-1\rMRG|PAT-0||ACC-0\rPV1|");
+    assert!(admitted.contains("MRG|"), "the message has its MRG");
+    let (code, ack) = hospital.answered(admitted.as_bytes(), "ADT-2").await?;
+    assert_eq!("AE", code, "nobody knows the visit: {ack}");
+    accepted(&hospital.send(step("A04", "ADT-1", "0900", "ED-1")).await?);
+    let again = admitted.replace("|ADT-2|", "|ADT-3|");
+    accepted(&hospital.answered(again.as_bytes(), "ADT-3").await?);
+    let (_, composition) = hospital.visit().await?;
+    assert_eq!(
+        Some("WARD-1"),
+        composition["context"]["location"].as_str(),
+        "{composition}"
+    );
+
+    let cancel = step("A11", "ADT-4", "1030", "ED-1");
+    let (code, ack) = hospital.send(cancel).await?;
+    assert_eq!("AE", code, "{ack}");
+    assert!(ack.contains("send an A07"), "the sender is told how: {ack}");
+    let stands = hospital.visit().await?;
+    assert_eq!(composition, stands.1, "the arrival is not withdrawn");
+    hospital.serving.stop().await
+}
+
+/// The visit of one patient stands in the record of another, and the merge was undone.
+#[tokio::test]
+async fn a_visit_waits_after_an_undone_merge() -> Result<(), Box<dyn Error>> {
+    const OTHER: &str = "synthetic-subject-0002";
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    let index = &hospital.answering.0;
+    let merge = crate::support::merged(index, (OTHER, ADMITTED.patient)).await;
+    accepted(&hospital.send(ADMITTED).await?);
+    drop(merge);
+    let stands = hospital.visit().await?;
+    for (event, patient, control) in [
+        ("A03", ADMITTED.patient, "ADT-2"),
+        ("A03", OTHER, "ADT-3"),
+        ("A11", ADMITTED.patient, "ADT-4"),
+        ("A11", OTHER, "ADT-5"),
+    ] {
+        let (code, ack) = hospital
+            .send(Adt {
+                event,
+                control,
+                recorded: "1200",
+                patient,
+                ..ADMITTED
+            })
+            .await?;
+        assert_eq!("AR", code, "{event} of {patient}: {ack}");
+        assert!(ack.contains("separated again"), "{ack}");
+        assert_eq!(stands, hospital.visit().await?, "{event} of {patient}");
+    }
+    hospital.serving.stop().await
+}

@@ -106,8 +106,15 @@ pub struct Told {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Times {
-    /// The start.
+    /// The best start read from an event. A row written before the stated ones were kept
+    /// can hold one of those here.
     pub start: Option<Told>,
+    /// The starts the senders stated (PV1-44), the newest message of each time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stated: Vec<Told>,
+    /// The times of admission an A06 or A07 stated, which are no start of the visit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub admissions: Vec<Told>,
     /// The ends no message took back.
     pub ends: Vec<Told>,
     /// When the newest message that took an end back was recorded.
@@ -184,6 +191,17 @@ pub enum Standing {
     Cancelled,
 }
 
+/// The message that last made an outpatient an inpatient (A06), or the other way round
+/// (A07).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reclassed {
+    /// When its event was recorded.
+    pub at: Recorded,
+    /// Whether it admits the patient (A06).
+    pub admits: bool,
+}
+
 /// What the bridge knows of one visit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -197,6 +215,9 @@ pub struct VisitRecord {
     /// written before this was kept says nothing, and counts as admitted.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_unadmitted: bool,
+    /// The newest A06 or A07 of the visit, `None` when there was none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reclassed: Option<Reclassed>,
     /// When the message that last opened or cancelled the visit was recorded.
     pub since: Recorded,
     /// The message that last set each part.
@@ -269,6 +290,7 @@ mod tests {
             encounter: Some(String::from("encounter-1")),
             standing: Standing::Open,
             is_unadmitted: false,
+            reclassed: None,
             since: at,
             marks: BTreeMap::from([(
                 VisitField::Start,

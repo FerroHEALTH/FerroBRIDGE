@@ -47,8 +47,8 @@ pub const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2
 /// The type of a visit number as an identifier (HL7 table 0203).
 const VISIT_NUMBER: &str = "VN";
 
-/// What the sender of an A06 or A07 with a time of admission of its own is told.
-const START_KEPT: &str = "the visit goes on and keeps the start it has: this time of admission (PV1-44) is not in the record. If the visit began at it, send it in an A08";
+/// What the sender of a time of admission that is not the start of the visit is told.
+const START_KEPT: &str = "the visit keeps the start it has: this time of admission (PV1-44) is not in the record as data. If the visit began at another time than the record says, send that time in an A08";
 
 /// The R4 type a visit is.
 const ENCOUNTER: &str = "Encounter";
@@ -160,6 +160,8 @@ pub struct Due {
     notice: Option<&'static str>,
     /// Whether the message states a time of admission that is not the start of the visit.
     keeps_start: bool,
+    /// Whether its PV1-44 is such a time, so the segment is kept as it was sent.
+    states_admission: bool,
     /// Why a person should look at the place the message names, when the patient stays
     /// at another.
     elsewhere: Option<places::Differs>,
@@ -180,12 +182,6 @@ impl Due {
         if self.keeps_start {
             let at = Location::segment("PV1", 1).with_field(44);
             tally.notices.push((at, START_KEPT));
-            tally.open.push(Open {
-                key: format!("{key}/start"),
-                code: "visit-start-kept",
-                reason: START_KEPT.into(),
-                composition: None,
-            });
         }
         if let Some(at) = &self.hour {
             tally.notices.push((at.clone(), times::FULL_HOUR));
@@ -272,6 +268,13 @@ impl Due {
             Some((_, patient)) => ingest.known_ehrs(patient).await,
             None => Ok(Vec::new()),
         })
+    }
+
+    /// Whether the message states when the patient was admitted during the visit (PV1-44),
+    /// which only the segment as it was sent holds.
+    #[must_use]
+    pub const fn states_admission(&self) -> bool {
+        self.states_admission
     }
 
     /// Returns the place in the Bundle of the `Encounter` a composition is written
@@ -410,11 +413,6 @@ pub async fn due(
         replace(bundle, position, unclaimed(told));
         return Ok(None);
     };
-    if trigger == Trigger::Reclass
-        && let Some(field) = read::renumbered(message)
-    {
-        return Err(Fault::Refused(Refusal::Renumbered(field)));
-    }
     let item = ItemId {
         id: number.to_owned(),
         kind: String::from(VISIT_NUMBER),
@@ -425,6 +423,11 @@ pub async fn due(
     };
     let key = Key::of::<VisitRecord>(facade.store(), issuer, number);
     let held = placed::read::<VisitRecord>(facade.store(), &key).await?;
+    if matches!(trigger, Trigger::Reclass { .. })
+        && let Some(field) = read::renumbered(message, held.is_some())
+    {
+        return Err(Fault::Refused(Refusal::Renumbered(field)));
+    }
     let mut said = read::said(message, trigger, zones)?;
     let ward = encounter::visit_field(message, 3).map(|place| encounter::parts(message, place));
     said.ward =
@@ -442,9 +445,8 @@ pub async fn due(
         notice: held
             .as_ref()
             .and_then(|visit| plan::after_the_end(&visit.record, &said)),
-        keeps_start: held
-            .as_ref()
-            .is_some_and(|visit| plan::keeps_its_start(&visit.record, &said)),
+        keeps_start: false,
+        states_admission: false,
         elsewhere: None,
         hour: None,
         death,
@@ -483,6 +485,9 @@ pub async fn due(
         }
         Plan::Superseded => replace(bundle, position, unclaimed(told)),
     }
+    let stands = due.next.as_ref().or(held.as_ref());
+    due.keeps_start = stands.is_some_and(|visit| plan::keeps_its_start(visit, &said));
+    due.states_admission = stands.is_some_and(|visit| plan::states_an_admission(visit, &said));
     due.elsewhere = places::differs(held.as_ref(), &said, due.next.as_ref());
     let is_taken = due.next.as_ref().zip(said.event.as_ref());
     due.hour = is_taken

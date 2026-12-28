@@ -100,6 +100,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   `device_identifier_issuer` in the source and a `device` grant.
 - **A06 and A07 change the visit.** Until now they changed no visit. A visit whose A06 was
   not taken keeps the class it has until the next message that names one, such as an A08.
+- **An A11 after an A06 is refused,** since it would withdraw the arrival too. Send an A07 for an
+  admission that did not take place.
 - **An `AA` can have new warnings:** a further doctor in one field of PV1, an event that changes
   no visit, and an order without a readable status.
 

@@ -59,7 +59,7 @@ struct Hospital {
     /// The state store and its secrets, held so they stay.
     _state: Box<dyn std::any::Any + Send>,
     /// The identity source and the terminology server, held so they keep answering.
-    _answering: (wiremock::MockServer, wiremock::MockServer),
+    answering: (wiremock::MockServer, wiremock::MockServer),
     /// The facade over the CDR, which reads a visit back as FHIR.
     facade: Arc<Facade>,
     /// The face.
@@ -213,7 +213,7 @@ impl Hospital {
             cdr,
             queue,
             _state: Box::new((postgres, store, secrets)),
-            _answering: (pix, names),
+            answering: (pix, names),
             facade,
             serving,
             source: Arc::new(source),

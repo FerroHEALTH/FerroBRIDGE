@@ -458,9 +458,9 @@ a visit without a number and for a planned one, where the `ERR` says which it is
 | A12 | Takes back the transfer that happened at its EVN-6, or without EVN-6 the last one: the patient is at the place it names (PV1-3) |
 | A03 | Ends it |
 | A13 | Takes the end back, and a death the discharge stated |
-| A06, A07 | An outpatient is admitted, or an inpatient becomes an outpatient: changes the class, the place and what else the message names. The visit goes on and keeps its start. A PV1-44 that is another time is told and listed as `visit-start-kept`. An MRG that says the visit had another number (MRG-5, or an MRG-3 that is neither PV1-19 nor PID-18) is refused |
+| A06, A07 | An outpatient is admitted, or an inpatient becomes an outpatient: changes the class, the place and what else the message names. The visit goes on and [keeps its start](#an-admission-during-a-visit). An MRG-5 that is not PV1-19 is refused. So is an MRG-3 that is neither PV1-19 nor PID-18, when the bridge knows no visit under PV1-19 |
 | A08 | Changes what the message names |
-| A11 | Withdraws it: a deletion, and the earlier versions stay readable. A visit another application wrote into stays, and the message is refused |
+| A11 | Withdraws it: a deletion, and the earlier versions stay readable. A visit another application wrote into stays, and the message is refused. So does one whose patient an A06 admitted since: send an A07 for an admission that did not take place |
 
 No other ADT message changes a visit. One about a visit, such as a planned admission (A05), a
 leave (A21, A22) or a change of a doctor (A54), stores nothing of it. When the message brings
@@ -533,7 +533,7 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `visit-shared` | A cancel of a visit into which another application wrote |
 | `visit-place-unnamed` | A cancelled transfer that does not say where the patient is |
 | `visit-renumbered` | An A06 or A07 that gives the visit another number. Two visits are not joined |
-| `visit-start-kept` | An A06 or A07 whose PV1-44 is not the start of the visit, which stays. The message itself is taken |
+| `visit-admitted-since` | A cancel (A11) of a visit in which the patient was admitted (A06), or such an A06 that arrives after the cancel. An A11 withdraws the arrival too. Send an A07 for an admission that did not take place, and an A11 after it only when the patient never came |
 | `visit-place-differs` | A cancelled transfer, or an admission sent again after the patient was moved, whose PV1-3 is another place than the one the patient stays at. The message itself is taken |
 | `death-still-stated` | A cancelled discharge or admission of a patient who stays recorded as dead. |
 | `death-taken-back` | A cancelled discharge that alone stated the death, which is gone with it. |
@@ -550,11 +550,35 @@ What the rows of a death and of the patient index say of the patient holds when 
 When two messages about one visit arrive at the same moment, one is answered `AR`
 and the sender sends it again.
 
+### An admission during a visit
+
+A patient who comes to the emergency department at 9:00 (A04) and is admitted at 10:00 (A06)
+has one visit, and it began at 9:00. The PV1-44 of the A06 is the time of admission, so it
+is no start of the visit. Neither is the same time in any other message of the visit, earlier
+or later: many systems repeat PV1-44 in each one. The order of arrival does not matter.
+
+- The sender gets a warning at PV1-44, and nothing is listed.
+- The record has no field of its own for the time of admission. PV1 stands in the visit's
+  `FEEDER_AUDIT` as it was sent, with that time in PV1-44. No query finds it there.
+- To correct the start, send an A08 with the right time in PV1-44. It has to be another time
+  than that of the admission.
+- When the A06 is the first message of the visit, the visit begins at the admission until an
+  A04 arrives.
+- An A07 changes the class back. That the patient was admitted then stands in the earlier
+  versions of the visit alone.
+
 ### A visit that names no clinician
 
 HL7 makes the operator (EVN-5) and the doctors of a visit (PV1-7, PV1-8, PV1-9) optional.
 The composer of a visit that names no operator is then the system that sent it (MSH-3), and
-the record says that nobody stated it, so no reader takes it for an author.
+the record says that nobody stated it. A read over FHIR shows no author then. PV1-7 names who
+treats the patient and not who wrote the message, so that doctor stands in the visit as the
+attending one and never as its author.
+
+Set `device_identifier_issuer` in the source also when your CDR asks for no professional.
+Without it the composer is a name alone, such as `ADT`, and somebody who reads the CDR directly
+cannot see that it is a system and no person. With it the composer has an identifier of the
+type `device`.
 
 A CDR can ask for a professional: FerroEHR stores what a system relays only when it names one
 by a number, or when the system itself is the author under a grant of its own. Choose before
