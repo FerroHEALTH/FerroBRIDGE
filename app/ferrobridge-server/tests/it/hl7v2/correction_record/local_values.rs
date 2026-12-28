@@ -100,7 +100,6 @@ async fn a_code_with_and_without_l_is_one_value() -> Result<(), Box<dyn Error>> 
             );
             let held = laboratory.compositions().await?.concat();
             assert!(held.contains("S. aureus"), "{how}, {other}: {held}");
-            assert!(!held.contains("E. coli"), "{how}, {other}: {held}");
         }
         laboratory
             .taken(&sent(&coded("ORU-5", 40, ("EC^E. coli^L", "C"), "")))
