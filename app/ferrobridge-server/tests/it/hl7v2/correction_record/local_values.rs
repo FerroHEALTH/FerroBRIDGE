@@ -44,6 +44,9 @@ fn apart(message: &str) -> String {
     message
 }
 
+/// How a message is sent: with its results in groups, or as it is.
+type Way = fn(&str) -> String;
+
 impl Laboratory {
     /// Sends `message`, which is accepted, and returns the answer.
     pub(super) async fn taken(&self, message: &str) -> Result<String, Box<dyn Error>> {
@@ -56,8 +59,7 @@ impl Laboratory {
 #[tokio::test]
 async fn a_code_with_and_without_l_is_one_value() -> Result<(), Box<dyn Error>> {
     // Most laboratories send no OBX-4.
-    let (grouped, alone): (fn(&str) -> String, fn(&str) -> String) = (apart, str::to_owned);
-    let ways = [("with OBX-4", grouped), ("without OBX-4", alone)];
+    let ways: [(&str, Way); 2] = [("with OBX-4", apart), ("without OBX-4", str::to_owned)];
     let pairs = [
         ["SA^S. aureus", "SA^S. aureus^L"],
         ["SA^S. aureus^L", "SA^S. aureus"],

@@ -36,6 +36,9 @@ const DIRECTIONS: &str = "openEHR-EHR-CLUSTER.therapeutic_direction.v1";
 /// Words that stand in the slot and that no answer holds.
 const WORDS: &str = "Invented structured directions";
 
+/// A change of a medicine, with the element that names what went.
+type Change<'a> = (&'a dyn Fn(&mut Value), &'a str);
+
 /// Returns the cluster `archetype` with one text.
 fn cluster(archetype: &str) -> Value {
     json!({
@@ -85,7 +88,7 @@ async fn structured_directions_stay_beside_another_change_and_are_told()
 #[tokio::test]
 async fn structured_directions_go_with_an_old_dosage_and_with_another_medicine()
 -> Result<(), Box<dyn Error>> {
-    let changes: [(&dyn Fn(&mut Value), &str); 2] = [
+    let changes: [Change<'_>; 2] = [
         (
             &|statement| statement["dosage"][0]["text"] = json!("Half a tablet twice a day"),
             "MedicationStatement.dosage",
