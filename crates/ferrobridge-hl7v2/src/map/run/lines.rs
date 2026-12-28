@@ -23,7 +23,7 @@ use crate::map::run::document::title;
 use crate::map::run::text::line_of;
 use crate::map::run::{Base, Identity, Pending, Run, Slot};
 use crate::map::{Outcome, RowRef};
-use crate::parse::{Location, Segment};
+use crate::parse::{Field, Location, Segment};
 
 /// The extension that holds the file of a result.
 // NOTE: FHIR R4 has no `Observation.valueAttachment`, and https://hl7.org/fhir/R4/versions.html#extensions
@@ -101,7 +101,7 @@ impl<'a> Run<'a> {
             self.outcomes.retain(
                 |outcome| !matches!(outcome, Outcome::ComponentsDropped { at, .. } if is_value(at)),
             );
-            let values = segment.field(5).map_or_default(|field| field.repetitions());
+            let values = segment.field(5).map_or_default(Field::repetitions);
             let [value] = values else {
                 continue;
             };
@@ -151,7 +151,7 @@ impl<'a> Run<'a> {
                 .filter_map(|line| segments.get(line))
                 .map(|segment| {
                     let kind = segment.text(2).unwrap_or_default();
-                    let values = segment.field(5).map_or_default(|field| field.repetitions());
+                    let values = segment.field(5).map_or_default(Field::repetitions);
                     let values = values.iter().map(|value| line_of(kind, value, delimiters));
                     values.collect::<Vec<String>>().join("\n")
                 })

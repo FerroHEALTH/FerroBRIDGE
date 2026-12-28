@@ -65,7 +65,7 @@ impl Lines {
                         .last()
                         .is_some_and(|last| written(last.segment, 3) == written(segment, 3));
                     if !(is_line(segment) && is_next) {
-                        found.settle(std::mem::take(&mut run));
+                        found.settle(&std::mem::take(&mut run));
                     }
                     if is_line(segment) {
                         run.push(Line {
@@ -75,10 +75,10 @@ impl Lines {
                         });
                     }
                 }
-                _ => found.settle(std::mem::take(&mut run)),
+                _ => found.settle(&std::mem::take(&mut run)),
             }
         }
-        found.settle(run);
+        found.settle(&run);
         found
     }
 
@@ -106,7 +106,7 @@ impl Lines {
 
     /// Takes in `run`, OBX segments of one test that follow one another: one text, or as
     /// many as there are.
-    fn settle(&mut self, run: Vec<Line<'_>>) {
+    fn settle(&mut self, run: &[Line<'_>]) {
         let Some((first, rest)) = run.split_first() else {
             return;
         };
@@ -185,7 +185,7 @@ mod tests {
             "OBX|4|TX|2^Plan^L||Rest.||||||F",
         ]);
         assert_eq!(lines.texts(), [vec![1, 2, 3]]);
-        assert!(lines.apart().is_empty());
+        assert_eq!(lines.apart(), []);
         assert_eq!(
             lines.further().into_iter().collect::<Vec<_>>(),
             [(2, 1), (3, 1)]
@@ -217,7 +217,7 @@ mod tests {
             "NTE|1||Read twice.",
             "OBX|2|TX|1^Report^L||No infiltrate.||||||F",
         ]);
-        assert!(lines.texts().is_empty());
+        assert_eq!(lines.texts(), []);
         assert_eq!(lines.apart(), [2]);
     }
 
