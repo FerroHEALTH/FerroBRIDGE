@@ -34,6 +34,7 @@ use super::listed::Replaced;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::meant::{late, stands_beside_lost};
 use super::moment;
+use super::numbered::Numbered;
 use super::patient::{Patient, is_its_own, of_nobody_else};
 use super::placing::{Doubt, places, renew};
 use super::plan::Plan;
@@ -193,6 +194,8 @@ pub struct Settling<'f> {
     pub(super) stood: BTreeMap<usize, Vec<Stored>>,
     /// The results that are stored beside one the bridge does not find again.
     pub(super) beside: Vec<Beside>,
+    /// The reports whose results are known by the sub-ID the message gives them.
+    pub(super) numbered: Vec<Numbered>,
     /// The claim on the numbers, so no other message changes them meanwhile.
     pub(super) claim: Option<Claim<'f>>,
 }
@@ -435,6 +438,7 @@ impl<'f> Settling<'f> {
             let reports = &mut row.record.reports;
             renew(facade.store(), (reports, &order.test), &kin);
         }
+        self.number(row, (&order.test, &frame_of(None)), &sent);
         let mut known = self.standing(row);
         known.retain(|report| !of_another(report));
         let mut others = patient.others(facade, (ingest, bundle), &mut known).await?;

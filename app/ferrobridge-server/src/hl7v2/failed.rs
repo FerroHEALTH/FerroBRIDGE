@@ -9,8 +9,10 @@
 //! the same number leaves it open. No specification governs a failures queue: our
 //! own design.
 
+use std::borrow::Cow;
+
 use ferrobridge_hl7v2::ack::{Code, Error, Header};
-use ferrobridge_hl7v2::parse::ErrorCode;
+use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
 use super::exchange::Answered;
 use super::known::open::Open;
@@ -75,26 +77,31 @@ pub(super) fn before_mapping(errors: &[Error]) -> Option<(&'static str, &'static
 }
 
 /// Keeps the message `bytes` the face answered `code` in the failures
-/// `queue`, with `reason` or, without one, what its code says.
+/// `queue`, with `reason` or, without one, what its code says. `standing` is the order that
+/// was refused for what a composition holds, and the version of that one.
 pub(super) async fn queued(
     (queue, store): (&Queue, &dyn Store),
     bytes: &[u8],
     header: Option<&Header>,
     (code, reason): (Code, Option<(&'static str, &'static str)>),
+    standing: Option<&(Location, String)>,
 ) {
     let control_id = header.and_then(Header::control_id);
     let record_key = key_of(store, bytes, control_id);
     let message_type = header.and_then(Header::type_code);
     let (reason_code, reason) = named(code, reason);
+    let reason = standing.map_or(Cow::Borrowed(reason), |(order, _)| {
+        Cow::Owned(format!("{order}: {reason}"))
+    });
     let failed = crate::failures::Failed {
         lane: ferrobridge_operator_api::failures::Lane::Hl7v2,
         record_key: &record_key,
         record: control_id.unwrap_or(UNNUMBERED),
         reason_code,
-        reason,
+        reason: &reason,
         mapping: message_type.as_deref(),
         place: [None; 3],
-        composition: None,
+        composition: standing.map(|(_, version)| version.as_str()),
         run: None,
         link: crate::failures::Link::None,
         state: ferrobridge_operator_api::failures::State::NeedsMappingChange,
@@ -187,7 +194,14 @@ pub(super) async fn noted(
         taken(queue, store, message, header).await;
     } else if answered.open.is_empty() && !answered.is_listed {
         let refusal = (answered.code, answered.reason);
-        queued((queue, store), message, header, refusal).await;
+        queued(
+            (queue, store),
+            message,
+            header,
+            refusal,
+            answered.standing.as_ref(),
+        )
+        .await;
     }
     if !answered.patient.is_empty() {
         listed(queue, header, &answered.patient).await;

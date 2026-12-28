@@ -755,10 +755,12 @@ pub(super) fn left_aside(at: Vec<Location>, why: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::correction::answer::ORGANISM_UNCLEAR;
+    use super::tally::Tally;
     use super::{Settled, acknowledgment, reason};
     use crate::facade::ingest::refusal::ehr_refusal;
     use crate::facade::ingest::{Cause, Refused};
     use crate::facade::outcome::{Issue, IssueType};
+    use crate::hl7v2::exchange::answered;
     use crate::identity::ehr::EhrError;
     use ferrobridge_hl7v2::ack::Code;
     use ferrobridge_hl7v2::map::MapError;
@@ -805,6 +807,18 @@ mod tests {
         assert_eq!(Code::Error, code);
         let told: Vec<&str> = errors.iter().map(|error| error.text.as_str()).collect();
         assert_eq!(vec![ORGANISM_UNCLEAR], told);
+    }
+
+    #[test]
+    fn such_a_refusal_shows_its_order() {
+        let refused = Refused::of(StatusCode::CONFLICT, Vec::new());
+        let refused = refused.with_cause(Cause::OrganismUnclear);
+        let refused = refused.with_standing("urn:uuid:report", "culture::cdr::2");
+        let (_, errors) = answered(&Settled::Refused(refused), &Tally::default());
+        let places: Vec<String> = (errors.iter())
+            .flat_map(|error| error.locations.iter().map(|at| at.erl('^')))
+            .collect();
+        assert_eq!(vec!["OBR^1"], places);
     }
 
     #[test]

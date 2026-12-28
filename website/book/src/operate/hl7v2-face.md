@@ -2151,7 +2151,7 @@ Later messages about such a culture:
 | Antibiotics with a sub-ID in one message, with several times of their own (OBX-14) | Each joins its organism, with a warning (`W`) at each OBX-14 that is not stored. When the organisms stand in two reports, since they came with two times, or a number has no `S`, `I` or `R`, the message is stored in part or refused, and what is not stored is listed as `organism-unclear`: the laboratory sends the results of each organism in a message of its own |
 | Another organism, with or without antibiotics | It gets an event of its own |
 | Another organism without antibiotics, after a first one that came alone, without antibiotics too | Both stand in the list of the report, and the second gives its number |
-| Another organism, while an antibiotic stands in the report without a sub-ID, or was stored by a release before 0.0.48 | Refused (`AE`, `organism-unclear`): the antibiotic would read as one of both. The laboratory sends the whole culture again under the same sub-IDs, or takes the old results back (`D`) when they had none and sends the culture with sub-IDs |
+| Another organism, while an antibiotic stands in the report without a sub-ID, or was stored by a release before 0.0.48 | Refused (`AE`, `organism-unclear`): the antibiotic would read as one of both. The answer names the order (OBR), and the queue the composition. The laboratory sends the whole culture again under the same sub-IDs. When the old results had none, see [the culture that gets sub-IDs later](#a-culture-that-gets-sub-ids-later) |
 | A corrected name (`C`) without the antibiotics | The name changes and the antibiotics stay. The event says that they were not sent again, and the queue lists it as `organism-renamed` |
 | An organism taken back (`D`) without its antibiotics | It goes. The antibiotics stay, and each says that nobody knows its organism. The queue lists it as `organism-taken-back`. When the sub-ID comes back, it opens a new event |
 | "No growth" without a sub-ID that was final, and then an organism | Both stand, and the queue lists it as `organism-beside-final`. One that was not final keeps the report partial until the laboratory takes it back |
@@ -2179,6 +2179,27 @@ An order that is no antibiogram and names one result of several as its parent is
 `AE` and listed as `result-group-unstored`. So is a radiology report with an
 impression and a description under each number, until such reports are stored as the
 document they are (#3201).
+
+#### A culture that gets sub-IDs later
+
+Some laboratories number the organisms of a culture only once a second one grows. When a culture that
+stands without sub-IDs comes again with them, the bridge writes it anew if the message leaves no doubt
+which organism the old results are of. All of this has to hold:
+
+- Every result of the report that stands comes again, with the same value, flag, reference range and
+  method.
+- They all come under one sub-ID, and there is no second sub-ID under which they all come.
+- The message says for certain which results belong to each organism, and it has an organism under
+  the sub-ID 1. A message with a later organism alone never takes the place of the first one.
+
+The old results then move into the event of that organism, with the status the message gives them,
+and the other organism gets an event of its own. The version before keeps the culture as it was.
+
+In every other case the message is refused (`AE`, `organism-unclear`) and the record stays as it is, so
+a preliminary result still stands. That is so when one value differs, when a Gram stain that stands
+comes again without a sub-ID, or when the sub-IDs are letters. The laboratory then takes the old results
+back (OBX-11 `D`) and sends the whole culture with sub-IDs, which can be in one message. HL7 v2.5.1
+§7.5.5.1 says nothing of a culture that had no sub-IDs before: this is FerroBRIDGE's own design.
 
 ### Results of several lines
 

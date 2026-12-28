@@ -129,7 +129,7 @@ pub(super) fn of_another_report<'s, 'b>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use ferrobridge_hl7v2::decode::Charset;
@@ -150,16 +150,20 @@ mod tests {
     use crate::identity::store::MemoryStore;
 
     /// The culture of Monday, whose specimen was taken on Sunday.
-    const MONDAY: &str = "20260921090000+0000";
+    pub(in crate::hl7v2::correction) const MONDAY: &str = "20260921090000+0000";
     /// The day after.
     const TUESDAY: &str = "20260922090000+0000";
     /// When the specimen was taken.
-    const SUNDAY: &str = "20260920090000+0000";
+    pub(in crate::hl7v2::correction) const SUNDAY: &str = "20260920090000+0000";
     /// When another specimen was taken.
     const EVENING: &str = "20260920200000+0000";
 
     /// Has `check` look at the one order of `lines`, whose specimen was taken at `taken`.
-    fn with_order(taken: &str, lines: &[String], check: impl FnOnce(Order<'_>)) {
+    pub(in crate::hl7v2::correction) fn with_order(
+        taken: &str,
+        lines: &[String],
+        check: impl FnOnce(Order<'_>),
+    ) {
         let head = "MSH|^~\\&|LAB|NORTHLAB|||20260925||ORU^R01|1|P|2.5.1";
         let order = format!("OBR|1|P|F-1|600-7^Culture^LN|||{taken}");
         let text = format!("{head}\r{order}\r{}\r", lines.join("\r"));
@@ -173,12 +177,17 @@ mod tests {
     }
 
     /// The OBX of `test` with the sub-ID `id`, the `value`, the `status` and its own `time`.
-    fn line(test: &str, id: &str, value: &str, (status, time): (&str, &str)) -> String {
+    pub(in crate::hl7v2::correction) fn line(
+        test: &str,
+        id: &str,
+        value: &str,
+        (status, time): (&str, &str),
+    ) -> String {
         format!("OBX|1|ST|{test}^Synthetic^LN|{id}|{value}||||||{status}|||{time}")
     }
 
     /// The row of the culture of `order`, all of it in one report at the time of its first result.
-    fn stored(order: &Order<'_>) -> ResultRecord {
+    pub(in crate::hl7v2::correction) fn stored(order: &Order<'_>) -> ResultRecord {
         let results = order.units.iter().map(|unit| Stored {
             what: unit.said.what.clone(),
             apart: None,

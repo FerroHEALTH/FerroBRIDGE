@@ -224,7 +224,7 @@ impl Tally {
     }
 
     /// Returns the OBR of the report at `url`.
-    fn order_of(&self, url: &str) -> Location {
+    pub(in crate::hl7v2) fn order_of(&self, url: &str) -> Location {
         let mut carried = self.about.carried.iter();
         let order = carried.find(|one| &*one.segment == "OBR" && &*one.full_url == url);
         Location::segment("OBR", order.map_or(1, |one| one.sequence))

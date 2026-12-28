@@ -158,6 +158,56 @@ async fn a_second_organism_after_a_report_that_ties_nothing_is_refused()
     Ok(())
 }
 
+// A laboratory that numbers the organisms once a second one grows (#3716).
+#[tokio::test]
+async fn a_culture_without_sub_ids_is_written_anew_when_all_of_it_comes_with_them()
+-> Result<(), Box<dyn Error>> {
+    for status in ["P", "F"] {
+        let first = FLAT.map(|(test, id, value, _)| (test, id, value, status));
+        let Some(laboratory) = Laboratory::with_culture(&first).await? else {
+            return Ok(());
+        };
+        laboratory.took(&culture("ORU-2", 20, &TWO)).await?;
+        assert_eq!(two(), laboratory.one_culture().await?, "none stands twice");
+        // The antibiotic is found by the sub-ID it has now.
+        let corrected = culture("ORU-3", 30, &[(CIPRO, "1", "R", "C")]);
+        laboratory.took(&corrected).await?;
+        assert_eq!(
+            vec![
+                block(OF_ONE, &["600-7 S. aureus #1", "185-9 R"]),
+                block(OF_ONE, &["600-7 E. coli #2", "185-9 R"]),
+            ],
+            laboratory.one_culture().await?
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_culture_without_sub_ids_stands_when_the_new_one_leaves_a_doubt()
+-> Result<(), Box<dyn Error>> {
+    let first = FLAT.map(|(test, id, value, _)| (test, id, value, "P"));
+    let Some(laboratory) = Laboratory::with_culture(&first).await? else {
+        return Ok(());
+    };
+    let why = "could read as one of both";
+    let one = |value| [(ORGANISM, "1", "S. aureus", "F"), (CIPRO, "1", value, "F")];
+    let two = |name, value| [(ORGANISM, "2", name, "F"), (CIPRO, "2", value, "F")];
+    let another = [(ORGANISM, "1", "S. aureus", "F"), (OXA, "1", "S", "F")];
+    for (control, culture_sent) in [
+        ("ORU-2", [one("R"), two("E. coli", "R")].concat()),
+        ("ORU-3", [another, two("E. coli", "S")].concat()),
+        ("ORU-4", [one("S"), two("S. aureus", "S")].concat()),
+        ("ORU-5", two("S. aureus", "S").to_vec()),
+    ] {
+        let message = culture(control, 20, &culture_sent);
+        laboratory.refuses_culture(&message, why).await?;
+        let ack = laboratory.serving.send(message.as_bytes()).await?;
+        assert!(ack.contains("OBR^1"), "{control} names its order: {ack}");
+    }
+    Ok(())
+}
+
 // A culture on the wrong patient.
 #[tokio::test]
 async fn a_culture_of_two_organisms_is_taken_back_whole() -> Result<(), Box<dyn Error>> {

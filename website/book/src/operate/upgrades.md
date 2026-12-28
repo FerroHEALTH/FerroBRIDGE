@@ -303,8 +303,10 @@ What to do depends on the sub-IDs (OBX-4) of the results that stand:
   group of its organism. An antibiotic that came with a time of its own (OBX-14) can stand in a
   report of its own, and whether it moves was not tried: look for an antibiotic that still stands
   alone, and correct the record by hand.
-- **They had none:** ask the laboratory to take them back (OBX-11 `D`) and to send the whole culture
-  again, each organism and its antibiotics with a sub-ID of their own. Both can be in one message.
+- **They had none:** ask the laboratory to send the whole culture again, each organism and its antibiotics
+  with a sub-ID of their own. That is enough when
+  [the old results come again unchanged](hl7v2-face.md#a-culture-that-gets-sub-ids-later). Otherwise
+  ask it to take the old results back (OBX-11 `D`) too, which can be in the same message.
 - **The laboratory can do neither:** correct the record by hand.
 
 Look at the failures queue for `organism-unclear` in the days after the upgrade, and read
