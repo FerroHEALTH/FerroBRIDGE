@@ -88,6 +88,7 @@ read and committed. Its document:
 | `unmapped_entries` | `skip_and_count` | What an entry no program maps does: `skip_and_count` commits the others, `refuse` refuses the message |
 | `ehr_policy` | the facade's | `existing` or `create_on_first_write`, for the source's messages |
 | `default_charset` | `ASCII` | The HL7 table 0211 code a message with an empty MSH-18 is read in: `ASCII`, `UNICODE UTF-8`, `8859/1` to `8859/9` or `8859/15` |
+| `line_feed_after_segment` | `false` | Whether the senders write a line feed after the carriage return that ends a segment ([a line feed after each segment](#a-line-feed-after-each-segment)); `false`, such a message is refused |
 | `media_types` | `{}` | The media type of a file whose sender writes none, by what it writes in ED.2 and ED.3 joined by `^`: `{"AP^PDF": "application/pdf", "IM^JPEG": "image/jpeg"}`. A file with neither is refused |
 | `facility_identifier_issuer` | none | The `DV_IDENTIFIER.issuer` a facility's namespace id (HD.1) is written under, the issuer the CDR client's declared facilities name it by; unset, the identifier names no issuer, and a CDR that checks facilities refuses the commit |
 | `patient_number_system` | none | The identifier system of a patient number that names no assigning authority, one more domain of this source alone ([patient numbers without an authority](#patient-numbers-without-an-authority)); unset, a message with one is refused |
@@ -312,6 +313,33 @@ again from the device.
 **The bridge does not judge a number, so a mistyped number that belongs to
 somebody else puts the result in that person's record.** The check belongs at the
 device: scan the bar code of the wristband or the label.
+
+## A line feed after each segment
+
+HL7 ends a segment in a carriage return alone, and an implementer may not change that (v2.5.1
+§2.5.4). A system that builds its messages as text files can write a carriage return and a line
+feed. Such a message is answered `AR`, and the text names the line feed and the setting below. The
+same message sent again is refused again, so change one of the two:
+
+- Have the sender leave the line feed out. This is the form HL7 has.
+- When the sender cannot, set `"line_feed_after_segment": true` in its source. The bridge then
+  leaves out the line feed after each carriage return and reads the message as any other. It does so
+  for the messages of this source alone, but for a batch file that
+  starts with one of them, and a segment that ends in the carriage return alone is
+  read too.
+
+A line feed inside a field is never the end of a segment. It is a part of the text, with the setting
+and without it. A line feed with no carriage return before it ends no segment either.
+
+Do not set it for a sender that writes a carriage return and a line feed inside a text, such as a
+remark of several lines, without the escape `\.br\`. HL7 cannot tell such an end of a line from the
+end of a segment: a line that looks like a segment, such as `DNR`, then leaves the remark.
+
+A batch file is read by the source of its first message, so in a file of several sources that one
+decides for all of them. Without the setting a file with line feeds
+does not split into its messages, so it gets no answer, and the log says that it does not split and whether it has line feeds (`line_feed_after_segment`).
+
+That a source can say so is FerroBRIDGE's own design.
 
 ## Tests without a coding system
 
@@ -1480,6 +1508,7 @@ ERR-8.
 | A vaccination sent before is changed or deleted (RXA-21 `U` or `D`) | `AE` | `207` at the RXA-21 that says so |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set | `AR` | `207` |
+| A line feed after the carriage return of a segment, from a source without [`line_feed_after_segment`](#a-line-feed-after-each-segment) | `AR` | `207` |
 | MSH-12 is empty or names a version of HL7 the face has no tables of, such as 2.1 or 2.2, where a field can mean something else. The face reads 2.3, 2.3.1, 2.4, 2.5, 2.5.1, 2.6, 2.7, 2.7.1, 2.8, 2.8.1, 2.8.2, 2.9, 2.9.1 and later ones, the later ones with the tables of 2.9.1 | `AR` | `203` at MSH^1^12 |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
 | A required field or segment missing, an RXA without a place of its own ([vaccinations](#vaccinations)), an undecoded escape | `AE` | `101`, `100` or `102`, located |
