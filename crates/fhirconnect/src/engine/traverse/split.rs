@@ -74,8 +74,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// the group's occurrence, so content outside the node reaches every
     /// resource. The first group fills the run's own resource and every
     /// further one is a created resource. Where there are several, each takes an
-    /// id from the identity sink made of what its instances hold
-    /// ([`super::parts`]), the first one too, so no id comes to mean another
+    /// id from the identity sink made of what its instances hold, or of what
+    /// identifies it ([`super::parts`]), the first one too, so no id comes to mean another
     /// group when one is gone. A split with no `unique` key makes every
     /// occurrence its own group.
     fn split_resources(
@@ -116,10 +116,19 @@ impl<T: Table + ?Sized> Run<'_, T> {
             let above = self.part.clone();
             let mut among_equal = 0;
             if several {
-                let part = self.part_of(model, with.node(), &members)?;
-                let count = seen.entry(part.clone()).or_insert(0);
-                *count = count.saturating_add(1);
-                among_equal = *count;
+                let named = match members.as_slice() {
+                    [one] => self.medicine_at(model, with.node(), one)?,
+                    _ => None,
+                };
+                let (part, order) = if let Some(named) = named {
+                    named
+                } else {
+                    let part = self.part_of(model, with.node(), &members)?;
+                    let count = seen.entry(part.clone()).or_insert(0);
+                    *count = count.saturating_add(1);
+                    (part, *count)
+                };
+                among_equal = order;
                 self.stand_in((part, among_equal), with.occurrences(), &members);
             }
             let outer = (index > 0).then(|| {

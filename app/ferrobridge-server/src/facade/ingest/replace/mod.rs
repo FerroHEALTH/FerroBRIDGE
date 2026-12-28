@@ -58,6 +58,7 @@ use super::refusal::not_admitted;
 use super::refusal::of_another_result;
 
 mod merge;
+mod named;
 mod outside;
 pub(super) mod quoted;
 

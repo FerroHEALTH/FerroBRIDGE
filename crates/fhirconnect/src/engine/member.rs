@@ -44,10 +44,17 @@ pub fn is_of_request(literal: &str) -> bool {
 }
 
 /// Returns the name `resource` gives the party it is: the name of an
-/// organisation, or the name of a person in full, the official one first and a
-/// maiden or an old one last.
+/// organisation, the first name of a device, or the name of a person in full, the
+/// official one first and a maiden or an old one last.
 #[must_use]
 pub fn name_of(resource: &Value) -> Option<String> {
+    if let Some(names) = resource.get("deviceName").and_then(Value::as_array) {
+        return names
+            .iter()
+            .filter_map(|one| one.get("name").and_then(Value::as_str))
+            .find_map(filled)
+            .map(String::from);
+    }
     match resource.get("name")? {
         Value::String(name) => filled(name).map(String::from),
         Value::Array(names) => names
@@ -173,6 +180,18 @@ mod tests {
             let party = resource(serde_json::json!({ "name": name }));
             assert_eq!(named, name_of(&party).as_deref());
         }
+    }
+
+    #[test]
+    fn a_device_is_named_by_the_first_name_it_has() {
+        let device = resource(serde_json::json!({
+            "resourceType": "Device",
+            "deviceName": [
+                { "name": " ", "type": "model-name" },
+                { "name": "Synthetic Generator", "type": "user-friendly-name" }
+            ]
+        }));
+        assert_eq!(Some("Synthetic Generator"), name_of(&device).as_deref());
     }
 
     #[test]

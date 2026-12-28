@@ -229,7 +229,8 @@ composition reads back under the same id with a new `meta.versionId`.
 `meta.source` names the openEHR version uid the answer was read from.
 
 A laboratory result and a specimen are parts of a report, and their place moves when one before
-them is removed. Their id is made of [what identifies them](#laboratory-results-and-specimens).
+them is removed. Their id is made of [what identifies them](#laboratory-results-and-specimens), and
+so is the id of [each medicine of an order that has several](#medicines-of-one-order).
 
 The identity map lives in the state store ([`[state]`](../operate/configuration.md#state)),
 which every replica shares, in eight tables: a patient identifier to its
@@ -303,6 +304,57 @@ alike:
   or identifier. A search for the results themselves gives ids without this place.
 
 So read `effective`, `code` and `value` each time, and never keep a value under an id alone.
+
+No specification governs this: it is FerroBRIDGE's own design.
+
+### Medicines of one order
+
+One `INSTRUCTION.medication_order.v3` can hold several medicines, each an activity. Each is a
+`MedicationRequest` or a `MedicationStatement` of its own. Its id is made of the composition uid, the
+place of the order in the composition, the number of the order (`at0004`) or else the `uid` of its entry,
+and the medicine: its code with the words beside it, or its name where it has no code. The `Medication`
+it references has an id made in the same way.
+
+Each medicine also names its order:
+
+| Resource | The number of the order |
+|---|---|
+| A `MedicationRequest` of an order of several | `groupIdentifier`, the same on each of them, and no `identifier` |
+| A `MedicationRequest` of an order of one | `identifier` |
+| A `MedicationStatement` | `basedOn.identifier`, with the `type` `MedicationRequest` |
+
+An order without a number is named by the `uid` of its entry where the record gives it one, and in a
+prescription (MPD) by the composition. With neither, the resource names no order. Two hospitals can use
+one number, so compare `system` and `value`.
+
+Coming in, a `MedicationStatement.basedOn` gives the order its number only when its `type` is
+`MedicationRequest`. One that names a care plan, or does not say what it names, is not stored, and the
+answer says so.
+
+A client that keeps medicines by id finds what became of one as follows. Search for the medicines of
+the patient again, and compare by `id`:
+
+- **The id is there with a higher `meta.versionId`:** the record has a new version. Read the medicine
+  again: its dose may have changed.
+- **The id is there with the `status` `stopped` or `completed`:** the medicine ended. Only a
+  `MedicationStatement` tells this. A `MedicationRequest` made from an order has the `status`
+  `unknown`, also when the medicine is stopped ([#1401](https://github.com/FerroHEALTH/FerroBRIDGE/issues/1401)).
+  In a discharge report the planned stop of the order is `dosageInstruction.timing.repeat.boundsPeriod.end`.
+- **The id is no longer there, and a read of it answers `404`:** the medicine is no longer in the
+  record under that id. Take it out of the list, and take what the search gives in its place.
+
+An id gets lost, and the medicine a new one, when its code, its name or the words beside its code change,
+when the number of the order changes, when the same medicine is added to the order a second time, and
+when an order of one gets a second medicine or an order of several is left with one. Two lines of one medicine, such as a
+dose that is built up, have ids made of all they hold, so a changed line gets a new id.
+
+An application that writes a new `uid` on the order in each version, and gives the order no number, gives
+its medicines new ids in each version. Give the order a number.
+
+An id never comes to name a medicine of another code or name in an order of several. **An order of one**
+has the id of its entry, which names whatever medicine the order holds, and the place of an order moves
+when an order before it is removed ([#3463](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3463)). So
+read the medicine each time, and never keep a dose under an id alone.
 
 No specification governs this: it is FerroBRIDGE's own design.
 
@@ -859,9 +911,14 @@ ordering provider (ORC-12, OBR-16) of a message without results. The ordering pr
 the operator who keyed in the event (EVN-5) and a device that sends its own results are not
 ([HL7 v2](../operate/hl7v2-face.md)).
 
-The mappings of the patient summary (`eps`), the hospital discharge report (`hdr`) and the vaccination
-card (`euvac`) do not map a received `Composition.author` into the record. Such a document reads back
-with an `unknown` author, also when it named one.
+A received laboratory report is stored with the author it names as its composer. Of a person and
+organisations or devices the person is the composer, and the answer names the others as not stored. A
+document by two persons is refused, since a record has one composer and nothing says which of them it is. A
+received patient summary (`eps`) or vaccination card (`euvac`) is refused whole: these mappings only read a
+record.
+
+The mapping of the hospital discharge report (`hdr`) does not map a received `Composition.author` into
+the record. Such a document reads back with an `unknown` author, also when it named one.
 
 The `feeder_audit` of the composition lists such a composer as `/composer`, with the type
 `defaulted`, and its `other_details` holds the elements `/composer/name`, for each identifier
@@ -1123,8 +1180,15 @@ The facade is that server, so a relative reference, or one under
   participation's performer, whose FLAT keys carry only the reference.
 
 A read turns either back into the same `Reference.reference`. A reference to
-another server keeps that server as its issuer, and a `urn:` reference to an
-entry of the request is refused. The identity shapes are FerroBRIDGE's own
+another server keeps that server as its issuer.
+
+A party that travels in the same Bundle or in `contained` is on no server for
+that reason. FerroBRIDGE finds it as FHIR R4 says for a Bundle
+(`bundle.html#references`): by the `fullUrl`, and a relative reference by the
+address it has beside the `fullUrl` of the resource that holds it. The record
+then holds the name and the identifier the resource states, and no address. A
+resource whose `fullUrl` is under `[facade] base_url` keeps its address, and one
+that states neither a name nor an identifier, and has no address, is refused. The identity shapes are FerroBRIDGE's own
 design. A CDR that refuses identified parties in clinical content answers
 `422`, and the facade passes its words through in `issue.diagnostics`.
 

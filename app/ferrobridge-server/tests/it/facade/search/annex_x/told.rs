@@ -18,6 +18,7 @@ use wiremock::matchers;
 
 use super::Group;
 use super::annex_x;
+use super::composition_of;
 use super::ensure;
 use super::group_named;
 use super::groups::diagnostic_report;
@@ -228,5 +229,45 @@ async fn a_differential_diagnosis_is_refused() -> Result<(), Box<dyn Error>> {
             && issue.to_string().contains("Condition.verificationStatus")),
         "{told:#?}"
     );
+    Ok(())
+}
+
+/// R4 `MedicationStatement.basedOn` may name a care plan as well as an order, and
+/// only the identifier of an order is the number of one (#3415).
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn the_number_of_an_order_is_stored_and_that_of_a_care_plan_is_told()
+-> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    for (kind, is_order) in [
+        (Some("MedicationRequest"), true),
+        (Some("CarePlan"), false),
+        (None, false),
+    ] {
+        let mut based_on = serde_json::json!({ "identifier": {
+            "system": "http://example.org/fhir/sid/synthetic", "value": "SYN-7"
+        } });
+        if let Some(kind) = kind {
+            based_on["type"] = kind.into();
+        }
+        let mut group = group_named("EHDSMedicationUse")?;
+        group.resource["basedOn"] = serde_json::json!([based_on]);
+        let composition = composition_of(&harness, &group);
+        assert_eq!(
+            is_order,
+            composition["content"].to_string().contains("SYN-7"),
+            "{kind:?}: {composition}"
+        );
+        let told = told_by(&harness, &group).await?;
+        let is_told = told.iter().any(|issue| {
+            issue["expression"][0]
+                .as_str()
+                .is_some_and(|path| path.starts_with("MedicationStatement.basedOn"))
+        });
+        assert_eq!(!is_order, is_told, "{kind:?}: {told:#?}");
+    }
     Ok(())
 }

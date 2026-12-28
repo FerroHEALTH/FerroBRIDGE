@@ -296,6 +296,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
         if entries.len() > 1 {
             for entry in &mut entries {
                 self.state_type(mapping, entry)?;
+                if self.is_kept_by_name(mapping, entry)?
+                    && let Value::Object(ref mut held) = *entry
+                {
+                    held.retain(|name, _| name != "reference");
+                }
             }
         }
         let Some(places) = functions.chosen(code, &entries, self.document_for(target)) else {
@@ -587,7 +592,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         ports: &[Port],
         input: &Occurrence,
     ) -> Result<Ports, EngineError> {
-        let mut values = Ports::new();
+        let mut values = Ports::new().of_several(self.is_one_of_several());
         if let Some(anchor) = mapping.openehr() {
             let positions = Self::positions_of(mapping, input, anchor)?;
             for port in ports {

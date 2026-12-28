@@ -92,6 +92,9 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   refuses it.
 - [Stop every older replica](#stop-every-older-replica-0047): 0.0.47 is not rolled out one replica
   at a time either. Begin here.
+- [New ids of the medicines of one order](#new-ids-of-the-medicines-of-one-order-0047): 0.0.47
+  makes the id of each medicine of an order of several from the medicine, so an id from before
+  answers `404`.
 - [Erased and merged patients](#erased-and-merged-patients-0047): 0.0.47 forgets what was erased,
   and asks the patient index at each write to a pseudonym.
 - [A patient who is stored already](#a-patient-who-is-stored-already-0047): 0.0.47 answers the create
@@ -132,6 +135,32 @@ This holds for all of 0.0.47. In this order:
 
 To go back, restore the backup: 0.0.46 refuses the store. The backup holds everybody who was erased
 since, so [forget them again](patient-numbers.md#after-a-restore).
+
+### New ids of the medicines of one order (0.0.47)
+
+This concerns every client that keeps the id of a `MedicationRequest`, a `MedicationStatement` or a
+`Medication` that comes from an order with several medicines. Orders of one medicine keep their ids.
+
+Up to 0.0.46 that id was made of all the medicine held, so it was lost when the dose changed or the
+medicine was stopped. A client that syncs by id then kept the old one as an active medicine. From
+0.0.47 the id is made of [the medicine and its order](../integrate/fhir-facade.md#medicines-of-one-order)
+and stays. Every id from before answers `404`.
+
+- **Clients that keep ids:** read each id you keep. Take out every one that answers `404`, search the
+  medicines of that patient again, and store the new ids. Do both in one step, so the list is never
+  empty. A medicine that was stopped before the upgrade may still stand as active in a client: this is
+  the moment to find it.
+- **Clients that show a `MedicationRequest`:** it does not show that a medicine was stopped. Its `status`
+  is `unknown` before and after ([#1401](https://github.com/FerroHEALTH/FerroBRIDGE/issues/1401)). A
+  `MedicationStatement` does show it.
+- **Clients that read `MedicationRequest.identifier`:** the medicines of an order of several no longer
+  have the number of the order there, or the `uid` of its entry. The number is in `groupIdentifier`,
+  which held the identifier of the composition up to 0.0.46. An order of several without a number still
+  has the composition there in a prescription.
+- **A FHIR server that FerroBRIDGE [sends to](../integrate/fhir-outbound.md):** with the next version of a
+  composition the lane sends its medicines under the new ids and deletes the old ones. A server that
+  refuses such a deletion shows the medicine twice, under the old and the new id, until somebody acts on
+  the parked event. Look at the parked events after the upgrade.
 
 ### Erased and merged patients (0.0.47)
 
