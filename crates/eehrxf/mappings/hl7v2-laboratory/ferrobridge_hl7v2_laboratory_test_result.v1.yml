@@ -106,7 +106,27 @@ mappings:
               openehr:
                 - path: "name/value"
                   value: "Time of measurement not stated"
-                - path: "data[at0003]/items[at0101]"
+              fhirCondition:
+                targetRoot: "$resource"
+                targetAttribute: "extension('https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated')"
+                operator: "not empty"
+
+        # The sentence is a row on the comment itself, so it takes a comment of its own and the row
+        # `remark` writes the ones after it: a manual path below the event would share the first with it.
+        # Nothing reads it back: the name of the event says the same to `timeNotStated`.
+        - name: "timeNotStatedComment"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$resource"
+            openehr: "data[at0003]/items[at0101]"
+          fhirCondition:
+            targetRoot: "$resource"
+            targetAttribute: "effective"
+            operator: "empty"
+          manual:
+            - name: "notStated"
+              openehr:
+                - path: "value"
                   value: "The sender did not state when the specimen was taken. The time in this record is the latest it can be."
               fhirCondition:
                 targetRoot: "$resource"
@@ -139,6 +159,27 @@ mappings:
           with:
             fhir: "conclusion"
             openehr: "data[at0003]/items[at0057]"
+
+        # NOTE: HL7 v2.5.1 §7.3.1: an NTE behind the OBR is a comment on the order. R4 DiagnosticReport has
+        # no note, so the face writes that of R5 in the extension FHIR names for it. The sentence of
+        # timeNotStatedComment stands in the same element and is no comment of the laboratory. That on a value in
+        # dispute goes out as a comment of its own.
+        - name: "remark"
+          with:
+            fhir: "$resource.extension('http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note')"
+            openehr: "data[at0003]/items[at0101]"
+            type: "NONE"
+          openehrCondition:
+            targetRoot: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+            targetAttribute: "value"
+            operator: "not of"
+            criteria: "The sender did not state when the specimen was taken. The time in this record is the latest it can be."
+          followedBy:
+            mappings:
+              - name: "remarkText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
 
         - name: "specimen"
           with:

@@ -12,10 +12,11 @@ use fhir_types::codec::Value;
 use crate::facade::ingest::Ingested;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::trial::Trial;
+use crate::hl7v2::correction::held::HeldBack;
 use crate::hl7v2::known::beside::LookAt;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
-use crate::hl7v2::{absent, collection, correction, known, times, untold};
+use crate::hl7v2::{absent, collection, correction, known, remarks, times, units, untold};
 
 /// What one settled message produced, for the log.
 #[derive(Debug, Default)]
@@ -77,7 +78,7 @@ pub struct Tally {
     /// with one.
     pub again: Vec<correction::answer::Aside>,
     /// The results that are not stored while others of the message are.
-    pub(in crate::hl7v2) held: Vec<correction::held::HeldBack>,
+    pub(in crate::hl7v2) held: Vec<HeldBack>,
     /// The reports that are final or corrected while a result is not final, by their
     /// `fullUrl`, each with what the sender is told and the places that say why.
     pub unfinished: Vec<(String, correction::answer::Aside)>,
@@ -103,20 +104,22 @@ impl Tally {
         }
     }
 
-    /// Notes what the sender is told of what the record held before: of its
+    /// Notes what the sender of `message` is told of what the record held before: of its
     /// `results`, of which the maps wrote `bundle`, and of its documents and
     /// vaccinations.
     pub(in crate::hl7v2) fn settled(
         &mut self,
         results: &correction::stored::Settling<'_>,
         known: &known::Settling<'_>,
-        bundle: &Value,
+        (message, bundle): (&Message, &Value),
     ) {
         self.listing = results.listing().clone();
         self.parts_gone = results.parts_gone().to_vec();
         self.specimen_unkept = results.unkept();
         self.left_out = correction::answer::left_out(results.left_out());
         self.again = results.again();
+        let remarked = self.remarked_of(results, bundle);
+        self.again.extend(remarked);
         self.held = results.held().to_vec();
         self.unfinished = self.unfinished_of(results, bundle);
         self.untimed = collection::is_untimed(&results.stated(bundle));
@@ -130,11 +133,16 @@ impl Tally {
         let taken = results.dropped_results().iter();
         let taken = taken.map(|sequence| (String::from("OBX"), *sequence));
         self.about.told.extend(taken);
-        // A result that a newer message set is not stored without a value.
+        // What is said of a result that is held back is said of its remark too.
+        let held = self.held.iter().flat_map(HeldBack::results).copied();
+        let remarks = remarks::below(message, &held.collect()).into_iter();
+        let remarks = remarks.map(|sequence| (String::from("NTE"), sequence));
+        self.about.told.extend(remarks);
+        // A result that a newer message set, or that is held back, is not stored at all.
         let passed = results.passed_over();
         (self.about.valueless).retain(|sequence, _| !passed.contains(sequence));
         for (places, why) in &mut self.asides {
-            if *why == absent::WORDS {
+            if [absent::WORDS, units::NO_UNIT].contains(why) {
                 places.retain(|at| !passed.contains(&at.sequence));
             }
         }
@@ -144,6 +152,24 @@ impl Tally {
         let undated = &self.undated;
         (self.notes).retain(|(at, note)| *note != known::Note::Undated || !undated.contains(at));
         self.open.extend(known.open().iter().cloned());
+    }
+
+    /// Returns what the sender is told of the remarks on its orders that change which ones
+    /// stand, each at the OBR of the order. `bundle` is what the maps wrote.
+    fn remarked_of(
+        &self,
+        results: &correction::stored::Settling<'_>,
+        bundle: &Value,
+    ) -> Vec<correction::answer::Aside> {
+        let order_of = |url: &str| {
+            let mut carried = self.about.carried.iter();
+            let order = carried.find(|one| &*one.segment == "OBR" && &*one.full_url == url);
+            Location::segment("OBR", order.map_or(1, |one| one.sequence))
+        };
+        let remarked = results.remarked(bundle).into_iter();
+        remarked
+            .map(|(url, why)| (vec![order_of(url)], why))
+            .collect()
     }
 
     /// Returns the reports of `bundle` that are final or corrected while a result is

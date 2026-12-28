@@ -151,7 +151,10 @@ pub(super) fn about(
         // The value alone tells them apart, so it is the whole of it and of one result.
         left.retain(|(_, _, stored)| unit.can_name(stored));
         match left.as_slice() {
-            [one] => Some(*one).filter(|(_, _, stored)| unit.said.value == stored.value),
+            [one] => Some(*one).filter(|(_, _, stored)| {
+                let said = unit.said.wording();
+                said.is_same_value(stored.wording())
+            }),
             _ => None,
         }
     };
@@ -326,7 +329,8 @@ mod tests {
 
     use super::{About, about, is_carried_out, is_lost, late, means_lost};
     use crate::hl7v2::correction::fault::Fault;
-    use crate::hl7v2::correction::plan::{Said, Status};
+    use crate::hl7v2::correction::plan::Said;
+    use crate::hl7v2::correction::plan::status::Status;
     use crate::hl7v2::correction::read::{Unit, Written};
     use crate::hl7v2::correction::sent::Sent;
     use crate::identity::placed::Digest;
@@ -361,14 +365,17 @@ mod tests {
             id: String::from("one"),
             frame,
             version: None,
+            sign: None,
             withdrawn_by: BTreeSet::new(),
             results: vec![Stored {
                 what: Digest::of(b"potassium"),
                 apart: None,
                 value: digest(value),
                 number: digest(value),
+                quantities: None,
                 verified: BTreeMap::new(),
                 pending: BTreeMap::new(),
+                disputed: BTreeMap::new(),
                 content: BTreeSet::new(),
                 mark: Mark::default(),
                 finality: Finality::Final,
@@ -407,6 +414,9 @@ mod tests {
                 values: digest(value).into_iter().collect(),
                 verified: BTreeMap::new(),
                 number: digest(value),
+                is_bare: false,
+                fills: Vec::new(),
+                quantities: None,
                 clears: false,
                 content: BTreeSet::new(),
                 mark: Mark::default(),
@@ -577,6 +587,7 @@ mod tests {
         let written = |value: &str, written, number| {
             let mut unit = unit(value, 20, false);
             (unit.written, unit.said.number) = (written, number);
+            unit.said.is_bare = written == Written::Bare;
             unit
         };
         let words = written("withdrawn", Written::Words, None);
@@ -603,6 +614,22 @@ mod tests {
             found(&text, &[], &said, &words),
             "a text stands, and this is another"
         );
+    }
+
+    #[test]
+    fn a_number_that_stands_without_a_unit_is_the_one_a_withdrawal_names_with_it() {
+        let stands = [report(frame("08", ""), "5.4", 10)];
+        let with_unit = |number: &str| {
+            let mut unit = unit(&format!("{number} mmol/L"), 20, false);
+            unit.said.fills = digest(number).into_iter().collect();
+            unit.said.number = digest(number);
+            unit
+        };
+        let said = frame("08", "");
+        let taken_back = found(&stands, &[], &said, &with_unit("5.4"));
+        assert_eq!(Ok(About::Standing(0)), taken_back);
+        let another = found(&stands, &[], &said, &with_unit("9.8"));
+        assert_eq!(Err(Fault::Unclear), another, "another number");
     }
 
     #[test]

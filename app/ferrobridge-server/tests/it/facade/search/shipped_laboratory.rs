@@ -101,6 +101,85 @@ async fn a_report_is_found_with_its_results_and_each_says_when_and_what()
     Ok(())
 }
 
+// NOTE: FHIR R5 DiagnosticReport.note, which R4 lacks, goes out as the cross-version extension
+// FHIR R5 versions.html names.
+#[tokio::test]
+async fn the_comments_of_a_report_reach_a_client() -> Result<(), Box<dyn Error>> {
+    let harness = laboratory().await?;
+    let mut composition = potassium(5.4)?;
+    let texts = [
+        "FerroBRIDGE: the laboratory sent something else about Potassium, and it was not stored. What this report says of it may not hold. Ask the laboratory.",
+        "The sample came late.",
+    ];
+    let items = composition
+        .pointer_mut("/content/0/data/events/0/data/items")
+        .and_then(Value::as_array_mut)
+        .ok_or("the items of the report")?;
+    items.extend(texts.map(|text| {
+        json!({
+            "_type": "ELEMENT",
+            "archetype_node_id": "at0101",
+            "name": {"_type": "DV_TEXT", "value": "Comment"},
+            "value": {"_type": "DV_TEXT", "value": text},
+        })
+    }));
+    mount_rows(&harness.cdr, &[row(VERSION_ONE, &composition)]).await;
+    let (status, body) = get(&harness, &format!("DiagnosticReport?patient={SUBJECT}")).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let found = matches(&body);
+    let [report] = found.as_slice() else {
+        return Err(format!("{} reports, not one: {body}", found.len()).into());
+    };
+    let url = "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note";
+    let extensions = report["resource"]["extension"].as_array();
+    let notes: Vec<&Value> = (extensions.into_iter().flatten())
+        .filter(|extension| extension["url"] == url)
+        .map(|extension| &extension["valueAnnotation"]["text"])
+        .collect();
+    assert_eq!(texts.to_vec(), notes, "{body}");
+    assert_eq!(Value::Null, report["resource"]["conclusion"], "{body}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_in_dispute_says_so_when_it_is_found_alone() -> Result<(), Box<dyn Error>> {
+    let (mut composition, _) = whole_numbers()?;
+    let sentence = "FerroBRIDGE: the laboratory sent something else about Potassium, and it was not stored. What this report says of it may not hold. Ask the laboratory.";
+    let items = composition
+        .pointer_mut("/content/0/data/events/0/data/items")
+        .and_then(Value::as_array_mut)
+        .ok_or("the items of the report")?;
+    items.extend([sentence, "The sample came late."].map(|text| {
+        json!({
+            "_type": "ELEMENT",
+            "archetype_node_id": "at0101",
+            "name": {"_type": "DV_TEXT", "value": "Comment"},
+            "value": {"_type": "DV_TEXT", "value": text},
+        })
+    }));
+    let harness = laboratory().await?;
+    mount_rows(&harness.cdr, &[row(VERSION_ONE, &composition)]).await;
+    for search in [
+        "Observation?patient=",
+        "DiagnosticReport?_include=DiagnosticReport:result&patient=",
+    ] {
+        let (status, body) = get(&harness, &format!("{search}{SUBJECT}")).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        let entries = body["entry"].as_array().ok_or("entries")?;
+        let results = entries.iter().map(|entry| &entry["resource"]);
+        let results = results.filter(|one| one["resourceType"] == "Observation");
+        let said: Vec<Value> = results
+            .map(|one| json!([one["code"]["coding"][0]["code"], one["status"], one["note"]]))
+            .collect();
+        let expected = vec![
+            json!(["2823-3", "final", [{"text": sentence}]]),
+            json!(["2951-2", "final", null]),
+        ];
+        assert_eq!(expected, said, "{search}: {body}");
+    }
+    Ok(())
+}
+
 /// A facade over the set, which knows the record of [`PSEUDONYM`].
 async fn laboratory() -> Result<Harness, Box<dyn Error>> {
     let harness = harness_built(PROJECT, settings(), Some(Limits::default())).await;

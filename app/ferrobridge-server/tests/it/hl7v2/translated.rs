@@ -8,7 +8,13 @@
 /// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 and
 /// OBR-25, each `F`, `P` or `C`, OBX-11 also `R`, `S`, `I`, `V`, `A`, `B` and `X`, the visit PV1-2 `I`
 /// and PV1-4 `R`, a vaccination RXA-20 `CP` or, refused, `RE`, and a death PID-30 `Y` or `N`.
-pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 21] = [
+/// The map of a site's own tests knows its code `K`.
+pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 22] = [
+    (
+        "/local-tests",
+        "K",
+        ["http://loinc.org", "2823-3", "Potassium"],
+    ),
     (
         "/table-hl70136-to-special-values",
         "Y",

@@ -26,6 +26,7 @@ use super::bundle::{
     status_of_correction, unfinished, with_partial, without,
 };
 use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, restates, taken};
+use super::disputed::InDispute;
 use super::fault::Fault;
 use super::held::HeldBack;
 use super::listed::Replaced;
@@ -43,6 +44,7 @@ use super::withdrawn::{Emptied, TakenAgain, TakenBack};
 use crate::facade::Facade;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::nodes::Correction;
+use crate::facade::ingest::remarks::Remarked;
 use crate::facade::ingest::whose::Touch;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, UnmappedEntries, Update};
 use crate::hl7v2::collection;
@@ -55,7 +57,7 @@ use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord, S
 use crate::identity::store::StoreError;
 
 /// The R4 type a result is mapped as.
-pub(super) const RESULT: &str = "Observation";
+pub(in crate::hl7v2) const RESULT: &str = "Observation";
 
 /// The R4 type a report is mapped as.
 pub(super) const REPORT: &str = "DiagnosticReport";
@@ -114,6 +116,8 @@ pub struct Settling<'f> {
     /// What became of the results that stood without a time and come again with one,
     /// with the places of them.
     pub(super) again: Vec<Aside>,
+    /// What the message does to the remarks on a report that stand, by the entry of the report.
+    pub(super) remarked: BTreeMap<usize, Remarked>,
     /// The results that are not final and meet one that is.
     pub(super) outranked: Vec<Outranked>,
     /// The entries of the results the message takes back, and of the reports that hold
@@ -157,10 +161,12 @@ pub struct Settling<'f> {
     arrived: Option<Arrived>,
     /// The results that are not stored while the others are.
     pub(super) held: Vec<HeldBack>,
+    /// The results that stand and one of them speaks against, by the row of their order.
+    pub(super) disputing: InDispute,
     /// The first OBX of each of them of which a line is stored.
     pub(super) marked: BTreeSet<usize>,
-    /// The values that stand where such a line is not stored, by that OBX.
-    pub(super) stood: BTreeMap<usize, Vec<Option<Digest>>>,
+    /// The results that stand where such a line is not stored, by that OBX.
+    pub(super) stood: BTreeMap<usize, Vec<Stored>>,
     /// The results that are stored beside one the bridge does not find again.
     pub(super) beside: Vec<Beside>,
     /// The claim on the numbers, so no other message changes them meanwhile.
@@ -233,6 +239,7 @@ impl<'f> Settling<'f> {
             }
             Err(_) => return first,
         };
+        first.disputing = settled.in_dispute();
         first.finish_rows(&mut settled);
         first.outranked = settled.outranked;
         first.outranked.retain(|one| !one.is_older);
@@ -477,6 +484,10 @@ impl<'f> Settling<'f> {
             let corrected = corrected.or(was_corrected);
             if let Some(stood) = replaced {
                 one.unit.said.content.extend(stood.content);
+                if let (Some(own), Some(before)) = (&mut one.unit.said.quantities, stood.quantities)
+                {
+                    own.written.extend(before.written);
+                }
                 one.unit.said.mark.read.extend(stood.mark.read);
             }
             self.set.push(Set {
@@ -812,6 +823,8 @@ impl<'f> Settling<'f> {
             self.left_out
                 .extend(if superseded { found.new } else { found.unkept });
             if found.changes && !superseded {
+                self.remarked
+                    .extend(found.remarked.map(|remarked| (place, remarked)));
                 continue;
             }
             if let Some(addition) = self.additions.remove(&place) {

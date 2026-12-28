@@ -260,3 +260,22 @@ pub enum LensError {
         kind: i32,
     },
 }
+
+impl LensError {
+    /// Returns why the cell refused without the value it refused, for a reader who may not
+    /// see that.
+    #[must_use]
+    pub fn without_value(&self) -> String {
+        match *self {
+            Self::Shape {
+                attribute, reason, ..
+            } => format!("{attribute}: {reason}"),
+            Self::Missing { .. }
+            | Self::OneWay { .. }
+            | Self::Undefined { .. }
+            | Self::NoCell { .. }
+            | Self::NotAnInstant { .. }
+            | Self::UnrepresentableProportion { .. } => self.to_string(),
+        }
+    }
+}

@@ -163,17 +163,13 @@ pub(super) async fn is_own(
     (ehr_id, report): (&EhrId, &Report),
     latest: &ObjectVersionId,
 ) -> Result<bool, Refused> {
-    let is_first = |version: &str| version.ends_with("::1");
-    let is_ours = |version: &str| match report.version.as_deref() {
-        Some(own) => own == version,
-        None => is_first(version),
-    };
+    let is_ours = |version: &str| report.wrote(version);
     let object = latest.versioned_object_id();
     let is_moved = report.version.as_deref().is_none_or(|own| {
         let own = own.split_once("::").map(|(own, _)| own);
         own != Some(object.value())
     });
-    if !is_moved || (report.version.is_none() && !is_first(latest.value())) {
+    if !is_moved || (report.version.is_none() && !is_ours(latest.value())) {
         return Ok(is_ours(latest.value()));
     }
     let copied = ingest.moved_from(ehr_id, latest).await?;
@@ -702,7 +698,8 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::told_of;
-    use crate::hl7v2::correction::plan::{Said, Status};
+    use crate::hl7v2::correction::plan::Said;
+    use crate::hl7v2::correction::plan::status::Status;
     use crate::hl7v2::correction::read::{Unit, Written};
     use crate::identity::placed::Digest;
     use crate::identity::result::Mark;
@@ -727,6 +724,9 @@ mod tests {
                 values: BTreeSet::new(),
                 verified: BTreeMap::new(),
                 number: None,
+                is_bare: false,
+                fills: Vec::new(),
+                quantities: None,
                 clears: false,
                 content: BTreeSet::new(),
                 mark: Mark::default(),

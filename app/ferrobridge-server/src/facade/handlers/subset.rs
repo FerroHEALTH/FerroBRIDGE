@@ -28,6 +28,7 @@ use fhirconnect::engine::traverse::groups::HAS_MEMBER;
 
 use super::laboratory_group::Place;
 use super::laboratory_group::read_in;
+use crate::hl7v2::correction::sentence::is_said;
 
 /// The code system of the tag.
 const SYSTEM: &str = "http://terminology.hl7.org/CodeSystem/v3-ObservationValue";
@@ -119,9 +120,9 @@ pub(super) fn mark_beside(body: &mut Object, uncarried: &str, place: Option<&Pla
     }
 }
 
-/// Returns `document` without the notes of [`mark_beside`] in it, in a resource it
-/// contains or in one of its entries, `None` when it has none: they are no comment of
-/// the laboratory, and the results they speak of may be gone when they come back.
+/// Returns `document` without the notes of [`mark_beside`] and of a value in dispute in it, in
+/// a resource it contains or in one of its entries, `None` when it has none: they are no
+/// comment of the laboratory, and the results they speak of may be gone when they come back.
 pub(crate) fn without_belonging(document: &Value) -> Option<Value> {
     let body = document.as_object()?;
     let is_result = body.get("resourceType").and_then(Value::as_str) == Some("Observation");
@@ -173,13 +174,15 @@ fn each(list: Option<&Value>, change: fn(&Value) -> Option<Value>) -> Option<Vec
     })
 }
 
-/// Returns `notes` without the lines that begin with [`BELONGING`], `None` when it has
-/// none.
+/// Returns `notes` without the lines that begin with [`BELONGING`] or say that a value is in
+/// dispute ([`is_said`]), `None` when it has none.
 fn own_notes(notes: &Value) -> Option<Vec<Value>> {
     let notes = notes.as_array()?;
     let text_of = |note: &Value| note.get("text").and_then(Value::as_str).map(str::to_owned);
     let own = |text: &str| -> Vec<String> {
-        let lines = text.lines().filter(|line| !line.starts_with(BELONGING));
+        let lines = text
+            .lines()
+            .filter(|line| !(line.starts_with(BELONGING) || is_said(line)));
         lines.map(str::to_owned).collect()
     };
     let mut kept = Vec::new();
@@ -446,6 +449,15 @@ mod tests {
                 ))
             );
         }
+    }
+
+    #[test]
+    fn a_sentence_on_a_dispute_does_not_come_back_as_a_comment() {
+        let sentence = "FerroBRIDGE: the laboratory sent something else about INR, and it was not stored. What this report says of it may not hold. Ask the laboratory.";
+        let sent = Value::Object(result(&["A synthetic remark", sentence]));
+        let back = without_belonging(&sent).expect("the sentence is taken out");
+        let own = result(&["A synthetic remark"]);
+        assert_eq!(own.get("note"), back.get("note"));
     }
 
     #[test]

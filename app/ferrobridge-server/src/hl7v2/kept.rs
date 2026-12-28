@@ -102,14 +102,18 @@ pub(super) struct Attempt<'f, 'i> {
     pub(super) arrived: Arrived,
 }
 
-/// Returns the cause for which `tried` was refused.
-fn cause_of(tried: &Result<Attempt<'_, '_>, Settled>) -> Option<Cause> {
-    let refused = match tried {
+/// Returns the refusal `tried` ended in, `None` without one of the ingest.
+fn refusal_of<'t>(tried: &'t Result<Attempt<'_, '_>, Settled>) -> Option<&'t Refused> {
+    match tried {
         Ok(attempt) => attempt.outcome.as_ref().err(),
         Err(Settled::Refused(refused)) => Some(refused),
         Err(_) => None,
-    };
-    refused.and_then(Refused::cause)
+    }
+}
+
+/// Returns the cause for which `tried` was refused.
+fn cause_of(tried: &Result<Attempt<'_, '_>, Settled>) -> Option<Cause> {
+    refusal_of(tried).and_then(Refused::cause)
 }
 
 /// Returns how a message settles whose rows were not `recorded`, `None` when they
@@ -324,24 +328,15 @@ impl Face {
         let of_message = (message, visit.as_ref());
         let made = || ready.ingest((&self.facade, client.clone()), &references, of_message);
         let of_ready = (message, ready, visit.is_some());
-        let mut tried = self.attempt(&made, of_ready, routed).await;
-        if cause_of(&tried) == Some(Cause::TakenOver) {
-            // Another message made the record of the patient meanwhile, so it is settled again.
+        let mut tried = Box::pin(self.attempts(&made, of_ready, routed)).await;
+        let parted =
+            refusal_of(&tried).and_then(|refused| self.parted((message, routed), ready, refused));
+        if let Some(parted) = parted {
+            // Nothing of the message is stored, so it is settled again without that result.
             self.let_go(&mut tried, ready).await;
-            tried = self.attempt(&made, of_ready, routed).await;
-        }
-        let unknown = cause_of(&tried) == Some(Cause::PatientUnknown);
-        if unknown {
-            self.let_go(&mut tried, ready).await;
-        }
-        match self
-            .since_registered(&ready.bundle, unknown, self.registration_wait)
-            .await
-        {
-            // Another message about the order may have come meanwhile, so it is settled again.
-            Ok(true) => tried = self.attempt(&made, of_ready, routed).await,
-            Ok(false) => {}
-            Err(settled) => return settled,
+            drop((tried, place));
+            let delivery = (message, peer, routed);
+            return Box::pin(self.taken(delivery, (&parted, visit), client, tally)).await;
         }
         let Attempt {
             results,
@@ -351,9 +346,9 @@ impl Face {
             arrived,
         } = match tried {
             Ok(attempt) => attempt,
-            Err(settled) => return settled,
+            Err(settled) => return Box::pin(self.dispute(message, settled)).await,
         };
-        tally.settled(&results, &known, &ready.bundle);
+        tally.settled(&results, &known, (message, &ready.bundle));
         let sent = (place, message, peer);
         match outcome {
             Ok(ingested) => {
@@ -369,8 +364,7 @@ impl Face {
                     && refused.cause() == Some(Cause::NothingMapped) =>
             {
                 let (mut place, message, peer) = sent;
-                let mut settled = Settled::Repeated;
-                let mut is_part = false;
+                let (mut settled, mut is_part) = (Settled::Repeated, false);
                 if results.whole() && results.takes_back() {
                     let sent = (place.take(), message, peer);
                     settled = self.taken_back(results, &ingest, sent).await;
@@ -378,6 +372,8 @@ impl Face {
                         return settled;
                     }
                     is_part = true;
+                } else {
+                    Box::pin(self.look_again(results)).await;
                 }
                 tally.compare(message, &arrived);
                 match Box::pin(self.allergies_alone(&mut known, &ingest)).await {
@@ -392,8 +388,7 @@ impl Face {
                 match visit {
                     Some(visit) => {
                         let (stored, sent) = ((&ingest, &ready.bundle), (place, message, peer));
-                        let settled = self.visited(visit, stored, sent, &refused).await;
-                        told_after(is_part, settled)
+                        told_after(is_part, self.visited(visit, stored, sent, &refused).await)
                     }
                     None => settled,
                 }
@@ -417,6 +412,42 @@ impl Face {
                 settled
             }
         }
+    }
+
+    /// Attempts to commit the message `of_ready` through an ingest `made` for each
+    /// question, and once more when another message made the record of the patient meanwhile,
+    /// or its registration arrived.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Face::attempt`] and of `Face::since_registered`.
+    async fn attempts<'i>(
+        &self,
+        made: &(impl Fn() -> Ingest<'i> + Sync),
+        of_ready: (&Message, &Ready, bool),
+        routed: &Routed,
+    ) -> Result<Attempt<'_, 'i>, Settled> {
+        let ready = of_ready.1;
+        let mut tried = self.attempt(made, of_ready, routed).await;
+        if cause_of(&tried) == Some(Cause::TakenOver) {
+            // Another message made the record of the patient meanwhile, so it is settled again.
+            self.let_go(&mut tried, ready).await;
+            tried = self.attempt(made, of_ready, routed).await;
+        }
+        let unknown = cause_of(&tried) == Some(Cause::PatientUnknown);
+        if unknown {
+            self.let_go(&mut tried, ready).await;
+        }
+        match self
+            .since_registered(&ready.bundle, unknown, self.registration_wait)
+            .await
+        {
+            // Another message about the order may have come meanwhile, so it is settled again.
+            Ok(true) => tried = self.attempt(made, of_ready, routed).await,
+            Ok(false) => {}
+            Err(settled) => return Err(settled),
+        }
+        tried
     }
 
     /// Lets go of all that `tried`, which committed nothing of the message that is
@@ -449,7 +480,8 @@ impl Face {
         let (results, mut known) = self
             .results(made, (message, ready), (routed, Run::Delivery))
             .await?;
-        self.list_held(message, &results).await?;
+        let held = (results.held(), correction::held::OTHERS_KEPT);
+        self.list_held(message, held).await?;
         let unmapped = routed.mllp().unmapped_entries.into();
         let stated = results.stated(&ready.bundle);
         // A report reads its results through its references, so these say what is stated too.
@@ -650,6 +682,7 @@ impl Face {
             return Settled::Unrecorded;
         }
         let settled = known.settled(Some(&ingested));
+        let disputes = results.in_dispute();
         let mut look_at = Vec::new();
         let recorded = match results
             .record((&self.facade, ingest), Some(&ingested))
@@ -662,6 +695,7 @@ impl Face {
         if let Some(settled) = unrecorded(recorded) {
             return settled;
         }
+        Box::pin(self.bring_in_line(disputes)).await;
         Box::pin(self.close(&settled, STORED)).await;
         if let Some(visit) = visit
             && let Err(fault) = visit.remember(&self.facade, Some(&ingested)).await
@@ -760,8 +794,12 @@ impl Face {
             tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a withdrawn result is not acknowledged: its import record could not be stored");
             return Settled::Unrecorded;
         }
+        let disputes = results.in_dispute();
         match results.record((&self.facade, ingest), None).await {
-            Ok(true) => Settled::Registered { untaken: 0 },
+            Ok(true) => {
+                Box::pin(self.bring_in_line(disputes)).await;
+                Settled::Registered { untaken: 0 }
+            }
             Ok(false) => Settled::Unrecorded,
             Err(error) => {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a withdrawn result is not acknowledged: that it is taken back could not be stored");

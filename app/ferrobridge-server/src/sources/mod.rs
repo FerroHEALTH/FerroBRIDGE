@@ -24,6 +24,7 @@
 pub mod document;
 mod senders;
 pub mod store;
+pub mod unitless;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
