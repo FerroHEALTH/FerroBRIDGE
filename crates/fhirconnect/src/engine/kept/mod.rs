@@ -25,6 +25,7 @@ pub mod labels;
 pub mod settled;
 pub mod told;
 pub mod turned;
+pub mod unfit;
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
