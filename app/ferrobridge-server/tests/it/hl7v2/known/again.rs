@@ -43,6 +43,26 @@ async fn losing(queue: Option<Arc<Queue>>) -> Result<Running, Box<dyn Error>> {
     .await
 }
 
+/// Has a CDR answer `status` to each read of a contribution of the patient.
+pub(super) fn unreadable(status: u16) -> Mock {
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path_regex(format!(
+            "^/ehr/{EHR_ID}/contribution/[^/]+$"
+        )))
+        .respond_with(ResponseTemplate::new(status))
+        .with_priority(1)
+}
+
+/// Sends `message`, which the CDR of `running` stores and whose answer it loses. It does
+/// not say either that it holds the message until the delivery is over.
+pub(super) async fn lost(running: &Running, message: &str) -> Result<(), Box<dyn Error>> {
+    let silent = unreadable(503).mount_as_scoped(&running.cdr).await;
+    let (code, errors) = send(running, message).await?;
+    assert_ne!("AA", code, "nobody knows whether it is stored: {errors:?}");
+    drop(silent);
+    Ok(())
+}
+
 /// Sends `first`, with both vaccinations, again after another message stored the
 /// influenza one, and asserts what is told and that both are known then.
 async fn comes_again(running: &Running, first: &str) -> Result<(), Box<dyn Error>> {
@@ -66,7 +86,7 @@ async fn comes_again(running: &Running, first: &str) -> Result<(), Box<dyn Error
 async fn two_doses_found_later_are_told_after_one_was_stored_again() -> Result<(), Box<dyn Error>> {
     let running = losing(None).await?;
     let first = vxu("M-1", &[("V-1", &[INFLUENZA]), ("V-2", &[PNEUMOCOCCAL])]);
-    assert_ne!("AA", send(&running, &first).await?.0);
+    lost(&running, &first).await?;
     running.state.grow_older(LONG)?;
     let hidden = Arc::new(AtomicBool::new(true));
     let is_hidden = Arc::clone(&hidden);
@@ -99,7 +119,7 @@ async fn two_doses_a_person_let_go_of_are_told_when_they_come_again() -> Result<
     let queue = Arc::new(Queue::new(state.pool().clone()));
     let running = losing(Some(Arc::clone(&queue))).await?;
     let first = vxu("M-1", &[("V-1", &[INFLUENZA]), ("V-2", &[PNEUMOCOCCAL])]);
-    assert_ne!("AA", send(&running, &first).await?.0);
+    lost(&running, &first).await?;
     running.state.grow_older(LONG)?;
     let next = vxu("M-2", &[("V-1", &[INFLUENZA])]);
     assert_eq!("AR", send(&running, &next).await?.0, "it waits for M-1");

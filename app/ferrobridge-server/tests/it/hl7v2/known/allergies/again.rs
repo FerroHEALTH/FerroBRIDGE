@@ -15,6 +15,7 @@ use ferrobridge_testkit::containers;
 use ferrobridge_testkit::stubs::its_rest;
 use wiremock::{Mock, ResponseTemplate, matchers};
 
+use super::super::again::{lost, unreadable};
 use super::super::record::listed;
 use super::super::{PATIENT, Running, send, stored};
 use super::adt;
@@ -25,13 +26,6 @@ use crate::hl7v2::CONTAINERS;
 
 /// What the sender hears of a composition that stands beside another one.
 const APART: &str = "may stand in the record twice, or still say";
-
-/// Sends `message`, whose answer the CDR loses.
-async fn lost(running: &Running, message: &str) -> Result<(), Box<dyn Error>> {
-    let (code, errors) = send(running, message).await?;
-    assert_ne!("AA", code, "nobody knows whether it is stored: {errors:?}");
-    Ok(())
-}
 
 /// Sends `message` and returns its warnings once it is taken.
 async fn taken(running: &Running, message: &str) -> Result<Vec<String>, Box<dyn Error>> {
@@ -197,6 +191,21 @@ async fn two_lost_answers_for_one_allergen_leave_none_untold() -> Result<(), Box
     Ok(())
 }
 
+/// The CDR loses its answer and says at once that it holds the message, so what became
+/// of it is known and nobody has to send it again.
+#[tokio::test]
+async fn a_lost_answer_the_cdr_accounts_for_is_taken_at_once() -> Result<(), Box<dyn Error>> {
+    let (running, _names) = start_losing(1, None).await?;
+    let first = admission("A-1", &[PENICILLIN, PEANUT]);
+    let told = taken(&running, &first).await?;
+    assert!(!is_apart(&told), "{told:?}");
+    let next = adt(("A-2", 11, PATIENT), &[PENICILLIN, PEANUT]);
+    let told = taken(&running, &next).await?;
+    assert!(!is_apart(&told), "{told:?}");
+    assert_eq!(vec![3], stored(&running).await?, "both allergies are known");
+    running.stop().await
+}
+
 /// The CDR refused the allergy at first, so the visit went alone and its answer was lost.
 #[tokio::test]
 async fn what_the_first_delivery_was_stored_without_is_told() -> Result<(), Box<dyn Error>> {
@@ -328,18 +337,6 @@ async fn other_words_about_an_allergy_are_told_after_two_lost_answers() -> Resul
     Ok(())
 }
 
-/// Has the CDR of `running` answer `status` to each read of a contribution.
-async fn unreadable(running: &Running, status: u16) {
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path_regex(format!(
-            "^/ehr/{EHR_ID}/contribution/[^/]+$"
-        )))
-        .respond_with(ResponseTemplate::new(status))
-        .with_priority(1)
-        .mount(&running.cdr)
-        .await;
-}
-
 /// No answer now is asked for again, and a CDR that never lets the bridge read a
 /// contribution stops no feed.
 #[tokio::test]
@@ -354,7 +351,7 @@ async fn only_a_cdr_without_an_answer_has_the_message_sent_again() -> Result<(),
         let first = adt(("A-1", 10, PATIENT), allergies);
         lost(&running, &first).await?;
         taken(&running, &adt(("A-2", 11, PATIENT), alone)).await?;
-        unreadable(&running, status).await;
+        unreadable(status).mount(&running.cdr).await;
         let (code, errors) = send(&running, &first).await?;
         assert_eq!(answer, code, "{status}, {allergies:?}: {errors:?}");
         running.stop().await?;
@@ -368,7 +365,7 @@ async fn only_a_cdr_without_an_answer_has_the_message_sent_again() -> Result<(),
 async fn a_list_that_is_known_is_taken_without_the_right_to_read_a_contribution()
 -> Result<(), Box<dyn Error>> {
     let (running, _names) = start_at_once(None).await?;
-    unreadable(&running, 403).await;
+    unreadable(403).mount(&running.cdr).await;
     taken(&running, &adt(("A-1", 10, PATIENT), &[PENICILLIN])).await?;
     taken(&running, &adt(("A-2", 11, PATIENT), &[PENICILLIN])).await?;
     assert_eq!(vec![1], stored(&running).await?, "stored once");
