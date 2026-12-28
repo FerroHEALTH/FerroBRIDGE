@@ -11,6 +11,8 @@
 //! the `[cdm]` section settles, so a CDM database that is down stops only the
 //! history's routes. No specification governs the history: our own design.
 
+use std::collections::BTreeMap;
+
 use ferrobridge_operator_api::etl::{
     Compositions, Course, Deletions, Progress, Refusal, Run, RunKind, RunState, RunSummary, Runs,
     Stop,
@@ -103,6 +105,27 @@ pub enum ReadError {
     Document(#[source] serde_json::Error),
 }
 
+/// Returns the records `report` left out by reason. The reason of a FHIR resource
+/// begins with its type, since a rule of one type says nothing of another.
+fn left_out(report: &RunReport) -> BTreeMap<String, u64> {
+    let mut left_out = report.left_out.clone();
+    let Some(ref resources) = report.resources else {
+        return left_out;
+    };
+    for (kind, reasons) in &resources.excluded {
+        for (reason, count) in reasons {
+            left_out.insert(format!("{kind}: {reason}"), *count);
+        }
+    }
+    for (kind, count) in &resources.unmapped {
+        left_out.insert(
+            format!("{kind}: no map of the guide writes a row for it"),
+            *count,
+        );
+    }
+    left_out
+}
+
 /// Returns the operator document of `report`, a run of `kind` from
 /// `started` to `finished`.
 #[must_use]
@@ -127,6 +150,7 @@ pub fn document(
         },
         rows: report.rows.clone(),
         concept_zero: report.concept_zero,
+        left_out: left_out(report),
         refusals: report
             .refusals
             .iter()
@@ -389,9 +413,49 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use ferrobridge_operator_api::etl::{RunKind, RunState};
 
-    use super::Selection;
+    use super::{Selection, document};
+    use crate::etl::fhir_omop::Resources;
+    use crate::etl::report::RunReport;
+
+    #[test]
+    fn a_run_names_every_reason_it_left_a_record_out() {
+        let about = String::from("its subject is no patient");
+        let report = RunReport {
+            left_out: BTreeMap::from([(String::from("the action was not performed"), 3)]),
+            resources: Some(Resources {
+                excluded: BTreeMap::from([
+                    (
+                        String::from("Condition"),
+                        BTreeMap::from([(about.clone(), 1)]),
+                    ),
+                    (String::from("Observation"), BTreeMap::from([(about, 2)])),
+                ]),
+                unmapped: BTreeMap::from([(String::from("Device"), 4)]),
+                ..Resources::default()
+            }),
+            ..RunReport::new("run-1")
+        };
+        let at = jiff::Timestamp::UNIX_EPOCH;
+        let run = document(&report, RunKind::Fhir, at, at);
+        let told: Vec<(&str, u64)> = run
+            .left_out
+            .iter()
+            .map(|(reason, count)| (reason.as_str(), *count))
+            .collect();
+        assert_eq!(
+            vec![
+                ("Condition: its subject is no patient", 1),
+                ("Device: no map of the guide writes a row for it", 4),
+                ("Observation: its subject is no patient", 2),
+                ("the action was not performed", 3),
+            ],
+            told
+        );
+    }
 
     #[test]
     fn a_selection_is_a_path_over_the_run_document() {

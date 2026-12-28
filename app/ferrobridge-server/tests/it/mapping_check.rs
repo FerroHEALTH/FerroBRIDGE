@@ -118,6 +118,7 @@ async fn library_check(tree: &Tree) -> Result<check::Report, Box<dyn std::error:
         shipped: &[],
         templates: Some(Templates::Directory(&templates)),
         omocl: Some(&omocl),
+        shipped_omocl: &[],
     })
     .await?)
 }
@@ -284,6 +285,7 @@ async fn the_templates_come_from_the_cdr_without_a_template_directory()
         shipped: &[],
         templates: Some(Templates::Cdr(&client)),
         omocl: None,
+        shipped_omocl: &[],
     })
     .await?;
     assert!(report.is_clean(), "{report}");
@@ -301,6 +303,7 @@ async fn a_template_the_cdr_does_not_hold_is_a_diagnostic_naming_the_status()
         shipped: &[],
         templates: Some(Templates::Cdr(&client)),
         omocl: None,
+        shipped_omocl: &[],
     })
     .await?;
     let diagnostic = report
@@ -327,6 +330,7 @@ async fn a_cdr_that_fails_the_fetch_is_an_error_carrying_the_upstream_failure()
         shipped: &[],
         templates: Some(Templates::Cdr(&client)),
         omocl: None,
+        shipped_omocl: &[],
     })
     .await
     .expect_err("an upstream failure is never a clean report");
@@ -499,7 +503,11 @@ async fn the_literals_are_checked_against_the_loaded_vocabulary()
             literal_record("Observation", 424_242)
         ),
     )?;
-    let diagnostics = check::concept_domains(&[file], &resolver).await?;
+    let diagnostics = check::concept_domains(
+        &ferrobridge_server::mappings::tree::Tree::read([file])?,
+        &resolver,
+    )
+    .await?;
     let codes: Vec<String> = diagnostics
         .iter()
         .map(|diagnostic| diagnostic.code().to_string())
@@ -557,7 +565,11 @@ async fn a_file_that_does_not_load_leaves_the_literals_of_the_others_checked()
         &file,
         format!("{OMOCL_HEADER}{}", literal_record("Observation", 424_242)),
     )?;
-    let diagnostics = check::concept_domains(&[refused, file], &resolver).await?;
+    let diagnostics = check::concept_domains(
+        &ferrobridge_server::mappings::tree::Tree::read([refused, file])?,
+        &resolver,
+    )
+    .await?;
     let codes: Vec<String> = diagnostics
         .iter()
         .map(|diagnostic| diagnostic.code().to_string())

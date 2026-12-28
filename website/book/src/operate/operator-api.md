@@ -63,9 +63,12 @@ What the running load compiled, as one JSON document:
   `file`, `template`, `profile`, `profile_version`, `resource_type`,
   `models` (each with `name`, `file` and the `extensions` applied, in the
   order they applied) and `search`, the search declaration the facade
-  answers the context's searches with;
+  answers the context's searches with. A file of a [shipped
+  set](configuration.md#mappings) reads `shipped/<set>/<file>`, so this says
+  which sets are in use;
 - `templates`: each template the contexts compiled against, with `source`
-  (`directory` and its `file`, or `cdr`);
+  (`directory` and its `file`, `cdr`, or `shipped` for one that comes with
+  FerroBRIDGE);
 - `omocl`: the OMOCL files and whether they `valid`ate; `serve` loads and
   validates them and does not run them;
 - `counts` and `diagnostics`: what `ferrobridge mapping check` reports for
@@ -250,7 +253,8 @@ database does not answer, or holds no run table yet, answers `503`
 One run whole: the facts of the listing, the `rows` it wrote by CDM table,
 its `concept_zero` assignments, every refused record in `refusals` (its
 `composition`, or the FHIR `resource` of an `etl fhir` run, its `mapping`, `table`,
-`column`, openEHR `element` and `reason`), and its `deletions` (`checked`, `extant`, the `removed`, `kept`
+`column`, openEHR `element` and `reason`), how many records it left out for each reason in `left_out` (what they say did not
+happen to the patient, or no map reads them; absent when none), and its `deletions` (`checked`, `extant`, the `removed`, `kept`
 and `unknown` compositions by versioned object id, and the `rows` removed by
 table). A run the history does not hold answers `404`. A run names
 compositions by their versioned object id and never carries a clinical

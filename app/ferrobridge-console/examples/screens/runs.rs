@@ -175,6 +175,13 @@ pub(super) fn run() -> Run {
             ("person", 18),
         ]),
         concept_zero: 41,
+        left_out: BTreeMap::from([
+            (String::from("the action was not performed"), 27),
+            (
+                String::from("the entry is about someone other than the patient"),
+                6,
+            ),
+        ]),
         refusals: vec![
             refusal(
                 "a required column has no value",
@@ -242,6 +249,7 @@ pub(super) fn broken() -> Run {
         compositions: Compositions::default(),
         rows: BTreeMap::new(),
         concept_zero: 0,
+        left_out: BTreeMap::new(),
         refusals: Vec::new(),
         ..run()
     }

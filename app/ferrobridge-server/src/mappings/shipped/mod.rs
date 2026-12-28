@@ -42,8 +42,13 @@ use crate::mappings::tree::fhirconnect_set;
 
 pub mod holds;
 pub mod messages;
+pub mod omop;
+mod omop_sources;
 pub mod provision;
 mod sources;
+
+/// The directory a file of a shipped set is named under, before the set's name.
+pub const SHIPPED_ROOT: &str = "shipped";
 
 /// Every set the server ships, in name order.
 static SETS: [Project; 13] = [
@@ -145,7 +150,7 @@ impl Shipped {
 
     /// Returns `files` as a tree, each under `shipped/<set>/`.
     fn tree(self, files: &[eehrxf::mappings::File]) -> Tree {
-        let root = PathBuf::from("shipped").join(self.name());
+        let root = PathBuf::from(SHIPPED_ROOT).join(self.name());
         let mut tree = Tree::default();
         for file in files.iter().filter(|file| self.keeps(file.name)) {
             tree.insert(root.join(file.name), Arc::from(file.text.as_bytes()));
@@ -179,7 +184,7 @@ pub fn load(shipped: &[Shipped]) -> Result<Vec<MappingSet>, Error> {
         .iter()
         .map(|set| {
             fhirconnect_set(&set.mappings()).map_err(|diagnostics| Error::Mappings {
-                path: PathBuf::from("shipped").join(set.name()),
+                path: PathBuf::from(SHIPPED_ROOT).join(set.name()),
                 report: compile::render(&diagnostics),
             })
         })

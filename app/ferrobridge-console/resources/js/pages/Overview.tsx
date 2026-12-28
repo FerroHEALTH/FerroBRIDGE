@@ -36,7 +36,7 @@ const tones: Record<AttentionState, Tone> = {
     warnings: 'warn',
     parked: 'warn',
     refusals: 'warn',
-    broken_off: 'bad',
+    'broken-off': 'bad',
     degraded: 'warn',
     waiting: 'info',
 };
