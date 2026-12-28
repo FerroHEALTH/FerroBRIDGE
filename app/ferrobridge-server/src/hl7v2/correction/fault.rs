@@ -27,6 +27,8 @@ pub enum Fault {
     Shared,
     /// The mapping gives the results of a report no place of their own.
     InPart,
+    /// The record holds several results of the test and the message takes back not as many.
+    OneOfSeveral,
     /// The result was taken back, and this message is not dated after that.
     Before,
 }
@@ -66,6 +68,10 @@ impl Fault {
             Self::InPart => (
                 "withdrawal-in-part",
                 "the result was not taken back and still stands: the mapping of this source gives the results of a report no place of their own, so one of them cannot be taken out: correct the record by hand",
+            ),
+            Self::OneOfSeveral => (
+                "withdrawal-unclear",
+                "the result was not taken back and still stands: the report can hold results of more than one organism, and nothing says which of them this one is of: let the laboratory take back every result of the culture and send it again, each organism and its antibiotics with a sub-ID of their own (OBX-4)",
             ),
             Self::Before => (
                 "result-withdrawn-before",

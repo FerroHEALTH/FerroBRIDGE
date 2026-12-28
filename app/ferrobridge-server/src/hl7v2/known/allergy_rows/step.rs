@@ -7,8 +7,9 @@
 use std::borrow::Cow;
 
 use ferrobridge_hl7v2::parse::Location;
-use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use ferrobridge_operator_api::failures::Says;
 
+use crate::failures::words;
 use crate::hl7v2::known::Note;
 use crate::hl7v2::known::allergies::{Place, Said};
 use crate::hl7v2::known::allergy_words::Word;
@@ -55,6 +56,8 @@ pub(in crate::hl7v2::known) struct Step {
     said: String,
     /// Why it may stand in the record twice, when it may.
     pub(super) beside: Option<Beside>,
+    /// The words a person said to be none whose number its sender uses for this one now.
+    pub(super) replaced: Option<Allergy>,
     /// What the queue knows its words by, the same for every patient of the sender, where
     /// they, or the code beside them, may say that there is no allergy.
     in_words: Option<String>,
@@ -76,10 +79,12 @@ impl Step {
         let allergen = allergen.as_ref().or(number.as_ref());
         let allergen = allergen.map_or_default(ToString::to_string);
         let unstored = format!("allergy/{}/{patient}/{allergen}", one.allergy.sender);
-        let in_words = (!place.is_known).then(|| {
-            let code = Word::InWords.told().0;
-            format!("allergy/{}/{allergen}/{code}", one.allergy.sender)
+        // An answer holds for this patient and these words, also in a later version.
+        let is_answered = (known.as_ref()).is_some_and(|(known, _)| {
+            known.answered.is_some() && known.allergen == one.allergy.allergen
         });
+        let in_words = (!place.is_known && !is_answered)
+            .then(|| words::of_sender(&one.allergy.sender.to_string(), &allergen));
         let resource = known.as_ref();
         let resource = resource.and_then(|(known, _)| known.resource.as_deref());
         Self {
@@ -97,29 +102,26 @@ impl Step {
             known,
             composition,
             beside: None,
+            replaced: None,
             in_words,
         }
     }
 
-    /// Returns what a person is asked of it once it is stored as `version`: whether its
+    /// Returns what a person is asked of it once it is stored: whether its
     /// words name an allergen. The queue lists them once for the sender, since a site whose
-    /// codes the terminology server does not know would fill it with every patient else, and
-    /// the history of the entry names the composition of each.
-    pub(super) fn asked_of(&self, version: &ObjectVersionId) -> Option<LookAt> {
+    /// codes the terminology server does not know would fill it with every patient else. Whom
+    /// the entry asks about is read from the allergies themselves.
+    pub(super) fn asked_of(&self) -> Option<LookAt> {
         let key = self.in_words.clone()?;
         let (code, reason) = Word::InWords.told();
-        let composition = version.versioned_object_id().value().to_owned();
         Some(LookAt {
             at: Location::segment(self.segment.0, self.segment.1).with_field(3),
             note: Note::Allergy(Word::InWords),
             open: Open {
                 key,
                 code,
-                reason: Cow::Owned(format!(
-                    "{}: {reason}. It stands in the composition {composition}",
-                    self.fields
-                )),
-                composition: Some(composition),
+                reason: Cow::Owned(format!("{}: {reason}", self.fields)),
+                composition: None,
             },
         })
     }
@@ -162,11 +164,14 @@ impl Step {
         // A server that gives no answer now takes back nothing it said of the same allergen.
         let was_known =
             known.is_some_and(|known| known.is_known && known.allergen == self.allergy.allergen);
+        let answered = known.filter(|known| known.allergen == self.allergy.allergen);
+        let answered = answered.and_then(|known| known.answered);
         Allergy {
             resource: resource.filter(|_| version.is_some()),
             version,
             number: self.allergy.number.clone().or(number),
             is_known: self.allergy.is_known || was_known,
+            answered: answered.filter(|one| *one == Says::NamesAnAllergen),
             ..self.allergy.clone()
         }
     }

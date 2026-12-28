@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 
 use super::absent;
+use super::origin::WITHDRAWN;
 
 /// The results of one order.
 #[derive(Debug, Default)]
@@ -31,13 +32,19 @@ struct Order<'m> {
     groups: BTreeMap<&'m str, BTreeSet<&'m str>>,
     /// The tests outside a group.
     alone: BTreeSet<&'m str>,
+    /// The tests of the results it takes back, which need no place in the record.
+    gone: BTreeSet<&'m str>,
 }
 
 impl<'m> Order<'m> {
     /// Returns every test of the order.
     fn tests(&self) -> BTreeSet<&'m str> {
         let grouped = self.groups.values().flatten();
-        grouped.chain(&self.alone).copied().collect()
+        grouped
+            .chain(&self.alone)
+            .chain(&self.gone)
+            .copied()
+            .collect()
     }
 
     /// Whether the order has more than one result of the test `code`.
@@ -51,18 +58,25 @@ impl<'m> Order<'m> {
     /// Numbered lines of one text are groups of one test each, and no other
     /// result hangs on them.
     fn is_ambiguous(&self, test: &str) -> bool {
-        let of: Vec<_> = self
-            .groups
-            .values()
-            .filter(|tests| tests.contains(test))
-            .collect();
-        of.len() > 1 && of.iter().any(|tests| tests.len() > 1)
+        is_in_two(test, self.groups.values())
     }
+}
+
+/// Whether `test` stands in two of `groups`, one of which holds another test beside it.
+fn is_in_two<'g>(test: &str, groups: impl Iterator<Item = &'g BTreeSet<&'g str>>) -> bool {
+    let of: Vec<_> = groups.filter(|tests| tests.contains(test)).collect();
+    of.len() > 1 && of.iter().any(|tests| tests.len() > 1)
+}
+
+/// Whether a test stands in two of `groups`, one of which holds another test beside it.
+pub(super) fn is_repeated(groups: &[BTreeSet<&str>]) -> bool {
+    let mut tests = groups.iter().flatten();
+    tests.any(|test| is_in_two(test, groups.iter()))
 }
 
 /// Returns the group the sub-id `id` is of: what stands before its first point or
 /// letter, so that `1.1`, `1.2` and `1a` are of the group `1`.
-fn group_of(id: &str) -> &str {
+pub(super) fn group_of(id: &str) -> &str {
     let end = id.find(|one: char| one == '.' || one.is_alphabetic());
     match end.and_then(|end| id.get(..end)) {
         Some(group) if !group.is_empty() => group,
@@ -72,6 +86,9 @@ fn group_of(id: &str) -> &str {
 
 /// Returns where `message` first has a result that could be taken for that of
 /// another group: the sub-id of an OBX, or the parent result of an OBR.
+///
+/// A result that is taken back (OBX-11) is found by its own sub-id in what stands, and groups
+/// nothing.
 #[must_use]
 pub fn ambiguous(message: &Message) -> Option<Location> {
     let mut orders: Vec<Order<'_>> = Vec::new();
@@ -93,10 +110,17 @@ pub fn ambiguous(message: &Message) -> Option<Location> {
             "TXA" => open = false,
             "OBX" => {
                 let test = segment.field(3).map_or_default(Field::written);
-                results.push((if open { orders.len() } else { 0 }, test));
+                let is_gone = segment
+                    .text(11)
+                    .is_some_and(|status| WITHDRAWN.contains(&status));
+                let is_placed = open && !is_gone;
+                results.push((if is_placed { orders.len() } else { 0 }, test));
                 if let Some(order) = orders.last_mut().filter(|_| open) {
                     order.codes.extend(segment.text(3));
                     match segment.text(4).map(group_of) {
+                        _ if is_gone => {
+                            order.gone.insert(test);
+                        }
                         Some(group) => {
                             order.groups.entry(group).or_default().insert(test);
                         }
@@ -167,7 +191,7 @@ const ANSWERS: [&str; 12] = [
 ];
 
 /// Whether `value` is one of [`ANSWERS`].
-pub(super) fn is_answer(value: &str) -> bool {
+pub(crate) fn is_answer(value: &str) -> bool {
     let value = value.trim();
     ANSWERS.iter().any(|one| one.eq_ignore_ascii_case(value))
 }
@@ -637,6 +661,28 @@ mod tests {
                 "OBX|4|ST|185-9^Ciprofloxacin^LN|2|R||||||F",
             ])
         );
+    }
+
+    // HL7 table 0085: `D` deletes the OBX record, and `W` says that it was posted in error.
+    #[test]
+    fn results_that_are_taken_back_are_in_no_group() {
+        let line = |test: &str, id: &str, status: &str| {
+            format!("OBX|1|ST|{test}^Synthetic^LN|{id}|S||||||{status}")
+        };
+        let both = |ids: [&str; 2], status: &str| {
+            let lines = ids.map(|id| [line("600-7", id, status), line("185-9", id, status)]);
+            lines.concat()
+        };
+        let order = String::from("OBR|1|P|F|600-7^Culture^LN");
+        let of = |lines: &[Vec<String>]| {
+            let all = [vec![order.clone()], lines.concat()].concat();
+            place(&all.iter().map(String::as_str).collect::<Vec<_>>())
+        };
+        for status in ["D", "W"] {
+            assert_eq!(None, of(&[both(["1", "2"], status)]), "a whole culture");
+            let anew = [both(["", ""], status), both(["1", "2"], "F")];
+            assert_eq!(Some(String::from("OBX^5^4")), of(&anew), "and sent anew");
+        }
     }
 
     #[test]

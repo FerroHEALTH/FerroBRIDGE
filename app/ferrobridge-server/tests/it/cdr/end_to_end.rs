@@ -12,6 +12,7 @@
 use super::support;
 use ferrobridge_server::cdr::commit::CommitContext;
 use ferrobridge_server::cdr::config::CdrConfig;
+use ferrobridge_server::cdr::held::Held;
 use ferrobridge_server::cdr::ids::{EhrId, SubjectId, SubjectNamespace, template_id};
 use ferrobridge_server::cdr::template::TemplateOutcome;
 use ferrobridge_server::cdr::{CdrClient, Prefer, Returned};
@@ -446,10 +447,20 @@ async fn delete_and_read_the_deleted_outcome(
             None,
         )
         .await?;
-    match answered.outcome {
-        CompositionGetOutcome::NoContent => Ok(()),
-        other => Err(format!("expected the deleted outcome, got {other:?}").into()),
-    }
+    assert!(
+        matches!(answered.outcome, CompositionGetOutcome::NoContent),
+        "expected the deleted outcome, got {:?}",
+        answered.outcome
+    );
+    // What asks whether an allergy still stands reads the VERSION, which a deletion has too: an
+    // unknown one (404) would leave the answer "there is none" refused for good.
+    let container = latest.versioned_object_id();
+    let held = client.composition_version(ehr_id, &container, None).await?;
+    assert!(
+        matches!(held, Held::Deleted),
+        "expected a deletion, got {held:?}"
+    );
+    Ok(())
 }
 
 /// Withdraws a composition in a CONTRIBUTION, which a real CDR takes as its

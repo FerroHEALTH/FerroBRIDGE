@@ -16,6 +16,7 @@ use sqlx::PgConnection;
 use sqlx::postgres::PgPool;
 use uuid::Uuid;
 
+use super::words::{close_unasked, is_on_words};
 use super::{kind_of, lane_name, lane_of, state_name, state_of};
 use crate::inbound::store::WorkKey;
 
@@ -61,7 +62,7 @@ macro_rules! listed {
         "failure LEFT JOIN LATERAL (SELECT at, kind, actor, detail FROM failure_history \
          WHERE failure_id = failure.id \
          AND CASE WHEN failure.state IN ('resolved', 'dismissed') \
-           THEN kind IN ('resolved', 'dismissed') \
+           THEN kind IN ('resolved', 'dismissed', 'names-an-allergen', 'says-there-is-none') \
            ELSE kind IN ('refused', 'retry-requested', 'not-seen') END \
          ORDER BY seq DESC LIMIT 1) settled \
          ON settled.kind NOT IN ('refused', 'retry-requested')"
@@ -282,6 +283,7 @@ impl Queue {
         .fetch_one(&self.pool)
         .await?;
         let summary = summary(row)?;
+        let (asks, waiting) = self.asked(id).await?;
         let history: Vec<(String, String, Option<String>, Option<String>)> =
             sqlx::query_as(concat!(
                 "SELECT to_char(at AT TIME ZONE 'UTC', ",
@@ -322,6 +324,8 @@ impl Queue {
                 })
                 .collect::<Result<_, sqlx::Error>>()?,
             similar: similar.into_iter().map(i64::cast_unsigned).collect(),
+            asks,
+            waiting,
         }))
     }
 
@@ -470,7 +474,8 @@ impl Queue {
     }
 
     /// Resolves the open failures of `lane` among `record_keys` on a connection of
-    /// its own, naming `how`.
+    /// its own, naming `how`. An entry on allergies in words stays open while it waits for an
+    /// answer.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when no connection is free or the write fails.
@@ -483,8 +488,14 @@ impl Queue {
         if record_keys.is_empty() {
             return Ok(());
         }
-        let mut connection = self.pool.acquire().await?;
-        super::resolved(&mut connection, lane, record_keys, how).await
+        let (words, others): (Vec<String>, Vec<String>) =
+            (record_keys.iter().cloned()).partition(|key| lane == Lane::Hl7v2 && is_on_words(key));
+        let mut transaction = self.begin().await?;
+        if !words.is_empty() {
+            close_unasked(&mut transaction, &words, how).await?;
+        }
+        super::resolved(&mut transaction, lane, &others, how).await?;
+        transaction.commit().await
     }
 
     /// Adds `text` to the history of the failure `record_key` of `lane`, as a note nobody
@@ -655,7 +666,7 @@ fn summary(row: SummaryRow) -> Result<FailureSummary, sqlx::Error> {
 
 /// Returns the error of a `column` the store wrote as `value`, which names
 /// no value of this release.
-fn unreadable(column: &'static str, value: &str) -> sqlx::Error {
+pub(super) fn unreadable(column: &'static str, value: &str) -> sqlx::Error {
     sqlx::Error::ColumnDecode {
         index: column.to_owned(),
         source: format!("the failures queue holds no {column} {value:?}").into(),

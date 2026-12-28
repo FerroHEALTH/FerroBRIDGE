@@ -6,10 +6,12 @@
 //! action reaches the bridge with what the operator chose and goes back with
 //! a notice, and each refusal answers its own page.
 
+use std::collections::BTreeMap;
+
 use ferrobridge_operator_api::etl::{Compositions, Course, Progress, RunKind, RunSummary, Runs};
 use ferrobridge_operator_api::failures::{
-    Assign, Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Move, Moved, Note, Outcome,
-    OutcomeKind, Page, Place, Settle, Settled, State,
+    Answer, Answered, Asked, Assign, Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Move,
+    Moved, Note, Outcome, OutcomeKind, Page, Place, Says, Settle, Settled, State,
 };
 use ferrobridge_operator_api::operator::{Language, Listed, MappingState, Owner};
 use ferrobridge_operator_api::operators::{Operator, Operators};
@@ -432,6 +434,8 @@ async fn a_failure_shows_whole_with_its_history() {
             detail: Some(String::from("no concept for the unit")),
         }],
         similar: vec![40],
+        asks: Vec::new(),
+        waiting: 0,
     };
     mount(
         &console.bridge,
@@ -789,6 +793,8 @@ async fn a_failure_whose_mapping_no_file_names_has_no_mapping_file() {
         run: None,
         history: Vec::new(),
         similar: Vec::new(),
+        asks: Vec::new(),
+        waiting: 0,
     };
     failure.summary.mapping = Some(String::from("no_such_mapping"));
     mount(
@@ -819,4 +825,128 @@ async fn a_failure_whose_mapping_no_file_names_has_no_mapping_file() {
         .await
         .assert_inertia()
         .equals("mappingFile", serde_json::Value::Null);
+}
+
+#[tokio::test]
+async fn an_answer_about_an_allergy_is_one_of_two_and_says_what_became_of_it() {
+    let taken = |is_closed, is_in_record| {
+        ResponseTemplate::new(200).set_body_json(Answered {
+            is_closed,
+            is_in_record,
+        })
+    };
+    let (none, allergen) = (Says::SaysThereIsNone, Says::NamesAnAllergen);
+    for (says, answer, notice) in [
+        (none, taken(true, false), "allergy-answered"),
+        (none, taken(false, false), "allergy-answered-one"),
+        (allergen, taken(true, true), "allergy-answered"),
+        (allergen, taken(true, false), "allergy-not-there"),
+        (allergen, taken(false, false), "allergy-not-there"),
+        (
+            none,
+            refusal(409, "still-in-record"),
+            "allergy-still-stands",
+        ),
+        (
+            none,
+            refusal(400, "bad-failures-request"),
+            "allergy-not-asked",
+        ),
+        (
+            none,
+            ResponseTemplate::new(502).set_body_string("{}"),
+            "allergy-not-checked",
+        ),
+    ] {
+        let console = Console::start().await.expect("the console starts");
+        let (session, _) = console.sign_in().await.expect("the operator signs in");
+        let body = Answer {
+            composition: String::from("8c1f02aa-0000-4000-8000-000000000001"),
+            says,
+            reason: String::from("read in the record"),
+        };
+        Mock::given(method("POST"))
+            .and(path("/operator/failures/41/answer"))
+            .and(body_json(&body))
+            .respond_with(answer)
+            .expect(1)
+            .mount(&console.bridge)
+            .await;
+        let answered = console
+            .app
+            .post("/failures/41/answer")
+            .json(body)
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        answered.assert_session_has("notice", notice);
+    }
+}
+
+#[tokio::test]
+async fn no_other_answer_about_an_allergy_reaches_the_bridge() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    for (says, reason) in [
+        ("dismissed", "seen"),
+        ("", "seen"),
+        ("names-an-allergen", ""),
+    ] {
+        let body = BTreeMap::from([("composition", "c-1"), ("says", says), ("reason", reason)]);
+        console
+            .app
+            .post("/failures/41/answer")
+            .json(body)
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+    }
+    assert_eq!(0, queue_calls(&console.bridge).await);
+}
+
+#[tokio::test]
+async fn an_allergy_in_words_names_its_compositions_and_no_word() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    let mut summary = summary(43, Lane::Hl7v2, State::NeedsDecision);
+    summary.reason_code = String::from("allergy-stored-in-words");
+    let failure = Failure {
+        summary,
+        place: Place::default(),
+        composition: Some(String::from("8c1f02aa-0000-4000-8000-000000000001")),
+        run: None,
+        history: Vec::new(),
+        similar: Vec::new(),
+        asks: vec![Asked {
+            composition: String::from("8c1f02aa-0000-4000-8000-000000000001"),
+            ehr: String::from("7d44c2ae-0000-4000-8000-000000000001"),
+            says: Some(Says::NamesAnAllergen),
+        }],
+        waiting: 0,
+    };
+    for (at, answer) in [
+        (
+            "/operator/failures/43",
+            ResponseTemplate::new(200).set_body_json(failure),
+        ),
+        (
+            "/operator/operators",
+            ResponseTemplate::new(200).set_body_json(operators()),
+        ),
+        (
+            "/operator/mappings",
+            ResponseTemplate::new(200).set_body_json(listing()),
+        ),
+    ] {
+        mount(&console.bridge, "GET", at, answer).await;
+    }
+    let shown = console
+        .app
+        .get("/failures/43")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    let ehr = "7d44c2ae-0000-4000-8000-000000000001";
+    shown
+        .assert_inertia()
+        .equals("failure.asks.0.ehr", ehr)
+        .equals("failure.asks.0.says", "names-an-allergen")
+        .missing("failure.asks.0.words");
 }

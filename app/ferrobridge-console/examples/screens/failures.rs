@@ -6,7 +6,8 @@
 
 use ferrobridge_operator_api::failures;
 use ferrobridge_operator_api::failures::{
-    Entry, EntryKind, Failure, FailureSummary, Outcome, OutcomeKind, Page, Place, Settled,
+    Answer, Answered, Asked, Entry, EntryKind, Failure, FailureSummary, Outcome, OutcomeKind, Page,
+    Place, Says, Settled,
 };
 use ferrobridge_operator_api::operators::{Operator, Operators};
 use wiremock::matchers::{method, path, path_regex, query_param};
@@ -293,6 +294,112 @@ fn misfiled() -> Failure {
         composition: Some(String::from("2f6b9d10-4c3a-4e87-b1d5-7a8c9e0f1b23")),
         run: None,
         similar: Vec::new(),
+        asks: Vec::new(),
+        waiting: 0,
+    }
+}
+
+/// The words of one sender with three patients, an allergy in words beside another one, and words
+/// nobody has any more, whose last message was blanked.
+const IN_WORDS: [Fixture; 3] = [
+    (
+        3112,
+        failures::Lane::Hl7v2,
+        "MSG-20261218-0107",
+        Some("ADT^A08"),
+        "allergy-stored-in-words",
+        "ADT^SYNTHETIC-GENERAL-HOSPITAL-NORTH: AL1-2, AL1-3, AL1-4, AL1-5: this is stored as an allergy for its severity or its reaction, and its allergen is in words, or in a code the terminology server of this receiver does not know: open the composition in the application that shows the record, look whether it names an allergen, and answer that in its entry of the failures queue",
+        "2026-12-18T07:00:00Z",
+        "2026-12-18T09:20:00Z",
+        3,
+        failures::State::NeedsDecision,
+        None,
+    ),
+    (
+        3113,
+        failures::Lane::Hl7v2,
+        "MSG-20261218-0111",
+        Some("ADT^A08"),
+        "allergy-in-words-beside-another",
+        "the record of this patient holds this allergy beside another one, and its allergen is in words: open the composition in the application that shows the record, look whether it names an allergen, and answer that in the entry of the failures queue",
+        "2026-12-18T09:30:00Z",
+        "2026-12-18T09:30:00Z",
+        1,
+        failures::State::NeedsDecision,
+        None,
+    ),
+    (
+        3114,
+        failures::Lane::Hl7v2,
+        "erased",
+        Some("ADT^A08"),
+        "allergy-stored-in-words",
+        "ADT^SYNTHETIC-GENERAL-HOSPITAL-NORTH: AL1-3: this is stored as an allergy, and its allergen is in words: read it in the application that shows the record, and answer in the console what it says",
+        "2026-12-18T07:00:00Z",
+        "2026-12-18T07:00:00Z",
+        1,
+        failures::State::NeedsDecision,
+        None,
+    ),
+];
+
+/// The failure `fixture` whole, which asks about `asks`: a composition, its EHR and the answer
+/// it has.
+fn in_words(fixture: &Fixture, asks: &[(&str, &str, Option<Says>)]) -> Failure {
+    let summary = failure_summary(fixture);
+    let asks: Vec<Asked> = asks
+        .iter()
+        .map(|&(composition, ehr, says)| Asked {
+            composition: composition.to_owned(),
+            ehr: ehr.to_owned(),
+            says,
+        })
+        .collect();
+    let mut history = vec![Entry {
+        at: summary.first_seen.clone(),
+        kind: EntryKind::Refused,
+        by: None,
+        detail: Some(summary.reason.clone()),
+    }];
+    history.extend(
+        asks.iter()
+            .filter(|one| one.says.is_some())
+            .map(|one| Entry {
+                at: String::from("2026-12-18T09:40:00Z"),
+                kind: EntryKind::SaysThereIsNone,
+                by: Some(String::from("operator-1")),
+                detail: Some(format!("read in the record ({})", one.composition)),
+            }),
+    );
+    Failure {
+        history,
+        summary,
+        place: Place::default(),
+        composition: None,
+        run: None,
+        similar: Vec::new(),
+        waiting: asks.iter().map(|one| u64::from(one.says.is_none())).sum(),
+        asks,
+    }
+}
+
+/// The answer to what a person says of an allergy: one that says that there is none still
+/// stands in the record.
+struct StillStands;
+
+impl Respond for StillStands {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let answer = serde_json::from_slice::<Answer>(&request.body);
+        if answer.is_ok_and(|answer| answer.says == Says::NamesAnAllergen) {
+            return ResponseTemplate::new(200).set_body_json(Answered {
+                is_closed: true,
+                is_in_record: true,
+            });
+        }
+        ResponseTemplate::new(409).set_body_raw(
+            r#"{"type":"about:blank","title":"The allergy still stands in the record","status":409}"#,
+            "application/problem+json",
+        )
     }
 }
 
@@ -375,6 +482,8 @@ fn failure() -> Failure {
             ),
         ],
         similar: vec![3107],
+        asks: Vec::new(),
+        waiting: 0,
     }
 }
 
@@ -435,6 +544,38 @@ pub(super) async fn mount(bridge: &MockServer) {
     Mock::given(method("GET"))
         .and(path(format!("/operator/failures/{}", MISFILED.0)))
         .respond_with(ResponseTemplate::new(200).set_body_json(misfiled()))
+        .mount(bridge)
+        .await;
+    let ehrs = [
+        "7d44c2ae-91b0-4f6e-8a37-0c5d6e7f8a90",
+        "15b8e0d3-62c4-4f7a-9e01-3a4b5c6d7e8f",
+        "26c9f1e4-73d5-4a8b-8f12-4b5c6d7e8f90",
+    ];
+    let none = Some(Says::SaysThereIsNone);
+    for failure in [
+        in_words(
+            &IN_WORDS[0],
+            &[
+                ("a4e7c1f0-2b3d-4c5e-8f60-718293a4b5c6", ehrs[0], None),
+                ("b5f8d2a1-3c4e-4d6f-9071-8293a4b5c6d7", ehrs[1], None),
+                ("c6a9e3b2-4d5f-4e70-8182-93a4b5c6d7e8", ehrs[2], none),
+            ],
+        ),
+        in_words(
+            &IN_WORDS[1],
+            &[("e8cb05d4-6f71-4092-83a4-b5c6d7e8f90a", ehrs[0], None)],
+        ),
+        in_words(&IN_WORDS[2], &[]),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("/operator/failures/{}", failure.summary.id)))
+            .respond_with(ResponseTemplate::new(200).set_body_json(failure))
+            .mount(bridge)
+            .await;
+    }
+    Mock::given(method("POST"))
+        .and(path_regex(r"^/operator/failures/[0-9]+/answer$"))
+        .respond_with(StillStands)
         .mount(bridge)
         .await;
     for (state, fixtures) in [("resolved", &RESOLVED[..]), ("dismissed", &DISMISSED[..])] {

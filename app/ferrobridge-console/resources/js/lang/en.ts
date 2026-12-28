@@ -40,6 +40,15 @@ export const en = {
         'record-not-moved': 'The composition was not moved. The history says why.',
         'record-move-stopped':
             'The move is not finished, and nothing is lost. The history says where it stopped; move it again to go on.',
+        'allergy-answered': 'The answer is kept, and the entry is closed.',
+        'allergy-answered-one': 'The answer is kept. The entry still asks about other compositions.',
+        'allergy-still-stands':
+            'Nothing is recorded: the allergy still stands in the record. Delete the one composition you answered about there, and no other, and answer again.',
+        'allergy-not-there': 'The answer is kept, but the allergy is no longer in the record. Enter it there by hand.',
+        'allergy-not-asked':
+            'Nothing is recorded: the sender changed or deleted this allergy meanwhile. The list below is the new one.',
+        'allergy-not-checked':
+            'Nothing is recorded: the CDR did not say whether the allergy still stands. Answer again later.',
         checked: 'The check ran. Its result is at the top of the health checks.',
         'checked-all': 'Every connection was checked. The list shows what each check found.',
         'event-replayed': 'The consumer takes the event again before its next page.',
@@ -295,6 +304,7 @@ export const en = {
         assignee: 'Assigned to',
         settledBy: { resolved: 'Resolved by', dismissed: 'Dismissed by, why' },
         settledAt: 'When',
+        messageGone: 'last message no longer kept',
         record: 'Record',
         lanes: {
             'omop-etl': 'OMOP ETL',
@@ -385,6 +395,36 @@ export const en = {
             'The refusal names no record, so no retry can read it again. Look at the run and at the source, and dismiss the failure once the cause is fixed.',
         fromFile:
             'The resource was in a file the load was given, so no retry can read it again. Correct it at its source or fix the mapping, and load the file again: a load that takes the resource resolves this failure.',
+        allergy: {
+            title: 'An allergy came in words',
+            asked: (failure: string, lane: string) => `${failure} · ${lane} stored it, and a person has to look at it.`,
+            askedStep: 'Stored',
+            fix: 'Read the allergy in the record and answer below. A retry or a dismissal does not close this entry.',
+            nobody: 'The bridge finds no patient with these words now. Look at the compositions the history names, and dismiss the entry when none of them still has the allergy.',
+            heading: 'What does the allergy say?',
+            line: 'This page does not show the words. Open the composition in the application that shows the record: your right to see it is checked and logged there.',
+            ehr: 'EHR',
+            again: 'Was this answer wrong? Give the other one.',
+            closed: 'This entry is closed. The allergies without an answer stay in the record, and you can still answer for each.',
+            more: (count: number) =>
+                count === 1
+                    ? 'One more waits for an answer. It is listed once one of these has an answer.'
+                    : `${count} more wait for an answer. They are listed once these have an answer.`,
+            answers: {
+                'names-an-allergen': {
+                    button: 'It names an allergen',
+                    line: 'The allergy stays in the record.',
+                    ofSender:
+                        'The allergy stays in the record. This also closes the question for the other patients listed here and for later ones with these words: their allergies stay in the record too. A patient who also has another allergy is still asked about.',
+                },
+                'says-there-is-none': {
+                    button: 'It says there is no allergy',
+                    line: 'First delete this one composition from the record, and no other: the other allergies of the patient stay. Then answer here.',
+                },
+            },
+            confirm: 'Keep the answer',
+            reasonHint: 'One short line, without anything from the record. The audit trail keeps it with your name.',
+        },
         where: 'Where it failed',
         mapping: 'Mapping',
         openMapping: 'Open mapping',
@@ -393,6 +433,8 @@ export const en = {
         nowhere: 'The lane named no mapping, column or element.',
         theRecord: 'The record',
         record: 'Record',
+        lastMessage: 'Last message',
+        notKept: 'No longer kept',
         composition: 'Composition',
         run: 'Run',
         noValues: 'Clinical values stay in the CDR and are not shown here.',
@@ -412,6 +454,8 @@ export const en = {
             dismissed: 'Dismissed',
             noted: 'Note',
             'not-seen': 'Not read',
+            'names-an-allergen': 'It names an allergen',
+            'says-there-is-none': 'It says there is no allergy',
         },
         unassigned: 'Assignment taken away',
         by: (at: string, who: string) => `${at} by ${who}`,
