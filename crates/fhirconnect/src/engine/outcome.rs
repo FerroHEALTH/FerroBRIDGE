@@ -542,6 +542,12 @@ pub enum Loss {
         /// What the note calls the value.
         about: String,
     },
+    /// A line of a note that has the form of a quote of the record, with other words than
+    /// the value the record holds ([`crate::engine::library::quoted`]).
+    QuoteChanged {
+        /// What the note calls the value.
+        about: String,
+    },
     /// A display the terminology server answered with a `warning` going into
     /// openEHR.
     ///
@@ -620,6 +626,10 @@ impl fmt::Display for Loss {
             Self::Replaced { ref about } => write!(
                 f,
                 "a note quotes the {about} of the record in words, and this new value takes its place: the words are no longer in the record"
+            ),
+            Self::QuoteChanged { ref about } => write!(
+                f,
+                "a line of a note changes what it quotes of the record: the line is stored as a comment, and the {about} stays in the record as it was"
             ),
             Self::DisplayWarned {
                 ref mapping,

@@ -315,6 +315,17 @@ async fn in_a_transaction(
     group: Group,
     change: impl FnOnce(&mut Value),
 ) -> Result<Value, Box<dyn Error>> {
+    let (_, committed) = answered_in_a_transaction(harness, stood, group, change).await?;
+    Ok(committed)
+}
+
+/// Sends the same, and returns the answer with the composition.
+async fn answered_in_a_transaction(
+    harness: Harness,
+    stood: &Value,
+    group: Group,
+    change: impl FnOnce(&mut Value),
+) -> Result<(Value, Value), Box<dyn Error>> {
     mount_ehr(&harness.cdr).await;
     mount_rows(&harness.cdr, &[entry_row(stood, group.archetype)?]).await;
     // The first stub that matches answers, and the echo knows nothing of what stood.
@@ -349,7 +360,7 @@ async fn in_a_transaction(
         .sent("POST", &format!("/ehr/{EHR_ID}/contribution"))
         .await
         .ok_or("the contribution was sent")?;
-    Ok(sent["versions"][0]["data"].clone())
+    Ok((body, sent["versions"][0]["data"].clone()))
 }
 
 #[tokio::test]
@@ -670,5 +681,106 @@ async fn a_status_sent_back_as_it_was_read_keeps_the_words_beside_it() -> Result
     );
     let said = answered.body().to_string();
     assert!(!said.contains("takes its place"), "{said}");
+    Ok(())
+}
+
+/// A cancer relapsed after a remission in 2004. No `abatementDateTime` goes beside a relapse
+/// (R4 `con-4`), so a note quotes the day, and an update that leaves the note out keeps it
+/// (#3554). The same holds beside an active problem and a refuted diagnosis. When the illness
+/// that is there now ends, the day of the earlier end goes, and the answer names it.
+#[tokio::test]
+async fn a_day_that_no_status_goes_with_is_quoted_and_stays() -> Result<(), Box<dyn Error>> {
+    for (stands, sent, stays) in [
+        (Some("relapse"), Some("relapse"), true),
+        (Some("active"), Some("active"), true),
+        (Some("active"), Some("relapse"), true),
+        (Some("relapse"), Some("active"), false),
+        (Some("relapse"), Some("resolved"), false),
+        (None, None, true),
+    ] {
+        let stated = |resource: &mut Value, status: Option<&str>| {
+            if let Some(code) = status {
+                resource["clinicalStatus"] = clinical(code);
+            } else {
+                if let Some(members) = resource.as_object_mut() {
+                    members.remove("clinicalStatus");
+                }
+                resource["verificationStatus"] = verification("refuted");
+            }
+        };
+        let harness = annex_x().await?;
+        let mut group = group_named("EHDSCondition")?;
+        stated(&mut group.resource, stands);
+        let mut stood = stored(&harness, &group, Holds::Alone)?;
+        let day = json!({ "_type": "DV_DATE_TIME", "value": "2004-05-10" });
+        hold(&mut stood, "at0030", &day)?;
+        mount_rows(&harness.cdr, &[entry_row(&stood, group.archetype)?]).await;
+        let search = group.searches.first().ok_or("a search")?;
+        let (_, found) = get(&harness, &format!("{}?{search}", group.resource_type)).await?;
+        let read = &matches(&found).first().ok_or("the problem")?["resource"];
+        assert!(read["abatementDateTime"].is_null(), "{stands:?}: {read}");
+        let quotes = read["note"].to_string();
+        let quotes = quotes.matches("date of resolution in the record: 2004-05-10");
+        assert_eq!(1, quotes.count(), "{stands:?}: {read}");
+
+        let harness = annex_x().await?;
+        let group = group_named("EHDSCondition")?;
+        let over = (Caller::Open, harness, stood, group);
+        let answered = sent_preferring("return=OperationOutcome", over, |resource| {
+            stated(resource, sent);
+            resource["note"] = json!([{ "text": "A synthetic remark" }]);
+        })
+        .await?;
+        let content = &answered.committed().await?["content"];
+        let days = if stays { vec!["2004-05-10"] } else { vec![] };
+        assert_eq!(
+            days,
+            words_of(content, "at0030"),
+            "{stands:?}, {sent:?}: {content}"
+        );
+        let said = answered.body().to_string();
+        let is_named = said.contains("date of resolution") && said.contains("takes its place");
+        assert_eq!(!stays, is_named, "{stands:?}, {sent:?}: {said}");
+        assert!(!said.contains("2004-05-10"), "no value is told: {said}");
+    }
+    Ok(())
+}
+
+/// A person changes the line that quotes the record, to change the record. The line is
+/// stored as a comment and the value stays, so the answer says so (#3555). A line that
+/// names nothing the record quotes says nothing of it.
+#[tokio::test]
+async fn a_changed_quote_is_answered_with_what_became_of_it() -> Result<(), Box<dyn Error>> {
+    let changed = "verificationStatus in the record: Unsure";
+    for (line, warned) in [(changed, true), (TYPED, false)] {
+        for is_transaction in [false, true] {
+            let harness = annex_x().await?;
+            let group = group_named("EHDSAllergyIntolerance")?;
+            let mut stood = stored(&harness, &group, Holds::Alone)?;
+            word(&mut stood, "at0063", "Refuted")?;
+            let change = |resource: &mut Value| {
+                if let Some(members) = resource.as_object_mut() {
+                    members.remove("verificationStatus");
+                }
+                resource["note"] = json!([{ "text": line }]);
+            };
+            let (body, committed) = if is_transaction {
+                answered_in_a_transaction(harness, &stood, group, change).await?
+            } else {
+                let over = (Caller::Open, harness, stood, group);
+                let answered = sent_preferring("return=OperationOutcome", over, change).await?;
+                (answered.body().clone(), answered.committed().await?)
+            };
+            let content = &committed["content"];
+            assert_eq!(1, standing(content, "at0063", "Refuted"), "{content}");
+            assert!(content.to_string().contains(line), "{content}");
+            let said = body.to_string();
+            let place = "changes what it quotes of the record";
+            assert_eq!(warned, said.contains(place), "{is_transaction}: {said}");
+            for value in ["Unsure", "in the record: Refuted"] {
+                assert!(!said.contains(value), "no words are told: {said}");
+            }
+        }
+    }
     Ok(())
 }

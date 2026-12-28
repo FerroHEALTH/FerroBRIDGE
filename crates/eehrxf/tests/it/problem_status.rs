@@ -85,6 +85,9 @@ const PLAIN: Case = Case {
     list: Some(List::Current),
 };
 
+/// The quote of a date that goes out beside no status (#3554).
+const DATED: &[&str] = &["date of resolution in the record: 2021-04-01T00:00:00Z"];
+
 /// The cases of `verificationStatus`: refuted wins, then the least certain.
 const VERIFIED: &[Case] = &[
     PLAIN,
@@ -155,35 +158,41 @@ const VERIFIED: &[Case] = &[
         dated: true,
         verification: Some("refuted"),
         list: None,
+        quoted: DATED,
         ..PLAIN
     },
 ];
 
 /// The cases of `clinicalStatus`: the first statement that holds, before a
-/// date, and the date told only beside a status that ends the illness.
+/// date, and the date told only beside a status that ends the illness and quoted beside
+/// any other.
 const CLINICAL: &[Case] = &[
     Case {
         qualifier: &[NOT_RESOLVING],
         dated: true,
         clinical: Some("active"),
+        quoted: DATED,
         ..PLAIN
     },
     Case {
         qualifier: &[RESOLVING],
         dated: true,
         clinical: Some("active"),
+        quoted: DATED,
         ..PLAIN
     },
     Case {
         qualifier: &[NOT_IN_REMISSION],
         dated: true,
         clinical: Some("active"),
+        quoted: DATED,
         ..PLAIN
     },
     Case {
         qualifier: &[ONGOING],
         dated: true,
         clinical: Some("active"),
+        quoted: DATED,
         ..PLAIN
     },
     Case {
@@ -227,6 +236,7 @@ const CLINICAL: &[Case] = &[
         qualifier: &[ACTIVE],
         dated: true,
         clinical: Some("active"),
+        quoted: DATED,
         ..PLAIN
     },
     Case {
@@ -248,6 +258,7 @@ const CLINICAL: &[Case] = &[
         qualifier: &[RELAPSED],
         dated: true,
         clinical: Some("relapse"),
+        quoted: DATED,
         ..PLAIN
     },
     Case {
@@ -260,6 +271,29 @@ const CLINICAL: &[Case] = &[
         dated: true,
         clinical: Some("remission"),
         abated: true,
+        ..PLAIN
+    },
+    // A cancer in remission in 2021 came back, whatever the other parts say.
+    Case {
+        qualifier: &[INACTIVE, RELAPSED],
+        dated: true,
+        clinical: Some("relapse"),
+        quoted: DATED,
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[ACTIVE, RECURRENCE],
+        dated: true,
+        clinical: Some("recurrence"),
+        quoted: DATED,
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[PAST, RELAPSED],
+        dated: true,
+        clinical: Some("inactive"),
+        abated: true,
+        list: Some(List::Past),
         ..PLAIN
     },
     Case {

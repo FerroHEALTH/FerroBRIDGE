@@ -15,8 +15,10 @@
 //! The certainty and the status of a problem are one element of a `Condition`, and so are
 //! the parts that say how it stands ([`STANDS_FOR`]), so a `verificationStatus` or a
 //! `clinicalStatus` that the standing version does not give replaces all of its own, and
-//! the answer names each. A new `active` takes the date of resolution out with them. A line
-//! that is no quote of the standing version is what a person wrote, and stays. The onset of an allergy that is held as a duration is given in its own
+//! the answer names each. A new `active` takes the date of resolution out with them, and so
+//! does the end of an illness that had come back, since the date is that of an earlier end.
+//! A line that is no quote of the standing version is what a person wrote, and stays; the
+//! answer names one that has the form of a quote and other words. The onset of an allergy that is held as a duration is given in its own
 //! element ([`ONSET`]), which every program shows, so it stays when it comes back and goes
 //! when it does not. No specification governs it: our own design.
 
@@ -85,6 +87,9 @@ const STANDS_FOR: [(&str, &[Quoting]); 2] = [
 
 /// The element of a `Condition` that says how the illness stands.
 const CLINICAL_STATUS: &str = "clinicalStatus";
+
+/// The codes of [`CLINICAL_STATUS`] that say that the illness is there now.
+const THERE_NOW: [&str; 3] = ["active", "relapse", "recurrence"];
 
 /// The element that quotes an onset the record holds as a duration
 /// ([`onset::QUOTED_DURATION`]).
@@ -229,27 +234,32 @@ impl Ingest<'_> {
         }) else {
             return Ok(None);
         };
-        let is_there_now = is_newly_active(read.as_ref(), sent.document);
-        let mut replaced = Vec::new();
+        let is_outdated = outdates_the_end(read.as_ref(), sent.document);
+        let mut told = Vec::new();
         for quote in quotes.iter().filter(|quote| counts(quote)) {
             let element = quote.stated_by();
             match element.and_then(|element| Some((element, spoken.get(element)?))) {
                 Some((element, Said::Another)) => {
-                    replaced.push(quote.replaced_by(resource_type, element));
+                    told.push(quote.replaced_by(resource_type, element));
                 }
-                None if is_there_now
+                None if is_outdated
                     && quote.name == quoted::RESOLUTION_DATE.about
                     && nodes(&item, &quote.path).is_empty() =>
                 {
-                    replaced.push(quote.replaced_by(resource_type, CLINICAL_STATUS));
+                    told.push(quote.replaced_by(resource_type, CLINICAL_STATUS));
                 }
                 Some((_, Said::AsRead | Said::Unstated)) | None => {
                     restore(&mut item, stood, quote)?;
+                    if is_changed(quote, read.as_ref(), sent.document) {
+                        let about = quote.name.clone();
+                        let at = Location::default().with_fhir(format!("{resource_type}.note"));
+                        told.push(Warning::new(Loss::QuoteChanged { about }, at));
+                    }
                 }
             }
         }
         let built = entry.replaced(sent.built, item);
-        Ok(built.map(|built| (built, replaced)))
+        Ok(built.map(|built| (built, told)))
     }
 }
 
@@ -269,23 +279,53 @@ fn said(read: Option<&Value>, (document, element): (&Value, &str)) -> Said {
     }
 }
 
-/// Whether the `document` of an update says that an illness is there now, where `read`, what
-/// its standing entry alone reads as, does not.
+/// Whether a line of a note of `document` has the form of `quote` and other words, and is not
+/// a comment that `read`, what the standing entry alone reads as, gives already.
+///
+/// The lines that quote the record as it stands are out of the notes by now.
+fn is_changed(quote: &Quote, read: Option<&Value>, document: &Value) -> bool {
+    let form = format!("{}{QUOTED}", quote.name);
+    let given = read.map_or_default(note_lines);
+    note_lines(document)
+        .into_iter()
+        .any(|line| line.starts_with(&form) && !given.contains(&line))
+}
+
+/// Returns each line of the notes of `resource`.
+fn note_lines(resource: &Value) -> Vec<&str> {
+    let notes = resource.get("note").and_then(Value::as_array);
+    (notes.into_iter().flatten())
+        .filter_map(text_of)
+        .flat_map(str::lines)
+        .collect()
+}
+
+/// Whether the new `clinicalStatus` in the `document` of an update leaves no place for the day
+/// the illness ended, against `read`, what its standing entry alone reads as.
 ///
 /// "If condition is abated, then clinicalStatus must be either inactive, resolved, or
-/// remission" (R4 `Condition`, invariant `con-4`), so the day it ended goes. An illness that
-/// came back, `relapse` or `recurrence`, had an end, and keeps the day of it.
-fn is_newly_active(read: Option<&Value>, document: &Value) -> bool {
-    let codes: Vec<Option<&str>> = document
-        .get(CLINICAL_STATUS)
-        .map_or_default(codings)
-        .into_iter()
-        .map(|(_, code)| code)
-        .collect();
-    codes.contains(&Some("active"))
-        && !codes.contains(&Some("relapse"))
-        && !codes.contains(&Some("recurrence"))
-        && said(read, (document, CLINICAL_STATUS)) == Said::Another
+/// remission" (R4 `Condition`, invariant `con-4`), so a new `active` takes the day out. An
+/// illness that came back, `relapse` or `recurrence`, had an end, and keeps the day of it.
+/// When one that is there now ends, the day is that of an earlier end, and beside the new
+/// status it would read as the day of this one.
+fn outdates_the_end(read: Option<&Value>, document: &Value) -> bool {
+    if said(read, (document, CLINICAL_STATUS)) != Said::Another {
+        return false;
+    }
+    let stated = statuses(Some(document));
+    let is_there_now = |codes: &[&str]| codes.iter().any(|code| THERE_NOW.contains(code));
+    if is_there_now(&stated) {
+        !stated.contains(&"relapse") && !stated.contains(&"recurrence")
+    } else {
+        is_there_now(&statuses(read))
+    }
+}
+
+/// Returns the codes of the [`CLINICAL_STATUS`] of `resource`.
+fn statuses(resource: Option<&Value>) -> Vec<&str> {
+    let status = resource.and_then(|resource| resource.get(CLINICAL_STATUS));
+    let codings = status.map_or_default(codings);
+    codings.into_iter().filter_map(|(_, code)| code).collect()
 }
 
 /// Returns the system and the code of each coding of `concept`.

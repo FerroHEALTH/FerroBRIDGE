@@ -290,7 +290,8 @@ A status that says the illness is still there stays.
 A statement wins over a date, since the archetype's date is one "of resolution or
 remission": an illness that came back after a remission is a current one. The date
 leaves as `abatementDateTime` beside `inactive`, `resolved` or `remission` alone
-(FHIR R4 `Condition`, `con-4`). openEHR and FHIR leave the order open, so it is
+(FHIR R4 `Condition`, `con-4`). Beside any other status, and beside a refuted diagnosis, a `note`
+quotes it: "date of resolution in the record: 2004-05-10". openEHR and FHIR leave the order open, so it is
 FerroBRIDGE's own.
 
 **The side of a body site.** When the record holds the site of a problem, a
