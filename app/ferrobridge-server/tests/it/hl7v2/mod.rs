@@ -12,6 +12,8 @@
 //! profile points the message's Observation at. Behind `FERROBRIDGE_E2E` the
 //! same message goes into the reference CDR.
 
+use self::tls_files::TLS;
+use self::tls_files::tls_of;
 use self::translated::TRANSLATED;
 use crate::facade::EHR_ID;
 use crate::facade::client;
@@ -24,7 +26,6 @@ use ferrobridge_hl7v2::mllp::listener::Timeouts;
 use ferrobridge_operator_api::sources::{Kind, Write};
 use ferrobridge_server::audit::AccessLog;
 use ferrobridge_server::config::Hl7v2Settings;
-use ferrobridge_server::config::hl7v2::Tls;
 use ferrobridge_server::facade::Facade;
 use ferrobridge_server::facade::programs;
 use ferrobridge_server::hl7v2::Face;
@@ -36,7 +37,6 @@ use ferrobridge_server::sources::{Fixed, Routes, Source};
 use ferrobridge_testkit::mllp_tls::{ClientIdentity, Keys, Pki};
 use ferrobridge_testkit::post_quantum::Peer;
 use ferrobridge_testkit::stubs::terminology;
-use ferrohealth_server::section::{ClientAuth, TlsSection};
 use ferrohealth_usage_report::window::{Counts, Window};
 use std::error::Error;
 use std::net::SocketAddr;
@@ -436,34 +436,6 @@ pub(crate) fn route(
         "sending_facility": facility,
         "certificate_subject": subject,
         "source_cidrs": networks,
-    })
-}
-
-/// The TLS files of the test PKI.
-static TLS: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
-    let directory = tempfile::tempdir().expect("a directory");
-    write_tls(directory.path(), &PKI, &PKI).expect("the files are written");
-    directory
-});
-
-/// Writes the certificate and the key of `server`, and the authority of
-/// `clients`, to `directory`.
-fn write_tls(directory: &Path, server: &Pki, clients: &Pki) -> std::io::Result<()> {
-    std::fs::write(directory.join("chain.pem"), server.server_certificate())?;
-    std::fs::write(directory.join("key.pem"), server.server_key())?;
-    std::fs::write(directory.join("authorities.pem"), clients.ca())
-}
-
-/// Returns the listener's TLS over the files [`write_tls`] wrote to `directory`.
-fn tls_of(directory: &Path) -> Result<Tls, ferrohealth_server::tls::TlsError> {
-    Tls::open(&TlsSection {
-        certificate_file: directory.join("chain.pem"),
-        key_file: directory.join("key.pem"),
-        client_auth: ClientAuth::Required,
-        client_ca_file: Some(directory.join("authorities.pem")),
-        reload_interval: None,
-        healthcheck_identity_file: None,
-        min_version: ferrohealth_config::tls::TlsVersion::Tls13,
     })
 }
 
@@ -987,6 +959,7 @@ mod second_number;
 mod senders;
 mod tables;
 mod times;
+mod tls_files;
 mod translated;
 mod trial;
 mod unitless;
