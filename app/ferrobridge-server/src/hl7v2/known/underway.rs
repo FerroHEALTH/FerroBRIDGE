@@ -37,19 +37,9 @@ use crate::facade::ingest::claim::Hold;
 use crate::failures::queue::Queue;
 use crate::hl7v2::answer::Settled;
 use crate::identity::allergy::Allergies;
-use crate::identity::placed::{self, Key, Record};
+use crate::identity::placed::{self, GIVEN_UP, Key, LOOK, Record};
 use crate::identity::store::{Store, StoreError};
 use crate::identity::vaccination::Vaccinations;
-
-/// How long after its start a commit the CDR does not hold is given up.
-///
-/// A commit is one call, sent again once at most for a renewed credential, so it is
-/// over by then: [`crate::config`] takes no `[cdr.endpoint] timeout` above
-/// [`LONGEST_CALL`](crate::cdr::config::LONGEST_CALL).
-const GIVEN_UP: Duration = Duration::from_mins(5);
-
-/// How long a message waits before it looks at a claim again.
-const LOOK: Duration = Duration::from_millis(200);
 
 /// What stands in the state store under one claimed name.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -535,14 +525,14 @@ mod tests {
 
     use tokio::time::Instant;
 
-    use super::{Ended, GIVEN_UP, Held, Holder, LOOK, Underway};
+    use super::{Ended, Held, Holder, Underway};
     use crate::cdr::CdrClient;
     use crate::cdr::config::CdrConfig;
     use crate::cdr::ids::EhrId;
     use crate::facade::ingest::claim::Hold as _;
     use crate::hl7v2::answer::Settled;
     use crate::hl7v2::known::{Sent, Why};
-    use crate::identity::placed::{self, Key};
+    use crate::identity::placed::{self, GIVEN_UP, Key, LOOK};
     use crate::identity::store::MemoryStore;
 
     /// The CONTRIBUTION of the message M-1.

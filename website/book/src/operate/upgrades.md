@@ -88,6 +88,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   answers `AR` to HL7 v2 messages about them until it is replaced; their senders send them again.
 - [Your own ADL 1.4 files](#your-own-adl-14-files-0046): 0.0.46 does not start the operations with
   a file that does not convert to ADL 2.
+- [A patient who is stored already](#a-patient-who-is-stored-already-0046): 0.0.46 answers the create
+  of one with a `409` and stores nobody.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
 
@@ -100,6 +102,26 @@ mandatory. A file that parses and does not convert ends the start of the operati
 mapping uses it. A site that ran on 0.0.45 can stop for that reason. Run `ferrobridge mapping check`
 of the new release against your configuration before you upgrade: it names each such file. Repair
 the file or take it out of the directory.
+
+### A patient who is stored already (0.0.46)
+
+This concerns a client that sends `POST Patient`.
+
+Earlier releases stored a second person for a patient the bridge had stored before, and then failed
+with a `500`. From 0.0.46 the create is a `409` that names the `Patient`, and nothing is stored
+([the answers](../integrate/fhir-facade.md#party-resources)). With `If-None-Exist` it is a `200` with
+that one. Have the client compare the name and the date of birth before it uses it: a number that was
+typed wrongly names somebody else.
+
+Configure [`[facade.party_search]`](configuration.md#facadeparty_search) for `Patient` with a `query` and
+a `system_query`. After a create the CDR gave no answer to, the bridge then looks for the patient itself.
+Without the `system_query` a person has to look, and to settle an entry of the failures queue. The
+example there fits the shipped mappings. Search a patient you know by `identifier=<system>|<number>`
+first. Do not use a query that does not find them, since the bridge then stores a second person. See to
+it that the CDR and any proxy before it end a request within five minutes.
+
+During a rolling upgrade a replica of an earlier version does not hold the patient, so two creates at
+one moment can still store two persons until it is replaced.
 
 ### `If-None-Exist` on a person (0.0.46)
 

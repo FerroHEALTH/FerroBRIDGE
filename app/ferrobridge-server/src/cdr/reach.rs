@@ -95,6 +95,15 @@ impl Reach {
         REACH.scope(self, access).await
     }
 
+    /// Returns the reach of the access the current task serves, `None` outside a
+    /// recorded one.
+    #[must_use]
+    pub fn current() -> Option<Self> {
+        // NOTE: no specification governs this: our own design; a task with no recorded access
+        // around it has no reach, which is the answer and no failure.
+        REACH.try_with(Self::clone).ok()
+    }
+
     /// Returns what the access reached so far.
     #[must_use]
     pub fn reached(&self) -> Reached {

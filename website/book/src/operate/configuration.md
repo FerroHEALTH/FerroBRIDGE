@@ -1282,10 +1282,14 @@ party's `uid/value`, and a versioned uid counts as its party. Leave `LIMIT`
 and `OFFSET` out: the facade pages the query with the query API's `offset`
 and `fetch`. Keep to the forms the extension documents or Cadasto observed as
 stable: a demographic root, `WHERE` and `LIKE` over the parameters,
-`ORDER BY` and the `person_identifier` `CLUSTER`.
+`ORDER BY`, and a `CONTAINS` of a `CLUSTER` or an `ELEMENT`.
 
 - **`identifier`** matches a bare value whatever its system, so two parties
   that carry it are two entries, and `[system]|[value]` runs `system_query`.
+  Write it for `Patient`: the bridge finds out with it whether a patient is
+  stored [after a create the CDR gave no answer to](../integrate/fhir-facade.md#party-resources).
+  Name the `ELEMENT` of the number once, as the example does, so that the
+  value and the system are those of one number.
 - **`name`** matches a name that starts with the value, ignoring case, as R4
   string search asks. The extension's `LIKE` is case-sensitive, so the value
   is bound three times as a prefix pattern (`jans*`): `$name` as typed,
@@ -1311,9 +1315,17 @@ carrying the CDR's words.
 enabled = true
 
 [facade.party_search.types.Patient]
-query = "SELECT p/uid/value FROM PERSON p WHERE p/details[openEHR-DEMOGRAPHIC-ITEM_TREE.person_details.v2]/items[openEHR-DEMOGRAPHIC-CLUSTER.person_identifier.v2]/items[at0001]/value/id = $identifier ORDER BY p/uid/value ASC"
-name_query = "SELECT p/uid/value FROM PERSON p WHERE p/identities/details/items[at0010]/value/value LIKE $name OR p/identities/details/items[at0010]/value/value LIKE $name_lower OR p/identities/details/items[at0010]/value/value LIKE $name_capitalised ORDER BY p/uid/value ASC"
+query = "SELECT p/uid/value FROM PERSON p WHERE p/details[id2]/items[id3]/value/id = $identifier ORDER BY p/uid/value ASC"
+system_query = "SELECT p/uid/value FROM PERSON p CONTAINS ELEMENT n[id3] WHERE n/value/id = $identifier AND n/value/issuer = $system ORDER BY p/uid/value ASC"
+name_query = "SELECT p/uid/value FROM PERSON p WHERE p/identities[id6]/details[id7]/items[id8]/value/value LIKE $name OR p/identities[id6]/details[id7]/items[id8]/value/value LIKE $name_lower OR p/identities[id6]/details[id7]/items[id8]/value/value LIKE $name_capitalised ORDER BY p/uid/value ASC"
 ```
+
+The example fits the `Patient` of the shipped mappings, which is stored under
+`openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0`. For persons under another definition, write the paths of
+that one. **Try the queries on a patient you know before you use them:** search
+`Patient?identifier=<system>|<number>`. A query that does not fit the definition finds nobody and gives
+no error. After a create the CDR gave no answer to, the bridge then takes "nobody" for an answer and
+stores a second person.
 
 A type with only `_id` needs no query: write its table empty. On with no
 type, a `system_query` with no `query`, a query that does not bind its

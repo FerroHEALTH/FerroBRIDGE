@@ -542,6 +542,21 @@ pub enum Loss {
         /// What the note calls the value.
         about: String,
     },
+    /// What the record held beside a status that the update leaves out, the element the loss
+    /// is located at.
+    LeftOut {
+        /// What went out of the record: the name a note calls the value by, or the element.
+        about: String,
+    },
+    /// The day an illness ended, which the record holds beside words, stays beside a new status
+    /// that ends it, the element the loss is located at. The words can say that it came back.
+    DayKept,
+    /// A line of a note that has the form of a quote of the record, with other words than
+    /// the value the record holds ([`crate::engine::library::quoted`]).
+    QuoteChanged {
+        /// What the note calls the value.
+        about: String,
+    },
     /// A display the terminology server answered with a `warning` going into
     /// openEHR.
     ///
@@ -620,6 +635,17 @@ impl fmt::Display for Loss {
             Self::Replaced { ref about } => write!(
                 f,
                 "a note quotes the {about} of the record in words, and this new value takes its place: the words are no longer in the record"
+            ),
+            Self::LeftOut { ref about } => write!(
+                f,
+                "the update leaves this status out, so the {about} is no longer in the record: send the status to keep it"
+            ),
+            Self::DayKept => f.write_str(
+                "the date of resolution that the record holds stays: when this illness ended on another day, send that day in abatementDateTime",
+            ),
+            Self::QuoteChanged { ref about } => write!(
+                f,
+                "a line of a note changes what it quotes of the record: the line is stored as a comment, and the {about} stays in the record as it was"
             ),
             Self::DisplayWarned {
                 ref mapping,
