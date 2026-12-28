@@ -102,6 +102,11 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   not taken keeps the class it has until the next message that names one, such as an A08. The visit
   begins at the arrival, so a length of stay counted from its start has the hours in the emergency
   department in it.
+- **A PV1-44 of 00:00 in an A01 or A06 can keep the place in the emergency department.** The message is
+  then listed as `visit-place-differs`: send an A02. Ask your sender to leave PV1-44 empty when it does
+  not know the hour.
+- **Correct the class of a visit with an A08.** An A01 or A04 sent again with its old PV1-44 does not
+  correct it.
 - **An A06 that gives the visit a new number (MRG-5) is refused:** ask your sender whether it does
   that. An A06 under a new number without MRG opens a visit of its own, and the one before it stays
   open until its A03.

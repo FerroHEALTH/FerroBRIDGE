@@ -279,6 +279,9 @@ const OUTDATED: &str = "the place the record shows was changed since, and this m
 /// entered, and was entered after it.
 const UNORDERED: &str = "the transfer happened before the admission or arrival of the patient was entered (EVN-2), and no message says when that one took place, so the place it names stands: check at the sender where the patient is, and send an A02 or A08 when it is the place this message names (PV1-3)";
 
+/// Why a person should look at a new admission that the record does not take the place of.
+const PASSED_OVER: &str = "by its times (PV1-44, EVN-6) this admission took place before the patient came to the place the record shows, and that one stays: if the patient is at the place this message names (PV1-3), send it in an A02";
+
 /// Why the place a message names (PV1-3) is not where the patient stays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Differs {
@@ -290,6 +293,8 @@ pub enum Differs {
     Outdated,
     /// Nobody can tell whether a transfer was before the admission or arrival.
     Unordered,
+    /// The newest message of the visit is an admission, and another place stands.
+    PassedOver,
 }
 
 impl Differs {
@@ -301,6 +306,7 @@ impl Differs {
             Self::Cancelled => ELSEWHERE,
             Self::Outdated => OUTDATED,
             Self::Unordered => UNORDERED,
+            Self::PassedOver => PASSED_OVER,
         }
     }
 
@@ -313,6 +319,7 @@ impl Differs {
             Self::Cancelled => "place-transfer-cancelled",
             Self::Outdated => "place-outdated",
             Self::Unordered => "place-transfer-unordered",
+            Self::PassedOver => "place-admission-passed-over",
         }
     }
 }
@@ -336,6 +343,18 @@ pub fn differs(
     is_cancelled
         .or(is_outdated.then_some(Differs::Outdated))
         .or(is_unordered(next, said).then_some(Differs::Unordered))
+        .or(is_passed_over(next, said).then_some(Differs::PassedOver))
+}
+
+/// Whether the A01 or A06 `said` is the newest message of the visit `record`, and the patient
+/// stays at another place than it names.
+fn is_passed_over(record: &VisitRecord, said: &Said) -> bool {
+    let marks = record.marks.values().map(|mark| mark.at);
+    let mut others = marks.chain(record.places.moves.iter().map(|one| one.at));
+    (said.is_admission || said.trigger == Trigger::Reclass { admits: true })
+        && others.all(|at| at <= said.at)
+        && said.ward.is_some()
+        && said.ward != record.places.ward(&record.times)
 }
 
 /// Whether the transfer `said` was entered after the admission or arrival the patient of

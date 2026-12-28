@@ -543,6 +543,30 @@ fn a_transfer_nobody_can_order_is_told() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// A sender that knows only the day of an admission states midnight. After a transfer that
+/// counts as before it, so a person hears that the record keeps the other place.
+#[test]
+fn an_admission_whose_place_is_passed_over_is_told() -> Result<(), Box<dyn Error>> {
+    let moved: Sent = ("A02", ("0930", ""), ("E", "OBS"), ("", ""));
+    for event in ["A01", "A06"] {
+        for (stated, expected) in [
+            ("0000", Some(Differs::PassedOver)),
+            ("", None),
+            ("1000", None),
+        ] {
+            let admitted: Sent = (event, ("1000", ""), ("I", "W1"), (stated, ""));
+            let messages = all(&[ARRIVED, moved, admitted])?;
+            let [before @ .., last] = messages.as_slice() else {
+                return Err("a message".into());
+            };
+            let ((held, _), (next, _)) = (run(before)?, run(&messages)?);
+            let told = differs(held.as_ref(), last, next.as_ref());
+            assert_eq!(expected, told, "{event} {stated}");
+        }
+    }
+    Ok(())
+}
+
 /// An A06 whose PV1-44 repeats the arrival took place after the transfers before it.
 #[test]
 fn an_admission_that_repeats_the_arrival_counts_from_its_own_event() -> Result<(), Box<dyn Error>> {

@@ -485,6 +485,12 @@ visit, with the time it ended in PV1-45.
   that is the time of the arrival or lies before it. An A08 that names another class corrects it
   whenever its event was. When a late message shows that an earlier one had the right class, the class
   waits for the next message that names it.
+- **To correct the class of a visit, send an A08.** An A01 or A04 sent again with its old PV1-44 does
+  not correct it.
+- **An A01 or A06 whose PV1-44 is midnight,** because only the day was typed, counts from midnight when
+  no message states the arrival. After a transfer in the emergency department the record can then keep
+  that place. The message gets a warning at PV1-3 and is listed as `visit-place-differs`: send an A02.
+  Better: let the sender leave PV1-44 empty when it does not know the hour.
 - **The place** goes by when each event happened, so
   a transfer entered late moves nobody back to a ward they left. Only an arrival, an admission,
   a transfer and a change of class have a time here: an A08 that names the ward again does not hide a
@@ -546,7 +552,7 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `visit-place-unnamed` | A cancelled transfer that does not say where the patient is |
 | `visit-renumbered` | An A06 or A07 that gives the visit another number. Two visits are not joined |
 | `visit-admitted-since` | A cancel (A11) of a visit in which the patient was admitted (A06), or such an A06 that arrives after the cancel. An A11 withdraws the arrival too. Send an A07 for an admission that did not take place, and an A11 after it only when the patient never came |
-| `visit-place-differs` | A cancelled transfer, or an admission sent again after the patient was moved, whose PV1-3 is another place than the one the patient stays at. Or a message that shows that the patient is at another place than the record says, and does not name it. Or a transfer that happened before the admission was entered, when nobody can tell which was first. The message itself is taken |
+| `visit-place-differs` | A cancelled transfer, or an admission sent again after the patient was moved, whose PV1-3 is another place than the one the patient stays at. Or a message that shows that the patient is at another place than the record says, and does not name it. Or a transfer that happened before the admission was entered, when nobody can tell which was first. Or a new admission (A01, A06) that by its times lies before the last transfer. The message itself is taken |
 | `visit-begins-at-its-end` | A discharge (A03) before the first time the bridge has of the visit, which only says when it was entered. The message is taken, and the visit begins when it ended. Check PV1-45 with its year, and send the A03 again when it is wrong. When it is right, send the A04 with its time in PV1-44 |
 | `death-still-stated` | A cancelled discharge or admission of a patient who stays recorded as dead. |
 | `death-taken-back` | A cancelled discharge that alone stated the death, which is gone with it. |
