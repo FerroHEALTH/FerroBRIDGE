@@ -63,6 +63,7 @@ use super::finish::{Leftover, is_refused_for_good};
 use super::nodes;
 use super::order::identified;
 use super::reconcile::one_contribution;
+use super::reconcile::unbound_of;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
 use super::refusal::refuse_all;
@@ -300,7 +301,9 @@ impl Ingest<'_> {
     /// or, when it carries none, from the CONTRIBUTION read back by that uid.
     /// A Bundle whose every entry one recorded contribution committed is bound
     /// from that contribution read back, commits nothing and answers
-    /// [`Commit::AlreadyConsumed`], so a retry after a failed binding is safe.
+    /// [`Commit::AlreadyConsumed`], so a retry after a failed binding is safe. A
+    /// face that finishes a message ([`Self::finishing`]) gets that contribution with
+    /// a refusal, since another message may have stored a part of it meanwhile.
     ///
     /// Every keyed entry is claimed ([`Claims`]) before the identity map is
     /// read and released when the Bundle settles, so of two deliveries of one
@@ -351,6 +354,11 @@ impl Ingest<'_> {
         let consumed = known.iter().flatten().count();
         if consumed > 0 && consumed == known.len() {
             return self.replay(partition, (entries, &known)).await;
+        }
+        if self.finishes
+            && let Some(first) = unbound_of(&known, &committed)
+        {
+            return Err(self.committed_in(first).await?.unfinished());
         }
         if let Some(first) = one_contribution(&committed) {
             return self.reconcile((partition, entries), &sources, first).await;

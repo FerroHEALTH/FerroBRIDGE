@@ -79,6 +79,7 @@ impl Face {
         if refused.cause() != Some(Cause::NothingMapped)
             || !(visited || known.meets())
             || self.stored_before(&ready.bundle, key).await?
+                && !self.is_unfinished(&ready.bundle, key).await?
         {
             return Ok(Ok(None));
         }

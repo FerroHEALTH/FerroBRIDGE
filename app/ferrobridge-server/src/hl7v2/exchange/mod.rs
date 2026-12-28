@@ -546,7 +546,7 @@ impl Face {
             ..
         } = checked;
         let visit = self
-            .visit(client, message, (routed, patient.death), &mut bundle)
+            .visit(client, message, (routed, patient.death, &key), &mut bundle)
             .await;
         if !matches!(visit, Ok(Some(_))) {
             patient.death.tell(patient.key.as_deref(), tally);

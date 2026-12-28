@@ -1805,6 +1805,10 @@ rows, the message is not acknowledged. Its sender sends it again:
 - When another message stored a part of it meanwhile, also its visit alone, the same message is
   answered `AA`. The bridge reads the CONTRIBUTION of the first delivery and stores nothing. A
   part no other message stored is known by its own composition from then on.
+- The same holds when the bridge knew that the message was stored and stopped before every row
+  of it was written, and when two connections opened one visit at the same moment: the visit is
+  known by the composition of one message, and the other message names its own when it comes
+  again.
 - A composition of it that stands beside what the other message stored gets a warning at
   MSH-10, and the failures queue lists it as `may-stand-twice` with its kind (visit, allergy,
   vaccination or letter): look in the record of the patient whether it stands twice, or still

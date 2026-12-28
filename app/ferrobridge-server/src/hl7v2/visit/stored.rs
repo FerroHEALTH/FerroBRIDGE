@@ -34,9 +34,13 @@ use crate::facade::ingest::withdrawal::Withdrawn;
 use crate::facade::ingest::{EntryOutcome, Ingest, Ingested, Refused, Update};
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::death::Outcome;
+use crate::hl7v2::known::Note;
+use crate::hl7v2::known::answer;
+use crate::hl7v2::known::beside::Beside;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::times;
 use crate::identity::FhirResourceId;
+use crate::identity::message::MessageKey;
 use crate::identity::placed::{self, Digest, Issuer, Key};
 use crate::identity::record::CompositionBinding;
 use crate::identity::store::StoreError;
@@ -174,6 +178,13 @@ pub struct Due {
     death: Outcome,
     /// What the bridge holds under the number the visit had before.
     prior: Option<Prior>,
+    /// The entry of the Bundle that tells of the visit.
+    position: usize,
+    /// The `Encounter` the bridge knows the visit by.
+    known: Option<String>,
+    /// What an earlier delivery of the message stored the visit as, beside the one the
+    /// bridge knows it by.
+    beside: Option<ObjectVersionId>,
 }
 
 impl Due {
@@ -214,7 +225,48 @@ impl Due {
                 composition: None,
             });
         }
+        if let Some(version) = &self.beside {
+            let at = Location::segment("MSH", 1).with_field(10);
+            let why = answer::text(Note::Unacknowledged);
+            tally.notices.push((at.clone(), why));
+            let told = Beside::Unacknowledged("visit").told(at, "", version);
+            tally.open.push(told.open);
+        }
         self.death.tell(Some(&key), tally);
+    }
+
+    /// Asks `ingest` whether an earlier delivery of the message `key` names stored the visit
+    /// as a composition of its own that stands, while the bridge knows the visit by another
+    /// one: two messages opened it at one moment, or the row of the first was not written.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Fault`] when the state or the record cannot be read.
+    pub async fn look_beside(
+        &mut self,
+        facade: &Facade,
+        ingest: &Ingest<'_>,
+        key: &MessageKey,
+    ) -> Result<(), Fault> {
+        if self.after.is_none() {
+            return Ok(());
+        }
+        let source = key.entry(self.position);
+        let Some(first) = facade.store().consumed(&source).await? else {
+            return Ok(());
+        };
+        if self.known.as_ref() == Some(&first.internal_id) {
+            return Ok(());
+        }
+        let standing = ingest.finished_version(&first.ehr()?, &first.container()?);
+        self.beside = match standing.await {
+            Ok(standing) => standing,
+            Err(refused) => match gone(refused) {
+                Fault::Gone => None,
+                fault => return Err(fault),
+            },
+        };
+        Ok(())
     }
 
     /// Asks `ingest` whether the visit the message names as the one before, and the one an A07
@@ -371,7 +423,7 @@ impl Due {
     /// remembered since this one was read, and [`Fault::State`] when it cannot
     /// be written. The message is to be sent again then.
     pub async fn remember(self, facade: &Facade, ingested: Option<&Ingested>) -> Result<(), Fault> {
-        if ingested.is_some_and(|ingested| self.is_apart_from(ingested)) {
+        if self.beside.is_some() || ingested.is_some_and(|one| self.is_apart_from(one)) {
             return Ok(());
         }
         let Some(next) = self.next else {
@@ -507,6 +559,9 @@ pub async fn due(
         hour: None,
         death,
         prior,
+        position,
+        known: known.and_then(|visit| visit.encounter.clone()),
+        beside: None,
     };
     let written = held
         .as_ref()

@@ -25,7 +25,7 @@ const CODE: &str = "may-stand-twice";
 
 /// Why something a message stores may stand in the record twice.
 #[derive(Debug, Clone)]
-pub(super) enum Beside {
+pub(in crate::hl7v2) enum Beside {
     /// Nobody knows whether this earlier message is stored.
     Unanswered(Option<Sent>),
     /// A person let go of these earlier messages.
@@ -39,13 +39,13 @@ pub(super) enum Beside {
 
 /// Something that is stored and that a person has to look at.
 #[derive(Debug)]
-pub(super) struct LookAt {
+pub(in crate::hl7v2) struct LookAt {
     /// The field that shows it.
     pub(super) at: Location,
     /// What the sender is told of it.
     pub(super) note: Note,
     /// What the failures queue lists of it.
-    pub(super) open: Open,
+    pub(in crate::hl7v2) open: Open,
 }
 
 /// What the rows of a stored message leave to tell its sender and a person.
@@ -117,7 +117,12 @@ impl Beside {
 
     /// Returns what is told of the composition of `version`, stored for the field `at`
     /// shows, which a person finds at its sender by `who`.
-    pub(super) fn told(&self, at: Location, who: &str, version: &ObjectVersionId) -> LookAt {
+    pub(in crate::hl7v2) fn told(
+        &self,
+        at: Location,
+        who: &str,
+        version: &ObjectVersionId,
+    ) -> LookAt {
         let composition = version.versioned_object_id().value().to_owned();
         LookAt {
             at,
