@@ -15,6 +15,7 @@
 //! bridge's credentials, or failing) is `AR`, so the sender resends it later.
 
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
+use ferrobridge_hl7v2::map::encapsulated::EncapsulatedError;
 use ferrobridge_hl7v2::map::terminology::Contradicted;
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
@@ -24,7 +25,9 @@ use crate::facade::outcome::Issue;
 use crate::facade::status::is_no_answer;
 use crate::hl7v2::answer::authority::Unsettled;
 use crate::hl7v2::correction;
+use crate::hl7v2::correction::disputed::Disputed;
 use crate::hl7v2::document;
+use crate::hl7v2::file;
 use crate::hl7v2::intake::PID_30;
 use crate::hl7v2::known;
 use crate::hl7v2::number::{self, Why};
@@ -53,6 +56,9 @@ pub enum Settled {
     Known(Box<known::Refusal>),
     /// The results of the message are refused, for what stands in the record.
     Results(correction::refusal::Refusal),
+    /// The results of the message are refused for what the message alone shows of one, and
+    /// others of them dispute what stands.
+    Disputing(Box<Self>, Box<Disputed>),
     /// The ingest refused the message's Bundle.
     Refused(Refused),
     /// The inbound intake stored the patient of the message, and no mapping
@@ -127,6 +133,8 @@ pub enum Settled {
     /// The value of each result named reached no value of the Bundle, so an
     /// accepted message would lose it.
     Lost(Vec<Location>),
+    /// The files at these places cannot be read, for this reason.
+    File(EncapsulatedError, Vec<Location>),
     /// The document of the message has no text and no file, at the field named.
     Empty(Location),
     /// The patient number of the message is missing, or is one its source does
@@ -174,7 +182,7 @@ pub(super) const UNTIMED: &str = "no time says when these results were measured 
 
 /// What the sender is told of a responsible observer who is not the author of
 /// the report.
-pub(super) const ANOTHER_OBSERVER: &str = "this responsible observer (OBX-16) is another person than the one the report is stored under: this name is not stored";
+pub(super) const ANOTHER_OBSERVER: &str = "this responsible observer (OBX-16) is not the one the report is stored under: this name is not stored";
 
 /// What the sender is told of a performing organisation that a report does not name.
 pub(super) const ANOTHER_LABORATORY: &str = "this performing organisation (OBX-23) is another one than the one the report is stored under, which is the first its results name: this one is not stored. Send the results of each in an order of its own (OBR)";
@@ -190,6 +198,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             (Code::Accept, Vec::new())
         }
         Settled::Results(refusal) => correction::answer::of_results(refusal),
+        Settled::Disputing(first, disputed) => disputed.told_after(acknowledgment(first)),
         Settled::Known(refusal) => known::answer::of_refusal(refusal),
         Settled::NoIntake => without_intake(None, NO_INTAKE),
         Settled::NoDeath => without_intake(Some(("PID", PID_30)), NO_DEATH),
@@ -240,6 +249,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Grouped(at) => (Code::Error, vec![grouped(at)]),
         Settled::Status(fault) => fault.answer(),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
+        Settled::File(why, places) => file::answer(*why, places),
         Settled::Empty(at) => (
             Code::Error,
             vec![Error {
@@ -351,6 +361,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         Settled::Grouped(_) => Some(("result-group-unstored", GROUPED)),
         Settled::Visit(fault) => visits::reason_of_visit(fault),
         Settled::Status(fault) => Some(fault.reason()),
+        Settled::File(why, _) => Some(file::reason(*why)),
         Settled::Empty(_) => Some(("document-empty", NO_CONTENT)),
         Settled::Lost(_) => Some((
             "value-lost",
@@ -366,6 +377,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         }),
         Settled::Refused(refused) => reason_of_refusal(refused),
         Settled::Results(refusal) => Some(correction::answer::of_result(refusal.why)),
+        Settled::Disputing(first, _) => reason(first),
         Settled::Known(refusal) => Some(known::answer::of_known(refusal.why)),
         _ => None,
     }
@@ -397,6 +409,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         | Cause::TakenOver
         | Cause::NoAcceptedIdentifier
         | Cause::SeveralValues
+        | Cause::NoForm
         | Cause::DeathUnclear
         | Cause::PartyUnreadable
         | Cause::PartyWithheld

@@ -76,7 +76,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let node = openehr.node();
         let segments = tail_segments(openehr);
         if names_null_flavour(openehr) {
-            let refuse = EngineError::cell(mapping, target);
+            let refuse = EngineError::cell(mapping, target.expression().as_str());
             let FhirValue::String(ref code) = *view else {
                 return Err(refuse(LensError::NoCell {
                     rm_type: String::from("ELEMENT.null_flavour"),
@@ -93,7 +93,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             .leaf_class()
             .ok_or_else(|| unsupported_tail(mapping, openehr))?;
         let produced = cell::put(view, leaf, None, self.binding_of(node).as_deref(), &[])
-            .map_err(EngineError::cell(mapping, target))?;
+            .map_err(EngineError::cell(mapping, target.expression().as_str()))?;
         self.warn_fallbacks(mapping, &binding.fhir, &produced.fallbacks);
         let value = self.identified(
             (mapping, &binding.fhir),
@@ -157,7 +157,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             _ => None,
         }
         .ok_or_else(|| {
-            EngineError::cell(mapping, target)(LensError::NoCell {
+            EngineError::cell(mapping, target.expression().as_str())(LensError::NoCell {
                 rm_type: String::from("String"),
                 kind: view.kind().as_str(),
                 direction: Direction::FhirToOpenehr,
@@ -230,7 +230,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 self.binding_of(node).as_deref(),
                 &[],
             )
-            .map_err(EngineError::cell(mapping, target))?;
+            .map_err(EngineError::cell(mapping, target.expression().as_str()))?;
             self.warn_fallbacks(mapping, &binding.fhir, &produced.fallbacks);
             self.identified(
                 (mapping, &binding.fhir),
@@ -294,7 +294,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
         (carried, class, node): (Carried, &str, &ResolvedNode),
     ) -> Result<serde_json::Value, EngineError> {
         if let (Carried::Text, Some(produced)) = (carried, cell::put_string(view)) {
-            let produced = produced.map_err(EngineError::cell(mapping, target))?;
+            let produced =
+                produced.map_err(EngineError::cell(mapping, target.expression().as_str()))?;
             self.warn_fallbacks(mapping, &binding.fhir, &produced.fallbacks);
             return Ok(serde_json::Value::String(produced.value));
         }
@@ -310,7 +311,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             _ => None,
         };
         if let Some(number) = number {
-            return number.map_err(EngineError::cell(mapping, target));
+            return number.map_err(EngineError::cell(mapping, target.expression().as_str()));
         }
         let element = String::from(target.resolved().leaf());
         let text = view.write(&element).map_err(|source| EngineError::Fhir {
@@ -338,7 +339,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         key: &str,
     ) -> Result<(), EngineError> {
         let produced = cell::put(view, DV_DATE_TIME, None, None, &[])
-            .map_err(EngineError::cell(mapping, target))?;
+            .map_err(EngineError::cell(mapping, target.expression().as_str()))?;
         self.warn_fallbacks(mapping, &binding.fhir, &produced.fallbacks);
         let RmValue::DateTime(ref time) = produced.value else {
             return Err(EngineError::rm(mapping, node)(RmError::UnknownClass {

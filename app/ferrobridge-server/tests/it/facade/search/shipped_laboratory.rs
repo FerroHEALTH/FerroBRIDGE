@@ -27,20 +27,21 @@ use serde_json::{Value, json};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use super::super::outbound::{put, sent};
-use super::super::stub::COMPLETE;
+use super::super::stub::{COMPLETE, mount_read};
 use super::super::{EHR_ID, Harness, VERSION_ONE, call, client, harness_built, settings};
 use super::{
     AQL, OTHER_CONTAINER, PSEUDONYM, SUBJECT, get, matches, mount_rows, node_row, result_set, row,
     stated_row,
 };
 use crate::operations::hl7v2_laboratory::{PROJECT, bundle, nodes, quantity, result, stored};
+use crate::operations::hl7v2_laboratory_out::revalued;
 use crate::support::{PIX_PATH, pseudonym_answer};
 
 /// The pseudonym domain of the settings of the facade.
 const NAMESPACE: &str = "http://example.org/fhir";
 
 /// The template of the set.
-const TEMPLATE: &str = "ferrobridge_laboratory_report.v1.0.0";
+const TEMPLATE: &str = "ferrobridge_laboratory_report.v1.1.0";
 
 #[tokio::test]
 async fn a_report_is_found_with_its_results_and_each_says_when_and_what()
@@ -269,6 +270,41 @@ async fn the_results_of_a_merged_person_are_found_in_both_records() -> Result<()
     };
     assert_eq!(vec![of(5.4), of(6.1)], read, "{body}");
     assert_eq!(json!(2), body["total"], "{body}");
+    Ok(())
+}
+
+// The reports of a site stay under the template they were stored with when a release adds to it.
+#[tokio::test]
+async fn a_report_an_earlier_release_stored_is_found_and_read() -> Result<(), Box<dyn Error>> {
+    let earlier = "ferrobridge_laboratory_report.v1.0.0";
+    let harness = laboratory().await?;
+    let composition: Value =
+        serde_json::from_str(&potassium(5.4)?.to_string().replace(TEMPLATE, earlier))?;
+    let rows = [stated_row(VERSION_ONE, &composition, COMPLETE)];
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(AQL))
+        .and(matchers::body_string_contains(TEMPLATE))
+        .and(matchers::body_string_contains(earlier))
+        .respond_with(ResponseTemplate::new(200).set_body_json(result_set(&rows)))
+        .mount(&harness.cdr)
+        .await;
+    mount_read(&harness.cdr, VERSION_ONE, &composition).await;
+    for (kind, value) in [
+        ("DiagnosticReport", Value::Null),
+        ("Observation", json!(5.4)),
+    ] {
+        let (status, body) = get(&harness, &format!("{kind}?patient={SUBJECT}")).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        let found = matches(&body);
+        let [one] = found.as_slice() else {
+            return Err(format!("{} of {kind}, not one: {body}", found.len()).into());
+        };
+        assert_eq!(value, one["resource"]["valueQuantity"]["value"], "{body}");
+        let id = one["resource"]["id"].as_str().ok_or("an id")?;
+        let (status, read) = get(&harness, &format!("{kind}/{id}")).await?;
+        assert_eq!(StatusCode::OK, status, "{read}");
+        assert_eq!(value, read["valueQuantity"]["value"], "{read}");
+    }
     Ok(())
 }
 
@@ -645,5 +681,39 @@ async fn a_composition_written_with_a_null_is_refused_and_no_result_is_answered(
     let search = format!("Observation?patient={SUBJECT}&code=2951-2");
     let (status, body) = get(&harness, &search).await?;
     assert_eq!(StatusCode::BAD_GATEWAY, status, "{body}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_report_with_a_value_fhir_has_no_form_for_is_found_and_says_so()
+-> Result<(), Box<dyn Error>> {
+    let harness = laboratory().await?;
+    let mut composition = potassium(270.0)?;
+    revalued(
+        &mut composition,
+        &json!({"_type": "DV_DURATION", "value": "PT4M30S"}),
+    );
+    mount_rows(&harness.cdr, &[row(VERSION_ONE, &composition)]).await;
+    let (status, body) = get(
+        &harness,
+        &format!("DiagnosticReport?patient={SUBJECT}&_include=DiagnosticReport:result"),
+    )
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let entries = body["entry"].as_array().ok_or("the answer has entries")?;
+    let of = |kind: &str| {
+        let resources = entries.iter().map(|entry| &entry["resource"]);
+        resources
+            .into_iter()
+            .find(|one| one["resourceType"] == kind)
+            .ok_or_else(|| format!("no {kind}: {body}"))
+    };
+    let tag = of("DiagnosticReport")?["meta"]["tag"].to_string();
+    assert!(tag.contains("SUBSETTED") && tag.contains("at0001"), "{tag}");
+    let reason = &of("Observation")?["dataAbsentReason"];
+    assert_eq!("unsupported", reason["coding"][0]["code"], "{body}");
+    let told = of("OperationOutcome")?.to_string();
+    assert!(told.contains("SUBSETTED"), "{told}");
+    assert!(!told.contains("4 minutes"), "{told}");
     Ok(())
 }

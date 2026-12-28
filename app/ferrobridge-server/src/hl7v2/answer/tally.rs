@@ -13,7 +13,7 @@ use crate::facade::ingest::Ingested;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::trial::Trial;
 use crate::hl7v2::correction::held::HeldBack;
-use crate::hl7v2::known::beside::LookAt;
+use crate::hl7v2::known::beside::Looked;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
 use crate::hl7v2::untold::fields::SOURCE;
@@ -112,12 +112,11 @@ pub struct Tally {
 }
 
 impl Tally {
-    /// Notes what the message stored and a person has to look at.
-    pub(in crate::hl7v2) fn look_at(&mut self, stored: Vec<LookAt>) {
-        for one in stored {
-            self.notes.push((one.at, one.note));
-            self.open.push(one.open);
-        }
+    /// Notes what the rows of the message leave to tell its sender and a person.
+    pub(in crate::hl7v2) fn look_at(&mut self, stored: Looked) {
+        self.notes.extend(stored.notes);
+        self.open.extend(stored.open);
+        self.listing.settled.extend(stored.over);
     }
 
     /// Notes what the sender of `message` is told of what the record held before: of its
@@ -136,6 +135,8 @@ impl Tally {
         self.again = results.again();
         let remarked = self.remarked_of(results, bundle);
         self.again.extend(remarked);
+        let files = self.files_of(results, bundle);
+        self.again.extend(files);
         self.held = results.held().to_vec();
         self.unfinished = self.unfinished_of(results, bundle);
         self.untimed = collection::is_untimed(&results.stated(bundle));
@@ -194,14 +195,45 @@ impl Tally {
         results: &correction::stored::Settling<'_>,
         bundle: &Value,
     ) -> Vec<correction::answer::Aside> {
-        let order_of = |url: &str| {
-            let mut carried = self.about.carried.iter();
-            let order = carried.find(|one| &*one.segment == "OBR" && &*one.full_url == url);
-            Location::segment("OBR", order.map_or(1, |one| one.sequence))
-        };
         let remarked = results.remarked(bundle).into_iter();
         remarked
-            .map(|(url, why)| (vec![order_of(url)], why))
+            .map(|(url, why)| (vec![self.order_of(url)], why))
+            .collect()
+    }
+
+    /// Returns the OBR of the report at `url`.
+    fn order_of(&self, url: &str) -> Location {
+        let mut carried = self.about.carried.iter();
+        let order = carried.find(|one| &*one.segment == "OBR" && &*one.full_url == url);
+        Location::segment("OBR", order.map_or(1, |one| one.sequence))
+    }
+
+    /// Returns what the sender is told of the files of its reports that stand apart from the
+    /// results beside them, each at the results that changed or are taken back, and at the
+    /// OBR when the message names none. `bundle` is what the maps wrote.
+    fn files_of(
+        &self,
+        results: &correction::stored::Settling<'_>,
+        bundle: &Value,
+    ) -> Vec<correction::answer::Aside> {
+        let at = |sequence: usize| Location::segment("OBX", sequence).with_field(5);
+        let result_of = |url: &String| {
+            let mut carried = self.about.carried.iter();
+            let result = carried.find(|one| &*one.segment == "OBX" && *one.full_url == **url);
+            result.map(|one| at(one.sequence))
+        };
+        let files = results.files(bundle).into_iter();
+        files
+            .map(|(report, changed, why)| {
+                let mut places: Vec<Location> = changed.iter().filter_map(result_of).collect();
+                if places.is_empty() {
+                    places.extend(results.dropped_results().iter().copied().map(at));
+                }
+                if places.is_empty() {
+                    places.push(self.order_of(report));
+                }
+                (places, why)
+            })
             .collect()
     }
 

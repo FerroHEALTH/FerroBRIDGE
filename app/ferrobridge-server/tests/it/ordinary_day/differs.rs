@@ -17,26 +17,6 @@ pub(super) const DIFFERS: &[Differs] = &[
         person: "",
     },
     Differs {
-        name: "lab-text-in-lines",
-        issue: 3646,
-        because: "",
-        answer: "AA",
-        record: &[
-            "2026-12-01 09:00 Verslag Final",
-            "2026-12-01 09:00 Verslag Geen infiltraat. Final",
-            "2026-12-01 09:00 Verslag Hart niet vergroot. Final",
-        ],
-        person: "",
-    },
-    Differs {
-        name: "lab-pdf",
-        issue: 3072,
-        because: "cannot be stored",
-        answer: "AE E@OBX-5",
-        record: &[],
-        person: "",
-    },
-    Differs {
         name: "vaccination-one",
         issue: 3648,
         because: "",

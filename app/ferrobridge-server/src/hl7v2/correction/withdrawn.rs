@@ -398,7 +398,8 @@ impl Settling<'_> {
                     for (report, container) in &others {
                         let held = std::slice::from_ref(report);
                         if of_test(held, (&order.test, unit)).next().is_some() {
-                            awaits(ingest, bundle, container).await?;
+                            let judged = awaits(ingest, bundle, container).await;
+                            judged.map_err(Unsettled::Upstream)?;
                             fault = Fault::OtherPatient;
                         }
                     }
@@ -526,7 +527,8 @@ impl Settling<'_> {
         } else {
             Touch::Change
         };
-        is_its_own((ingest, bundle), (&container, what)).await?;
+        let judged = is_its_own((ingest, bundle), (&container, what)).await;
+        judged.map_err(Unsettled::Upstream)?;
         let latest = ingest.finished_version(&ehr_id, &container).await;
         let latest = latest.map_err(Unsettled::Upstream)?;
         for unit in &units {

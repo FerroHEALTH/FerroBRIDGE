@@ -87,8 +87,8 @@ would go into the record of the other person. An HL7 v2 message is answered `AR`
 so its sender keeps it and sends it again, and a FHIR write `409`. Both say that a
 person has to decide first.
 
-An HL7 v2 result, visit or allergy waits already before the check has listed the composition, which
-it does within the hour: FerroBRIDGE holds the number it came in under, and sees that this
+An HL7 v2 result, letter, vaccination, visit or allergy waits already before the check has listed the
+composition, which it does within the hour: FerroBRIDGE holds the number it came in under, and sees that this
 number names the other person now. That holds under the number of either patient. A FHIR write waits from the moment it is listed.
 
 One change does not wait. When the entry is `mixed` and an HL7 v2 message comes under the
@@ -119,6 +119,30 @@ dismiss the entry does not end the warning.
 
 One that only may be the same, such as another lot under another number, is stored with a
 warning.
+
+The other way round, the patient whose record holds that vaccination can have had the same one. A
+vaccination of theirs that says the same, or looks like a correction of it, is not stored while
+nobody decided. The rest of the list is stored, the sender gets a warning, and the failures queue
+lists it in the lane **HL7 v2** as `vaccination-awaits-decision`. A message that brings nothing else
+is answered `AR`. Decide about the composition first. The vaccination is stored when the message
+comes again, and that closes the entry.
+
+## A letter
+
+A letter (MDM) under the number (TXA-12) of one that waits for a decision is answered `AR`, whichever
+of the two patients it comes for, under any number of theirs, and whether the check listed that one
+or not. A new version changes nothing, and nothing is stored beside it. A letter of a third patient
+under the same number has nothing to wait for and is stored.
+
+Decide soon: a sender that keeps its order holds every later letter of all patients behind the one
+that waits. For up to an hour the composition may not be in the queue yet. So:
+
+1. Start [the check](operator-api.md#post-operatorfailurespatient-recordscheck), which lists it at once.
+2. Move the letter, or leave it here.
+3. Have the sender send the letter that waits again. FerroBRIDGE does not tell the sender that you
+   decided.
+
+Then each patient has their own letter, and a new version goes to the right one.
 
 ## An allergy
 

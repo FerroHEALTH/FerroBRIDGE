@@ -83,9 +83,10 @@ pub enum Refusal {
         "the patient was admitted during the visit (A06), and an A11 withdraws the whole of it with the arrival; to take back the admission alone, send an A07"
     )]
     AdmittedSince,
-    /// An A06 or A07 gives the visit another number, by this field of MRG.
+    /// An A07 gives the visit another number, by this field of MRG, and no visit is open under
+    /// the new one.
     #[error(
-        "the message gives the visit another number than it had (MRG-{0}), and two visits are not joined"
+        "the message gives the visit another number than it had (MRG-{0}), and this receiver holds no open visit under the new one (PV1-19), so nothing says when that one began: send an A04 for it with its start in PV1-44, or an A13 when it was ended too early, and this message again after it"
     )]
     Renumbered(usize),
     /// A cancelled transfer does not say where the patient is.

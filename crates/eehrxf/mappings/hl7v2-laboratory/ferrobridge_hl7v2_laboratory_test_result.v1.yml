@@ -72,6 +72,35 @@ mappings:
       fhir: "$resource.effective.as(Period).start"
       openehr: "$archetype/data/origin"
 
+  # NOTE: R4 DiagnosticReport.presentedForm is the "entire result as issued", so a file of a type a
+  # whole report is written in is shown there too. An image is that of one test, and stands with it alone.
+  - name: "presentedForm"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.presentedForm"
+      openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[openEHR-EHR-CLUSTER.media_file.v1]"
+      type: "NONE"
+    openehrCondition:
+      targetRoot: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[openEHR-EHR-CLUSTER.media_file.v1]"
+      targetAttribute: "items[at0001]/media_type/code_string"
+      operator: "one of"
+      criteria:
+        - "application/pdf"
+        - "application/rtf"
+        - "text/html"
+        - "text/plain"
+        - "text/rtf"
+    followedBy:
+      mappings:
+        - name: "bytes"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "items[at0001]"
+        - name: "title"
+          with:
+            fhir: "title"
+            openehr: "items[at0005]"
+
   # Every row that writes the event stands below this one: a second row onto events[at0002] would open a
   # second event, and the results would not be found again where they were remembered.
   - name: "event"

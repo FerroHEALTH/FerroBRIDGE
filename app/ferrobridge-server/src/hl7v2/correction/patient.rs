@@ -16,8 +16,8 @@ use super::refusal::{Unsettled, Why};
 use super::sent::Sent;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
-use crate::facade::ingest::Ingest;
 use crate::facade::ingest::whose::Touch;
+use crate::facade::ingest::{Ingest, Refused};
 use crate::hl7v2::exchange::Run;
 use crate::identity::FhirResourceId;
 use crate::identity::placed::Digest;
@@ -87,30 +87,23 @@ impl Patient {
 }
 
 /// Refuses a change of the composition `container`, which stands in the record of
-/// another person than the patient of `bundle`, while a person decides about it, and
-/// already before it is listed for one: it came in under the number of this patient.
+/// another person than the patient of `bundle`, while a person decides whether it is of this
+/// patient, and already before it is listed for one. A patient it cannot be of waits for nobody.
 ///
 /// # Errors
 ///
 /// Returns that refusal, and those of a store or an identity source that does not
 /// answer.
-pub(super) async fn awaits(
+pub(in crate::hl7v2) async fn awaits(
     ingest: &Ingest<'_>,
     bundle: &Value,
     container: &HierObjectId,
-) -> Result<(), Unsettled> {
-    ingest
-        .decided(container)
-        .await
-        .map_err(Unsettled::Upstream)?;
+) -> Result<(), Refused> {
     let patients = of_kind(bundle, "Patient");
     let Some((_, _, patient)) = patients.first() else {
         return Ok(());
     };
-    ingest
-        .came_under_another(patient, container)
-        .await
-        .map_err(Unsettled::Upstream)
+    ingest.came_under_another(patient, container).await
 }
 
 /// Refuses to do `what` to the composition `container`, which stands in the record of the
@@ -120,21 +113,19 @@ pub(super) async fn awaits(
 ///
 /// Returns that refusal, and those of a store or an identity source that does not
 /// answer.
-pub(super) async fn is_its_own(
+pub(in crate::hl7v2) async fn is_its_own(
     (ingest, bundle): (&Ingest<'_>, &Value),
     (container, what): (&HierObjectId, Touch),
-) -> Result<(), Unsettled> {
-    let listed = match what {
-        Touch::Change => ingest.changeable(container).await,
-        Touch::Withdrawal => ingest.decided(container).await,
-    };
-    listed.map_err(Unsettled::Upstream)?;
+) -> Result<(), Refused> {
+    match what {
+        Touch::Change => ingest.changeable(container).await?,
+        Touch::Withdrawal => ingest.decided(container).await?,
+    }
     let patients = of_kind(bundle, "Patient");
     let Some((_, _, patient)) = patients.first() else {
         return Ok(());
     };
-    let judged = ingest.is_of_the_patient(patient, (container, what)).await;
-    judged.map_err(Unsettled::Upstream)
+    ingest.is_of_the_patient(patient, (container, what)).await
 }
 
 /// Judges the result `one` of the ordered `test`, which no report of its own
@@ -154,7 +145,8 @@ pub(super) async fn of_nobody_else(
         report.test == *test && report.results.iter().any(|stored| stored.what == *what)
     });
     for (_, container) in held.clone() {
-        awaits(ingest, bundle, container).await?;
+        let judged = awaits(ingest, bundle, container).await;
+        judged.map_err(Unsettled::Upstream)?;
     }
     if one.corrects() && held.next().is_some() {
         return Err(one.refused(Why::OtherPatient));

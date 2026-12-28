@@ -58,6 +58,7 @@ use crate::operations::occurrences;
 use crate::operations::programs::ProgramSet;
 use crate::operations::provenance;
 use crate::operations::provenance::CompositionSource;
+use crate::operations::reports;
 use crate::operations::subjects;
 use crate::resolve::program::Program;
 use crate::resolve::program::binding::TemplateId;
@@ -340,7 +341,8 @@ fn refuse_duplicates(targets: &[String]) -> Result<(), OperationError> {
 ///
 /// Returns [`OperationError`] when the Bundle references more than one
 /// subject, when no single program answers it, when it carries no single
-/// resource of the mapped type, for any element the mapping cannot carry, and
+/// resource of the mapped type, when it is a laboratory document of HL7 Europe
+/// without its one report, for any element the mapping cannot carry, and
 /// for a resource the composition would hold under another meaning.
 pub fn to_openehr<T: Table + ?Sized>(
     programs: &ProgramSet,
@@ -366,7 +368,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     settings: &Settings,
     request: &ToOpenehrRequest,
 ) -> Result<Transformed<ToOpenehrResponse>, OperationError> {
-    let addressed = bundle_entries(request.bundle())?;
+    let mut addressed = bundle_entries(request.bundle())?;
     let entries = entry_objects(request.bundle())?;
     let mapped = if let Some(focus) = request.focus() {
         let object = entries.get(focus).ok_or(OperationError::Focus {
@@ -402,10 +404,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         &document,
         program,
     )?;
-    let referrer = addressed
-        .iter()
-        .find(|&(_, resource)| *resource == document)
-        .and_then(|(full_url, _)| full_url.clone());
+    let (document, referrer, unlisted) = with_its_report(program, &mut addressed, document)?;
     let labels = label_losses(request.bundle(), &addressed)?;
     let mut references = BundleReferences::new(addressed, seams.references());
     if let Some(full_url) = referrer {
@@ -449,6 +448,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     let answer = ToOpenehrResponse::new(serialized);
     let mut warnings = told::beside(outcome.warnings(), &document, outcome.arrived());
     warnings.extend(corrected(&document, &entry, outcome.arrived()));
+    warnings.extend(unlisted);
     warnings.extend(labels);
     let response = match issues::of_warnings(&warnings) {
         Some(reported) => answer.with_outcome(reported),
@@ -463,6 +463,29 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
             .iter()
             .map(|arrival| arrival.location().clone())
             .collect(),
+    })
+}
+
+/// Returns `document`, the resource the run maps, the `fullUrl` of its entry among
+/// `entries`, and what its report does not list.
+///
+/// A laboratory document of HL7 Europe gets its report and its results joined first
+/// ([`reports::join`]).
+fn with_its_report(
+    program: &Program,
+    entries: &mut [(Option<String>, Value)],
+    document: Value,
+) -> Result<(Value, Option<String>, Vec<Warning>), OperationError> {
+    let Some(at) = entries.iter().position(|(_, held)| *held == document) else {
+        return Ok((document, None, Vec::new()));
+    };
+    let mut unlisted = Vec::new();
+    if program.profile().url().as_str() == reports::COMPOSITION {
+        unlisted = reports::join(entries, at)?;
+    }
+    Ok(match entries.get(at) {
+        Some((full_url, joined)) => (joined.clone(), full_url.clone(), unlisted),
+        None => (document, None, unlisted),
     })
 }
 

@@ -21,6 +21,7 @@ pub(crate) mod binding;
 pub(crate) mod claim;
 mod ehr_status;
 mod entries;
+pub mod files;
 pub(crate) mod finish;
 mod held;
 mod ingested;
@@ -187,6 +188,9 @@ pub enum Cause {
     TakenOver,
     /// An entry of the record holds several values where its resource takes one.
     SeveralValues,
+    /// An entry of the record holds a value that no resource has a form for, and that the rest
+    /// of its resource is not given without.
+    NoForm,
     /// The record holds a date of death and says that the person has not died.
     DeathUnclear,
     /// The record of a person or an organisation does not read as one, or holds

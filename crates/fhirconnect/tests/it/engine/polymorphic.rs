@@ -16,7 +16,10 @@ use core::error::Error;
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::outcome::Loss;
+use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::seam::Seams;
+use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::engine::traverse::to_openehr;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -287,28 +290,68 @@ fn a_typed_mapping_converts_its_own_alternative_and_back() -> Result<(), Box<dyn
     Ok(())
 }
 
-#[test]
-fn a_typed_mapping_refuses_an_element_holding_another_alternative() -> Result<(), Box<dyn Error>> {
-    // The date and time alternative is no string, so the mapping cannot carry
-    // it: the value is refused, never read at the text node.
+/// Runs `fixture`, which reads a text alone, over a composition that holds a date and time.
+fn over_another_alternative(fixture: &str) -> Result<Outcome<Value>, Box<dyn Error>> {
     let (index, composition, _) =
         round_trip(&condition("onsetDateTime", "2026-09-01T08:00:00+02:00")?)?;
-    let program = compiled_against("ferrobridge_onset_value", &index)?;
-    let refused = to_fhir(
+    let program = compiled_against(fixture, &index)?;
+    Ok(to_fhir(
         &program,
         &SCHEMAS,
         &index,
         &composition,
         &Seams::default(),
         &CallContext::new(),
-    );
-    let error = refused
+    )?)
+}
+
+#[test]
+fn a_value_the_resource_would_say_something_else_without_refuses_it() -> Result<(), Box<dyn Error>>
+{
+    // A diagnosis without its end reads as one that goes on.
+    let refused = over_another_alternative("ferrobridge_abatement_value")
         .err()
-        .ok_or("the date and time alternative is refused")?;
+        .ok_or("the resource is refused")?;
+    let words = refused.to_string();
+    assert!(words.contains("Condition.abatement"), "{words}");
+    assert!(words.contains("items[at0002]"), "{words}");
+    assert!(!words.contains("2026"), "no value in an error: {words}");
     assert!(
-        error.to_string().contains("another value alternative"),
-        "{error}"
+        matches!(
+            refused.downcast_ref::<EngineError>(),
+            Some(EngineError::NoForm { .. })
+        ),
+        "{words}"
     );
+    Ok(())
+}
+
+#[test]
+fn a_value_of_another_alternative_goes_alone_and_is_named() -> Result<(), Box<dyn Error>> {
+    // The date and time is no string, so the mapping cannot carry it. A diagnosis without its
+    // onset says less and nothing else.
+    let outcome = over_another_alternative("ferrobridge_onset_value")?;
+    let named: Vec<_> = outcome
+        .warnings()
+        .iter()
+        .filter(|warning| warning.location().fhir() == Some("Condition.onset"))
+        .collect();
+    let [left] = named.as_slice() else {
+        return Err(format!("one value is left out: {:?}", outcome.warnings()).into());
+    };
+    assert_eq!(
+        &Loss::Unread {
+            node: String::from("at0002")
+        },
+        left.loss()
+    );
+    let path = left.location().openehr().unwrap_or_default();
+    assert!(path.contains("items[at0002"), "{path}");
+    assert!(!format!("{left} {path}").contains("2026"), "{left} {path}");
+    let resource = outcome
+        .value()
+        .to_serde_json(&mut fhir_types::codec::Path::root("Condition"))?;
+    assert!(!resource.to_string().contains("onset"), "{resource}");
     Ok(())
 }
 

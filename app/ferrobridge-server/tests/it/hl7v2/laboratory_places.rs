@@ -70,7 +70,7 @@ async fn answered(message: &str) -> Result<(Value, String), Box<dyn Error>> {
         None,
         (
             Path::new(PROJECT),
-            "ferrobridge_laboratory_report.v1.0.0",
+            "ferrobridge_laboratory_report.v1.1.0",
             TEMPLATE,
         ),
     ))

@@ -19,7 +19,7 @@ use fhirconnect::engine::origin::Party;
 use crate::config::hl7v2::Sender;
 use crate::facade::engine::Attribution;
 use crate::hl7v2::answer::Settled;
-use crate::hl7v2::author::{About, Authors, about, authors, is_mapped};
+use crate::hl7v2::author::{About, Authors, about, authors, beside_a_device, is_mapped};
 use crate::hl7v2::origin::{self, Facility};
 use crate::sources::document::{Mllp, Origin};
 
@@ -29,7 +29,8 @@ pub(super) struct Responsible {
     /// What the composition of each entry names, by its `fullUrl`.
     pub(super) by_entry: BTreeMap<String, Attribution>,
     /// Each responsible observer who is not the author of a report, by the
-    /// places that name them ([`Authors::others`]), none for a device.
+    /// places that name them ([`Authors::others`]). The report of a device has the device as
+    /// its author, so each observer is one.
     pub(super) others: Vec<Vec<Location>>,
     /// Each performing organisation that is another than the one a report stands
     /// under, by the places that name it in that report.
@@ -89,7 +90,10 @@ pub(super) fn responsible(
         by_entry: mut composers,
         others,
     } = match device {
-        Some(_) => Authors::default(),
+        Some(_) => Authors {
+            others: beside_a_device(parsed, &entries),
+            ..Authors::default()
+        },
         None => authors(parsed, bundle, origins),
     };
     let by_entry = entries

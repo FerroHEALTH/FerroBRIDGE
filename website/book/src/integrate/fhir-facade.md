@@ -486,10 +486,11 @@ number. A read of such an entry answers `404`.
 A record can hold what a resource has no place for. The resource then has the tag
 `SUBSETTED` (system `http://terminology.hl7.org/CodeSystem/v3-ObservationValue`) in
 `meta.tag`. FHIR R4 defines the tag for a resource "that only contains a subset of
-the data" (`http.html` §3.1.0.2). It marks three kinds of loss:
+the data" (`http.html` §3.1.0.2). It marks four kinds of loss:
 
 - an element of the entry that no mapping reads;
 - a value left out because the element of FHIR takes one and the entry holds more;
+- a value whose kind the element of FHIR has no form for ([below](#when-fhir-has-no-form-for-a-value));
 - laboratory results that belong together and are not given together, such as an organism without its
   antibiotic results ([a panel and its results](../evaluate/laboratory-mapping.md#a-panel-and-its-results)).
 
@@ -560,6 +561,38 @@ of a problem that is active, relapsed or recurrent, the status goes, as R4 repla
 date goes with it: alone it would read as an illness that is over. The answer names both, so always send `clinicalStatus` back. Another
 `abatementDateTime` replaces the date. FHIR has no element for the occurrence, so
 correct that one in the CDR.
+
+### When FHIR has no form for a value
+
+A record can hold a value that the element of FHIR cannot say. It can be of another kind, such as a
+bleeding time as a duration, or say more than FHIR has room for, such as "about 4.2 mmol/L" or a range
+without its lower limit. One such value does not make the rest unreadable:
+
+| The value belongs in | What you get |
+|---|---|
+| The value of a result, or of a component of one | The `Observation`, with the `dataAbsentReason` `unsupported`. Its text quotes an amount of the record: "The record holds about 4.2 mmol/L, which FHIR R4 has no form for here" |
+| Another optional element of the resource itself, such as the severity of a diagnosis | The resource without it and with a `note`: "The record holds a value for severity that FHIR R4 has no form for here. Read it in the openEHR record." A read has the tag `SUBSETTED` that names the path as well |
+| Anything the rest would read differently without | No resource. A read answers `422`, and a search gives the others and names this one in its `OperationOutcome` |
+
+The last row holds for a modifier element (a status, a certainty, "do not perform"), a required
+element, what the resource is about, of whom and when, the end of an illness or a period, and a part
+of a value, such as a unit, a comparator or a limit. An order (`ServiceRequest`) and a `Consent` are
+given whole or not at all, and so is a resource that has no `note`, such as a `DiagnosticReport`: one
+never goes out without its conclusion. The note, the tag, an `OperationOutcome` and the log name the
+place and never the value.
+
+A resource that FerroBRIDGE sends to another server has the note too. The note is taken out of a
+resource that comes back, so it is never stored as a comment.
+
+An update never takes such a value out of the record by what it leaves out. When it sends the
+`dataAbsentReason` back, another reason or none, the value stays. When it sends another value, that
+one takes its place. Of a result with several values, one that no read shows goes once the update sends
+as many values as the result had. With fewer it stays, since nobody can tell which one was meant. The
+answer names what went and what stays when the client asks for it with `Prefer: return=OperationOutcome`.
+Update a report that came in over HL7 v2 with its results contained in it: a transaction that has them as
+entries of their own is answered `422`, and nothing changes. The same answer comes where the template
+requires a value for each result, as KDS_Laborbericht does: FerroBRIDGE checks what you send before it puts the old value back
+([#3718](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3718)).
 
 ### When a resource would need one of several values
 

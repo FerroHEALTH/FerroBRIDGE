@@ -397,11 +397,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ) -> Result<RmValue, EngineError> {
         cell::put(view, rm_type, None, None, &[])
             .map(|produced| produced.value)
-            .map_err(|source| EngineError::Cell {
-                mapping: String::from(mapping.name()),
-                element: String::from(element),
-                source: Box::new(source),
-            })
+            .map_err(EngineError::cell(mapping, element))
     }
 
     /// Converts an RM value into the FHIR element `kind` through its cell.
@@ -411,10 +407,6 @@ impl<T: Table + ?Sized> Run<'_, T> {
         value: &RmValue,
         kind: FhirKind,
     ) -> Result<FhirValue, EngineError> {
-        cell::get(value, kind, None).map_err(|source| EngineError::Cell {
-            mapping: String::from(mapping.name()),
-            element: String::from(element),
-            source: Box::new(source),
-        })
+        cell::get(value, kind, None).map_err(EngineError::cell(mapping, element))
     }
 }

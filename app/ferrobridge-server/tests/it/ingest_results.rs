@@ -99,7 +99,7 @@ async fn laboratory() -> Result<(MockServer, Facade), Box<dyn Error>> {
     let opt = std::fs::read_to_string(TEMPLATE)?;
     facade_over(
         Path::new(PROJECT),
-        ("ferrobridge_laboratory_report.v1.0.0", &opt),
+        ("ferrobridge_laboratory_report.v1.1.0", &opt),
         Echo::Sent,
     )
     .await

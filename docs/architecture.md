@@ -2919,7 +2919,7 @@ moves its watermark, so with idempotent `PUT` and `DELETE` entries
 each effect lands once at the endpoint. The inbound sources (`0008`)
 are versioned rows: one write validates the kind's document, appends the
 version with its committer and the reason (`0017`), keeps the tests that came
-without a unit, by code alone (`0026`), derives the tenants and MLLP routes and
+without a unit, by code alone, and how often each came with one (`0026`, `0027`), derives the tenants and MLLP routes and
 notifies `ferrobridge_sources`, and each replica reloads the named source
 into a snapshot behind one pointer swap; a source names its secrets, which
 resolve through the `[secrets]` directory of `ferrohealth-secret`. The
@@ -3064,7 +3064,7 @@ answers `AA` only after the store commits and `AE` when it cannot, so the
 sender sends the message again. The trigger set and the storage rule are
 our own design.
 A laboratory report of an HL7 v2 sender is mapped by the project
-`hl7v2-laboratory` onto `ferrobridge_laboratory_report.v1.0.0`, one composition
+`hl7v2-laboratory` onto `ferrobridge_laboratory_report.v1.1.0`, one composition
 for each report. `tools/hl7v2-templates` writes the templates from the
 published CKM archetypes, unchanged, with the OPT 1.4 writer of `openehr-its`,
 and it requires nothing a device beside the patient leaves out. The mapping

@@ -17,5 +17,6 @@ pub mod encounter;
 pub mod moments;
 pub mod places;
 pub mod plan;
+mod prior;
 pub mod read;
 pub mod stored;

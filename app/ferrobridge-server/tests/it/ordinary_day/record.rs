@@ -14,6 +14,9 @@ use serde_json::Value;
 
 use crate::operations::hl7v2_laboratory::nodes;
 
+/// The archetype a file is stored in, that of a letter and that of a result.
+const MEDIA_FILE: &str = "openEHR-EHR-CLUSTER.media_file.v1";
+
 /// Returns the lines of `composition`.
 pub(super) fn lines(composition: &Value) -> Vec<String> {
     let found = |id: &str| {
@@ -23,7 +26,7 @@ pub(super) fn lines(composition: &Value) -> Vec<String> {
     };
     let results = found("openEHR-EHR-OBSERVATION.laboratory_test_result.v1");
     let given = found("openEHR-EHR-ACTION.medication.v1");
-    let files = found("openEHR-EHR-CLUSTER.media_file.v1");
+    let files = found(MEDIA_FILE);
     if !results.is_empty() {
         results.into_iter().flat_map(tested).collect()
     } else if !given.is_empty() {
@@ -60,7 +63,7 @@ fn tested(test: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Returns one result: its name, value, range, flag, status and comment.
+/// Returns one result: its name, value, file, range, flag, status and comment.
 fn analyte(result: &Value) -> String {
     let named = |id: &str, name: &str| -> Vec<String> {
         items(result)
@@ -70,6 +73,8 @@ fn analyte(result: &Value) -> String {
     };
     let mut line = vec![held(result, "at0024").join(", ")];
     line.extend(held(result, "at0001"));
+    let files = items(result).filter(|item| item["archetype_node_id"] == MEDIA_FILE);
+    line.extend(files.flat_map(|file| held(file, "at0001")));
     let ranges = named("at0003", "Reference range");
     line.extend(ranges.iter().map(|range| format!("({range})")));
     line.extend(

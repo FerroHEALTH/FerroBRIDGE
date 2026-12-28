@@ -159,10 +159,14 @@ impl Step {
         let known = self.known.as_ref().map(|(known, _)| known);
         let resource = known.and_then(|known| known.resource.clone());
         let number = known.and_then(|known| known.number.clone());
+        // A server that gives no answer now takes back nothing it said of the same allergen.
+        let was_known =
+            known.is_some_and(|known| known.is_known && known.allergen == self.allergy.allergen);
         Allergy {
             resource: resource.filter(|_| version.is_some()),
             version,
             number: self.allergy.number.clone().or(number),
+            is_known: self.allergy.is_known || was_known,
             ..self.allergy.clone()
         }
     }

@@ -173,11 +173,7 @@ pub(super) async fn noted(
 ) {
     let lane = ferrobridge_operator_api::failures::Lane::Hl7v2;
     if let Err(error) = queue
-        .resolve(
-            lane,
-            &answered.settled,
-            "a later message brought the result, or says that there is none",
-        )
+        .resolve(lane, &answered.settled, "a later message settled this")
         .await
     {
         // NOTE: no specification governs this: our own design; an entry that stays open asks a

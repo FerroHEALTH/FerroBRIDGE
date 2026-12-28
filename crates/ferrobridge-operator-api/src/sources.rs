@@ -106,9 +106,10 @@ pub struct Versions {
     pub versions: Vec<SourceVersion>,
 }
 
-/// What `GET /operator/sources/{id}/tests-without-unit` answers with: the tests a source
-/// sent a number of without a unit and does not name in `tests_without_unit`, the one
-/// most messages brought first.
+/// What `GET /operator/sources/{id}/tests-without-unit` answers with.
+///
+/// These are the tests a source sent a number of without a unit, the one most messages
+/// brought so first. One the source names in `tests_without_unit` is there when messages bring it with a unit.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnitlessTests {
@@ -124,8 +125,10 @@ pub struct UnitlessTest {
     pub system: String,
     /// The code (OBX-3.1).
     pub code: String,
-    /// The accepted messages that brought it.
+    /// The accepted messages that brought it without a unit.
     pub messages: u64,
+    /// The accepted messages that brought it with one. When most do, the test has a unit.
+    pub with_unit: u64,
     /// When the first one came, RFC 3339 UTC.
     pub first_seen: String,
     /// When the last one came, RFC 3339 UTC.

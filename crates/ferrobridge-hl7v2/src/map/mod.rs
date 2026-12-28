@@ -40,6 +40,7 @@ pub mod convert;
 pub mod encapsulated;
 mod generated;
 pub mod inverse;
+pub mod lines;
 pub mod maps;
 pub mod notation;
 mod outcome;

@@ -90,6 +90,16 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+- [Stop every older replica](#stop-every-older-replica-0048): 0.0.48 is not rolled out one replica at
+  a time either. Begin here.
+- [Patient numbers with blanks behind them](#patient-numbers-with-blanks-behind-them-0048): 0.0.48
+  leaves the blanks out. With an index that keeps them, act before the upgrade.
+- [A new laboratory template](#a-new-laboratory-template-0048): 0.0.48 needs it in the CDR before
+  it stores a result from HL7 v2 or gives one over FHIR.
+- [More warnings and entries from HL7 v2](#more-warnings-and-entries-from-hl7-v2-0048): 0.0.48 names each
+  field the record does not hold, so expect new entries in the failures queue.
+- [Admissions under a new visit number](#admissions-under-a-new-visit-number-0048): 0.0.48 takes them,
+  and lists the visit that has to be ended.
 - [Stop every older replica](#stop-every-older-replica-0047): every step to 0.0.47 in order, from the days
   before to the days after. Begin here. The other sections explain one change each.
 - [An authority with a name and an OID](#an-authority-with-a-name-and-an-oid-0047): 0.0.47 reads the
@@ -113,6 +123,145 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   answers `404`.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
+
+### Stop every older replica (0.0.48)
+
+This holds for all of 0.0.48, with one replica or several. In this order:
+
+1. While the old release runs, do what has to be done before: the [patient numbers with
+   blanks](#patient-numbers-with-blanks-behind-them-0048) and the [laboratory
+   template](#a-new-laboratory-template-0048), its steps 1 and 2.
+2. **Stop every older replica, and only then start the first new one.** Back up the state store in
+   between. An older replica cannot read what 0.0.48 keeps of the allergies of a patient, so it answers
+   that patient's next allergy message with `AR`. It does not find a laboratory report 0.0.48 stored.
+   And it does not start again, since the store holds a migration it does not know. Senders keep their
+   messages until a replica answers.
+3. Start 0.0.48. Its migration adds one column to the list of tests without a unit and takes no time.
+
+To go back, stop every replica of 0.0.48 and restore the backup: 0.0.47 refuses the store. What 0.0.48
+stored in the CDR stays there ([what that means for reports](#a-new-laboratory-template-0048)).
+
+### Patient numbers with blanks behind them (0.0.48)
+
+This concerns you when a sender writes blanks behind a patient number that names its authority, as
+`10  ^^^&2.999.1&ISO`. Up to 0.0.47 the patient index was asked for the number with its blanks. From
+0.0.48 they are left out wherever a patient number is read, since they say nothing in HL7 v2 (`ST`,
+"trailing blanks optional", v2.5.1 §2.A.1.74). `010` and ` 10` stay other numbers than `10`.
+
+FerroPIX leaves the blanks out itself, so with it both spellings were one patient already. Another
+index can have registered `10  ` as a second patient, with a second record. After the upgrade every
+message goes to the patient `10`, and the other record gets nothing any more.
+
+**When a sender always writes the blanks**, such an index knows the patient as `10  ` alone, and `10`
+is nobody. Give that patient the number without the blanks as well, in the index, **before you upgrade**.
+Otherwise the ordinary day stops for each such patient:
+
+- Each result is refused with `AE`, `patient-unknown`, until the next ADT.
+- That ADT registers `10` as a second patient, with a second record.
+- A transfer or a discharge of a visit that is open, and a correction of a result, is refused with `AE`
+  until the two patients are merged.
+
+**Find them.** The state store holds each number the bridge handed to the index with an ADT message.
+Ask its database before the upgrade. The answer is the same after it:
+
+```sql
+SELECT tenant AS system, '[' || entity_key || ']' AS number, updated_at
+FROM inbound_work
+WHERE entity_key LIKE '% '
+ORDER BY tenant, entity_key;
+```
+
+No row means that no ADT message registered such a number. A number that came with results alone is
+not in this list: the bridge registers nobody by a result. The answer holds patient numbers, so treat
+it as patient data.
+
+**For each number found:**
+
+1. Look up both spellings in the patient index. When it knows the one with the blanks alone, add the
+   number without them to that patient before you upgrade. When both are one patient, only step 4 is left.
+2. When they are two patients, compare the name, the birth date and the sex. When both are the same person,
+   merge the one with the blanks into the other one in the index itself. An A40 sent through
+   FerroBRIDGE cannot do it: both numbers read the same there, and it is refused. Do it at once:
+   a visit that is open and a correction of a result wait for it.
+3. After the merge both records are of the one patient. A new message goes to the current one, a
+   correction goes to the record its result stands in, and the FHIR facade reads both. A query on one
+   `ehr_id` alone can miss the older one: ask for both.
+4. When the patient has died, send an A31 with PID-5, PID-7, PID-8, PID-29 and PID-30 once. The
+   bridge kept the death under the number with its blanks, and an A08 that leaves the death out
+   would make the patient read as alive.
+
+### A new laboratory template (0.0.48)
+
+Reports from HL7 v2 are stored under `ferrobridge_laboratory_report.v1.1.0`, which has a
+place for a file. The set `hl7v2-laboratory` waits until the CDR holds that template: each
+laboratory message is answered `AR`, so the sender sends it again, and **each FHIR read and
+search of laboratory reports and results answers `503`**, also of the reports you have. An older
+replica neither finds nor reads a report under `v1.1.0`, so old and new never run side by side.
+Do this in order:
+
+1. **Get the template into the CDR**, while the old release still runs. Write it with the
+   program of 0.0.48, since an older one writes `v1.0.0`:
+
+   ```sh
+   ferrobridge mapping templates --directory templates hl7v2-laboratory
+   curl -fsS -H 'Content-Type: application/xml' --data-binary @templates/ferrobridge_laboratory_report.opt https://cdr.example.org/openehr/v1/definition/template/adl1.4
+   ```
+
+   Replace nothing: `v1.0.0` stays in the CDR beside it. With `[mappings] store_templates = true`
+   0.0.48 stores it itself when it starts. Look then that the credentials of `[cdr]` [may store a
+   template](cdr-rights.md).
+2. **Run `ferrobridge check` of 0.0.48** with your configuration. It says whether the CDR holds the
+   template. With `store_templates = true` it is still missing here, and that alone is no reason
+   to stop.
+3. **[Stop every older replica](#stop-every-older-replica-0048)** and back up the state store.
+4. **Start 0.0.48.**
+5. **Look at `/health/readiness`.** `shipped_templates` must not be degraded. If it is, the log and
+   `GET /operator/templates` say why. The server looks again every 15 seconds and needs no
+   restart.
+
+Reports under `v1.0.0` stay as they are, and are found and read. A correction of one, or a
+file that joins it, stores its next version under `v1.1.0`. openEHR holds the archetype and the
+persistence of a composition the same over its versions, and says nothing of the template (RM EHR,
+`VERSIONED_COMPOSITION`), and ITS-REST 1.1.0 names no refusal for it. FerroEHR takes it, which is
+tested. With another CDR, try it on a test system first: one that refuses it leaves the old
+version as it was, and the message is answered with an error.
+
+**To go back** to 0.0.47, stop every replica of 0.0.48 first, and bring back the state store as
+[Roll out](#roll-out) says. What 0.0.48 stored or corrected
+stays in the CDR, and 0.0.47 does not find it. So go back only when you must, and return to
+0.0.48 to have those reports again.
+
+A query of your own that names `v1.0.0` has to name both.
+
+A set you copied from `hl7v2-laboratory` keeps working over `v1.0.0` and stores no file. The
+`AA` names each file it leaves out.
+
+Between 0.0.44 and 0.0.47 a letter sent as text (OBX-2 `ED`, encoding `A`) was cut at its first
+unescaped `&` or `^`, without a warning. If a sender of yours uses that encoding, compare its
+letters with the source, and let it send the ones that end too early again.
+
+### More warnings and entries from HL7 v2 (0.0.48)
+
+The answer names each filled-in field of a stored segment that the record does not hold, unless
+[the book lists it with a reason](hl7v2-face.md#what-the-record-does-not-hold). Nothing less is stored
+than before: you hear of what was left out all along. So in the first days:
+
+- **Expect new entries in the failures queue**, one for each sender and field (`field-not-in-record`).
+  Dismiss one when nobody at your site needs the field: later messages then only count in it.
+- **Tell your senders** that an `AA` can have more warnings (`ERR` with severity `W`), also for a
+  cancelled order (ORC-5) and for a laboratory that OBX-15 names.
+- **Look at each `allergy-in-words-beside-another`.** A patient whose allergy is in words, such as "NKDA"
+  with a reaction, and who has another allergy, gets an entry of their own. Allergies that an earlier
+  release stored count as not known until the sender states them again. Load the codes your senders
+  use for allergens on the terminology server, and fewer entries open.
+
+### Admissions under a new visit number (0.0.48)
+
+- **An A06 under a new visit number is taken.** One whose MRG-5 is another visit than PV1-19, or whose
+  MRG-3 is another account while the visit is unknown, was refused, and now opens the visit. The visit
+  before stays open until its A03. With MRG-5 the failures queue lists it as `visit-to-be-ended`: say
+  who looks at those entries ([how](hl7v2-face.md#an-admission-under-a-new-visit-number)).
+- **An A07 back to the visit before is taken** when that visit is open.
 
 ### Stop every older replica (0.0.47)
 

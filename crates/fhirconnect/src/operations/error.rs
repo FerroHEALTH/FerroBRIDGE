@@ -137,6 +137,34 @@ pub enum OperationError {
         /// How many the bundle carries.
         count: usize,
     },
+    /// No report belongs to the `Composition` of a laboratory document.
+    #[error(
+        "no DiagnosticReport is linked to the Composition: no section names one, the Composition \
+         has no extension composition-diagnosticReportReference, and no report names the \
+         Composition in its extension DiagnosticReport.composition"
+    )]
+    NoReport,
+    /// More than one report belongs to the `Composition` of a laboratory
+    /// document, which has one and only one.
+    #[error(
+        "{} reports are linked to the Composition, and a laboratory document has one: {}",
+        reports.len(),
+        reports.join(", ")
+    )]
+    SeveralReports {
+        /// Each of them, in the order of the bundle.
+        reports: Vec<String>,
+    },
+    /// The `Composition` of a laboratory document names a report that is no entry
+    /// of the bundle.
+    #[error(
+        "the extension composition-diagnosticReportReference names {reference}, and the bundle \
+         holds no DiagnosticReport under that name"
+    )]
+    ReportNotHeld {
+        /// The reference as the `Composition` has it.
+        reference: String,
+    },
     /// The bundle references more than one subject.
     ///
     /// One Bundle maps to one composition, and a composition belongs to one
@@ -256,13 +284,18 @@ impl OperationError {
             Self::Language { .. } => "code-invalid",
             Self::FlatTemplate | Self::CanonicalTemplate => "required",
             Self::TemplateDisagreement { .. } | Self::Focus { .. } => "invalid",
-            Self::UnknownTemplate { .. } | Self::NoSubjectResource { .. } => "not-found",
+            Self::UnknownTemplate { .. }
+            | Self::NoSubjectResource { .. }
+            | Self::NoReport
+            | Self::ReportNotHeld { .. } => "not-found",
             Self::Select { ref source } => match *source {
                 SelectError::Ambiguous { .. } => "multiple-matches",
                 SelectError::NoMatch { .. } | SelectError::ProfileVersion { .. } => "not-found",
             },
             Self::ReadOnly { .. } | Self::Turned { .. } => "not-supported",
-            Self::SeveralSubjectResources { .. } | Self::SeveralSubjects { .. } => "business-rule",
+            Self::SeveralSubjectResources { .. }
+            | Self::SeveralSubjects { .. }
+            | Self::SeveralReports { .. } => "business-rule",
             Self::Mapping { .. }
             | Self::Serialization { .. }
             | Self::Unidentified { .. }

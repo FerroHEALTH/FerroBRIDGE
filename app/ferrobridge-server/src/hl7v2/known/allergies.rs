@@ -268,6 +268,7 @@ pub(super) fn said(
         at: None,
         listed: !is_change,
         by_change: is_change,
+        is_known: place.is_known,
     };
     let is_nothing = |field: Option<&Field>| field.is_some_and(|field| field.written() == "\"\"");
     let act = if !is_change && is_nothing(segment.field(3)) {

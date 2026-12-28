@@ -47,7 +47,7 @@ docker compose exec ferrobridge /usr/local/bin/ferrobridge check
 
 ```text
 ok       CDR: https://cdr.example.org/openehr/v1/ answers, and takes the sign-in
-MISSING  Templates in the CDR: the CDR lacks ferrobridge_laboratory_report.v1.0.0
+MISSING  Templates in the CDR: the CDR lacks ferrobridge_laboratory_report.v1.1.0
          to do: set [mappings] store_templates = true, or load the files of `ferrobridge mapping templates --directory templates hl7v2-laboratory`
 1 thing is missing.
 ```
@@ -774,7 +774,9 @@ So a mapping over `….v1.1.0` writes under that version and reads and finds the
 records under every `….v1`, an earlier one and a later one. What a later
 version adds and the mapping does not know is named in the answer. Before a
 search the bridge asks the CDR which versions it holds. An identifier that does
-not end in such a version, such as `KDS_Laborbericht`, is read as it stands.
+not end in such a version, such as `KDS_Laborbericht`, is read as it stands. So is
+each other OPT 1.4 template, except that `ferrobridge_laboratory_report.v1.1.0` reads and finds
+the records under its `v1.0.0`.
 
 A template the CDR already holds is never replaced. While one is missing,
 differs from the shipped one or is refused by the CDR, the mappings that need it

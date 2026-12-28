@@ -38,6 +38,7 @@ use crate::resolve::program::target::FhirTarget;
 use crate::resolve::program::target::OpenehrTarget;
 use crate::tree::Occurrence;
 
+use crate::tree::element::Move;
 use crate::tree::element::Table;
 
 use crate::engine::traverse::Binding;
@@ -45,6 +46,8 @@ use crate::engine::traverse::Held;
 use crate::engine::traverse::Leaf;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::Written;
+use crate::engine::traverse::alone::LeftOut;
+use crate::engine::traverse::alone::no_form;
 use crate::engine::traverse::demographic::Shape;
 use crate::engine::traverse::error::EngineError;
 use crate::engine::traverse::place::rm_positions;
@@ -116,6 +119,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
         let (inputs, bindings) = self.last_of_each(mapping, inputs, bindings)?;
         self.convert_each(mapping, &inputs, &bindings)?;
+        // What stands with a value, such as its range, stands with none.
+        let reasoned = core::mem::take(&mut self.reasoned);
+        let mut bindings = bindings;
+        bindings.retain(|binding| !reasoned.contains(binding));
         Ok(bindings)
     }
 
@@ -144,10 +151,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
             if given.iter().any(|(_, last)| last.fhir == binding.fhir) {
                 continue;
             }
-            if self.output_source(mapping, target, input)?.is_some() {
-                given.push((input, binding));
-            } else {
-                empty.push((input, binding));
+            match self.output_source(mapping, target, input)? {
+                Source::Empty => empty.push((input, binding)),
+                Source::Held(_) | Source::Left(..) => given.push((input, binding)),
             }
         }
         empty.retain(|(_, binding)| given.iter().all(|(_, last)| last.fhir != binding.fhir));
@@ -164,7 +170,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ///
     /// A leaf cell out of openEHR whose node holds no value writes nothing
     /// and has no child to anchor, so it takes no output instance: a later
-    /// mapping onto the same repeating element then writes its first one.
+    /// mapping onto the same repeating element then writes its first one. One
+    /// whose value goes alone takes one only where a reason stands in its place.
     /// Every other mapping keeps every input, since its binding anchors its
     /// children or a `manual` writes without a source value.
     pub(super) fn held_inputs<'inputs>(
@@ -182,9 +189,25 @@ impl<T: Table + ?Sized> Run<'_, T> {
             return Ok(Cow::Borrowed(inputs));
         };
         let mut held = Vec::with_capacity(inputs.len());
+        // A list gets no empty item, and of several values none stands for another.
+        let is_tried = inputs.len() > 1 || is_list(target);
         for input in inputs {
-            if self.output_source(mapping, target, input)?.is_some() {
-                held.push(input.clone());
+            let source = match self.output_source(mapping, target, input)? {
+                Source::Held(held) if is_tried => self.tried(mapping, target, input, held)?,
+                source => source,
+            };
+            match source {
+                Source::Empty => {}
+                Source::Held(_) => held.push(input.clone()),
+                Source::Left(node, how) => {
+                    // Of several values onto one place another one would stand for this one.
+                    if inputs.len() > 1 && !is_list(target) {
+                        return Err(no_form(mapping, target, node));
+                    }
+                    if how == LeftOut::Reasoned {
+                        held.push(input.clone());
+                    }
+                }
             }
         }
         Ok(Cow::Owned(held))
@@ -302,7 +325,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             self.binding_of(node).as_deref(),
             self.index.ordinal_options(node).unwrap_or_default(),
         )
-        .map_err(EngineError::cell(mapping, target))?;
+        .map_err(EngineError::cell(mapping, target.expression().as_str()))?;
         if let Some(loss) = self.resolve_display(mapping, &view, &mut produced)? {
             self.warnings
                 .push(Warning::new(loss, self.locate(mapping, input)));
@@ -321,11 +344,16 @@ impl<T: Table + ?Sized> Run<'_, T> {
         input: &Occurrence,
         binding: &Binding,
     ) -> Result<(), EngineError> {
-        let Some((openehr, source, target, kind)) = self.output_source(mapping, target, input)?
-        else {
-            return Ok(());
+        let whole = target;
+        let (openehr, source, target, kind) = match self.output_source(mapping, target, input)? {
+            Source::Held(held) => held,
+            Source::Left(node, LeftOut::Reasoned) => {
+                let positions = Self::positions_of(mapping, input, node)?;
+                return self.give_reason(mapping, target, (node, &positions), binding);
+            }
+            Source::Left(_, LeftOut::Untold) | Source::Empty => return Ok(()),
         };
-        let refuse = EngineError::cell(mapping, target);
+        let refuse = EngineError::cell(mapping, target.expression().as_str());
         let (view, dropped) = match source {
             Leaf::Value(ref value) if let RmValue::PartyRef(ref party) = **value => (
                 self.reference_of_party(mapping, target, party)?,
@@ -337,9 +365,19 @@ impl<T: Table + ?Sized> Run<'_, T> {
             ),
             Leaf::Value(ref value) => {
                 let terminology = self.binding_of(openehr.node());
-                let (mut view, dropped) = self
-                    .read_value(value, kind, terminology.as_deref())
-                    .map_err(refuse)?;
+                let read = self.read_value(value, kind, terminology.as_deref());
+                let (mut view, dropped) = match read {
+                    Ok(read) => read,
+                    Err(source) => {
+                        let at = (input, openehr);
+                        let (node, how) = self.goes_alone(mapping, whole, at, source)?;
+                        if how == LeftOut::Reasoned {
+                            let positions = Self::positions_of(mapping, input, node)?;
+                            self.give_reason(mapping, whole, (node, &positions), binding)?;
+                        }
+                        return Ok(());
+                    }
+                };
                 self.state_composer(openehr.node(), value, &mut view);
                 (view, dropped)
             }
@@ -371,55 +409,128 @@ impl<T: Table + ?Sized> Run<'_, T> {
     }
 
     /// Returns the openEHR node one occurrence reads out of, what it holds
-    /// there, and the FHIR target and kind it writes, `None` when the node
-    /// holds nothing.
+    /// there, and the FHIR target and kind it writes.
     ///
     /// A [`Derived::Polymorphic`] mapping reads the first value node, in the
     /// order of its pairs, that holds a value of its own class, and writes the
-    /// alternative that node's first pair names. A polymorphic `ELEMENT` that
-    /// holds a value no pair reads refuses, and so does a [`Derived::Value`]
-    /// mapping whose `ELEMENT` holds another alternative than its own.
+    /// alternative that node's first pair names. A value no pair reads goes alone
+    /// or refuses ([`Run::left_out`]): one of another class in a polymorphic
+    /// `ELEMENT`, one of another alternative than that of a [`Derived::Value`]
+    /// mapping, and a proportion that is no percentage. What the cell refuses is met where the
+    /// value is converted ([`Run::goes_alone`]).
     fn output_source<'mapping>(
         &self,
         mapping: &'mapping Mapping,
         target: &'mapping FhirTarget,
         input: &Occurrence,
-    ) -> Result<Option<OutSource<'mapping>>, EngineError> {
+    ) -> Result<Source<'mapping>, EngineError> {
+        let left = |node: &'mapping OpenehrTarget, positions: &[RmPosition]| {
+            let element = mapping.openehr().unwrap_or(node);
+            let how = self.left_out(mapping, target, (element, positions))?;
+            Ok(Source::Left(element, how))
+        };
         if let Some(Derived::Polymorphic { pairings, .. }) = mapping.derived() {
             // NOTE: openEHR RM data_structures §ELEMENT: the value alternatives share
             // the `value` attribute, so the class the instance carries picks the pair.
             let Some(first) = pairings.first() else {
-                return Ok(None);
+                return Ok(Source::Empty);
             };
             let positions = Self::positions_of(mapping, input, first.target())?;
             for pairing in pairings {
                 let openehr = pairing.target();
+                if self.is_no_quantity(mapping, openehr, &positions)? {
+                    return left(openehr, &positions);
+                }
                 let Some(source) = self.value_at(mapping, openehr, &positions)? else {
                     continue;
                 };
                 let written = pairing.alternative();
                 let kind = Self::written_kind(mapping, written)?;
-                return Ok(Some((openehr, source, written.target(), kind)));
+                return Ok(Source::Held((openehr, source, written.target(), kind)));
             }
             if self.node_held(mapping.name(), first.target(), &positions)? {
-                return Err(other_alternative(mapping, target, first.target()));
+                return left(first.target(), &positions);
             }
-            return Ok(None);
+            return Ok(Source::Empty);
         }
         let Some(openehr) = converted(mapping) else {
-            return Ok(None);
+            return Ok(Source::Empty);
         };
         let positions = Self::positions_of(mapping, input, openehr)?;
+        if self.is_no_quantity(mapping, openehr, &positions)? {
+            return left(openehr, &positions);
+        }
         let Some(source) = self.value_at(mapping, openehr, &positions)? else {
             if matches!(mapping.derived(), Some(Derived::Value { .. }))
                 && self.node_held(mapping.name(), openehr, &positions)?
             {
-                return Err(other_alternative(mapping, target, openehr));
+                return left(openehr, &positions);
             }
-            return Ok(None);
+            return Ok(Source::Empty);
         };
         let (target, kind) = Self::output_target(mapping, target)?;
-        Ok(Some((openehr, source, target, kind)))
+        Ok(Source::Held((openehr, source, target, kind)))
+    }
+
+    /// Returns `held`, or how it goes alone when the cell refuses it: a list has no place for it.
+    ///
+    /// A party and an order are read as references, which no cell writes.
+    fn tried<'mapping>(
+        &self,
+        mapping: &'mapping Mapping,
+        target: &'mapping FhirTarget,
+        input: &Occurrence,
+        held: OutSource<'mapping>,
+    ) -> Result<Source<'mapping>, EngineError> {
+        let (openehr, ref source, _, kind) = held;
+        let Leaf::Value(ref value) = *source else {
+            return Ok(Source::Held(held));
+        };
+        if matches!(**value, RmValue::PartyRef(_) | RmValue::LocatableRef(_)) {
+            return Ok(Source::Held(held));
+        }
+        let terminology = self.binding_of(openehr.node());
+        match cell::get(value, kind, terminology.as_deref()) {
+            Err(source) => {
+                let (node, how) = self.goes_alone(mapping, target, (input, openehr), source)?;
+                Ok(Source::Left(node, how))
+            }
+            Ok(_) => Ok(Source::Held(held)),
+        }
+    }
+
+    /// Returns the node of the value of `mapping` at `input` and how the value goes alone, which
+    /// the cell refused with `source` for what it says, such as `~` or a limit that is not in its
+    /// range.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the cell: with the node when the resource would say something else
+    /// without the value, and without it when the refusal is none of what the value says.
+    fn goes_alone<'mapping>(
+        &self,
+        mapping: &'mapping Mapping,
+        target: &FhirTarget,
+        (input, openehr): (&Occurrence, &'mapping OpenehrTarget),
+        source: LensError,
+    ) -> Result<(&'mapping OpenehrTarget, LeftOut), EngineError> {
+        if !source.is_of_the_value() {
+            return Err(EngineError::cell(mapping, target.expression().as_str())(
+                source,
+            ));
+        }
+        let element = mapping.openehr().unwrap_or(openehr);
+        let positions = Self::positions_of(mapping, input, element)?;
+        match self.left_out(mapping, target, (element, &positions)) {
+            Ok(how) => Ok((element, how)),
+            Err(EngineError::NoForm { node, .. }) => Err(EngineError::Cell {
+                mapping: String::from(mapping.name()),
+                element: String::from(target.expression().as_str()),
+                source: Box::new(source),
+                node: Some(node),
+            }),
+            Err(other) => Err(other),
+        }
     }
 
     /// Reads the text a scalar leaf holds as the FHIR element `kind` names.
@@ -430,7 +541,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         kind: FhirKind,
         text: &str,
     ) -> Result<FhirValue, EngineError> {
-        let refuse = EngineError::cell(mapping, target);
+        let refuse = EngineError::cell(mapping, target.expression().as_str());
         // NOTE: a scalar leaf carries text, so only an element that travels as
         // text, or one `String.adoc` writes as text, takes it; no specification
         // governs the rest: our own design.
@@ -683,17 +794,12 @@ fn scalar_number(
     }
 }
 
-/// Returns the refusal of a polymorphic `ELEMENT` that holds a value of an
-/// alternative the mapping does not read.
-fn other_alternative(mapping: &Mapping, target: &FhirTarget, node: &OpenehrTarget) -> EngineError {
-    EngineError::UnknownElement {
-        mapping: String::from(mapping.name()),
-        element: format!(
-            "{} from another value alternative at `{}`",
-            target.resolved().leaf(),
-            node.node().aql_path().as_str()
-        ),
-    }
+/// Whether `target` ends on an element that repeats.
+fn is_list(target: &FhirTarget) -> bool {
+    matches!(
+        target.resolved().moves().last(),
+        Some(Move::Member(field) | Move::Choice { field, .. }) if field.repeats()
+    )
 }
 
 /// Reads an `ELEMENT`'s null flavour as the `code` of a `data-absent-reason`
@@ -722,6 +828,16 @@ struct Dropped {
     mappings: Vec<Withheld>,
     /// Whether a `null_reason` that names no code was left out.
     reason: bool,
+}
+
+/// What one occurrence of a mapping reads out of openEHR.
+enum Source<'mapping> {
+    /// Nothing.
+    Empty,
+    /// A value the mapping writes.
+    Held(OutSource<'mapping>),
+    /// A value of the node that goes alone, since the element has no form for it.
+    Left(&'mapping OpenehrTarget, LeftOut),
 }
 
 /// The node an occurrence reads out of, what it holds, and the FHIR target

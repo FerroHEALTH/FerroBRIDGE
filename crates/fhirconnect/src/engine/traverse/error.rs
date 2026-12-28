@@ -23,7 +23,6 @@ use crate::engine::seam::ReferenceError;
 use crate::engine::terminology::TerminologyError;
 use crate::resolve::program::hierarchy::Create;
 use crate::resolve::program::mapping::Mapping;
-use crate::resolve::program::target::FhirTarget;
 use openehr_mapping_core::party::PartyClass;
 use openehr_mapping_core::party::PartyError;
 
@@ -203,6 +202,9 @@ pub enum EngineError {
         /// The refusal the cell returned.
         #[source]
         source: Box<LensError>,
+        /// The `aqlPath` of the node that holds the value, where the element has no form for it
+        /// and the resource would say something else than the record without it.
+        node: Option<String>,
     },
     /// An openEHR value could not be read or written.
     #[error("{mapping} could not carry the openEHR value at {node}")]
@@ -313,6 +315,20 @@ pub enum EngineError {
         node: String,
         /// The occurrences the composition holds.
         count: usize,
+    },
+    /// The record holds a value the element has no form for, and the resource would say
+    /// something else without it ([`crate::engine::kept`]).
+    #[error(
+        "{mapping} has no form for the value at {node} in {element}, and without it the resource \
+         would say something else than the record"
+    )]
+    NoForm {
+        /// The mapping being run.
+        mapping: String,
+        /// The element the value belongs in.
+        element: String,
+        /// The `aqlPath` of the node that holds the value.
+        node: String,
     },
     /// A required child produced no value.
     ///
@@ -646,15 +662,16 @@ impl EngineError {
         }
     }
 
-    /// Returns the refusal of the cell that converts `target` for `mapping`.
+    /// Returns the refusal of the cell that converts `element` for `mapping`.
     pub(crate) fn cell<'run>(
         mapping: &'run Mapping,
-        target: &'run FhirTarget,
+        element: &'run str,
     ) -> impl Fn(LensError) -> Self + Copy + 'run {
-        |source| Self::Cell {
+        move |source| Self::Cell {
             mapping: String::from(mapping.name()),
-            element: String::from(target.expression().as_str()),
+            element: String::from(element),
             source: Box::new(source),
+            node: None,
         }
     }
 

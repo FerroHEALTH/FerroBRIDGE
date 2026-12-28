@@ -16,6 +16,7 @@ use openehr_mapping_core::composition::CanonicalComposition;
 
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
+use crate::cdr::versions::reads;
 use crate::facade::Facade;
 use crate::facade::engine::entry::Entry;
 use crate::facade::engine::entry::entries_of;
@@ -138,7 +139,7 @@ pub(super) async fn report_of(
     let programs = facade.programs();
     let reports = programs.loaded().iter().filter(|loaded| {
         loaded.program().resource().as_str() == REPORT
-            && loaded.index().template_id() == held.composition.template_id()
+            && reads(loaded.index().template_id(), held.composition.template_id())
     });
     for program in reports {
         let entries = entries_of(program.program(), program.index(), held.composition)?;

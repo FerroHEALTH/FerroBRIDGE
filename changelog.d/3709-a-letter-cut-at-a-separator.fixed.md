@@ -1,0 +1,1 @@
+- **A letter sent as text is no longer cut.** Releases 0.0.44 to 0.0.47 stored a file in the encoding `A` (OBX-2 `ED`) up to the first `&` or `^` its sender did not escape, and answered `AA`. It is now refused by its place, with what the sender has to do. **To do:** if a sender uses that encoding, look for letters that end too early and let it send them again.
