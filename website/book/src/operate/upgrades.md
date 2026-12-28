@@ -86,10 +86,27 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - During a rolling upgrade to 0.0.46, a replica of an earlier version cannot read what a newer one
   claims for a letter, vaccinations or an allergy, nor what it keeps of a laboratory result. It
   answers `AR` to HL7 v2 messages about them until it is replaced; their senders send them again.
+- [Messages stored in part](#messages-stored-in-part-0047): from 0.0.47 one laboratory result that
+  needs a person no longer holds back the others, and the answer is `AA`.
 - [Your own ADL 1.4 files](#your-own-adl-14-files-0046): 0.0.46 does not start the operations with
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+
+### Messages stored in part (0.0.47)
+
+This concerns you when laboratories send results over HL7 v2 and the bridge keeps a failures queue.
+
+Earlier releases answered `AE` and stored nothing when one result of a message needed a person, such
+as a final value that came again with another one. From 0.0.47 the bridge
+[stores the others](hl7v2-face.md#a-message-stored-in-part), answers `AA` with a warning (`W`) at the
+refused result, and lists that one in the failures queue.
+
+- **Let somebody read these entries every day.** A laboratory that acts on `AE` alone no longer sees
+  that its correction or withdrawal was not made. The old value then still stands.
+- **Tell your laboratories** to read the `ERR` of an `AA`.
+- **A report can hold a test as Registered without a value,** with a comment that says that a result
+  arrived and was not stored. The report is Partial until the laboratory sends the right one.
 
 ### Your own ADL 1.4 files (0.0.46)
 
