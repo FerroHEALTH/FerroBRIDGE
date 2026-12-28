@@ -12,11 +12,12 @@
 //! is stored in clear (GDPR Art 5(1)(c) and Art 32,
 //! <https://eur-lex.europa.eu/eli/reg/2016/679/oj>). The `identity_meta` row
 //! pins the derivation and the lookup key, so a build of another derivation
-//! or a changed key refuses the start. The rows no write but a move
-//! ([`misfiled`]) changes are read through the replica's copy
+//! or a changed key refuses the start. The rows that only a move
+//! ([`misfiled`]) and an erasure change are read through the replica's copy
 //! ([`crate::identity::cache`]). No specification governs the storage: our own
 //! design.
 
+mod erased;
 pub mod misfiled;
 mod numbers;
 mod placed;
@@ -32,7 +33,7 @@ use crate::cdr::ids::EhrId;
 use crate::identity::ExternalResourceId;
 use crate::identity::FhirResourceId;
 use crate::identity::PersonId;
-use crate::identity::cache::{IdentityCopy, Rows, SealedPerson};
+use crate::identity::cache::{Bounded, IdentityCopy, Rows, SealedPerson};
 use crate::identity::derive::DERIVATION;
 use crate::identity::record::CommittedSource;
 use crate::identity::record::CompositionBinding;
@@ -68,6 +69,8 @@ pub struct StateStore {
     numbers: SealKeys,
     /// The replica's copy of the record-once rows, when it keeps one.
     copy: Option<IdentityCopy>,
+    /// The base URL the facade serves a `Patient` under, when it is known.
+    base: Option<String>,
 }
 
 impl StateStore {
@@ -117,7 +120,18 @@ impl StateStore {
             keys,
             numbers,
             copy: None,
+            base: None,
         })
+    }
+
+    /// Returns this map knowing the base URL the facade is served at, which an erasure
+    /// finds what the facade keeps of a patient by.
+    #[must_use]
+    pub fn served_at(self, base: &str) -> Self {
+        Self {
+            base: Some(base.trim_end_matches('/').to_owned()),
+            ..self
+        }
     }
 
     /// Returns this map reading the record-once rows through a copy of at
@@ -133,6 +147,28 @@ impl StateStore {
     /// Returns the copied rows while the copy may serve.
     fn serving(&self) -> Option<&Rows> {
         self.copy.as_ref().and_then(IdentityCopy::serving)
+    }
+
+    /// Returns the row under `key`: the replica's copy of it, or what `read` asks the
+    /// store for, which `map` then keeps a copy of.
+    ///
+    /// `read` runs after the drops are counted, so a row that a move or an erasure
+    /// changed meanwhile is answered and not copied.
+    async fn copied<K: Ord + Clone, V: Clone>(
+        &self,
+        map: fn(&Rows) -> &Bounded<K, V>,
+        key: &K,
+        read: impl Future<Output = Result<Option<V>, StoreError>> + Send,
+    ) -> Result<Option<V>, StoreError> {
+        let copy = self.serving().map(|rows| (rows, rows.drops()));
+        if let Some(found) = copy.and_then(|(rows, _)| map(rows).get(key)) {
+            return Ok(Some(found));
+        }
+        let found = read.await?;
+        if let (Some((rows, drops)), Some(value)) = (copy, &found) {
+            rows.copy(drops, map(rows), key.clone(), value.clone());
+        }
+        Ok(found)
     }
 
     /// Returns the associated data a Patient party's sealed person is bound
@@ -240,9 +276,15 @@ impl Store for StateStore {
         limit: u32,
     ) -> Result<Vec<(String, String)>, StoreError> {
         Ok(sqlx::query_as(
-            "SELECT min(ehr_id), versioned_object_uid FROM composition_number \
-             WHERE $1::text IS NULL OR versioned_object_uid > $1 \
-             GROUP BY versioned_object_uid ORDER BY versioned_object_uid LIMIT $2",
+            "SELECT min(ehr_id), uid FROM ( \
+               (SELECT ehr_id, versioned_object_uid AS uid FROM composition_number \
+                 WHERE $1::text IS NULL OR versioned_object_uid > $1 \
+                 GROUP BY 1, 2 ORDER BY 2 LIMIT $2) \
+               UNION ALL (SELECT binding ->> 'ehr_id', binding ->> 'versioned_object_uid' \
+                 FROM composition_binding \
+                 WHERE $1::text IS NULL OR binding ->> 'versioned_object_uid' > $1 \
+                 GROUP BY 1, 2 ORDER BY 2 LIMIT $2)) AS held \
+             GROUP BY uid ORDER BY uid LIMIT $2",
         )
         .bind(after)
         .bind(i64::from(limit))
@@ -267,89 +309,76 @@ impl Store for StateStore {
 
     async fn ehr_of(&self, patient: &PersonId) -> Result<Option<EhrId>, StoreError> {
         let key = self.person_key(patient);
-        if let Some(found) = self.serving().and_then(|rows| rows.ehrs.get(&key)) {
-            return Ok(Some(found));
-        }
-        let found: Option<String> = sqlx::query_scalar(
-            "SELECT ehr_id FROM person_ehr WHERE namespace = $1 AND id_hmac = $2",
-        )
-        .bind(&key.0)
-        .bind(&key.1)
-        .fetch_optional(&self.pool)
-        .await?;
-        let found = found
-            .map(|value| checked(patient.namespace(), "ehr_id", value, EhrId::new))
-            .transpose()?;
-        if let (Some(rows), Some(ehr)) = (self.serving(), &found) {
-            rows.ehrs.put(key, ehr.clone());
-        }
-        Ok(found)
+        self.copied(|rows| &rows.ehrs, &key, async {
+            let found: Option<String> = sqlx::query_scalar(
+                "SELECT ehr_id FROM person_ehr WHERE namespace = $1 AND id_hmac = $2",
+            )
+            .bind(&key.0)
+            .bind(&key.1)
+            .fetch_optional(&self.pool)
+            .await?;
+            found
+                .map(|value| checked(patient.namespace(), "ehr_id", value, EhrId::new))
+                .transpose()
+        })
+        .await
     }
 
     async fn record_ehr(&self, patient: &PersonId, ehr: &EhrId) -> Result<EhrId, StoreError> {
         let key = self.person_key(patient);
-        if let Some(found) = self.serving().and_then(|rows| rows.ehrs.get(&key)) {
-            return Ok(found);
-        }
-        let subject = EhrSubject {
-            namespace: patient.namespace().to_owned(),
-            id: patient.id().to_owned(),
-        };
-        let plain = serde_json::to_vec(&subject).map_err(|source| StoreError::Record {
-            key: ehr.as_str().to_owned(),
-            source: Box::new(source),
-        })?;
-        let (key_id, sealed) = self
-            .keys
-            .seal(&Self::subject_context(ehr.as_str()), &plain)
-            .map_err(|source| StoreError::Seal { source })?;
-        let stood: Option<String> = sqlx::query_scalar(
-            "WITH won AS (INSERT INTO person_ehr (namespace, id_hmac, ehr_id) VALUES ($1, $2, $3) \
-               ON CONFLICT (namespace, id_hmac) DO NOTHING RETURNING ehr_id), \
-             subject AS (INSERT INTO ehr_subject (ehr_id, key_id, person_sealed) \
-               SELECT ehr_id, $4, $5 FROM won ON CONFLICT (ehr_id) DO NOTHING) \
-             SELECT ehr_id FROM won UNION ALL \
-             SELECT ehr_id FROM person_ehr WHERE namespace = $1 AND id_hmac = $2 LIMIT 1",
-        )
-        .bind(&key.0)
-        .bind(&key.1)
-        .bind(ehr.as_str())
-        .bind(key_id.as_str())
-        .bind(&sealed)
-        .fetch_optional(&self.pool)
-        .await?;
-        let stood = match stood {
-            Some(value) => Some(checked(patient.namespace(), "ehr_id", value, EhrId::new)?),
-            None => self.ehr_of(patient).await?,
-        };
-        let stood = stood.ok_or_else(|| StoreError::Missing {
+        self.copied(|rows| &rows.ehrs, &key, async {
+            let subject = EhrSubject {
+                namespace: patient.namespace().to_owned(),
+                id: patient.id().to_owned(),
+            };
+            let plain = serde_json::to_vec(&subject).map_err(|source| StoreError::Record {
+                key: ehr.as_str().to_owned(),
+                source: Box::new(source),
+            })?;
+            let (key_id, sealed) = self
+                .keys
+                .seal(&Self::subject_context(ehr.as_str()), &plain)
+                .map_err(|source| StoreError::Seal { source })?;
+            let stood: Option<String> = sqlx::query_scalar(
+                "WITH won AS (INSERT INTO person_ehr (namespace, id_hmac, ehr_id) VALUES ($1, $2, $3) \
+                   ON CONFLICT (namespace, id_hmac) DO NOTHING RETURNING ehr_id), \
+                 subject AS (INSERT INTO ehr_subject (ehr_id, key_id, person_sealed) \
+                   SELECT ehr_id, $4, $5 FROM won ON CONFLICT (ehr_id) DO NOTHING) \
+                 SELECT ehr_id FROM won UNION ALL \
+                 SELECT ehr_id FROM person_ehr WHERE namespace = $1 AND id_hmac = $2 LIMIT 1",
+            )
+            .bind(&key.0)
+            .bind(&key.1)
+            .bind(ehr.as_str())
+            .bind(key_id.as_str())
+            .bind(&sealed)
+            .fetch_optional(&self.pool)
+            .await?;
+            match stood {
+                Some(value) => checked(patient.namespace(), "ehr_id", value, EhrId::new).map(Some),
+                None => self.ehr_of(patient).await,
+            }
+        })
+        .await?
+        .ok_or_else(|| StoreError::Missing {
             key: patient.namespace().to_owned(),
-        })?;
-        if let Some(rows) = self.serving() {
-            rows.ehrs.put(key, stood.clone());
-        }
-        Ok(stood)
+        })
     }
 
     async fn person_of(&self, ehr: &EhrId) -> Result<Option<PersonId>, StoreError> {
         let context = Self::subject_context(ehr.as_str());
-        let copied = self
-            .serving()
-            .and_then(|rows| rows.subjects.get(&ehr.as_str().to_owned()));
-        if let Some(sealed) = copied {
-            return self.opened(&sealed, ehr.as_str(), &context).map(Some);
-        }
-        let row = sqlx::query("SELECT key_id, person_sealed FROM ehr_subject WHERE ehr_id = $1")
-            .bind(ehr.as_str())
-            .fetch_optional(&self.pool)
-            .await?;
-        let sealed = Self::sealed_of_row(row, ehr.as_str())?;
-        if let (Some(rows), Some(sealed)) = (self.serving(), &sealed) {
-            rows.subjects.put(ehr.as_str().to_owned(), sealed.clone());
-        }
-        sealed
-            .map(|sealed| self.opened(&sealed, ehr.as_str(), &context))
-            .transpose()
+        let key = ehr.as_str().to_owned();
+        self.copied(|rows| &rows.subjects, &key, async {
+            let row =
+                sqlx::query("SELECT key_id, person_sealed FROM ehr_subject WHERE ehr_id = $1")
+                    .bind(ehr.as_str())
+                    .fetch_optional(&self.pool)
+                    .await?;
+            Self::sealed_of_row(row, ehr.as_str())
+        })
+        .await?
+        .map(|sealed| self.opened(&sealed, ehr.as_str(), &context))
+        .transpose()
     }
 
     async fn person_of_party(&self, party: &str) -> Result<Option<PersonId>, StoreError> {
@@ -424,15 +453,11 @@ impl Store for StateStore {
         external: &ExternalResourceId,
     ) -> Result<Option<FhirResourceId>, StoreError> {
         let key = typed(resource_type, external.as_str());
-        if let Some(found) = self.serving().and_then(|rows| rows.internals.get(&key)) {
-            return Ok(Some(found));
-        }
-        let mut connection = self.pool.acquire().await?;
-        let found = rows::internal(&mut connection, resource_type, external).await?;
-        if let (Some(rows), Some(id)) = (self.serving(), &found) {
-            rows.internals.put(key, id.clone());
-        }
-        Ok(found)
+        self.copied(|rows| &rows.internals, &key, async {
+            let mut connection = self.pool.acquire().await?;
+            rows::internal(&mut connection, resource_type, external).await
+        })
+        .await
     }
 
     async fn record_internal(
@@ -442,16 +467,16 @@ impl Store for StateStore {
         internal: &FhirResourceId,
     ) -> Result<FhirResourceId, StoreError> {
         let key = typed(resource_type, external.as_str());
-        if let Some(found) = self.serving().and_then(|rows| rows.internals.get(&key)) {
-            return Ok(found);
-        }
-        let mut connection = self.pool.acquire().await?;
-        let stood =
-            rows::record_internal(&mut connection, resource_type, external, internal).await?;
-        if let Some(rows) = self.serving() {
-            rows.internals.put(key, stood.clone());
-        }
-        Ok(stood)
+        self.copied(|rows| &rows.internals, &key, async {
+            let mut connection = self.pool.acquire().await?;
+            rows::record_internal(&mut connection, resource_type, external, internal)
+                .await
+                .map(Some)
+        })
+        .await?
+        .ok_or_else(|| StoreError::Missing {
+            key: external.as_str().to_owned(),
+        })
     }
 
     async fn binding_of(
@@ -460,16 +485,11 @@ impl Store for StateStore {
         internal: &FhirResourceId,
     ) -> Result<Option<CompositionBinding>, StoreError> {
         let key = typed(resource_type, internal.as_str());
-        if let Some(found) = self.serving().and_then(|rows| rows.bindings.get(&key)) {
-            return Ok(Some(found));
-        }
-        let drops = self.serving().map(Rows::drops);
-        let mut connection = self.pool.acquire().await?;
-        let found = rows::binding(&mut connection, resource_type, internal).await?;
-        if let (Some(rows), Some(drops), Some(binding)) = (self.serving(), drops, &found) {
-            rows.put_binding(drops, key, binding.clone());
-        }
-        Ok(found)
+        self.copied(|rows| &rows.bindings, &key, async {
+            let mut connection = self.pool.acquire().await?;
+            rows::binding(&mut connection, resource_type, internal).await
+        })
+        .await
     }
 
     async fn record_binding(
@@ -479,16 +499,16 @@ impl Store for StateStore {
         binding: &CompositionBinding,
     ) -> Result<CompositionBinding, StoreError> {
         let key = typed(resource_type, internal.as_str());
-        if let Some(found) = self.serving().and_then(|rows| rows.bindings.get(&key)) {
-            return Ok(found);
-        }
-        let drops = self.serving().map(Rows::drops);
-        let mut connection = self.pool.acquire().await?;
-        let stood = rows::record_binding(&mut connection, resource_type, internal, binding).await?;
-        if let (Some(rows), Some(drops)) = (self.serving(), drops) {
-            rows.put_binding(drops, key, stood.clone());
-        }
-        Ok(stood)
+        self.copied(|rows| &rows.bindings, &key, async {
+            let mut connection = self.pool.acquire().await?;
+            rows::record_binding(&mut connection, resource_type, internal, binding)
+                .await
+                .map(Some)
+        })
+        .await?
+        .ok_or_else(|| StoreError::Missing {
+            key: internal.as_str().to_owned(),
+        })
     }
 
     async fn consumed(&self, source: &SourceVersion) -> Result<Option<ConsumedSource>, StoreError> {
@@ -660,9 +680,9 @@ impl Store for StateStore {
             }
         };
         if let (Some(rows), Some(drops)) = (self.serving(), drops) {
-            rows.internals.put(internal_key, id.clone());
+            rows.copy(drops, &rows.internals, internal_key, id.clone());
             let key = typed(write.resource_type, id.as_str());
-            rows.put_binding(drops, key, stood.clone());
+            rows.copy(drops, &rows.bindings, key, stood.clone());
         }
         Ok((id, stood))
     }
@@ -706,6 +726,7 @@ mod tests {
                 LookupKey::new(&key),
             ),
             copy: None,
+            base: None,
         }
     }
 

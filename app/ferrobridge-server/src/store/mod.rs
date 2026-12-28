@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
+use sqlx::{ConnectOptions as _, Connection as _};
 
 use lease::{Holder, Lane, Lease};
 use listen::{Listened, Listeners};
@@ -168,10 +169,22 @@ impl Store {
 
     /// Runs the migrations the binary carries, under `sqlx`'s advisory lock.
     ///
+    /// They run on a connection of their own, without the statement and lock timeouts of
+    /// the pool: an index over a large table takes longer than a request may, and so does
+    /// waiting for another replica that builds it.
+    ///
     /// # Errors
-    /// Returns [`StoreError::Migrate`] when a migration fails.
+    /// Returns [`StoreError::Database`] when the connection cannot be made and
+    /// [`StoreError::Migrate`] when a migration fails.
     pub async fn migrate(&self) -> Result<(), StoreError> {
-        sqlx::migrate!("./migrations/state").run(&self.pool).await?;
+        let mut connection = self.options.connect().await?;
+        for unlimited in ["SET statement_timeout = 0", "SET lock_timeout = 0"] {
+            sqlx::query(unlimited).execute(&mut connection).await?;
+        }
+        sqlx::migrate!("./migrations/state")
+            .run(&mut connection)
+            .await?;
+        connection.close().await?;
         Ok(())
     }
 

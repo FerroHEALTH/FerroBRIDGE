@@ -28,6 +28,7 @@ Commands:
   vocab        Works on the OHDSI vocabulary
   dq           Checks the quality of the CDM database
   mapping      Works on the mapping files
+  forget       Forgets what the bridge keeps of one EHR, composition or patient that was erased, once the CDR or the patient index says that it is gone
   help         Print this message or the help of the given subcommand(s)
 
 Options:
@@ -459,6 +460,131 @@ Options:
 
       --url <URL>
           The canonical URL of the model
+
+  -h, --help
+          Print help
+```
+
+## `ferrobridge forget`
+
+```text
+Forgets what the bridge keeps of one EHR, composition or patient that was erased, once the CDR or the patient index says that it is gone
+
+Usage: ferrobridge forget [OPTIONS] <COMMAND>
+
+Commands:
+  ehr          Forgets an EHR the CDR erased, with every composition in it
+  composition  Forgets a composition the CDR erased, with every version of it
+  patient      Forgets the number, the death and the patient events of a patient the patient index deleted
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+      --config <PATH>
+          The TOML configuration file; unset, the product's `_CONFIG` variable names it
+
+      --set <KEY=VALUE>
+          One configuration key set over the file and the environment, as `key=value`; repeatable
+
+  -h, --help
+          Print help
+```
+
+## `ferrobridge forget ehr`
+
+```text
+Forgets an EHR the CDR erased, with every composition in it
+
+Usage: ferrobridge forget ehr [OPTIONS] --operator <NAME> --reason <TEXT> <EHR_ID>
+
+Arguments:
+  <EHR_ID>
+          The `ehr_id` of the EHR
+
+Options:
+      --config <PATH>
+          The TOML configuration file; unset, the product's `_CONFIG` variable names it
+
+      --operator <NAME>
+          Who asks for it, as the record of the operators' steps names them
+
+      --reason <TEXT>
+          Why, for the same record. Name no patient in it
+
+      --set <KEY=VALUE>
+          One configuration key set over the file and the environment, as `key=value`; repeatable
+
+      --confirm
+          Removes it. Without this the command says what it would remove, and changes nothing
+
+      --control-ehr <EHR_ID>
+          An EHR the CDR does hold, which shows that this is the right CDR. Needed when the bridge keeps no other EHR that the CDR still holds
+
+  -h, --help
+          Print help
+```
+
+## `ferrobridge forget composition`
+
+```text
+Forgets a composition the CDR erased, with every version of it
+
+Usage: ferrobridge forget composition [OPTIONS] --operator <NAME> --reason <TEXT> <UID>
+
+Arguments:
+  <UID>
+          The uid of its versioned object, without `::` and what follows
+
+Options:
+      --config <PATH>
+          The TOML configuration file; unset, the product's `_CONFIG` variable names it
+
+      --operator <NAME>
+          Who asks for it, as the record of the operators' steps names them
+
+      --reason <TEXT>
+          Why, for the same record. Name no patient in it
+
+      --set <KEY=VALUE>
+          One configuration key set over the file and the environment, as `key=value`; repeatable
+
+      --confirm
+          Removes it. Without this the command says what it would remove, and changes nothing
+
+      --control-ehr <EHR_ID>
+          An EHR the CDR does hold, which shows that this is the right CDR. Needed when the bridge keeps no EHR that the CDR still holds
+
+  -h, --help
+          Print help
+```
+
+## `ferrobridge forget patient`
+
+```text
+Forgets the number, the death and the patient events of a patient the patient index deleted
+
+Usage: ferrobridge forget patient [OPTIONS] --system <URI> --number-file <FILE> --operator <NAME> --reason <TEXT>
+
+Options:
+      --config <PATH>
+          The TOML configuration file; unset, the product's `_CONFIG` variable names it
+
+      --system <URI>
+          The identifier system of the number
+
+      --number-file <FILE>
+          The file that holds the number and nothing else, `-` for standard input: a number on the command line is seen by every user of the machine
+
+      --set <KEY=VALUE>
+          One configuration key set over the file and the environment, as `key=value`; repeatable
+
+      --operator <NAME>
+          Who asks for it, as the record of the operators' steps names them
+
+      --reason <TEXT>
+          Why, for the same record. Name no patient in it
+
+      --confirm
+          Removes it. Without this the command says what it would remove, and changes nothing
 
   -h, --help
           Print help

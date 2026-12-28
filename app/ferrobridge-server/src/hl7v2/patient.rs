@@ -12,8 +12,11 @@
 //! there than a missing detail. Its sender is told either way.
 //!
 //! The intake stores the events first and what is known of the patient after it, so
-//! a message sent again finds its event there and writes the missing half. No
-//! specification governs this: our own design.
+//! a message sent again finds its event there and writes the missing half. From
+//! reading what is known until both are written, the patient is claimed in every
+//! replica ([`Held`]), so of two messages at one moment the second reads what the
+//! first left. A message that failed between the two keeps its claim, which it takes
+//! up again when it is sent again. No specification governs this: our own design.
 
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Location, Message};
@@ -26,6 +29,8 @@ use crate::hl7v2::death::{self, About, Dated, Outcome, Said, Word};
 use crate::hl7v2::exchange::{Registration, Run, local};
 use crate::hl7v2::intake::{self, Given, PatientEvent};
 use crate::hl7v2::kept::sender_of;
+use crate::hl7v2::known::Sent;
+use crate::hl7v2::known::underway::{Ended, Held};
 use crate::hl7v2::visit::{read, stored};
 use crate::hl7v2::{Face, Routed, times};
 use crate::identity::claims::Claim;
@@ -189,8 +194,9 @@ impl Face {
     /// # Errors
     ///
     /// Returns [`Settled::NoDeath`] for a death the face cannot hand on or take
-    /// back, [`Settled::Unidentified`] for a patient without a number, and
-    /// [`Settled::Unstored`] when the intake or the state cannot be written.
+    /// back, [`Settled::Unidentified`] for a patient without a number,
+    /// [`Settled::PatientBusy`] while another message about the patient is being stored,
+    /// and [`Settled::Unstored`] when the intake or the state cannot be written.
     pub(super) async fn store_patient(
         &self,
         message: &Message,
@@ -209,7 +215,7 @@ impl Face {
         }
         let domains = routed.mllp().domains();
         let named = (trigger.unwrap_or(intake::Trigger::Death), &domains);
-        let mut events = match intake::events(message, bundle, named, key) {
+        let events = match intake::events(message, bundle, named, key) {
             Ok(events) => events,
             Err(_) if trigger.is_none() => {
                 return Ok(Admitted::plain(Registration::None, Outcome::Unknown));
@@ -229,12 +235,52 @@ impl Face {
             }
             _ => None,
         };
-        let (_claim, mut known) = self.known(row, run).await?;
+        let (application, facility) = sender_of(routed);
+        let sent = Sent {
+            sender: format!("{application}^{facility}"),
+            control: String::new(),
+        };
+        let held = Held::new(
+            (key.contribution(self.facade.store()), sent),
+            self.facade.store_handle(),
+            None,
+            self.order_wait,
+        );
+        let (_claim, known) = self.known(row, (&held, run)).await?;
+        let about = self.about(message, routed, visit);
+        let about = (about, trigger, recorded);
+        let admitted = self
+            .admit_patient(message, about, (events, known), (routed, run))
+            .await;
+        // What may stand in the intake without its row stays claimed, until the same
+        // message comes again or the claim is given up.
+        let ended = match admitted {
+            Err(Settled::Unstored) => Ended::Open,
+            _ => Ended::Kept,
+        };
+        held.release(ended).await;
+        admitted
+    }
+
+    /// Hands `events`, those of `message`, on to the intake with what stands of the
+    /// death of the patient, writes what is `known` of the patient then, and returns
+    /// what became of them.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Face::store_patient`].
+    async fn admit_patient(
+        &self,
+        message: &Message,
+        (about, trigger, recorded): (About, Option<intake::Trigger>, Option<Recorded>),
+        (mut events, mut known): (Vec<PatientEvent>, Option<Known>),
+        (routed, run): (&Routed, Run),
+    ) -> Result<Admitted, Settled> {
+        let visit = about.trigger;
         let mut outcome = Outcome::AsSaid;
         let mut left_out = Vec::new();
         let mut moved = false;
         if let (Some(known), Some(patient)) = (known.as_mut(), events.first_mut()) {
-            let about = self.about(message, routed, visit);
             outcome = death::decide(&mut known.next, &about, word(message, patient, recorded));
             patient.follow(known.next.death().as_ref());
             left_out = known.left_out(message, patient);
@@ -371,21 +417,31 @@ impl Face {
     /// keeps every other message about the patient waiting while it is held.
     ///
     /// Two messages about one patient at one moment are so read one after the other, and
-    /// each hands on the death the other left. A trial changes nothing and claims nothing.
+    /// each hands on the death the other left. `held` claims the patient in every replica.
+    /// One that cannot be claimed in time is not stored, so its sender sends the message
+    /// again. A trial changes nothing and claims nothing.
     async fn known(
         &self,
         key: Option<Key>,
-        run: Run,
+        (held, run): (&Held, Run),
     ) -> Result<(Claim<'_>, Option<Known>), Settled> {
         let claimed = key.iter().filter(|_| run == Run::Delivery).map(Key::claim);
         let claims = self.facade.claims();
         let claim = claims
             .claim_within(claimed.collect(), ORDER_WAIT)
             .await
-            .map_err(|_held| Settled::Unstored)?;
+            .map_err(|_held| Settled::PatientBusy)?;
         let Some(key) = key else {
             return Ok((claim, None));
         };
+        if run == Run::Delivery {
+            let client = self.facade.client();
+            let stopped = held.take(client, &key.claim(), held.latest()).await;
+            if stopped.map_err(|error| unread(&error))?.is_some() {
+                tracing::warn!("another message about the same patient is still being stored");
+                return Err(Settled::PatientBusy);
+            }
+        }
         let held = placed::read::<DeathRecord>(self.facade.store(), &key).await;
         let held = held.map_err(|error| unread(&error))?;
         let (after, stood) = held.map_or((None, DeathRecord::default()), |held| {

@@ -64,8 +64,10 @@ static BRIDGE_AUTHORIZATION: LazyLock<String> =
 
 /// Returns a harness whose facade reaches its CDR with [`BRIDGE_CREDENTIAL`]
 /// and answers search as the fixture declarations state.
-async fn credentialed() -> Result<Harness, Box<dyn Error>> {
+async fn credentialed() -> Result<(Harness, MockServer), Box<dyn Error>> {
     let cdr = MockServer::start().await;
+    let index = MockServer::start().await;
+    let settings = crate::support::served_identity(&index, settings()).await;
     Mock::given(matchers::method("GET"))
         .and(matchers::path(
             "/definition/template/adl1.4/ferrobridge.diagnoses.v1",
@@ -87,13 +89,13 @@ async fn credentialed() -> Result<Harness, Box<dyn Error>> {
             .with_basic("bridge", BRIDGE_CREDENTIAL.as_str()),
     )?;
     let store = Arc::new(MemoryStore::default());
-    let built = Facade::new(compiled, handle(&store), bridge, settings());
+    let built = Facade::new(compiled, handle(&store), bridge, settings);
     let catalog = ferrobridge_server::facade::search::load(
         std::path::Path::new(FIXTURES),
         &built.programs(),
     )?;
     let facade = Arc::new(built.with_search(catalog, Limits::default()));
-    Ok(Harness { cdr, store, facade })
+    Ok((Harness { cdr, store, facade }, index))
 }
 
 /// Returns the `Authorization` value of every request the CDR received after
@@ -170,7 +172,7 @@ async fn create_read_and_search_reach_the_cdr_with_the_bridge_credential_alone()
 -> Result<(), Box<dyn Error>> {
     let key = ec_key("k1", Algorithm::ES256);
     let issuer = Issuer::start(&[&key]).await;
-    let harness = credentialed().await?;
+    let (harness, _index) = credentialed().await?;
     let authority = authority(issuer.settings()).await;
     let resource = condition_of("p-1");
     mount_ehr(&harness.cdr).await;
@@ -230,7 +232,7 @@ async fn each_batch_entry_reaches_the_cdr_with_the_bridge_credential_alone()
 -> Result<(), Box<dyn Error>> {
     let key = ec_key("k1", Algorithm::ES256);
     let issuer = Issuer::start(&[&key]).await;
-    let harness = credentialed().await?;
+    let (harness, _index) = credentialed().await?;
     let authority = authority(issuer.settings()).await;
     let resource = condition_of("p-1");
     mount_ehr(&harness.cdr).await;

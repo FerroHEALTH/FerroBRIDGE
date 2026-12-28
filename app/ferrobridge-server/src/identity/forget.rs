@@ -1,31 +1,30 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! What the bridge keeps of a patient's number goes with the record it is
-//! kept for.
+//! What the bridge keeps of a patient goes with the record it is kept for.
 //!
-//! A number is kept to find the compositions of an undone merge again
-//! ([`crate::identity::store::Store::numbers_of`]). An erasure in the CDR
-//! reaches the bridge as a tombstone of the change feed, and every consumer
-//! of the feed is wrapped in [`Forgetting`], so the numbers go whichever
-//! consumer runs (GDPR Art 5(1)(e) and Art 17,
+//! An erasure in the CDR reaches the bridge as a tombstone of the change feed, and
+//! every consumer of the feed is wrapped in [`Forgetting`], so all that the identity
+//! map holds of it goes ([`Erased`]) whichever consumer runs (GDPR Art 5(1)(e) and Art 17,
 //! <https://eur-lex.europa.eu/eli/reg/2016/679/oj>). No specification governs
 //! how: our own design.
 
 use std::sync::Arc;
 
-use crate::change_feed::Event;
-use crate::change_feed::Ledger;
+use crate::audit::AccessLog;
 use crate::change_feed::follow::{Consumer, ConsumerError, HELD_PAGE, HeldPage};
 use crate::change_feed::missed::Missed;
-use crate::identity::store::{NumbersOf, Store};
+use crate::change_feed::{Domain, Event, Ledger, Position};
+use crate::identity::erased::Erased;
+use crate::identity::store::{Store, StoreError};
+use crate::identity_source::IdentitySource;
 
-/// What a page of held compositions is asked for with once every number was
+/// What a page of held compositions is asked for with once all the map holds was
 /// paged: the wrapped consumer's own page follows it.
 const INNER: &str = "held:";
 
-/// What a page of the compositions with a number is asked for with.
-const NUMBERS: &str = "numbers:";
+/// What a page of the compositions the map holds something of is asked for with.
+const MAP: &str = "map:";
 
 /// The RM type name of a composition in an erasure.
 const COMPOSITION: &str = "COMPOSITION";
@@ -33,37 +32,118 @@ const COMPOSITION: &str = "COMPOSITION";
 /// The RM type name of an erased EHR in an erasure.
 const EHR: &str = "EHR";
 
-/// A change-feed consumer that forgets the numbers of what an erasure names
+/// Why what the bridge keeps of something erased did not go.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ForgetError {
+    /// The identity map refused or failed it.
+    #[error("the identity map could not forget it")]
+    Map(#[from] StoreError),
+    /// The other replicas could not be told.
+    #[error("the replicas could not be told to forget the pseudonyms they keep")]
+    Answers(#[from] sqlx::Error),
+}
+
+impl From<ForgetError> for ConsumerError {
+    fn from(error: ForgetError) -> Self {
+        match error {
+            // NOTE: no specification governs this: our own design; a row that cannot be read reads no
+            // better the next time, so its erasure is parked for a person and the feed goes on.
+            ForgetError::Map(
+                StoreError::Record { .. } | StoreError::Seal { .. } | StoreError::Identifier { .. },
+            ) => Self::poisoned(error),
+            ForgetError::Map(_) | ForgetError::Answers(_) => Self::transient(error),
+        }
+    }
+}
+
+/// Forgets in `map` what is kept of what was `erased`, and on every replica the
+/// pseudonyms `source` keeps once an EHR is. `log` records each health link that ends.
+///
+/// The links end first, so none gives out an erased record while a row that cannot be
+/// read holds up the rest.
+///
+/// # Errors
+///
+/// Returns [`ForgetError`] when the map or the other replicas cannot be reached, or the
+/// map holds a row this version cannot read. A repeat finishes it.
+pub async fn forget(
+    map: &dyn Store,
+    (source, log): (Option<&IdentitySource>, Option<&AccessLog>),
+    erased: Erased<'_>,
+) -> Result<(), ForgetError> {
+    let ended = map.end_links(erased).await?;
+    if let Some(log) = log {
+        for link in &ended {
+            crate::shl::record_end(log, link).await;
+        }
+    }
+    map.forget_erased(erased).await?;
+    if let (Erased::Ehr(_), Some(source)) = (erased, source) {
+        source.forget_answers().await?;
+    }
+    Ok(())
+}
+
+/// A change-feed consumer that forgets what the bridge keeps of what an erasure names
 /// before the consumer it wraps takes the event.
 #[derive(Debug)]
 pub struct Forgetting {
     /// The consumer.
     inner: Arc<dyn Consumer>,
-    /// The identity map the numbers are kept in.
+    /// The identity map.
     map: Arc<dyn Store>,
+    /// The identity source, whose answers a replica may keep.
+    source: Option<IdentitySource>,
+    /// The access-record lane, when it is on.
+    log: Option<Arc<AccessLog>>,
 }
 
 impl Forgetting {
     /// Returns `inner`, forgetting in `map` first.
     #[must_use]
     pub fn new(inner: Arc<dyn Consumer>, map: Arc<dyn Store>) -> Self {
-        Self { inner, map }
+        Self {
+            inner,
+            map,
+            source: None,
+            log: None,
+        }
     }
 
-    /// Forgets the numbers of each composition the erasure `event` names, or
-    /// of the whole EHR.
+    /// Returns this consumer forgetting the pseudonyms `source` keeps too, once an EHR
+    /// is erased.
+    #[must_use]
+    pub fn with_source(self, source: Option<IdentitySource>) -> Self {
+        Self { source, ..self }
+    }
+
+    /// Returns this consumer recording in `log` each health link an erasure ends.
+    #[must_use]
+    pub fn with_log(self, log: Option<Arc<AccessLog>>) -> Self {
+        Self { log, ..self }
+    }
+
+    /// Forgets each composition and each party the erasure `event` names, or the whole
+    /// EHR.
     async fn forget(&self, event: &Event) -> Result<(), ConsumerError> {
+        let is_party = matches!(
+            event.position,
+            Position::Outbox {
+                domain: Domain::Party,
+                ..
+            }
+        );
         for version in &event.versions {
             let container = version.vo_id.map(|uid| uid.to_string());
-            let of = match (version.kind.as_str(), &container, &event.ehr_id) {
-                (COMPOSITION, Some(container), _) => NumbersOf::Composition(container),
-                (EHR, _, Some(ehr)) => NumbersOf::Ehr(ehr.as_str()),
+            let erased = match (version.kind.as_str(), &container, &event.ehr_id) {
+                (COMPOSITION, Some(container), _) => Erased::Composition(container),
+                (EHR, _, Some(ehr)) => Erased::Ehr(ehr.as_str()),
+                (_, Some(party), _) if is_party => Erased::Party(party),
                 _ => continue,
             };
-            self.map
-                .forget_numbers(of)
-                .await
-                .map_err(ConsumerError::transient)?;
+            let kept = (self.source.as_ref(), self.log.as_deref());
+            forget(self.map.as_ref(), kept, erased).await?;
         }
         Ok(())
     }
@@ -107,19 +187,16 @@ impl Consumer for Forgetting {
         }
         let rows = self
             .map
-            .numbered(
-                after.and_then(|after| after.strip_prefix(NUMBERS)),
-                HELD_PAGE,
-            )
+            .numbered(after.and_then(|after| after.strip_prefix(MAP)), HELD_PAGE)
             .await
             .map_err(ConsumerError::transient)?;
         // NOTE: no specification governs this: our own design; a deleted composition can be
-        // read again in an earlier version, so its number goes with an erasure alone.
+        // read again in an earlier version, so what is kept of it goes with an erasure alone.
         let page = HeldPage::of(&rows, true)?;
         Ok(HeldPage {
             next: Some(
                 page.next
-                    .map_or_else(|| String::from(INNER), |next| format!("{NUMBERS}{next}")),
+                    .map_or_else(|| String::from(INNER), |next| format!("{MAP}{next}")),
             ),
             ..page
         })
@@ -138,11 +215,12 @@ impl Consumer for Forgetting {
 mod tests {
     use std::sync::Arc;
 
-    use super::{COMPOSITION, EHR, Forgetting};
+    use super::{COMPOSITION, EHR, ForgetError, Forgetting};
     use crate::change_feed::follow::{Consumer, ConsumerError};
     use crate::change_feed::{ChangedVersion, Domain, Event, Position, Seq};
     use crate::identity::record::CompositionBinding;
-    use crate::identity::store::{MemoryStore, Store};
+    use crate::identity::store::{MemoryStore, Store, StoreError};
+    use crate::retry::Failure;
     use ihe_iti::pixm::identifier::SourceIdentifier;
 
     /// The EHR of the cases.
@@ -247,6 +325,28 @@ mod tests {
         assert_eq!(CONTAINERS.map(|one| (one.to_owned(), true)).to_vec(), held);
         let inner = consumer.held(first.next.as_deref()).await.expect("a page");
         assert_eq!((0, None), (inner.compositions.len(), inner.next));
+    }
+
+    #[test]
+    fn a_row_that_cannot_be_read_is_set_aside_and_a_store_that_is_away_is_waited_for() {
+        let sealed = StoreError::Seal {
+            source: crate::store::seal::SealError::Cipher,
+        };
+        let row = StoreError::Record {
+            key: String::from("placed visit"),
+            source: Box::new(serde::de::Error::custom("of a newer release")),
+        };
+        for unread in [sealed, row] {
+            let error = ConsumerError::from(ForgetError::Map(unread));
+            assert_eq!(Failure::Poisoned, error.failure());
+        }
+        let away = StoreError::from(sqlx::Error::PoolTimedOut);
+        for waited in [
+            ForgetError::Map(away),
+            ForgetError::Answers(sqlx::Error::PoolTimedOut),
+        ] {
+            assert_eq!(Failure::Transient, ConsumerError::from(waited).failure());
+        }
     }
 
     #[tokio::test]

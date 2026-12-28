@@ -129,12 +129,13 @@ async fn a_persons_consent_reaches_the_ehr_access_under_the_exchanged_token()
         .mount_token_endpoint(Grant::Standard, &issued, 300)
         .await;
     mount_cdr(&world).await;
+    let served = crate::support::served_identity(&world.index, settings()).await;
     let mut claims = world.person_claims();
     claims["scope"] = serde_json::json!("user/Consent.crs");
     let token = mint(&world.key, &claims);
     let authority = authority(world.trusted.clone()).await;
     let response = raw(
-        app(&world, &authority, settings())?,
+        app(&world, &authority, served)?,
         bearing(
             Request::post("/fhir/Consent")
                 .header(header::CONTENT_TYPE, "application/fhir+json")
