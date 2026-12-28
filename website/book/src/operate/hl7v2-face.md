@@ -1889,6 +1889,16 @@ such as one of two organisms, is refused as well. So is a radiology report with 
 impression and a description under each number, until such reports are stored as the
 document they are (#3201).
 
+The results of two organisms can also come with nothing that ties them, such as without any
+sub-id. The report is then stored as one list, which does not show which result is of which
+organism, and the answer has a warning (`W`) at the OBR. The record itself does not say so, and
+a correction of one result can take the place of both. Read such a culture at the laboratory.
+The warning comes when one antibiotic is answered twice in an order with `S`, `I` or `R`, or when
+one test has two codes beside such an answer or beside a number that stands twice. It does not
+come for organisms written as text without an `S`, `I` or `R` for one antibiotic of both, for two
+organisms followed by another finding before the first antibiotic, or for antibiotics in an order
+of their own that names no parent.
+
 ### Results of several lines
 
 A text result can have many lines, as a microbiology or radiology report does.

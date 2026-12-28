@@ -597,7 +597,7 @@ fn measured_at(store: &dyn Store, time: &Stated) -> Measured {
 }
 
 /// Returns what the message wrote in the field of `segment` at `position`.
-pub(super) fn written(segment: &Segment, position: usize) -> &str {
+pub(in crate::hl7v2) fn written(segment: &Segment, position: usize) -> &str {
     segment.field(position).map_or("", Field::written)
 }
 

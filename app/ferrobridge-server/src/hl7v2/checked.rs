@@ -23,7 +23,7 @@ use crate::hl7v2::exchange::local;
 use crate::hl7v2::intake::{self, Trigger};
 use crate::hl7v2::{
     Face, absent, author, collection, local_values, message_type_of, number, origin, pending,
-    remarks, spelled, status, times, units,
+    remarks, spelled, status, times, units, unsaid,
 };
 use crate::sources::document::Mllp;
 
@@ -247,6 +247,7 @@ pub(super) fn checked(
     let placed = remarks::placed(&remarks, mapped.carried());
     let mut bundle = mapped.into_bundle();
     remarks::state(&mut bundle, &remarks, &placed);
+    tally.asides.extend(unsaid::told(message));
     tally.about.carried.extend(placed);
     // An empty line of a remark says nothing that is lost.
     let empty = remarks.iter().flat_map(|remark| &remark.empty);

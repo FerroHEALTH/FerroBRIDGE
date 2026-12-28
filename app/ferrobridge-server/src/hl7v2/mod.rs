@@ -77,6 +77,7 @@ mod uncoded;
 mod undated;
 pub mod unitless;
 mod units;
+mod unsaid;
 pub mod untold;
 pub mod vaccination;
 pub mod visit;
