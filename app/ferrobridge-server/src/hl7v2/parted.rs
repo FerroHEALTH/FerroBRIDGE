@@ -15,7 +15,7 @@ use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 
 use crate::facade::ingest::Refused;
-use crate::facade::outcome::{Issue, IssueType};
+use crate::facade::outcome::IssueType;
 use crate::hl7v2::correction::bundle::{of_kind, paired};
 use crate::hl7v2::correction::held::Fault;
 use crate::hl7v2::correction::stored::RESULT;
