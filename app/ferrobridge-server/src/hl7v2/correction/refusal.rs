@@ -21,6 +21,10 @@ pub enum Why {
     ReadsOtherwise,
     /// Another device gives another value for a final result.
     OtherDevice,
+    /// A device is said to give no result while the value of another one stands.
+    ValueOfOtherDevice,
+    /// Several devices have a result of the test, and the message is about none of them.
+    WhichDevice,
     /// A final result or a correction leaves out the value that stands.
     ValueLeftOut,
     /// A test is said to give no result while a final value of it stands.
@@ -30,6 +34,8 @@ pub enum Why {
     /// A test that gave no result is said to give none again, with another comment,
     /// reference range, flag or method.
     AbsentReadsOtherwise,
+    /// A final value is dated before the message that says that the test gives no result.
+    OlderThanAbsent,
     /// A correction is dated before the message that set the result, and says
     /// something else.
     OlderCorrection,
@@ -54,7 +60,7 @@ pub enum Why {
     /// holds a final one, so the report cannot take the place of the one that stands.
     StillFinal,
     /// The result was stored and not found again in its composition, so nothing says
-    /// where the one it corrects stands.
+    /// where the one it corrects or speaks against stands.
     Unfound,
     /// A correction names another specimen than the result, and not its time.
     OtherMeasurement,
@@ -69,10 +75,12 @@ pub enum Why {
 }
 
 /// A refusal of the results of a message, at the field that shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
     /// Why.
     pub why: Why,
+    /// Where each device is named that has a value, for [`Why::WhichDevice`].
+    pub devices: Vec<String>,
     /// The segment, its place among the segments of its id, and the field.
     pub at: (&'static str, usize, usize),
 }

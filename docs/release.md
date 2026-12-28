@@ -322,7 +322,11 @@ before a real cut.
    generated configuration reference names the version in the default of
    `[operations] device_reference`, so run `cargo run -p config-reference`
    after the bump and commit `website/book/src/reference/configuration.md`;
-   the plan refuses a page left behind (`check_generated_pages`).
+   the plan refuses a page left behind (`check_generated_pages`). Then run
+   `scripts/checks/published-templates.sh --record`, which adds the templates
+   this release ships for the first time to the list of released ones; the
+   guard is red until the list names the version, and from then on none of
+   them changes under its id.
 4. **The EHDS system documents are the newest.** Move
    `docs/ehds/system-documents.env` to the newest commit of
    FerroHEALTH/FerroHEALTH that touches `website/book/src/ehds/`, with the

@@ -1,0 +1,1 @@
+- The reference range (OBX-7) and the flag (OBX-8) of a result without a value (OBX-11 `X`, or `""` in OBX-5) are no longer stored, so a test without a value does not stand as critically high. The `AA` names the fields.

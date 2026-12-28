@@ -101,7 +101,7 @@ pub(super) fn is_marked(body: &Object) -> bool {
 
 /// Quotes in the `note` of `body` each value of the record that stands in the
 /// extension [`RECORDED`] of one of its elements, once.
-pub(super) fn quote(body: &mut Object, resource_type: &str) {
+pub(crate) fn quote(body: &mut Object, resource_type: &str) {
     let has_note = SCHEMAS
         .type_named(resource_type)
         .and_then(|schema| schema.member("note"))
@@ -123,7 +123,7 @@ pub(super) fn quote(body: &mut Object, resource_type: &str) {
         let said = notes
             .iter()
             .filter_map(|note| note.get("text").and_then(Value::as_str))
-            .any(|text| text.lines().any(|held| held == line));
+            .any(|text| holds(text, &line));
         if !said {
             notes.push(Value::Object(object([("text", Value::String(line))])));
         }
@@ -153,7 +153,16 @@ fn is_said_again(texts: &[String], position: usize) -> bool {
     texts
         .iter()
         .take(position)
-        .any(|earlier| earlier.lines().any(|line| line == quote))
+        .any(|earlier| holds(earlier, quote))
+}
+
+/// Whether `text` holds the lines of `quote`, one after another.
+fn holds(text: &str, quote: &str) -> bool {
+    let (lines, quote): (Vec<&str>, Vec<&str>) = (text.lines().collect(), quote.lines().collect());
+    !quote.is_empty()
+        && lines
+            .windows(quote.len())
+            .any(|held| held == quote.as_slice())
 }
 
 /// Returns the words the extension [`RECORDED`] of `member` holds.

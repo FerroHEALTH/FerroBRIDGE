@@ -80,7 +80,9 @@ report document built on `IMAGING_REPORT_FORM`: the report becomes the
 `DiagnosticReportEuImaging` the `BundleReportEuImaging` holds beside its
 composition, and the study and the `Provenance` become entries. The caller
 lists the study in the imaging study section and writes the four sections
-`CompositionEuImaging` requires. The document's assembly writes the two
+`CompositionEuImaging` requires. The words of the report's notes stand in the sections of their kind. The
+comment, the confounding factors, the imaging quality and its description stand in the findings
+section, each under its own name, since they say how far the findings hold. The document's assembly writes the two
 categories the composition and the report require, LOINC `85430-7` and
 `Medical-Imaging`, and makes the report's performing organizations the
 composition's `Organization` authors (`dr-comp-author-org`).

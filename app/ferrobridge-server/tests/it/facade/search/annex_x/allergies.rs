@@ -637,3 +637,55 @@ async fn an_age_at_onset_is_stored_as_one_and_comes_back_in_words() -> Result<()
     assert!(back["onsetAge"].is_null(), "{back}");
     Ok(())
 }
+
+/// The statement that there are no devices, held by another entry of the same Bundle
+/// (#3520). No mapping takes a `Device` that is an entry itself, whatever it says, and a
+/// transaction is stored whole or not at all (R4 http.html §3.1.0.11): the answer names
+/// that entry, and nothing is stored.
+#[tokio::test]
+async fn a_statement_of_none_behind_another_entry_is_refused() -> Result<(), Box<dyn Error>> {
+    const DEVICE: &str = "urn:uuid:5d0c0e1c-6f0b-4b53-8f0e-0d5b3f1a3520";
+    let harness = annex_x().await?;
+    let group = group_device_use();
+    let mut statement = group.resource;
+    statement["meta"] = json!({ "profile": [group.profile] });
+    statement["device"] = json!({ "reference": DEVICE });
+    statement
+        .as_object_mut()
+        .ok_or("the statement")?
+        .remove("contained");
+    let device = json!({ "resourceType": "Device", "type": { "coding": [{
+        "system": "http://hl7.org/fhir/uv/ips/CodeSystem/absent-unknown-uv-ips",
+        "code": "no-known-devices"
+    }]}});
+    let entry = |full_url: &str, resource: &serde_json::Value| {
+        json!({
+            "fullUrl": full_url,
+            "resource": resource,
+            "request": { "method": "POST", "url": resource["resourceType"] }
+        })
+    };
+    let bundle = json!({
+        "resourceType": "Bundle",
+        "type": "transaction",
+        "entry": [
+            entry("urn:uuid:5d0c0e1c-6f0b-4b53-8f0e-0d5b3f1a3521", &statement),
+            entry(DEVICE, &device)
+        ]
+    });
+    let (status, body) = crate::facade::post_transaction(&harness, &bundle).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    let told = body["issue"].to_string();
+    assert!(
+        told.contains(DEVICE) && told.contains("no loaded mapping answers for Device"),
+        "{body}"
+    );
+    let requests = harness.cdr.received_requests().await.ok_or("recorded")?;
+    assert!(
+        !requests
+            .iter()
+            .any(|request| request.url.path().ends_with("/contribution")),
+        "nothing is stored"
+    );
+    Ok(())
+}

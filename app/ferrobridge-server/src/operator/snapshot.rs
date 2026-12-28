@@ -28,6 +28,7 @@ use crate::mappings::files::Language;
 use crate::mappings::files::Owner;
 use crate::mappings::files::Root;
 use crate::mappings::revisions::Console;
+use crate::mappings::shipped::SHIPPED_ROOT;
 
 /// The running load: the check's report, the search declaration each context
 /// answers searches with, and the console files it compiled.
@@ -284,7 +285,8 @@ impl Snapshot {
 }
 
 /// Returns how a document names `path`: its wire path under `roots`, the
-/// wire path a console file is keyed by, or its file name.
+/// wire path a console file is keyed by, the set and the file of a shipped one,
+/// or its file name.
 #[must_use]
 pub fn shown(roots: &[Root], path: &Path) -> String {
     files::wire_path_in(roots, path)
@@ -292,6 +294,10 @@ pub fn shown(roots: &[Root], path: &Path) -> String {
             path.to_str()
                 .and_then(files::Located::console)
                 .map(|located| located.wire().to_owned())
+        })
+        .or_else(|| {
+            path.starts_with(SHIPPED_ROOT)
+                .then(|| path.display().to_string())
         })
         .unwrap_or_else(|| {
             path.file_name()

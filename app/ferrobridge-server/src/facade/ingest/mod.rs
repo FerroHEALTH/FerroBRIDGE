@@ -180,6 +180,9 @@ pub enum Cause {
     BeingWritten,
     /// Another delivery of the same source is being stored.
     InFlight,
+    /// Another delivery took what this one holds, or made the record it goes into, so
+    /// nothing of it is committed.
+    TakenOver,
     /// An entry of the record holds several values where its resource takes one.
     SeveralValues,
     /// The record holds a date of death and says that the person has not died.
@@ -187,6 +190,8 @@ pub enum Cause {
     /// The record of a person or an organisation does not read as one, or holds
     /// something its resource has no form for.
     PartyUnreadable,
+    /// The CDR refuses the caller the record of a person or an organisation.
+    PartyWithheld,
     /// The CDR does not serve the template the mapping stores its entry on.
     TemplateHeld,
 }

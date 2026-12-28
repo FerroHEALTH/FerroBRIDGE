@@ -18,6 +18,7 @@
 //! No specification governs a party search beyond those rules: our own
 //! design.
 
+pub(crate) mod conditional;
 mod request;
 
 use axum::response::Response;
@@ -32,6 +33,8 @@ use openehr_its::rest::generated::query::ResultSetRow;
 use crate::cdr::CdrClient;
 use crate::facade::Facade;
 use crate::facade::handlers::write;
+use crate::facade::ingest::Cause;
+use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::party;
@@ -68,6 +71,8 @@ struct Found {
     /// What the outcome says of each party the query named and the answer does
     /// not hold.
     left_out: Vec<Issue>,
+    /// Whether the CDR refuses the caller a party that matches ([`is_withheld`]).
+    withheld: bool,
 }
 
 impl Found {
@@ -136,33 +141,29 @@ pub(super) async fn search(
     if matches!(compartment, Compartment::Patient(_)) && resource_type != "Patient" {
         return Err(crate::facade::guard::forbidden());
     }
-    let found = match request.criterion {
+    let party = (loaded, resource_type);
+    let found = find(facade, &client, party, queries, &request, &keep).await?;
+    answer(facade, resource_type, &request, &found)
+}
+
+/// Finds the parties of the type `resource_type` that `request` asks for and `keep` admits.
+async fn find(
+    facade: &Facade,
+    client: &CdrClient,
+    (loaded, resource_type): (&Loaded, &str),
+    queries: &PartyQueries,
+    request: &Request,
+    keep: &(dyn Fn(&str) -> bool + Sync),
+) -> Result<Found, Refusal> {
+    match request.criterion {
         Criterion::Id(ref id) => {
-            by_id(
-                facade,
-                &client,
-                loaded,
-                (resource_type, id),
-                &request,
-                &keep,
-            )
-            .await?
+            by_id(facade, client, loaded, (resource_type, id), request, keep).await
         }
         Criterion::Identifier(_) | Criterion::Name(_) => {
-            let aql = query_of(queries, &request)?;
-            by_query(
-                facade,
-                &client,
-                loaded,
-                resource_type,
-                &aql,
-                &request,
-                &keep,
-            )
-            .await?
+            let aql = query_of(queries, request)?;
+            by_query(facade, client, loaded, resource_type, &aql, request, keep).await
         }
-    };
-    answer(facade, resource_type, &request, &found)
+    }
 }
 
 /// Returns the configured query the criterion of `request` runs.
@@ -201,6 +202,7 @@ async fn by_query(
             more: false,
             total: Some(u64::try_from(total).unwrap_or(u64::MAX)),
             left_out: Vec::new(),
+            withheld: false,
         });
     }
     let fetch = i64::from(request.count).saturating_add(1);
@@ -216,11 +218,15 @@ async fn by_query(
         more,
         total: None,
         left_out: Vec::new(),
+        withheld: false,
     };
     for uid in &found {
         let address = format!("{resource_type}/{uid}");
-        let given = not_given::given((facade, loaded), reached, uid, &address).await?;
-        answered.take((resource_type, uid), given)?;
+        match not_given::given((facade, loaded), reached, uid, &address).await {
+            Ok(given) => answered.take((resource_type, uid), given)?,
+            Err(ref refused) if is_withheld(client, refused) => answered.withheld = true,
+            Err(refused) => return Err(refused.into()),
+        }
     }
     Ok(answered)
 }
@@ -239,12 +245,17 @@ async fn by_id(
 ) -> Result<Found, Refusal> {
     let address = format!("{resource_type}/{id}");
     let mut found = None;
+    let mut withheld = false;
     if request.offset == 0 && keep(id) && HierObjectId::new(id).is_ok() {
         let (demographic, class) = party::reach(client, loaded)?;
         found = match party::find(demographic, class, id).await {
             Ok(held) => held
                 .filter(|held| party::served(&facade.programs(), loaded, held))
                 .map(Ok),
+            Err(ref refused) if is_withheld(client, refused) => {
+                withheld = true;
+                None
+            }
             Err(refused) => Some(Err(NotGiven::of(refused, &address)?)),
         };
     }
@@ -254,6 +265,7 @@ async fn by_id(
             more: false,
             total: Some(u64::from(found.is_some())),
             left_out: Vec::new(),
+            withheld,
         });
     }
     let mut answered = Found {
@@ -261,6 +273,7 @@ async fn by_id(
         more: false,
         total: None,
         left_out: Vec::new(),
+        withheld,
     };
     if let Some(found) = found {
         let given = match found {
@@ -270,6 +283,34 @@ async fn by_id(
         answered.take((resource_type, id), given)?;
     }
     Ok(answered)
+}
+
+/// Whether `refused` is the `403` of the CDR on one party, to the caller `client` calls
+/// it for. A `403` on the bridge's own credential says nothing of the party.
+fn is_withheld(client: &CdrClient, refused: &Refused) -> bool {
+    client.on_behalf().is_some() && refused.cause() == Some(Cause::PartyWithheld)
+}
+
+/// What a caller is told whom the CDR refuses a match of a search.
+///
+/// It gives no address and no number, since either would tell the caller of a person
+/// who is shielded from them. R4 has `suppressed` for "Some information was not or
+/// might not have been returned due to business rules, consent or privacy rules, or access
+/// permission constraints"
+/// (<https://hl7.org/fhir/R4/valueset-issue-type.html>).
+const WITHHELD: &str = "the CDR refuses you one or more matches of this search, so this is not all there is. Do not register anybody again because they are not in this answer: ask a colleague who may see them";
+
+/// Returns the `403` of a search that gives nobody, since the CDR refuses the caller each
+/// match but those `left_out` names.
+///
+/// A program that counts the matches would take a `200` for "not known here" and offer to
+/// register the person again. It answers a search of one page alone: on a later page the
+/// caller has the matches before it, and an error could cost them those. No specification
+/// governs this: our own design.
+fn withheld(left_out: Vec<Issue>) -> Refusal {
+    let mut issues = vec![Issue::error(IssueType::Suppressed).diagnosing(WITHHELD)];
+    issues.extend(left_out);
+    reply::refusals(StatusCode::FORBIDDEN, &issues, &[])
 }
 
 /// Returns the searchset of what one search found.
@@ -283,6 +324,10 @@ fn answer(
     request: &Request,
     found: &Found,
 ) -> Result<Response, Refusal> {
+    let is_whole_answer = request.offset == 0 && !found.more;
+    if found.withheld && found.matches.is_empty() && is_whole_answer {
+        return Err(withheld(found.left_out.clone()));
+    }
     let base = facade.settings().base_url.as_str();
     let fingerprint = cursor::fingerprint(resource_type, &request.used);
     let cursor_at = |offset: i64| {
@@ -313,6 +358,11 @@ fn answer(
         outcome: super::issues::ignored_issues(&request.ignored)
             .into_iter()
             .chain(found.left_out.iter().cloned())
+            .chain(
+                found
+                    .withheld
+                    .then(|| Issue::warning(IssueType::Suppressed).diagnosing(WITHHELD)),
+            )
             .collect(),
     };
     tracing::info!(
@@ -321,6 +371,7 @@ fn answer(
         paged = found.more,
         counted = found.total.is_some(),
         left_out = found.left_out.len(),
+        withheld = found.withheld,
         "the party search answered"
     );
     super::searchset_reply(&envelope, &found.matches)

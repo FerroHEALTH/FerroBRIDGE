@@ -103,6 +103,7 @@ pub fn listed(
                 | Why::DeathUnread
                 | Why::DeathOfAccident
                 | Why::NoValue
+                | Why::NoValueOfDevice
                 | Why::ValueDeleted => {
                     vec![(format!("{key}/{control}"), named.join(", "))]
                 }
@@ -110,8 +111,9 @@ pub fn listed(
             };
             for (key, named) in keyed {
                 let reason = format!("{named}: {}", why.text());
-                let composition =
-                    composition.filter(|_| matches!(why, Why::NoValue | Why::ValueDeleted));
+                let is_of_one =
+                    matches!(why, Why::NoValue | Why::NoValueOfDevice | Why::ValueDeleted);
+                let composition = composition.filter(|_| is_of_one);
                 open.entry(key).or_insert((code, reason, composition));
             }
         }

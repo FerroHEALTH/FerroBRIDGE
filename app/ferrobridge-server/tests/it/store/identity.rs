@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ferrobridge_server::cdr::ids::EhrId;
 use ferrobridge_server::identity::allergy::{Allergies, Allergy};
@@ -213,6 +214,11 @@ async fn a_visit_is_found_by_its_number_and_changes_one_revision_at_a_time()
         .await?
         .ok_or("the visit is known")?;
     assert_eq!(cancelled, read.record);
+    let past = "UPDATE placed SET updated_at = now() - interval '6 minutes'";
+    sqlx::query(past).execute(store.pool()).await?;
+    let old = placed::read::<VisitRecord>(&second, &key).await?;
+    let old = old.ok_or("the visit is known")?.age;
+    assert!(old >= Duration::from_mins(6), "the store says it: {old:?}");
     let clear: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM placed \
          WHERE position(convert_to($1, 'UTF8') IN number_hmac) > 0 OR state::text LIKE '%' || $1 || '%'",
@@ -253,7 +259,7 @@ async fn a_store_of_another_derivation_or_lookup_key_refuses_start() -> Result<(
 }
 
 /// The longest a case waits for the listener.
-const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+const WAIT: Duration = Duration::from_secs(10);
 
 #[tokio::test]
 async fn one_entry_is_recorded_whole_and_its_first_record_stands() -> Result<(), Box<dyn Error>> {

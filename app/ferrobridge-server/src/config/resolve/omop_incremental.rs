@@ -29,6 +29,7 @@ pub(in crate::config) fn resolve(
             (config.cdm.is_some(), "[cdm]"),
             (
                 config.mappings.omocl.is_some()
+                    || !super::mappings::omocl_sets(config)?.is_empty()
                     || (config.operator.enabled && config.state.is_some()),
                 "[mappings] omocl",
             ),

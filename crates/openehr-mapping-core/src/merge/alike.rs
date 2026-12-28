@@ -10,6 +10,7 @@
 use serde_json::Map;
 use serde_json::Value;
 
+use super::AllowsOne;
 use super::OWN;
 use super::Unclear;
 
@@ -46,7 +47,8 @@ pub(super) fn placed<'b>(
 
 /// Returns for each node of `built` the node of `base` it is, `None` for a new
 /// one: an equal one first, in any order, then the one left over on both sides
-/// when it still says something of what it said.
+/// when it still says something of what it said. An element that the definition
+/// allows once, by `one`, is that element whatever it says.
 ///
 /// # Errors
 ///
@@ -56,6 +58,7 @@ pub(super) fn paired(
     (standing, base, built): (&[Value], &[Value], &[Value]),
     stands_as: &[Option<usize>],
     path: &str,
+    one: AllowsOne<'_>,
 ) -> Result<Vec<Option<usize>>, Unclear> {
     let several = |node: &Value| Unclear::Several {
         path: at_node(path, node),
@@ -70,7 +73,8 @@ pub(super) fn paired(
             .iter()
             .enumerate()
             .any(|(other, one)| same(one, shown) && stands(other) != stands(at));
-        if differs && built.iter().filter(alike).count() < base.iter().filter(alike).count() {
+        let left = built.iter().filter(alike).count();
+        if differs && (1..base.iter().filter(alike).count()).contains(&left) {
             return Err(several(shown));
         }
     }
@@ -104,7 +108,9 @@ pub(super) fn paired(
         match (shown.as_slice(), new.as_slice()) {
             ([], _) | (_, []) => {}
             ([at], [new])
-                if !hides(*at) || base.get(*at).is_some_and(|shown| shares(shown, sent)) =>
+                if !hides(*at)
+                    || class(sent) == "ELEMENT" && one(&at_node(path, sent))
+                    || base.get(*at).is_some_and(|shown| shares(shown, sent)) =>
             {
                 if let Some(pair) = pairs.get_mut(*new) {
                     *pair = Some(*at);

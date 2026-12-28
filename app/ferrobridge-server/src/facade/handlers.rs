@@ -23,6 +23,7 @@ mod alert;
 mod batch;
 pub(crate) mod complete;
 mod conditional;
+mod dispatch;
 mod entry_plan;
 mod narrative;
 pub(crate) mod not_given;
@@ -39,7 +40,6 @@ use axum::Extension;
 use axum::body::Bytes;
 use axum::extract::Path;
 use axum::response::Response;
-use ferrohealth_smart::resource::Compartment;
 use ferrohealth_smart::scope::Permission;
 use fhir_types::codec::Json;
 use http::HeaderMap;
@@ -49,7 +49,6 @@ use http::Uri;
 use crate::facade::Facade;
 use crate::facade::app_state;
 use crate::facade::capability;
-use crate::facade::compartment;
 use crate::facade::consent;
 use crate::facade::context::Context;
 use crate::facade::context::Entry;
@@ -86,14 +85,14 @@ pub async fn create_route(
     Path(resource_type): Path<String>,
     body: Bytes,
 ) -> Response {
-    create(entry.context(), &resource_type, &body)
+    dispatch::create(entry.context(), &resource_type, &body)
         .await
         .unwrap_or_else(Refusal::into_response)
 }
 
 /// `GET [base]/{type}?…`: search the type over its declared AQL projections.
 pub async fn search_route(entry: Entry, Path(resource_type): Path<String>) -> Response {
-    searched(entry.context(), &resource_type)
+    dispatch::searched(entry.context(), &resource_type)
         .await
         .unwrap_or_else(Refusal::into_response)
 }
@@ -115,7 +114,7 @@ pub async fn search_form_route(
             .unwrap_or_else(Refusal::into_response);
     }
     if resource_type == consent::CONSENT
-        && let Some(answer) = consent_search(cx, Some(&body)).await
+        && let Some(answer) = dispatch::consent_search(cx, Some(&body)).await
     {
         return answer;
     }
@@ -124,34 +123,12 @@ pub async fn search_form_route(
         .unwrap_or_else(Refusal::into_response)
 }
 
-/// Answers a `Consent` search, its parameters in the query and in `form`, a
-/// `POST _search` body, when it reaches the access directives
-/// ([`consent::lanes`]); `None` for one the mapped search answers alone.
-async fn consent_search(cx: Context<'_>, form: Option<&[u8]>) -> Option<Response> {
-    let mut pairs = media::query_pairs(cx.uri.query().unwrap_or_default().as_bytes());
-    if let Some(body) = form {
-        if let Err(refusal) = search::form::check_form(cx.headers) {
-            return Some(refusal.into_response());
-        }
-        pairs.extend(media::query_pairs(body));
-    }
-    let lanes = consent::lanes(cx.facade, &pairs);
-    if lanes == consent::Lanes::Mapped {
-        return None;
-    }
-    Some(
-        consent::fhir::search(cx, &pairs, lanes)
-            .await
-            .unwrap_or_else(Refusal::into_response),
-    )
-}
-
 /// `GET [base]/{type}/{id}`: read one mapped resource back out of the CDR.
 pub async fn read_route(
     entry: Entry,
     Path((resource_type, id)): Path<(String, String)>,
 ) -> Response {
-    read(entry.context(), (&resource_type, &id))
+    dispatch::read(entry.context(), (&resource_type, &id))
         .await
         .unwrap_or_else(Refusal::into_response)
 }
@@ -263,7 +240,7 @@ async fn document(
             ));
         }
     };
-    admit_existing(cx, Permission::Read, read::COMPOSITION, &id).await?;
+    dispatch::admit_existing(cx, Permission::Read, read::COMPOSITION, &id).await?;
     let client = cx.facade.client_for(cx.headers, cx.access).await?;
     let assembled = read::assembled(cx.facade, cx.access, &client, &id).await?;
     Ok(reply::formatted(
@@ -309,7 +286,7 @@ pub async fn vread_route(
     Path((resource_type, id, vid)): Path<(String, String, String)>,
 ) -> Response {
     let cx = entry.context();
-    vread(cx, (&resource_type, &id, &vid))
+    dispatch::vread(cx, (&resource_type, &id, &vid))
         .await
         .unwrap_or_else(Refusal::into_response)
 }
@@ -321,7 +298,7 @@ pub async fn update_route(
     body: Bytes,
 ) -> Response {
     let cx = entry.context();
-    update(cx, (&resource_type, &id), &body)
+    dispatch::update(cx, (&resource_type, &id), &body)
         .await
         .unwrap_or_else(Refusal::into_response)
 }
@@ -339,35 +316,26 @@ pub async fn conditional_update_route(
         .unwrap_or_else(Refusal::into_response)
 }
 
-/// `DELETE [base]/{type}/{id}` and `GET [base]/{type}/{id}/_history`, the
-/// two interactions only a party type serves, ITS-REST 1.1.0 Demographic API,
-/// DEVELOPMENT; the method tells them apart.
-///
-/// A type no party program serves is `not-supported`, and a party program
-/// loads only with `[cdr] demographic` on (no specification governs this: our
-/// own design).
-pub async fn party_only_route(
+/// `DELETE [base]/{type}/{id}`, which only a party type serves here, ITS-REST 1.1.0
+/// Demographic API, DEVELOPMENT.
+pub async fn delete_route(
     entry: Entry,
     Path((resource_type, id)): Path<(String, String)>,
-    method: http::Method,
 ) -> Response {
-    let cx = entry.context();
-    let programs = cx.facade.programs();
-    let Some(loaded) = programs.party(&resource_type) else {
-        return not_supported(&resource_type).into_response();
-    };
-    if let Err(refused) = programs.ready(loaded) {
-        return Refusal::from(refused).into_response();
-    }
-    let call = crate::facade::party::Call::new(cx, loaded);
-    let instance = (resource_type.as_str(), id.as_str());
-    if method == http::Method::DELETE {
-        crate::facade::party::write::delete(call, instance).await
-    } else {
-        crate::facade::party::read::get(call, instance, crate::facade::party::read::Get::History)
-            .await
-    }
-    .unwrap_or_else(Refusal::into_response)
+    dispatch::delete(entry.context(), (&resource_type, &id))
+        .await
+        .unwrap_or_else(Refusal::into_response)
+}
+
+/// `GET [base]/{type}/{id}/_history`, which only a party type serves, ITS-REST 1.1.0
+/// Demographic API, DEVELOPMENT.
+pub async fn history_route(
+    entry: Entry,
+    Path((resource_type, id)): Path<(String, String)>,
+) -> Response {
+    dispatch::history(entry.context(), (&resource_type, &id))
+        .await
+        .unwrap_or_else(Refusal::into_response)
 }
 
 /// `POST [base]/{type}/$validate`: the dry run that commits nothing.
@@ -390,160 +358,6 @@ pub async fn transaction_route(entry: Entry, body: Bytes) -> Response {
     Box::pin(transaction::transaction(cx, &body))
         .await
         .unwrap_or_else(Refusal::into_response)
-}
-
-/// The create interaction behind its route and a batch entry: an access directive,
-/// a party, or a resource of a health record.
-pub(crate) async fn create(
-    cx: Context<'_>,
-    resource_type: &str,
-    body: &[u8],
-) -> Result<Response, Refusal> {
-    if resource_type == consent::CONSENT && consent::directs_access(cx.facade, body) {
-        return consent::fhir::create(cx, body).await;
-    }
-    if let Some(loaded) = cx.facade.programs().party(resource_type) {
-        cx.facade.programs().ready(loaded)?;
-        return crate::facade::party::write::create(
-            crate::facade::party::Call::new(cx, loaded),
-            resource_type,
-            body,
-        )
-        .await;
-    }
-    write::create(cx, resource_type, body).await
-}
-
-/// The search interaction behind its `GET` route and a batch entry.
-pub(crate) async fn searched(cx: Context<'_>, resource_type: &str) -> Result<Response, Refusal> {
-    if resource_type == consent::CONSENT
-        && let Some(answer) = consent_search(cx, None).await
-    {
-        return Ok(answer);
-    }
-    if resource_type == endpoint::ENDPOINT && cx.facade.endpoints().is_some() {
-        return endpoint::search(cx, &[]);
-    }
-    if mhd::serves(cx.facade, resource_type) {
-        return mhd::search(cx, resource_type, &[]).await;
-    }
-    search::search_get(cx, resource_type).await
-}
-
-/// The read interaction behind its route and a batch entry: the compartment
-/// check, then the read.
-pub(crate) async fn read(
-    cx: Context<'_>,
-    (resource_type, id): (&str, &str),
-) -> Result<Response, Refusal> {
-    if resource_type == consent::CONSENT && consent::reads_access(cx.facade, id) {
-        return consent::fhir::read(cx, id).await;
-    }
-    if resource_type == endpoint::ENDPOINT && cx.facade.endpoints().is_some() {
-        return endpoint::read(cx, id);
-    }
-    if mhd::serves(cx.facade, resource_type) {
-        return mhd::read(cx, (resource_type, id)).await;
-    }
-    if let Some(loaded) = cx.facade.programs().party(resource_type) {
-        cx.facade.programs().ready(loaded)?;
-        return crate::facade::party::read::get(
-            crate::facade::party::Call::new(cx, loaded),
-            (resource_type, id),
-            crate::facade::party::read::Get::Latest,
-        )
-        .await;
-    }
-    admit_existing(cx, Permission::Read, resource_type, id).await?;
-    read::read(
-        cx.facade,
-        &cx.facade.client_for(cx.headers, cx.access).await?,
-        resource_type,
-        id,
-        cx.headers,
-        cx.uri,
-    )
-    .await
-}
-
-/// The vread interaction behind its route and a batch entry.
-pub(crate) async fn vread(
-    cx: Context<'_>,
-    (resource_type, id, vid): (&str, &str, &str),
-) -> Result<Response, Refusal> {
-    if let Some(loaded) = cx.facade.programs().party(resource_type) {
-        cx.facade.programs().ready(loaded)?;
-        return crate::facade::party::read::vread(
-            crate::facade::party::Call::new(cx, loaded),
-            (resource_type, id, vid),
-        )
-        .await;
-    }
-    admit_existing(cx, Permission::Read, resource_type, id).await?;
-    read::vread(
-        cx.facade,
-        &cx.facade.client_for(cx.headers, cx.access).await?,
-        (resource_type, id, vid),
-        cx.headers,
-        cx.uri,
-    )
-    .await
-}
-
-/// The update interaction behind its route and a batch entry.
-pub(crate) async fn update(
-    cx: Context<'_>,
-    (resource_type, id): (&str, &str),
-    body: &[u8],
-) -> Result<Response, Refusal> {
-    if let Some(loaded) = cx.facade.programs().party(resource_type) {
-        cx.facade.programs().ready(loaded)?;
-        return crate::facade::party::write::update(
-            crate::facade::party::Call::new(cx, loaded),
-            (resource_type, id),
-            body,
-        )
-        .await;
-    }
-    admit_existing(cx, Permission::Update, resource_type, id).await?;
-    write::update(cx, (resource_type, id), body).await
-}
-
-/// Checks that `access` reaches the composition the identity map binds to
-/// `resource_type`/`id`.
-///
-/// An id the map does not know passes, so the handler answers its `404` as
-/// it does for any caller.
-async fn admit_existing(
-    cx: Context<'_>,
-    permission: Permission,
-    resource_type: &str,
-    id: &str,
-) -> Result<(), Refusal> {
-    let Ok(internal) = crate::identity::FhirResourceId::new(id) else {
-        return Ok(());
-    };
-    let Some(binding) = read::binding(cx.facade, resource_type, &internal).await? else {
-        return Ok(());
-    };
-    let ehr = binding
-        .ehr(&internal)
-        .map_err(|error| read::stored_identifier(&error))?;
-    if matches!(
-        cx.access.reach(permission, resource_type),
-        Some(Compartment::Any)
-    ) {
-        return Ok(());
-    }
-    let client = cx.facade.client_for(cx.headers, cx.access).await?;
-    compartment::admit_ehr(
-        (cx.facade, cx.access),
-        &cx.facade.patients(&client, cx.access),
-        permission,
-        resource_type,
-        &ehr,
-    )
-    .await
 }
 
 /// Returns the IHE operation `uri` ends in on `resource_type`, or the

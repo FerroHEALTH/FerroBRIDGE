@@ -272,8 +272,12 @@ impl Respond for Tables {
 /// The assigning authority the stub's identifier registry holds.
 pub(crate) const REGISTERED: &str = "NORTHHOSP";
 
+/// The name the registry holds for the domain [`PATIENTS`].
+const DOMAIN_NAME: &str = "NORTH";
+
 /// Has `server` translate, hold `maps` of each table map and register
-/// [`REGISTERED`] under the testkit's patient system.
+/// [`REGISTERED`] under the testkit's patient system and [`DOMAIN_NAME`] under
+/// [`PATIENTS`].
 async fn mount_terminology(server: &MockServer, maps: u32) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path("/r4/ConceptMap"))
@@ -287,16 +291,18 @@ async fn mount_terminology(server: &MockServer, maps: u32) {
             .mount(server)
             .await;
     }
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path("/r4/NamingSystem"))
-        .and(matchers::query_param("value", REGISTERED))
-        .respond_with(terminology::naming_systems(&[(
-            REGISTERED,
-            crate::support::PATIENT_SYSTEM,
-        )]))
-        .with_priority(1)
-        .mount(server)
-        .await;
+    for named in [
+        (REGISTERED, crate::support::PATIENT_SYSTEM),
+        (DOMAIN_NAME, PATIENTS),
+    ] {
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path("/r4/NamingSystem"))
+            .and(matchers::query_param("value", named.0))
+            .respond_with(terminology::naming_systems(&[named]))
+            .with_priority(1)
+            .mount(server)
+            .await;
+    }
     for named in NAMED_SYSTEMS {
         Mock::given(matchers::method("GET"))
             .and(matchers::path("/r4/NamingSystem"))
@@ -549,8 +555,18 @@ impl Serving {
     /// given.
     async fn start_routed(
         facade: Arc<Facade>,
+        wiring: Wiring,
+        log: Option<Arc<AccessLog>>,
+    ) -> Result<Self, Box<dyn Error>> {
+        Self::start_as(facade, wiring, log, |face| face).await
+    }
+
+    /// Starts the same as `made` makes the face.
+    async fn start_as(
+        facade: Arc<Facade>,
         (listeners, routes, inbox, failures): Wiring,
         log: Option<Arc<AccessLog>>,
+        made: impl FnOnce(Face) -> Face,
     ) -> Result<Self, Box<dyn Error>> {
         let (terminology_server, terminology) = terminology_stub().await;
         let usage = Arc::new(ferrobridge_server::usage_report::window());
@@ -576,6 +592,7 @@ impl Serving {
         .with_inbox(inbox)
         .with_registration_wait(listeners.registration_wait)
         .with_failures(failures);
+        let face = made(face);
         // A configured plain listener is the one the case drives.
         let face = Arc::new(match listeners.plain {
             Some(bind) => face.on_plain(bind),
@@ -662,6 +679,8 @@ pub(crate) struct Running {
     cdr: MockServer,
     /// The facade the face writes through.
     facade: Arc<Facade>,
+    /// The state store of the facade.
+    state: Arc<MemoryStore>,
     /// The face.
     serving: Serving,
 }
@@ -803,6 +822,7 @@ impl Running {
         Ok(Self {
             cdr,
             facade,
+            state: store,
             serving,
         })
     }

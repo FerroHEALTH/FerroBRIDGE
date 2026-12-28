@@ -9,7 +9,9 @@ use ferrobridge_operator_api::etl::SweepMode;
 use ferrobridge_server::etl::report::RunReport;
 use ferrobridge_server::etl::{Retry, RunError, RunOptions, run};
 use ferrobridge_testkit::containers::{self};
-use omop_cdm::writer::input::RunId;
+use omop_cdm::ddl::SchemaName;
+use omop_cdm::writer::CdmWriter;
+use omop_cdm::writer::input::{PersonPolicy, RunId};
 use std::collections::BTreeSet;
 use std::error::Error;
 
@@ -362,5 +364,43 @@ async fn a_run_in_another_zone_is_refused_and_writes_nothing() -> Result<(), Box
         "{refused:?}"
     );
     assert_eq!(before, dump(&harness.postgres).await?);
+    Ok(())
+}
+
+/// CDM v5.4 `person.year_of_birth` drops a person with none, so the default
+/// policy writes nothing for them, and the report opens with that.
+#[tokio::test]
+async fn a_run_over_persons_without_a_source_opens_with_the_setting() -> Result<(), Box<dyn Error>>
+{
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut harness = harness().await?;
+    harness.writer = CdmWriter::connect(
+        harness.postgres.url(),
+        SchemaName::new("cdm")?,
+        SchemaName::new("ferrobridge")?,
+        PersonPolicy::Existing,
+    )
+    .await?
+    .in_time_zone("UTC");
+    let report = run_once(&mut harness, &MAP_ALL, false, false, "run-1").await?;
+    assert_eq!(3, report.without_person, "{report}");
+    assert_eq!(3, report.compositions.refused, "{report}");
+    let text = report.to_string();
+    let first: Vec<&str> = text.lines().take(3).collect();
+    assert_eq!(
+        Some(&["run run-1", "NOTHING WAS WRITTEN."][..]),
+        first.get(..2)
+    );
+    let why = first.get(2).ok_or("a third line")?;
+    assert!(
+        why.starts_with("3 compositions") && why.contains("[cdm] person_policy"),
+        "{why}"
+    );
+    assert_eq!(
+        0,
+        count(&harness.postgres, "SELECT count(*) FROM cdm.measurement").await?
+    );
     Ok(())
 }

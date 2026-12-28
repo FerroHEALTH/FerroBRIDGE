@@ -8,7 +8,8 @@
 //! governs how a receiver finds a result again: our own design.
 
 use super::answer::{DATE_ALONE, STORED_BESIDE};
-use super::plan::{self, Said, is_apart, is_sent_again};
+use super::devices::is_apart;
+use super::plan::{self, Said, is_sent_again};
 use super::refusal::{Unsettled, Why};
 use super::sent::Sent;
 use crate::hl7v2::times;
@@ -168,10 +169,12 @@ pub(super) const fn why(refusal: plan::Refusal) -> Why {
         plan::Refusal::TakenAway => Why::TakenAway,
         plan::Refusal::ReadsOtherwise => Why::ReadsOtherwise,
         plan::Refusal::OtherDevice => Why::OtherDevice,
+        plan::Refusal::ValueOfOtherDevice => Why::ValueOfOtherDevice,
         plan::Refusal::ValueLeftOut => Why::ValueLeftOut,
         plan::Refusal::ValueStands => Why::ValueStands,
         plan::Refusal::AbsentWithValue => Why::AbsentWithValue,
         plan::Refusal::AbsentReadsOtherwise => Why::AbsentReadsOtherwise,
+        plan::Refusal::OlderThanAbsent => Why::OlderThanAbsent,
         plan::Refusal::OlderCorrection => Why::OlderCorrection,
     }
 }

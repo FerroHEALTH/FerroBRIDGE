@@ -15,10 +15,14 @@
 
 pub(in crate::hl7v2) mod allergies;
 mod allergy_apart;
+mod allergy_held;
+mod allergy_latest;
 mod allergy_rows;
 mod allergy_terms;
 pub(super) mod allergy_words;
 pub(super) mod answer;
+pub(super) mod beside;
+mod claimed;
 mod documents;
 pub mod doses;
 mod numbers;
@@ -31,22 +35,25 @@ use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Location, Message, Segment};
 use fhir_types::codec::Value;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
 
 use self::allergies::Place;
 use self::allergy_rows::Rows;
 use self::allergy_words::Word;
+use self::beside::{Beside, Twice};
 use self::doses::{Doubt, Known, Said, Sign, judge};
 use self::numbers::Numbers;
 use self::open::{Changed, Open};
+use self::underway::Of;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
 use crate::facade::ingest::{
-    Cause, Ingest, Ingested, Provenance, Refused, UnmappedEntries, Update,
+    Cause, Committed, Ingest, Ingested, Provenance, Refused, UnmappedEntries, Update,
 };
 use crate::facade::outcome::Issue;
 use crate::hl7v2::correction::bundle::of_kind;
-use crate::hl7v2::correction::stored::ORDER_WAIT;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::said::digest;
 use crate::identity::FhirResourceId;
@@ -92,6 +99,16 @@ pub enum Why {
     Unfinished,
 }
 
+/// A message, as its sender and the number it has there name it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sent {
+    /// The sending application and facility of its route (MSH-3, MSH-4).
+    pub sender: String,
+    /// Its number (MSH-10).
+    pub control: String,
+}
+
 /// A refusal of a message, at the field that shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
@@ -99,15 +116,21 @@ pub struct Refusal {
     pub why: Why,
     /// The field.
     pub at: Location,
+    /// The earlier message it waits for, when that one is known.
+    pub earlier: Option<Sent>,
     /// What the failures queue lists in place of the message.
     pub open: Vec<Open>,
 }
 
 impl Refusal {
     /// Returns the refusal for `why`, shown by the field `at`.
-    const fn new(why: Why, at: Location) -> Self {
-        let open = Vec::new();
-        Self { why, at, open }
+    pub(in crate::hl7v2) const fn new(why: Why, at: Location) -> Self {
+        Self {
+            why,
+            at,
+            earlier: None,
+            open: Vec::new(),
+        }
     }
 }
 
@@ -143,6 +166,8 @@ pub enum Note {
     Parent,
     /// The number of the document names one of another patient too.
     OtherPatient,
+    /// It is stored although an earlier message may have brought it too.
+    Beside,
     /// The vaccination may be one the record holds.
     Unsure,
     /// Another vaccination of the same vaccine stands beside it, and one of the
@@ -176,8 +201,24 @@ pub enum Note {
 struct New<R> {
     /// The `fullUrl` of its entry.
     url: String,
+    /// The field that shows it.
+    at: Location,
     /// What to remember.
     record: R,
+    /// Why it may stand in the record twice, when it may.
+    beside: Option<Beside>,
+}
+
+impl<R> New<R> {
+    /// Returns where `ingested` stored it, and tells in `twice` when it may stand twice.
+    fn stored<'i>(&self, ingested: &'i Ingested, twice: &mut Vec<Twice>) -> Option<&'i Committed> {
+        let one = ingested
+            .committed()
+            .find(|entry| entry.full_url == self.url)?;
+        let beside = self.beside.as_ref();
+        twice.extend(beside.map(|beside| beside.told(self.at.clone(), "", one)));
+        Some(one)
+    }
 }
 
 /// What of a message the record holds already.
@@ -222,6 +263,8 @@ pub(in crate::hl7v2) struct About<'a> {
     pub(in crate::hl7v2) sender: (&'a str, &'a str),
     /// What it holds in every replica.
     pub(in crate::hl7v2) underway: &'a underway::Held,
+    /// Until when it waits for other messages at most.
+    pub(in crate::hl7v2) latest: Instant,
     /// The allergies it brings that a mapping takes.
     pub(in crate::hl7v2) allergies: &'a [Place],
     /// The rule for an entry no mapping takes.
@@ -333,48 +376,6 @@ async fn row<R: Record + Default>(
 }
 
 impl<'f> Settling<'f> {
-    /// Claims `names` for the message in every replica, unless it is only tried.
-    /// It waits for another message that holds one of them, [`ORDER_WAIT`] at
-    /// most.
-    async fn claim(
-        &mut self,
-        (facade, underway): (&'f Facade, &underway::Held),
-        names: BTreeSet<String>,
-        run: Run,
-        at: &Location,
-    ) -> Result<(), Unsettled> {
-        if run == Run::Trial {
-            return Ok(());
-        }
-        self.claim_here(facade, names.clone(), run, at).await?;
-        for name in &names {
-            if let Some(why) = underway.take(facade, name).await? {
-                return Err(Unsettled::Refused(Box::new(Refusal::new(why, at.clone()))));
-            }
-        }
-        Ok(())
-    }
-
-    /// Claims `names` for the message in this replica alone, unless it is only tried.
-    async fn claim_here(
-        &mut self,
-        facade: &'f Facade,
-        names: BTreeSet<String>,
-        run: Run,
-        at: &Location,
-    ) -> Result<(), Unsettled> {
-        if run == Run::Trial {
-            return Ok(());
-        }
-        let claim = facade
-            .claims()
-            .claim_within(names, ORDER_WAIT)
-            .await
-            .map_err(|_held| Unsettled::Refused(Box::new(Refusal::new(Why::Busy, at.clone()))))?;
-        self.claims.push(claim);
-        Ok(())
-    }
-
     /// Holds each vaccination of the message against those the record of the
     /// patient has.
     async fn vaccinations(
@@ -386,6 +387,7 @@ impl<'f> Settling<'f> {
             bundle,
             sender,
             underway,
+            latest,
             ..
         }: About<'_>,
         run: Run,
@@ -413,17 +415,20 @@ impl<'f> Settling<'f> {
             PATIENT,
             patient.map(ferrobridge_hl7v2::parse::Field::written),
         );
-        let claimed = BTreeSet::from([format!("{PATIENT}/{patient}")]);
-        self.claim((facade, underway), claimed, run, &first_one)
+        let mut claimed = BTreeSet::from([format!("{PATIENT}/{patient}")]);
+        let until = (run, latest);
+        self.claim((facade, underway), &claimed, until, &first_one)
             .await?;
+        // Another sender can write the number otherwise, so the record is claimed too.
+        underway.follow(Of::Vaccinations);
         // The message it waited for may have made the record of the patient.
         let ehrs = ehrs_of(ingest, bundle, run).await?;
         let keys: Vec<Key> = ehrs
             .iter()
             .map(|ehr| Key::of_ehr::<Vaccinations>(facade.store(), ehr))
             .collect();
-        let claimed = keys.iter().map(Key::claim).collect();
-        self.claim((facade, underway), claimed, run, &first_one)
+        let of_ehrs = keys.iter().map(Key::claim).collect();
+        self.claim((facade, underway), &of_ehrs, until, &first_one)
             .await?;
         let mut held = BTreeMap::new();
         for key in &keys {
@@ -433,6 +438,12 @@ impl<'f> Settling<'f> {
         let (mut here, mut away) = (Standing::of(held), Standing::of(away));
         for (one, entry) in said.iter().zip(&entries) {
             self.hold((one, &said), *entry, (&mut here, &mut away));
+        }
+        claimed.extend(of_ehrs);
+        let let_go = underway.let_go(&claimed);
+        for new in &mut self.doses {
+            let entry = entries.iter().find(|(_, url, _)| *url == new.url);
+            new.beside = entry.and_then(|(_, _, resource)| Beside::those(&let_go, resource));
         }
         Ok(())
     }
@@ -492,7 +503,9 @@ impl<'f> Settling<'f> {
         self.note_open(one, known, resource);
         self.doses.push(New {
             url: url.to_owned(),
+            at: Location::segment("RXA", one.sequence).with_field(5),
             record: one.dose.clone(),
+            beside: None,
         });
     }
 
@@ -595,34 +608,38 @@ impl<'f> Settling<'f> {
     /// Returns [`StoreError`] when a row cannot be written.
     pub async fn record_alone(&mut self, facade: &Facade) -> Result<bool, StoreError> {
         std::mem::take(&mut self.allergies)
-            .record(facade, None)
+            .record(facade, None, &mut Vec::new())
             .await
     }
 
     /// Remembers where `ingested` stored the documents, the vaccinations and the
-    /// allergies of the message, and the numbers it brings for those that stand.
+    /// allergies of the message, and the numbers it brings for those that stand. Tells in
+    /// `twice` what of it may stand in the record twice.
     ///
     /// Answers `false` when another replica changed one of the rows meanwhile.
     ///
     /// # Errors
     ///
     /// Returns [`StoreError`] when a row cannot be read or written.
-    pub async fn record(self, facade: &Facade, ingested: &Ingested) -> Result<bool, StoreError> {
+    pub(in crate::hl7v2) async fn record(
+        self,
+        facade: &Facade,
+        ingested: &Ingested,
+        twice: &mut Vec<Twice>,
+    ) -> Result<bool, StoreError> {
         if !self.number(facade).await? {
             return Ok(false);
         }
         // The claims are held until the rows are written.
         let _claims = self.claims;
-        if !self.allergies.record(facade, Some(ingested)).await? {
+        let recorded = self.allergies.record(facade, Some(ingested), twice).await?;
+        if !recorded {
             return Ok(false);
         }
-        let id_of = |url: &str| {
-            let entry = ingested.committed().find(|entry| entry.full_url == url)?;
-            Some(entry.id.as_str().to_owned())
-        };
         if let Some((key, new)) = self.document
-            && let Some(id) = id_of(&new.url)
+            && let Some(one) = new.stored(ingested, twice)
         {
+            let id = one.id.as_str().to_owned();
             let (after, mut held) = row::<Documents>(facade, &key).await?;
             held.documents.retain(|document| document.reference != id);
             held.documents.push(Document {
@@ -637,9 +654,9 @@ impl<'f> Settling<'f> {
             .doses
             .into_iter()
             .filter_map(|new| {
-                let immunization = id_of(&new.url)?;
+                let one = new.stored(ingested, twice)?;
                 Some(Dose {
-                    immunization,
+                    immunization: one.id.as_str().to_owned(),
                     ..new.record
                 })
             })

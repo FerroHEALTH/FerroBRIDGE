@@ -6,13 +6,7 @@
 //! `POST [base]/Task`, `GET [base]/Task/[id]`, and the search by `patient`,
 //! `status` and `code` (FHIR R4 `http.html`, `task.html#search`).
 
-use std::sync::Arc;
-
-use axum::body::Bytes;
-use axum::extract::Path;
-use axum::extract::State;
 use axum::response::Response;
-use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::resource::Compartment;
 use ferrohealth_smart::scope::Permission;
 use fhir_search::escape::split;
@@ -20,11 +14,10 @@ use fhir_search::escape::unescape;
 use fhir_search::token::System;
 use fhir_search::token::Token;
 use fhir_types::r4::codeable_concept::CodeableConcept;
-use http::HeaderMap;
 use http::StatusCode;
-use http::Uri;
 
 use crate::facade::Facade;
+use crate::facade::context::Context;
 use crate::facade::handlers::Body;
 use crate::facade::handlers::guard;
 use crate::facade::launch_task::CODE;
@@ -62,19 +55,13 @@ const TASK_STATUS: &str = "http://hl7.org/fhir/task-status";
 /// Returns the media refusals, the refusals of [`profile::read`], the `403`
 /// of a token that does not reach the `Task`'s patient, and a `500` when the
 /// store fails.
-pub async fn create(
-    State(facade): State<Arc<Facade>>,
-    access: Access,
-    headers: HeaderMap,
-    uri: Uri,
-    body: Bytes,
-) -> Result<Response, Refusal> {
-    let store = store(&facade)?;
-    guard(&headers, &uri, Body::Present)?;
-    let task = profile::read(&body)?;
+pub async fn create(cx: Context<'_>, body: &[u8]) -> Result<Response, Refusal> {
+    let store = store(cx.facade)?;
+    guard(cx.headers, cx.uri, Body::Present)?;
+    let task = profile::read(body)?;
     admit(
-        &facade,
-        &access,
+        cx.facade,
+        cx.access,
         Permission::Create,
         task.patient.as_deref(),
     )?;
@@ -83,9 +70,9 @@ pub async fn create(
         .await
         .map_err(|error| store_refusal(&error))?;
     Ok(answer(
-        &facade,
+        cx.facade,
         StatusCode::CREATED,
-        &headers,
+        cx.headers,
         Written {
             resource_type: TASK,
             resource: &created,
@@ -100,17 +87,11 @@ pub async fn create(
 /// # Errors
 /// Returns `404` for an id never issued, the `403` of a token that does not
 /// reach the `Task`'s patient, and a `500` when the store fails.
-pub async fn read(
-    State(facade): State<Arc<Facade>>,
-    access: Access,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Result<Response, Refusal> {
-    let store = store(&facade)?;
-    guard(&headers, &uri, Body::Absent)?;
+pub async fn read(cx: Context<'_>, id: &str) -> Result<Response, Refusal> {
+    let store = store(cx.facade)?;
+    guard(cx.headers, cx.uri, Body::Absent)?;
     let held = store
-        .get(TASK, &id)
+        .get(TASK, id)
         .await
         .map_err(|error| store_refusal(&error))?;
     let Some(Held::Live { version, resource }) = held else {
@@ -120,11 +101,16 @@ pub async fn read(
         ));
     };
     let task = profile::read(&encoded(&resource)?)?;
-    admit(&facade, &access, Permission::Read, task.patient.as_deref())?;
+    admit(
+        cx.facade,
+        cx.access,
+        Permission::Read,
+        task.patient.as_deref(),
+    )?;
     Ok(answer(
-        &facade,
+        cx.facade,
         StatusCode::OK,
-        &headers,
+        cx.headers,
         Written {
             resource_type: TASK,
             resource: &resource,

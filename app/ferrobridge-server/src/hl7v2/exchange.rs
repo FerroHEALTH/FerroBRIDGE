@@ -381,8 +381,8 @@ impl Face {
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
     /// [`Settled::Results`] for a status that comes without its result,
-    /// [`Settled::Status`] for a result that is still to come and holds a value and
-    /// for a report without a status,
+    /// [`Settled::Status`] for a result that is still to come or cannot be obtained and
+    /// holds a value and for a report without a status,
     /// [`Settled::DocumentEvent`] for a document message that brings no new
     /// document,
     /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
@@ -415,7 +415,9 @@ impl Face {
         }
         let zone = mllp.zone();
         let zones = Zones::of(message, local(zone.as_ref()));
-        if let Some(fault) = status::pending_with_value(message, &zones) {
+        if let Some(fault) = status::pending_with_value(message, &zones)
+            .or_else(|| status::absent_with_value(message, &zones))
+        {
             return Err(Settled::Status(fault));
         }
         if let Some(fault) = status::reports_unstated(message)
@@ -487,9 +489,7 @@ impl Face {
         if !checked.lost.is_empty() {
             return Err(Settled::Lost(std::mem::take(&mut checked.lost)));
         }
-        if !checked.valueless.is_empty() {
-            status::leave_out_units(&mut checked.bundle);
-        }
+        status::leave_out_units(&mut checked.bundle);
         let bundle = &mut checked.bundle;
         if mllp.profiles.is_empty() {
             let shipped = messages::profiles(&self.facade.programs());
@@ -532,7 +532,7 @@ impl Face {
         let taken = Box::pin(self.taken(delivery, (&ready, visit), &client, &mut tally));
         let settled = taken.await;
         let ended = Ended::of(&settled);
-        ready.underway.release(&self.facade, ended).await;
+        self.finished(&ready, ended).await;
         (settled, tally)
     }
 
@@ -659,6 +659,11 @@ impl Face {
         let carried = &tally.about.carried;
         let allergies = known::allergies::brought(message, carried, &mut bundle, translator);
         let allergies = Box::pin(allergies).await?;
+        let (application, facility) = sender_of(routed);
+        let sent = known::Sent {
+            sender: format!("{application}^{facility}"),
+            control: control.as_str().to_owned(),
+        };
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
@@ -670,8 +675,10 @@ impl Face {
         let ready = Ready {
             bundle,
             underway: Held::new(
-                key.contribution(self.facade.store()),
+                (key.contribution(self.facade.store()), sent),
                 self.facade.store_handle(),
+                self.failures.clone(),
+                self.order_wait,
             ),
             provenance: Provenance::Message {
                 item: SourceItem::message(control, message_type),

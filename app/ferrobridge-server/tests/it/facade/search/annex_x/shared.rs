@@ -109,6 +109,15 @@ impl Answered {
         );
     }
 
+    /// Returns the body of the answer.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    pub(super) const fn body(&self) -> &serde_json::Value {
+        &self.body
+    }
+
     /// Returns the composition the update committed.
     #[expect(
         clippy::disallowed_types,
@@ -199,6 +208,24 @@ pub(super) async fn sent_over(
     group: Group,
     change: impl FnOnce(&mut serde_json::Value),
 ) -> Result<Answered, Box<dyn Error>> {
+    sent_preferring(
+        "return=representation",
+        (caller, harness, stood, group),
+        change,
+    )
+    .await
+}
+
+/// [`sent_over`] with the return preference `prefer`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(super) async fn sent_preferring(
+    prefer: &str,
+    (caller, harness, stood, group): (Caller, Harness, serde_json::Value, Group),
+    change: impl FnOnce(&mut serde_json::Value),
+) -> Result<Answered, Box<dyn Error>> {
     mount_rows(&harness.cdr, &[entry_row(&stood, group.archetype)?]).await;
     mount_read(&harness.cdr, VERSION_ONE, &stood).await;
     wiremock::Mock::given(wiremock::matchers::method("PUT"))
@@ -227,6 +254,7 @@ pub(super) async fn sent_over(
     resource["id"] = serde_json::json!(id);
     let request = Request::put(format!("/fhir/{kind}/{id}"))
         .header(header::CONTENT_TYPE, "application/fhir+json")
+        .header("prefer", prefer)
         .body(Body::from(resource.to_string()))?;
     let (status, body) = caller.send(&harness, kind, request).await?;
     Ok(Answered {

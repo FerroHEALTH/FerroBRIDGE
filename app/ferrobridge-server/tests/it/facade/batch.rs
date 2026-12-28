@@ -348,13 +348,14 @@ async fn an_entry_without_a_request_refuses_the_whole_batch() -> Result<(), Box<
 #[tokio::test]
 async fn an_entry_of_an_interaction_the_server_does_not_declare_answers_its_route_status()
 -> Result<(), Box<dyn Error>> {
-    // The CapabilityStatement declares no delete, and no route answers
-    // history, so each entry answers what its route would.
+    // Only a party has a delete and a history, and no route has a PATCH, so each entry
+    // answers what its route would.
     let harness = harness().await;
     let (status, body) = post_transaction(
         &harness,
         &batch_of(&[
             entry("DELETE", "Condition/c-1", None),
+            entry("PATCH", "Condition/c-1", None),
             entry("GET", "Condition/c-1/_history", None),
             entry("GET", "Condition/c-unknown", None),
             entry("GET", "http://elsewhere.invalid/fhir/Condition/c-1", None),
@@ -364,6 +365,7 @@ async fn an_entry_of_an_interaction_the_server_does_not_declare_answers_its_rout
     assert_eq!(StatusCode::OK, status, "{body}");
     assert_eq!(
         vec![
+            "404 Not Found",
             "405 Method Not Allowed",
             "404 Not Found",
             "404 Not Found",
@@ -372,10 +374,14 @@ async fn an_entry_of_an_interaction_the_server_does_not_declare_answers_its_rout
         statuses(&body),
         "{body}"
     );
-    assert_eq!(
-        Some("not-supported"),
-        first_issue(&body["entry"][0]["response"]["outcome"])["code"].as_str()
-    );
+    for refused in [0, 1, 2] {
+        let outcome = &body["entry"][refused]["response"]["outcome"];
+        assert_eq!(
+            Some("not-supported"),
+            first_issue(outcome)["code"].as_str(),
+            "{refused}: {body}"
+        );
+    }
     Ok(())
 }
 

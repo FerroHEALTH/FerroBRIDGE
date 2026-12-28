@@ -6,16 +6,19 @@
 //! A value the record holds in words, where FHIR R4 takes codes alone, goes out
 //! as a line of the `note` ([`crate::facade::handlers::subset`],
 //! [`fhirconnect::engine::library::quoted`]). An update that brings the line
-//! back says nothing new: the line is no comment of anybody, and the value
-//! stands where it stood unless the resource states another one. So the line is
-//! taken out before the resource is mapped, and the value is put back into the
-//! entry afterwards. The certainty and the status of a problem are one element of a
-//! `Condition`, and so are the parts that say how it stands ([`STANDS_FOR`]), so a
-//! `verificationStatus` or a `clinicalStatus` that the standing version does not
-//! give replaces all of its own. A line that is no quote of the standing version is what a
-//! person wrote, and stays. The onset of an allergy that is held as a duration is quoted
-//! by its own element ([`ONSET`]), and comes back the same way. No specification governs
-//! it: our own design.
+//! back says nothing new: the line is no comment of anybody, so it is taken out before
+//! the resource is mapped. A program that shows no notes sends none back, and nobody
+//! reads that as a word on an illness. So every value the standing version quotes stays
+//! where it stood, note or no note, unless the resource states another one in its own
+//! element: it is put back into the entry afterwards.
+//!
+//! The certainty and the status of a problem are one element of a `Condition`, and so are
+//! the parts that say how it stands ([`STANDS_FOR`]), so a `verificationStatus` or a
+//! `clinicalStatus` that the standing version does not give replaces all of its own, and
+//! the answer names each. A new `active` takes the date of resolution out with them. A line
+//! that is no quote of the standing version is what a person wrote, and stays. The onset of an allergy that is held as a duration is given in its own
+//! element ([`ONSET`]), which every program shows, so it stays when it comes back and goes
+//! when it does not. No specification governs it: our own design.
 
 #![expect(
     clippy::disallowed_types,
@@ -30,6 +33,9 @@ use fhir_types::codec::Value;
 use fhirconnect::engine::library::onset;
 use fhirconnect::engine::library::quoted;
 use fhirconnect::engine::library::quoted::Quoting;
+use fhirconnect::engine::outcome::Location;
+use fhirconnect::engine::outcome::Loss;
+use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::traverse::functions::Datum;
 use fhirconnect::engine::traverse::functions::Ports;
 use fhirconnect::engine::traverse::functions::SELF_PORT;
@@ -46,6 +52,7 @@ use super::merge::node_id;
 use super::merge::unnamed;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
+use crate::facade::handlers::subset;
 use crate::facade::handlers::subset::QUOTED;
 use crate::facade::handlers::subset::RECORDED;
 use crate::facade::ingest::Ingest;
@@ -65,7 +72,7 @@ const STANDS_FOR: [(&str, &[Quoting]); 2] = [
         &[quoted::DIAGNOSTIC_CERTAINTY, quoted::DIAGNOSTIC_STATUS],
     ),
     (
-        "clinicalStatus",
+        CLINICAL_STATUS,
         &[
             quoted::RESOLUTION_PHASE,
             quoted::REMISSION_STATUS,
@@ -75,6 +82,9 @@ const STANDS_FOR: [(&str, &[Quoting]); 2] = [
         ],
     ),
 ];
+
+/// The element of a `Condition` that says how the illness stands.
+const CLINICAL_STATUS: &str = "clinicalStatus";
 
 /// The element that quotes an onset the record holds as a duration
 /// ([`onset::QUOTED_DURATION`]).
@@ -108,6 +118,14 @@ impl Quote {
             .iter()
             .find(|(_, values)| values.iter().any(|value| value.about == self.name))
             .map(|&(element, _)| element)
+    }
+
+    /// Returns what is said of it when `element` of the `resource_type` has a new value,
+    /// which it does not stand beside.
+    fn replaced_by(&self, resource_type: &str, element: &str) -> Warning {
+        let about = self.name.clone();
+        let at = Location::default().with_fhir(format!("{resource_type}.{element}"));
+        Warning::new(Loss::Replaced { about }, at)
     }
 }
 
@@ -157,8 +175,12 @@ pub(in crate::facade::ingest) fn without(
 
 impl Ingest<'_> {
     /// Returns the composition of `sent` with each value of the entry `target` of
-    /// `standing` whose quote was taken out of the resource, where the resource states
-    /// no other one; `None` when no quote was.
+    /// `standing` that the standing resource quotes, where the resource states no other
+    /// one, with what is said of each that another one took the place of; `None` when
+    /// there is none to put back or to name.
+    ///
+    /// A quote counts when a reader is given it in a note, whether it was sent back or not,
+    /// and one in [`ONSET`] when it was sent back.
     ///
     /// # Errors
     ///
@@ -170,19 +192,34 @@ impl Ingest<'_> {
         program: &Loaded,
         (standing, target): (&CanonicalComposition, &Entry),
         sent: Sent<'_>,
-    ) -> Result<Option<CanonicalComposition>, Refused> {
-        let taken = |quote: &Quote| sent.quoted.contains(&quote.line);
-        let Some(stood) = target.item(standing).filter(|_| !sent.quoted.is_empty()) else {
+    ) -> Result<Option<(CanonicalComposition, Vec<Warning>)>, Refused> {
+        let Some(stood) = target.item(standing) else {
             return Ok(None);
         };
         let quotes = quotes(program.program(), stood);
-        let mut said = BTreeMap::new();
+        if quotes.is_empty() {
+            return Ok(None);
+        }
+        let resource_type = program.program().resource().as_str();
+        let read = self.readable(program, &target.isolate(standing)).await?;
+        let mut shown = read.as_ref().and_then(Value::as_object).cloned();
+        let shown = shown.as_mut().map_or_default(|shown| {
+            subset::quote(shown, resource_type);
+            take_out(
+                shown,
+                &quotes.iter().map(|quote| quote.line.clone()).collect(),
+            )
+        });
+        let counts =
+            |quote: &Quote| sent.quoted.contains(&quote.line) || shown.contains(&quote.line);
+        if !quotes.iter().any(counts) {
+            return Ok(None);
+        }
+        let mut spoken = BTreeMap::new();
         for (element, _) in STANDS_FOR {
-            let is_quoted = |quote: &Quote| quote.stated_by() == Some(element) && taken(quote);
+            let is_quoted = |quote: &Quote| quote.stated_by() == Some(element) && counts(quote);
             if quotes.iter().any(is_quoted) {
-                let alone = target.isolate(standing);
-                let stated = self.said(program, &alone, (sent.document, element)).await?;
-                said.insert(element, stated);
+                spoken.insert(element, said(read.as_ref(), (sent.document, element)));
             }
         }
         let entry = engine::entry::entry_of(program.program(), program.index(), sent.built)?;
@@ -192,41 +229,63 @@ impl Ingest<'_> {
         }) else {
             return Ok(None);
         };
-        for quote in &quotes {
-            let stated = quote.stated_by().and_then(|element| said.get(element));
-            let stays = match stated {
-                Some(Said::AsRead) => true,
-                Some(Said::Another) => false,
-                Some(Said::Unstated) | None => taken(quote),
-            };
-            if stays {
-                restore(&mut item, stood, quote)?;
+        let is_there_now = is_newly_active(read.as_ref(), sent.document);
+        let mut replaced = Vec::new();
+        for quote in quotes.iter().filter(|quote| counts(quote)) {
+            let element = quote.stated_by();
+            match element.and_then(|element| Some((element, spoken.get(element)?))) {
+                Some((element, Said::Another)) => {
+                    replaced.push(quote.replaced_by(resource_type, element));
+                }
+                None if is_there_now
+                    && quote.name == quoted::RESOLUTION_DATE.about
+                    && nodes(&item, &quote.path).is_empty() =>
+                {
+                    replaced.push(quote.replaced_by(resource_type, CLINICAL_STATUS));
+                }
+                Some((_, Said::AsRead | Said::Unstated)) | None => {
+                    restore(&mut item, stood, quote)?;
+                }
             }
         }
-        Ok(entry.replaced(sent.built, item))
+        let built = entry.replaced(sent.built, item);
+        Ok(built.map(|built| (built, replaced)))
     }
+}
 
-    /// Returns what the `document` of an update says in `element`, against what its
-    /// entry in `standing`, which holds no other one, reads as.
-    async fn said(
-        &self,
-        program: &Loaded,
-        standing: &CanonicalComposition,
-        (document, element): (&Value, &str),
-    ) -> Result<Said, Refused> {
-        let Some(stated) = document.get(element) else {
-            return Ok(Said::Unstated);
-        };
-        let read = self.readable(program, standing).await?;
-        let given = read.as_ref().and_then(|read| read.get(element));
-        let (stated, given) = (codings(stated), given.map_or_default(codings));
-        let is_as_read = !given.is_empty() && given.iter().all(|one| stated.contains(one));
-        Ok(if is_as_read {
-            Said::AsRead
-        } else {
-            Said::Another
-        })
+/// Returns what the `document` of an update says in `element`, against `read`, what its
+/// standing entry alone reads as.
+fn said(read: Option<&Value>, (document, element): (&Value, &str)) -> Said {
+    let Some(stated) = document.get(element) else {
+        return Said::Unstated;
+    };
+    let given = read.and_then(|read| read.get(element));
+    let (stated, given) = (codings(stated), given.map_or_default(codings));
+    let is_as_read = !given.is_empty() && given.iter().all(|one| stated.contains(one));
+    if is_as_read {
+        Said::AsRead
+    } else {
+        Said::Another
     }
+}
+
+/// Whether the `document` of an update says that an illness is there now, where `read`, what
+/// its standing entry alone reads as, does not.
+///
+/// "If condition is abated, then clinicalStatus must be either inactive, resolved, or
+/// remission" (R4 `Condition`, invariant `con-4`), so the day it ended goes. An illness that
+/// came back, `relapse` or `recurrence`, had an end, and keeps the day of it.
+fn is_newly_active(read: Option<&Value>, document: &Value) -> bool {
+    let codes: Vec<Option<&str>> = document
+        .get(CLINICAL_STATUS)
+        .map_or_default(codings)
+        .into_iter()
+        .map(|(_, code)| code)
+        .collect();
+    codes.contains(&Some("active"))
+        && !codes.contains(&Some("relapse"))
+        && !codes.contains(&Some("recurrence"))
+        && said(read, (document, CLINICAL_STATUS)) == Said::Another
 }
 
 /// Returns the system and the code of each coding of `concept`.
@@ -459,8 +518,10 @@ fn text_of(note: &Value) -> Option<&str> {
     note.get("text").and_then(Value::as_str)
 }
 
-/// Takes each line that is one of `quoted` out of the `note` of `body`, with a note
-/// that holds nothing else, and returns the lines it took.
+/// Takes each of `quoted` that stands in the `note` of `body` out of it, with a note that
+/// holds nothing else, and returns those it took.
+///
+/// The words of the record can have a line break, so a quote can be several lines.
 fn take_out(body: &mut Object, quoted: &BTreeSet<String>) -> BTreeSet<String> {
     let mut taken = BTreeSet::new();
     let Some(notes) = body.get("note").and_then(Value::as_array) else {
@@ -469,13 +530,12 @@ fn take_out(body: &mut Object, quoted: &BTreeSet<String>) -> BTreeSet<String> {
     let mut kept = Vec::new();
     for note in notes {
         let text = text_of(note).unwrap_or_default();
-        let (gone, own): (Vec<&str>, Vec<&str>) =
-            text.lines().partition(|line| quoted.contains(*line));
+        let (gone, own) = parted(text, quoted);
         if gone.is_empty() {
             kept.push(note.clone());
             continue;
         }
-        taken.extend(gone.into_iter().map(str::to_owned));
+        taken.extend(gone.into_iter().cloned());
         if let Some(members) = note.as_object()
             && own.iter().any(|line| !line.trim().is_empty())
         {
@@ -490,6 +550,29 @@ fn take_out(body: &mut Object, quoted: &BTreeSet<String>) -> BTreeSet<String> {
         body.insert(String::from("note"), Value::Array(kept));
     }
     taken
+}
+
+/// Returns each of `quoted` that stands in `text`, and the other lines of it.
+///
+/// Where two begin at one line, the longer one is meant.
+fn parted<'q, 't>(text: &'t str, quoted: &'q BTreeSet<String>) -> (Vec<&'q String>, Vec<&'t str>) {
+    let (mut gone, mut own) = (Vec::new(), Vec::new());
+    let lines: Vec<&str> = text.lines().collect();
+    let mut left = lines.as_slice();
+    while let Some((line, below)) = left.split_first() {
+        let begun = quoted.iter().filter_map(|quote| {
+            let said: Vec<&str> = quote.lines().collect();
+            left.starts_with(&said).then_some((quote, said.len()))
+        });
+        if let Some((quote, length)) = begun.max_by_key(|&(_, length)| length) {
+            gone.push(quote);
+            left = left.get(length..).unwrap_or_default();
+        } else {
+            own.push(*line);
+            left = below;
+        }
+    }
+    (gone, own)
 }
 
 #[cfg(test)]
@@ -542,6 +625,20 @@ mod tests {
         let mut alone = notes(&["verificationStatus in the record: Refuted"]);
         take_out(&mut alone, &quoted);
         assert!(!alone.contains_key("note"));
+    }
+
+    #[test]
+    fn a_quote_with_a_line_break_is_taken_out_whole() {
+        let first = String::from("verificationStatus in the record: Refuted");
+        let whole = format!("{first}\nby a synthetic test\n\nof 2019");
+        let quoted = BTreeSet::from([first.clone(), whole.clone()]);
+        let mut body = notes(&[&format!("A remark\n{whole}\nAnother"), &first]);
+        assert_eq!(quoted, take_out(&mut body, &quoted));
+        assert_eq!(notes(&["A remark\nAnother"]), body);
+        let part = BTreeSet::from([whole]);
+        let mut body = notes(&[&first]);
+        assert!(take_out(&mut body, &part).is_empty(), "a part of it");
+        assert_eq!(notes(&[&first]), body);
     }
 
     #[test]

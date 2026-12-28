@@ -99,7 +99,7 @@ jobs:
       # Refuse any input the build lane did not attest: the image's provenance
       # is worth exactly as much as the binaries it copies. The staged layout
       # is the one docker/Dockerfile copies from,
-      # dist/${TARGETOS}_${TARGETARCH}/ferrobridge and its eehrxf/ tree.
+      # dist/${TARGETOS}_${TARGETARCH}/ferrobridge and its eehrxf/ and omocl/ trees.
       - name: Verify the tarballs against the build lane and stage the binaries
         env:
           GH_TOKEN: ${{ github.token }}
@@ -117,9 +117,10 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release-build.yml"
             mkdir -p "dist/linux_${arch}"
-            tar -C "dist/linux_${arch}" -xzf "$tarball" ferrobridge eehrxf
+            tar -C "dist/linux_${arch}" -xzf "$tarball" ferrobridge eehrxf omocl
             test -x "dist/linux_${arch}/ferrobridge"
             test -d "dist/linux_${arch}/eehrxf/templates"
+            test -f "dist/linux_${arch}/omocl/library/LICENSE"
           done
 
       # The docker-container driver builds both platforms from one build. No

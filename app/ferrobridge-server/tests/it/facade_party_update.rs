@@ -708,3 +708,25 @@ async fn an_update_that_would_drop_a_care_relationship_is_refused() -> Result<()
     assert_eq!(None, sent, "nothing is written");
     Ok(())
 }
+
+/// The archetype gives a node a name of its own (openEHR RM 1.1.0, Common IM,
+/// `LOCATABLE.name`), and an application may name its instance otherwise. The definition
+/// allows one date of birth, so the element is that one whatever its name is (#3538).
+#[tokio::test]
+async fn a_date_of_birth_under_another_name_is_corrected() -> Result<(), Box<dyn Error>> {
+    const PLACE: &str = "/details/items/1";
+    let mut person = standing();
+    let born = person.pointer_mut(PLACE).ok_or("a date of birth")?;
+    born["name"]["value"] = json!("Geboortedatum");
+    let (status, answer, sent) = updated(&person, |resource| {
+        resource["birthDate"] = json!("1966-05-04");
+        Some(())
+    })
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{answer}");
+    let mut expected = unversioned(person);
+    let born = expected.pointer_mut(PLACE).ok_or("a date of birth")?;
+    born["value"]["value"] = json!("1966-05-04");
+    assert_eq!(Some(expected), sent, "the element keeps its name");
+    Ok(())
+}

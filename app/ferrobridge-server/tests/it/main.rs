@@ -67,6 +67,7 @@ mod quality;
 mod readiness;
 mod run;
 mod search_e2e;
+mod setup;
 mod several_dosages;
 mod several_studies;
 mod shipped_parties;

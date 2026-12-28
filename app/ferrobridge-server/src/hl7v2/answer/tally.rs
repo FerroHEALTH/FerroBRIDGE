@@ -12,9 +12,10 @@ use fhir_types::codec::Value;
 use crate::facade::ingest::Ingested;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::trial::Trial;
+use crate::hl7v2::known::beside::Twice;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
-use crate::hl7v2::{collection, correction, known, times, untold};
+use crate::hl7v2::{absent, collection, correction, known, times, untold};
 
 /// What one settled message produced, for the log.
 #[derive(Debug, Default)]
@@ -90,6 +91,14 @@ pub struct Tally {
 }
 
 impl Tally {
+    /// Notes what the message stored although it may stand in the record twice.
+    pub(in crate::hl7v2) fn twice(&mut self, twice: Vec<Twice>) {
+        for one in twice {
+            self.notes.push((one.at, known::Note::Beside));
+            self.open.push(one.open);
+        }
+    }
+
     /// Notes what the sender is told of what the record held before: of its
     /// `results`, of which the maps wrote `bundle`, and of its documents and
     /// vaccinations.
@@ -119,6 +128,12 @@ impl Tally {
         // A result that a newer message set is not stored without a value.
         let passed = results.passed_over();
         (self.about.valueless).retain(|sequence, _| !passed.contains(sequence));
+        for (places, why) in &mut self.asides {
+            if *why == absent::WORDS {
+                places.retain(|at| !passed.contains(&at.sequence));
+            }
+        }
+        self.asides.retain(|(places, _)| !places.is_empty());
         self.open.extend(results.open().iter().cloned());
         // The date of these is told as one that cannot be, and not as one nobody states.
         let undated = &self.undated;

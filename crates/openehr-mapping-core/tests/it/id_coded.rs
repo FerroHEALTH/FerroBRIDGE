@@ -143,3 +143,19 @@ fn a_person_builds_over_the_id_codes() -> Result<(), Box<dyn Error>> {
     );
     Ok(())
 }
+
+#[test]
+fn a_template_says_which_node_stands_once() -> Result<(), Box<dyn Error>> {
+    let index = professional()?;
+    for (path, one) in [
+        ("/identities[id4]/details[id5]/items[id8]", true),
+        ("/identities/details/items[id8]", true),
+        ("/details[id2]/items[id3]", false),
+        ("/details[id2]/items[id99]", false),
+    ] {
+        let path: openehr_rm::v1_2::paths::RmPath =
+            path.parse().map_err(|error| format!("{path}: {error}"))?;
+        assert_eq!(one, index.allows_one(&path), "{path}");
+    }
+    Ok(())
+}
