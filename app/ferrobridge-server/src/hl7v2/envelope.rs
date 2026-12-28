@@ -9,6 +9,7 @@ use ferrobridge_hl7v2::batch;
 use ferrobridge_hl7v2::mllp::listener::Connection;
 
 use crate::hl7v2::Face;
+use crate::hl7v2::line_feed;
 use crate::hl7v2::stamped::Stamped;
 
 impl Face {
@@ -20,10 +21,13 @@ impl Face {
         bytes: &[u8],
         connection: &Connection,
     ) -> Option<Vec<u8>> {
-        let file = match batch::split(bytes) {
+        // The first message of the file names the sender that wrote it.
+        let routed = self.route(bytes).await;
+        let file = match batch::split(&line_feed::read(bytes, &routed)) {
             Ok(file) => file,
             Err(error) => {
-                tracing::warn!(error = %error, "the batch file does not split and is not answered");
+                let has_line_feeds = line_feed::is_followed(bytes);
+                tracing::warn!(error = %error, line_feed_after_segment = has_line_feeds, "the batch file does not split and is not answered");
                 return None;
             }
         };

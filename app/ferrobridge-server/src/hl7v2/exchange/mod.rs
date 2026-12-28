@@ -10,13 +10,12 @@ use std::time::{Duration, Instant};
 
 use ferrobridge_hl7v2::ack::{self, Code, Header, Reply, Severity};
 use ferrobridge_hl7v2::decode::Charset;
-use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
+use ferrobridge_hl7v2::inbound::{Inbound, Received};
 use ferrobridge_hl7v2::map::Mapped;
 use ferrobridge_hl7v2::map::terminology::Terminology;
 use ferrobridge_hl7v2::map::zone::{LocalZone, Zones};
 use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
-use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::{ItemId, MessageControlId, MessageType, SourceItem};
@@ -35,6 +34,7 @@ use crate::hl7v2::correction::marker;
 use crate::hl7v2::kept::{attributed, sender_of};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::known::underway::{Ended, Held};
+use crate::hl7v2::line_feed;
 use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::SenderZone;
@@ -237,7 +237,7 @@ impl Face {
             let stamped = Stamped::now();
             let stamp = stamped.stamp();
             let routed = self.route(message).await;
-            match inbound::receive(message, charset_of(&routed), structure_for, stamp) {
+            match line_feed::receive(message, &routed, stamp) {
                 Received::Unanswerable => {
                     tracing::warn!("the message names no readable header and is not answered");
                     None
@@ -358,7 +358,7 @@ impl Face {
         for error in &mut errors {
             error.text = printable(&error.text);
         }
-        let reason = answer::reason(settled);
+        let reason = answer::reason(settled).or_else(|| answer::unnamed::reason(settled, tally));
         tracing::info!(
             ack = code.as_str(),
             reason = reason.map(|(reason, _)| reason),
@@ -534,10 +534,7 @@ impl Face {
         tally.beside = beside.told();
         tally.places = places;
         tally.unknown_amounts = vaccination::unknown_amounts(message, &checked.bundle);
-        tally.other_observers.clone_from(&responsible.others);
-        tally
-            .other_laboratories
-            .clone_from(&responsible.laboratories);
+        responsible.tell(tally);
         let Checked {
             message_type,
             mut bundle,
@@ -697,8 +694,21 @@ pub(super) fn printable(text: &str) -> String {
 /// kept as text is named beside an `AA` too.
 pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
     let (code, mut errors) = answer::acknowledgment(settled);
-    errors.splice(0..0, answer::visits::unattended(settled, tally));
+    let results = answer::unnamed::refused(settled, tally);
+    let lacking = results.into_iter();
+    let lacking: Vec<ack::Error> = lacking
+        .chain(answer::visits::unattended(settled, tally))
+        .collect();
+    // NOTE: HL7 v2.5.1 §2.9.2.2: a sender repeats what is answered AR, and what lacks a clinician
+    // is refused each time, so it is an AE and holds up no other message.
+    let code = if lacking.is_empty() {
+        code
+    } else {
+        Code::Error
+    };
+    errors.splice(0..0, lacking);
     if code == Code::Accept {
+        errors.splice(0..0, answer::unnamed::warned(tally));
         // First, so that nobody reads the answer as one to a message that is stored whole.
         errors.splice(0..0, tally.held.iter().map(HeldBack::told));
         errors.extend(answer::vaccinations::kept_as_text(&tally.beside));

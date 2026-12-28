@@ -57,6 +57,21 @@ fn mdm(people: &str, content: &[&str]) -> Vec<u8> {
     message
 }
 
+#[tokio::test]
+async fn a_letter_that_names_nobody_is_answered_ae() -> Result<(), Box<dyn Error>> {
+    let running = start(&[]).await?;
+    let letter = "OBX|1|TX|11488-4^Consult note^LN||The invented letter.||||||F";
+    let ack = running.send(&mdm("||||", &[letter])).await?;
+    assert_eq!(
+        vec![String::from("MSA|AE|MSG-DOC-0001")],
+        segments(&ack, "MSA"),
+        "a system writes no letter: {ack}"
+    );
+    assert!(ack.contains("names no clinician"), "{ack}");
+    assert_eq!(0, running.contributions().await, "nothing is committed");
+    running.stop().await
+}
+
 /// Starts the face over the shipped document set, for a sender whose files are of
 /// `types`.
 #[expect(

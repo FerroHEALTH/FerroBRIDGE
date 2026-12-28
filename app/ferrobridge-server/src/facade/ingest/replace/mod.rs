@@ -465,8 +465,9 @@ impl Ingest<'_> {
     /// row of `mapped` writes the author, it is not sent. Where none does, an
     /// HL7 v2 message can state the author itself, which is then none of the values
     /// filled in. Who sends a write over FHIR, and who a message names for another
-    /// reason, such as who ordered a test, take the place only of an author nobody
-    /// stated ([`unauthored`]), and the commit audit names who sent it. The place of care is the one an HL7 v2 message names;
+    /// reason, such as who ordered a test, take the place only of the bridge itself
+    /// ([`unauthored`]), and the commit audit names who sent it. A message that changes a
+    /// result is another matter ([`super::authored`]). The place of care is the one an HL7 v2 message names;
     /// who registers a write over FHIR is no place of care. Nor is
     /// the sender of a message, so where `place_filled` says that nothing else named
     /// one, the place the record states stays.
@@ -619,8 +620,9 @@ fn part(target: &Entry, standing: &CanonicalComposition) -> bool {
 
 /// Whether nobody stated the author of `composition`: the bridge filled it in
 /// and named itself.
-// NOTE: no specification governs this: our own design; a caller and who ordered a test are
-// filled in too, and each stays until somebody states an author, so the name counts too.
+// NOTE: no specification governs this: our own design; a caller, who ordered a test and the
+// system that sent a result are filled in too, and each stays until somebody states an author, so
+// the name counts too.
 fn unauthored(composition: &CanonicalComposition) -> bool {
     names_bridge(composition) && defaulted(composition).contains(COMPOSER)
 }

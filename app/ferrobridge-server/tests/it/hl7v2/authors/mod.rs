@@ -17,7 +17,6 @@ use ferrobridge_hl7v2::decode::Charset;
 use ferrobridge_hl7v2::parse::lex::lex;
 use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_hl7v2::parse::{Location, Parsed, grouping, profile};
-use ferrobridge_server::facade::engine::COMPOSER;
 use ferrobridge_server::hl7v2::author::{Authors, authors};
 use openehr_mapping_core::composition::filled::Stated;
 use serde_json::{Value, json};
@@ -25,6 +24,7 @@ use serde_json::{Value, json};
 use super::reports::{answered, filler, message, started};
 use super::segments;
 use super::trial::tried;
+use crate::operations::hl7v2_laboratory_out::answered as read_back;
 
 mod versions;
 
@@ -34,6 +34,9 @@ pub(super) const DANA: &str = "DR-1^Doctor^Dana^^^^^^NORTHLAB";
 const OMAR: &str = "OBS-7^Observer^Omar^^^^^^NORTHLAB";
 /// The observer of another one.
 const EVA: &str = "OBS-8^Observer^Eva^^^^^^NORTHLAB";
+
+/// Who interpreted a report, as the first component of an `NDL` names one.
+const INES: &str = "INT-1&Interpreter&Ines&&&&&&NORTHLAB";
 
 /// The operator who keyed the event in.
 const OPERATOR: &str = "EVN||20260925143000+0200|||OP-1^Operator^Olive";
@@ -49,6 +52,11 @@ pub(super) fn request(filler: &str, provider: &str) -> String {
     format!(
         "OBR|1|PLACED-1|{filler}|PANEL^Synthetic panel^L|||20260925120000+0200|||||||||{provider}|||||||||F"
     )
+}
+
+/// The OBR of [`request`] whose principal result interpreter (OBR-32) is `interpreter`.
+fn interpreted(filler: &str, provider: &str, interpreter: &str) -> String {
+    format!("{}|||||||{interpreter}", request(filler, provider))
 }
 
 /// An OBX of the test `code` at the `minute` of one o'clock, whose responsible
@@ -471,7 +479,7 @@ async fn two_reports_in_the_record_name_their_own_observers() -> Result<(), Box<
 
 #[tokio::test]
 async fn a_report_that_names_nobody_reads_as_having_no_author() -> Result<(), Box<dyn Error>> {
-    let (_, reports) = answered(&[
+    let (ack, reports) = answered(&[
         request("FILLED-1", ""),
         result("1111-1", "30000", OMAR),
         request("FILLED-2", ""),
@@ -481,12 +489,75 @@ async fn a_report_that_names_nobody_reads_as_having_no_author() -> Result<(), Bo
     assert_eq!(
         vec![
             (Some("FILLED-1"), Some("Omar Observer"), true),
-            (Some("FILLED-2"), Some(COMPOSER), false),
+            (Some("FILLED-2"), Some("LAB"), false),
         ],
         recorded(&reports),
-        "the bridge names itself and says that nobody did"
+        "the system that sent it stands in, and the record says that nobody did"
+    );
+    let errors = segments(&ack, "ERR");
+    let [error] = errors.as_slice() else {
+        return Err(format!("one warning: {ack}").into());
+    };
+    assert!(
+        error.contains("|OBR^2^16|") && error.contains("|W|"),
+        "the order that names nobody is told: {ack}"
+    );
+    for report in &reports {
+        let read = json!(read_back(report)?).to_string();
+        for shown in ["Practitioner", "performer", "resultsInterpreter"] {
+            assert!(!read.contains(shown), "a read shows no {shown}: {read}");
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn who_interpreted_a_report_is_its_author() -> Result<(), Box<dyn Error>> {
+    let (ack, reports) = answered(&[
+        interpreted("FILLED-1", "", &format!("{INES}^20260925130000+0200")),
+        result("1111-1", "30000", ""),
+        interpreted("FILLED-2", DANA, INES),
+        result("2222-2", "30000", OMAR),
+        interpreted("FILLED-3", DANA, INES),
+        result("3333-3", "30000", "INT-1^Interpreter^Ines^^^^^^NORTHLAB"),
+    ])
+    .await?;
+    let ines = |filler| (Some(filler), Some("Ines Interpreter"), true);
+    assert_eq!(
+        vec![ines("FILLED-1"), ines("FILLED-2"), ines("FILLED-3")],
+        recorded(&reports)
+    );
+    for report in &reports {
+        assert_eq!(
+            json!([{"_type": "DV_IDENTIFIER", "issuer": "NORTHLAB", "id": "INT-1", "type": "XCN"}]),
+            report["composer"]["identifiers"],
+            "her number and who gave it"
+        );
+    }
+    let errors = segments(&ack, "ERR");
+    let [error] = errors.as_slice() else {
+        return Err(format!("one warning: {ack}").into());
+    };
+    assert!(
+        error.contains("|OBX^2^16|") && error.contains("|W|"),
+        "the observer of the second report is another person: {ack}"
     );
     Ok(())
+}
+
+#[tokio::test]
+async fn a_trial_names_the_results_that_name_nobody() -> Result<(), Box<dyn Error>> {
+    let (running, source) = started().await?;
+    let orders = [request("FILLED-1", ""), result("1111-1", "30000", "")];
+    let found = tried(&running, &source, &message("2.5.1", &orders)).await?;
+    assert!(found.refused.is_none(), "{:?}", found.refused);
+    let mut told = found.losses.iter().filter(|loss| loss.at == "OBR[1]-16");
+    assert!(
+        told.any(|loss| loss.what.contains("no clinician is named")),
+        "{:?}",
+        found.losses
+    );
+    running.stop().await
 }
 
 #[tokio::test]

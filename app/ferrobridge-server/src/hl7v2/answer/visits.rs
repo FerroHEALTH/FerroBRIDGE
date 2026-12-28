@@ -5,33 +5,29 @@
 
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
-use http::StatusCode;
 
 use super::tally::Tally;
+use super::unnamed::{REMEDY, can_lack_an_author};
 use super::{Settled, of_refusal, one, reason_of_refusal};
 use crate::hl7v2::visit::plan::Refusal;
 use crate::hl7v2::visit::read::Unreadable;
 use crate::hl7v2::visit::stored;
 
-/// What the sender of a visit that names no clinician is told when the CDR refuses it.
-const UNATTENDED: &str = "the message names no clinician with a number and the authority that gave it, and the clinical data repository did not take the visit: it can ask for one, so send the operator (EVN-5) or a doctor (PV1-7) with both, or have the bridge name the sending system as the author (`device_identifier_issuer` in its source); what it answered follows";
+/// What the sender of a visit that names no clinician is told when the CDR refuses it, before
+/// [`REMEDY`].
+const UNATTENDED: &str = "the message names no clinician with a number and the authority that gave it, and the clinical data repository did not take the visit. It can ask for one: send the operator (EVN-5) or a doctor (PV1-7) with both";
 
-/// Returns the error of a message whose visit the CDR refused for its content while
+/// Returns the error of a message whose visit the CDR refused ([`can_lack_an_author`]) while
 /// the message names no clinician, `None` for any other.
 pub(in crate::hl7v2) fn unattended(settled: &Settled, tally: &Tally) -> Option<Error> {
-    let Settled::Refused(refused) = settled else {
-        return None;
-    };
-    let of_content = [StatusCode::BAD_REQUEST, StatusCode::UNPROCESSABLE_ENTITY];
-    let is_refused = (refused.upstream()).is_some_and(|status| of_content.contains(&status));
-    (tally.is_unattended && is_refused).then(|| Error {
+    (tally.is_unattended && can_lack_an_author(settled)).then(|| Error {
         severity: Severity::Error,
         locations: vec![
             Location::segment("EVN", 1).with_field(5),
             Location::segment("PV1", 1).with_field(7),
         ],
         code: ErrorCode::RequiredFieldMissing,
-        text: String::from(UNATTENDED),
+        text: format!("{UNATTENDED}, {REMEDY}"),
     })
 }
 
@@ -146,6 +142,8 @@ mod tests {
         let places: Vec<String> = told.locations.iter().map(|at| at.erl('^')).collect();
         assert_eq!(vec!["EVN^1^5", "PV1^1^7"], places);
         assert!(unattended(&of_content, &tally(false)).is_none());
+        let not_granted = refused(StatusCode::FORBIDDEN);
+        assert!(unattended(&not_granted, &tally(true)).is_some());
         let down = refused(StatusCode::SERVICE_UNAVAILABLE);
         assert!(unattended(&down, &tally(true)).is_none());
     }

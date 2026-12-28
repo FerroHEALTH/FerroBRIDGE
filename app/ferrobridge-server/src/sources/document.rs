@@ -268,7 +268,7 @@ pub struct Mllp {
     pub origin: Origin,
     /// The `PARTY_REF.namespace` the identifiers of a device and of a sending system are
     /// issued in, required with `origin = "device"`. Any other sender needs it where the
-    /// CDR takes a visit that names no clinician only as an act of its system.
+    /// CDR takes a visit or a result that names no clinician only as an act of its system.
     pub device_identifier_issuer: Option<String>,
     /// The profile each R4 resource type claims when the message map wrote
     /// none, by resource type.
@@ -284,6 +284,9 @@ pub struct Mllp {
     pub ehr_policy: Option<String>,
     /// The HL7 table 0211 code a message with an empty MSH-18 is read in.
     pub default_charset: String,
+    /// Whether the senders write a line feed after the carriage return that ends a segment,
+    /// which HL7 does not have; `false`, such a message is refused.
+    pub line_feed_after_segment: bool,
     /// The media type of a file whose sender writes none, by what it writes in
     /// ED.2 and ED.3 joined by `^`, such as `AP^PDF`.
     pub media_types: std::collections::BTreeMap<String, String>,
@@ -324,6 +327,7 @@ impl Default for Mllp {
             unmapped_entries: Unmapped::SkipAndCount,
             ehr_policy: None,
             default_charset: String::from("ASCII"),
+            line_feed_after_segment: false,
             media_types: std::collections::BTreeMap::new(),
             facility_identifier_issuer: None,
             patient_number_system: None,
