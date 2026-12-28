@@ -14,7 +14,10 @@
 //!   about something else after the update, all that no read shows of it goes, and so it does
 //!   when the update takes the node out. Nothing of it stays behind as a node of its own.
 //! - What a new value makes untrue goes with the old value: what says a dosage again in
-//!   another form ([`Mapped::outdated`]), and the day of the last update ([`LAST_UPDATED`]).
+//!   another form ([`Mapped::outdated`]), the day of the last update ([`LAST_UPDATED`]), and
+//!   the rest of a concept that a row spreads over several elements ([`Merge::said_as`]).
+//! - Words that a row writes by itself, such as that nobody stated a time, are the resource
+//!   that was sent before: what is sent now decides whether they stand ([`Mapped::words`]).
 //!
 //! The answer names each element that goes ([`Loss::Unseen`]), and in one line those that stay
 //! beside something the update changes ([`Loss::StillHeld`]). An element that is shown and that no
@@ -43,6 +46,8 @@ use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::outcome::Warning;
 use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::composition::filled::Stated;
+use openehr_mapping_core::composition::filled::unrecorded;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::matching::node_id_matches;
 use openehr_rm::v1_2::paths::RmPath;
@@ -54,6 +59,7 @@ use super::mapped::own_element;
 use super::mapped::unnamed;
 use super::merge::ENTRIES;
 use super::merge::node_id;
+use super::merge::nodes_below;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::engine::entry::name_at;
@@ -205,7 +211,7 @@ pub(super) fn kept(
         is_own && (!is_whole || is_mapped(mapped, &one.path))
     });
     let is_another = !is_whole && merge.is_about_another((stood, &item), &at);
-    merge.leave_out(&mut unread, is_another.then_some(at.as_str()));
+    merge.leave_out(&mut unread, (&item, &at), is_another);
     let every: Vec<&Unread> = unread.iter().collect();
     merge.node((stood, &mut item), &at, (every.as_slice(), 0))?;
     if !is_whole {
@@ -366,7 +372,7 @@ impl Merge<'_> {
                 continue;
             };
             let path = warning.location().openehr().unwrap_or_default();
-            let ways = path
+            let mut ways = path
                 .parse::<RmPath>()
                 .map_or_default(|path| ways(self.index, view.value(), path));
             if ways.is_empty() {
@@ -375,29 +381,61 @@ impl Merge<'_> {
                 let at = at.with_openehr(path);
                 told.push(Warning::new(Loss::Unseen { about }, at));
             }
+            ways.retain(|way| !self.is_own_words(view.value(), way));
             found.extend(ways.into_iter().map(|way| of(way, node, None)));
         }
         self.told.extend(told);
         found.into_iter().collect()
     }
 
-    /// Takes out of `unread`, and tells, what is not true of the entry any more: all of it
-    /// when the entry at `another` is about something else now, and else what the changed
-    /// elements make untrue.
-    fn leave_out(&mut self, unread: &mut Vec<Unread>, another: Option<&str>) {
+    /// Whether the element of `view` at `way` holds words that a row writes by itself.
+    fn is_own_words(&self, view: &Json, way: &[String]) -> bool {
+        let pointer: String = way.iter().flat_map(|step| ["/", step]).collect();
+        let value = view.pointer(&pointer).and_then(|one| one.get("value"));
+        let Some(value) = value.filter(|value| class(value) == "DV_TEXT") else {
+            return false;
+        };
+        let held = value.get("value").and_then(Json::as_str);
+        let path = spelled(view, way);
+        let mut words = self.mapped.words.iter();
+        words.any(|(at, words)| held == Some(words.as_str()) && rest_of(&path, at) == Some(""))
+    }
+
+    /// Returns the element of the resource that the update changes and that a row writes the
+    /// element at `path` from, when it is one concept, such as a status: what each row makes
+    /// of it was said together.
+    fn said_as(&self, path: &str) -> Option<&str> {
+        let rows = self.mapped.paths.iter();
+        let rows = rows.filter(|(row, _)| rest_of(row, path).is_some());
+        let mut elements = rows.filter_map(|(_, from)| own_element(self.kind, from.as_ref()?));
+        elements.find(|element| {
+            let read = member(self.read, element);
+            read.is_some_and(|(_, value)| value.get("coding").is_some()) && self.changes(element)
+        })
+    }
+
+    /// Takes out of `unread`, and tells, what is not true any more of the entry at `at`, sent as
+    /// `item`: all of it when that `is_another` thing now, and else what the changed elements
+    /// make untrue.
+    fn leave_out(&mut self, unread: &mut Vec<Unread>, (item, at): (&Json, &str), is_another: bool) {
         let outdated = (self.mapped).outdated(self.kind, |element| self.changes(element));
         let is_changed = self.is_changed();
-        let name = another.map(|at| format!("{at}{}", self.naming(at).unwrap_or_default()));
+        let name = is_another.then(|| format!("{at}{}", self.naming(at).unwrap_or_default()));
         let named = name.map(|name| self.place_of(&name));
         let mut told = Vec::new();
         unread.retain(|one| {
             let again = outdated
                 .iter()
-                .find(|(path, _)| rest_of(&one.path, path).is_some());
+                .find(|(path, _)| rest_of(&one.path, path).is_some())
+                .map(|&(_, element)| element);
+            let is_sent =
+                rest_of(&one.path, at).is_some_and(|rest| !nodes_below(item, rest).is_empty());
+            let concept = || self.said_as(&one.path).filter(|_| !is_sent);
+            let again = again.or_else(concept);
             let element = match (one.says, &named, again) {
                 (Says::AsSent, _, _) => return true,
                 (_, Some(named), _) => named.clone(),
-                (_, None, Some((_, element))) => format!("{}.{element}", self.kind),
+                (_, None, Some(element)) => format!("{}.{element}", self.kind),
                 _ if is_changed && is_last_updated(&one.path) => self.kind.to_owned(),
                 _ => return true,
             };
@@ -642,8 +680,12 @@ fn members(mapped: &Mapped, (stood, item): (&Json, &mut Json), at: &str) {
     let Some(item) = item.as_object_mut() else {
         return;
     };
+    // An entry sent without an audit states each of its times, so none is filled any more.
+    let is_filled = Stated::of(stood).value() != stood;
+    let held = is_filled.then(|| unrecorded(stood.clone()));
+    let held = held.as_ref().unwrap_or(stood);
     for name in MEMBERS {
-        let member = stood.get(name).filter(|member| !member.is_null());
+        let member = held.get(name).filter(|member| !member.is_null());
         if let Some(member) = member
             && !item.contains_key(name)
             && !mapped.writes(&format!("{at}/{name}"))

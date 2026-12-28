@@ -17,6 +17,7 @@ use fhirconnect::engine::library::directions::overall;
 use fhirconnect::model::ast::keyword::Direction;
 use fhirconnect::resolve::program::Program;
 use fhirconnect::resolve::program::manual::Manual;
+use fhirconnect::resolve::program::manual::ManualValue;
 use fhirconnect::resolve::program::mapping::Mapping;
 use fhirconnect::resolve::program::mapping::Method;
 use fhirconnect::resolve::program::target::OpenehrTarget;
@@ -39,11 +40,14 @@ pub(super) struct Mapped {
     pub(super) paths: BTreeMap<String, Option<String>>,
     /// The functions of the participations it writes.
     pub(super) functions: BTreeSet<String>,
-    /// The nodes a row only reads, by their path, each with the element it is read as.
+    /// The nodes a row only reads, by their path with the name the template tells two sections
+    /// of one archetype apart by, each with the element it is read as.
     pub(super) read: BTreeMap<String, (RmPath, String)>,
     /// The nodes that say again what a function reads of the nodes beside them, each with the
     /// element that function gives.
     pub(super) said_again: Vec<(String, String)>,
+    /// The words a row writes by itself, each with the path of the element that holds them.
+    pub(super) words: BTreeSet<(String, String)>,
 }
 
 impl Mapped {
@@ -86,6 +90,14 @@ impl Mapped {
             for entry in mapping.manual().iter().flat_map(Manual::openehr) {
                 if let Target::Openehr(target) = entry.target() {
                     self.name(target, element.as_ref(), written);
+                    if let ManualValue::Literal(words) = entry.value()
+                        && written
+                        && target.tail().segments.is_empty()
+                    {
+                        let path = unnamed(target.node().aql_path().as_str());
+                        let path = path.strip_suffix("/value").unwrap_or(&path);
+                        self.words.insert((path.to_owned(), words.clone()));
+                    }
                 }
             }
         }
@@ -104,7 +116,7 @@ impl Mapped {
         match method {
             Method::Value if !written && target.tail().segments.is_empty() => {
                 let read = (node.rm_path().clone(), element.to_owned());
-                self.read.insert(path, read);
+                self.read.insert(node.aql_path().as_str().to_owned(), read);
             }
             Method::Programmed { code, .. } if code == overall::ORDER_DIRECTIONS => {
                 let again = overall::SAID_AGAIN.iter();
@@ -194,7 +206,8 @@ impl Mapped {
     /// element back says of the node that it stands.
     pub(super) fn one_way<'a>(&'a self, kind: &str) -> Vec<(&'a RmPath, &'a str)> {
         let written = self.elements(kind);
-        let read = self.read.iter().filter(|(path, _)| !self.writes(path));
+        let read = self.read.iter();
+        let read = read.filter(|(path, _)| !self.writes(&unnamed(path)));
         read.filter_map(|(_, (path, element))| Some((path, own_element(kind, element)?)))
             .filter(|(_, element)| !written.contains(element))
             .collect()

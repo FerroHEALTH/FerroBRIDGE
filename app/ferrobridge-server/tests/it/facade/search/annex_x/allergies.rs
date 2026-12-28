@@ -675,7 +675,7 @@ async fn a_statement_of_none_behind_another_entry_is_refused() -> Result<(), Box
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
     let told = body["issue"].to_string();
     assert!(
-        told.contains("Device.type") && told.contains("states that there is none"),
+        told.contains("`DeviceUseStatement.device` states that there is none"),
         "{body}"
     );
     let requests = harness.cdr.received_requests().await.ok_or("recorded")?;

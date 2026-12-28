@@ -17,6 +17,7 @@ use serde_json::json;
 
 use super::Group;
 use super::annex_x;
+use super::annex_x_stored;
 use super::caller::Caller;
 use super::entry_row;
 use super::get;
@@ -439,7 +440,8 @@ async fn diagnosis_of(
     items: &[Value],
     is_dated: bool,
 ) -> Result<(Harness, Value, Group), Box<dyn Error>> {
-    let harness = annex_x().await?;
+    // What names a diagnosis is what its template requires.
+    let harness = annex_x_stored().await?;
     let mut stood = stored(&harness, &group, Holds::Alone)?;
     list(&mut stood, ITEMS)?.extend_from_slice(items);
     if is_dated {
@@ -527,6 +529,30 @@ async fn a_diagnosis_in_words_is_the_same_one_in_other_capitals_and_punctuation(
         let gone: &[&str] = if is_same { &[] } else { &["cause"] };
         tells_what_went(&answered, gone, "Condition.code");
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_new_status_takes_out_every_part_of_the_one_it_replaces() -> Result<(), Box<dyn Error>> {
+    // A recurrence is written as two parts, "Active" (CKM problem_qualifier.v2 at0026) among them.
+    let status = |code: &str| {
+        json!({ "coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+            "code": code
+        }] })
+    };
+    let mut group = group_named("EHDSCondition")?;
+    group.resource["clinicalStatus"] = status("recurrence");
+    let stood = diagnosis_of(group, &[], false).await?;
+    assert!(stood.1.to_string().contains("at0026"), "{}", stood.1);
+    let answered = sent(stood, |condition| {
+        condition["clinicalStatus"] = status("resolved");
+    })
+    .await?;
+    let committed = answered.committed().await?.to_string();
+    assert!(committed.contains("at0084"), "{committed}");
+    assert!(!committed.contains("at0026"), "{committed}");
+    tells_what_went(&answered, &["active"], "Condition.clinicalStatus");
     Ok(())
 }
 
@@ -651,7 +677,7 @@ async fn a_severity_that_comes_back_as_it_was_read_stays() -> Result<(), Box<dyn
 /// Returns a stored medicine that another application gave directions for a machine, the
 /// amount of a day, a guidance and a number of its own.
 async fn medicine() -> Result<(Harness, Value, Group), Box<dyn Error>> {
-    let harness = annex_x().await?;
+    let harness = annex_x_stored().await?;
     let group = group_named("EHDSMedicationUse")?;
     let mut stood = stored(&harness, &group, Holds::Alone)?;
     let at = order_at(&stood).ok_or("the order")?;
@@ -664,9 +690,15 @@ async fn medicine() -> Result<(Harness, Value, Group), Box<dyn Error>> {
             "items": [item]
         })
     };
+    let directions = json!({
+        "_type": "DV_PARSABLE",
+        "value": "Invented directions for a machine",
+        "formalism": "text/plain"
+    });
+    let number = json!({ "_type": "DV_IDENTIFIER", "id": "SYN-ORDER" });
     let total = cluster("at0150", &element("at0151", &day));
     list(&mut stood, &format!("{at}/activities/0/description/items"))?.extend([
-        element("at0047", &text("Invented directions for a machine")),
+        element("at0047", &directions),
         element("at0179", &text("Invented guidance")),
         cluster("at0062", &total),
     ]);
@@ -675,7 +707,7 @@ async fn medicine() -> Result<(Harness, Value, Group), Box<dyn Error>> {
         "_type": "ITEM_TREE",
         "name": text("Tree"),
         "archetype_node_id": "at0005",
-        "items": [element("at0004", &text("SYN-ORDER"))]
+        "items": [element("at0004", &number)]
     });
     Ok((harness, stood, group))
 }

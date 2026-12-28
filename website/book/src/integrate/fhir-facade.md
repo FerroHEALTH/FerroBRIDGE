@@ -966,6 +966,7 @@ answer then says nothing of it.
 | takes a part out, such as a reaction | it goes with that part |
 | makes the entry about something else, such as another diagnosis or another medicine | it goes, with the number of the order: what was said of the one is not said of the other |
 | gives a new dosage | the old amount of a day, the directions for a machine and the specific directions go |
+| gives another status, or leaves it out | every part of the status that stood goes with it, such as "active" beside a recurrence |
 | changes anything | the day the entry was last updated goes. The day of its next review stays |
 
 An entry is about something else when none of the codes a read gave for it is still sent, or, where it
