@@ -165,6 +165,7 @@ async fn a_withdrawn_result_beside_its_replacement_is_not_stored() -> Result<(),
 }
 
 // HL7 v2.5.1 §7.4.2.4: two organisms, each with its own susceptibilities under one sub-id.
+// The mapping of these cases stores the name of OBX-3.9.
 #[tokio::test]
 async fn a_culture_whose_groups_say_which_result_is_of_which_is_stored_without_a_warning()
 -> Result<(), Box<dyn Error>> {
@@ -172,10 +173,30 @@ async fn a_culture_whose_groups_say_which_result_is_of_which_is_stored_without_a
     let when = "||||||F|||20260925130000+0200";
     let mut message = oru_r01(CONTROL_ID);
     for (number, test, group, value) in [
-        (2, "600-7^Organism^LN", 1, "Synthetic organism A"),
-        (3, "185-9^Ciprofloxacin^LN", 1, "S"),
-        (4, "600-7^Organism^LN", 2, "Synthetic organism B"),
-        (5, "185-9^Ciprofloxacin^LN", 2, "R"),
+        (
+            2,
+            "600-7^Organism^LN^^^^^^Synthetic organism",
+            1,
+            "Synthetic organism A",
+        ),
+        (
+            3,
+            "185-9^Ciprofloxacin^LN^^^^^^Synthetic ciprofloxacin",
+            1,
+            "S",
+        ),
+        (
+            4,
+            "600-7^Organism^LN^^^^^^Synthetic organism",
+            2,
+            "Synthetic organism B",
+        ),
+        (
+            5,
+            "185-9^Ciprofloxacin^LN^^^^^^Synthetic ciprofloxacin",
+            2,
+            "R",
+        ),
     ] {
         let result = format!("OBX|{number}|ST|{test}|{group}|{value}{when}\r");
         message.extend_from_slice(result.as_bytes());
