@@ -3,7 +3,7 @@
 # FerroBRIDGE's model mapping of the CKM INSTRUCTION.medication_order.v3 to
 # the HL7 Europe Base and Core 2.0.1 medicationRequest-eu-core profile, the
 # entry the Hospital Discharge Report's discharge medications section takes:
-# the medication item, the overall directions, route and start of the
+# the medication item, the overall directions, route, start and stop of the
 # order's dosage, whether it may be substituted and why not, and the comment of the order's activity, each element the
 # profile has a place for, and the order's authoring time and author, which
 # the composition carries; a run out of openEHR declares every other
@@ -69,6 +69,47 @@ mappings:
       fhir: "$resource.requester"
       openehr: "$composition/composer"
 
+  # NOTE: R4 MedicationRequest.groupIdentifier is "A shared identifier common to all requests that were
+  # authorized more or less simultaneously by a single author", and at0004 identifies the whole order.
+  # So the medicines of an order that has several share it there, and never as their own identifier.
+  # The type `PGN` of HL7 v2-0203 marks one that came in as a shared one, and stays in the record.
+  - name: "identifier"
+    with:
+      fhir: "$resource.identifier"
+      openehr: "$archetype/protocol[at0005]/items[at0004]"
+    mappingCode: "aloneInEntry"
+    openehrCondition:
+      targetRoot: "$archetype/protocol[at0005]/items[at0004]"
+      targetAttribute: "type"
+      operator: "not of"
+      criteria: "http://terminology.hl7.org/CodeSystem/v2-0203::PGN"
+
+  - name: "sharedIdentifier"
+    with:
+      fhir: "$resource.groupIdentifier"
+      openehr: "$archetype/protocol[at0005]/items[at0004]"
+    mappingCode: "groupIdentifier"
+
+  # NOTE: openEHR RM Common, LOCATABLE.uid: an entry may have an identifier of its own, which stays
+  # across the versions of its composition and names an order that states no number.
+  - name: "instructionIdentifier"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.identifier"
+      openehr: "$archetype/uid"
+    mappingCode: "aloneInEntry"
+
+  - name: "sharedInstructionIdentifier"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.groupIdentifier"
+      openehr: "$archetype/uid"
+    mappingCode: "oneOfSeveral"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "protocol[at0005]/items[at0004]"
+      operator: "empty"
+
   - name: "order"
     with:
       fhir: "$resource"
@@ -95,7 +136,7 @@ mappings:
           mappingCode: "dosageTexts"
 
         # NOTE: FHIRconnect recurrence/PopulatingAnEntry.adoc: the dosage anchors its children, so
-        # the directions, the route and the start fill one R4 Dosage.
+        # the directions, the route, the start and the stop fill one R4 Dosage.
         - name: "dosage"
           with:
             fhir: "dosageInstruction"
@@ -112,11 +153,22 @@ mappings:
                   openehr: "$openehrRoot"
                 mappingCode: "orderDirections"
 
-              # The order has one start, so the starts of several dosages stay in their words.
+              # The order has one start and one stop, so those of several dosages stay in their words.
               - name: "start"
                 with:
                   fhir: "timing.repeat.bounds.as(Period).start"
                   openehr: "items[at0113]/items[at0012]"
+                fhirCondition:
+                  targetRoot: "$resource"
+                  targetAttribute: "dosageInstruction[1]"
+                  operator: "empty"
+
+              # NOTE: CKM INSTRUCTION.medication_order.v3 at0013 is when "it is planned to cease use of the
+              # ordered item", so a reader sees in the dosage that a medicine has ended, or will.
+              - name: "stop"
+                with:
+                  fhir: "timing.repeat.bounds.as(Period).end"
+                  openehr: "items[at0113]/items[at0013]"
                 fhirCondition:
                   targetRoot: "$resource"
                   targetAttribute: "dosageInstruction[1]"

@@ -57,6 +57,70 @@ mappings:
           - path: "valueCode"
             value: "unknown"
 
+  # NOTE: R4 MedicationStatement.basedOn is "A plan, proposal or order that is fulfilled in whole or in
+  # part by this event", a MedicationRequest, a CarePlan or a ServiceRequest, and the type has no
+  # groupIdentifier. at0004 identifies the whole order, so each medicine of it names the same one.
+  # Only a reference that says it is a MedicationRequest gives the order its number: that of a care
+  # plan is no number of an order.
+  - name: "basedOn"
+    with:
+      fhir: "$resource.basedOn"
+      openehr: "$archetype/protocol[at0005]/items[at0004]"
+      type: "NONE"
+    fhirCondition:
+      targetRoot: "$resource.basedOn"
+      targetAttribute: "type"
+      operator: "one of"
+      criteria: "MedicationRequest"
+    followedBy:
+      mappings:
+        - name: "orderIdentifier"
+          with:
+            fhir: "identifier"
+            openehr: "$openehrRoot"
+
+        - name: "orderType"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "$fhirRoot"
+          manual:
+            - name: "medicationRequest"
+              fhir:
+                - path: "type"
+                  value: "MedicationRequest"
+
+  # An order without a number is named by the `uid` of its entry, where the record gives it one
+  # (openEHR RM Common, LOCATABLE.uid).
+  - name: "basedOnEntry"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.basedOn"
+      openehr: "$archetype"
+      type: "NONE"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "protocol[at0005]/items[at0004]"
+      operator: "empty"
+    followedBy:
+      mappings:
+        - name: "entryIdentifier"
+          with:
+            fhir: "identifier"
+            openehr: "$archetype/uid"
+
+        - name: "entryType"
+          with:
+            fhir: "$fhirRoot"
+          manual:
+            - name: "medicationRequest"
+              fhir:
+                - path: "type"
+                  value: "MedicationRequest"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "uid"
+                operator: "not empty"
+
   # The activity repeats (0..*), so one mapping holds it and every element
   # of the order runs below it, in the one activity the statement describes.
   - name: "order"

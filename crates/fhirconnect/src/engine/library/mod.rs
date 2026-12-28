@@ -25,6 +25,7 @@ pub mod dosage;
 pub mod duration;
 pub mod ehr_status;
 pub mod flags;
+pub mod group;
 pub mod guard;
 pub mod joined;
 pub mod location;
@@ -299,6 +300,18 @@ const FUNCTIONS: &[Function] = &[
         standing: None,
     },
     Function {
+        code: joined::GATHERED_TEXTS,
+        ports: joined::PORTS,
+        repeating: &[],
+        to_fhir: joined::apart,
+        to_openehr: joined::to_openehr,
+        subject: None,
+        join: Some(joined::gather),
+        whole_list: true,
+        reads: &[],
+        standing: None,
+    },
+    Function {
         code: request::CARE_PLAN_STATUS,
         ports: &[],
         repeating: &[],
@@ -309,6 +322,18 @@ const FUNCTIONS: &[Function] = &[
         whole_list: false,
         reads: &[],
         standing: Some(request::care_plan),
+    },
+    Function {
+        code: group::GROUP_IDENTIFIER,
+        ports: group::PORTS,
+        repeating: &[],
+        to_fhir: group::to_fhir,
+        to_openehr: group::to_openehr,
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: &[],
+        standing: None,
     },
     Function {
         code: death::DECEASED_FLAG,

@@ -358,8 +358,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
             ),
             Leaf::Value(ref value) => {
                 let terminology = self.binding_of(openehr.node());
-                self.read_value(value, kind, terminology.as_deref())
-                    .map_err(refuse)?
+                let (mut view, dropped) = self
+                    .read_value(value, kind, terminology.as_deref())
+                    .map_err(refuse)?;
+                self.state_composer(openehr.node(), value, &mut view);
+                (view, dropped)
             }
             Leaf::Scalar(ref text) => (
                 Self::read_scalar(mapping, target, openehr, kind, text)?,

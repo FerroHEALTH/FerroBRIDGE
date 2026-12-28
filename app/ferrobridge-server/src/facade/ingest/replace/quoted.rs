@@ -56,6 +56,7 @@ use super::Sent;
 use super::merge::beside_items;
 use super::merge::node_id;
 use super::merge::unnamed;
+use super::named;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::subset;
@@ -142,8 +143,8 @@ impl Quote {
 }
 
 /// Returns `inbound`, which updates the entry `revision` names, without the lines
-/// of its notes, and the [`ONSET`], that quote that entry as it stands; `None` when it
-/// has none.
+/// of its notes, the [`ONSET`] and the identifiers ([`named::take_out`]) that quote that
+/// entry as it stands; `None` when it has none.
 ///
 /// # Errors
 ///
@@ -159,7 +160,7 @@ pub(in crate::facade::ingest) fn without(
     let notes = document.get("note").and_then(Value::as_array);
     let is_quoting = (notes.into_iter().flatten())
         .any(|note| text_of(note).is_some_and(|at| at.contains(QUOTED)));
-    if !is_quoting && !document.contains_key(ONSET) {
+    if !is_quoting && !document.contains_key(ONSET) && !named::names(document) {
         return Ok(None);
     }
     let (program, index) = (program.program(), program.index());
@@ -182,7 +183,9 @@ pub(in crate::facade::ingest) fn without(
             taken.insert(line);
         }
     }
-    Ok((!taken.is_empty()).then(|| inbound.clone().unquoted(Value::Object(body), taken)))
+    let is_named = named::take_out(&mut body, (standing.value(), item));
+    let is_changed = is_named || !taken.is_empty();
+    Ok(is_changed.then(|| inbound.clone().unquoted(Value::Object(body), taken)))
 }
 
 impl Ingest<'_> {

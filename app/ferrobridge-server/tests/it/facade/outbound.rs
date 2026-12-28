@@ -50,15 +50,15 @@ use super::stub::mount_version_read;
 use super::stub::mount_versions;
 
 /// One case: the facade, the lane and the endpoint.
-struct Lane {
+pub(super) struct Lane {
     /// The facade over the stub CDR.
-    harness: Harness,
+    pub(super) harness: Harness,
     /// The FHIR endpoint.
-    endpoint: MockServer,
+    pub(super) endpoint: MockServer,
     /// The lane.
-    outbound: Outbound,
+    pub(super) outbound: Outbound,
     /// The lease the lane's follower holds, which its commits are fenced by.
-    term: Term,
+    pub(super) term: Term,
     /// The state store's container, kept for the case.
     _postgres: containers::Postgres,
 }
@@ -66,7 +66,7 @@ struct Lane {
 impl Lane {
     /// Commits what the lane staged, as its follower does at the end of a
     /// pass.
-    async fn commit(&self) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn commit(&self) -> Result<(), Box<dyn Error>> {
         let mut ledger = Ledger::new(&self.term);
         self.outbound.commit(&mut ledger).await?;
         ledger.commit().await?;
@@ -74,7 +74,7 @@ impl Lane {
     }
 
     /// Returns the references the record holds for [`CONTAINER`].
-    async fn recorded(&self) -> Result<Vec<String>, Box<dyn Error>> {
+    pub(super) async fn recorded(&self) -> Result<Vec<String>, Box<dyn Error>> {
         let refs: Option<Vec<String>> = sqlx::query_scalar(
             "SELECT refs FROM outbound_delivered WHERE versioned_object_id = $1",
         )
@@ -87,7 +87,7 @@ impl Lane {
 
 /// Returns a lane over `harness` delivering to an endpoint that answers
 /// `status`, `None` unless `FERROBRIDGE_E2E=1` admits the harness.
-async fn lane(harness: Harness, status: u16) -> Result<Option<Lane>, Box<dyn Error>> {
+pub(super) async fn lane(harness: Harness, status: u16) -> Result<Option<Lane>, Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(None);
     }
@@ -132,7 +132,7 @@ async fn lane(harness: Harness, status: u16) -> Result<Option<Lane>, Box<dyn Err
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn event(seq: u64, change_type: &str, erasure: bool) -> Result<Event, Box<dyn Error>> {
+pub(super) fn event(seq: u64, change_type: &str, erasure: bool) -> Result<Event, Box<dyn Error>> {
     Ok(Event {
         position: Position::Outbox {
             domain: Domain::Clinical,
@@ -159,7 +159,7 @@ fn event(seq: u64, change_type: &str, erasure: bool) -> Result<Event, Box<dyn Er
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn bundles(endpoint: &MockServer) -> Vec<serde_json::Value> {
+pub(super) async fn bundles(endpoint: &MockServer) -> Vec<serde_json::Value> {
     endpoint
         .received_requests()
         .await
@@ -212,7 +212,7 @@ pub(super) fn put<'a>(bundle: &'a serde_json::Value, kind: &str) -> Vec<&'a serd
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn requests(bundle: &serde_json::Value) -> Vec<(String, String)> {
+pub(super) fn requests(bundle: &serde_json::Value) -> Vec<(String, String)> {
     bundle["entry"].as_array().map_or_default(|entries| {
         entries
             .iter()
@@ -574,7 +574,7 @@ async fn a_refused_delivery_is_poisoned() -> Result<(), Box<dyn Error>> {
 
 /// Returns `error` and every cause below it, joined as a parked event's
 /// cause line joins them.
-fn chain(error: &dyn Error) -> String {
+pub(super) fn chain(error: &dyn Error) -> String {
     let mut line = error.to_string();
     let mut cause = error.source();
     while let Some(source) = cause {

@@ -105,7 +105,7 @@ fn template() -> Result<TemplateSource, Box<dyn Error>> {
 
 /// The report context of the shipped project, compiled from its embedded
 /// files against the imaging report template.
-fn mapping() -> Result<Mapping, Box<dyn Error>> {
+pub(crate) fn mapping() -> Result<Mapping, Box<dyn Error>> {
     Ok(Mapping::compile_project(&template()?, &IMAGING)?)
 }
 

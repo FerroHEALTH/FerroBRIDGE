@@ -30,6 +30,14 @@ pub const STAGE_IN_CODES: &str = "stageInCodes";
 /// The guard of a row that quotes what [`STAGE_IN_CODES`] holds back.
 pub const STAGE_IN_WORDS: &str = "stageInWords";
 
+/// The guard of a row for a resource that is all its entry holds, as the one
+/// medicine of an order.
+pub const ALONE_IN_ENTRY: &str = "aloneInEntry";
+
+/// The guard of a row for a resource that is one part of an entry that has
+/// several, as one medicine of an order of three.
+pub const ONE_OF_SEVERAL: &str = "oneOfSeveral";
+
 /// The terminology of a code an archetype defines itself.
 const LOCAL: &str = "local";
 
@@ -69,6 +77,16 @@ pub const GUARDS: &[Guard] = &[
         code: STAGE_IN_WORDS,
         ports: STAGES,
         admits: |ports| stage_in_codes(ports).map(|in_codes| !in_codes),
+    },
+    Guard {
+        code: ALONE_IN_ENTRY,
+        ports: &[],
+        admits: |ports| Ok(!ports.is_one_of_several()),
+    },
+    Guard {
+        code: ONE_OF_SEVERAL,
+        ports: &[],
+        admits: |ports| Ok(ports.is_one_of_several()),
     },
 ];
 

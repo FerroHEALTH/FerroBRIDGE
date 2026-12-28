@@ -33,10 +33,31 @@ mappings:
     with:
       fhir: "$resource.identifier"
       openehr: "$archetype/uid"
+    mappingCode: "aloneInEntry"
 
+  # The prescription is the composition, unless the order says which identifier its medicines share
+  # ("sharedIdentifier").
   - name: "groupIdentifier"
     extension: "add"
     unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource.groupIdentifier"
       openehr: "$composition/uid"
+    mappingCode: "aloneInEntry"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "protocol[at0005]/items[at0004]/type"
+      operator: "not of"
+      criteria: "http://terminology.hl7.org/CodeSystem/v2-0203::PGN"
+
+  - name: "groupIdentifierOfSeveral"
+    extension: "add"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.groupIdentifier"
+      openehr: "$composition/uid"
+    mappingCode: "oneOfSeveral"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "protocol[at0005]/items[at0004]"
+      operator: "empty"
