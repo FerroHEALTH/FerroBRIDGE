@@ -204,13 +204,13 @@ pub(super) fn worded(form: &Form, report: &DiagnosticReport) -> Vec<Section> {
                 );
                 words.extend(report.conclusion_code.iter().filter_map(words_of));
             }
-            let names = NAMED.iter().filter(|(slice, _)| *slice == slot.slice);
-            let named = names.flat_map(|(_, name)| {
-                let named = notes_of(report, |kind| is_named(kind, name));
-                named.into_iter().map(move |text| format!("{name}: {text}"))
+            let kinds = NAMED.iter().filter(|(slice, _)| *slice == slot.slice);
+            let qualifying = kinds.flat_map(|(_, name)| {
+                let texts = notes_of(report, |kind| is_named(kind, name));
+                texts.into_iter().map(move |text| format!("{name}: {text}"))
             });
-            let named: Vec<String> = named.collect();
-            if words.is_empty() && named.is_empty() && !required(slot.slice) {
+            let qualifying: Vec<String> = qualifying.collect();
+            if words.is_empty() && qualifying.is_empty() && !required(slot.slice) {
                 return None;
             }
             // What qualifies words that are not there does not stand in for them.
@@ -223,7 +223,7 @@ pub(super) fn worded(form: &Form, report: &DiagnosticReport) -> Vec<Section> {
             Some(
                 words
                     .into_iter()
-                    .chain(named)
+                    .chain(qualifying)
                     .fold(section, Section::with_note),
             )
         })
