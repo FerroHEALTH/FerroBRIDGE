@@ -376,6 +376,41 @@ fn another_result_of_a_received_report_is_no_device_interpretation() -> Result<(
 }
 
 #[test]
+fn a_device_interpretation_that_was_taken_back_is_not_stored() -> Result<(), Box<dyn Error>> {
+    for status in ["entered-in-error", "cancelled", "registered", "unknown"] {
+        let mut bundle = document_of(
+            ECG_CONTEXT,
+            &electrocardiogram_of(&[
+                text(
+                    "at0009",
+                    "Device interpretation",
+                    "Synthetic possible infarction.",
+                ),
+                text("at0089", "Conclusion", "Synthetic normal ECG."),
+            ]),
+            "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e209",
+        )?;
+        for entry in bundle["entry"].as_array_mut().ok_or("entries")? {
+            if entry["resource"]["resourceType"] == "Observation" {
+                entry["resource"]["status"] = Value::from(status);
+            }
+        }
+        let document = ReceivedDocument::read(&serde_json::to_string(&bundle)?)?;
+        let kept = mapping(ECG_CONTEXT)?.to_openehr(&document, &receive_settings())?;
+        let canonical: Value = serde_json::from_str(kept.composition())?;
+        let held = canonical["content"][0].to_string();
+        assert!(!held.contains("at0009"), "{status}: {held}");
+        assert!(held.contains("Synthetic normal ECG."), "{status}: {held}");
+        assert!(
+            (kept.not_carried().iter()).any(|path| path.starts_with("Bundle.entry[")),
+            "{status}: {:?}",
+            kept.not_carried()
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn what_a_report_only_tells_of_is_still_named_as_left_out() -> Result<(), Box<dyn Error>> {
     let named = left_out_of(
         ECG_CONTEXT,

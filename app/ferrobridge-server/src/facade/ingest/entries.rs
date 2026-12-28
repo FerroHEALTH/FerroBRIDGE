@@ -139,6 +139,12 @@ pub(super) fn nothing_mapped<P>(partition: &Partition<P>) -> Refused {
                     "the mapping for {} derives it from the record and writes nothing into openEHR",
                     skipped.resource_type
                 ),
+                SkipReason::StoredApart | SkipReason::LeftOutBefore | SkipReason::DiffersBefore => {
+                    format!(
+                        "an earlier delivery was stored without this {}",
+                        skipped.resource_type
+                    )
+                }
             };
             issues.push(
                 Issue::error(IssueType::NotSupported)
@@ -378,7 +384,7 @@ impl Ingest<'_> {
         if let Err(refused) = self.programs.ready(program) {
             return Ok(Err(Mapping::Held(refused)));
         }
-        if let Some(issue) = super::only_reads(program) {
+        if let Some(issue) = super::selection::only_reads(program) {
             return Ok(Err(untaken(
                 (full_url, inbound),
                 SkipReason::ReadOnly,

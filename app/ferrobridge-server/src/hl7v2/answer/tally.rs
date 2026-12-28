@@ -12,7 +12,7 @@ use fhir_types::codec::Value;
 use crate::facade::ingest::Ingested;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::trial::Trial;
-use crate::hl7v2::known::beside::Twice;
+use crate::hl7v2::known::beside::LookAt;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
 use crate::hl7v2::{absent, collection, correction, known, times, untold};
@@ -36,6 +36,8 @@ pub struct Tally {
     /// The date (RXA-3) of each vaccination told from history that cannot be, which
     /// the message is read without.
     pub undated: Vec<Location>,
+    /// The time (OBX-14) of each result that is none, which the message is read without.
+    pub unread_times: Vec<Location>,
     /// The places of what the record does not hold of where a vaccination was given.
     pub places: Vec<Location>,
     /// Why the visit the message tells of is not kept, when it is not.
@@ -74,6 +76,8 @@ pub struct Tally {
     /// What the sender is told of results that stood without a time and come again
     /// with one.
     pub again: Vec<correction::answer::Aside>,
+    /// The results that are not stored while others of the message are.
+    pub(in crate::hl7v2) held: Vec<correction::held::HeldBack>,
     /// The reports that are final or corrected while a result is not final, by their
     /// `fullUrl`, each with what the sender is told and the places that say why.
     pub unfinished: Vec<(String, correction::answer::Aside)>,
@@ -91,10 +95,10 @@ pub struct Tally {
 }
 
 impl Tally {
-    /// Notes what the message stored although it may stand in the record twice.
-    pub(in crate::hl7v2) fn twice(&mut self, twice: Vec<Twice>) {
-        for one in twice {
-            self.notes.push((one.at, known::Note::Beside));
+    /// Notes what the message stored and a person has to look at.
+    pub(in crate::hl7v2) fn look_at(&mut self, stored: Vec<LookAt>) {
+        for one in stored {
+            self.notes.push((one.at, one.note));
             self.open.push(one.open);
         }
     }
@@ -113,6 +117,7 @@ impl Tally {
         self.specimen_unkept = results.unkept();
         self.left_out = correction::answer::left_out(results.left_out());
         self.again = results.again();
+        self.held = results.held().to_vec();
         self.unfinished = self.unfinished_of(results, bundle);
         self.untimed = collection::is_untimed(&results.stated(bundle));
         let beside = self.beside.iter().map(|(_, at)| at);

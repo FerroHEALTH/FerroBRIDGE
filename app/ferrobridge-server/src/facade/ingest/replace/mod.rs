@@ -21,6 +21,7 @@
 //! No specification governs how one entry is put into a composition: our own
 //! design.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
@@ -28,7 +29,9 @@ use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::identity::ROOT_PATH;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::groups::unnamed_events;
 use http::StatusCode;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::audit::COMPOSER;
 use openehr_mapping_core::index::paths::AqlPath;
@@ -38,6 +41,7 @@ use openehr_rm::v1_2::composition::composition::Composition;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::engine::entry::EntryError;
+use crate::facade::handlers::laboratory_group::Place;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
@@ -51,6 +55,7 @@ use super::binding::strict_read;
 use super::order::identified;
 use super::refusal::about_another;
 use super::refusal::not_admitted;
+use super::refusal::of_another_result;
 
 mod merge;
 mod named;
@@ -247,7 +252,8 @@ impl Ingest<'_> {
     /// Returns a `404` when the standing version no longer holds the entry, or
     /// when it is about somebody else than the patient ([`about_another`]) or is
     /// no resource of the mapping ([`not_admitted`]); a `422` when the entry
-    /// answers as more than one resource ([`super::several::refuse`]); the
+    /// answers as more than one resource ([`super::several::refuse`]) or can hold
+    /// another report than the one sent ([`super::several::refuse_left_out`]); the
     /// refusal of [`next`]; that of [`stays_itself`]; a `422` naming each element the resource would
     /// change outside its entry, where other content shares it; and one naming
     /// each it leaves out that the record states and that cannot be removed here
@@ -278,9 +284,26 @@ impl Ingest<'_> {
             return Err(about_another("the resource to update"));
         }
         if !target.is_admitted() {
+            if target.standing().is_some() {
+                let report = String::from("the DiagnosticReport of the same composition");
+                let place = match unnamed_events(standing.value()) {
+                    Some(unnamed) => Place::Unread {
+                        report,
+                        composition: revision.preceding.value().to_owned(),
+                        unnamed,
+                    },
+                    None => Place::Report(report),
+                };
+                return Err(of_another_result("the resource to update", &place));
+            }
             return Err(not_admitted("the resource to update"));
         }
         super::several::refuse(program, &target, &standing)?;
+        super::several::refuse_left_out(
+            program,
+            (&standing, &target, revision.preceding),
+            sent.built,
+        )?;
         let kept = self
             .with_quoted(program, (&standing, &target), sent)
             .await?;
@@ -313,7 +336,8 @@ impl Ingest<'_> {
                     .await?;
                 changed.extend(left_out);
                 if !changed.is_empty() {
-                    return Err(refused(changed, SHARED));
+                    let why = shared(&target, revision.preceding);
+                    return Err(refused(changed, &why));
                 }
             }
         }
@@ -424,6 +448,21 @@ fn stays_itself(program: &Loaded, next: &CanonicalComposition, path: &str) -> Re
 /// Why an update cannot change or leave out an element other content shares.
 const SHARED: &str = "belongs to the whole composition, and other content of it shares that, so an update of this resource alone cannot change it or take it away; send the value as the server gives it, or change it in the application that wrote the record";
 
+/// Returns why an update of `target` cannot change or leave out an element other
+/// content of the composition `version` shares.
+///
+/// A report whose groups of results the record does not tell apart is read by nobody,
+/// so the server gives no value to send again.
+fn shared(target: &Entry, version: &ObjectVersionId) -> Cow<'static, str> {
+    if target.unnamed_events().is_none() {
+        return Cow::Borrowed(SHARED);
+    }
+    Cow::Owned(format!(
+        "is not as the record has it, and other content of the composition shares it, so nothing is changed. The record does not say which of its groups of results is this report, and the report cannot be made readable this way: read it in the CDR, in the composition {}, or have the application that wrote it change the record",
+        version.value()
+    ))
+}
+
 /// Why an update cannot leave out an element its composition states.
 const REQUIRED: &str = "is stated in the record and cannot be removed here, so nothing is changed; send the value as the server gives it, or another one";
 
@@ -463,7 +502,12 @@ pub(super) fn left_out(
         return None;
     }
     let own = alone(program, &standing, &target).ok()?;
-    Some(refused(elements, if own { REQUIRED } else { SHARED }))
+    let why = if own {
+        Cow::Borrowed(REQUIRED)
+    } else {
+        shared(&target, revision.preceding)
+    };
+    Some(refused(elements, &why))
 }
 
 /// Returns the refusal of an update for each element of `elements`, for the

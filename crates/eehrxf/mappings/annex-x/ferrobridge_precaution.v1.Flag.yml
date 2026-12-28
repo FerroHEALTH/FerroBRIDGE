@@ -6,6 +6,8 @@
 # active precaution is an `active` Flag; a resolved or refuted one is
 # `inactive`, which goes back in as resolved. An alert with no status goes out
 # as `active`; the server gives one whose valid period has ended as `inactive`.
+# A status in words, or in a code of another terminology, goes out as it is
+# recorded, beside no code of FHIR.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -106,6 +108,44 @@ mappings:
         fhir:
           - path: "status"
             value: "active"
+
+  # NOTE: FHIR R4 extension-data-absent-reason.html: a status in words, or a code of another
+  # terminology, may say "active" or "resolved", so the code is absent and what the record says is
+  # given (#3477). CKM precaution.v1 at0014 takes a text "to allow for local variation".
+  - name: "statusNotRead"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.status.extension"
+      openehr: "$archetype/data[at0001]/items[at0014]/value"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "valueCode"
+            value: "unknown"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "not of"
+          criterias:
+            - "at0015"
+            - "at0018"
+            - "at0019"
+
+  - name: "statusRecorded"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.status.extension('https://ferrobridge.eu/fhir/StructureDefinition/recorded-value').value.as(CodeableConcept)"
+      openehr: "$archetype/data[at0001]/items[at0014]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0014]/value/defining_code/code_string"
+      operator: "not of"
+      criterias:
+        - "at0015"
+        - "at0018"
+        - "at0019"
 
   - name: "period"
     with:

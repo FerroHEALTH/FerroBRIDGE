@@ -13,11 +13,13 @@
 //! value. No specification says what such an answer holds: our own design.
 
 use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::groups::Unnamed;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
 
 use crate::facade::engine::entry::Entry;
+use crate::facade::handlers::laboratory_group::unread;
 use crate::facade::ingest::Cause;
 use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
@@ -52,6 +54,9 @@ pub(crate) struct NotGiven {
     entry: String,
     /// The path of the values, where they are below the entry.
     values: Option<String>,
+    /// What the record says of the groups of results of a laboratory report that it
+    /// does not tell apart.
+    unnamed: Option<Unnamed>,
 }
 
 impl NotGiven {
@@ -86,6 +91,7 @@ impl NotGiven {
             day: day_of(composition),
             entry: entry.path().to_owned(),
             values: values.cloned(),
+            unnamed: entry.unnamed_events(),
         })
     }
 
@@ -95,6 +101,19 @@ impl NotGiven {
         let of = |before: &str, held: Option<&String>| {
             held.map_or_default(|held| format!(" {before} {held}"))
         };
+        if let Some(unnamed) = self.unnamed {
+            let place = format!(
+                "the entry {} of the composition {}{}",
+                self.entry,
+                self.composition,
+                of("of", self.day.as_ref()),
+            );
+            return issue.diagnosing(format!(
+                "{} is not given: {}{more}",
+                self.named.join(", "),
+                unread(unnamed, "the DiagnosticReport id it has", &place),
+            ));
+        }
         issue.diagnosing(format!(
             "{} is not given, and no other {} of the same entry is: the entry {} of the composition {}{} holds several values where a resource takes one{}, and nothing says which one holds. Read the whole entry in the CDR{more}",
             self.named.join(", "),

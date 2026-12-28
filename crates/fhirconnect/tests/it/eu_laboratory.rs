@@ -44,6 +44,7 @@ use crate::support::render;
 const SHIPPED_LABORATORY: &[&str] = &[
     "ferrobridge_eu_laboratory.context.yml",
     "ferrobridge_eu_laboratory_result.yml",
+    "ferrobridge_eu_laboratory_panels.yml",
     "ferrobridge_laboratory_test_result.v1.yml",
     "ferrobridge_laboratory_test_analyte.v1.yml",
     "ferrobridge_specimen.v1.yml",

@@ -703,11 +703,16 @@ pub(crate) const fn loss_kind(loss: &Loss) -> &'static str {
         Loss::Absent { .. } => "absent",
         Loss::AnotherSubject { .. } => "another-subject",
         Loss::Unread { .. } => "unread",
+        Loss::Beside { .. } => "beside",
         Loss::NotStored => "not-stored",
+        Loss::Corrected => "corrected",
         Loss::PartyParts { .. } => "party-parts",
         Loss::InWords => "in-words",
         Loss::FurtherAuthor => "further-author",
         Loss::Replaced { .. } => "replaced",
+        Loss::LeftOut { .. } => "left-out",
+        Loss::DayKept => "day-kept",
+        Loss::QuoteChanged { .. } => "quote-changed",
         Loss::DisplayWarned { .. } => "display-warned",
     }
 }

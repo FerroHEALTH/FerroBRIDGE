@@ -76,10 +76,6 @@ impl Fault {
 
     /// Returns the refusal of the result `unit` for this.
     pub(super) fn of(self, unit: &Unit) -> Unsettled {
-        Unsettled::Refused(Refusal {
-            why: Why::Withdrawal(self),
-            devices: Vec::new(),
-            at: ("OBX", unit.segments.first().copied().unwrap_or(1), 11),
-        })
+        Unsettled::Refused(Refusal::of(Why::Withdrawal(self), &unit.segments, 11))
     }
 }

@@ -39,6 +39,9 @@ use crate::tree::element::Table;
 /// The class of the parts of an order (openEHR RM EHR, §ACTIVITY).
 const ACTIVITY: &str = "ACTIVITY";
 
+/// The openEHR RM class of an event of a history.
+const EVENT: &str = "EVENT";
+
 /// One part of an entry that has several, which a run makes resources of.
 #[derive(Debug, Clone)]
 pub(super) struct Part {
@@ -348,7 +351,8 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
     }
 
     /// Returns the part a resource stands for that one of `mappings` makes of
-    /// the analyte or the specimen at `binding`, `None` where it is neither.
+    /// the analyte, the specimen or the event of a report at `binding`, `None`
+    /// where it is none of them.
     fn identified_at(
         &self,
         name: &str,
@@ -366,8 +370,22 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
                         .is_some_and(identified::is_identified)
             })
             .map(OpenehrTarget::node);
-        let Some(node) = node else {
-            return Ok(None);
+        // The event of a panel is read by the rows below it, so its own axis names it.
+        let node = match (node, binding.axes.last()) {
+            (Some(node), _) => node,
+            (None, Some(axis)) => {
+                let node =
+                    self.index
+                        .node_by_flat_id(axis)
+                        .map_err(|source| EngineError::Build {
+                            source: Box::new(source),
+                        })?;
+                if !model::is_a(node.rm_type(), EVENT) {
+                    return Ok(None);
+                }
+                node
+            }
+            (None, None) => return Ok(None),
         };
         let Some(held) = self.named_at(name, node, &binding.openehr)? else {
             return Ok(None);
@@ -408,7 +426,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
     /// Returns the part a resource stands for whose `mappings` climb from
     /// `binding` to the entry around it, `None` where they do not climb, the
     /// entry has no other part or the run stands in this one already.
-    /// An analyte or a specimen is a part however it is mapped
+    /// An analyte, a specimen or an event of a report is a part however it is mapped
     /// ([`Self::identified_at`]).
     pub(super) fn climbed_from(
         &self,

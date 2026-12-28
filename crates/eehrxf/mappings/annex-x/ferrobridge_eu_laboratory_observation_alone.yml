@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# FerroBRIDGE's extension of CLUSTER.laboratory_test_analyte.v1 for a result
+# that is found or read by itself, with no report around it. A result that
+# belongs to another one, such as an antibiotic to the organism it was tested
+# on, does not say which, so it is not given alone: the DiagnosticReport gives
+# it beside that organism. The organism is given. The engine finds the two by
+# their code and says so in the `uid` a run reads of an analyte (fhirconnect,
+# engine::traverse::groups; no specification governs this: our own design).
+grammar: FHIRConnect/v1.0.0
+type: extension
+metadata:
+  name: ferrobridge_eu_laboratory_observation_alone
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  extends: CLUSTER.laboratory_test_analyte.v1
+
+preprocessor:
+  openehrCondition:
+    targetRoot: "$archetype"
+    targetAttribute: "uid/value"
+    operator: "not of"
+    criteria: "ferrobridge:belongs-to-another-result"
+
+mappings: []

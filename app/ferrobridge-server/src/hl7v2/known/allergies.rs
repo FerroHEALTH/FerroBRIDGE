@@ -77,8 +77,9 @@ pub(in crate::hl7v2) struct Place {
     pub(super) url: String,
     /// The segment as it was sent.
     text: String,
-    /// Whether the terminology server knows its allergen.
-    is_known: bool,
+    /// Whether the terminology server knows its allergen. Where it does not, or did not say,
+    /// nothing tells whether the allergen is one, whatever stands beside it.
+    pub(super) is_known: bool,
 }
 
 /// Returns the allergies of `message` that a mapping takes, by the elements its
@@ -116,12 +117,14 @@ pub(in crate::hl7v2) async fn brought(
         let Some((url, position)) = of_it else {
             continue;
         };
-        // What says that there is an allergy needs no server to say so.
-        let is_known = !is_stated(sent)
-            && match substance(bundle, *position) {
-                Some(code) => is_known(translator, code).await?,
-                None => false,
-            };
+        let is_known = match substance(bundle, *position) {
+            Some(code) => match is_known(translator, code).await {
+                // What says that there is an allergy waits for no server to say so.
+                Err(_) if is_stated(sent) => false,
+                known => known?,
+            },
+            None => false,
+        };
         let quoted = quoted((segment, sent), translator).await;
         write_note(bundle, *position, (segment, quoted));
         found.push(Place {

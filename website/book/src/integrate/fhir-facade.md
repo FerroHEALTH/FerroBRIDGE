@@ -484,10 +484,12 @@ number. A read of such an entry answers `404`.
 A record can hold what a resource has no place for. The resource then has the tag
 `SUBSETTED` (system `http://terminology.hl7.org/CodeSystem/v3-ObservationValue`) in
 `meta.tag`. FHIR R4 defines the tag for a resource "that only contains a subset of
-the data" (`http.html` §3.1.0.2). It marks two kinds of loss:
+the data" (`http.html` §3.1.0.2). It marks three kinds of loss:
 
 - an element of the entry that no mapping reads;
-- a value left out because the element of FHIR takes one and the entry holds more.
+- a value left out because the element of FHIR takes one and the entry holds more;
+- laboratory results that belong together and are not given together, such as an organism without its
+  antibiotic results ([a panel and its results](../evaluate/laboratory-mapping.md#a-panel-and-its-results)).
 
 A resource without the tag can still say less than its entry: a code with no FHIR
 equal is left out, for example, and `$tofhir` names that in its `outcome`. Two more things are left out of the tag:
@@ -508,7 +510,8 @@ To see what is missing, read the extensions of the tag:
 
 | Extension | What it says |
 |---|---|
-| `https://ferrobridge.eu/fhir/StructureDefinition/not-carried` | the openEHR path of one element the resource does not carry, never its value |
+| `https://ferrobridge.eu/fhir/StructureDefinition/not-carried` | what the resource does not carry, never its value: the openEHR path of one element, or `hasMember` or words for a laboratory result that belongs with others |
+| `https://ferrobridge.eu/fhir/StructureDefinition/carried-in` | where to read a laboratory result together with the results it belongs with: a `valueReference` to the `DiagnosticReport`, or a `valueString` that names the composition when no read gives that report |
 | `https://ferrobridge.eu/fhir/StructureDefinition/later-draft` | an unfinished version stands above the one you read |
 
 To read the value itself, ask the openEHR server for the version in `meta.source`.
@@ -531,7 +534,10 @@ An update that sends such a quote back stores no comment: the line is taken out 
 the version you update holds. The value it quotes stays in the record, also when the update leaves
 the note out or changes the line, unless the resource states another one in its own element. So a
 program that shows no notes loses no resolution, no date of it and no occurrence. Any other line is
-stored as it is, and a create keeps every line.
+stored as it is, and a create keeps every line. A line that has the form of a quote and other words,
+such as "verificationStatus in the record: Unsure", does not change the record: it is stored as a
+comment, the value stays, and with `Prefer: return=OperationOutcome` the answer says so. A transaction
+always says it. To change the value, state it in its own element.
 
 The certainty and the status of a diagnosis are both `Condition.verificationStatus`, so one that the
 version you read did not give replaces both. One that you send back as you read it keeps both.
@@ -540,7 +546,17 @@ episodicity and whether the problem is current or active. To take such words out
 status. With `Prefer: return=OperationOutcome` the answer names each quoted part that a new status
 took the place of, never its words. The occurrence and the date of resolution are no part of a status
 and stay, but `active` takes the date out, and the answer names it: an illness that is there now has
-not ended. Another `abatementDateTime` replaces the date. FHIR has no element for the occurrence, so
+not ended. A problem that is active, relapsed or recurrent, and a refuted diagnosis, can hold the date
+too, such as the day of a remission before the relapse. FHIR takes no `abatement[x]` beside them, so a
+`note` quotes it: "date of resolution in the record: 2004-05-10". It stays while the status stays. When
+such a problem then gets `inactive`, `remission` or `resolved`, the date goes and the answer names it,
+since it is the day of an earlier end: send the new one as `abatementDateTime`. When the record says in
+words how the illness stands, such as a resolution phase "Relapsed", the bridge does not read them. The
+date then stays beside a new `inactive`, `remission` or `resolved`, and the answer says so: send
+`abatementDateTime` when this illness ended on another day. When an update leaves `clinicalStatus` out
+of a problem that is active, relapsed or recurrent, the status goes, as R4 replaces what is sent, and the
+date goes with it: alone it would read as an illness that is over. The answer names both, so always send `clinicalStatus` back. Another
+`abatementDateTime` replaces the date. FHIR has no element for the occurrence, so
 correct that one in the CDR.
 
 ### When a resource would need one of several values
@@ -1250,14 +1266,54 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   | The search finds | Answer |
   |---|---|
   | nobody | the create runs |
-  | one | `200` with the one that exists, its `Location` and `ETag`; nothing is stored |
+  | one | `200` with the one that exists, its `Location` and `ETag`; nothing is stored. Compare the name and the date of birth before you use it |
   | several, or one that cannot be given | `412`; nothing is stored |
   | only persons the CDR does not let the caller see | the `403` of the search; nothing is stored |
 
   Without a search for the type, or with another parameter, the create is a `400` that names the
   header, and nothing is stored. `conditionalCreate` in the `CapabilityStatement` says which types
-  take it. The search and the create are two steps, so two creates at the same moment can both
-  find nobody.
+  take it. For a type other than `Patient` the search and the create are two steps, so two creates at
+  the same moment can both find nobody.
+- **One person for each patient.** A `Patient` is one person for the pseudonym the identity source
+  gives, whatever creates arrive, at one replica or at several, with and without the header. The
+  bridge holds the patient in the state store while it stores them, and a second create waits, 20
+  seconds at most.
+
+  | The create of a patient | Answer |
+  |---|---|
+  | who is stored already, with an `If-None-Exist` that finds them | `200` with the one that exists |
+  | who is stored already, otherwise, also when it is sent again because its answer was lost | `409` that names the `Patient`; nothing is stored |
+  | while another one is still being stored after the wait | `503` with a `Retry-After`: send it again |
+  | that the CDR gave no answer to | the error of that call, with the warning that the CDR may have stored the patient |
+  | after such a one, when the CDR has the number of the patient | `409` or `200`, as above, at once |
+  | after such a one, when nobody is found | `503` with a `Retry-After` for five minutes; then the create runs |
+  | after such a one, when the CDR cannot say it | `503` for five minutes; then `409` until a person has looked |
+
+  **Compare before you use the `Patient` of a `409` or a `200`**: read the name and the date of birth.
+  When it is another person, one of the two numbers is wrong. Correct the number and change nothing of
+  the `Patient` that is there, or the results of one person go into the record of the other. The `409`
+  tells a sender who may create and not read that somebody with this number is known.
+
+  To find a patient by the number, the bridge needs a
+  [`system_query`](../operate/configuration.md#facadeparty_search) beside the `query` of `Patient`. It
+  never asks for the number without its system, which is that of a stranger in another hospital too. The
+  CDR cannot say it when there is no such query, when it does not serve it, or when it finds nobody for a
+  caller it is asked for: it may shield that person. The [failures queue](../operate/operator-api.md#get-operatorfailures)
+  then holds an entry `a-create-got-no-answer`, from the moment the answer failed to come. Look for the
+  patient in the CDR. When they are there, update that `Patient` once with a `PUT`, and the bridge knows
+  them. Close the entry only when they are not there: the next create then stores them. Without a
+  `[state]` store there is no queue, and starting the bridge again takes its place.
+
+  **Care goes on meanwhile.** Only the registration waits. Send results and other clinical data with the
+  number of the patient in `subject.identifier`, which needs no `Patient`. That works when the patient has
+  a health record, or with `ehr_policy = "create_on_first_write"`. Never make up a number: that is a
+  second person to merge later.
+
+  The CDR, and any proxy before it, has to end a request within five minutes. One that stores a person
+  later than that can leave two, and nobody is told. A patient who was deleted can be stored again. When
+  the CDR answers `404` for a person the bridge stored, the create is a `403` for a caller the CDR is asked
+  for, since it may hide them, and stores them again otherwise. A person that somebody else than the
+  bridge stored is found by the header alone.
 - **What a `Patient` refuses.** `active` `false` and every `link` have no place in the
   record, so a write with one is a `422` that names it and says what to do:
   - `replaced-by`: the patient was merged into another one. Do not send them again without the

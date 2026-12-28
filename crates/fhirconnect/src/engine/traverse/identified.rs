@@ -16,6 +16,8 @@
 //! - an analyte by its code, or its name where it has no code, and the specimen
 //!   it belongs to: the one it names itself, or else those of its event
 //! - one that states none of these by all it holds, as any other part
+//! - an event of a report, which a panel is made of, by its test name and its
+//!   specimens, as an analyte is
 //!
 //! Of those identified alike, as three glucose values of one test, nothing in
 //! the record says which one a later version holds: a laboratory may send them
@@ -56,13 +58,16 @@ use crate::engine::identity::base32;
 use crate::engine::seam::identity::FramedDigest;
 
 /// The archetype of an analyte, less its version.
-const ANALYTE: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte";
+pub(super) const ANALYTE: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte";
 
 /// The archetype of a specimen, less its version.
 const SPECIMEN: &str = "openEHR-EHR-CLUSTER.specimen";
 
 /// The archetype of an order of medicines, less its version.
 const ORDER: &str = "openEHR-EHR-INSTRUCTION.medication_order";
+
+/// The archetype of a laboratory result, less its version.
+pub(super) const RESULT: &str = "openEHR-EHR-OBSERVATION.laboratory_test_result";
 
 /// The attributes of the openEHR RM that hold the structure of a composition,
 /// down to its clusters.
@@ -100,14 +105,14 @@ impl Name {
     }
 }
 
-/// The names of the analytes, specimens and medicines of a composition, or of
-/// one entry of it, by the JSON pointer each is at.
+/// The names of the analytes, specimens, events of reports and medicines of a
+/// composition, or of one entry of it, by the JSON pointer each is at.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Names(BTreeMap<String, Name>);
 
 impl Names {
-    /// Names every analyte, specimen and medicine `document` holds at the JSON
-    /// pointer `scope` or below it.
+    /// Names every analyte, specimen, event of a report and medicine `document`
+    /// holds at the JSON pointer `scope` or below it.
     pub(super) fn below(document: &Value, scope: &str) -> Self {
         let mut held = Held::default();
         if let Some(value) = document.pointer(scope) {
@@ -152,7 +157,7 @@ impl Names {
     }
 
     /// Returns the name of what is at the JSON pointer `pointer`, `None` where
-    /// that is no analyte, no specimen and no medicine of several.
+    /// that is none of these, or the one medicine of its order.
     pub(super) fn at(&self, pointer: &str) -> Option<&Name> {
         self.0.get(pointer)
     }
@@ -181,21 +186,21 @@ fn is_of(node_id: &str, archetype: &str, major: &str) -> bool {
 /// What a composition holds that is named.
 #[derive(Default)]
 struct Held<'v> {
-    /// The analytes and specimens.
+    /// The analytes, the specimens and the events of reports.
     clusters: Vec<Found<'v>>,
     /// The medicines of each order that has several.
     orders: Vec<Vec<Found<'v>>>,
 }
 
-/// An analyte, a specimen or a medicine of a composition.
+/// An analyte, a specimen, an event of a report or a medicine of a composition.
 struct Found<'v> {
     /// The JSON pointer it is at.
     pointer: String,
     /// The digest of what identifies it.
     identity: String,
-    /// The cluster, or the activity of a medicine.
+    /// The cluster, the event, or the activity of a medicine.
     cluster: &'v Value,
-    /// The time of the event it is in.
+    /// The time of the event it is in, or of the event itself.
     time: Option<&'v str>,
 }
 
@@ -237,6 +242,17 @@ fn walk<'v>(
             cluster: value,
             time,
         });
+    }
+    if holds(value, RESULT, "v1") {
+        let events = value.pointer("/data/events").and_then(Value::as_array);
+        for (place, event) in events.into_iter().flatten().enumerate() {
+            found.clusters.push(Found {
+                pointer: format!("{pointer}/data/events/{place}"),
+                identity: panel(event),
+                cluster: event,
+                time: event.pointer("/time/value").and_then(Value::as_str),
+            });
+        }
     }
     // The nearest one around it that states a time, which is its event (openEHR RM, EVENT.time).
     let time = value
@@ -282,7 +298,7 @@ fn medicines<'v>(order: &'v Value, pointer: &str) -> Option<Vec<Found<'v>>> {
 }
 
 /// Whether `value` is of the version `major` of `archetype`.
-fn holds(value: &Value, archetype: &str, major: &str) -> bool {
+pub(super) fn holds(value: &Value, archetype: &str, major: &str) -> bool {
     value
         .get("archetype_node_id")
         .and_then(Value::as_str)
@@ -335,6 +351,26 @@ fn analyte(cluster: &Value, siblings: &[Value]) -> String {
         {
             digest.frame(specimen(beside).as_bytes());
         }
+    }
+    base32(&digest.finish())
+}
+
+/// Returns the digest of what identifies `event` of a laboratory result.
+fn panel(event: &Value) -> String {
+    let mut digest = FramedDigest::default();
+    digest.frame(RESULT.as_bytes());
+    // NOTE: OBSERVATION.laboratory_test_result.v1: at0005 is "Test name".
+    let held = event.get("data").unwrap_or(event);
+    if !frame(&mut digest, held, "at0005") {
+        return whole(event);
+    }
+    let items = held.get("items").and_then(Value::as_array);
+    for beside in items
+        .into_iter()
+        .flatten()
+        .filter(|one| holds(one, SPECIMEN, "v1"))
+    {
+        digest.frame(specimen(beside).as_bytes());
     }
     base32(&digest.finish())
 }

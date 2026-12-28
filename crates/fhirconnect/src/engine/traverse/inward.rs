@@ -18,7 +18,6 @@ use crate::engine::arrival::Reached;
 use crate::engine::context::CallContext;
 use crate::engine::family;
 use crate::engine::outcome::Outcome;
-use crate::engine::outcome::Warning;
 use crate::engine::seam::Seams;
 use crate::engine::sections::Lifted;
 use crate::engine::traverse::Run;
@@ -30,11 +29,11 @@ use crate::engine::traverse::times;
 use crate::resolve::program::Program;
 use crate::tree::element::Table;
 
-/// Runs `program` over a FHIR document as [`super::to_openehr`] does, and adds to
-/// `noted` the losses a refused run noted before its refusal.
+/// Runs `program` over a FHIR document as [`super::to_openehr`] does, and leaves in
+/// `noted` what a refused run noted before its refusal: its losses, and which
+/// elements it had a place for.
 ///
-/// A run that builds its composition carries its losses itself
-/// ([`Outcome::warnings`]) and adds none.
+/// A run that builds its composition carries them itself and leaves `noted` as it is.
 ///
 /// A section inside another one is read like any section.
 ///
@@ -48,7 +47,7 @@ pub fn to_openehr_noting<T: Table + ?Sized>(
     document: &Value,
     seams: &Seams<'_>,
     (defaults, context): (&Defaults, &CallContext),
-    noted: &mut Vec<Warning>,
+    noted: &mut Outcome<()>,
 ) -> Result<Outcome<CanonicalComposition>, EngineError> {
     composition_program(program)?;
     times::required(program.profile().url().as_str(), document)?;
@@ -58,11 +57,11 @@ pub fn to_openehr_noting<T: Table + ?Sized>(
     let (built, reached) = match composed(&mut run, document, defaults) {
         Ok(composed) => composed,
         Err(error) => {
-            let warnings = core::mem::take(&mut run.warnings);
-            noted.extend(match lifted {
-                Some(ref lifted) => lifted.warnings(warnings),
-                None => warnings,
-            });
+            let refused = run.finished(());
+            *noted = match lifted {
+                Some(ref lifted) => lifted.told(refused),
+                None => refused,
+            };
             return Err(error);
         }
     };
@@ -74,7 +73,7 @@ pub fn to_openehr_noting<T: Table + ?Sized>(
     };
     let held = (outcome.arrived(), outcome.displaced());
     if let Err(error) = results::check(document, &resolved, held) {
-        noted.extend_from_slice(outcome.warnings());
+        *noted = outcome.map(|_built| ());
         return Err(error);
     }
     Ok(outcome.with_reached(reached))
