@@ -26,6 +26,13 @@ use crate::identity::vaccination::Vaccinations;
 use crate::shl::store::{Gone as EndedLink, LinkStore};
 use crate::store::listen::IDENTITY;
 
+/// The senders of the allergies in a row of `placed`, by digest, none for one of another kind.
+macro_rules! senders {
+    () => {
+        "ARRAY(SELECT one #>> '{}' FROM jsonb_path_query(state, '$.allergies[*].sender') AS one)"
+    };
+}
+
 /// What the rows that went leave to be found by.
 #[derive(Debug, Default)]
 struct Gone {
@@ -35,6 +42,8 @@ struct Gone {
     resources: BTreeSet<String>,
     /// What the failures queue knows each row and each message by.
     entries: Vec<String>,
+    /// The senders of the allergies, by digest.
+    senders: BTreeSet<String>,
 }
 
 #[async_trait::async_trait]
@@ -185,15 +194,18 @@ async fn resources(
 /// row with nothing left.
 async fn placed(connection: &mut PgConnection, gone: &mut Gone) -> Result<(), StoreError> {
     let named: Vec<&str> = gone.resources.iter().map(String::as_str).collect();
-    let rows: Vec<(String, Vec<u8>, String)> = sqlx::query_as(
-        "SELECT kind, number_hmac, state::text FROM placed \
+    let rows: Vec<(String, Vec<u8>, String, Vec<String>)> = sqlx::query_as(concat!(
+        "SELECT kind, number_hmac, state::text, ",
+        senders!(),
+        " FROM placed \
          WHERE placed_names(kind, state) && $1::text[] AND kind <> 'underway' \
          ORDER BY kind, number_hmac FOR UPDATE",
-    )
+    ))
     .bind(&named)
     .fetch_all(&mut *connection)
     .await?;
-    for (kind, digest, state) in rows {
+    for (kind, digest, state, senders) in rows {
+        gone.senders.extend(senders);
         let stays = left(&kind, &state, &gone.resources).map_err(|source| StoreError::Record {
             key: format!("placed {kind}"),
             source: Box::new(source),
@@ -221,11 +233,15 @@ async fn remove(
     (kind, digest): (&str, &[u8]),
     gone: &mut Gone,
 ) -> Result<(), StoreError> {
-    sqlx::query("DELETE FROM placed WHERE kind = $1 AND number_hmac = $2")
-        .bind(kind)
-        .bind(digest)
-        .execute(&mut *connection)
-        .await?;
+    let senders: Option<Vec<String>> = sqlx::query_scalar(concat!(
+        "DELETE FROM placed WHERE kind = $1 AND number_hmac = $2 RETURNING ",
+        senders!()
+    ))
+    .bind(kind)
+    .bind(digest)
+    .fetch_optional(&mut *connection)
+    .await?;
+    gone.senders.extend(senders.into_iter().flatten());
     gone.entries
         .push(format!("placed.{kind}/{}", Digest::of(digest)));
     Ok(())
@@ -254,6 +270,16 @@ async fn failures(connection: &mut PgConnection, gone: &Gone) -> Result<(), Stor
            AND strpos(detail, gone.one) > 0",
     )
     .bind(&gone.containers)
+    .bind(IN_WORDS)
+    .execute(&mut *connection)
+    .await?;
+    // Nothing says whose message such an entry names last, so it names none until the next one.
+    let senders: Vec<&str> = gone.senders.iter().map(String::as_str).collect();
+    sqlx::query(
+        "UPDATE failure SET record = 'erased' \
+         WHERE lane = 'hl7v2' AND reason_code = $2 AND split_part(record_key, '/', 2) = ANY($1)",
+    )
+    .bind(&senders)
     .bind(IN_WORDS)
     .execute(&mut *connection)
     .await?;

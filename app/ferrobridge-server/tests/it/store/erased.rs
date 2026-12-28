@@ -586,6 +586,33 @@ async fn a_store_that_cannot_be_reached_fails_the_erasure() -> Result<(), Box<dy
     Ok(())
 }
 
+/// The sender replaced the words of a patient, whose message the entry still names. The entry of
+/// another sender keeps its message.
+#[tokio::test]
+async fn the_message_of_an_erased_patient_is_named_no_more() -> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = super::sealed_store().await? else {
+        return Ok(());
+    };
+    let map = StateStore::open(&store).await?;
+    for (ehr, uid) in EHRS.into_iter().zip(["uid-a", "uid-b"]) {
+        super::in_words(&store, (uid, ehr)).await?;
+    }
+    sqlx::query(
+        "INSERT INTO failure (lane, record_key, record, reason_code, reason, state) \
+         SELECT 'hl7v2', 'allergy/' || words || '/allergy-stored-in-words', words, \
+           'allergy-stored-in-words', 'read it', 'dismissed' \
+         FROM UNNEST(ARRAY['aa/bb', 'aa/dd', 'ee/bb']) AS words",
+    )
+    .execute(store.pool())
+    .await?;
+    map.forget_erased(Erased::Ehr(EHRS[0])).await?;
+    let named: Vec<String> = sqlx::query_scalar("SELECT record FROM failure ORDER BY record_key")
+        .fetch_all(store.pool())
+        .await?;
+    assert_eq!(vec!["erased", "erased", "ee/bb"], named);
+    Ok(())
+}
+
 /// An entry on the words of a sender asks about two patients. The erasure of one leaves the
 /// question about the other and nothing of the one that is gone, and that of both ends it.
 #[tokio::test]
@@ -619,6 +646,8 @@ async fn an_entry_on_words_stays_for_the_patient_who_is_left() -> Result<(), Box
     ] {
         map.forget_erased(Erased::Ehr(erased)).await?;
         let entry = queue.one(id).await?.ok_or("the entry stays")?;
+        // It may name the last message of the one that is gone.
+        assert_eq!("erased", entry.summary.record);
         let asks: Vec<&str> = (entry.asks.iter())
             .map(|one| one.composition.as_str())
             .collect();
