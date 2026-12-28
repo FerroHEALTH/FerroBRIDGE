@@ -6,16 +6,19 @@
 //! A value the record holds in words, where FHIR R4 takes codes alone, goes out
 //! as a line of the `note` ([`crate::facade::handlers::subset`],
 //! [`fhirconnect::engine::library::quoted`]). An update that brings the line
-//! back says nothing new: the line is no comment of anybody, and the value
-//! stands where it stood unless the resource states another one. So the line is
-//! taken out before the resource is mapped, and the value is put back into the
-//! entry afterwards. The certainty and the status of a problem are one element of a
-//! `Condition`, and so are the parts that say how it stands ([`STANDS_FOR`]), so a
-//! `verificationStatus` or a `clinicalStatus` that the standing version does not
-//! give replaces all of its own, and the answer names each, sent back or not. A line
-//! that is no quote of the standing version is what a person wrote, and stays. The onset
-//! of an allergy that is held as a duration is quoted by its own element ([`ONSET`]), and
-//! comes back the same way. No specification governs it: our own design.
+//! back says nothing new: the line is no comment of anybody, so it is taken out before
+//! the resource is mapped. A program that shows no notes sends none back, and nobody
+//! reads that as a word on an illness. So every value the standing version quotes stays
+//! where it stood, note or no note, unless the resource states another one in its own
+//! element: it is put back into the entry afterwards.
+//!
+//! The certainty and the status of a problem are one element of a `Condition`, and so are
+//! the parts that say how it stands ([`STANDS_FOR`]), so a `verificationStatus` or a
+//! `clinicalStatus` that the standing version does not give replaces all of its own, and
+//! the answer names each. A line that is no quote of the standing version is what a person
+//! wrote, and stays. The onset of an allergy that is held as a duration is given in its own
+//! element ([`ONSET`]), which every program shows, so it stays when it comes back and goes
+//! when it does not. No specification governs it: our own design.
 
 #![expect(
     clippy::disallowed_types,
@@ -49,6 +52,7 @@ use super::merge::node_id;
 use super::merge::unnamed;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
+use crate::facade::handlers::subset;
 use crate::facade::handlers::subset::QUOTED;
 use crate::facade::handlers::subset::RECORDED;
 use crate::facade::ingest::Ingest;
@@ -172,8 +176,8 @@ impl Ingest<'_> {
     /// one, with what is said of each that another one took the place of; `None` when
     /// there is none to put back or to name.
     ///
-    /// A quote counts when it was sent back. One that a program shows to nobody and does
-    /// not send counts too, where the resource states the element that stands for it.
+    /// A quote counts when a reader is given it in a note, whether it was sent back or not,
+    /// and one in [`ONSET`] when it was sent back.
     ///
     /// # Errors
     ///
@@ -190,25 +194,21 @@ impl Ingest<'_> {
             return Ok(None);
         };
         let quotes = quotes(program.program(), stood);
-        let is_stated = |quote: &Quote| {
-            let element = quote.stated_by();
-            element.is_some_and(|element| sent.document.get(element).is_some())
-        };
-        let read = if quotes.iter().any(is_stated) {
-            self.readable(program, &target.isolate(standing)).await?
-        } else {
-            None
-        };
-        let notes = read.as_ref().and_then(|read| read.get("note")?.as_array());
-        let shown: BTreeSet<&str> = notes
-            .into_iter()
-            .flatten()
-            .filter_map(text_of)
-            .flat_map(str::lines)
-            .collect();
-        let taken = |quote: &Quote| sent.quoted.contains(&quote.line);
+        if quotes.is_empty() {
+            return Ok(None);
+        }
+        let resource_type = program.program().resource().as_str();
+        let read = self.readable(program, &target.isolate(standing)).await?;
+        let mut shown = read.as_ref().and_then(Value::as_object).cloned();
+        let shown = shown.as_mut().map_or_default(|shown| {
+            subset::quote(shown, resource_type);
+            take_out(
+                shown,
+                &quotes.iter().map(|quote| quote.line.clone()).collect(),
+            )
+        });
         let counts =
-            |quote: &Quote| taken(quote) || is_stated(quote) && shown.contains(quote.line.as_str());
+            |quote: &Quote| sent.quoted.contains(&quote.line) || shown.contains(&quote.line);
         if !quotes.iter().any(counts) {
             return Ok(None);
         }
@@ -227,17 +227,15 @@ impl Ingest<'_> {
             return Ok(None);
         };
         let mut replaced = Vec::new();
-        for quote in &quotes {
+        for quote in quotes.iter().filter(|quote| counts(quote)) {
             let element = quote.stated_by();
-            let stays = match element.and_then(|element| spoken.get(element)) {
-                Some(Said::AsRead) => true,
-                Some(Said::Another) => false,
-                Some(Said::Unstated) | None => taken(quote),
-            };
-            if stays {
-                restore(&mut item, stood, quote)?;
-            } else if let Some(element) = element.filter(|_| counts(quote)) {
-                replaced.push(quote.replaced_by(program.program().resource().as_str(), element));
+            match element.and_then(|element| Some((element, spoken.get(element)?))) {
+                Some((element, Said::Another)) => {
+                    replaced.push(quote.replaced_by(resource_type, element));
+                }
+                Some((_, Said::AsRead | Said::Unstated)) | None => {
+                    restore(&mut item, stood, quote)?;
+                }
             }
         }
         let built = entry.replaced(sent.built, item);
@@ -491,8 +489,10 @@ fn text_of(note: &Value) -> Option<&str> {
     note.get("text").and_then(Value::as_str)
 }
 
-/// Takes each line that is one of `quoted` out of the `note` of `body`, with a note
-/// that holds nothing else, and returns the lines it took.
+/// Takes each of `quoted` that stands in the `note` of `body` out of it, with a note that
+/// holds nothing else, and returns those it took.
+///
+/// The words of the record can have a line break, so a quote can be several lines.
 fn take_out(body: &mut Object, quoted: &BTreeSet<String>) -> BTreeSet<String> {
     let mut taken = BTreeSet::new();
     let Some(notes) = body.get("note").and_then(Value::as_array) else {
@@ -501,13 +501,12 @@ fn take_out(body: &mut Object, quoted: &BTreeSet<String>) -> BTreeSet<String> {
     let mut kept = Vec::new();
     for note in notes {
         let text = text_of(note).unwrap_or_default();
-        let (gone, own): (Vec<&str>, Vec<&str>) =
-            text.lines().partition(|line| quoted.contains(*line));
+        let (gone, own) = parted(text, quoted);
         if gone.is_empty() {
             kept.push(note.clone());
             continue;
         }
-        taken.extend(gone.into_iter().map(str::to_owned));
+        taken.extend(gone.into_iter().cloned());
         if let Some(members) = note.as_object()
             && own.iter().any(|line| !line.trim().is_empty())
         {
@@ -522,6 +521,29 @@ fn take_out(body: &mut Object, quoted: &BTreeSet<String>) -> BTreeSet<String> {
         body.insert(String::from("note"), Value::Array(kept));
     }
     taken
+}
+
+/// Returns each of `quoted` that stands in `text`, and the other lines of it.
+///
+/// Where two begin at one line, the longer one is meant.
+fn parted<'q, 't>(text: &'t str, quoted: &'q BTreeSet<String>) -> (Vec<&'q String>, Vec<&'t str>) {
+    let (mut gone, mut own) = (Vec::new(), Vec::new());
+    let lines: Vec<&str> = text.lines().collect();
+    let mut left = lines.as_slice();
+    while let Some((line, below)) = left.split_first() {
+        let begun = quoted.iter().filter_map(|quote| {
+            let said: Vec<&str> = quote.lines().collect();
+            left.starts_with(&said).then_some((quote, said.len()))
+        });
+        if let Some((quote, length)) = begun.max_by_key(|&(_, length)| length) {
+            gone.push(quote);
+            left = left.get(length..).unwrap_or_default();
+        } else {
+            own.push(*line);
+            left = below;
+        }
+    }
+    (gone, own)
 }
 
 #[cfg(test)]
@@ -574,6 +596,20 @@ mod tests {
         let mut alone = notes(&["verificationStatus in the record: Refuted"]);
         take_out(&mut alone, &quoted);
         assert!(!alone.contains_key("note"));
+    }
+
+    #[test]
+    fn a_quote_with_a_line_break_is_taken_out_whole() {
+        let first = String::from("verificationStatus in the record: Refuted");
+        let whole = format!("{first}\nby a synthetic test\n\nof 2019");
+        let quoted = BTreeSet::from([first.clone(), whole.clone()]);
+        let mut body = notes(&[&format!("A remark\n{whole}\nAnother"), &first]);
+        assert_eq!(quoted, take_out(&mut body, &quoted));
+        assert_eq!(notes(&["A remark\nAnother"]), body);
+        let part = BTreeSet::from([whole]);
+        let mut body = notes(&[&first]);
+        assert!(take_out(&mut body, &part).is_empty(), "a part of it");
+        assert_eq!(notes(&[&first]), body);
     }
 
     #[test]

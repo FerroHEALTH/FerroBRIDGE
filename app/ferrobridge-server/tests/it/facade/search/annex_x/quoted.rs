@@ -386,20 +386,42 @@ async fn an_update_in_a_transaction_that_brings_a_quote_back_is_as_one_alone()
     Ok(())
 }
 
+/// The note is left out, or the line of it changed, and no status is stated: the record
+/// goes on doubting the allergy (#3497). The changed line is what a person wrote. Words with
+/// a line break come back as one quote.
 #[tokio::test]
-async fn a_line_that_quotes_another_value_than_the_standing_one_is_kept()
+async fn a_status_in_words_stays_whatever_became_of_the_note_that_quotes_it()
 -> Result<(), Box<dyn Error>> {
-    let harness = annex_x().await?;
-    let group = group_named("EHDSAllergyIntolerance")?;
-    let mut stood = stored(&harness, &group, Holds::Alone)?;
-    word(&mut stood, "at0063", "Refuted")?;
     let typed = "verificationStatus in the record: Unsure";
-    let answered = sent_over(Caller::Open, harness, stood, group, |resource| {
-        resource["note"] = json!([{ "text": typed }]);
-    })
-    .await?;
-    let committed = answered.committed().await?;
-    assert!(committed.to_string().contains(typed), "{committed}");
+    let broken = "Refuted\nby a synthetic test";
+    let quote = format!("verificationStatus in the record: {broken}");
+    for (words, note, comment) in [
+        ("Refuted", None, None),
+        ("Refuted", Some(typed), Some(typed)),
+        (broken, None, None),
+        (broken, Some(quote.as_str()), None),
+    ] {
+        let harness = annex_x().await?;
+        let group = group_named("EHDSAllergyIntolerance")?;
+        let mut stood = stored(&harness, &group, Holds::Alone)?;
+        word(&mut stood, "at0063", words)?;
+        let answered = sent_over(Caller::Open, harness, stood, group, |resource| {
+            if let Some(members) = resource.as_object_mut() {
+                members.remove("verificationStatus");
+                members.remove("note");
+            }
+            if let Some(note) = note {
+                resource["note"] = json!([{ "text": note }]);
+            }
+        })
+        .await?;
+        let content = &answered.committed().await?["content"];
+        assert_eq!(1, standing(content, "at0063", words), "{note:?}: {content}");
+        let said = content.to_string();
+        assert_eq!(comment.is_some(), said.contains(typed), "{note:?}: {said}");
+        let quotes = said.matches("in the record").count();
+        assert_eq!(usize::from(comment.is_some()), quotes, "{note:?}: {said}");
+    }
     Ok(())
 }
 
@@ -516,7 +538,8 @@ fn clinical(code: &str) -> Value {
 
 /// A problem stands as Resolved, with a first episode and an occurrence in words and the
 /// day it ended. Another status takes the first two out, and the answer names both. The day
-/// and the occurrence are no part of a status, so they stay and are not named (#3520).
+/// and the occurrence are no part of a status, so they stay and are not named (#3520). A
+/// program that shows no notes corrects something else, and all four stay (#3497).
 #[tokio::test]
 async fn the_answer_names_each_quoted_part_that_a_new_status_replaces() -> Result<(), Box<dyn Error>>
 {
@@ -538,6 +561,7 @@ async fn the_answer_names_each_quoted_part_that_a_new_status_replaces() -> Resul
         // A program that shows no notes sends none back.
         (Some("inactive"), false, both()),
         (None, true, Vec::new()),
+        (None, false, Vec::new()),
     ] {
         let harness = annex_x().await?;
         let group = group_named("EHDSCondition")?;
@@ -585,8 +609,8 @@ async fn the_answer_names_each_quoted_part_that_a_new_status_replaces() -> Resul
             vec!["First episode"]
         };
         assert_eq!(episodes, words_of(content, "at0001"), "{sent:?}: {content}");
-        if !notes {
-            continue;
+        if sent.is_none() {
+            assert_eq!(vec!["Resolved"], words_of(content, "at0083"), "{content}");
         }
         assert_eq!(
             vec!["Twice before"],
