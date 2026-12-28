@@ -168,7 +168,11 @@ When the `patient_domains` of the source list that OID itself, as `urn:oid:2.999
 the name is registered for another system, the message is answered `AE`, whatever other
 numbers it has: the name would put the number of one hospital in the record of a patient
 of the other. The failures queue lists it as `authority-id-of-wrong-type`. Have the
-sender write `ISO` behind the OID. A UUID with another type than `UUID` is answered the same.
+sender write `ISO` behind the OID. A UUID with another type than `UUID` is answered the same,
+and so is a whole `urn:oid:2.999.1.1` or `urn:uuid:` in the place of the id.
+
+A whole domain of `patient_domains` in the place of the id is read as that domain, whatever its
+type says, when no name is registered for another one. Capitals in a UUID make no difference.
 
 #### A registered name without its OID
 
@@ -544,6 +548,8 @@ the patient with the identity source and ensure its one EHR
     such an id the name, the universal id and its type all have to be the same.
   - A number that PID-2, PID-3 and PID-4 have from two authorities merges nobody.
   - A number is never merged into itself: the next pair is taken, or none.
+- An A06 or A07 changes a visit and merges nobody, also when its MRG-1 names another patient
+  number. PID says who the patient is, and a warning at MRG-1 tells the sender. Send an A40.
 - A24, A30, A37 and A43, which link, merge, unlink or move patients, are answered `AR`
   and change nothing. Do in the patient index by hand what they ask.
 - A [repeated message](#a-repeated-message) stores nothing again. Another

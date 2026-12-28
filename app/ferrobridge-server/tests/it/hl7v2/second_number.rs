@@ -187,6 +187,97 @@ async fn a_name_never_decides_against_an_untyped_id_that_is_a_domain_of_the_sour
     Ok(())
 }
 
+/// The UUID domain of a third sender behind the source.
+const BY_UUID: &str = "urn:uuid:0b6a3f9e-0000-4000-8000-000000000001";
+
+/// Each spelling of an id that is a domain of the source, beside the name of another
+/// domain: the patient 10 of the hospital of that name stays untouched.
+#[tokio::test]
+async fn a_name_never_decides_against_another_spelling_of_a_domain_of_the_source()
+-> Result<(), Box<dyn Error>> {
+    let domains = [PATIENTS, REGISTER, BY_UUID];
+    for id in [
+        "urn:oid:2.999.77&URI",
+        "urn:oid:2.999.77&ISO",
+        "urn:oid:2.999.77",
+        "URN:OID:2.999.77&URI",
+        "2.999.77&UUID",
+        "urn:uuid:0b6a3f9e-0000-4000-8000-000000000001&URI",
+        "urn:uuid:0B6A3F9E-0000-4000-8000-000000000001&UUID",
+        "0B6A3F9E-0000-4000-8000-000000000001&GUID",
+        "0B6A3F9E-0000-4000-8000-000000000001",
+    ] {
+        let numbers = format!("10^^^NORTH&{id}^MR~11^^^&2.999.1&ISO^MR");
+        let message = oru_r01(CONTROL_ID);
+        let (ack, asked, committed) = answered(&message, &numbers, (None, &domains)).await?;
+        let refused = vec![format!("MSA|AE|{CONTROL_ID}")];
+        assert_eq!(refused, segments(&ack, "MSA"), "{id}: {ack}");
+        let errors = segments(&ack, "ERR");
+        let is_told =
+            |error: &&str| error.starts_with("ERR||PID^1^3^1|") && error.contains("send ISO");
+        assert!(errors.iter().any(is_told), "{id}: {ack}");
+        assert_eq!("", asked, "{id}");
+        assert_eq!(0, committed, "{id}");
+    }
+    Ok(())
+}
+
+/// The id is the domain, whatever its type says, when no name is of another one. A UUID
+/// of its own type decides beside a name in capitals as in small letters.
+#[tokio::test]
+async fn an_id_that_spells_a_domain_of_the_source_is_read_as_that_domain()
+-> Result<(), Box<dyn Error>> {
+    let domains = [PATIENTS, REGISTER, BY_UUID];
+    for (authority, domain, is_warned) in [
+        ("&urn:oid:2.999.77&URI", REGISTER, false),
+        ("&urn:oid:2.999.77&ISO", REGISTER, false),
+        ("NOWHERE&urn:oid:2.999.77&URI", REGISTER, false),
+        ("NORTH&urn:oid:2.999.1&URI", PATIENTS, false),
+        ("NORTH&urn:oid:2.999.1&ISO", PATIENTS, false),
+        ("&0B6A3F9E-0000-4000-8000-000000000001&UUID", BY_UUID, false),
+        (
+            "NORTH&0B6A3F9E-0000-4000-8000-000000000001&UUID",
+            BY_UUID,
+            true,
+        ),
+        (
+            "NORTH&0b6a3f9e-0000-4000-8000-000000000001&UUID",
+            BY_UUID,
+            true,
+        ),
+    ] {
+        let numbers = format!("synthetic-subject-0001^^^{authority}^MR");
+        let message = oru_r01(CONTROL_ID);
+        let (ack, asked, committed) = answered(&message, &numbers, (None, &domains)).await?;
+        let taken = vec![format!("MSA|AA|{CONTROL_ID}")];
+        assert_eq!(taken, segments(&ack, "MSA"), "{authority}: {ack}");
+        let errors = segments(&ack, "ERR");
+        let warned = errors.iter().any(|error| error.starts_with("ERR||PID^1^3"));
+        assert_eq!(is_warned, warned, "{authority}: {ack}");
+        for one in domains {
+            assert_eq!(one == domain, asked.contains(one), "{authority}: {asked}");
+        }
+        assert_eq!(1, committed, "{authority}");
+    }
+    Ok(())
+}
+
+// NOTE: HL7 v2.5.1 §3.3.6: the MRG of an A06 is there for the account and the visit.
+#[tokio::test]
+async fn a_prior_patient_number_in_an_a06_is_told_not_to_be_merged() -> Result<(), Box<dyn Error>> {
+    let message = String::from_utf8(adt_a01(CONTROL_ID))?
+        .replace("ADT^A01^ADT_A01", "ADT^A06^ADT_A06")
+        .replace("PV1|1|", "MRG|X-9^^^&2.999.1&ISO^MR\rPV1|1|");
+    let (ack, asked, _) = answered(message.as_bytes(), OWN, (None, &[PATIENTS])).await?;
+    let taken = vec![format!("MSA|AA|{CONTROL_ID}")];
+    assert_eq!(taken, segments(&ack, "MSA"), "{ack}");
+    let errors = segments(&ack, "ERR");
+    let is_told = |error: &&str| error.starts_with("ERR||MRG^1^1^1|") && error.contains("|W|");
+    assert!(errors.iter().any(is_told), "{ack}");
+    assert!(!asked.contains("X-9"), "{asked}");
+    Ok(())
+}
+
 // NOTE: HL7 table 0301 names an OID `ISO`; any other type leaves HD.2 without a system.
 #[tokio::test]
 async fn an_oid_of_a_wrong_or_empty_type_is_told_beside_the_name_that_decides()

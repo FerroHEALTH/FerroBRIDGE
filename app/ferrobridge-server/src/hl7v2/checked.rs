@@ -7,21 +7,23 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::inbound::Inbound;
+use ferrobridge_hl7v2::map::terminology::Contradicted;
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::map::{Mapped, Outcome};
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::MessageType;
 
-use crate::hl7v2::answer::authority::unsettled;
+use crate::hl7v2::answer::authority::{Unsettled, unsettled};
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{Settled, lost};
+use crate::hl7v2::correction::answer::Aside;
 use crate::hl7v2::correction::held::{self, Fault};
 use crate::hl7v2::exchange::local;
 use crate::hl7v2::intake::{self, Trigger};
 use crate::hl7v2::{
-    Face, absent, author, collection, message_type_of, number, origin, pending, remarks, status,
-    times, units,
+    Face, absent, author, collection, message_type_of, number, origin, pending, remarks, spelled,
+    status, times, units,
 };
 use crate::sources::document::Mllp;
 
@@ -109,6 +111,77 @@ impl Face {
     }
 }
 
+/// What the identifier registry holds for the authorities of a message.
+struct Authorities {
+    /// Those of PID-3 it did not settle.
+    unsettled: Vec<Unsettled>,
+    /// The place of each number of an authority it did not settle.
+    unsettled_at: Vec<Location>,
+    /// The systems it holds for the authority of a number it did not read as one.
+    named: Vec<(Location, Vec<String>)>,
+    /// Those whose name it holds for another system than the universal id names.
+    contradicted: Vec<(Location, Contradicted)>,
+}
+
+impl Authorities {
+    /// Returns what the `outcomes` of a run say of them.
+    fn of(outcomes: &[Outcome]) -> Self {
+        Self {
+            unsettled: unsettled(outcomes),
+            unsettled_at: number::unsettled_at(outcomes),
+            named: spelled::named(outcomes),
+            contradicted: number::contradicted(outcomes),
+        }
+    }
+
+    /// Settles in `bundle` which numbers of `message` say who the patient is, and returns
+    /// what its sender is told of the others.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled::Misnamed`], [`Settled::Contradicted`], [`Settled::PatientNumber`]
+    /// or [`Settled::Unregistered`] for a number that cannot say it.
+    fn identify(
+        mut self,
+        bundle: &mut Value,
+        message: &Message,
+        (mllp, origins): (&Mllp, &BTreeMap<String, Location>),
+    ) -> Result<Vec<Aside>, Settled> {
+        let mut asides = Vec::new();
+        let domains = mllp.domains();
+        let of_source = (origins, &domains);
+        let read =
+            spelled::read(bundle, message, of_source, &self.named).map_err(Settled::Misnamed)?;
+        spelled::settle(&read, &mut self.unsettled_at, &mut self.contradicted);
+        let without_id = number::without_id(&self.contradicted, &domains);
+        if !without_id.is_empty() {
+            return Err(Settled::Contradicted(without_id));
+        }
+        let system = mllp.patient_number_system.as_deref();
+        number::identify(bundle, message, system, origins).map_err(Settled::PatientNumber)?;
+        let beside = number::set_aside(bundle, message, of_source, &self.unsettled_at);
+        if !beside.is_known && !self.unsettled.is_empty() {
+            return Err(Settled::Unregistered(self.unsettled));
+        }
+        asides.extend(number::told(beside.at, number::ASIDE));
+        let contradicted = self.contradicted.into_iter().map(|(at, _)| at).collect();
+        asides.extend(number::told(contradicted, number::CONTRADICTED));
+        let untyped = number::untyped(message);
+        asides.extend(number::told(untyped, number::UNTYPED));
+        let prior = intake::prior_beside_a_visit(message);
+        asides.extend(number::told(prior, number::PRIOR));
+        if let Some(trigger @ (Trigger::Upsert | Trigger::Merge)) = intake::trigger(message) {
+            let foreign = number::foreign(bundle, message, of_source);
+            asides.extend(number::told(foreign, number::FOREIGN));
+            if trigger == Trigger::Merge {
+                let unmerged = intake::unmerged(message, bundle, &domains);
+                asides.extend(number::told(unmerged, number::UNMERGED));
+            }
+        }
+        Ok(asides)
+    }
+}
+
 /// Counts the outcomes of the guide's run over `inbound` in `tally` and
 /// returns what the message holds, whose values at `lost` the run lost ([`lost_in`]).
 ///
@@ -132,9 +205,7 @@ pub(super) fn checked(
     tally: &mut Tally,
 ) -> Result<Checked, Settled> {
     tally.outcomes = mapped.counts();
-    let unsettled = unsettled(mapped.outcomes());
-    let unsettled_at = number::unsettled_at(mapped.outcomes());
-    let contradicted = number::contradicted(mapped.outcomes());
+    let authorities = Authorities::of(mapped.outcomes());
     if let Some(at) = times::unreadable(inbound.parsed().message()) {
         return Err(Settled::Time(times::Fault::Unreadable(at)));
     }
@@ -180,38 +251,8 @@ pub(super) fn checked(
     tally.about.told.extend(empty);
     pending::leave_out(&mut bundle, &pending);
     absent::state(&mut bundle, &bare, (&words, &judged));
-    let domains = mllp.domains();
-    let without_id = number::without_id(&contradicted, &domains);
-    if !without_id.is_empty() {
-        return Err(Settled::Contradicted(without_id));
-    }
-    let misnamed = number::misnamed(&mut bundle, message, (&origins, &domains));
-    if !misnamed.is_empty() {
-        return Err(Settled::Misnamed(misnamed));
-    }
-    let system = mllp.patient_number_system.as_deref();
-    number::identify(&mut bundle, message, system, &origins).map_err(Settled::PatientNumber)?;
-    let beside = number::set_aside(&mut bundle, message, (&origins, &domains), &unsettled_at);
-    if !beside.is_known && !unsettled.is_empty() {
-        return Err(Settled::Unregistered(unsettled));
-    }
-    tally.asides.extend(number::told(beside.at, number::ASIDE));
-    let contradicted = contradicted.into_iter().map(|(at, _)| at).collect();
-    tally
-        .asides
-        .extend(number::told(contradicted, number::CONTRADICTED));
-    let untyped = number::untyped(message);
-    tally.asides.extend(number::told(untyped, number::UNTYPED));
-    if let Some(trigger @ (Trigger::Upsert | Trigger::Merge)) = intake::trigger(message) {
-        let foreign = number::foreign(&mut bundle, message, (&origins, &domains));
-        tally.asides.extend(number::told(foreign, number::FOREIGN));
-        if trigger == Trigger::Merge {
-            let unmerged = intake::unmerged(message, &bundle, &domains);
-            tally
-                .asides
-                .extend(number::told(unmerged, number::UNMERGED));
-        }
-    }
+    let numbers = authorities.identify(&mut bundle, message, (mllp, &origins))?;
+    tally.asides.extend(numbers);
     tally
         .asides
         .extend(units::state(&mut bundle, message, &unitless));

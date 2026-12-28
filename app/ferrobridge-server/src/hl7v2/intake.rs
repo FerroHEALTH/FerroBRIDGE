@@ -390,6 +390,39 @@ pub fn unmerged(message: &Message, bundle: &Value, domains: &Domains) -> Vec<Loc
     places
 }
 
+/// Returns the place of each number in MRG-1 of `message`, an A06 or A07, that its PID
+/// does not have. Such a message changes a visit and merges nobody.
+#[must_use]
+pub fn prior_beside_a_visit(message: &Message) -> Vec<Location> {
+    let mut places = Vec::new();
+    if message.message_type(1) != Some("ADT")
+        || !matches!(message.message_type(2), Some("A06" | "A07"))
+    {
+        return places;
+    }
+    let pids = segments(message, "PID");
+    let fields = pids
+        .iter()
+        .flat_map(|pid| [2, 3, 4].map(|field| pid.field(field)));
+    let current: Vec<&Repetition> = fields.flatten().flat_map(Field::repetitions).collect();
+    for (index, mrg) in segments(message, "MRG").into_iter().enumerate() {
+        let priors = mrg.field(1).map_or_default(Field::repetitions);
+        for (place, cx) in (1_usize..).zip(priors) {
+            // A number without its authority is taken for the same one with it.
+            let is_same = |held: &&Repetition| {
+                let (one, other) = (issuer(held), issuer(cx));
+                number(held) == number(cx) && (one.is_none() || other.is_none() || one == other)
+            };
+            if number(cx).is_some() && !current.iter().any(is_same) {
+                let mut at = Location::segment("MRG", index.saturating_add(1)).with_field(1);
+                at.repetition = Some(place);
+                places.push(at);
+            }
+        }
+    }
+    places
+}
+
 /// Returns whether `message` says anything of the patient's death, a value or
 /// the explicit null, in PID-29 or PID-30.
 fn states_death(message: &Message) -> bool {

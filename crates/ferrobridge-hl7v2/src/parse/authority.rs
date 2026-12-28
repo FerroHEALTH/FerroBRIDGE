@@ -53,7 +53,7 @@ impl<'a> Authority<'a> {
     }
 
     /// Whether the universal id has the form of an OID and no URI ([`Self::uri`]), since
-    /// its type is left out or is not `ISO`.
+    /// its type is left out or is not `ISO`. The prefix `urn:oid:` can stand before it.
     // NOTE: FHIR R4 datatypes, `oid`: `urn:oid:[0-2](\.(0|[1-9][0-9]*))+`.
     #[must_use]
     pub fn is_untyped_oid(&self) -> bool {
@@ -64,6 +64,7 @@ impl<'a> Authority<'a> {
             let is_number = !arc.is_empty() && arc.bytes().all(|byte| byte.is_ascii_digit());
             is_number && (arc == "0" || !arc.starts_with('0'))
         };
+        let id = id.strip_prefix("urn:oid:").unwrap_or(id);
         let has_form = id.split_once('.').is_some_and(|(root, rest)| {
             matches!(root, "0" | "1" | "2") && rest.split('.').all(is_arc)
         });

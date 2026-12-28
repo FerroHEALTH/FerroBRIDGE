@@ -8,7 +8,9 @@
 use std::error::Error;
 
 use ferrobridge_hl7v2::parse::Message;
-use ferrobridge_server::hl7v2::intake::{Trigger, Unidentified, events, unmerged};
+use ferrobridge_server::hl7v2::intake::{
+    Trigger, Unidentified, events, prior_beside_a_visit, unmerged,
+};
 use fhir_types::codec::Value;
 
 use super::intake::{SYSTEM, domains, key, message, numbered};
@@ -207,4 +209,31 @@ fn a_number_is_never_merged_into_itself() {
     assert_eq!(ended(), merged(&repeated, &["10"]));
     let own = numbered(&[(SYSTEM, "10")]);
     assert_eq!(1, unmerged(&repeated, &own, &domains()).len());
+}
+
+#[test]
+fn only_another_number_in_the_mrg_of_an_a06_or_a07_is_told() {
+    let sent = |event: &str, prior: &str| {
+        let header = format!(
+            "MSH|^~\\&|ADMIT|NORTHHOSP|EHR|SOUTH|20260925090000+0200||ADT^{event}^ADT_A06|MSG-1|P|2.5.1"
+        );
+        let mrg = format!("MRG|{prior}");
+        let told = prior_beside_a_visit(&message(&[
+            header.as_str(),
+            "PID|1|7|10^^^HOSP^MR",
+            mrg.as_str(),
+        ]));
+        told.iter()
+            .filter_map(|at| at.repetition)
+            .collect::<Vec<_>>()
+    };
+    let none: Vec<usize> = Vec::new();
+    for event in ["A06", "A07"] {
+        for same in ["10^^^HOSP^MR", "10", "7^^^HOSP", ""] {
+            assert_eq!(none, sent(event, same), "{event} {same}");
+        }
+        assert_eq!(vec![1], sent(event, "9^^^HOSP"), "{event}");
+        assert_eq!(vec![2], sent(event, "10^^^HOSP~10^^^INSURER"), "{event}");
+    }
+    assert_eq!(none, sent("A02", "9^^^HOSP"));
 }

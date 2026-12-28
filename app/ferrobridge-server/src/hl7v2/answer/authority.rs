@@ -86,7 +86,7 @@ pub(super) fn of_unregistered(unsettled: &[Unsettled]) -> (Code, Vec<Error>) {
 
 /// What a sender has to do about an authority whose universal id is a domain of its
 /// source, and not by the type it is sent with.
-pub(super) const MISNAMED: &str = "the universal id of this assigning authority is in the patient_domains of the source, but its type is empty or wrong, and the name beside it is registered for another system, so nothing says whose patient this is: send ISO as the type of an OID, or UUID as that of a UUID, then send the message again";
+pub(super) const MISNAMED: &str = "the universal id of this assigning authority is in the patient_domains of the source, but it is not written as an OID with the type ISO or a UUID with the type UUID, and the name beside it is registered for another system, so nothing says whose patient this is: send ISO as the type of an OID, or UUID as that of a UUID, and the id without urn:oid: or urn:uuid:, then send the message again";
 
 /// Returns the answer to a message with such patient numbers at `places`.
 pub(super) fn of_misnamed(places: &[Location]) -> (Code, Vec<Error>) {

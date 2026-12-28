@@ -55,6 +55,9 @@ pub(super) const FOREIGN: &str = "this patient number is not handed on to the pa
 /// What the sender is told of a prior number that a merge leaves as it is.
 pub(super) const UNMERGED: &str = "this prior patient number is not merged: a merge takes one prior number, of the authority that numbers the patient in PID-3 and is in the patient_domains of the source, and never merges a number into itself. Send a message for each further number of that authority";
 
+/// What the sender is told of a prior number in a message about a visit.
+pub(super) const PRIOR: &str = "this prior patient number is not merged: an A06 or A07 changes a visit, and its PID says who the patient is. Send an A40 to merge the two numbers";
+
 /// What the sender is told of an authority whose name says another than its universal id.
 pub(super) const CONTRADICTED: &str = "the name of this assigning authority is registered on the terminology server for another identifier system than its universal id names. The universal id says whose number it is, and the name is not used. If both are of one authority, add the universal id to the NamingSystem of the name";
 
@@ -63,7 +66,7 @@ pub(super) const UNTYPED: &str = "the universal id of this assigning authority h
 
 /// The fields of the PID that number the patient: the list, and the two fields it
 /// took the place of.
-const OF_PATIENT: [usize; 3] = [3, 2, 4];
+pub(super) const OF_PATIENT: [usize; 3] = [3, 2, 4];
 
 /// The fields of the PID whose numbers become identifiers of the patient, the list
 /// first.
@@ -210,50 +213,6 @@ pub(super) fn without_id(
     contradicted.iter().filter(is_open).cloned().collect()
 }
 
-/// Returns the place of each number of a patient that `bundle` holds in the system of
-/// the name of its authority, while the universal id beside the name is one of `domains`
-/// itself and only its type does not say so.
-///
-/// The source lists that id for another authority than the name, so the name would put
-/// the number of one hospital in the record of a patient of the other.
-pub(super) fn misnamed(
-    bundle: &mut Value,
-    message: &Message,
-    (origins, domains): (&BTreeMap<String, Location>, &Domains),
-) -> Vec<Location> {
-    let mut found = Vec::new();
-    for (pid, numbers) in numbered(bundle, message, origins) {
-        for field in OF_PATIENT {
-            for (place, number) in (1_usize..).zip(repetitions(message, pid, field)) {
-                let Some(domain) = domain_of_id(number, domains) else {
-                    continue;
-                };
-                let mut held = numbers.iter();
-                if held.any(|(system, value)| *system != domain && number.text() == Some(*value)) {
-                    found.push(place_of(pid, field, place));
-                }
-            }
-        }
-    }
-    found
-}
-
-/// Returns the one of `domains` that the universal id beside the name of an authority is
-/// as an OID or a UUID, when its type gives it no URI.
-fn domain_of_id<'d>(number: &Repetition, domains: &'d Domains) -> Option<&'d str> {
-    let hd = number.component(4)?;
-    hd.subcomponent(1)?;
-    let id = hd.subcomponent(2)?;
-    if Authority::of(|part| hd.subcomponent(part))?.uri().is_some() {
-        return None;
-    }
-    let mut accepted = domains.accepted().iter().map(String::as_str);
-    accepted.find(|domain| {
-        let of_id = domain.strip_prefix("urn:oid:");
-        of_id.or_else(|| domain.strip_prefix("urn:uuid:")) == Some(id)
-    })
-}
-
 /// Returns the place of each number of a patient in `message` whose authority has a
 /// name, and beside it an OID that its type does not say to be one.
 pub(super) fn untyped(message: &Message) -> Vec<Location> {
@@ -385,7 +344,7 @@ fn is_assigned(number: &Repetition) -> bool {
 }
 
 /// Returns the system and the value of `identifier`, when it has both.
-fn number_of(identifier: &Value) -> Option<(&str, &str)> {
+pub(super) fn number_of(identifier: &Value) -> Option<(&str, &str)> {
     let member = |name| {
         let text = identifier.get(name).and_then(Value::as_str);
         text.filter(|text| !text.is_empty())
@@ -394,14 +353,14 @@ fn number_of(identifier: &Value) -> Option<(&str, &str)> {
 }
 
 /// Returns the place of a repetition of `field` of the PID `sequence`.
-fn place_of(sequence: usize, field: usize, repetition: usize) -> Location {
+pub(super) fn place_of(sequence: usize, field: usize, repetition: usize) -> Location {
     let mut at = Location::segment("PID", sequence).with_field(field);
     at.repetition = Some(repetition);
     at
 }
 
 /// Returns the repetitions of `field` of the PID `sequence` of `message`.
-fn repetitions(message: &Message, sequence: usize, field: usize) -> &[Repetition] {
+pub(super) fn repetitions(message: &Message, sequence: usize, field: usize) -> &[Repetition] {
     let mut pids = message.segments().iter().filter(|one| one.id() == "PID");
     pids.nth(sequence.saturating_sub(1))
         .and_then(|pid| pid.field(field))
@@ -429,11 +388,11 @@ fn places(message: &Message, sequence: usize, value: &str) -> Vec<Location> {
 }
 
 /// A `Patient` of a Bundle.
-struct Patient<'b> {
+pub(super) struct Patient<'b> {
     /// The PID it was written from, from 1; `None` when that is not known.
-    pid: Option<usize>,
+    pub(super) pid: Option<usize>,
     /// Its identifiers.
-    identifiers: &'b mut Vec<Value>,
+    pub(super) identifiers: &'b mut Vec<Value>,
 }
 
 /// Returns the PID of each patient of `bundle` that was written from a known one, with
@@ -455,7 +414,7 @@ fn numbered<'b>(
 
 /// Returns each `Patient` of `bundle` that has identifiers, with the PID of
 /// `message` it was written from: the only one, or the one `origins` names.
-fn patients<'b>(
+pub(super) fn patients<'b>(
     bundle: &'b mut Value,
     message: &Message,
     origins: &BTreeMap<String, Location>,
