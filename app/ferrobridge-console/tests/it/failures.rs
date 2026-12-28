@@ -6,6 +6,8 @@
 //! action reaches the bridge with what the operator chose and goes back with
 //! a notice, and each refusal answers its own page.
 
+use std::collections::BTreeMap;
+
 use ferrobridge_operator_api::etl::{Compositions, Course, Progress, RunKind, RunSummary, Runs};
 use ferrobridge_operator_api::failures::{
     Answer, Answered, Asked, Assign, Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Move,
@@ -868,7 +870,7 @@ async fn no_other_answer_about_an_allergy_reaches_the_bridge() {
         ("", "seen"),
         ("names-an-allergen", ""),
     ] {
-        let body = serde_json::json!({"composition": "c-1", "says": says, "reason": reason});
+        let body = BTreeMap::from([("composition", "c-1"), ("says", says), ("reason", reason)]);
         console
             .app
             .post("/failures/41/answer")
