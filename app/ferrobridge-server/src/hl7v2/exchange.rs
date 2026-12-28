@@ -839,6 +839,8 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         );
         let asides = tally.asides.iter().cloned();
         errors.extend(asides.map(|(at, why)| answer::left_aside(at, why)));
+        let gone = tally.gone.iter().cloned();
+        errors.extend(gone.map(|(at, why)| answer::left_aside(at, &why)));
     }
     let left_out = tally.left_out.as_deref();
     if let Some(why) = left_out.filter(|_| code == Code::Accept) {

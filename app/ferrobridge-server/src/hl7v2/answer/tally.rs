@@ -15,7 +15,7 @@ use crate::facade::ingest::trial::Trial;
 use crate::hl7v2::known::beside::LookAt;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
-use crate::hl7v2::{absent, collection, correction, known, times, untold};
+use crate::hl7v2::{absent, answer, collection, correction, known, times, untold};
 
 /// What one settled message produced, for the log.
 #[derive(Debug, Default)]
@@ -84,6 +84,9 @@ pub struct Tally {
     /// What a person has to know of the patient, which stands when the rest of the
     /// message is refused too.
     pub patient: Vec<Open>,
+    /// What an update took out of the record that no read shows, by name, with the segment
+    /// of the message that made it.
+    pub gone: Vec<(Vec<Location>, String)>,
     /// What the answer needs to tell what of the message is not in the record.
     pub about: untold::About,
     /// What of the message is not in the record.
@@ -178,6 +181,22 @@ impl Tally {
         self.composition = stored
             .next()
             .map(|stored| stored.version.value().to_owned());
+        for stored in ingested.committed() {
+            let losses = stored.losses.iter();
+            let names: BTreeSet<&str> = losses.filter_map(|one| one.loss().taken_out()).collect();
+            if names.is_empty() {
+                continue;
+            }
+            let mut carried = self.about.carried.iter();
+            let at = carried.find(|one| {
+                // The patient and the event are of the whole message.
+                *one.full_url == *stored.full_url && !["MSH", "EVN", "PID"].contains(&&*one.segment)
+            });
+            let at = at.map(|one| Location::segment(&one.segment, one.sequence));
+            let names = Vec::from_iter(names).join(", ");
+            self.gone
+                .push((at.into_iter().collect(), answer::taken_out(&names)));
+        }
         if ingested
             .committed()
             .any(|stored| stored.resource_type == "Encounter")
