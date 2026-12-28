@@ -16,7 +16,7 @@ use super::Unread;
 use crate::facade::engine::entry::same;
 
 /// The members of a node that say nothing a read shows of what the node is about.
-const APART: [&str; 5] = ["uid", "links", "feeder_audit", "archetype_details", "name"];
+pub(super) const APART: [&str; 5] = ["uid", "links", "feeder_audit", "archetype_details", "name"];
 
 /// The class `node` states, empty for one that states none.
 pub(super) fn class(node: &Json) -> &str {
@@ -200,6 +200,16 @@ pub(super) fn rest_of<'p>(path: &'p str, at: &str) -> Option<&'p str> {
     Some(rest)
 }
 
+/// Returns `stood` under the name of `there`, whose place it takes: the name says whether the
+/// value is the only one or one of several.
+pub(super) fn under_name_of(there: &Json, stood: &Json) -> Json {
+    let mut node = stood.clone();
+    if let (Some(members), Some(name)) = (node.as_object_mut(), there.get("name")) {
+        members.insert(String::from("name"), name.clone());
+    }
+    node
+}
+
 /// Whether `node` is an element that holds a value.
 fn has_value(node: &Json) -> bool {
     class(node) == "ELEMENT" && node.get("value").is_some_and(|value| !value.is_null())
@@ -248,16 +258,12 @@ impl Lists<'_> {
         })
     }
 
-    /// Whether as many elements with a value are in `sent` at the node of `stood` as in `stands`,
-    /// so the update has filled every place there. A template can name one value and one of several
-    /// differently, so the names say nothing here.
-    pub(super) fn is_filled(self, stood: &Json) -> bool {
+    /// Whether as many of the elements `is_counted` holds of have a value in `sent` as in `stands`,
+    /// so the update has filled every place there.
+    pub(super) fn is_filled(self, is_counted: impl Fn(&Json) -> bool) -> bool {
         let valued = |list: &[Json]| {
-            let at_node = |one: &&Json| node_id_matches(node_id(stood), node_id(one));
-            list.iter()
-                .filter(at_node)
-                .filter(|one| has_value(one))
-                .count()
+            let counted = list.iter().filter(|one| is_counted(one));
+            counted.filter(|one| has_value(one)).count()
         };
         valued(self.sent) >= valued(self.stands)
     }

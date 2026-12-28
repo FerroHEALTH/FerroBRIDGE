@@ -361,9 +361,8 @@ async fn lost(context: &str, resource: serde_json::Value) -> Result<Vec<String>,
     )?;
     let missing = fhirconnect::engine::kept::settled::settled(
         missing,
-        &document,
-        back.value(),
-        back.created(),
+        (&document, &[]),
+        (back.value(), back.created()),
     );
     Ok(missing
         .iter()

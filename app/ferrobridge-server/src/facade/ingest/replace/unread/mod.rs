@@ -16,6 +16,8 @@
 //! - What a new value makes untrue goes with the old value: what says a dosage again in
 //!   another form ([`Mapped::outdated`]), the day of the last update ([`LAST_UPDATED`]), and
 //!   the rest of a concept that stands for several elements ([`Merge::said_as`]).
+//! - What stands in a slot that the template keeps open has no node there, so no run names it.
+//!   It is unread like the rest ([`beyond()`]).
 //! - Words that a row writes by itself, such as that nobody stated a time, are the resource
 //!   that was sent before: what is sent now decides whether they stand ([`Mapped::words`]).
 //!
@@ -23,8 +25,9 @@
 //! another value takes that place. An element sent there without one, such as the reason a read
 //! gave or any other, says nothing of the value: it gives way, and the value stays
 //! ([`Lists::gives_way`]). A node that can stand several times is filled once as many values are
-//! sent as stood there ([`Lists::is_filled`]): one no read shows goes then, whatever the names of
-//! the elements.
+//! sent as stood there ([`Lists::is_filled`]): one no read shows goes then. Only the values of one
+//! element of the resource count together, whatever the template names them
+//! ([`Merge::is_of_one_element`]).
 //!
 //! The answer names each element that goes ([`Loss::Unseen`]), and in one line those that stay
 //! beside something the update changes ([`Loss::StillHeld`]). An element that is shown and that no
@@ -75,9 +78,11 @@ use crate::facade::engine::entry::same;
 use crate::facade::ingest::Refused;
 use crate::facade::programs::Loaded;
 
+mod beyond;
 mod nodes;
 mod pairs;
 
+use beyond::beyond;
 use nodes::Lists;
 use nodes::alone;
 use nodes::bare;
@@ -87,6 +92,7 @@ use nodes::rest_of;
 use nodes::says_something;
 use nodes::spelled;
 use nodes::step_id;
+use nodes::under_name_of;
 use nodes::ways;
 use pairs::Found;
 
@@ -158,6 +164,8 @@ pub(super) struct Kept {
     pub(super) told: Vec<Warning>,
     /// The path of each element of the resource that stands though no row writes it.
     pub(super) stands: BTreeSet<String>,
+    /// Whether the entry is about something else now, such as another medicine.
+    pub(super) is_another: bool,
 }
 
 /// Returns the composition of `sent` with each element of the entry `target` of
@@ -235,6 +243,7 @@ pub(super) fn kept(
         built,
         told,
         stands,
+        is_another,
     }))
 }
 
@@ -367,6 +376,9 @@ impl Merge<'_> {
             ways.retain(|way| !self.is_own_words(view.value(), way));
             let is_told = warning.location().fhir().is_some();
             found.extend(ways.into_iter().map(|way| of(way, node, (None, is_told))));
+        }
+        for (way, name) in beyond(self.index, view.value()) {
+            found.insert(of(way, &name, (Some(Says::Content), false)));
         }
         self.told.extend(told);
         found.into_iter().collect()
@@ -574,8 +586,8 @@ impl Merge<'_> {
         in_turn.sort_by_cached_key(|&(place, _)| {
             stands.get(place).is_none_or(|stood| {
                 let at = format!("{list}[{}]", step_id(stood));
-                let is_alike = |one: &Json| self.is_alike(one, stood, &at);
-                Lists { stands, sent }.own_place(place, is_alike).is_none()
+                let is_one = |one: &Json| self.is_place_of(&all.sent, (one, stood), &at);
+                Lists { stands, sent }.own_place(place, is_one).is_none()
             })
         });
         for (place, below) in in_turn {
@@ -584,13 +596,18 @@ impl Merge<'_> {
             };
             let at = format!("{list}[{}]", step_id(stood));
             if below.iter().any(|one| one.way.len() == next) {
-                let giving =
-                    Lists { stands, sent }.gives_way(place, |one| self.is_alike(one, stood, &at));
+                let giving = Lists { stands, sent }
+                    .gives_way(place, |one| self.is_place_of(&all.sent, (one, stood), &at));
                 let is_told = below.iter().any(|one| one.is_told);
+                let is_counted = |one: &Json| self.is_of_one_element(one, stood, &at);
                 if let Some(there) = giving.and_then(|there| sent.get_mut(there)) {
-                    *there = stood.clone();
+                    *there = if self.is_alike(there, stood, &at) {
+                        stood.clone()
+                    } else {
+                        under_name_of(there, stood)
+                    };
                     self.stay(below);
-                } else if !(is_told && Lists { stands, sent }.is_filled(stood))
+                } else if !(is_told && Lists { stands, sent }.is_filled(is_counted))
                     && self.takes(&all.sent, stood, &at)
                 {
                     added.push((place, stood.clone()));

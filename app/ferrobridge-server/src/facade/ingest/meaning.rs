@@ -163,11 +163,13 @@ async fn held_back(
                 .iter()
                 .zip(through)
                 .map(|((literal, resource), (_, missing))| {
-                    let sent = (document, literal.as_str(), resource);
-                    (literal.clone(), settled_through(missing, sent, read))
+                    let through = (literal.as_str(), resource);
+                    let sent = (document, consumed);
+                    let left = settled_through(missing, through, sent, read);
+                    (literal.clone(), left)
                 })
                 .collect();
-            Ok((settled(missing, document, read.0, read.1), through))
+            Ok((settled(missing, (document, consumed), read), through))
         }
         Err(error) if crate::terminology::failed_upstream(&error) => Err(error),
         // NOTE: no specification governs this: our own design; a record no reader can read
