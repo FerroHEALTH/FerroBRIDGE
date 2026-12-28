@@ -3,7 +3,8 @@
 # FerroBRIDGE's model mapping of the CKM OBSERVATION.spirometry_result.v2
 # (revision as vendored in crates/eehrxf/templates/ckm/test-report) to an R4
 # DiagnosticReport: LOINC 18759-1 as the report's code, the event's time as
-# its effective time and the clinical interpretation as its conclusion. The
+# its effective time, the clinical interpretation as its conclusion and each
+# volume, flow, pressure and ratio as an Observation among its results. The
 # archetype holds no status, so the report's follows from whether the test
 # has been interpreted. No specification governs these choices: our own design.
 grammar: FHIRConnect/v1.0.0
@@ -87,7 +88,35 @@ mappings:
                   value: "unknown"
 
         # NOTE: R4 narrative-status: an `additional` text "may contain additional information not found in
-        # the structured data"; DiagnosticReport has no note, and its conclusion is a person's.
+        # the structured data"; a reader learns there which kind of test this was, and of what is not shown.
+        - name: "kindOfTest"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "$resource.text"
+          manual:
+            - name: "challenge"
+              fhir:
+                - path: "status"
+                  value: "additional"
+                - path: "div"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>This spirometry was a bronchial challenge test.</p></div>"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "protocol[at0029]/items[at0192]/defining_code/code_string"
+                operator: "one of"
+                criteria: "at0194"
+            - name: "reversibility"
+              fhir:
+                - path: "status"
+                  value: "additional"
+                - path: "div"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>This spirometry was a reversibility test.</p></div>"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "protocol[at0029]/items[at0192]/defining_code/code_string"
+                operator: "one of"
+                criteria: "at0195"
+
         - name: "notShown"
           unidirectional: "openEHR->fhir"
           with:
@@ -95,23 +124,48 @@ mappings:
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:
-              - "data[at0001]/events[at0002]/data[at0003]/items[at0052]"
-              - "data[at0001]/events[at0002]/data[at0003]/items[at0057]"
-              - "data[at0001]/events[at0002]/data[at0003]/items[at0156]"
-              - "data[at0001]/events[at0002]/data[at0003]/items[at0055]"
               - "data[at0001]/events[at0002]/data[at0003]/items[at0013]"
               - "data[at0001]/events[at0002]/data[at0003]/items[at0101]"
               - "data[at0001]/events[at0002]/state[at0031]/items[at0098]"
-              - "protocol[at0029]/items[at0192]"
-              - "protocol[at0029]/items[at0199]"
+              - "data[at0001]/events[at0002]/state[at0031]/items[at0115]"
+              - "protocol[at0029]/items[at0196]"
             operator: "not empty"
           manual:
+            - name: "moreOfChallenge"
+              fhir:
+                - path: "status"
+                  value: "additional"
+                - path: "div"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>This spirometry was a bronchial challenge test.</p><p>The record holds more about this spirometry, such as the expiratory time, the position, what may have influenced the test or a remark, that this report does not show.</p></div>"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "protocol[at0029]/items[at0192]/defining_code/code_string"
+                operator: "one of"
+                criteria: "at0194"
+            - name: "moreOfReversibility"
+              fhir:
+                - path: "status"
+                  value: "additional"
+                - path: "div"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>This spirometry was a reversibility test.</p><p>The record holds more about this spirometry, such as the expiratory time, the position, what may have influenced the test or a remark, that this report does not show.</p></div>"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "protocol[at0029]/items[at0192]/defining_code/code_string"
+                operator: "one of"
+                criteria: "at0195"
             - name: "more"
               fhir:
                 - path: "status"
                   value: "additional"
                 - path: "div"
-                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this spirometry, such as measurements, remarks or how it was done, that this report does not show.</p></div>"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this spirometry, such as the expiratory time, the position, what may have influenced the test or a remark, that this report does not show.</p></div>"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "protocol[at0029]/items[at0192]/defining_code/code_string"
+                operator: "not of"
+                criteria:
+                  - "at0194"
+                  - "at0195"
 
         - name: "conclusion"
           with:
@@ -128,3 +182,1629 @@ mappings:
               - "amended"
               - "corrected"
               - "appended"
+
+        # NOTE: LOINC (loinc.org/<code>): 19868-9 is "Forced vital capacity [Volume] Respiratory system by
+        # Spirometry" in L, 20150-9 "FEV1" in L and 19926-5 "FEV1/FVC" in %. Every other name has the SNOMED CT code
+        # the archetype binds in its term_bindings, and one it binds none for goes out as its text.
+        # MIP and MEP go out as their text too, since SNOMED CT 27913002 and 17202005 name the peak pressures of the
+        # airway, and so do FEF and FIF at 25% and 75%, whose bound terms count what is left of the volume.
+        # A predicted value is one expected value and no normal range, so it is a component and never a
+        # referenceRange, and a component says which kind of test each value is of.
+        - name: "volume"
+          with:
+            fhir: "result"
+            openehr: "data[at0003]/items[at0052]"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "measurement"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttributes:
+                          - "code.coding.code"
+                          - "code.text"
+                        operator: "one of"
+                        criteria:
+                          - "19868-9"
+                          - "83411002"
+                          - "FIVC"
+                          - "251913009"
+                          - "29533001"
+                          - "FEV0.5"
+                          - "251910007"
+                          - "20150-9"
+                          - "FEV2"
+                          - "FEV3"
+                          - "878869001"
+                          - "251912004"
+                          - "13621006"
+                          - "55532004"
+                          - "55562005"
+                          - "MVV"
+                      followedBy:
+                        mappings:
+                          - name: "standing"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "$fhirRoot"
+                            manual:
+                              - name: "interpreted"
+                                fhir:
+                                  - path: "status"
+                                    value: "final"
+                                openehrCondition:
+                                  targetRoot: "$archetype"
+                                  targetAttribute: "data[at0001]/events[at0002]/data[at0003]/items[at0130]"
+                                  operator: "not empty"
+                              - name: "uninterpreted"
+                                fhir:
+                                  - path: "status"
+                                    value: "preliminary"
+                                openehrCondition:
+                                  targetRoot: "$archetype"
+                                  targetAttribute: "data[at0001]/events[at0002]/data[at0003]/items[at0130]"
+                                  operator: "empty"
+
+                          - name: "what"
+                            with:
+                              fhir: "$fhirRoot"
+                              openehr: "$openehrRoot"
+                            manual:
+                              - name: "FVC"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://loinc.org"
+                                  - path: "code.coding.code"
+                                    value: "19868-9"
+                                  - path: "code.text"
+                                    value: "FVC"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "19868-9"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0065"
+                                  - path: "name/value"
+                                    value: "FVC"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0065"
+                              - name: "SVC"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "83411002"
+                                  - path: "code.text"
+                                    value: "SVC"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "83411002"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0064"
+                                  - path: "name/value"
+                                    value: "SVC"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0064"
+                              - name: "FIVC"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "FIVC"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "FIVC"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0172"
+                                  - path: "name/value"
+                                    value: "FIVC"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0172"
+                              - name: "IVC"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "251913009"
+                                  - path: "code.text"
+                                    value: "IVC"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "251913009"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0174"
+                                  - path: "name/value"
+                                    value: "IVC"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0174"
+                              - name: "IC"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "29533001"
+                                  - path: "code.text"
+                                    value: "IC"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "29533001"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0076"
+                                  - path: "name/value"
+                                    value: "IC"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0076"
+                              - name: "FEV0.5"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "FEV0.5"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "FEV0.5"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0145"
+                                  - path: "name/value"
+                                    value: "FEV0.5"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0145"
+                              - name: "FEV0.75"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "251910007"
+                                  - path: "code.text"
+                                    value: "FEV0.75"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "251910007"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0070"
+                                  - path: "name/value"
+                                    value: "FEV0.75"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0070"
+                              - name: "FEV1"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://loinc.org"
+                                  - path: "code.coding.code"
+                                    value: "20150-9"
+                                  - path: "code.text"
+                                    value: "FEV1"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "20150-9"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0067"
+                                  - path: "name/value"
+                                    value: "FEV1"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0067"
+                              - name: "FEV2"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "FEV2"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "FEV2"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0146"
+                                  - path: "name/value"
+                                    value: "FEV2"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0146"
+                              - name: "FEV3"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "FEV3"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "FEV3"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0068"
+                                  - path: "name/value"
+                                    value: "FEV3"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0068"
+                              - name: "FEV6"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "878869001"
+                                  - path: "code.text"
+                                    value: "FEV6"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "878869001"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0069"
+                                  - path: "name/value"
+                                    value: "FEV6"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0069"
+                              - name: "FIV1"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "251912004"
+                                  - path: "code.text"
+                                    value: "FIV1"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "251912004"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0171"
+                                  - path: "name/value"
+                                    value: "FIV1"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0171"
+                              - name: "TV"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "13621006"
+                                  - path: "code.text"
+                                    value: "TV"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "13621006"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0082"
+                                  - path: "name/value"
+                                    value: "TV"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0082"
+                              - name: "ERV"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "55532004"
+                                  - path: "code.text"
+                                    value: "ERV"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "55532004"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0077"
+                                  - path: "name/value"
+                                    value: "ERV"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0077"
+                              - name: "IRV"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "55562005"
+                                  - path: "code.text"
+                                    value: "IRV"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "55562005"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0078"
+                                  - path: "name/value"
+                                    value: "IRV"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0078"
+                              - name: "MVV"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "MVV"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "MVV"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0176"
+                                  - path: "name/value"
+                                    value: "MVV"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0176"
+
+                          # The name as the record writes it, in its own language, beside the code.
+                          - name: "nameRecorded"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "code.text"
+                              openehr: "name"
+
+                          - name: "category"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "category.coding"
+                            manual:
+                              - name: "procedure"
+                                fhir:
+                                  - path: "system"
+                                    value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                                  - path: "code"
+                                    value: "procedure"
+                                  - path: "display"
+                                    value: "Procedure"
+
+                          - name: "recorded"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "effective.as(DateTime)"
+                              openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                          # NOTE: R4 Observation.note: "Comments about the observation or the results". A doubt about the
+                          # recording and the name of its event, such as one after a drug, belong to each value of it.
+                          - name: "remark"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+                            mappingCode: "gatheredTexts"
+
+                          - name: "eventName"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/name"
+                            openehrCondition:
+                              targetRoot: "$archetype"
+                              targetAttribute: "data[at0001]/events[at0002]/name/value"
+                              operator: "not of"
+                              criteria: "Any event"
+
+                          - name: "result"
+                            with:
+                              fhir: "value.as(Quantity)"
+                              openehr: "items[at0053]"
+
+                          # A predicted value never stands as the measured one.
+                          - name: "noResult"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "$fhirRoot.dataAbsentReason.coding"
+                            openehrCondition:
+                              targetRoot: "$openehrRoot"
+                              targetAttribute: "items[at0053]"
+                              operator: "empty"
+                            manual:
+                              - name: "unknown"
+                                fhir:
+                                  - path: "system"
+                                    value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+                                  - path: "code"
+                                    value: "unknown"
+
+                          - name: "predicted"
+                            with:
+                              fhir: "component"
+                              openehr: "items[at0054]"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot.component"
+                              targetAttribute: "code.text"
+                              operator: "one of"
+                              criteria: "Predicted result"
+                            followedBy:
+                              mappings:
+                                - name: "named"
+                                  with:
+                                    fhir: "$fhirRoot"
+                                  manual:
+                                    - name: "term"
+                                      fhir:
+                                        - path: "code.text"
+                                          value: "Predicted result"
+                                - name: "held"
+                                  with:
+                                    fhir: "value.as(Quantity)"
+                                    openehr: "$openehrRoot"
+
+                          - name: "ofPredicted"
+                            with:
+                              fhir: "component"
+                              openehr: "items[at0044]"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot.component"
+                              targetAttribute: "code.text"
+                              operator: "one of"
+                              criteria: "Measured/predicted ratio"
+                            followedBy:
+                              mappings:
+                                - name: "named"
+                                  with:
+                                    fhir: "$fhirRoot"
+                                  manual:
+                                    - name: "term"
+                                      fhir:
+                                        - path: "code.text"
+                                          value: "Measured/predicted ratio"
+                                - name: "held"
+                                  with:
+                                    fhir: "value.as(Quantity)"
+                                    openehr: "$openehrRoot"
+
+                          - name: "challenge"
+                            with:
+                              fhir: "component"
+                              openehr: "$archetype/protocol[at0029]/items[at0192]"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot.component"
+                              targetAttribute: "code.text"
+                              operator: "one of"
+                              criteria: "Challenge/reversibility"
+                            followedBy:
+                              mappings:
+                                - name: "named"
+                                  with:
+                                    fhir: "$fhirRoot"
+                                  manual:
+                                    - name: "term"
+                                      fhir:
+                                        - path: "code.text"
+                                          value: "Challenge/reversibility"
+                                - name: "held"
+                                  with:
+                                    fhir: "value.as(CodeableConcept)"
+                                    openehr: "$openehrRoot"
+
+                          - name: "method"
+                            with:
+                              fhir: "method"
+                              openehr: "$archetype/protocol[at0029]/items[at0199]"
+
+        - name: "flowRate"
+          with:
+            fhir: "result"
+            openehr: "data[at0003]/items[at0057]"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "measurement"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttributes:
+                          - "code.coding.code"
+                          - "code.text"
+                        operator: "one of"
+                        criteria:
+                          - "18491006"
+                          - "251923000"
+                          - "251932003"
+                          - "FEF25-50%"
+                          - "FIF25-75%"
+                          - "FIF25-50%"
+                          - "FEF25%"
+                          - "251920002"
+                          - "FEF75%"
+                          - "FIF25%"
+                          - "251926008"
+                          - "FIF75%"
+                      followedBy:
+                        mappings:
+                          - name: "standing"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "$fhirRoot"
+                            manual:
+                              - name: "interpreted"
+                                fhir:
+                                  - path: "status"
+                                    value: "final"
+                                openehrCondition:
+                                  targetRoot: "$archetype"
+                                  targetAttribute: "data[at0001]/events[at0002]/data[at0003]/items[at0130]"
+                                  operator: "not empty"
+                              - name: "uninterpreted"
+                                fhir:
+                                  - path: "status"
+                                    value: "preliminary"
+                                openehrCondition:
+                                  targetRoot: "$archetype"
+                                  targetAttribute: "data[at0001]/events[at0002]/data[at0003]/items[at0130]"
+                                  operator: "empty"
+
+                          - name: "what"
+                            with:
+                              fhir: "$fhirRoot"
+                              openehr: "$openehrRoot"
+                            manual:
+                              - name: "PEFR"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "18491006"
+                                  - path: "code.text"
+                                    value: "PEFR"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "18491006"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0152"
+                                  - path: "name/value"
+                                    value: "PEFR"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0152"
+                              - name: "PIFR"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "251923000"
+                                  - path: "code.text"
+                                    value: "PIFR"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "251923000"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0205"
+                                  - path: "name/value"
+                                    value: "PIFR"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0205"
+                              - name: "FEF25-75%"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "251932003"
+                                  - path: "code.text"
+                                    value: "FEF25-75%"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "251932003"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0072"
+                                  - path: "name/value"
+                                    value: "FEF25-75%"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0072"
+                              - name: "FEF25-50%"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "FEF25-50%"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "FEF25-50%"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0073"
+                                  - path: "name/value"
+                                    value: "FEF25-50%"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0073"
+                              - name: "FIF25-75%"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "FIF25-75%"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "FIF25-75%"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0074"
+                                  - path: "name/value"
+                                    value: "FIF25-75%"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0074"
+                              - name: "FIF25-50%"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "FIF25-50%"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "FIF25-50%"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0075"
+                                  - path: "name/value"
+                                    value: "FIF25-50%"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0075"
+                              - name: "FEF25%"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "FEF25%"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "FEF25%"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0177"
+                                  - path: "name/value"
+                                    value: "FEF25%"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0177"
+                              - name: "FEF50%"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "251920002"
+                                  - path: "code.text"
+                                    value: "FEF50%"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "251920002"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0178"
+                                  - path: "name/value"
+                                    value: "FEF50%"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0178"
+                              - name: "FEF75%"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "FEF75%"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "FEF75%"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0179"
+                                  - path: "name/value"
+                                    value: "FEF75%"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0179"
+                              - name: "FIF25%"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "FIF25%"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "FIF25%"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0186"
+                                  - path: "name/value"
+                                    value: "FIF25%"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0186"
+                              - name: "FIF50%"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "251926008"
+                                  - path: "code.text"
+                                    value: "FIF50%"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "251926008"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0187"
+                                  - path: "name/value"
+                                    value: "FIF50%"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0187"
+                              - name: "FIF75%"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "FIF75%"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "FIF75%"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0188"
+                                  - path: "name/value"
+                                    value: "FIF75%"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0188"
+
+                          # The name as the record writes it, in its own language, beside the code.
+                          - name: "nameRecorded"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "code.text"
+                              openehr: "name"
+
+                          - name: "category"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "category.coding"
+                            manual:
+                              - name: "procedure"
+                                fhir:
+                                  - path: "system"
+                                    value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                                  - path: "code"
+                                    value: "procedure"
+                                  - path: "display"
+                                    value: "Procedure"
+
+                          - name: "recorded"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "effective.as(DateTime)"
+                              openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                          - name: "remark"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+                            mappingCode: "gatheredTexts"
+
+                          - name: "eventName"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/name"
+                            openehrCondition:
+                              targetRoot: "$archetype"
+                              targetAttribute: "data[at0001]/events[at0002]/name/value"
+                              operator: "not of"
+                              criteria: "Any event"
+
+                          - name: "result"
+                            with:
+                              fhir: "value.as(Quantity)"
+                              openehr: "items[at0058]"
+
+                          # A predicted value never stands as the measured one.
+                          - name: "noResult"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "$fhirRoot.dataAbsentReason.coding"
+                            openehrCondition:
+                              targetRoot: "$openehrRoot"
+                              targetAttribute: "items[at0058]"
+                              operator: "empty"
+                            manual:
+                              - name: "unknown"
+                                fhir:
+                                  - path: "system"
+                                    value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+                                  - path: "code"
+                                    value: "unknown"
+
+                          - name: "predicted"
+                            with:
+                              fhir: "component"
+                              openehr: "items[at0008]"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot.component"
+                              targetAttribute: "code.text"
+                              operator: "one of"
+                              criteria: "Predicted result"
+                            followedBy:
+                              mappings:
+                                - name: "named"
+                                  with:
+                                    fhir: "$fhirRoot"
+                                  manual:
+                                    - name: "term"
+                                      fhir:
+                                        - path: "code.text"
+                                          value: "Predicted result"
+                                - name: "held"
+                                  with:
+                                    fhir: "value.as(Quantity)"
+                                    openehr: "$openehrRoot"
+
+                          - name: "ofPredicted"
+                            with:
+                              fhir: "component"
+                              openehr: "items[at0122]"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot.component"
+                              targetAttribute: "code.text"
+                              operator: "one of"
+                              criteria: "Measured/predicted ratio"
+                            followedBy:
+                              mappings:
+                                - name: "named"
+                                  with:
+                                    fhir: "$fhirRoot"
+                                  manual:
+                                    - name: "term"
+                                      fhir:
+                                        - path: "code.text"
+                                          value: "Measured/predicted ratio"
+                                - name: "held"
+                                  with:
+                                    fhir: "value.as(Quantity)"
+                                    openehr: "$openehrRoot"
+
+                          - name: "challenge"
+                            with:
+                              fhir: "component"
+                              openehr: "$archetype/protocol[at0029]/items[at0192]"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot.component"
+                              targetAttribute: "code.text"
+                              operator: "one of"
+                              criteria: "Challenge/reversibility"
+                            followedBy:
+                              mappings:
+                                - name: "named"
+                                  with:
+                                    fhir: "$fhirRoot"
+                                  manual:
+                                    - name: "term"
+                                      fhir:
+                                        - path: "code.text"
+                                          value: "Challenge/reversibility"
+                                - name: "held"
+                                  with:
+                                    fhir: "value.as(CodeableConcept)"
+                                    openehr: "$openehrRoot"
+
+                          - name: "method"
+                            with:
+                              fhir: "method"
+                              openehr: "$archetype/protocol[at0029]/items[at0199]"
+
+        - name: "pressure"
+          with:
+            fhir: "result"
+            openehr: "data[at0003]/items[at0156]"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "measurement"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttributes:
+                          - "code.coding.code"
+                          - "code.text"
+                        operator: "one of"
+                        criteria:
+                          - "MEP"
+                          - "MIP"
+                          - "SNIP"
+                      followedBy:
+                        mappings:
+                          - name: "standing"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "$fhirRoot"
+                            manual:
+                              - name: "interpreted"
+                                fhir:
+                                  - path: "status"
+                                    value: "final"
+                                openehrCondition:
+                                  targetRoot: "$archetype"
+                                  targetAttribute: "data[at0001]/events[at0002]/data[at0003]/items[at0130]"
+                                  operator: "not empty"
+                              - name: "uninterpreted"
+                                fhir:
+                                  - path: "status"
+                                    value: "preliminary"
+                                openehrCondition:
+                                  targetRoot: "$archetype"
+                                  targetAttribute: "data[at0001]/events[at0002]/data[at0003]/items[at0130]"
+                                  operator: "empty"
+
+                          - name: "what"
+                            with:
+                              fhir: "$fhirRoot"
+                              openehr: "$openehrRoot"
+                            manual:
+                              - name: "MEP"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "MEP"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "MEP"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0170"
+                                  - path: "name/value"
+                                    value: "MEP"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0170"
+                              - name: "MIP"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "MIP"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "MIP"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0181"
+                                  - path: "name/value"
+                                    value: "MIP"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0181"
+                              - name: "SNIP"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "SNIP"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "SNIP"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0182"
+                                  - path: "name/value"
+                                    value: "SNIP"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0182"
+
+                          # The name as the record writes it, in its own language, beside the code.
+                          - name: "nameRecorded"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "code.text"
+                              openehr: "name"
+
+                          - name: "category"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "category.coding"
+                            manual:
+                              - name: "procedure"
+                                fhir:
+                                  - path: "system"
+                                    value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                                  - path: "code"
+                                    value: "procedure"
+                                  - path: "display"
+                                    value: "Procedure"
+
+                          - name: "recorded"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "effective.as(DateTime)"
+                              openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                          - name: "remark"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+                            mappingCode: "gatheredTexts"
+
+                          - name: "eventName"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/name"
+                            openehrCondition:
+                              targetRoot: "$archetype"
+                              targetAttribute: "data[at0001]/events[at0002]/name/value"
+                              operator: "not of"
+                              criteria: "Any event"
+
+                          - name: "result"
+                            with:
+                              fhir: "value.as(Quantity)"
+                              openehr: "items[at0165]"
+
+                          # A predicted value never stands as the measured one.
+                          - name: "noResult"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "$fhirRoot.dataAbsentReason.coding"
+                            openehrCondition:
+                              targetRoot: "$openehrRoot"
+                              targetAttribute: "items[at0165]"
+                              operator: "empty"
+                            manual:
+                              - name: "unknown"
+                                fhir:
+                                  - path: "system"
+                                    value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+                                  - path: "code"
+                                    value: "unknown"
+
+                          - name: "predicted"
+                            with:
+                              fhir: "component"
+                              openehr: "items[at0166]"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot.component"
+                              targetAttribute: "code.text"
+                              operator: "one of"
+                              criteria: "Predicted result"
+                            followedBy:
+                              mappings:
+                                - name: "named"
+                                  with:
+                                    fhir: "$fhirRoot"
+                                  manual:
+                                    - name: "term"
+                                      fhir:
+                                        - path: "code.text"
+                                          value: "Predicted result"
+                                - name: "held"
+                                  with:
+                                    fhir: "value.as(Quantity)"
+                                    openehr: "$openehrRoot"
+
+                          - name: "ofPredicted"
+                            with:
+                              fhir: "component"
+                              openehr: "items[at0167]"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot.component"
+                              targetAttribute: "code.text"
+                              operator: "one of"
+                              criteria: "Measured/predicted ratio"
+                            followedBy:
+                              mappings:
+                                - name: "named"
+                                  with:
+                                    fhir: "$fhirRoot"
+                                  manual:
+                                    - name: "term"
+                                      fhir:
+                                        - path: "code.text"
+                                          value: "Measured/predicted ratio"
+                                - name: "held"
+                                  with:
+                                    fhir: "value.as(Quantity)"
+                                    openehr: "$openehrRoot"
+
+                          - name: "challenge"
+                            with:
+                              fhir: "component"
+                              openehr: "$archetype/protocol[at0029]/items[at0192]"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot.component"
+                              targetAttribute: "code.text"
+                              operator: "one of"
+                              criteria: "Challenge/reversibility"
+                            followedBy:
+                              mappings:
+                                - name: "named"
+                                  with:
+                                    fhir: "$fhirRoot"
+                                  manual:
+                                    - name: "term"
+                                      fhir:
+                                        - path: "code.text"
+                                          value: "Challenge/reversibility"
+                                - name: "held"
+                                  with:
+                                    fhir: "value.as(CodeableConcept)"
+                                    openehr: "$openehrRoot"
+
+                          - name: "method"
+                            with:
+                              fhir: "method"
+                              openehr: "$archetype/protocol[at0029]/items[at0199]"
+
+        - name: "ratio"
+          with:
+            fhir: "result"
+            openehr: "data[at0003]/items[at0055]"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "measurement"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttributes:
+                          - "code.coding.code"
+                          - "code.text"
+                        operator: "one of"
+                        criteria:
+                          - "19926-5"
+                          - "FEV1/SVC ratio"
+                          - "702534005"
+                          - "FEV1/IVC ratio"
+                      followedBy:
+                        mappings:
+                          - name: "standing"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "$fhirRoot"
+                            manual:
+                              - name: "interpreted"
+                                fhir:
+                                  - path: "status"
+                                    value: "final"
+                                openehrCondition:
+                                  targetRoot: "$archetype"
+                                  targetAttribute: "data[at0001]/events[at0002]/data[at0003]/items[at0130]"
+                                  operator: "not empty"
+                              - name: "uninterpreted"
+                                fhir:
+                                  - path: "status"
+                                    value: "preliminary"
+                                openehrCondition:
+                                  targetRoot: "$archetype"
+                                  targetAttribute: "data[at0001]/events[at0002]/data[at0003]/items[at0130]"
+                                  operator: "empty"
+
+                          - name: "what"
+                            with:
+                              fhir: "$fhirRoot"
+                              openehr: "$openehrRoot"
+                            manual:
+                              - name: "FEV1/FVC ratio"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://loinc.org"
+                                  - path: "code.coding.code"
+                                    value: "19926-5"
+                                  - path: "code.text"
+                                    value: "FEV1/FVC ratio"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "19926-5"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0081"
+                                  - path: "name/value"
+                                    value: "FEV1/FVC ratio"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0081"
+                              - name: "FEV1/SVC ratio"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "FEV1/SVC ratio"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "FEV1/SVC ratio"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0080"
+                                  - path: "name/value"
+                                    value: "FEV1/SVC ratio"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0080"
+                              - name: "FEV1/FEV6 ratio"
+                                fhir:
+                                  - path: "code.coding.system"
+                                    value: "http://snomed.info/sct"
+                                  - path: "code.coding.code"
+                                    value: "702534005"
+                                  - path: "code.text"
+                                    value: "FEV1/FEV6 ratio"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.coding.code"
+                                  operator: "one of"
+                                  criteria: "702534005"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0189"
+                                  - path: "name/value"
+                                    value: "FEV1/FEV6 ratio"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0189"
+                              - name: "FEV1/IVC ratio"
+                                fhir:
+                                  - path: "code.text"
+                                    value: "FEV1/IVC ratio"
+                                fhirCondition:
+                                  targetRoot: "$fhirRoot"
+                                  targetAttribute: "code.text"
+                                  operator: "one of"
+                                  criteria: "FEV1/IVC ratio"
+                                openehr:
+                                  - path: "name/defining_code/terminology_id/value"
+                                    value: "local"
+                                  - path: "name/defining_code/code_string"
+                                    value: "at0190"
+                                  - path: "name/value"
+                                    value: "FEV1/IVC ratio"
+                                openehrCondition:
+                                  targetRoot: "$openehrRoot"
+                                  targetAttribute: "name/defining_code/code_string"
+                                  operator: "one of"
+                                  criteria: "at0190"
+
+                          # The name as the record writes it, in its own language, beside the code.
+                          - name: "nameRecorded"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "code.text"
+                              openehr: "name"
+
+                          - name: "category"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "category.coding"
+                            manual:
+                              - name: "procedure"
+                                fhir:
+                                  - path: "system"
+                                    value: "http://terminology.hl7.org/CodeSystem/observation-category"
+                                  - path: "code"
+                                    value: "procedure"
+                                  - path: "display"
+                                    value: "Procedure"
+
+                          - name: "recorded"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "effective.as(DateTime)"
+                              openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                          - name: "remark"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+                            mappingCode: "gatheredTexts"
+
+                          - name: "eventName"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "note.text"
+                              openehr: "$archetype/data[at0001]/events[at0002]/name"
+                            openehrCondition:
+                              targetRoot: "$archetype"
+                              targetAttribute: "data[at0001]/events[at0002]/name/value"
+                              operator: "not of"
+                              criteria: "Any event"
+
+                          - name: "result"
+                            with:
+                              fhir: "value.as(Quantity)"
+                              openehr: "items[at0056]"
+
+                          # A predicted value never stands as the measured one.
+                          - name: "noResult"
+                            unidirectional: "openEHR->fhir"
+                            with:
+                              fhir: "$fhirRoot.dataAbsentReason.coding"
+                            openehrCondition:
+                              targetRoot: "$openehrRoot"
+                              targetAttribute: "items[at0056]"
+                              operator: "empty"
+                            manual:
+                              - name: "unknown"
+                                fhir:
+                                  - path: "system"
+                                    value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+                                  - path: "code"
+                                    value: "unknown"
+
+                          - name: "predicted"
+                            with:
+                              fhir: "component"
+                              openehr: "items[at0018]"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot.component"
+                              targetAttribute: "code.text"
+                              operator: "one of"
+                              criteria: "Predicted result"
+                            followedBy:
+                              mappings:
+                                - name: "named"
+                                  with:
+                                    fhir: "$fhirRoot"
+                                  manual:
+                                    - name: "term"
+                                      fhir:
+                                        - path: "code.text"
+                                          value: "Predicted result"
+                                - name: "held"
+                                  with:
+                                    fhir: "value.as(Quantity)"
+                                    openehr: "$openehrRoot"
+
+                          - name: "challenge"
+                            with:
+                              fhir: "component"
+                              openehr: "$archetype/protocol[at0029]/items[at0192]"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot.component"
+                              targetAttribute: "code.text"
+                              operator: "one of"
+                              criteria: "Challenge/reversibility"
+                            followedBy:
+                              mappings:
+                                - name: "named"
+                                  with:
+                                    fhir: "$fhirRoot"
+                                  manual:
+                                    - name: "term"
+                                      fhir:
+                                        - path: "code.text"
+                                          value: "Challenge/reversibility"
+                                - name: "held"
+                                  with:
+                                    fhir: "value.as(CodeableConcept)"
+                                    openehr: "$openehrRoot"
+
+                          - name: "method"
+                            with:
+                              fhir: "method"
+                              openehr: "$archetype/protocol[at0029]/items[at0199]"

@@ -291,6 +291,8 @@ pub struct Location {
     fhir: Option<String>,
     openehr: Option<String>,
     resource: Option<String>,
+    /// The literal reference that leads to a resource with no id.
+    reference: Option<String>,
 }
 
 impl Location {
@@ -314,6 +316,21 @@ impl Location {
     pub fn with_resource(mut self, reference: impl Into<String>) -> Self {
         self.resource = Some(reference.into());
         self
+    }
+
+    /// Returns this location with `reference`, the literal one the run took to the
+    /// resource of its FHIR element, which has no id.
+    #[must_use]
+    pub(crate) fn with_reference(mut self, reference: String) -> Self {
+        self.reference = Some(reference);
+        self
+    }
+
+    /// Returns the literal reference to the resource the FHIR element lies in, when
+    /// that resource carries no id and the reader of the element named it.
+    #[must_use]
+    pub(crate) fn reference(&self) -> Option<&str> {
+        self.reference.as_deref()
     }
 
     /// Returns the resource the FHIR element lies in, as `Type/id`, when the

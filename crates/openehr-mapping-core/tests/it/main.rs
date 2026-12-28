@@ -36,6 +36,7 @@ mod party;
 mod party_build;
 mod paths;
 mod pins;
+mod places;
 mod registry;
 mod relationship;
 mod renamed;

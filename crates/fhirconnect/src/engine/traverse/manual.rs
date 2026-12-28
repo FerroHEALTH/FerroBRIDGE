@@ -146,7 +146,12 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 holding.push(binding.fhir.clone());
             }
             for occurrence in holding {
-                let location = self.locate_targets(Some(target.as_ref()), &occurrence, None);
+                let mut location = self.locate_targets(Some(target.as_ref()), &occurrence, None);
+                if location.resource().is_none()
+                    && let Some(reference) = self.reached_by(target.level())
+                {
+                    location = location.with_reference(reference);
+                }
                 self.reads.push(location);
             }
         }
