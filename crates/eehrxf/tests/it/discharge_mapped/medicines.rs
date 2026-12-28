@@ -629,7 +629,7 @@ fn a_letter_that_is_not_finished_says_so_and_a_withdrawn_one_is_refused()
         .err()
         .ok_or("a withdrawn letter is refused")?;
     let mut told = refused.to_string();
-    let mut cause = std::error::Error::source(&refused);
+    let mut cause = Error::source(&refused);
     while let Some(error) = cause {
         told = format!("{told}: {error}");
         cause = error.source();
