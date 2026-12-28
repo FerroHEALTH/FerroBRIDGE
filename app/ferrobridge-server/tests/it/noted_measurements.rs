@@ -76,7 +76,10 @@ fn report(references: [&str; 2]) -> serde_json::Value {
         "meta": {"profile": ["https://ferrobridge.eu/fhir/StructureDefinition/spirometry-report"]},
         "status": "final",
         "code": {"coding": [{"system": "http://loinc.org", "code": "18759-1"}]},
-        "subject": {"identifier": {"system": "urn:oid:2.999.1.1", "value": "SYN-0001"}},
+        "subject": {"identifier": {
+            "system": "http://example.org/fhir/sid/ferrobridge-subject",
+            "value": "synthetic-subject-0001"
+        }},
         "effectiveDateTime": "2026-11-20T08:30:00Z",
         "conclusion": "Synthetic reversible obstruction.",
         "result": references.map(|reference| json!({"reference": reference}))

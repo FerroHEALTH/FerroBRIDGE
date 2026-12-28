@@ -15,7 +15,7 @@ use std::error::Error;
 use serde_json::Value;
 
 use super::blown::{fev1, fvc, spirometry_of};
-use super::judged::{electrocardiogram_of, quantity};
+use super::judged::{committed, electrocardiogram_of, quantity};
 use super::measured::result;
 use super::taken::{event_of, named, taken, two_volumes};
 use super::{BASE, ECG_CONTEXT, SPIROMETRY_CONTEXT, document_of, text};
@@ -79,7 +79,7 @@ fn a_doubt_comes_back_with_each_value_and_stays_the_same() -> Result<(), Box<dyn
         assert!(kept.not_carried().is_empty(), "{:?}", kept.not_carried());
         let second = document_of(
             context,
-            kept.composition(),
+            &committed(kept.composition())?,
             "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e231",
         )?;
         for value in values {
@@ -111,7 +111,7 @@ fn what_two_results_say_stands_once_and_with_both() -> Result<(), Box<dyn Error>
     let kept = taken(SPIROMETRY_CONTEXT, &bundle)?;
     let again = document_of(
         SPIROMETRY_CONTEXT,
-        kept.composition(),
+        &committed(kept.composition())?,
         "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e233",
     )?;
     for (name, value) in [("FEV1", 2.1), ("FVC", 4.2)] {
@@ -256,7 +256,12 @@ fn the_words_of_a_device_with_no_id_stand_in_a_concluded_report() -> Result<(), 
     let addressed = bundle
         .to_string()
         .replace(&format!("{BASE}/Observation/{id}"), urn)
-        .replace(&format!("\"Observation/{id}\""), &format!("\"{urn}\""));
+        .replace(&format!("\"Observation/{id}\""), &format!("\"{urn}\""))
+        // A relative reference has no base in an entry that a urn names.
+        .replace(
+            "\"Patient/synthetic-patient\"",
+            &format!("\"{BASE}/Patient/synthetic-patient\""),
+        );
     let held = event_of(&taken(ECG_CONTEXT, &serde_json::from_str(&addressed)?)?)?;
     for words in ["Synthetic infarction.", "Synthetic normal ECG."] {
         assert!(held.contains(words), "{words}: {held}");

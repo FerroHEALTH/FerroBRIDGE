@@ -111,7 +111,12 @@ fn a_withdrawn_measurement_named_by_a_urn_keeps_nothing_else_out() -> Result<(),
     let addressed = bundle
         .to_string()
         .replace(&format!("{BASE}/Observation/{id}"), urn)
-        .replace(&format!("\"Observation/{id}\""), &format!("\"{urn}\""));
+        .replace(&format!("\"Observation/{id}\""), &format!("\"{urn}\""))
+        // A relative reference has no base in an entry that a urn names.
+        .replace(
+            "\"Patient/synthetic-patient\"",
+            &format!("\"{BASE}/Patient/synthetic-patient\""),
+        );
     assert!(addressed.contains(urn), "{addressed}");
     holds_the_qt_alone(
         &taken(ECG_CONTEXT, &serde_json::from_str(&addressed)?)?,

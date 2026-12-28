@@ -10,7 +10,7 @@ use std::error::Error;
 use serde_json::Value;
 
 use super::super::support::emit;
-use super::judged::{electrocardiogram_of, quantity, received_as};
+use super::judged::{committed, electrocardiogram_of, quantity, received_as};
 use super::{ECG_CONTEXT, document_of, only, text};
 
 /// Each global value: its node, its name, a magnitude, its unit and its LOINC
@@ -227,7 +227,7 @@ fn every_value_and_finding_comes_back_as_sent() -> Result<(), Box<dyn Error>> {
     assert!(kept.not_carried().is_empty(), "{:?}", kept.not_carried());
     let again = document_of(
         ECG_CONTEXT,
-        kept.composition(),
+        &committed(kept.composition())?,
         "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f017",
     )?;
     holds_the_values(&again)?;

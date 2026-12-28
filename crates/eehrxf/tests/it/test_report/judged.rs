@@ -255,7 +255,7 @@ pub(super) fn received_as(
 /// The composition `canonical` as a CDR answers it once committed: the commit
 /// gives it its `uid` (openEHR RM common, `VERSIONED_OBJECT`), which a report
 /// is identified by.
-fn committed(canonical: &str) -> Result<String, Box<dyn Error>> {
+pub(super) fn committed(canonical: &str) -> Result<String, Box<dyn Error>> {
     let mut composition: Value = serde_json::from_str(canonical)?;
     composition["uid"] = serde_json::json!({
         "_type": "OBJECT_VERSION_ID",

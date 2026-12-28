@@ -133,9 +133,21 @@ impl WebTemplateIndex {
 
     /// Writes each of `names` into `built`, an instance of the template's
     /// root.
+    ///
+    /// The node is found as a reader finds it, since an ADL 2 template says
+    /// `problem_diagnosis.v1` where what is built says `problem_diagnosis.v1.0.0`
+    /// ([`Self::entry_pointer`]).
     pub(crate) fn write_names(&self, built: &mut Value, names: Vec<Name>) -> Result<(), PathError> {
         let root = openehr_rm::v1_2::typing::RmType::simple(self.root().rm_type());
         for (path, name) in names {
+            let node = path.segments.split_last().and_then(|(_, node)| {
+                let found = self.navigator().descend(&Instance::root(built), node);
+                found.first().map(Instance::pointer)
+            });
+            if let Some(Value::Object(node)) = node.and_then(|node| built.pointer_mut(&node)) {
+                node.insert(String::from("name"), name);
+                continue;
+            }
             openehr_rm::v1_2::paths::write::set_at_path(built, &root, &path, name).map_err(
                 |source| PathError::NameWrite {
                     template_id: self.template_id().to_owned(),

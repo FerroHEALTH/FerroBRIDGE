@@ -14,3 +14,7 @@
   after a bronchodilator, are both left out and named, since the record has one comment for all of them. A write of
   such a report through the FHIR API is refused by name, as is one whose note has no words. Send a report for each
   moment (#3249).
+- A percentage in the record goes out with the UCUM code `%` beside its unit, and a received one is read by its code
+  first, so a program knows it for a percentage (#3249).
+- A name that a mapping writes into the record is stored where the template is an ADL 2 one too; such a write was refused
+  (#3249).

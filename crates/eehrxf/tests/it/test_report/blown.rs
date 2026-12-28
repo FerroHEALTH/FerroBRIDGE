@@ -10,7 +10,7 @@ use std::error::Error;
 use serde_json::Value;
 
 use super::super::support::emit;
-use super::judged::{quantity, received_as};
+use super::judged::{committed, quantity, received_as};
 use super::measured::result;
 use super::{SPIROMETRY_CONTEXT, composition, document_of, observation, only, text};
 
@@ -172,7 +172,7 @@ fn two_volumes_come_back_as_sent() -> Result<(), Box<dyn Error>> {
     )?;
     let again = document_of(
         SPIROMETRY_CONTEXT,
-        kept.composition(),
+        &committed(kept.composition())?,
         "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f019",
     )?;
     holds_both_volumes(&again)?;
