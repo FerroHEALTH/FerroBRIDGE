@@ -14,7 +14,8 @@
 
 use std::borrow::Cow;
 
-use ferrobridge_hl7v2::ack::{self, Code, Error, Severity, Stamp};
+use ferrobridge_hl7v2::ack::{self, Code, Error, Header, Severity, Stamp};
+use ferrobridge_hl7v2::decode;
 use ferrobridge_hl7v2::inbound::{self, Received};
 use ferrobridge_hl7v2::parse::ErrorCode;
 use ferrobridge_hl7v2::parse::structure::structure_for;
@@ -29,7 +30,7 @@ const REFUSED: &str = "a line feed follows the carriage return that ends a segme
 const END: &[u8] = b"\r\n";
 
 /// Whether a line feed follows the end of a segment of `message`.
-fn is_followed(message: &[u8]) -> bool {
+pub(super) fn is_followed(message: &[u8]) -> bool {
     message.windows(END.len()).any(|pair| pair == END)
 }
 
@@ -68,20 +69,27 @@ pub(super) fn receive(
     stamp: Stamp<'_>,
 ) -> Received {
     let says_so = matches!(routed, Ok(Some(routed)) if routed.mllp().line_feed_after_segment);
-    if !says_so
-        && is_followed(message)
-        && let Some(reply) = ack::reject_frame(message, REFUSED, stamp)
-    {
-        return Received::Answered {
-            code: Code::Reject,
-            errors: vec![Error {
-                severity: Severity::Error,
-                locations: Vec::new(),
-                code: ErrorCode::Application,
-                text: String::from(REFUSED),
-            }],
-            reply,
+    if !says_so && is_followed(message) {
+        let errors = vec![Error {
+            severity: Severity::Error,
+            locations: Vec::new(),
+            code: ErrorCode::Application,
+            text: String::from(REFUSED),
+        }];
+        // The header can hold a letter that only its character set reads.
+        let reply = match decode::decode(message, charset_of(routed)) {
+            Ok(decoded) => Header::from_text(&decoded.text).and_then(|header| {
+                ack::encoded(&header, Code::Reject, &errors, stamp, decoded.charset).ok()
+            }),
+            Err(_) => ack::reject_frame(message, REFUSED, stamp),
         };
+        if let Some(reply) = reply {
+            return Received::Answered {
+                code: Code::Reject,
+                errors,
+                reply,
+            };
+        }
     }
     inbound::receive(
         &read(message, routed),
@@ -93,7 +101,23 @@ pub(super) fn receive(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_followed, without};
+    use ferrobridge_hl7v2::inbound::Received;
+
+    use super::{is_followed, receive, without};
+    use crate::hl7v2::stamped::Stamped;
+
+    #[test]
+    fn a_header_outside_ascii_is_told_of_the_line_feed_too() {
+        let message = "MSH|^~\\&|LAB|Z\u{dc}RICH|EHR|CLINIC|20260925143000+0200||ORU^R01^ORU_R01|MSG-1|P|2.5.1||||||UNICODE UTF-8\r\nPID|1\r\n";
+        let stamped = Stamped::now();
+        let received = receive(message.as_bytes(), &Ok(None), stamped.stamp());
+        let Received::Answered { reply, .. } = received else {
+            panic!("the message is refused");
+        };
+        let reply = String::from_utf8(reply).expect("the answer is UTF-8");
+        assert!(reply.contains("\rMSA|AR|MSG-1"), "{reply}");
+        assert!(reply.contains("line_feed_after_segment"), "{reply}");
+    }
 
     #[test]
     fn a_line_feed_after_a_segment_is_left_out_and_one_inside_a_field_stays() {

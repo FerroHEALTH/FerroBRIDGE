@@ -43,4 +43,17 @@ impl Layout {
             _ => false,
         }
     }
+
+    /// Returns the SPM segments of the order whose OBR is the segment at `index` of `message`.
+    pub(super) fn specimens_of(self, message: &Message, index: usize) -> Vec<&Segment> {
+        let segments = message.segments();
+        let is_specimen = |segment: &&Segment| segment.id() == "SPM";
+        if self.specimen_leads {
+            let before = segments.iter().take(index);
+            return before.rev().find(is_specimen).into_iter().collect();
+        }
+        let after = segments.iter().skip(index.saturating_add(1));
+        let own = after.take_while(|segment| segment.id() != "OBR");
+        own.filter(is_specimen).collect()
+    }
 }

@@ -484,10 +484,11 @@ impl Ingest<'_> {
             place_filled: false,
             quoted: inbound.quoted(),
         };
-        let (composition, replaced) = Box::pin(self.replaced(program, revision, sent)).await?;
-        let rm = strict_read(&composition)?;
+        let replaced = Box::pin(self.replaced(program, revision, sent)).await?;
+        let composition = &replaced.composition;
+        let rm = strict_read(composition)?;
         Box::pin(self.write_subject(ehr_id, offered)).await?;
-        let context = self.commit_context(commit::Change::Modification, &composition)?;
+        let context = self.commit_context(commit::Change::Modification, composition)?;
         let answered = self
             .client
             .update_composition(
@@ -509,7 +510,7 @@ impl Ingest<'_> {
                 )
                 .map_err(|error| cdr_refusal(&error))?;
                 let returned = crate::cdr::returned(Some(body), Prefer::Representation);
-                (version, representation(returned, &composition)?)
+                (version, representation(returned, composition)?)
             }
             CompositionUpdateOutcome::NoContent { headers } => {
                 let version = crate::cdr::version_from_etag(
@@ -564,10 +565,7 @@ impl Ingest<'_> {
             revision.entry_path,
         )
         .await
-        .map(|written| {
-            let losses = linked.losses.iter().cloned().chain(replaced);
-            written.with_losses(losses.collect())
-        })
+        .map(|written| written.with_losses(replaced.beside(&linked.losses)))
     }
 }
 

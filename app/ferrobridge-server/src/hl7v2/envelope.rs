@@ -26,7 +26,8 @@ impl Face {
         let file = match batch::split(&line_feed::read(bytes, &routed)) {
             Ok(file) => file,
             Err(error) => {
-                tracing::warn!(error = %error, "the batch file does not split and is not answered");
+                let has_line_feeds = line_feed::is_followed(bytes);
+                tracing::warn!(error = %error, line_feed_after_segment = has_line_feeds, "the batch file does not split and is not answered");
                 return None;
             }
         };

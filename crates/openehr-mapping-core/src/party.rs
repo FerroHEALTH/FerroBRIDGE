@@ -304,7 +304,8 @@ impl WebTemplateIndex {
             } else if let Some(written) = self.relationship_members(value)? {
                 members.extend(written);
             } else {
-                flat.insert(self.flat_key(value)?.to_string(), value.value.clone());
+                let (key, written) = self.flat_entry(value)?;
+                flat.insert(key, written);
             }
         }
         if kind == PartyClass::Role && !performed {

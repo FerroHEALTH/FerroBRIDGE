@@ -235,7 +235,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Returns the reference the resource of `level` was reached through,
     /// `None` for the run's own.
-    fn reached_by(&self, level: usize) -> Option<String> {
+    pub(super) fn reached_by(&self, level: usize) -> Option<String> {
         level
             .checked_sub(1)
             .and_then(|outer| self.references.get(outer))

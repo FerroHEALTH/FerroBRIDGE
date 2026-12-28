@@ -5,11 +5,15 @@
 //!
 //! A prescription without a number of its own goes out with the `uid` of its
 //! composition as `groupIdentifier`, and one of an order with a `uid` with that
-//! as `identifier` ([`fhirconnect::engine::lens::uid`]). An update that brings
+//! as `identifier`, or as that of the order in [`BASED_ON`]
+//! ([`fhirconnect::engine::lens::uid`]). An update that brings
 //! one back says nothing new, and to store it would make a number of the order
 //! that nobody gave it. So it is taken out before the resource is mapped, as a
-//! quote of the record is ([`super::quoted`]). No specification governs it: our
-//! own design.
+//! quote of the record is ([`super::quoted`]).
+//!
+//! The number an order does have stands in [`BASED_ON`] too. An update that leaves it out takes
+//! it out of the record, as R4 `update` replaces what is sent, and the answer names it
+//! ([`left_out`]). No specification governs it: our own design.
 
 #![expect(
     clippy::disallowed_types,
@@ -21,14 +25,80 @@ use fhir_types::codec::Value;
 use fhir_types::r4::identifier::Identifier;
 use fhirconnect::engine::lens::Lens as _;
 use fhirconnect::engine::lens::uid::UidLens;
+use fhirconnect::engine::outcome::Location;
+use fhirconnect::engine::outcome::Loss;
+use fhirconnect::engine::outcome::Warning;
 use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
+use openehr_mapping_core::composition::CanonicalComposition;
+
+use super::Sent;
+use crate::facade::engine::entry::Entry;
+use crate::facade::programs::Loaded;
 
 /// The elements that name a resource, or what several of them belong to.
 const NAMING: [&str; 2] = ["identifier", "groupIdentifier"];
 
+/// The element that names the order a medicine is of (R4 `MedicationStatement.basedOn`).
+const BASED_ON: &str = "basedOn";
+
+/// The type of a reference in [`BASED_ON`] whose identifier is the number of the order.
+const ORDER: &str = "MedicationRequest";
+
 /// Whether `document` has an element [`take_out`] looks at.
 pub(super) fn names(document: &Object) -> bool {
-    NAMING.iter().any(|element| document.contains_key(*element))
+    let mut elements = NAMING.iter().chain([&BASED_ON]);
+    elements.any(|element| document.contains_key(*element))
+}
+
+/// The identifiers the `uid` of a composition and of its entry go out as, but for one that the
+/// entry holds as a value of its own.
+struct Own(Vec<(String, String)>);
+
+impl Own {
+    /// Returns those of the composition `standing` and of its entry `item`.
+    fn of(standing: &serde_json::Value, item: &serde_json::Value) -> Self {
+        let held = item.to_string();
+        let names = [standing, item].into_iter().filter_map(name_of);
+        Self(names.filter(|(_, value)| !held.contains(value)).collect())
+    }
+
+    /// Whether `identifier` is one of them and states nothing beside it.
+    fn has(&self, identifier: &Value) -> bool {
+        let member = |name: &str| identifier.get(name).and_then(Value::as_str);
+        identifier.as_object().is_some_and(|all| all.len() == 2)
+            && self.0.iter().any(|(system, value)| {
+                member("system") == Some(system.as_str()) && member("value") == Some(value.as_str())
+            })
+    }
+}
+
+/// Returns the identifier of each order that `resource` names in [`BASED_ON`].
+fn numbers(resource: &Value) -> impl Iterator<Item = &Value> {
+    let orders = resource.get(BASED_ON).and_then(Value::as_array);
+    let orders = orders.into_iter().flatten();
+    orders
+        .filter(|order| order.get("type").and_then(Value::as_str) == Some(ORDER))
+        .filter_map(|order| order.get("identifier"))
+}
+
+/// Returns what is said when `sent`, an update by `program` of the entry `target` of
+/// `standing`, names no order and `read`, what that entry alone reads as, gives the number of one.
+pub(super) fn left_out(
+    program: &Loaded,
+    (standing, target): (&CanonicalComposition, &Entry),
+    read: Option<&Value>,
+    sent: Sent<'_>,
+) -> Option<Warning> {
+    let read = read?;
+    let own = Own::of(standing.value(), target.item(standing)?);
+    let is_lost =
+        numbers(read).any(|number| !own.has(number)) && numbers(sent.document).next().is_none();
+    is_lost.then(|| {
+        let about = String::from("number of the order");
+        let kind = program.program().resource().as_str();
+        let at = Location::default().with_fhir(format!("{kind}.{BASED_ON}"));
+        Warning::new(Loss::LeftOut { about }, at)
+    })
 }
 
 /// Takes each identifier out of `body` that is the `uid` of the composition
@@ -40,26 +110,14 @@ pub(super) fn take_out(
     body: &mut Object,
     (standing, item): (&serde_json::Value, &serde_json::Value),
 ) -> bool {
-    let held = item.to_string();
-    let own: Vec<(String, String)> = [standing, item]
-        .into_iter()
-        .filter_map(name_of)
-        .filter(|(_, value)| !held.contains(value))
-        .collect();
-    let is_own = |identifier: &Value| {
-        let member = |name: &str| identifier.get(name).and_then(Value::as_str);
-        identifier.as_object().is_some_and(|all| all.len() == 2)
-            && own.iter().any(|(system, value)| {
-                member("system") == Some(system.as_str()) && member("value") == Some(value.as_str())
-            })
-    };
-    let mut is_taken = false;
+    let own = Own::of(standing, item);
+    let mut is_taken = take_out_orders(body, &own);
     for element in NAMING {
         let Some(stated) = body.get(element) else {
             continue;
         };
         let Some(several) = stated.as_array() else {
-            if is_own(stated) {
+            if own.has(stated) {
                 body.remove(element);
                 is_taken = true;
             }
@@ -67,7 +125,7 @@ pub(super) fn take_out(
         };
         let others: Vec<Value> = several
             .iter()
-            .filter(|identifier| !is_own(identifier))
+            .filter(|identifier| !own.has(identifier))
             .cloned()
             .collect();
         if others.len() == several.len() {
@@ -81,6 +139,37 @@ pub(super) fn take_out(
         }
     }
     is_taken
+}
+
+/// Takes each identifier that `own` has out of the orders in [`BASED_ON`] of `body`, with a
+/// reference that then says nothing but its type, and returns whether there was one.
+fn take_out_orders(body: &mut Object, own: &Own) -> bool {
+    let Some(orders) = body.get(BASED_ON).and_then(Value::as_array) else {
+        return false;
+    };
+    let is_named = |order: &Value| order.get("identifier").is_some_and(|one| own.has(one));
+    if !orders.iter().any(is_named) {
+        return false;
+    }
+    let mut others = Vec::new();
+    for order in orders {
+        let mut order = order.clone();
+        if is_named(&order)
+            && let Value::Object(members) = &mut order
+        {
+            members.remove("identifier");
+            if members.iter().all(|(name, _)| name == "type") {
+                continue;
+            }
+        }
+        others.push(order);
+    }
+    if others.is_empty() {
+        body.remove(BASED_ON);
+    } else {
+        body.insert(String::from(BASED_ON), Value::Array(others));
+    }
+    true
 }
 
 /// Returns the system and the value of the identifier the `uid` of `node` goes
@@ -141,6 +230,23 @@ mod tests {
         assert_eq!(Some(kept), left(sent, None));
         let another = json!({ "groupIdentifier": name("5f0c2a9e-0000-4000-8000-000000000001") });
         assert_eq!(None, left(another, None), "another composition's");
+    }
+
+    #[test]
+    fn an_order_named_by_the_record_itself_is_taken_out_and_a_number_stays() {
+        let order = |identifier| json!({ "type": "MedicationRequest", "identifier": identifier });
+        let number = json!({ "system": "http://example.org/fhir/sid/orders", "value": "SYN-1" });
+        let sent = json!({ "status": "active", "basedOn": [order(name(ENTRY))] });
+        let kept = Value::from_serde_json(json!({ "status": "active" }));
+        assert_eq!(Some(kept), left(sent, None), "nothing but its type is left");
+        let mut more = order(name(ENTRY));
+        more["display"] = json!("Invented order");
+        let sent = json!({ "basedOn": [order(number.clone()), more] });
+        let kept = json!({ "basedOn": [
+            order(number.clone()), { "type": "MedicationRequest", "display": "Invented order" }
+        ] });
+        assert_eq!(Some(Value::from_serde_json(kept)), left(sent, None));
+        assert_eq!(None, left(json!({ "basedOn": [order(number)] }), None));
     }
 
     #[test]

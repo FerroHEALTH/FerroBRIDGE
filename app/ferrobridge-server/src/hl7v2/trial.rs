@@ -255,16 +255,17 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     let laboratories = tally.other_laboratories.iter();
     let again = tally.again.iter();
     let untold = tally.untold.iter();
+    let specimen = tally.specimen_unkept.iter();
     let unread = several(&tally.unread_analyses, answer::UNREAD_ANALYSIS);
     let undated = tally.undated.iter();
     [
         ("PV1[1]-19", tally.visit_unkept),
         ("OBR[1]-7", untimed),
-        ("SPM[1]", tally.specimen_unkept),
         ("OBR[1]", tally.left_out.as_deref()),
     ]
     .into_iter()
     .filter_map(|(at, what)| Some(loss(at.to_owned(), what?)))
+    .chain(specimen.filter_map(|(at, why)| several(std::slice::from_ref(at), why)))
     .chain(others.filter_map(|at| several(at, answer::ANOTHER_OBSERVER)))
     .chain(laboratories.filter_map(|at| several(at, answer::ANOTHER_LABORATORY)))
     .chain(held.filter_map(|one| several(one.places(), &one.text())))

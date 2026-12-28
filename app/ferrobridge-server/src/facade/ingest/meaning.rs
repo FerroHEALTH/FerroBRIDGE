@@ -22,6 +22,7 @@ use fhirconnect::engine::kept::settled::may_come_back;
 use fhirconnect::engine::kept::settled::settled;
 use fhirconnect::engine::kept::settled::settled_through;
 use fhirconnect::engine::kept::told;
+use fhirconnect::engine::kept::unfit::unfit_alone;
 use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
@@ -60,6 +61,9 @@ const ALLERGY: &str = "AllergyIntolerance";
 /// `document` does not hold, and `order` what became of the order it writes
 /// ([`super::order`]).
 ///
+/// A result of a report whose note, status or time the one event of the record does not
+/// hold is among them ([`fhirconnect::engine::kept::unfit`]), whatever comes back.
+///
 /// # Errors
 ///
 /// Returns the [`EngineError`] of a terminology server that did not answer,
@@ -72,7 +76,7 @@ pub(crate) async fn not_kept(
     held: &CanonicalComposition,
     order: &Standing,
 ) -> Result<(Vec<Missing>, Vec<(String, Vec<Missing>)>), EngineError> {
-    held_back(
+    let (mut missing, through) = held_back(
         translator,
         program,
         (document, references, consumed),
@@ -88,7 +92,10 @@ pub(crate) async fn not_kept(
             )
         },
     )
-    .await
+    .await?;
+    let taken = (built.arrived(), built.reads());
+    missing.extend(unfit_alone(document, references, taken, program.index()));
+    Ok((missing, through))
 }
 
 /// Returns each element of `document` that does not come back from the party
@@ -323,6 +330,8 @@ fn issue(missing: &Missing, part: bool) -> Issue {
     // R4 encounter.html: a finished encounter has ended, and the record tells that by its end alone.
     let advice = if path == "Encounter.status" && missing.code() == Some("finished") {
         ". Send `period.end`: for a contact of one moment, the same as the start"
+    } else if path == "Observation.note" {
+        ". Send results of one code whose notes differ, such as one before and one after a drug, in a report each"
     } else {
         ""
     };

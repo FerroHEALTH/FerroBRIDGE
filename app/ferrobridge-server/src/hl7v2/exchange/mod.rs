@@ -12,12 +12,11 @@ use ferrobridge_hl7v2::ack::{self, Code, Header, Reply, Severity};
 use ferrobridge_hl7v2::decode::Charset;
 use ferrobridge_hl7v2::inbound::{Inbound, Received};
 use ferrobridge_hl7v2::map::Mapped;
-use ferrobridge_hl7v2::map::maps::Maps;
 use ferrobridge_hl7v2::map::terminology::Terminology;
-use ferrobridge_hl7v2::map::zone::{LocalZone, Reading, Zones};
+use ferrobridge_hl7v2::map::zone::{LocalZone, Zones};
 use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
-use ferrobridge_hl7v2::parse::{Location, Message, Parsed};
+use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::{ItemId, MessageControlId, MessageType, SourceItem};
 use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
@@ -41,16 +40,13 @@ use crate::hl7v2::times::SenderZone;
 use crate::hl7v2::visit::{encounter, stored};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, administered, answer, beside, control, correction, disposition, document, edit,
-    failed, groups, intake, known, origin, parties, pending, repeat, status, uncoded, undated,
-    unitless, untold, vaccination, wait,
+    Face, Routed, administered, answer, disposition, failed, intake, known, local_values, origin,
+    parties, pending, repeat, uncoded, undated, unitless, untold, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
-use crate::mappings::shipped::messages;
 use crate::sources::document::Mllp;
 
-/// The processing id (HL7 table 0103) of a production message.
-const PRODUCTION: &str = "P";
+mod guided;
 
 /// Returns the span of the message `header` opens, which names its MSH-10, its
 /// type and how long it waited for its patient, and nothing else of it.
@@ -91,6 +87,7 @@ pub(super) enum Run {
 
 /// A mapped message ready for the ingest service, under the settings of its
 /// source.
+#[derive(Clone)]
 pub(super) struct Ready {
     /// The message Bundle, edited as its source says.
     pub(super) bundle: Value,
@@ -107,6 +104,8 @@ pub(super) struct Ready {
     /// What the message alone shows to be wrong with some of its results, while it has
     /// others.
     pub(super) faults: Vec<Fault>,
+    /// The types of its specimens as the maps wrote them.
+    pub(super) types: local_values::Types,
     /// The allergies it brings that a mapping takes.
     pub(super) allergies: Vec<known::allergies::Place>,
     /// The identifier of the message in the bridge.
@@ -119,20 +118,10 @@ impl Ready {
     /// Returns this message with the results `faults` name as their lines alone
     /// ([`marker::state`]).
     pub(super) fn without(&self, read: (&Message, &Zones<'_>), faults: Vec<Fault>) -> Self {
-        let mut bundle = self.bundle.clone();
-        marker::state(&mut bundle, read, &faults);
-        Self {
-            bundle,
-            provenance: self.provenance.clone(),
-            event: self.event,
-            settings: self.settings.clone(),
-            responsible: self.responsible.clone(),
-            beside: self.beside.clone(),
-            faults,
-            allergies: self.allergies.clone(),
-            control: self.control.clone(),
-            underway: Arc::clone(&self.underway),
-        }
+        let mut parted = self.clone();
+        marker::state(&mut parted.bundle, read, &faults);
+        parted.faults = faults;
+        parted
     }
 
     /// Returns whether the intake stores a patient event of the message.
@@ -421,167 +410,6 @@ impl Face {
         }
     }
 
-    /// Returns MSH-10 of `inbound` and what the guide's maps make of it,
-    /// every table value translated on the terminology server.
-    ///
-    /// A message that is no production message is never mapped (HL7 v2.4
-    /// §2.16.9.11, "used to decide whether to process the message").
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
-    /// [`Settled::Specimen`] for a specimen that is not a patient's,
-    /// [`Settled::Results`] for a status that comes without its result,
-    /// [`Settled::Status`] for a result that is still to come or cannot be obtained and
-    /// holds a value and for a report without a status,
-    /// [`Settled::DocumentEvent`] for a document message that brings no new
-    /// document,
-    /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
-    /// [`Settled::Grouped`] for results that could be taken for another group's,
-    /// [`Settled::Unkeyed`] for an empty MSH-10, which keys the identity map,
-    /// and [`Settled::Unmapped`] for a run the guide refused.
-    pub(super) async fn guided(
-        &self,
-        inbound: &Inbound,
-        mllp: &Mllp,
-    ) -> Result<(MessageControlId, Mapped), Settled> {
-        let message = inbound.parsed().message();
-        let processing = message.processing_id();
-        if processing != Some(PRODUCTION) {
-            return Err(Settled::Processing(processing.map(str::to_owned)));
-        }
-        if let Some(specimen) = origin::other_specimen(message)
-            .or_else(|| control::marked(message, &mllp.control_marks))
-        {
-            return Err(Settled::Specimen(specimen));
-        }
-        if let Some(event) = document::other_event(message) {
-            return Err(Settled::DocumentEvent(event.to_owned()));
-        }
-        if let Some(changed) = vaccination::changed(message) {
-            return Err(Settled::Vaccination(changed));
-        }
-        let zone = mllp.zone();
-        let zones = Zones::of(message, local(zone.as_ref()));
-        self.leaves_some(message, contradictions(message, &zones))?;
-        // A source that stores results alone needs no status of their report.
-        if let Some(fault) = status::reports_unstated(message)
-            && self.takes(mllp, "DiagnosticReport")
-        {
-            return Err(Settled::Status(fault));
-        }
-        if let Some(at) = groups::ambiguous(message) {
-            return Err(Settled::Grouped(at));
-        }
-        let control = message
-            .control_id()
-            .and_then(|control| MessageControlId::new(control).ok())
-            .ok_or(Settled::Unkeyed)?;
-        Ok((control, self.run_maps(inbound, mllp).await?))
-    }
-
-    /// Returns what the guide's maps make of `inbound`, a message of the source of `mllp`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Settled::Routes`] for a table of the source that cannot be read, and
-    /// [`Settled::Unmapped`] for a run the guide refused.
-    pub(super) async fn run_maps(&self, inbound: &Inbound, mllp: &Mllp) -> Result<Mapped, Settled> {
-        let zone = mllp.zone();
-        // A source is checked when it is saved, so one that fails here is a table that cannot be read.
-        let types = mllp.files().map_err(|_refused| Settled::Routes)?;
-        ferrobridge_hl7v2::map::map(
-            Reading::from(inbound.parsed()).in_zone(local(zone.as_ref())),
-            Maps::corrected(),
-            self.terminology.as_ref(),
-            &types,
-        )
-        .await
-        .map_err(Settled::Unmapped)
-    }
-
-    /// Returns `faults`, each of single results of `message`, when it has others and the
-    /// failures queue is there to list the ones that are held back.
-    ///
-    /// # Errors
-    ///
-    /// Returns how the message settles that is refused whole for the first of them.
-    fn leaves_some(&self, message: &Message, faults: Vec<Fault>) -> Result<Vec<Fault>, Settled> {
-        if self.takes_part(message, &faults) {
-            return Ok(faults);
-        }
-        faults
-            .into_iter()
-            .next()
-            .map_or_else(|| Ok(Vec::new()), |fault| Err(fault.settled()))
-    }
-
-    /// Whether a mapping stores what a message of a sender whose source says `mllp` has
-    /// of the type `resource`.
-    fn takes(&self, mllp: &Mllp, resource: &str) -> bool {
-        if mllp.profiles.is_empty() {
-            messages::profiles(&self.facade.programs()).contains_key(resource)
-        } else {
-            mllp.profiles.contains_key(resource)
-        }
-    }
-
-    /// Claims the profiles in the Bundle of the `checked` message `parsed`, links
-    /// each resource to its subject, names where a vaccination was given and who
-    /// takes part in it, and returns who is responsible for the message's
-    /// compositions, with the observations that are kept as text and the parts of
-    /// the places that are not stored.
-    ///
-    /// The profiles are the source's own. A source that names none goes to the
-    /// shipped HL7 v2 sets this bridge runs, so a site's mapping takes the place
-    /// of theirs and never stands beside it (no specification governs this: our
-    /// own design).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Settled::Status`] for a result with a value and no status,
-    /// [`Settled::Empty`] for a document without content,
-    /// [`Settled::Lost`] for one whose value the run lost, and the refusal of
-    /// [`parties::responsible`].
-    pub(super) fn edited(
-        &self,
-        checked: &mut Checked,
-        parsed: &Parsed,
-        mllp: &Mllp,
-    ) -> Result<(parties::Responsible, Beside, Vec<Location>), Settled> {
-        let beside = beside::keep(parsed.message(), &mut checked.bundle, &mut checked.lost);
-        let message = parsed.message();
-        let zone = mllp.zone();
-        let zones = Zones::of(message, local(zone.as_ref()));
-        let mut faults = std::mem::take(&mut checked.faults);
-        faults.extend(contradictions(message, &zones));
-        let unstated = status::unstated(message, &checked.lost);
-        if unstated.is_none()
-            && let Some(at) = document::without_content(message, &checked.lost)
-        {
-            return Err(Settled::Empty(at));
-        }
-        faults.extend(unstated.map(Fault::Status));
-        let lost = std::mem::take(&mut checked.lost);
-        faults.extend((!lost.is_empty()).then_some(Fault::Lost(lost)));
-        checked.faults = self.leaves_some(message, faults)?;
-        status::leave_out_units(&mut checked.bundle);
-        marker::state(&mut checked.bundle, (message, &zones), &checked.faults);
-        let bundle = &mut checked.bundle;
-        if mllp.profiles.is_empty() {
-            let shipped = messages::profiles(&self.facade.programs());
-            edit::claim_profiles(bundle, &shipped);
-        } else {
-            edit::claim_profiles(bundle, &mllp.profiles);
-        }
-        edit::link_subjects(bundle);
-        let places = administered::place(parsed.message(), bundle);
-        vaccination::name_parties(bundle);
-        let written = (&checked.bundle, &checked.origins);
-        let responsible = parties::responsible(parsed, written, mllp)?;
-        Ok((responsible, beside, places))
-    }
-
     /// Runs one parsed message through the guide and the ingest service.
     async fn ingest(
         &self,
@@ -725,6 +553,7 @@ impl Face {
             message_type,
             mut bundle,
             faults,
+            types,
             ..
         } = checked;
         let visit = self
@@ -744,14 +573,7 @@ impl Face {
             Some(stored::Change::Opened | stored::Change::Changed) => untold::Visit::Written,
             Some(stored::Change::Unchanged) | None => untold::Visit::Named,
         };
-        tally.about.is_death_told = visit.is_some()
-            || matches!(
-                patient.registration,
-                Registration::Stored | Registration::Death | Registration::Withheld
-            )
-            || tally.notices.iter().any(|(at, _)| {
-                at.segment == "PID" && matches!(at.field, Some(intake::PID_29 | intake::PID_30))
-            });
+        tally.about.is_death_told = visit.is_some() || is_death_told(patient.registration, tally);
         tally.about.disposition =
             disposition::of(message, self.terminology.as_ref().map(Terminology::client)).await;
         tally.is_unattended =
@@ -788,6 +610,7 @@ impl Face {
             responsible,
             beside,
             faults,
+            types,
             allergies,
             control: control_item,
         };
@@ -881,16 +704,6 @@ pub(super) fn printable(text: &str) -> String {
         .collect()
 }
 
-/// Returns what the statuses of the results of `message` contradict in it, its times read
-/// in `zones`.
-fn contradictions(message: &Message, zones: &Zones<'_>) -> Vec<Fault> {
-    let pending = status::pending_with_value(message, zones);
-    let absent = status::absent_with_value(message, zones);
-    let statuses = pending.into_iter().chain(absent).map(Fault::Status);
-    let alone = correction::settle::status_alone(message).into_iter();
-    alone.chain(statuses).collect()
-}
-
 /// Returns the acknowledgment code and the errors `settled` owes, with the
 /// reasons `tally` holds why the message's visit, a specimen or something it
 /// says of a report is not kept: a warning beside an `AA`, as for a time nobody
@@ -931,8 +744,8 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
             _ => {}
         }
     }
-    if let Some(why) = tally.specimen_unkept.filter(|_| code == Code::Accept) {
-        errors.push(answer::left_aside(vec![Location::segment("SPM", 1)], why));
+    if let Some((at, why)) = (tally.specimen_unkept.clone()).filter(|_| code == Code::Accept) {
+        errors.push(answer::left_aside(vec![at], why));
     }
     if tally.untimed && code == Code::Accept {
         let at = Location::segment("OBR", 1).with_field(7);
@@ -951,6 +764,8 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         );
         let asides = tally.asides.iter().cloned();
         errors.extend(asides.map(|(at, why)| answer::left_aside(at, why)));
+        let gone = tally.gone.iter().cloned();
+        errors.extend(gone.map(|(at, why)| answer::left_aside(at, &why)));
     }
     let left_out = tally.left_out.as_deref();
     if let Some(why) = left_out.filter(|_| code == Code::Accept) {
@@ -984,6 +799,19 @@ pub(super) fn registered(refused: Refused, message: &Message, event: Registratio
         Registration::NoIntake => Settled::NoIntake,
         Registration::Death | Registration::None => Settled::Refused(refused),
     }
+}
+
+/// Whether what became of the patient event, the `registration`, or a notice of `tally` tells
+/// of the death in a message.
+fn is_death_told(registration: Registration, tally: &Tally) -> bool {
+    let is_kept = matches!(
+        registration,
+        Registration::Stored | Registration::Death | Registration::Withheld
+    );
+    is_kept
+        || tally.notices.iter().any(|(at, _)| {
+            at.segment == "PID" && matches!(at.field, Some(intake::PID_29 | intake::PID_30))
+        })
 }
 
 #[cfg(test)]
