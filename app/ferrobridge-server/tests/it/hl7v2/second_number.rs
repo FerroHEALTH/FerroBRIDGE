@@ -62,6 +62,38 @@ async fn numbers_of_unknown_authorities_alone_are_refused_and_nobody_is_asked()
     Ok(())
 }
 
+// NOTE: HL7 v2.5 §2.A.33: a name and a universal id in one HD are of one entity.
+#[tokio::test]
+async fn an_authority_with_a_name_and_an_oid_is_the_one_of_its_oid() -> Result<(), Box<dyn Error>> {
+    // `NORTHHOSP` is registered for another system than the OID, `NOWHERE` for none, and
+    // `NORTH` for the OID itself.
+    for (name, is_told) in [("NOWHERE", false), ("NORTH", false), ("NORTHHOSP", true)] {
+        let numbers = format!("synthetic-subject-0001^^^{name}&2.999.1&ISO^MR");
+        let (ack, asked, committed) = sent(&numbers, false).await?;
+        let taken = vec![format!("MSA|AA|{CONTROL_ID}")];
+        assert_eq!(taken, segments(&ack, "MSA"), "{name}: {ack}");
+        let warned = segments(&ack, "ERR")
+            .iter()
+            .any(|error| error.starts_with("ERR||PID^1^3") && error.contains("|W|"));
+        assert_eq!(is_told, warned, "{name}: {ack}");
+        assert!(asked.contains(PATIENTS), "{name}: {asked}");
+        assert!(!asked.contains(crate::support::PATIENT_SYSTEM), "{asked}");
+        assert_eq!(1, committed, "{name}");
+    }
+    Ok(())
+}
+
+/// The name of the hospital beside the OID of another is the other's number.
+#[tokio::test]
+async fn the_name_of_the_source_never_covers_the_oid_of_another() -> Result<(), Box<dyn Error>> {
+    let (ack, asked, committed) = sent("10234^^^NORTH&2.999.66&ISO^MR", false).await?;
+    let refused = vec![format!("MSA|AE|{CONTROL_ID}")];
+    assert_eq!(refused, segments(&ack, "MSA"), "{ack}");
+    assert_eq!("", asked);
+    assert_eq!(0, committed);
+    Ok(())
+}
+
 /// The insurer's number reads as a number of the hospital, and is of nobody there.
 #[tokio::test]
 async fn a_number_of_an_unknown_authority_never_takes_the_domain_of_a_bare_one()

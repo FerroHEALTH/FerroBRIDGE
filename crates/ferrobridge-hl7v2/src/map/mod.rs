@@ -594,6 +594,13 @@ pub enum Outcome {
         /// The assigning authority searched.
         authority: String,
     },
+    /// The registry holds an authority's name for another system than its universal id's.
+    AuthorityContradicted {
+        /// Where. The system of the universal id is written.
+        at: Location,
+        /// The name.
+        authority: String,
+    },
     /// A row gated by the identifier registry whose assigning authority more
     /// than one identifier `NamingSystem` registers, so the system stays
     /// unwritten.
@@ -667,6 +674,7 @@ impl Outcome {
             | Self::UnmappedSegment { at, .. }
             | Self::UnplacedInstance { at, .. }
             | Self::Unregistered { at, .. }
+            | Self::AuthorityContradicted { at, .. }
             | Self::UnresolvedTable { at, .. }
             | Self::UnsupportedAssignment { at, .. }
             | Self::UnsupportedCondition { at, .. }
@@ -705,6 +713,7 @@ impl Outcome {
                     | Unplaced::WithdrawnStructure { .. }
                     | Unplaced::UnreadPrecision { .. }
             ) | Self::Supplemented { .. }
+                | Self::AuthorityContradicted { .. }
                 | Self::DatatypeHalf { .. }
                 | Self::ReferenceRoot { .. }
                 | Self::ValueChild { .. }
@@ -777,6 +786,7 @@ impl Outcome {
             Self::EntryUnwritable { .. } => "entry-unwritable",
             Self::Unregistered { .. } => "unregistered",
             Self::RegistryAmbiguous { .. } => "registry-ambiguous",
+            Self::AuthorityContradicted { .. } => "authority-contradicted",
             Self::CodeSystemUnresolved { .. } => "code-system-unresolved",
         }
     }
@@ -815,7 +825,7 @@ pub enum MapError {
     /// `bdl-12`).
     #[error(
         "the message Bundle would carry no MessageHeader (FHIR R4 bdl-12){}",
-        lacking(dropped.as_deref())
+        constraint::lacking(dropped.as_deref())
     )]
     NoMessageHeader {
         /// The outcome that left the `MessageHeader` out, `None` when the run
@@ -832,16 +842,6 @@ pub enum MapError {
         #[source]
         source: Box<ferrobridge_term::error::Error>,
     },
-}
-
-/// The required element whose absence left the `MessageHeader` out, as a
-/// clause of [`MapError::NoMessageHeader`]'s message.
-fn lacking(dropped: Option<&Outcome>) -> String {
-    match dropped {
-        Some(Outcome::MissingRequired { required, .. }) => format!(": it lacks {required}"),
-        Some(Outcome::Undecodable { .. }) => String::from(": it does not decode as R4"),
-        _ => String::new(),
-    }
 }
 
 /// Why a target path names no element.

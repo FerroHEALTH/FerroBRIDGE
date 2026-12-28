@@ -58,6 +58,7 @@ pub(super) fn checked(
     tally.outcomes = mapped.counts();
     let unsettled = unsettled(mapped.outcomes());
     let unsettled_at = number::unsettled_at(mapped.outcomes());
+    let contradicted = number::contradicted_at(mapped.outcomes());
     if let Some(at) = times::unreadable(inbound.parsed().message()) {
         return Err(Settled::Time(times::Fault::Unreadable(at)));
     }
@@ -109,6 +110,9 @@ pub(super) fn checked(
         return Err(Settled::Unregistered(unsettled));
     }
     tally.asides.extend(number::told(beside.at, number::ASIDE));
+    tally
+        .asides
+        .extend(number::told(contradicted, number::CONTRADICTED));
     if let Some(trigger @ (Trigger::Upsert | Trigger::Merge)) = intake::trigger(message) {
         let foreign = number::foreign(&mut bundle, message, (&origins, &domains));
         tally.asides.extend(number::told(foreign, number::FOREIGN));

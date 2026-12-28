@@ -20,6 +20,7 @@ use ferrobridge_hl7v2::parse::Location;
 use ferrobridge_hl7v2::parse::Message;
 use ferrobridge_hl7v2::parse::Parsed;
 use ferrobridge_hl7v2::parse::Segment;
+use ferrobridge_hl7v2::parse::authority::Authority;
 use fhirconnect::engine::origin::ItemId;
 use fhirconnect::engine::origin::Party;
 use fhirconnect::engine::traverse::defaults::ComposerId;
@@ -394,7 +395,7 @@ const XCN: &str = "XCN";
 /// vaccination.
 ///
 /// XCN.3 and XCN.2 are the name, XCN.1 the id, and the assigning authority (XCN.9)
-/// its namespace, by HD.1 or, when that is empty, by its universal id.
+/// its namespace, by its universal id or, when it has none, by HD.1.
 ///
 /// With an assigning authority the id is also the composer's identifier:
 /// XCN.9 is the authority that issued it (`DV_IDENTIFIER.issuer`, "Authority
@@ -472,20 +473,14 @@ pub(super) fn person(xcn: &ferrobridge_hl7v2::parse::Repetition) -> Option<Compo
 
 /// Returns the authority the `HD` whose parts `part` reads names.
 ///
-/// It is the namespace id (HD.1), or, with none, the universal id (HD.2) in the form its type
-/// (HD.3) gives it, `urn:oid:` for `ISO` and `urn:uuid:` for `UUID`.
-// NOTE: HL7 v2.5.1 chapter 2, `HD` data type: an HD holds HD.1, or HD.2 with HD.3, or all three; the v2-to-FHIR
-// guide writes the same two forms for a patient number (`datatype-hd-to-uri`).
+/// It is the universal id (HD.2) in the form its type (HD.3) gives it, `urn:oid:` for `ISO` and
+/// `urn:uuid:` for `UUID`, or else the namespace id (HD.1), or a universal id of another type.
 fn authority<'a>(part: impl Fn(usize) -> Option<&'a str>) -> Option<String> {
-    if let Some(namespace) = part(1) {
-        return Some(namespace.to_owned());
-    }
-    let (id, kind) = part(2).zip(part(3))?;
-    Some(match kind {
-        "ISO" => format!("urn:oid:{id}"),
-        "UUID" => format!("urn:uuid:{}", id.to_lowercase()),
-        _ => id.to_owned(),
-    })
+    let universal = Authority::of(&part).and_then(|authority| authority.uri());
+    universal
+        .map(|uri| uri.to_lowercase())
+        .or_else(|| part(1).map(str::to_owned))
+        .or_else(|| part(3).and(part(2)).map(str::to_owned))
 }
 
 /// The namespace of a clinician's identifier whose `XCN` names no assigning

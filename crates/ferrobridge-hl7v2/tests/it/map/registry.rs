@@ -144,6 +144,80 @@ async fn two_registrations_of_one_authority_leave_the_system_unwritten() {
     assert_eq!(None, system(mapped));
 }
 
+/// The four forms of an `HD` in PID-3 (HL7 v2.5 §2.A.33), against a registry that
+/// holds a name under a system: the universal id decides wherever there is one.
+#[tokio::test]
+async fn an_authority_is_read_by_its_universal_id_and_by_its_name_alone_without_one() {
+    const OID: &str = "urn:oid:2.999.1";
+    let cases: [(&str, &[(&str, &str)], &str, bool); 8] = [
+        ("NORTHHOSP", &[("NORTHHOSP", NORTHHOSP)], NORTHHOSP, false),
+        ("&2.999.1&ISO", &[("NORTHHOSP", NORTHHOSP)], OID, false),
+        // Nobody registered the name, or it is registered for the same OID.
+        ("NORTHHOSP&2.999.1&ISO", &[], OID, false),
+        ("NORTHHOSP&2.999.1&ISO", &[("NORTHHOSP", OID)], OID, false),
+        // One registration holds both, under the address the site chose.
+        (
+            "NORTHHOSP&2.999.1&ISO",
+            &[("NORTHHOSP", NORTHHOSP), ("2.999.1", NORTHHOSP)],
+            NORTHHOSP,
+            false,
+        ),
+        // The name is of another system than the OID.
+        (
+            "NORTHHOSP&2.999.1&ISO",
+            &[("NORTHHOSP", NORTHHOSP)],
+            OID,
+            true,
+        ),
+        (
+            "NORTHHOSP&2.999.1&ISO",
+            &[("NORTHHOSP", NORTHHOSP), ("2.999.1", "urn:other")],
+            OID,
+            true,
+        ),
+        (
+            "NORTHHOSP&0b6a3f9e-0000-4000-8000-000000000001&UUID",
+            &[],
+            "urn:uuid:0b6a3f9e-0000-4000-8000-000000000001",
+            false,
+        ),
+    ];
+    for (authority, registered, expected, is_contradicted) in cases {
+        let message = admission(&format!("PAT-0002^^^{authority}^MR"));
+        let (mapped, _) = mapped_against(&message, registered).await;
+        let told = mapped
+            .outcomes()
+            .iter()
+            .any(|outcome| matches!(outcome, Outcome::AuthorityContradicted { .. }));
+        assert_eq!(is_contradicted, told, "{authority} {registered:?}");
+        let refused = mapped.outcomes().iter().any(|outcome| {
+            matches!(
+                outcome,
+                Outcome::Unregistered { .. } | Outcome::RegistryAmbiguous { .. }
+            )
+        });
+        assert!(!refused, "{authority}: {:?}", mapped.outcomes());
+        assert_eq!(
+            Some(String::from(expected)),
+            system(mapped),
+            "{authority} {registered:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_universal_id_names_its_system_without_a_terminology_server() {
+    let mapped = map(
+        &support::parsed(&admission("PAT-0002^^^NORTHHOSP&2.999.1&ISO^MR")),
+        support::corpus(),
+        None,
+        &MediaTypes::default(),
+    )
+    .await
+    .expect("the message maps");
+    assert_eq!(Some(String::from("urn:oid:2.999.1")), system(mapped));
+}
+
 #[tokio::test]
 async fn a_refused_registry_search_refuses_the_message_with_the_upstream_status() {
     let tables = tables();

@@ -18,6 +18,7 @@
 
 use std::time::Duration;
 
+use ferrobridge_hl7v2::parse::authority::Authority;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -82,6 +83,25 @@ pub enum Issuer<'a> {
         /// The sending facility (MSH-4).
         facility: &'a str,
     },
+}
+
+impl<'a> Issuer<'a> {
+    /// Returns who gave a number of `authority`, or without one the sender, its
+    /// application and its facility.
+    #[must_use]
+    pub const fn of(
+        authority: Option<Authority<'a>>,
+        (application, facility): (&'a str, &'a str),
+    ) -> Self {
+        match authority {
+            Some(Authority::Universal { id, kind }) => Self::Universal { id, kind },
+            Some(Authority::Namespace(id)) => Self::Namespace { id, facility },
+            None => Self::Sender {
+                application,
+                facility,
+            },
+        }
+    }
 }
 
 /// What a row is found by: its kind and the digest of its number.

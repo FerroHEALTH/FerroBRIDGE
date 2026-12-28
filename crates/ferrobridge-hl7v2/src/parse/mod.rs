@@ -22,6 +22,7 @@
 //! [`group`]: grouping::group
 
 mod arity;
+pub mod authority;
 pub mod grouping;
 pub mod lex;
 mod place;

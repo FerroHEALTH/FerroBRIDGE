@@ -20,6 +20,7 @@
 )]
 
 use ferrobridge_hl7v2::map::zone::Zones;
+use ferrobridge_hl7v2::parse::authority::Authority;
 use ferrobridge_hl7v2::parse::{Field, Location, Message, Repetition, Segment};
 use fhir_types::codec::{Object, Value};
 
@@ -276,10 +277,10 @@ fn number(cx: &Repetition) -> Option<&str> {
     (!number.is_empty()).then_some(number)
 }
 
-/// Returns the assigning authority (CX.4) `cx` names, empty for none.
-fn authority(cx: &Repetition) -> String {
-    cx.component(4)
-        .map_or_default(|component| component.subcomponents().join("&"))
+/// Returns the assigning authority (CX.4) `cx` names, `None` for none.
+fn authority(cx: &Repetition) -> Option<Authority<'_>> {
+    let hd = cx.component(4)?;
+    Authority::of(|place| hd.subcomponent(place))
 }
 
 /// Returns the numbers `mrg` merges: of the first of `domains` that numbers

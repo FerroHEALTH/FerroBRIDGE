@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::map::convert;
 use ferrobridge_hl7v2::map::zone::Zones;
+use ferrobridge_hl7v2::parse::authority::Authority;
 use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use jiff::Timestamp;
 
@@ -184,18 +185,8 @@ pub fn number<'a>(
             .and_then(|component| component.subcomponent(subcomponent))
     };
     let id = part(1, 1).ok_or(NoVisit::Unnumbered)?;
-    let issuer = match (part(4, 1), part(4, 2)) {
-        (_, Some(id)) => Issuer::Universal {
-            id,
-            kind: part(4, 3).unwrap_or_default(),
-        },
-        (Some(id), None) => Issuer::Namespace { id, facility },
-        (None, None) => Issuer::Sender {
-            application,
-            facility,
-        },
-    };
-    Ok((issuer, id))
+    let authority = Authority::of(|place| part(4, place));
+    Ok((Issuer::of(authority, (application, facility)), id))
 }
 
 /// Returns what `message`, whose trigger is `trigger`, states about its

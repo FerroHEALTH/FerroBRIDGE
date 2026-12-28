@@ -752,7 +752,11 @@ accepts again; it never stops the bridge.
 3. The guide's message, segment and data type maps, with FerroBRIDGE's
    corrections over them, write an R4 message Bundle, and each table value is
    translated by `ConceptMap/$translate` on the terminology server. A PID-3
-   assigning authority with no ISO or UUID universal id takes its identifier
+   assigning authority with an ISO or UUID universal id has the system of that id
+   (`urn:oid:` or `urn:uuid:`), also when a name stands beside it (`HD`, HL7 v2.5
+   §2.A.33). When the server holds the name for another system, the universal id
+   still counts and the answer warns; when one `NamingSystem` holds the name and
+   the id, its `uri` is the system. An authority with a name alone takes its identifier
    system from the terminology server's identifier registry,
    `NamingSystem?kind=identifier&value=<authority>`. The answer (one system,
    none, or more than one) is held for `authority_max_age`, 10 minutes by

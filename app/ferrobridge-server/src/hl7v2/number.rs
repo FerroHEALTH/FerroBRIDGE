@@ -53,6 +53,9 @@ pub(super) const FOREIGN: &str = "this patient number is not handed on to the pa
 /// What the sender is told of a prior number that a merge leaves as it is.
 pub(super) const UNMERGED: &str = "this prior patient number is not merged: a merge takes one prior number, of the authority that numbers the patient in PID-3 and is in the patient_domains of the source. Send a message for each further number of that authority";
 
+/// What the sender is told of an authority whose name says another than its universal id.
+pub(super) const CONTRADICTED: &str = "the name of this assigning authority is registered on the terminology server for another identifier system than its universal id names. The universal id says whose number it is, and the name is not used. If both are of one authority, add the universal id to the NamingSystem of the name";
+
 /// The fields of the PID whose numbers become identifiers of the patient, the list
 /// first.
 const NUMBERED: [usize; 4] = [3, 2, 4, 20];
@@ -159,6 +162,20 @@ pub(super) fn unsettled_at(outcomes: &[Outcome]) -> Vec<Location> {
         let place = place_of(at.sequence, field, at.repetition.unwrap_or(1));
         if at.segment == "PID" && !found.contains(&place) {
             found.push(place);
+        }
+    }
+    found
+}
+
+/// Returns the place of each number of `outcomes` whose authority has a name that is
+/// registered for another system than its universal id names.
+pub(super) fn contradicted_at(outcomes: &[Outcome]) -> Vec<Location> {
+    let mut found = Vec::new();
+    for outcome in outcomes {
+        if let Outcome::AuthorityContradicted { at, .. } = outcome
+            && !found.contains(at)
+        {
+            found.push(at.clone());
         }
     }
     found

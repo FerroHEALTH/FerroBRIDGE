@@ -337,6 +337,12 @@ fn a_merge_pairs_the_numbers_of_the_domain_of_its_source() -> Result<(), Box<dyn
 {
     let own = numbered(&[(SYSTEM, "PAT-0003")]);
     for (numbers, priors, beside) in [
+        // One authority, with and without its name.
+        (
+            "PAT-0003^^^NORTHHOSP&2.999.1&ISO",
+            "PAT-0001^^^&2.999.1&ISO",
+            0,
+        ),
         (
             "X-7^^^INSURER~PAT-0003^^^NORTHHOSP",
             "PAT-0001^^^NORTHHOSP",
@@ -374,6 +380,12 @@ fn a_merge_that_only_an_insurer_numbers_twice_merges_nobody() {
     // The prior number is of the insurer alone, so nothing says whom the hospital ends.
     let insured = merge("X-7^^^INSURER~PAT-0003^^^NORTHHOSP", "X-6^^^INSURER");
     let at = |segment, field| Err(Unidentified { segment, field });
+    // One name and two universal ids are two authorities.
+    let named = merge("PAT-0003^^^HOSP&2.999.1&ISO", "PAT-0001^^^HOSP&2.999.2&ISO");
+    assert_eq!(
+        at("MRG", 1),
+        events(&named, &own, (Trigger::Merge, &domains()), &key(1))
+    );
     assert_eq!(
         at("MRG", 1),
         events(&insured, &own, (Trigger::Merge, &domains()), &key(1))

@@ -85,11 +85,28 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   before answers `404`.
 - [The patient definition](#the-patient-definition-0045): 0.0.45 writes patients under the
   definition FerroEHR uses.
+- [An authority with a name and an OID](#an-authority-with-a-name-and-an-oid-0047): 0.0.47 reads the
+  OID, so look at your `NamingSystem`s before the upgrade.
 - [Stop every old replica](#stop-every-old-replica-0046): 0.0.46 is not rolled out one replica at a time.
 - [Your own ADL 1.4 files](#your-own-adl-14-files-0046): 0.0.46 does not start the operations with
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+
+### An authority with a name and an OID (0.0.47)
+
+This concerns you when a sender writes both in PID-3, as `123^^^HOSPITAL&2.999.1.1&ISO`, and your
+terminology server has a `NamingSystem` for the name.
+
+Until 0.0.46 the name decided the identifier system, and the OID was not read. From 0.0.47 the OID
+decides. When the `NamingSystem` of the name has another `uri` and does not hold the OID, the number
+gets the system `urn:oid:2.999.1.1`, which is not in the `patient_domains` of the source, and the
+message is answered `AE`. **Before you upgrade, add the OID to that `NamingSystem`** as a unique id
+of the type `oid`: the number then keeps the system it has. Nothing needs to change when the name is
+not registered, or is registered for the same OID.
+
+A clinician with such an authority (XCN.9) is stored with the OID as the issuer of their number, and
+no longer with the name. What stands in the record keeps the name.
 
 ### Stop every old replica (0.0.46)
 
