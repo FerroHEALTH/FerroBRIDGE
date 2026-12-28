@@ -19,7 +19,7 @@ use super::blown::{fev1, spirometry_of};
 use super::judged::{electrocardiogram_of, quantity};
 use super::{BASE, ECG_CONTEXT, SPIROMETRY_CONTEXT, document_of, mapping, receive_settings, text};
 
-/// An electrocardiogram with a QT interval and a QTc, and with what a person concluded
+/// An electrocardiogram with a QT interval and a `QTc`, and with what a person concluded
 /// when `concluded` says so.
 fn intervals(concluded: bool) -> String {
     let mut items = vec![
@@ -60,7 +60,7 @@ fn event_of(kept: &ReceivedComposition) -> Result<String, Box<dyn Error>> {
     Ok(canonical["content"][0]["data"].to_string())
 }
 
-/// Asserts that `kept` holds the QT interval and no QTc, and names the entry it left
+/// Asserts that `kept` holds the QT interval and no `QTc`, and names the entry it left
 /// out.
 fn holds_the_qt_alone(kept: &ReceivedComposition, why: &str) -> Result<(), Box<dyn Error>> {
     let held = event_of(kept)?;
