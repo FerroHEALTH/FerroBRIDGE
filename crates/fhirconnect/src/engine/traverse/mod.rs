@@ -588,17 +588,16 @@ fn read_out<T: Table + ?Sized>(
             &run.others,
         )?;
         // NOTE: no specification governs this: our own design, an element a warning of the run
-        // already names (a mapping it skipped) is declared once.
+        // already names (a mapping it skipped) is declared once. A value that goes alone is always
+        // declared: a reader is not told of a mapping skipped for running inward.
         let named: std::collections::BTreeSet<String> = run
             .warnings
             .iter()
             .filter_map(|warning| warning.location().openehr().map(String::from))
             .collect();
         run.warnings.extend(unread.into_iter().filter(|warning| {
-            warning
-                .location()
-                .openehr()
-                .is_none_or(|path| !named.contains(path))
+            let location = warning.location();
+            location.fhir().is_some() || location.openehr().is_none_or(|path| !named.contains(path))
         }));
     }
     let mut created = core::mem::take(&mut run.created);
