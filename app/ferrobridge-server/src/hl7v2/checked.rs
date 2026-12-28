@@ -15,6 +15,7 @@ use fhirconnect::engine::origin::MessageType;
 
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{Settled, lost, unsettled};
+use crate::hl7v2::correction::held::Fault;
 use crate::hl7v2::exchange::local;
 use crate::hl7v2::{
     absent, author, collection, message_type_of, number, origin, pending, status, times,
@@ -32,6 +33,9 @@ pub(super) struct Checked {
     pub(super) origins: BTreeMap<String, Location>,
     /// Where each result is whose value the run lost.
     pub(super) lost: Vec<Location>,
+    /// What the message alone shows to be wrong with some of its results, while it has
+    /// others.
+    pub(super) faults: Vec<Fault>,
 }
 
 /// Counts the outcomes of the guide's run over `inbound` in `tally` and
@@ -114,5 +118,6 @@ pub(super) fn checked(
         bundle,
         origins,
         lost,
+        faults: Vec::new(),
     })
 }

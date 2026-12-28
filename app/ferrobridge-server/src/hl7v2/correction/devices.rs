@@ -86,9 +86,8 @@ fn unclear(unit: &Unit, standing: &[&Stored]) -> Unsettled {
         named.map_or("an earlier message", String::as_str)
     });
     Unsettled::Refused(Refusal {
-        why: Why::WhichDevice,
         devices: devices.map(str::to_owned).collect(),
-        at: ("OBX", unit.segments.first().copied().unwrap_or(1), 18),
+        ..Refusal::of(Why::WhichDevice, &unit.segments, 18)
     })
 }
 

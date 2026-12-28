@@ -117,6 +117,10 @@ impl Face {
         let (_control, mapped) = self.guided(inbound, routed.mllp()).await?;
         let mut checked = checked(inbound, mapped, routed.mllp(), tally)?;
         self.edited(&mut checked, inbound.parsed(), routed.mllp())?;
+        // The record is not asked, so nothing says yet that the other results are stored.
+        if let Some(fault) = checked.faults.into_iter().next() {
+            return Err(fault.settled());
+        }
         Ok(checked.bundle)
     }
 }

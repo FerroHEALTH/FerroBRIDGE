@@ -1030,6 +1030,7 @@ ERR-8.
 |---|---|---|
 | The ingest committed the message | `AA` | none |
 | The same message was committed before ([a repeated message](#a-repeated-message)) | `AA` | none, and nothing is committed again |
+| One result needs a person, and the message has others ([a message stored in part](#a-message-stored-in-part)) | `AA` | `207` as a warning (`W`) at that OBX, first of all: "only a part of this message is stored, and this result is not in it", with the reason. The failures queue lists the result. Each row below that says "nothing is committed" for one result (OBX) holds when the message has no other |
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
 | A result that takes an earlier one back (OBX-11 `D` or `W`) and cannot be carried out ([Corrected and withdrawn results](#corrected-and-withdrawn-results)) | `AE` | `207` at that OBX-11, or `101` when the order has no number, and nothing is committed |
 | The same message again, of which a part [was not stored](#allergies) the first time and could be now | `AE` | `205` at MSH^1^10, and nothing more is committed. What is missing has to come in a new message |
@@ -1667,13 +1668,53 @@ severity `W` that names each thing that was not stored. Three things belong to t
 message alone and are not compared: its own number (MSH-10), the identifiers the
 bridge gives its nodes, and a time the bridge filled in because the message gives none.
 
-**A correction that is not made is refused with `AE`,** and the failures queue lists
-it. The old value then still stands in the record, so act on each of these:
+#### A message stored in part
+
+A laboratory sends thirty results and one of them needs a person: a final value came again
+with another one, or a test gives no result (OBX-11 `X`) and holds a number. The other
+twenty-nine are stored, and that one is not.
+
+- **The sender** gets `AA` with a warning (`W`) at that OBX, before any other `ERR`. HL7
+  v2.5.1 has one code for a whole message (§2.9.2.2). After an `AE` many senders send the
+  message again or stop their queue, although a repeat would change nothing. The warning
+  says that only a part of the message is stored, so it does not read as "all is stored".
+- **The failures queue** lists the result under its reason code before the others are
+  stored. When the queue cannot keep it, nothing is stored and the answer is `AR`. It names
+  the message, the OBX and the reason, and no value: ask the laboratory for that. The same
+  result in a later report counts one more try on the same entry.
+- **The record** keeps what it held of that test. A result of several OBX is held back whole.
+- **A repeat** of the message gets the same warning. When the laboratory sends the whole
+  report again with that result put right, the result is stored and the others stay as they
+  are, once.
+
+The message is still refused whole, with `AE`, when
+
+- it has no other result, or each of them is refused;
+- the fault is of the message: another patient's result, one test in two groups, a time that
+  is none or lies after the message, a report without a status, an order that is busy (`AR`);
+- an order of it has no filler number (OBR-3), or a mapping of your own puts a result where
+  the bridge does not find it again: the results that were stored would be stored once more
+  with the next report;
+- the bridge keeps no failures queue, so nobody at the hospital would hear of the result.
+
+When a correction names another specimen or time than the report that stands, or the whole
+report has to be replaced, all results of that report are held back, and those of the other
+orders in the message are stored. Without the refused one they would read as results of
+another measurement and stand twice.
+
+No specification says what a receiver does with one result of several: this is our own
+design.
+
+**A correction that is not made is refused,** with `AE` or, beside other results, with the
+warning above, and the failures queue lists it. The old value then still stands in the
+record, so act on each of these:
 
 | Reason | What to do |
 |---|---|
 | `result-already-final` | Ask the laboratory which result holds, and let it send a correction (OBX-11 `C`), or a second measurement under a number of its own. For a test that is now said to give no result (OBX-11 `X`) while a final value stands, let it first send `C` with `""` in OBX-5. The reason says so too when `X` comes with another comment than the record holds. A value dated before the `X` that stands is listed here as well, and so is an `X` of one device (OBX-18) while another one has the value: that value stands, and the laboratory sends the message without the `X` |
-| `result-absent-with-value` | The message says that the test gives no result (OBX-11 `X`) and has a number in OBX-5. Nothing of the message is stored, its other results included. Ask the laboratory whether the number is the result, and let it send that with its own status, or `X` with an empty OBX-5 |
+| `result-stands-twice` | A mapping of your own put the first result where the bridge does not find it again, so the same one of a later message stands beside it. The entry names both compositions. Take one out by hand and correct the mapping. A further repeat adds no entry |
+| `result-not-found-again` | The result is stored, and your mapping puts it where the bridge does not find it again. Correct the mapping: a correction of this result will be refused |
+| `result-absent-with-value` | The message says that the test gives no result (OBX-11 `X`) and has a number in OBX-5. The result is not stored. Ask the laboratory whether the number is the result, and let it send that with its own status, or `X` with an empty OBX-5 |
 | `result-value-left-out` | The laboratory left the value out of a final or a corrected result. Ask it which value holds, and let it send that, or `""` in OBX-5 of a correction (OBX-11 `C`) to take the value away |
 | `correction-older` | The correction is dated before the message that set the result. Ask the laboratory which value holds, and look at the clock and the time zone of the sender |
 | `result-status-alone` | Let the laboratory send the result itself, with its final status |

@@ -29,6 +29,7 @@ use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::beside::Beside;
 use crate::hl7v2::checked::{Checked, checked};
+use crate::hl7v2::correction::held::{self, Fault, HeldBack};
 use crate::hl7v2::kept::{attributed, sender_of};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::known::underway::{Ended, Held};
@@ -101,6 +102,9 @@ pub(super) struct Ready {
     responsible: parties::Responsible,
     /// The observations and notes kept as text with its vaccinations.
     pub(super) beside: Beside,
+    /// What the message alone shows to be wrong with some of its results, while it has
+    /// others.
+    pub(super) faults: Vec<Fault>,
     /// The allergies it brings that a mapping takes.
     pub(super) allergies: Vec<known::allergies::Place>,
     /// The identifier of the message in the bridge.
@@ -410,16 +414,9 @@ impl Face {
         if let Some(changed) = vaccination::changed(message) {
             return Err(Settled::Vaccination(changed));
         }
-        if let Some(refusal) = correction::stored::status_alone(message) {
-            return Err(Settled::Results(refusal));
-        }
         let zone = mllp.zone();
         let zones = Zones::of(message, local(zone.as_ref()));
-        if let Some(fault) = status::pending_with_value(message, &zones)
-            .or_else(|| status::absent_with_value(message, &zones))
-        {
-            return Err(Settled::Status(fault));
-        }
+        self.leaves_some(message, contradictions(message, &zones))?;
         if let Some(fault) = status::reports_unstated(message)
             && self.takes_reports(mllp)
         {
@@ -443,6 +440,22 @@ impl Face {
         .await
         .map_err(Settled::Unmapped)?;
         Ok((control, mapped))
+    }
+
+    /// Returns `faults`, each of single results of `message`, when it has others and the
+    /// failures queue is there to list the ones that are held back.
+    ///
+    /// # Errors
+    ///
+    /// Returns how the message settles that is refused whole for the first of them.
+    fn leaves_some(&self, message: &Message, faults: Vec<Fault>) -> Result<Vec<Fault>, Settled> {
+        if self.failures.is_some() && held::leaves_some(message, &faults) {
+            return Ok(faults);
+        }
+        faults
+            .into_iter()
+            .next()
+            .map_or_else(|| Ok(Vec::new()), |fault| Err(fault.settled()))
     }
 
     /// Whether a mapping stores the reports of a sender whose source says `mllp`. One
@@ -480,15 +493,20 @@ impl Face {
         mllp: &Mllp,
     ) -> Result<(parties::Responsible, Beside, Vec<Location>), Settled> {
         let beside = beside::keep(parsed.message(), &mut checked.bundle, &mut checked.lost);
-        if let Some(fault) = status::unstated(parsed.message(), &checked.lost) {
-            return Err(Settled::Status(fault));
-        }
-        if let Some(at) = document::without_content(parsed.message(), &checked.lost) {
+        let message = parsed.message();
+        let zone = mllp.zone();
+        let zones = Zones::of(message, local(zone.as_ref()));
+        let mut faults = contradictions(message, &zones);
+        let unstated = status::unstated(message, &checked.lost);
+        if unstated.is_none()
+            && let Some(at) = document::without_content(message, &checked.lost)
+        {
             return Err(Settled::Empty(at));
         }
-        if !checked.lost.is_empty() {
-            return Err(Settled::Lost(std::mem::take(&mut checked.lost)));
-        }
+        faults.extend(unstated.map(Fault::Status));
+        let lost = std::mem::take(&mut checked.lost);
+        faults.extend((!lost.is_empty()).then_some(Fault::Lost(lost)));
+        checked.faults = self.leaves_some(message, faults)?;
         status::leave_out_units(&mut checked.bundle);
         let bundle = &mut checked.bundle;
         if mllp.profiles.is_empty() {
@@ -624,6 +642,7 @@ impl Face {
         let Checked {
             message_type,
             mut bundle,
+            faults,
             ..
         } = checked;
         let visit = self
@@ -688,6 +707,7 @@ impl Face {
             settings,
             responsible,
             beside,
+            faults,
             allergies,
             control: control_item,
         };
@@ -781,6 +801,16 @@ pub(super) fn printable(text: &str) -> String {
         .collect()
 }
 
+/// Returns what the statuses of the results of `message` contradict in it, its times read
+/// in `zones`.
+fn contradictions(message: &Message, zones: &Zones<'_>) -> Vec<Fault> {
+    let pending = status::pending_with_value(message, zones);
+    let absent = status::absent_with_value(message, zones);
+    let statuses = pending.into_iter().chain(absent).map(Fault::Status);
+    let alone = correction::settle::status_alone(message).into_iter();
+    alone.chain(statuses).collect()
+}
+
 /// Returns the acknowledgment code and the errors `settled` owes, with the
 /// reasons `tally` holds why the message's visit, a specimen or something it
 /// says of a report is not kept: a warning beside an `AA`, as for a time nobody
@@ -790,6 +820,8 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
     let (code, mut errors) = answer::acknowledgment(settled);
     errors.splice(0..0, answer::visits::unattended(settled, tally));
     if code == Code::Accept {
+        // First, so that nobody reads the answer as one to a message that is stored whole.
+        errors.splice(0..0, tally.held.iter().map(HeldBack::told));
         errors.extend(answer::vaccinations::kept_as_text(&tally.beside));
         errors.extend(tally.unknown_amounts.iter().map(|at| {
             let why = "999 is read as an amount that is not known, so neither a dose nor its unit is stored";

@@ -180,11 +180,12 @@ impl Face {
             Provenance::Message { key, .. } => Some(key),
             Provenance::EachResource => None,
         };
-        let settled = Box::pin(correction::stored::settle(
+        let settled = Box::pin(correction::settle::settle(
             &self.facade,
             &ingest,
             (message, &ready.bundle, &zones),
             (sender_of(routed), key, run),
+            (&ready.faults, self.failures.is_some()),
         ))
         .await;
         let known = known::settle(
@@ -242,13 +243,26 @@ impl Face {
                 .await
                 .map_err(Settled::Refused)?;
         }
+        let mut settled = settled;
+        let mut held = Vec::new();
+        if repeated && let Ok(settling) = &settled {
+            let (before, since) = self.held_before(settling.held()).await?;
+            if let Some(refusal) = since {
+                held = before;
+                settled = Err(correction::refusal::Unsettled::Refused(refusal));
+            }
+        }
         let is_done = matches!(&settled, Ok(settling) if settling.is_taken_back());
         if repeated && changes && !is_done {
-            let first = correction::stored::Settling::repeated(&ready.bundle, settled);
+            let mut first = correction::stored::Settling::repeated(&ready.bundle, settled);
+            if !held.is_empty() {
+                first.hold_again(held);
+            }
             return Ok((first, known));
         }
         let mut settling = settled.map_err(|unsettled| match unsettled {
             correction::refusal::Unsettled::Refused(refusal) => Settled::Results(refusal),
+            correction::refusal::Unsettled::Unstorable(fault) => fault.settled(),
             correction::refusal::Unsettled::Upstream(refused) => Settled::Refused(refused),
             correction::refusal::Unsettled::State(error) => {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "where the results of an order stand could not be read");
@@ -321,6 +335,7 @@ impl Face {
                 tally.stored(&ingested);
                 tally.compare(message, &arrived);
                 tally.again.extend(results.unfound(&ingested));
+                tally.open.extend(results.misplaced(&ingested));
                 let known = (visit, results, known);
                 (self.kept((&ingest, ingested), known, sent, tally)).await
             }
@@ -407,6 +422,7 @@ impl Face {
         let (results, mut known) = self
             .results(made, (message, ready), (routed, Run::Delivery))
             .await?;
+        self.list_held(message, &results).await?;
         let unmapped = routed.mllp().unmapped_entries.into();
         let stated = results.stated(&ready.bundle);
         // A report reads its results through its references, so these say what is stated too.

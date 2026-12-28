@@ -212,9 +212,9 @@ pub(super) fn is_lost(
         })
 }
 
-/// Whether the result `one`, which corrects none and of whose report the message says
-/// `said`, is stored beside the same one among `lost`, the results of its patient that were
-/// stored and not found again. `held` is the report among `known` that holds it.
+/// Returns the type and the id of each report of `lost`, the results of its patient that
+/// were stored and not found again, beside whose same one the result `one` is stored. It
+/// corrects none, and the message says `said` of its report. `held` is the report among `known` that holds it.
 ///
 /// One of another time or specimen is a result of its own, as beside one that was found,
 /// and so is one of another device that agrees. A copy that its own message left is no
@@ -229,12 +229,12 @@ pub(super) fn stands_beside_lost(
     held: Option<&Report>,
     (test, said): (&Digest, &Frame),
     one: &Sent<'_>,
-) -> Result<bool, Unsettled> {
+) -> Result<BTreeSet<(String, String)>, Unsettled> {
+    let mut beside = BTreeSet::new();
     if held.is_some_and(|held| held.frame.takes(said)) {
-        return Ok(false);
+        return Ok(beside);
     }
     let unit = &one.unit;
-    let mut is_beside = false;
     for found in of_test(lost, (test, unit)) {
         let (_, report, stored) = found;
         let is_own =
@@ -245,10 +245,10 @@ pub(super) fn stands_beside_lost(
         let unfound = |_refusal| one.refused(Why::Unfound);
         if !is_apart(stored, &unit.said).map_err(unfound)? {
             decide(stored, &unit.said).map_err(unfound)?;
-            is_beside = true;
+            beside.insert((report.kind.clone(), report.id.clone()));
         }
     }
-    Ok(is_beside)
+    Ok(beside)
 }
 
 /// Whether the withdrawal `unit`, which is `about` one of `known` or of `gone`, can mean

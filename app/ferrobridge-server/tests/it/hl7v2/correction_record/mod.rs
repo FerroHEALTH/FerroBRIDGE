@@ -24,6 +24,7 @@ mod kept;
 mod merged;
 mod moved;
 mod none;
+mod partly;
 mod pending;
 mod resent;
 mod specimens;

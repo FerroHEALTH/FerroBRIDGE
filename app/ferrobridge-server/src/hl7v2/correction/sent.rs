@@ -31,12 +31,7 @@ impl Sent<'_> {
 
     /// Returns the refusal `why` of this result, shown by its status.
     pub(super) fn refused(&self, why: Why) -> Unsettled {
-        let sequence = self.sequence();
-        Unsettled::Refused(Refusal {
-            why,
-            devices: Vec::new(),
-            at: ("OBX", sequence, 11),
-        })
+        Unsettled::Refused(Refusal::of(why, &self.unit.segments, 11))
     }
 
     /// Returns the place of its first segment among the OBX segments.
