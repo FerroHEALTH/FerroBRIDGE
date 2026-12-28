@@ -61,6 +61,7 @@ mod omop;
 mod one_place;
 mod operations;
 mod operator;
+mod ordinary_day;
 mod post_quantum;
 mod pseudonym_cache;
 mod quality;

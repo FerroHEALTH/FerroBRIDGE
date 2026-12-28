@@ -1,0 +1,6 @@
+MSH|^~\&|LAB|EXAMPLE|EHR|EXAMPLE|20261201125100||ORU^R01^ORU_R01|OD-LAB-24|P|2.3.1
+PID|1||4711024^^^&2.999.1.1&ISO^PI||Testvrouw^Dien||19530419|F
+OBR|1|A100024|L100024|30746-2^X-thorax^LN|||20261201090000|||||||||1001^Dokter^Dana^^^dr.^^^&2.999.8&ISO||||||20261201124500|||F
+OBX|1|TX|30746-2^Verslag^LN||Hart niet vergroot.||||||F
+OBX|2|TX|30746-2^Verslag^LN||||||||F
+OBX|3|TX|30746-2^Verslag^LN||Geen infiltraat.||||||F

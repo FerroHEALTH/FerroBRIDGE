@@ -1,0 +1,8 @@
+MSH|^~\&|ADT|EXAMPLE|EHR|EXAMPLE|20261202101500||ADT^A01^ADT_A01|OD-ADT-10|P|2.5
+EVN|A01|20261202101500|||BALIE1^Medewerker^M.
+PID|1||4712004^^^&2.999.1.1&ISO^PI||Proefpersoon^Gerda^^^mevr.^^L||19450317|F|||Voorbeeldplein 1^^Voorbeeldstad^^1234 AD^NL^H||0205550103||NLD|W
+NK1|1|Proefpersoon^Anton|SON^Son^HL70063||0600000002
+PV1|1|I|NEU^7^1^EXAMPLE|R|||1002^Arts^Alex^^^dr.^^^&2.999.8&ISO|2001^Huisarts^Hanna^^^^^^&2.999.8&ISO||NEU||||1||||KL|V200004^^^&2.999.2&ISO^VN|||||||||||||||||||||||||20261202101500
+PV2|||^Verwardheid sinds gisteren
+DG1|1|I10|F05.9^Delirium^I10|||A
+IN1|1|BASIS|9001|Voorbeeld verzekering
