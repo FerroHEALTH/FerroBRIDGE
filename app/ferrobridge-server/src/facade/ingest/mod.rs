@@ -30,6 +30,7 @@ pub(crate) mod ingested;
 pub(crate) mod linked;
 pub(crate) mod meaning;
 pub mod nodes;
+mod observers;
 pub(crate) mod order;
 mod pairing;
 mod plan;

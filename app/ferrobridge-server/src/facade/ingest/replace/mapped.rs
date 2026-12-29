@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
 use fhirconnect::engine::library::directions::overall;
+use fhirconnect::engine::rm::HANDLERS;
 use fhirconnect::model::ast::keyword::Direction;
 use fhirconnect::resolve::program::Program;
 use fhirconnect::resolve::program::manual::Manual;
@@ -30,6 +31,7 @@ use openehr_rm::v1_2::paths::RmPath;
 use super::merge::function_of;
 use super::outside::element_of;
 use super::quoted::concepts;
+use super::unread::rest_of;
 
 /// What of a composition the rows of a program map.
 #[derive(Default)]
@@ -149,6 +151,12 @@ impl Mapped {
                 let read = (node.rm_path().clone(), element.to_owned());
                 self.read.insert(node.aql_path().as_str().to_owned(), read);
             }
+            Method::Value if !written && names_the_handler(target) => {
+                let mut path = node.rm_path().clone();
+                path.segments.extend(target.tail().segments.iter().cloned());
+                self.read
+                    .insert(path_of(target), (path, element.to_owned()));
+            }
             Method::Programmed { code, .. } if code == overall::ORDER_DIRECTIONS => {
                 let again = overall::SAID_AGAIN.iter();
                 let path = path_of(target);
@@ -200,6 +208,15 @@ impl Mapped {
     /// Whether a row writes what stands at `path` or below it.
     pub(super) fn writes(&self, path: &str) -> bool {
         self.rows(path).next().is_some()
+    }
+
+    /// Whether a row reads who handled the node at `path` in the system it came from, which no
+    /// row writes.
+    pub(super) fn shows_the_handler(&self, path: &str) -> bool {
+        self.read.keys().any(|read| {
+            let below = rest_of(read, path).and_then(|below| below.strip_prefix('/'));
+            below.is_some_and(|below| HANDLERS.iter().any(|(_, handler)| *handler == below))
+        })
     }
 
     /// Whether a row writes `participation`, one of the list at `path`: one of its function,
@@ -275,6 +292,14 @@ pub(super) fn own_element<'p>(kind: &str, path: &'p str) -> Option<&'p str> {
         .strip_prefix(kind)
         .is_some_and(|rest| rest.starts_with('.'));
     element_of(path).filter(|_| is_own)
+}
+
+/// Whether `target` is who handled its node in the system it came from ([`HANDLERS`]).
+fn names_the_handler(target: &OpenehrTarget) -> bool {
+    let tail = target.tail().segments.iter();
+    let tail: Vec<&str> = tail.map(|step| step.attribute.as_str()).collect();
+    let tail = tail.join("/");
+    HANDLERS.iter().any(|(_, path)| *path == tail)
 }
 
 /// Returns the path of `target` with the steps below its node, such as the tree an activity is

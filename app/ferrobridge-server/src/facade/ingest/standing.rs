@@ -28,6 +28,7 @@ use super::arrived::Arrived;
 use super::entries::{Resolve, Resolved};
 use super::files::Told;
 use super::nodes::{self, node_id};
+use super::observers::{is_named_in, observer_of};
 use super::refusal::store_refusal;
 use super::remarks::{Remarked, archetype_of, became, is_remark, stands};
 use super::transaction::committable;
@@ -105,12 +106,15 @@ pub(super) fn compared(
     let is_stated = |one: &Stated<'_>| one.value().get(COMPOSER).is_some();
     let gives_way = is_stated(&stood) && !is_stated(&Stated::of(merged)) && !is_by_its_system(said);
     let names_nobody = told.value().get(COMPOSER).is_none() && is_by_its_system(said);
+    let author = told.value().get(COMPOSER);
     let said = leaves(said);
     let beside = |held: &Value| -> BTreeSet<String> {
+        // Who reported the results of the message stands with those.
+        let is_held = author.is_some_and(|author| is_named_in(held, author));
         let held = leaves(held);
         said.iter()
             .filter(|(leaf, _)| leaf.1 != instant && !held.contains_key(*leaf))
-            .filter(|(_, name)| !names_nobody || *name != COMPOSER)
+            .filter(|(_, name)| !(names_nobody || is_held) || *name != COMPOSER)
             .map(|(_, name)| name.clone())
             .collect()
     };
@@ -153,7 +157,8 @@ fn is_content(name: &str) -> bool {
     name != NODE && name != AUDIT
 }
 
-/// Whether `one` and `other` hold the same content ([`is_content`]).
+/// Whether `one` and `other` hold the same content ([`is_content`]), each result of the same
+/// observer.
 fn alike(one: &Value, other: &Value) -> bool {
     match (one, other) {
         (Value::Object(one), Value::Object(other)) => {
@@ -163,6 +168,10 @@ fn alike(one: &Value, other: &Value) -> bool {
             content(one) == content(other)
                 && (one.iter().filter(|(name, _)| is_content(name)))
                     .all(|(name, held)| other.get(name).is_some_and(|other| alike(held, other)))
+                && match (observer_of(one), observer_of(other)) {
+                    (Some(one), Some(other)) => alike(one, other),
+                    (one, other) => one.is_none() && other.is_none(),
+                }
         }
         (Value::Array(one), Value::Array(other)) => {
             one.len() == other.len() && one.iter().zip(other).all(|(one, other)| alike(one, other))
@@ -356,7 +365,12 @@ impl Ingest<'_> {
         let arrived = self
             .maps_as_new(&partition.mapped)
             .then(|| Arrived::of(&partition.mapped, entries, &BTreeSet::new()));
-        nodes::mark_each(self.store, provenance, entries, &mut partition.mapped)?;
+        nodes::mark_each(
+            self.store,
+            provenance,
+            (entries, &self.attributions),
+            &mut partition.mapped,
+        )?;
         // A merged patient has two records, and what repeats a report of the one changes nothing
         // beside a change to the other.
         let mut ehrs = BTreeSet::new();

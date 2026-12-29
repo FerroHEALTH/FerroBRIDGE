@@ -688,6 +688,15 @@ mappings:
                   openehr: "$openehrRoot"
                 slotArchetype: "CLUSTER.device.v1"
 
+  # NOTE: v2-to-FHIR maps OBX-16 to `Observation.performer`. RM Common §FEEDER_AUDIT_DETAILS:
+  # `provider` is who "created, committed, forwarded or otherwise handled the item". The HL7 v2 face
+  # writes it, since a composition has one composer and its results can have an observer each.
+  - name: "performer"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.performer"
+      openehr: "$archetype/feeder_audit/originating_system_audit/provider"
+
   # NOTE: the archetype on at0005: "The values have been specifically chosen to match those in the
   # HL7 FHIR Diagnostic report". R4 observation-status `preliminary` is "an initial or interim
   # observation: data may be incomplete or unverified", which is at0016 Partial, never at0017.

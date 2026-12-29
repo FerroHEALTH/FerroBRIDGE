@@ -181,9 +181,8 @@ pub fn lost(outcomes: &[Outcome]) -> Vec<Location> {
 /// What the sender is told of results whose time nobody states.
 pub(super) const UNTIMED: &str = "no time says when these results were measured (OBX-14, OBR-7, SPM-17): they are stored as measured at a time that is not stated";
 
-/// What the sender is told of a responsible observer who is not the author of
-/// the report.
-pub(super) const ANOTHER_OBSERVER: &str = "this responsible observer (OBX-16) is not the one the report is stored under: this name is not stored";
+/// What the sender is told of a further responsible observer of one result.
+pub(super) const ANOTHER_OBSERVER: &str = "this is a further responsible observer (OBX-16) of one result, and the record holds the first one of each: this name is not stored";
 
 /// What the sender is told of a performing organisation that a report does not name.
 pub(super) const ANOTHER_LABORATORY: &str = "this performing organisation (OBX-23) is another one than the one the report is stored under, which is the first its results name: this one is not stored. Send the results of each in an order of its own (OBR)";

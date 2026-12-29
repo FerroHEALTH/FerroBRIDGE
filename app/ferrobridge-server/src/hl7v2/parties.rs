@@ -30,9 +30,8 @@ use crate::sources::document::{Mllp, Origin};
 pub(super) struct Responsible {
     /// What the composition of each entry names, by its `fullUrl`.
     pub(super) by_entry: BTreeMap<String, Attribution>,
-    /// Each responsible observer who is not the author of a report, by the
-    /// places that name them ([`Authors::others`]). The report of a device has the device as
-    /// its author, so each observer is one.
+    /// Each responsible observer whose name is not stored, by the places that name them
+    /// ([`Authors::others`]).
     pub(super) others: Vec<Vec<Location>>,
     /// Each performing organisation that is another than the one a report stands
     /// under, by the places that name it in that report.
@@ -43,6 +42,8 @@ pub(super) struct Responsible {
     /// Whether the allergies of the message name no clinician, so that the system which sent it
     /// is their composer.
     pub(super) are_allergies_unnamed: bool,
+    /// Where each vaccination that names no clinician has none: its RXA-10.
+    pub(super) unnamed_vaccinations: Vec<Location>,
     /// The place of each OBR, from one, whose interpreter is the author of its report.
     pub(super) interpreted: BTreeSet<usize>,
 }
@@ -54,6 +55,9 @@ impl Responsible {
         tally.other_laboratories.clone_from(&self.laboratories);
         tally.unnamed.clone_from(&self.unnamed);
         tally.are_allergies_unnamed = self.are_allergies_unnamed;
+        tally
+            .unnamed_vaccinations
+            .clone_from(&self.unnamed_vaccinations);
         tally.about.interpreted.clone_from(&self.interpreted);
     }
 }
@@ -61,9 +65,8 @@ impl Responsible {
 /// Returns who is responsible for what the entries of `bundle` become, which the
 /// maps made of `parsed` from the segments `origins` has, as the source `mllp`
 /// reads it. An act of a device has that device as its composer and as the
-/// system it originated in. A visit and an allergy whose message names nobody have the
-/// system that sent it as their composer, and so has a result whose order names nobody
-/// ([`Responsible::unnamed`]).
+/// system it originated in. What names nobody has the system that sent the message as its
+/// composer ([`is_registered`]).
 ///
 /// # Errors
 ///
@@ -123,6 +126,7 @@ pub(super) fn responsible(
     };
     let mut unnamed = BTreeSet::new();
     let mut are_allergies_unnamed = false;
+    let mut vaccinations = BTreeSet::new();
     let mut interpreted = BTreeSet::new();
     let by_entry = entries
         .iter()
@@ -136,13 +140,16 @@ pub(super) fn responsible(
                 .map(|id| id.id.clone());
             let facility = facility_of(&one.places);
             let mut composer = device.or_else(|| composers.remove(one.url));
-            if composer.is_none() && is_reporting && is_result(one.resource) {
+            if composer.is_none() && is_registered(one.resource, is_reporting) {
                 composer.clone_from(&registering);
-                unnamed.extend(unnamed_at(message, one).filter(|_| is_mapped(one.resource)));
-            }
-            if composer.is_none() && is_registered(one.resource) {
-                composer.clone_from(&registering);
-                are_allergies_unnamed |= composer.is_some() && is_of(one.resource, ALLERGY);
+                let is_filled = composer.is_some();
+                are_allergies_unnamed |= is_filled && is_of(one.resource, ALLERGY);
+                let place = unnamed_at(message, one).filter(|_| is_filled);
+                if is_of(one.resource, VACCINATION) {
+                    vaccinations.extend(place);
+                } else if is_result(one.resource) && is_mapped(one.resource) {
+                    unnamed.extend(place);
+                }
             }
             if let Some(composer) = &composer {
                 let has_them = |place: &usize| {
@@ -156,6 +163,7 @@ pub(super) fn responsible(
                 place_filled: facility.as_ref().is_some_and(Facility::only_sent),
                 facility: facility.map(|facility| facility.party),
                 provider: origin::performing_organisation(&segments),
+                observer: observer_of(message, one),
                 originating,
                 composer,
             };
@@ -167,12 +175,29 @@ pub(super) fn responsible(
         others,
         laboratories: other_laboratories(parsed, &entries),
         interpreted,
-        unnamed: unnamed
-            .into_iter()
-            .map(|place| parsed.location(place).with_field(16))
-            .collect(),
+        unnamed: at_field(parsed, &unnamed, 16),
+        unnamed_vaccinations: at_field(parsed, &vaccinations, 10),
         are_allergies_unnamed,
     })
+}
+
+/// Returns the `field` of each of the segments of `parsed` at `places`.
+fn at_field(parsed: &Parsed, places: &BTreeSet<usize>, field: usize) -> Vec<Location> {
+    let at = |place: &usize| parsed.location(*place).with_field(field);
+    places.iter().map(at).collect()
+}
+
+/// Returns the first responsible observer (OBX-16) of `one`, an entry that is one result of
+/// `message`.
+// NOTE: HL7 v2.5.1 §7.4.2.16: OBX-16 is "the individual directly responsible for the observation",
+// and v2-to-FHIR maps it to `Observation.performer`.
+fn observer_of(message: &Message, one: &About<'_>) -> Option<Party> {
+    let place = one
+        .results
+        .first()
+        .filter(|_| is_of(one.resource, "Observation"))?;
+    let named = message.segments().get(*place)?.field(16)?;
+    origin::observer(named.repetitions().first()?)
 }
 
 /// Whether `resource` is a result or the report of some.
@@ -181,9 +206,9 @@ fn is_result(resource: &Value) -> bool {
     matches!(kind, Some("DiagnosticReport" | "Observation"))
 }
 
-/// Returns where the results `one` is of could name a clinician and do not, as the place in
-/// `message` of the segment whose field 16 is empty: the OBR of their order, or the first OBX
-/// when they stand in none.
+/// Returns where the results or the vaccination `one` is of could name a clinician and do not, as
+/// the place in `message` of the segment whose field is empty: the RXA (RXA-10), the OBR of the
+/// order of the results (OBR-16), or the first OBX when they stand in none (OBX-16).
 fn unnamed_at(message: &Message, one: &About<'_>) -> Option<usize> {
     let first = |id: &str| {
         let is_one = |place: &usize| {
@@ -192,14 +217,22 @@ fn unnamed_at(message: &Message, one: &About<'_>) -> Option<usize> {
         };
         one.places.iter().copied().find(is_one)
     };
-    first("OBR").or_else(|| first("OBX"))
+    let of_results = || first("OBR").or_else(|| first("OBX"));
+    first("RXA").or_else(of_results)
 }
 
-/// Whether `resource` is a visit or an allergy, which its system registers when nobody is named.
-// NOTE: HL7 v2.5.1 §3.4.6: an AL1 has no field for who recorded the allergy; that the sending
-// system stands in the place of its author is our own design.
-fn is_registered(resource: &Value) -> bool {
-    is_of(resource, "Encounter") || is_of(resource, ALLERGY)
+/// The type of a vaccination.
+const VACCINATION: &str = "Immunization";
+
+/// Whether the system that sent `resource` stands in for its author when nobody is named: a
+/// visit, an allergy and a vaccination, and a result in a message that reports results.
+// NOTE: HL7 v2.5.1 §3.4.6 has no field for who recorded an allergy, and §4.14.7.10 leaves RXA-10
+// optional, as §7.4.2.16 leaves OBX-16; that the sending system stands in is our own design.
+fn is_registered(resource: &Value, is_reporting: bool) -> bool {
+    ["Encounter", ALLERGY, VACCINATION]
+        .iter()
+        .any(|kind| is_of(resource, kind))
+        || is_reporting && is_result(resource)
 }
 
 /// Whether `resource` is of the type `kind`.

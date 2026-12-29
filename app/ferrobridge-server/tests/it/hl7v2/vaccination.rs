@@ -56,7 +56,7 @@ async fn a_vaccination_that_is_added_is_not_refused_as_a_changed_one() -> Result
         assert!(
             segments(&ack, "ERR")
                 .iter()
-                .all(|error| !error.contains("RXA^")),
+                .all(|error| !error.contains("RXA^") || error.contains("no clinician is named")),
             "{action}: {ack}"
         );
         running.stop().await?;

@@ -32,6 +32,7 @@ mod local_values;
 mod merged;
 pub(super) mod moved;
 mod none;
+mod observers;
 mod partly;
 mod pending;
 mod remarked;

@@ -145,6 +145,26 @@ pub(super) fn brings_a_value(before: &Value, after: &Value) -> bool {
     !after.beyond(&before).is_empty() || after.files.iter().any(|(data, _)| !stood.contains(data))
 }
 
+/// Returns each result of `after`, and each file, with the one of `before` that says the same: the
+/// one with its `uid`, or else the first. Another status alone makes no other result.
+pub(super) fn said_before<'a>(before: &'a Value, after: &'a Value) -> Vec<(&'a Value, &'a Value)> {
+    let [before, after] = [before, after].map(Results::of);
+    let earlier = |one: &Held<'a>| {
+        let alike: Vec<&Held<'a>> = before.values.iter().filter(|held| one.says(held)).collect();
+        let own = alike.iter().find(|held| uid(held.node) == uid(one.node));
+        own.or(alike.first()).map(|held| (one.node, held.node))
+    };
+    let of_a_file = |(data, node): &(&str, &'a Value)| {
+        let mut files = before.files.iter();
+        let (_, held) = files.find(|(stood, _)| stood == data)?;
+        Some((*node, *held))
+    };
+    let values = after.values.iter().filter_map(earlier);
+    values
+        .chain(after.files.iter().filter_map(of_a_file))
+        .collect()
+}
+
 /// A result that is no file, where it stands.
 struct Held<'v> {
     /// The node of it.

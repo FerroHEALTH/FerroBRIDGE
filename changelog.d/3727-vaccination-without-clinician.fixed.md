@@ -1,0 +1,1 @@
+- **A vaccination that names no clinician stands under the system that sent it** (MSH-3), marked as filled in, as a result does. FerroBRIDGE itself stood there, which a CDR that asks for a person or a known device should refuse. The `AA` warns at RXA-10, and a refusal by the CDR is answered with the settings that help (#3727).

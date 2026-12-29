@@ -141,10 +141,15 @@ async fn each_report_of_a_device_sender_names_its_own_device() -> Result<(), Box
     Ok(())
 }
 
-/// The report stands under its device, so nothing else says who validated the result.
+/// The report stands under its device, and who validated a result stands with that result. The
+/// record holds one, so each further one is told.
 #[tokio::test]
-async fn who_observed_a_result_of_a_device_is_told() -> Result<(), Box<dyn Error>> {
-    for (observer, expected) in [("OBS-1^Synthetic^Kim", true), ("", false)] {
+async fn a_further_observer_of_a_result_of_a_device_is_told() -> Result<(), Box<dyn Error>> {
+    for (observer, expected) in [
+        ("OBS-1^Synthetic^Kim~OBS-2^Synthetic^Kit", true),
+        ("OBS-1^Synthetic^Kim", false),
+        ("", false),
+    ] {
         let mut lane = face_settings(true);
         lane.source()["origin"] = json!("device");
         lane.source()["device_identifier_issuer"] = json!("urn:example:devices");
@@ -160,7 +165,7 @@ async fn who_observed_a_result_of_a_device_is_told() -> Result<(), Box<dyn Error
             "{ack}"
         );
         let mut errors = segments(&ack, "ERR").into_iter();
-        let is_told = errors.any(|one| one.starts_with("ERR||OBX^1^16|"));
+        let is_told = errors.any(|one| one.starts_with("ERR||OBX^1^16^2|"));
         assert_eq!(expected, is_told, "{ack}");
         running.stop().await?;
     }

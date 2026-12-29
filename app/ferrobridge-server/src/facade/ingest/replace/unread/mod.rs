@@ -89,7 +89,7 @@ use nodes::bare;
 use nodes::class;
 use nodes::general;
 use nodes::grouped;
-use nodes::rest_of;
+pub(super) use nodes::rest_of;
 use nodes::says_something;
 use nodes::spelled;
 use nodes::step_id;
@@ -116,6 +116,9 @@ const OF_THE_SUBJECT: [(&str, &str); 4] = [
     ("workflow_id", "workflow"),
     ("guideline_id", "guideline"),
 ];
+
+/// The member that says where an entry or a node came from.
+const AUDIT: &str = "feeder_audit";
 
 /// The member of an entry that lists who else took part.
 const OTHERS: &str = "other_participations";
@@ -732,6 +735,24 @@ impl Siblings<'_, '_> {
     }
 }
 
+/// Takes out of the audit of `item`, the node at `at`, who is responsible for it, when a read shows
+/// them and the update did not send them back, and returns what is told of it.
+///
+/// They reported what stood there, and nobody stands for a value they did not report.
+fn without_the_handler(
+    mapped: &Mapped,
+    item: &mut serde_json::Map<String, Json>,
+    at: &str,
+    is_sent: bool,
+) -> Option<(&'static str, &'static str)> {
+    if is_sent || !mapped.shows_the_handler(at) {
+        return None;
+    }
+    let audit = item.get_mut(AUDIT)?.get_mut("originating_system_audit")?;
+    let provider = audit.as_object_mut()?.remove("provider");
+    provider.map(|_| (AUDIT, "who reported this result"))
+}
+
 /// Gives the entry `item` at `at` each of [`MEMBERS`] that `stood` has, that was not sent and
 /// that no row writes, and who else took part in a function no row writes.
 ///
@@ -750,6 +771,8 @@ fn members(
     let is_filled = Stated::of(stood).value() != stood;
     let held = is_filled.then(|| unrecorded(stood.clone()));
     let held = held.as_ref().unwrap_or(stood);
+    // What the update sent back as it was read stands there already.
+    let is_sent = item.contains_key(AUDIT);
     for name in MEMBERS {
         let member = held.get(name).filter(|member| !member.is_null());
         if let Some(member) = member
@@ -764,6 +787,7 @@ fn members(
             }
         }
     }
+    gone.extend(without_the_handler(mapped, item, at, is_sent));
     let others = |member: Option<&Json>| -> Vec<Json> {
         member.and_then(Json::as_array).cloned().unwrap_or_default()
     };

@@ -26,13 +26,18 @@ use serde_json::Value;
 
 use super::binding::strict_read;
 use super::blocks::{self, Added, Place, Shell};
+use super::observers;
 use super::plan::Mapped;
 use super::remarks::{archetype_of, is_remark, stands};
 use super::standing::additions;
 use super::{Cause, Provenance, Refused};
+use crate::facade::engine::Attribution;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::identity::message::{MessageKey, own_uid};
 use crate::identity::store::Store;
+
+/// What a message names for what each of its resources becomes, by the `fullUrl`.
+pub(super) type Attributions = BTreeMap<String, Attribution>;
 
 /// The resource type a result travels as.
 const RESULT: &str = "Observation";
@@ -99,12 +104,12 @@ pub struct Change {
 pub(super) fn mark_each(
     store: &dyn Store,
     provenance: &Provenance,
-    entries: &[fhir_types::codec::Value],
+    (entries, attributions): (&[fhir_types::codec::Value], &Attributions),
     mapped: &mut [Mapped],
 ) -> Result<(), Refused> {
     mapped
         .iter_mut()
-        .try_for_each(|entry| mark(store, provenance, entries, entry))
+        .try_for_each(|entry| mark(store, provenance, (entries, attributions), entry))
 }
 
 /// Gives the node of each result in `mapped`, an entry of a message, a `uid`.
@@ -119,7 +124,7 @@ pub(super) fn mark_each(
 fn mark(
     store: &dyn Store,
     provenance: &Provenance,
-    entries: &[fhir_types::codec::Value],
+    (entries, attributions): (&[fhir_types::codec::Value], &Attributions),
     mapped: &mut Mapped,
 ) -> Result<(), Refused> {
     let Provenance::Message { ref key, .. } = *provenance else {
@@ -134,17 +139,23 @@ fn mark(
             Some((reached.reference().to_owned(), uid))
         })
         .collect();
-    stamp(mapped, results)
+    stamp(mapped, results, attributions)
 }
 
 /// Gives the node of each of `results`, the `fullUrl` of a result with its
-/// `uid`, that `uid`, and keeps those that have a node in [`Mapped::nodes`].
+/// `uid`, that `uid` and the observer `attributions` has for it, and keeps those that have a node
+/// in [`Mapped::nodes`].
 ///
 /// # Errors
 ///
 /// Returns the refusal of a composition that does not read back.
-pub(super) fn stamp(mapped: &mut Mapped, results: Vec<(String, String)>) -> Result<(), Refused> {
+pub(super) fn stamp(
+    mapped: &mut Mapped,
+    results: Vec<(String, String)>,
+    attributions: &Attributions,
+) -> Result<(), Refused> {
     let mut value = mapped.built.value().clone();
+    let system = value.pointer(observers::SYSTEM).cloned();
     let mut nodes = Vec::with_capacity(results.len());
     for (reference, uid) in results {
         let place = mapped
@@ -157,6 +168,14 @@ pub(super) fn stamp(mapped: &mut Mapped, results: Vec<(String, String)>) -> Resu
                 String::from("uid"),
                 serde_json::json!({"_type": "HIER_OBJECT_ID", "value": uid}),
             );
+            let named = attributions.get(&reference);
+            let observer = named.and_then(|named| named.observer.as_ref());
+            if let Some((observer, system)) = observer.zip(system.as_ref()) {
+                node.insert(
+                    String::from(observers::AUDIT),
+                    observers::audit(observer, system),
+                );
+            }
             nodes.push((reference, uid));
         }
     }

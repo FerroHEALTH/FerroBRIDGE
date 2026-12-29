@@ -933,7 +933,7 @@ system and no person.
 
 - A correction, a repeat and a result in dispute find such a report by its order numbers, as they
   find any other.
-- Nobody stands as the author of a value they did not report, except in the case below. When a later
+- Nobody stands as the author of a value they did not report. When a later
   message changes or adds a result and names nobody, the new version of the report has the system in
   the place of its composer and shows no author. When it names only who ordered the test, that person
   fills the place of a stated author, FHIR shows no author either, and the sender gets a warning at
@@ -945,11 +945,27 @@ system and no person.
 - An ordering provider in a later message does not take the place of the system. An interpreter
   (OBR-32) or a responsible observer (OBX-16) does when the message holds every result of the report,
   since it then states who is responsible.
-- Known fault: when a correction of a part of the results names another observer, the report keeps its
-  first author, also above the new value. The sender is told that the composer is not stored
-  ([#3722](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3722)).
+- When a correction of a part of the results names another observer, the report keeps its author, and
+  each result names its own observer, as the section below says.
 - HL7 does not say whether a person wrote the text of a result. A conclusion of pathology or
   imaging sent as `ORU` without a name is stored under the system too, so let the sender fill OBR-32.
+
+A vaccination (`VXU`) whose message names nobody (RXA-10, ORC-12 and EVN-5 are empty) is stored the
+same way, and the warning is at its RXA-10.
+
+#### Who reported one result
+
+A version of a report has one composer, and each of its results can have another observer. So the
+node of each result holds its first responsible observer (OBX-16), with the number, in
+`feeder_audit/originating_system_audit/provider`. A read over FHIR gives that person as
+`Observation.performer`. That the observer stands there is our own design.
+
+- A corrected result has the observer of the correction. The other results keep theirs.
+- A result that comes again with the same value and no OBX-16 keeps the observer it has. One with
+  another value and no OBX-16 has none.
+- A result that was stored before release 0.0.48 has no observer of its own, until it is sent again.
+- When a client changes a result over FHIR, the performer stays when the client sends them back as
+  read. Otherwise the performer goes, the answer says so, and another performer is not stored.
 
 Which settings a CDR that asks for a professional needs is the same as for
 [a visit](#a-visit-that-names-no-clinician): `device_identifier_issuer` in the source, and in
@@ -1309,7 +1325,8 @@ accepts again; it never stops the bridge.
    Without one, a letter or a visit takes the names of the one order in its message, and with
    several orders of none. None of those is the author of the letter.
    A report has one author: its interpreter (OBR-32), or else the first responsible observer
-   (OBX-16) among its results. For each other person those results name, in a repetition of the field too, the `AA`
+   (OBX-16) among its results. The first observer of each result stands
+   [with that result](#who-reported-one-result). For each further person a repetition of the field names, the `AA`
    carries one `ERR` of severity `W`, whose ERR-2 repeats for every place that names them
    (HL7 v2.5.1 §2.15.5.2), and the record does not hold that name. Results of
    another time become a report of their own, with the observer of those results.

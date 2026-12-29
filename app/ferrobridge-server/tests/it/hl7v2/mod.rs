@@ -162,6 +162,14 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
         .collect()
 }
 
+/// Returns the `ERR`s of `ack` but the one that says that no clinician is named for a
+/// vaccination (RXA-10), which a case of `vaccination_record` holds.
+fn beside_the_author(ack: &str) -> Vec<&str> {
+    let mut errors = segments(ack, "ERR");
+    errors.retain(|error| !error.contains("no clinician is named for this vaccination"));
+    errors
+}
+
 /// The system of a document's completion status (TXA-17), which HL7 v2 sends without a display.
 const COMPLETION: &str = "http://terminology.hl7.org/CodeSystem/v2-0271";
 

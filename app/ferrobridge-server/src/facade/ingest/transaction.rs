@@ -348,7 +348,12 @@ impl Ingest<'_> {
             .map_entries(entries, unmapped, provenance, &Minted)
             .await;
         let (subject, sources) = committable(&mut partition, provenance, (entries, &self.matched))?;
-        nodes::mark_each(self.store, provenance, entries, &mut partition.mapped)?;
+        nodes::mark_each(
+            self.store,
+            provenance,
+            (entries, &self.attributions),
+            &mut partition.mapped,
+        )?;
         let subject = &subject;
         let _claim = self
             .claims

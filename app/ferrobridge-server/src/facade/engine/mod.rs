@@ -147,6 +147,8 @@ pub struct Attribution {
     pub provider: Option<Party>,
     /// The system the content originated in.
     pub originating: Option<String>,
+    /// Who is responsible for the observation, when the resource is one result of a report.
+    pub observer: Option<Party>,
 }
 
 /// Returns the origin of a run under `settings`: the bridge as the system the
