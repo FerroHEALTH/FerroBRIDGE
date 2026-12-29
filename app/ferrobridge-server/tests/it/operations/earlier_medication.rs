@@ -104,6 +104,20 @@ async fn a_prescription_of_an_earlier_release_is_read_and_updated() -> Result<()
     let (status, after) = read(now, "").await?;
     assert_eq!(StatusCode::OK, status, "{after}");
     assert_eq!("2", after["meta"]["versionId"], "{after}");
+    let stands: Value = reqwest::get(after["meta"]["source"].as_str().ok_or("a source")?)
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    for id in [
+        &stands["archetype_node_id"],
+        &stands["archetype_details"]["template_id"]["value"],
+    ] {
+        assert_eq!(
+            EARLIER, id,
+            "the record stays under the version it was stored with"
+        );
+    }
     Ok(())
 }
 

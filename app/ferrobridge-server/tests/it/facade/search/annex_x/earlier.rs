@@ -158,6 +158,8 @@ async fn carried(
     if status != StatusCode::OK {
         return Err(format!("the earlier release answers the read {status}: {before}").into());
     }
+    let source = before["meta"]["source"].as_str().ok_or("a source")?;
+    let stood = template_of(cdr, source).await?;
 
     let mut failed = Vec::new();
     for path in [path.clone(), format!("{path}/_history/1")] {
@@ -188,9 +190,9 @@ async fn carried(
         failed.push(format!("read after the update: {status} {after}"));
         return Ok(failed);
     }
-    let stands = template_of(cdr, before["meta"]["source"].as_str().ok_or("a source")?).await?;
-    if stands.ends_with(".v1.0.0") {
-        failed.push(format!("the update stands under {stands}"));
+    let stands = template_of(cdr, source).await?;
+    if stands != stood {
+        failed.push(format!("stood under {stood} and stands under {stands}"));
     }
     Ok(failed)
 }
@@ -243,8 +245,8 @@ async fn a_record_of_an_earlier_release_goes_out_when_it_changes() -> Result<(),
 }
 
 #[tokio::test]
-async fn an_update_of_one_entry_moves_the_whole_record_to_the_present_template()
--> Result<(), Box<dyn Error>> {
+async fn an_update_of_one_entry_keeps_the_record_under_its_template() -> Result<(), Box<dyn Error>>
+{
     if !containers::e2e_enabled() {
         return Ok(());
     }
@@ -269,7 +271,8 @@ async fn an_update_of_one_entry_moves_the_whole_record_to_the_present_template()
     assert_eq!(StatusCode::OK, status, "{body}");
     assert_eq!("2026-01-12", body["onsetDateTime"], "{body}");
     let stands = beside::composition(&address).await?;
-    assert_eq!(format!("{}.v1.1.0", TEMPLATES[0]), named(&stands));
+    assert_eq!(named(&stood), named(&stands), "the RM keeps the root id");
+    assert_eq!(stood["archetype_node_id"], stands["archetype_node_id"]);
     beside::kept(&stood, &stands);
     let after = beside::read(&now, "MedicationStatement", &address).await?;
     assert_eq!(medicines, after, "the medicines stand as they stood");
@@ -345,4 +348,32 @@ async fn a_record_of_a_newer_release_is_read_and_never_written() -> Result<(), B
     let (status, body) = get(&harness, &path).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     never_written(&harness, (&path, "v1.2.0")).await
+}
+
+#[tokio::test]
+async fn an_update_the_earlier_template_has_no_place_for_says_so() -> Result<(), Box<dyn Error>> {
+    let (harness, path) = standing_under("v1.0.0").await?;
+    let earlier = format!("{}.v1.0.0", TEMPLATES[0]);
+    let refused = wiremock::ResponseTemplate::new(422)
+        .set_body_json(serde_json::json!({ "message": "no place for a synthetic node" }));
+    wiremock::Mock::given(wiremock::matchers::method("PUT"))
+        .and(wiremock::matchers::header("openehr-template-id", &*earlier))
+        .and(wiremock::matchers::body_string_contains(&*earlier))
+        .respond_with(refused)
+        .expect(1)
+        .mount(&harness.cdr)
+        .await;
+    let mut sent = group_named("EHDSCondition")?.resource;
+    let (_, id) = path.split_once('/').ok_or("an id")?;
+    sent["id"] = serde_json::json!(id);
+    let request = Request::put(format!("/fhir/{path}"))
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(sent.to_string()))?;
+    let (status, body) = call(app_over(&harness.facade), request).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    let said = body["issue"].to_string();
+    for words in ["no place for a synthetic node", "stands under", &earlier] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+    Ok(())
 }
