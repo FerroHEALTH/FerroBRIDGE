@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
+use openehr_mapping_core::composition::CanonicalComposition;
 
 use crate::cdr::error::CdrError;
 use crate::cdr::ids::ContributionUid;
@@ -25,6 +26,7 @@ use ferrohealth_server::run::chain;
 use super::Cause;
 use super::Mapped;
 use super::Refused;
+use super::binding::stated_template;
 
 /// Returns the refusal a CDR call that reached no usable documented answer
 /// renders as, through the status table.
@@ -167,6 +169,28 @@ pub(super) fn of_another_template(held: &str, mapped: &str) -> Refused {
             "the record stands under the template {held}, and the mapping of this server reads the template {mapped}, which is no version of it that reads its records; load a mapping over {held} as well, or read the record from the CDR"
         )),
     )
+}
+
+/// Returns the refusal of an update to `next` that the CDR answered with a `422` and `body`.
+///
+/// Beside it stands why, when the record stays under an earlier version of the template
+/// ([`super::binding::as_the_record_stands`]): the CDR judged it by that one.
+pub(super) fn unprocessable(
+    body: &openehr_its::rest::client::ErrorBody,
+    next: &CanonicalComposition,
+) -> Refused {
+    let refused = upstream_refusal(
+        status::UNPROCESSABLE,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        body,
+    );
+    let (held, mapped) = (stated_template(next), next.template_id());
+    if held == mapped {
+        return refused;
+    }
+    refused.with_issue(Issue::error(IssueType::NotSupported).diagnosing(format!(
+        "the record stands under the template {held}, and its next version has to stay under it, so it can hold nothing that only {mapped} has a place for; nothing is changed; leave out what the CDR names above, or store it as a new record, which stands under {mapped}"
+    )))
 }
 
 /// Returns the refusal of an update of a record under `held`, a later version of the template

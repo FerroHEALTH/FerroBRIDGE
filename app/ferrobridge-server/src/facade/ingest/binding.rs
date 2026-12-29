@@ -119,15 +119,40 @@ pub(super) fn strict_read(composition: &CanonicalComposition) -> Result<Composit
     })
 }
 
-/// Returns `next`, a version that follows one of an earlier version of its template, naming the
-/// template its program is over.
+/// Where a composition names the archetype of its root and its template.
+const ROOT_ID: &str = "/archetype_node_id";
+const ROOT_ARCHETYPE: &str = "/archetype_details/archetype_id/value";
+const TEMPLATE_ID: &str = "/archetype_details/template_id/value";
+
+/// Returns the template that the body of `composition` names, which can be an earlier version
+/// of the one its program is over ([`as_the_record_stands`]).
+pub(super) fn stated_template(composition: &CanonicalComposition) -> &str {
+    let stated = composition.value().pointer(TEMPLATE_ID);
+    let stated = stated.and_then(serde_json::Value::as_str);
+    stated.unwrap_or_else(|| composition.template_id())
+}
+
+/// Returns `next`, which follows the version `standing`, under a template that can follow it.
 ///
-/// The next version can hold what the earlier template has no place for, so it is validated as
-/// the present one (no specification governs this: our own design).
-pub(super) fn under_its_template(next: CanonicalComposition) -> CanonicalComposition {
+/// The root of a composition over an ADL 2 template is named by the template with its version,
+/// and every version of one composition has the same root id (openEHR RM EHR,
+/// `VERSIONED_COMPOSITION.Archetype_node_id_valid`), so it stays under the version it was stored
+/// with. One over an OPT 1.4 template names an archetype there and moves to the present one.
+pub(super) fn as_the_record_stands(
+    next: CanonicalComposition,
+    standing: &CanonicalComposition,
+) -> CanonicalComposition {
+    let held = |place: &str| standing.value().pointer(place);
+    let stays = held(ROOT_ID).is_some() && held(ROOT_ID) == held(TEMPLATE_ID);
     let (template_id, generation) = (next.template_id().to_owned(), next.generation());
     let mut value = next.into_value();
-    if let Some(named) = value.pointer_mut("/archetype_details/template_id/value") {
+    if stays {
+        for place in [ROOT_ID, ROOT_ARCHETYPE, TEMPLATE_ID] {
+            if let (Some(named), Some(held)) = (value.pointer_mut(place), held(place)) {
+                *named = held.clone();
+            }
+        }
+    } else if let Some(named) = value.pointer_mut(TEMPLATE_ID) {
         *named = serde_json::Value::String(template_id.clone());
     }
     CanonicalComposition::new(value, template_id, generation)
@@ -530,14 +555,17 @@ impl Ingest<'_> {
         change: commit::Change,
         composition: &CanonicalComposition,
     ) -> Result<crate::cdr::commit::CommitContext, Refused> {
-        commit::context(change, &self.settings.system_id, composition.template_id()).map_err(
-            |error| {
-                Refused::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Issue::error(IssueType::Exception).diagnosing(chain(&error)),
-                )
-            },
+        commit::context(
+            change,
+            &self.settings.system_id,
+            stated_template(composition),
         )
+        .map_err(|error| {
+            Refused::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Issue::error(IssueType::Exception).diagnosing(chain(&error)),
+            )
+        })
     }
 
     /// Records the identity of a committed write that came in under `number`,

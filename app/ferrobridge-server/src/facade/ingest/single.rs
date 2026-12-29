@@ -55,6 +55,7 @@ use super::refusal::ehr_refusal;
 use super::refusal::engine_refusal;
 use super::refusal::precondition_refusal;
 use super::refusal::store_refusal;
+use super::refusal::unprocessable;
 use super::refusal::upstream_refusal;
 use super::replace::Part;
 use super::replace::Sent;
@@ -525,11 +526,7 @@ impl Ingest<'_> {
                 (version, composition.clone())
             }
             CompositionUpdateOutcome::UnprocessableEntity { body } => {
-                return Err(upstream_refusal(
-                    status::UNPROCESSABLE,
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    &body,
-                ));
+                return Err(unprocessable(&body, composition));
             }
             CompositionUpdateOutcome::PreconditionFailed { body, headers } => {
                 return Err(precondition_refusal(
