@@ -1932,7 +1932,8 @@ rows, the message is not acknowledged. Its sender sends it again:
   says what a later message changed or took away, and delete it by hand then. For a visit the
   entry names the composition the bridge follows. Keep that one, since a later transfer or
   discharge changes it alone: take over in it first what only the listed one says, such as the
-  ward, and then delete the listed one.
+  ward, and then delete the listed one. When that visit was cancelled meanwhile, delete the listed
+  one too.
 - What the first delivery did not store so is told at its field, and nothing more is done for
   it. The queue lists it as `left-out-at-first-delivery` for a part the message was stored
   without, such as an allergy the CDR refused, as `differs-from-first-delivery` for a part that
@@ -2160,7 +2161,8 @@ Later messages about such a culture:
 | A corrected name (`C`) without the antibiotics | The name changes and the antibiotics stay. The event says that they were not sent again, and the queue lists it as `organism-renamed` |
 | An organism taken back (`D`) without its antibiotics | It goes. The antibiotics stay, and each says that nobody knows its organism. The queue lists it as `organism-taken-back`. When the sub-ID comes back, it opens a new event |
 | "No growth" without a sub-ID that was final, and then an organism | Both stand, and the queue lists it as `organism-beside-final`. One that was not final keeps the report partial until the laboratory takes it back |
-| A culture without sub-IDs, and then one with them at another time (OBX-14, OBR-7), of the same tests | Both stand, with a warning (`W`) at each result, and the queue lists it as `organism-beside-earlier` with the earlier composition: the laboratory takes the earlier results back (`D`) when the two are one |
+| A culture without sub-IDs, and then one with them at another time (OBX-14, OBR-7), of the same tests | Both stand, with a warning (`W`) at each result, and the queue lists it as `organism-beside-earlier` with the earlier composition: the laboratory takes the earlier results back when the two are one: `D`, no sub-ID and the time they were sent with (OBX-14) |
+| A culture that gets sub-IDs, while an earlier result without one stands at another time and is not sent again | The culture is stored and the earlier result still stands, with a warning (`W`) and an entry `organism-beside-earlier`: the laboratory says whether it holds |
 | A correction of one result of a test that stands twice without a sub-ID | Not made, and listed as `organism-unclear` or `withdrawal-unclear`. A message that names each of them, or takes the whole culture back, is carried out |
 
 What this does not do yet:
@@ -2206,7 +2208,7 @@ and the other organism gets an event of its own. The version before keeps the cu
 In every other case the message is refused (`AE`, `organism-unclear`) and the record stays as it is, so
 a preliminary result still stands. That is so when one value differs, when a comment is new, when a Gram stain that stands
 comes again without a sub-ID, or when the sub-IDs are letters. The laboratory then takes the old results
-back (OBX-11 `D`) and sends the whole culture with sub-IDs, which can be in one message. HL7 v2.5.1
+back (OBX-11 `D`, with the OBX-14 they were sent with) and sends the whole culture with sub-IDs, which can be in one message. HL7 v2.5.1
 §7.5.5.1 says nothing of a culture that had no sub-IDs before: this is FerroBRIDGE's own design.
 
 ### Results of several lines

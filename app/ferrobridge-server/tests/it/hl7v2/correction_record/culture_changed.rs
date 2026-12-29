@@ -743,3 +743,25 @@ async fn a_culture_that_comes_again_at_the_time_of_reading_says_that_it_stands_t
     assert!(!ack.contains("in another report of this order"), "{ack}");
     Ok(())
 }
+
+#[tokio::test]
+async fn an_earlier_antibiotic_that_is_not_brought_again_is_told() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let first = [
+        (ORGANISM, "", "S. aureus", "P"),
+        (CIPRO, "", "S", "P"),
+        (OXA, "", "R", "P"),
+    ];
+    let first = timed(&culture("ORU-1", 10, &first), &["12", "12", "13"]);
+    laboratory.took(&first).await?;
+    let later = timed(&culture("ORU-2", 20, &TWO), &["12"; 4]);
+    let ack = laboratory.took(&later).await?;
+    let warned = told(&ack, "that this message does not bring")?;
+    assert!(warned.contains("|W|"), "{warned}");
+    let stored = laboratory.blocks().await?;
+    assert_eq!(2, stored.len(), "the old one still stands: {stored:?}");
+    assert!(stored.contains(&two()), "{stored:?}");
+    Ok(())
+}

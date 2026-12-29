@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 
 use ferrobridge_hl7v2::parse::Location;
 
-use super::placing::{Doubt, STANDS_ELSEWHERE};
+use super::placing::{Doubt, LEFT_ALONE, STANDS_ELSEWHERE};
 use super::read::Unit;
 use super::recorded::Row;
 use super::refusal::{Unsettled, Why};
@@ -95,10 +95,29 @@ fn is_loose(stored: &Stored) -> bool {
 }
 
 /// Returns each report of `known` that another time or specimen keeps apart from the one a message
-/// says `said` of, an order of `test`, and that holds a result without a sub-ID of a test that a
-/// new one of `units` brings for an organism, with the places of those among `units`.
+/// says `said` of, an order of `test`.
 ///
 /// A report of a specimen with another number is of another culture.
+fn apart<'r>(
+    known: &'r [Report],
+    (test, said): (&Digest, &Frame),
+) -> impl Iterator<Item = &'r Report> {
+    known.iter().filter(move |report| {
+        report.test == *test
+            && !report.frame.takes(said)
+            && !report.frame.is_of_another_specimen(said)
+    })
+}
+
+/// Returns each report of `known` that stands [`apart`] and holds a result without a sub-ID,
+/// which reads as one of the culture although the message does not bring it.
+fn left_alone<'r>(known: &'r [Report], asked: (&Digest, &Frame)) -> Vec<&'r Report> {
+    let holds_one = |report: &&Report| report.results.iter().any(is_loose);
+    apart(known, asked).filter(holds_one).collect()
+}
+
+/// Returns each report of `known` that stands [`apart`] and holds a result without a sub-ID of a
+/// test that a new one of `units` brings for an organism, with the places of those among `units`.
 fn elsewhere<'r>(
     known: &'r [Report],
     (test, said): (&Digest, &Frame),
@@ -106,12 +125,7 @@ fn elsewhere<'r>(
 ) -> Vec<(&'r Report, Vec<usize>)> {
     let results = || known.iter().flat_map(|report| &report.results);
     let is_new = |unit: &Unit| results().all(|stored| stored.what != unit.said.what);
-    let apart = known.iter().filter(|report| {
-        report.test == *test
-            && !report.frame.takes(said)
-            && !report.frame.is_of_another_specimen(said)
-    });
-    let found = apart.map(|report| {
+    let found = apart(known, (test, said)).map(|report| {
         let is_beside = |unit: &Unit| {
             let mut loose = report.results.iter().filter(|stored| is_loose(stored));
             loose.any(|stored| Some(stored.test()) == unit.kin.plain.as_ref())
@@ -166,6 +180,7 @@ impl Settling<'_> {
     ///
     /// The sender and a person are told of each, and both stand. When `is_numbered`, a part of
     /// the same culture was just found again under the sub-ID, so the rest of it is old.
+    /// An earlier one that the message does not bring still stands then, and is told of too.
     ///
     /// # Errors
     ///
@@ -188,6 +203,14 @@ impl Settling<'_> {
             let aside = (at.collect(), STANDS_ELSEWHERE);
             self.ask(report, aside, "organism-beside-earlier");
         }
+        let head = sent.iter().find(|one| is_of_organism(&one.unit));
+        if let Some(head) = head.filter(|_| is_numbered) {
+            let at = Location::segment("OBX", head.sequence()).with_field(4);
+            for report in left_alone(known, asked) {
+                let aside = (vec![at.clone()], LEFT_ALONE);
+                self.ask(report, aside, "organism-beside-earlier");
+            }
+        }
         Ok(())
     }
 
@@ -208,7 +231,7 @@ impl Settling<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{elsewhere, is_of_organism, under_one};
+    use super::{elsewhere, is_of_organism, left_alone, under_one};
     use crate::hl7v2::correction::moment::tests::{
         MONDAY, SUNDAY, TUESDAY, line, stored, with_order,
     };
@@ -437,6 +460,26 @@ mod tests {
             beside(&[(&FLAT, MONDAY)], &flat),
             "without sub-IDs each time is a result of its own"
         );
+    }
+
+    // A laboratory can leave out an antibiotic when it authorises the culture.
+    #[test]
+    fn an_earlier_result_that_is_not_brought_is_found_where_it_stands_alone() {
+        let oxacillin = [(OXA, "", "R")];
+        let numbered = [(OXA, "1", "R")];
+        with_order(SUNDAY, &lines(&FLAT, "F"), |order| {
+            let time = order.units.first().and_then(|unit| unit.measured.clone());
+            let said = Frame {
+                time,
+                ..Frame::default()
+            };
+            let found = |culture: &[Line], time: &str| {
+                left_alone(&[standing_at(culture, time)], (&order.test, &said)).len()
+            };
+            assert_eq!(1, found(&oxacillin, TUESDAY));
+            assert_eq!(0, found(&oxacillin, MONDAY), "it is in the same report");
+            assert_eq!(0, found(&numbered, TUESDAY), "it names its organism");
+        });
     }
 
     #[test]
