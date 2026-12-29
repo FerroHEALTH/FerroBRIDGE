@@ -68,14 +68,9 @@ pub(super) struct Concerning {
 }
 
 /// Returns the members of the list `name` of `held`.
-fn list<'a>(held: &'a Value, name: &str) -> &'a [Value] {
+pub(super) fn list<'a>(held: &'a Value, name: &str) -> &'a [Value] {
     let members = held.get(name).and_then(Value::as_array);
     members.unwrap_or_default()
-}
-
-/// Returns the actions of `group`.
-pub(super) fn actions(group: &Value) -> &[Value] {
-    list(group, "action")
 }
 
 /// Returns the text of the member `name` of `held`.
@@ -186,7 +181,7 @@ fn said_of(
             });
         }
     }
-    for (at, (action, named)) in actions(held).iter().zip(&group.lines).enumerate() {
+    for (at, (action, named)) in list(held, "action").iter().zip(&group.lines).enumerate() {
         let is_of_all = named.is_none_or(|named| !places.contains(&named));
         if !is_of_all && *named != Some(line) {
             continue;
@@ -215,13 +210,13 @@ fn said_of(
 /// Whether `group` says anything in words.
 fn has_words(group: &Value) -> bool {
     let is_said = |action: &Value| WORDS.iter().any(|name| text(action, name).is_some());
-    !list(group, "note").is_empty() || actions(group).iter().any(is_said)
+    !list(group, "note").is_empty() || list(group, "action").iter().any(is_said)
 }
 
 /// Returns the prefix `held`, the resource of `group`, gives the request at `line`.
 // NOTE: R4 RequestGroup.action.prefix: "A user-visible prefix for the action."
 fn prefix<'a>(held: &'a Value, group: &Group, line: usize) -> Option<&'a str> {
-    text(actions(held).get(group.position(line)?)?, "prefix")
+    text(list(held, "action").get(group.position(line)?)?, "prefix")
 }
 
 /// Returns the sentence that names the prescription of `held`, the resource of `group`, which of
@@ -346,7 +341,7 @@ pub(super) fn told_of(entries: &[Entry], entry: &Entry) -> Vec<Warning> {
             all.push(Warning::new(Loss::NotStored, of_group(entry, &path)));
         }
     }
-    for (at, action) in actions(held).iter().enumerate() {
+    for (at, action) in list(held, "action").iter().enumerate() {
         for name in WORDS.iter().filter(|name| text(action, name).is_some()) {
             let path = format!("action[{at}].{name}");
             all.push(Warning::new(Loss::InComment, of_group(entry, &path)));

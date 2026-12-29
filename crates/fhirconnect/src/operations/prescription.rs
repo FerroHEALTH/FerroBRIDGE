@@ -46,8 +46,8 @@ use crate::operations::grouped::GROUP;
 use crate::operations::grouped::Group;
 use crate::operations::grouped::Said;
 use crate::operations::grouped::WORDS;
-use crate::operations::grouped::actions;
 use crate::operations::grouped::concerning;
+use crate::operations::grouped::list;
 use crate::operations::grouped::of_group;
 use crate::operations::grouped::text;
 use crate::operations::grouped::told_of;
@@ -243,7 +243,7 @@ fn listed(entries: &[Entry], place: usize) -> Result<Group, OperationError> {
     let Some((full_url, group)) = entries.get(place) else {
         return Ok(Group { place, lines });
     };
-    for (index, action) in actions(group).iter().enumerate() {
+    for (index, action) in list(group, "action").iter().enumerate() {
         let Some(resource) = action.get("resource") else {
             lines.push(None);
             continue;
@@ -340,7 +340,7 @@ fn plain(entries: &[Entry], group: &Group) -> Result<(), OperationError> {
     }
     let modifiers = MODIFIERS.iter().filter(|name| group.get(name).is_some());
     said.extend(modifiers.map(|name| format!("{GROUP}.{name}")));
-    for (index, action) in actions(group).iter().enumerate() {
+    for (index, action) in list(group, "action").iter().enumerate() {
         let members = action.as_object().into_iter().flatten();
         let more = members.filter(|(name, _)| {
             let name = name.as_str();
