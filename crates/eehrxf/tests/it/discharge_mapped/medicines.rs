@@ -579,13 +579,17 @@ fn a_letter_of_a_cancelled_stay_is_stored_without_it() -> Result<(), Box<dyn Err
         .ok_or("the address of the stay")?;
     // A relative reference has no base in an entry that a urn names.
     let patient = format!("\"{BASE}/Patient/");
-    let by_urn = text.replace(url, urn).replace("\"Patient/", &patient);
-    for text in [text.clone(), by_urn] {
+    let relative = url.strip_prefix(&format!("{BASE}/")).ok_or("a base")?;
+    let by_urn = text
+        .replace(url, urn)
+        .replace(&format!("\"{relative}\""), &format!("\"{urn}\""))
+        .replace("\"Patient/", &patient);
+    for (text, why) in [(text.clone(), "relative"), (by_urn, "urn:uuid")] {
         let received = received(&text)?;
         let place = format!("Bundle.entry[{at}]");
         assert!(
             received.not_carried().contains(&place),
-            "{:?}",
+            "{why}: {:?}",
             received.not_carried()
         );
         let (comment, start) = read(&received)?;

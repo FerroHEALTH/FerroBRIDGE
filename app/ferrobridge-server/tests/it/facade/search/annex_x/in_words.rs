@@ -151,7 +151,7 @@ async fn a_create_warns_of_a_problem_and_a_medicine_in_words() -> Result<(), Box
         ] {
             let mut group = group_named(name)?;
             group.resource["meta"] = json!({ "profile": [group.profile] });
-            match group.resource["contained"][0].get_mut("code") {
+            match group.resource.pointer_mut("/contained/0/code") {
                 Some(medicine) => *medicine = code.clone(),
                 None => group.resource["code"] = code.clone(),
             }

@@ -171,6 +171,15 @@ fn a_panel_whose_members_are_all_left_out_is_left_out_too() -> Result<(), Box<dy
     Ok(())
 }
 
+/// A condition of a specimen.
+fn condition(name: &str) -> Value {
+    json!({"coding": [{
+        "system": "http://example.org/fhir/CodeSystem/synthetic-condition",
+        "code": "synthetic",
+        "display": name
+    }]})
+}
+
 /// The place of the specimen in the document.
 fn specimen_at(bundle: &Value) -> Result<usize, Box<dyn Error>> {
     let entries = bundle["entry"].as_array().ok_or("the entries")?;
@@ -187,7 +196,7 @@ fn with_a_specimen(status: &str, by_urn: bool) -> Result<Value, Box<dyn Error>> 
     let place = specimen_at(&bundle)?;
     let specimen = &mut bundle["entry"][place]["resource"];
     specimen["status"] = json!(status);
-    specimen["condition"] = json!([{"text": "Synthetic haemolysis"}]);
+    specimen["condition"] = json!([condition("Synthetic haemolysis")]);
     if !by_urn {
         return Ok(bundle);
     }
@@ -279,7 +288,7 @@ fn of_two_specimens_the_unsatisfactory_one_alone_says_so() -> Result<(), Box<dyn
     second["fullUrl"] = json!(format!("{BASE}/Specimen/synthetic-second"));
     second["resource"]["id"] = json!("synthetic-second");
     second["resource"]["status"] = json!("available");
-    second["resource"]["condition"] = json!([{"text": "Synthetic clear"}]);
+    second["resource"]["condition"] = json!([condition("Synthetic clear")]);
     let entries = bundle["entry"].as_array_mut().ok_or("the entries")?;
     entries.push(second);
     for entry in entries.iter_mut() {

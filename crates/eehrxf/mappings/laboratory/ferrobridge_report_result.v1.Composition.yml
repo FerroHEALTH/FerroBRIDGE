@@ -216,8 +216,12 @@ mappings:
             value: "appended"
           - path: "value"
             value: "Appended"
+      # A report that is cancelled is stored for this row alone, so the row names what it stores.
       - name: "cancelledReport"
         unidirectional: "fhir->openehr"
+        fhir:
+          - path: "status"
+            value: "cancelled"
         fhirCondition:
           targetRoot: "$fhirRoot"
           targetAttribute: "status"
