@@ -24,7 +24,9 @@ fn url(place: usize) -> String {
 
 /// The reference to the patient of `document`.
 fn patient(document: &Value) -> Value {
-    document["entry"][0]["resource"]["subject"].clone()
+    let entries = document["entry"].as_array().into_iter().flatten();
+    let mut patients = entries.filter(|entry| entry["resource"]["resourceType"] == "Patient");
+    json!({"reference": patients.next().map(|entry| entry["fullUrl"].clone())})
 }
 
 /// The lines of the comment, and each path of the answer with the words of its issue.
@@ -250,12 +252,14 @@ fn a_medicine_inside_an_order_loses_no_element_in_silence() -> Result<(), Box<dy
 fn a_diagnosis_without_an_id_is_not_told_as_missing() -> Result<(), Box<dyn Error>> {
     let (_, issues) = told(
         |document| {
+            let subject = patient(document);
             let mut addresses = Vec::new();
             for entry in document["entry"].as_array_mut().into_iter().flatten() {
                 if entry["resource"]["resourceType"] == "Condition"
                     && let Some(resource) = entry["resource"].as_object_mut()
                 {
                     resource.remove("id");
+                    resource.insert(String::from("subject"), subject.clone());
                     addresses.extend(entry["fullUrl"].as_str().map(str::to_owned));
                 }
             }

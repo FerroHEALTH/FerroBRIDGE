@@ -82,6 +82,7 @@ fn a_measurement_is_stored_with_the_places_it_was_sent_with() -> Result<(), Box<
         assert_eq!(
             super::left(&kept)?,
             [
+                "DiagnosticReport.code",
                 "DiagnosticReport.status",
                 "Observation.category[0]",
                 "Observation.status"

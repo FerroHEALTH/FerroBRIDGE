@@ -100,7 +100,7 @@ fn the_hospital_and_the_ward_of_the_stay_are_in_the_context() -> Result<(), Box<
     assert_eq!(context["location"], "Synthetic Ward A3", "{context}");
     let told = told(&received)?;
     assert!(
-        told.contains(&String::from("Organization.telecom")),
+        told.contains(&String::from("Organization.telecom[0]")),
         "{told:?}"
     );
     assert!(

@@ -80,11 +80,11 @@ fn a_received_discharge_report_maps_into_one_composition_that_keeps_it()
     assert_eq!(
         named,
         [
-            ("a statement of who made the document", "Bundle.entry[5]"),
             (
                 "a hospital, department or other organisation",
                 "Bundle.entry[2]"
             ),
+            ("a statement of who made the document", "Bundle.entry[5]"),
         ],
         "the author's organisation and the provenance"
     );

@@ -73,6 +73,7 @@ fn a_doubt_comes_back_with_each_value_and_stays_the_same() -> Result<(), Box<dyn
             &["FEV1", "FVC"],
             &["Post bronchodilator"],
             &[
+                "DiagnosticReport.code",
                 "DiagnosticReport.status",
                 "Observation.category[0]",
                 "Observation.status",
@@ -215,10 +216,13 @@ fn two_volumes_whose_notes_differ_are_left_out_and_named() -> Result<(), Box<dyn
         ] {
             assert!(!held.contains(gone), "{first:?}, {second:?}: {held}");
         }
-        let named = kept.not_carried().iter();
+        let issues = &kept.outcome().ok_or("the outcome")?.issue;
+        let named = issues
+            .iter()
+            .filter_map(|issue| issue.details.as_ref()?.text.as_ref()?.value.as_deref());
         assert_eq!(
             named
-                .filter(|path| path.starts_with("Bundle.entry["))
+                .filter(|text| text.starts_with("the resource is left out of the composition"))
                 .count(),
             2,
             "{first:?}, {second:?}: {:?}",

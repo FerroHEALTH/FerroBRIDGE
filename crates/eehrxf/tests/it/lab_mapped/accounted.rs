@@ -29,7 +29,7 @@ use super::{
 };
 
 /// What the template holds of no laboratory document: its header, and what repeats elsewhere.
-const HEADER: [&str; 15] = [
+const HEADER: [&str; 14] = [
     "Composition.author[0]",
     "Composition.author[1]",
     "Composition.date",
@@ -38,7 +38,6 @@ const HEADER: [&str; 15] = [
     "Composition.status",
     "Composition.title",
     "Composition.type",
-    "DiagnosticReport.basedOn[0].type",
     "DiagnosticReport.extension[0]",
     "DiagnosticReport.identifier[0].system",
     "DiagnosticReport.identifier[1]",
@@ -73,7 +72,11 @@ fn not_carried(result: &Value, report: &Value) -> Result<Vec<String>, Box<dyn Er
         })
         .filter_map(|issue| issue["expression"][0].as_str());
     let left = crate::support::beside_the_header(paths, &HEADER)?;
-    Ok(left.into_iter().map(String::from).collect())
+    // The type of an order whose number is stored.
+    let left = left
+        .into_iter()
+        .filter(|path| *path != "DiagnosticReport.basedOn[0].type");
+    Ok(left.map(String::from).collect())
 }
 
 /// Returns the `DV_QUANTITY` of the canonical composition `value` whose
@@ -393,7 +396,11 @@ fn elements(
         .collect();
     assert_eq!(entries, authors, "the authors, and no other entry");
     let left = crate::support::beside_the_header(elements, &HEADER)?;
-    Ok(left)
+    // The type of an order whose number is stored.
+    let left = left
+        .into_iter()
+        .filter(|path| *path != "DiagnosticReport.basedOn[0].type");
+    Ok(left.collect())
 }
 
 // NOTE: RM Release 1.1.0, Common IM, FEEDER_AUDIT_DETAILS.other_details carries "any custom
@@ -508,7 +515,8 @@ fn a_reference_range_text_is_named_in_the_comment_the_reader_sees_and_the_compos
         "{device}"
     );
     assert!(
-        organisation.ends_with(" (Organization: Synthetic operator)"),
+        organisation
+            .starts_with("a hospital, department or other organisation: Synthetic operator ["),
         "{organisation}"
     );
     WebTemplateIndex::build(&TemplateSource::opt14(LAB_TEMPLATE)?)?.accept(canonical)?;

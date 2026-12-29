@@ -164,16 +164,10 @@ fn a_hospital_course_and_a_severity_are_declared_not_carried() -> Result<(), Box
         "the hospital course once, each entry element the project does not read, and nothing \
          the project carries: {issues:?}"
     );
-    for (element, rule) in [
-        ("Condition.severity", "severity"),
-        ("Condition", "certainty"),
-    ] {
-        assert!(
-            issues.iter().any(|(path, text)| path == element
-                && text.contains(&format!("the mapping {rule} did not run"))),
-            "the rule with no FHIR-to-openEHR direction stays declared apart: {issues:?}"
-        );
-    }
+    assert!(
+        !issues.iter().any(|(_, text)| text.contains("did not run")),
+        "no sentence is about a rule of the mapping: {issues:?}"
+    );
     for code in ["11535-2", "10185-7", "75311-1"] {
         let mapped = format!("Composition.section[{}]", section(&document, code)?);
         assert!(

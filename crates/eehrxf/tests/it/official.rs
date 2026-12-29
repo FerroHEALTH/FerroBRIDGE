@@ -174,7 +174,7 @@ fn told(received: &ReceivedComposition) -> Vec<Told> {
                     parts.split(", ").map(|part| Told {
                         place: None,
                         path: String::from(part),
-                        whole: false,
+                        whole: true,
                     })
                 });
             let paths = (issue.expression.iter()).filter_map(|path| path.value.clone());
@@ -250,9 +250,9 @@ fn is_a_function(path: &str, resource: &Value, composition: &Value) -> bool {
         })
 }
 
-/// Whether `path`, as the JSON writes it, is one type of the choice element `named`:
-/// `Condition.onsetDateTime` is `Condition.onset` (R4 json.html, Choice of data types).
-fn is_a_choice_of(path: &str, named: &str) -> bool {
+/// `path` with its choice element named without its type: `Condition.onsetDateTime` is
+/// `Condition.onset` (R4 json.html, Choice of data types).
+fn unchosen(path: &str) -> String {
     const CHOICES: [&str; 7] = [
         "abatement",
         "effective",
@@ -262,12 +262,18 @@ fn is_a_choice_of(path: &str, named: &str) -> bool {
         "performed",
         "value",
     ];
-    named
-        .split_once('.')
-        .is_some_and(|(_, element)| CHOICES.contains(&element))
-        && path
-            .strip_prefix(named)
+    let mut steps = path.splitn(3, '.');
+    let (Some(kind), Some(element)) = (steps.next(), steps.next()) else {
+        return String::from(path);
+    };
+    let is_typed = |name: &&&str| {
+        element
+            .strip_prefix(**name)
             .is_some_and(|rest| rest.starts_with(|first: char| first.is_ascii_uppercase()))
+    };
+    let element = CHOICES.iter().find(is_typed).map_or(element, |name| *name);
+    let rest = steps.next().map(|rest| format!(".{rest}"));
+    format!("{kind}.{element}{}", rest.unwrap_or_default())
 }
 
 /// What `document` loses on its way through `mapping`, one line each.
@@ -335,9 +341,8 @@ fn lines(name: &str, text: &str, mapping: &Mapping) -> Result<Vec<String>, Box<d
             if missing > 0 && !is_stored {
                 let is_told = whole
                     || plainly.iter().any(|(one, whole)| {
-                        path == *one
-                            || (*whole && path.starts_with(&format!("{one}.")))
-                            || is_a_choice_of(&path, one)
+                        let path = &unchosen(&path);
+                        path == one || (*whole && path.starts_with(&format!("{one}.")))
                     });
                 let total = lost.entry((path, is_told)).or_default();
                 *total = total.saturating_add(missing);

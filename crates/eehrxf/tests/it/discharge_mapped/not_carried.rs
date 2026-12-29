@@ -324,6 +324,7 @@ fn a_date_of_an_entry_that_is_not_stored_is_named() -> Result<(), Box<dyn Error>
         })
         .ok_or("the subject")?;
     // Neither is in a section, so no mapping reads it.
+    let first = entries.len();
     entries.push(serde_json::json!({
         "fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-000000003631",
         "resource": {
@@ -345,13 +346,10 @@ fn a_date_of_an_entry_that_is_not_stored_is_named() -> Result<(), Box<dyn Error>
         }
     }));
     let composition = received(&serde_json::to_string(&document)?)?;
-    for path in [
-        "Condition.onset",
-        "Condition.abatement",
-        "Procedure.performed",
-    ] {
+    // Each is told whole, its dates with it.
+    for path in [first, first + 1].map(|place| format!("Bundle.entry[{place}]")) {
         assert!(
-            composition.not_carried().iter().any(|held| held == path),
+            composition.not_carried().contains(&path),
             "{path}: {:?}",
             composition.not_carried()
         );
