@@ -71,6 +71,7 @@ pub struct Mapping {
     files: Vec<String>,
     accounted: &'static [&'static str],
     followed: &'static [&'static str],
+    stopped: Option<&'static str>,
     note: Option<Note>,
     set: MappingSet,
     contexts: Vec<MappingName>,
@@ -208,6 +209,7 @@ impl Mapping {
             files,
             accounted: shipped.map_or(&[], Project::accounted),
             followed: shipped.map_or(&[], Project::followed),
+            stopped: shipped.and_then(Project::stopped),
             note,
             set: set.clone(),
             contexts: names,
@@ -301,10 +303,13 @@ impl Mapping {
         self.accounted
     }
 
-    /// Returns the accounted elements whose references the shipped project
-    /// follows ([`Project::followed`]).
+    /// Returns the accounted references the project follows (`Project::followed`).
     pub(crate) const fn followed(&self) -> &'static [&'static str] {
         self.followed
+    }
+
+    pub(crate) const fn stopped(&self) -> Option<&'static str> {
+        self.stopped
     }
 
     /// Returns how many compiled context mappings the mapping holds.

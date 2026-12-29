@@ -48,6 +48,7 @@ mod left_out;
 pub mod openehr;
 pub mod reference;
 mod references;
+mod stopped;
 pub(crate) mod strict;
 pub mod validation;
 

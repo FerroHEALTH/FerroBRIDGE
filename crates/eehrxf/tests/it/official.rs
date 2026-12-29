@@ -411,10 +411,27 @@ fn each_medicine_device_and_result_that_is_not_stored_is_named() -> Result<(), B
         if kind == "Medication" {
             medicines += 1;
             let name = entry["resource"]["code"]["text"].as_str().ok_or("a name")?;
-            if !comment.contains(&format!("(Medication: {name})")) {
-                return Err(format!("the comment does not name {name}: {comment}").into());
+            let said = "in the list of medicines stopped before this document was written)";
+            for kind in [
+                "Medication: {}, ",
+                "MedicationStatement: {}, status active, ",
+            ] {
+                let opening = kind.replace("{}", name);
+                let one = comment.split("; ").find(|one| one.contains(&opening));
+                if !one.is_some_and(|one| one.contains(said)) {
+                    return Err(format!("{opening} is not said to be stopped: {comment}").into());
+                }
             }
         }
+    }
+    let issues = &received.outcome().ok_or("the outcome")?.issue;
+    let stopped = (issues.iter())
+        .filter_map(|issue| issue.details.as_ref()?.text.as_ref()?.value.as_deref())
+        .filter(|text| text.starts_with("a medicine the document lists as stopped"))
+        .count();
+    // Three statements, three dispenses and the three medicines they name.
+    if stopped != 9 {
+        return Err(format!("{stopped} medicines are told as stopped").into());
     }
     if medicines != 3
         || composition["content"]

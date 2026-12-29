@@ -38,6 +38,7 @@ pub const ALLERGY: Project = Project {
     slices: &[],
     parents: &[],
     note: None,
+    stopped: None,
 };
 
 /// The project of a laboratory report that came in over HL7 v2.
@@ -102,6 +103,7 @@ pub const LABORATORY: Project = Project {
     slices: &[],
     parents: &[],
     note: None,
+    stopped: None,
 };
 
 /// The project of a document that came in over HL7 v2.
@@ -130,6 +132,7 @@ pub const DOCUMENT: Project = Project {
     slices: &[],
     parents: &[],
     note: None,
+    stopped: None,
 };
 
 /// The project of a vaccination that came in over HL7 v2.
@@ -161,6 +164,7 @@ pub const VACCINATION: Project = Project {
     slices: &[],
     parents: &[],
     note: None,
+    stopped: None,
 };
 
 /// The project of a visit that the ADT messages of an HL7 v2 sender tell of.
@@ -189,4 +193,5 @@ pub const VISIT: Project = Project {
     slices: &[],
     parents: &[],
     note: None,
+    stopped: None,
 };

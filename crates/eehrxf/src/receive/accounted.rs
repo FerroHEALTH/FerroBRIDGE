@@ -43,6 +43,7 @@ use fhirconnect::operations::issues::WARNING;
 use fhirconnect::operations::issues::issue;
 
 use crate::receive::reference::{self, Target};
+use crate::receive::stopped;
 
 /// The `IssueType` code of an element the composition does not carry
 /// (<https://hl7.org/fhir/R4/valueset-issue-type.html>), the code the engine
@@ -52,6 +53,9 @@ const INCOMPLETE: &str = "incomplete";
 /// The sentence every issue carries.
 const NOT_CARRIED: &str = "the element is carried into no structured element of the \
                            composition; the composition's original content keeps it";
+
+/// What a medicine is called that stands in the section of the stopped ones.
+const STOPPED: &str = "a medicine the document lists as stopped before it was written";
 
 /// What the answer says of the patient a document states.
 const OF_THE_PATIENT: &str = "the record is about the patient of its EHR, so what the document \
@@ -116,7 +120,8 @@ const UNSAID: [&str; 7] = [
 /// Each `accounted` entry is a FHIRPath of element names rooted at a resource
 /// type (`Observation.referenceRange`), a choice element by its name without a type
 /// (`Condition.onset`), one type of it as the JSON writes it (`Observation.effectivePeriod`),
-/// or [`ENTRY`]. An entry `told` names was declared before. An
+/// or [`ENTRY`]. An entry `told` names was declared before, and `stopped` is the code of the
+/// section of the medicines that were stopped. An
 /// instance is reported at the shallowest path below which no read lies, so
 /// a range no mapping read is one issue and a range whose bounds were read
 /// reports only what of it was not.
@@ -126,6 +131,7 @@ pub(super) fn not_carried(
     followed: &[&str],
     reads: &[Location],
     told: &[String],
+    stopped: Option<&str>,
 ) -> Vec<OperationOutcomeIssue> {
     let mut issues = Vec::new();
     let Some(Value::Array(entries)) = document.get("entry") else {
@@ -181,7 +187,8 @@ pub(super) fn not_carried(
         }
     }
     if accounted.contains(&ENTRY) {
-        resolved.entries_left(accounted, reads, told, &mut issues);
+        let stopped = stopped.map_or_default(|code| stopped::places(&resolved.entries, code));
+        resolved.entries_left(accounted, reads, (told, &stopped), &mut issues);
     }
     issues
 }
@@ -308,12 +315,12 @@ impl<'d> Resolved<'d> {
     /// of its resource, or else with each element it did not read.
     ///
     /// An entry `told` names, and one of a type `accounted` names elements of that the run read,
-    /// is declared already.
+    /// is declared already. A medicine at a place of `stopped` is called one that was stopped.
     fn entries_left(
         &self,
         accounted: &[&str],
         reads: &[Location],
-        told: &[String],
+        (told, stopped): (&[String], &BTreeSet<usize>),
         issues: &mut Vec<OperationOutcomeIssue>,
     ) {
         let parties = self.parties(reads);
@@ -327,10 +334,14 @@ impl<'d> Resolved<'d> {
             }
             let is_party = parties.contains(&index);
             if !is_party && !self.is_read(index) {
-                let text = format!(
-                    "{}: the {kind} of this entry is carried into no structured element of the \
-                     composition; the composition's original content keeps it",
+                let called = if stopped.contains(&index) {
+                    STOPPED
+                } else {
                     called(kind)
+                };
+                let text = format!(
+                    "{called}: the {kind} of this entry is carried into no structured element of the \
+                     composition; the composition's original content keeps it"
                 );
                 let mut declared = issue(WARNING, INCOMPLETE, &text);
                 declared.expression = vec![primitives::String::from(place)];

@@ -258,6 +258,7 @@ impl Mapping {
             self.followed(),
             transformed.reads(),
             &named,
+            self.stopped(),
         );
         let of_the_patient = accounted::of_the_patient(&received, transformed.reads());
         let overruled = overruled(transformed.warnings());
@@ -298,7 +299,7 @@ impl Mapping {
         if let Some(note) = self.note()
             && !lost.is_empty()
         {
-            let text = commented(&left_out, &lost, &received);
+            let text = commented(&left_out, &lost, &received, self.stopped());
             comment(&mut composition, &note, &text)?;
         }
         let canonical = serde_json::to_string(&composition)

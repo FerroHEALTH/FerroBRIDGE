@@ -349,7 +349,7 @@ fn state(path: &str, resource: &Object) -> String {
 
 /// Returns the text of a `CodeableConcept`, or else the display or the code of
 /// each of its codings, `None` when it holds none.
-fn concept(held: &Value) -> Option<String> {
+pub(super) fn concept(held: &Value) -> Option<String> {
     if let Some(text) = held.get("text").and_then(Value::as_str) {
         return Some(text.to_owned());
     }

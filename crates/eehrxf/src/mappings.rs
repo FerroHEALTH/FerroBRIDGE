@@ -45,6 +45,7 @@ pub struct Project {
     slices: &'static [(&'static str, &'static str)],
     parents: &'static [&'static str],
     note: Option<Note>,
+    stopped: Option<&'static str>,
 }
 
 /// One element of an entry a project maps that the project carries into no
@@ -220,6 +221,12 @@ impl Project {
         self.followed
     }
 
+    /// Returns the LOINC code of the section that lists the medicines stopped before the document
+    /// was written, when the project's guide has one.
+    pub(crate) const fn stopped(&self) -> Option<&'static str> {
+        self.stopped
+    }
+
     /// Returns each element of an entry the project maps that it carries into
     /// no FHIR element, the elements a run declares when a composition holds
     /// them. A project that lists none still declares each element its run
@@ -343,6 +350,7 @@ pub const MPD: Project = Project {
     slices: &[],
     parents: &[],
     note: None,
+    stopped: None,
 };
 
 /// The Comment (`at0007`, `DV_TEXT`) in the `other_context` tree of
@@ -390,6 +398,7 @@ pub const IMAGING: Project = Project {
     slices: &[],
     parents: &[],
     note: Some(REPORT_RESULT_COMMENT),
+    stopped: None,
 };
 
 /// The HL7 Europe Laboratory Report 2.1.0 project.
@@ -455,6 +464,7 @@ pub const LABORATORY: Project = Project {
     // systems wrote under KDS_Laborbericht, which the template the project maps over specialises.
     parents: &["KDS_Laborbericht"],
     note: Some(REPORT_RESULT_COMMENT),
+    stopped: None,
 };
 
 /// The HL7 Europe Patient Summary 1.0.0-ballot project.
@@ -539,6 +549,7 @@ pub const EPS: Project = Project {
     slices: &[],
     parents: &[],
     note: None,
+    stopped: None,
 };
 
 /// The HL7 Europe Hospital Discharge Report 1.0.0 project.
@@ -641,6 +652,9 @@ pub const HDR: Project = Project {
         element_name: "Comment",
         slice: Some("sectionHospitalCourse"),
     }),
+    // NOTE: HDR 1.0.0 composition-eu-hdr, sectionPharmacotherapy: "Drug treatment discontinued before
+    // discharge".
+    stopped: Some("87232-5"),
 };
 
 /// FerroBRIDGE's medical test report project, the non-laboratory reports of
@@ -671,6 +685,7 @@ pub const TEST_REPORT: Project = Project {
     slices: &[],
     parents: &[],
     note: Some(REPORT_RESULT_COMMENT),
+    stopped: None,
 };
 
 /// The draft `EEHRxF` Annex X project: the common data groups served as
@@ -865,6 +880,7 @@ pub const ANNEX_X: Project = Project {
     slices: &[],
     parents: &[],
     note: None,
+    stopped: None,
 };
 
 /// The MyHealth@EU Vaccination 10.0.0-preview project.
@@ -911,6 +927,7 @@ pub const EUVAC: Project = Project {
     slices: &[(left_out::VACCINATION_ENTRY, "immunisations")],
     parents: &[],
     note: None,
+    stopped: None,
 };
 
 /// Every project the enabled features ship.
