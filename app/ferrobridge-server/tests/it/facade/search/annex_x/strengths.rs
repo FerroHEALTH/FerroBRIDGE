@@ -37,7 +37,7 @@ fn named(words: &str, codes: &[(&str, &str)]) -> Value {
     json!({"coding": codings, "text": words})
 }
 
-/// Gives the medicine of the order `node` its words and its codes. CKM medication_order.v3 at0070
+/// Gives the medicine of the order `node` its words and its codes. CKM `medication_order.v3` at0070
 /// is "Medication item".
 fn rename(node: &mut Value, words: &str, codes: &[(&str, &str)]) -> bool {
     let phrase = |(system, code): &(&str, &str)| {
