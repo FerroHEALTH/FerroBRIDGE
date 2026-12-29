@@ -383,7 +383,7 @@ async fn an_update_over_fhir_leaves_the_observer_of_what_it_does_not_change()
 
 /// The composer of a report can be its only observer, and is assumed to have reported what its entry
 /// holds (openEHR RM EHR IM, `ENTRY.provider`). A value that a client changed is not hers, also when
-/// the laboratory then sends that value and names nobody.
+/// the laboratory then corrects it and names nobody.
 #[tokio::test]
 async fn a_value_a_client_changed_never_stands_under_the_observer_before()
 -> Result<(), Box<dyn Error>> {
@@ -407,7 +407,8 @@ async fn a_value_a_client_changed_never_stands_under_the_observer_before()
             control: "ORU-2",
             minute: 20,
             observer: "",
-            ..one(&[(POTASSIUM, "4.5", "F")])
+            status: "C",
+            ..one(&[(POTASSIUM, "4.6", "C")])
         })
         .await?;
     is_nobodys(laboratory.provided().await?);
