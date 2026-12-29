@@ -26,6 +26,7 @@
 //! and a set of HL7 v3 `Confidentiality` levels that is not every level up to
 //! one, which a `securityLabel` stands for.
 
+use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::base_types::identification::party_ref::PartyRef;
@@ -63,6 +64,8 @@ pub struct ExportContext {
     /// When the `EHR_ACCESS` version was committed, R4 `dateTime` ("the
     /// time that this statement was made or derived").
     pub stated: String,
+    /// The moment of the answer, before which a directive has ended or not.
+    pub now: Timestamp,
 }
 
 /// Writes each of `directives` as one `Consent` of `release`.

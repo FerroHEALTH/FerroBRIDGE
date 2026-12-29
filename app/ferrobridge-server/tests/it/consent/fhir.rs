@@ -67,9 +67,13 @@ fn export_context() -> ExportContext {
             ..Ref::default()
         },
         controller: None,
-        stated: "2026-11-14T10:00:00Z".to_owned(),
+        stated: NOW.to_owned(),
+        now: NOW.parse().expect("an instant"),
     }
 }
+
+/// The moment every export of these cases is made at.
+const NOW: &str = "2026-11-14T10:00:00Z";
 
 pub(crate) fn vendored(release: Release, name: &str) -> Vec<u8> {
     let dir = match release {
@@ -306,6 +310,39 @@ fn full(kind: DirectiveKind, effect: Effect) -> AccessDirective {
     d.exceptions = list(vec![x]);
     d.instructed = Some(dv_date_time_text("2026-03-04T05:06:07Z".to_owned()));
     d
+}
+
+// FHIR R4 consent.html, `Consent.status`: a consent that ended is `inactive`, "terminated or
+// replaced", whatever its provision says.
+#[test]
+fn a_consent_that_ended_is_inactive() {
+    for (end, status) in [
+        (Some("2026-11-14T09:59:59Z"), "inactive"),
+        (Some("2026-11-14T10:59:59+01:00"), "inactive"),
+        (Some("2026-11-14T10:00:01Z"), "active"),
+        (Some("2026-11-13"), "inactive"),
+        (Some("2026-11-14"), "active"),
+        (None, "active"),
+    ] {
+        let mut whole = directive(DirectiveKind::Consent, Effect::Permit);
+        whole.time_validity = Some(interval(None, end.map(str::to_owned)));
+        let mut scoped = full(DirectiveKind::Consent, Effect::Permit);
+        scoped.time_validity = whole.time_validity.clone();
+        for release in [Release::R4, Release::R5] {
+            let written = export(release, &[whole.clone(), scoped.clone()], &export_context());
+            for document in written.expect("both have a form") {
+                assert_eq!(status, document.status, "{release:?} until {end:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_consent_that_did_not_begin_yet_is_active() {
+    let mut later = directive(DirectiveKind::Consent, Effect::Permit);
+    later.time_validity = Some(interval(Some("2027-01-01T00:00:00Z".to_owned()), None));
+    let written = export(Release::R4, &[later], &export_context()).expect("it has a form");
+    assert_eq!("active", written[0].status);
 }
 
 #[test]

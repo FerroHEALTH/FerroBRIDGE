@@ -636,6 +636,7 @@ pub async fn export_context(
         subject,
         controller: policy.map(|policy| policy.controller.clone()),
         stated,
+        now: jiff::Timestamp::now(),
     })
 }
 
