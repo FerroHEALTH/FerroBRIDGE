@@ -1,1 +1,0 @@
-- A file whose type the sender writes as `AP^PDF` is still refused, and the answer and the failures queue now say why: ED.2 and ED.3 name no media type, and `media_types` in the source of the sender can. An unknown encoding and a file that does not decode are named as well.
