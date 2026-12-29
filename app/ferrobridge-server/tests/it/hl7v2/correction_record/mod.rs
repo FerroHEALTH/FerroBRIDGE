@@ -52,7 +52,7 @@ use std::sync::Arc;
 
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
-use ferrobridge_server::facade::{Facade, Settings, programs};
+use ferrobridge_server::facade::{Facade, Settings, programs, search};
 use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::store::{MemoryStore, Store};
@@ -279,6 +279,7 @@ impl Laboratory {
         let templates =
             programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
         let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
+        let catalog = search::load(std::path::Path::new(MAPPING), &compiled)?;
         let (pix, subject) = crate::support::per_identifier(&[]).await;
         let (names, term) = super::terminology_stub().await;
         let facade = Facade::new(
@@ -296,7 +297,11 @@ impl Laboratory {
                 custodian: crate::facade::custodian(),
             },
         );
-        let facade = Arc::new(facade.with_translator(Translator::new(Some(term))));
+        let facade = Arc::new(
+            facade
+                .with_translator(Translator::new(Some(term)))
+                .with_search(catalog, search::Limits::default()),
+        );
         let (serving, source) = Self::serve(Arc::clone(&facade), failures).await?;
         Ok(Some(Self {
             cdr,

@@ -544,7 +544,7 @@ async fn a_diagnosis_of_which_the_name_or_one_code_is_corrected_is_the_same_one(
     let coded = |icd: &str, words: &str| {
         let icd = json!({ "system": "http://hl7.org/fhir/sid/icd-10", "code": icd });
         let mut code = concept("44054006");
-        code["coding"][1] = icd;
+        code["coding"] = json!([code["coding"][0], icd]);
         code["text"] = json!(words);
         code
     };
