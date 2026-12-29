@@ -135,6 +135,9 @@ pub struct Stored {
     /// an earlier release.
     #[serde(default)]
     pub own_time: Option<Measured>,
+    /// The version of the composition it was last set in, `None` in a row of an earlier release.
+    #[serde(default)]
+    pub set_in: Option<String>,
     /// The `uid` of each node of the composition that holds it; empty for a
     /// result that has a composition to itself.
     pub nodes: Vec<String>,
@@ -757,6 +760,7 @@ mod tests {
             of_one_device: true,
             block: None,
             own_time: None,
+            set_in: None,
             nodes: vec![(*test).to_owned()],
         };
         ResultRecord {

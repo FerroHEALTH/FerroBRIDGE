@@ -12,6 +12,7 @@
 //! our own design.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Location, Message};
@@ -27,6 +28,7 @@ use super::plan::{self, Plan, Refusal};
 use super::prior::{self, Prior};
 use super::read::{self, Edit, NoVisit, Trigger, Unreadable};
 use crate::cdr::CdrClient;
+use crate::cdr::held::Stored;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::emit;
@@ -583,9 +585,11 @@ pub async fn due(
         }
         Plan::Change { edits, next } => {
             let (id, binding) = bound(facade, encounter.as_deref()).await?;
-            let whole = changed((facade, client), message, (&told, &id, &binding), &edits).await?;
+            let changed = changed((facade, client), message, (&told, &id, &binding), &edits);
+            let (whole, standing) = changed.await?;
             replace(bundle, position, whole);
-            due.update = Some((position, Update { id, binding }));
+            let update = Update::new(id, binding, Some(Arc::new(standing)));
+            due.update = Some((position, update));
             due.next = Some(next);
         }
         Plan::Withdraw { next } => {
@@ -689,20 +693,20 @@ pub(super) async fn bound(
     Ok((id, binding.ok_or(Fault::Gone)?))
 }
 
-/// Returns the stored `Encounter` at `binding` with `edits` applied.
+/// Returns the stored `Encounter` at `binding` with `edits` applied, and the version of the
+/// composition it was read from.
 async fn changed(
     (facade, client): (&Facade, &CdrClient),
     message: &Message,
     (told, id, binding): (&Value, &FhirResourceId, &CompositionBinding),
     edits: &BTreeMap<VisitField, Edit>,
-) -> Result<Value, Fault> {
+) -> Result<(Value, Stored), Fault> {
     let held = Held::of((id, binding))?;
-    let (version, composition) = facade
-        .ingest(client.clone())
-        .latest(&held.ehr_id, &held.container)
-        .await
-        .map_err(gone)?;
-    let standing = emit::resources_of(facade, client, &held.ehr_id, &version, &composition)
+    let ingest = facade.ingest(client.clone());
+    let stored = ingest.finished(&held.ehr_id, &held.container).await;
+    let stored = stored.map_err(gone)?.ok_or(Fault::Gone)?;
+    let (version, composition) = (&stored.uid, &stored.composition);
+    let standing = emit::resources_of(facade, client, &held.ehr_id, version, composition)
         .await
         .map_err(Fault::Record)?
         .into_iter()
@@ -711,10 +715,11 @@ async fn changed(
     let mut standing = standing.body;
     standing.insert(
         String::from("participant"),
-        encounter::clinicians(&composition),
+        encounter::clinicians(composition),
     );
     let standing = Value::Object(standing);
-    Ok(encounter::merged(message, (told, Some(&standing)), edits))
+    let whole = encounter::merged(message, (told, Some(&standing)), edits);
+    Ok((whole, stored))
 }
 
 /// Returns the fault of a composition the CDR did not answer: a deleted or an

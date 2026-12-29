@@ -216,7 +216,10 @@ fn place(
         if !moves {
             return Ok(stays);
         }
-        if matches!(plan, Some(Plan::Kept | Plan::Older)) || stored.nodes.is_empty() {
+        // The node of the message would take the place of what somebody else wrote.
+        if matches!(plan, Some(Plan::Kept | Plan::Overwritten | Plan::Older))
+            || stored.nodes.is_empty()
+        {
             return Err(Doubt::Unplaced);
         }
         return Ok(with_organism(report, planned, sent)?.unwrap_or(stays));

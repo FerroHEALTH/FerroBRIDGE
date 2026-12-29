@@ -37,6 +37,11 @@ pub(super) type Place = Option<Box<dyn ihe_atna::balp::Reserved>>;
 /// How the failures queue says that something listed as not stored is stored.
 const STORED: &str = "a later message brought it, and the record holds it now";
 
+/// How often a message is settled again when what it was judged on changed meanwhile.
+// NOTE: no specification governs this: our own design; one that is refused still has to be sent
+// again.
+const TRIED_AGAIN: usize = 2;
+
 /// What one message committed, as its import record names it.
 pub(super) struct Stored<'a> {
     /// The EHR.
@@ -442,8 +447,9 @@ impl Face {
     }
 
     /// Attempts to commit the message `of_ready` through an ingest `made` for each
-    /// question, and once more when another message made the record of the patient meanwhile,
-    /// or its registration arrived.
+    /// question, up to [`TRIED_AGAIN`] times more when another message made the record of the
+    /// patient meanwhile or somebody else changed what this one changes, and once more when the
+    /// registration of the patient arrived.
     ///
     /// # Errors
     ///
@@ -457,8 +463,11 @@ impl Face {
         let ready = of_ready.1;
         let attempt = || Box::pin(self.attempt(made, of_ready, routed));
         let mut tried = attempt().await;
-        if cause_of(&tried) == Some(Cause::TakenOver) {
-            // Another message made the record of the patient meanwhile, so it is settled again.
+        for _ in 0..TRIED_AGAIN {
+            let cause = cause_of(&tried);
+            if !matches!(cause, Some(Cause::TakenOver | Cause::ChangedSince)) {
+                break;
+            }
             self.let_go(&mut tried, ready).await;
             tried = attempt().await;
         }
@@ -484,8 +493,8 @@ impl Face {
         if let Ok(attempt) = tried {
             attempt.results.release();
             attempt.known.release();
-            ready.underway.release(Ended::Nothing).await;
         }
+        ready.underway.release(Ended::Nothing).await;
     }
 
     /// Settles what the results of a message do and commits it, through an

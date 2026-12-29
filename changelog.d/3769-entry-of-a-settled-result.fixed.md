@@ -1,0 +1,1 @@
+- **The failures queue closes `changed-result-stands` and `changed-result-unclear` by itself** once the laboratory corrects the result or confirms the value that stands. An entry about another result of the report stays open (#3769).

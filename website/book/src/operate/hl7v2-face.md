@@ -2629,6 +2629,63 @@ it out of the record:
 | The message that brought the result, again | Nothing is stored, and the `AA` says that the result was taken back |
 | The withdrawn result in a message that is not dated (MSH-7) after the withdrawal | `AE`, as it may be the old one that comes late. A newer message stores it as a new result, and so does one of the same moment with another value |
 
+**A result that somebody else changed in the record.** A client can change a result over FHIR, or
+in the CDR itself, after the laboratory reported it. The laboratory stays the authority on its own
+result, and nothing that the other one wrote goes without a word:
+
+| The laboratory then sends | What happens |
+|---|---|
+| `F` or `C` with the number and unit that stand now, when that is what the other one changed | It is stored as the result of the laboratory, with its observer, and the answer is `AA`. When the other one also wrote something beside the value, such as a note, that stays as in the row of a new comment below, with its warning |
+| `C` or `A`, whatever it says | It takes the place of the changed one, in a new version. The `AA` says so at the OBX with a warning, and the failures queue lists `changed-result-replaced` with the version that held the change |
+| `F` as it was first reported, also by another observer (OBX-16) or with another time of analysis (OBX-19) | It says nothing new, so the changed result stays, also when only a comment, a flag, a range or a status was changed. The `AA` says so at the OBX with a warning, and the failures queue lists `changed-result-stands` once. When the result of the laboratory holds, it has to send it with `C` |
+| `F` with the first value and a new comment, flag, range or method, or the unit it had left out | It is stored. When the other one changed the value, that of the laboratory takes its place with all that stood beside it. Otherwise the comment of the other one stays, and so do their flag and range where the message leaves these empty; what the message fills takes their place. The `AA` says so, and the queue lists `changed-result-replaced` |
+| `F` with a third value | `AE`, as for any final result |
+
+An `AA` ends the matter for the sending system: nobody there sees a warning unless the interface engine
+shows ERR segments of severity `W`. An `AE` stops it or puts it on its list of errors.
+
+The entries `changed-result-stands` and `changed-result-unclear` close by themselves, once the laboratory
+corrects the result or confirms the value that stands. A comment beside an unchanged value closes none, and an entry
+about another result of the report stays open. It also stays open when the other one puts the value of the laboratory
+back, or when the laboratory withdraws the result: close it by hand then.
+
+Somebody can change the record while a message is being stored. A message changes only the version it was judged
+on. When there is a newer one, the bridge judges it again, up to two times more, and the table above holds for what it then finds.
+When the record changed each time, the answer is `AE`, nothing of the message is stored, and the failures queue lists
+`changed-while-stored`: look at what stands there, and let the sender send the message again. The same holds for
+a message about a visit, which is not judged again. An allergy that somebody changed meanwhile stays as it is, with the rest of
+the message stored and `allergy-not-changed` in the queue.
+
+The bridge sees a change by holding the version that the laboratory last set against the one that stands.
+It knows a confirmed value by its number and unit alone, with the unit written as in the record: a final
+text or code that says what a client wrote is answered `AE`, and goes in with `C`.
+
+Sometimes the bridge cannot tell whether somebody changed a result. It then finds the result no longer, or the
+record of a merged patient moved after the laboratory reported it. What it does then is on the safe side:
+
+| The laboratory then sends | What happens |
+|---|---|
+| `C` or `A` for a result that is not found | `AE` with `correction-unclear`, whatever the value |
+| `C` or `A` for every result of the report | The report is stored in the place of the old one. The `AA` says so with a warning, and the queue lists `changed-result-unclear` |
+| `F` as it was first reported | Nothing is put over what stands. The `AA` says so with a warning, and the queue lists `changed-result-unclear` once |
+
+This is so in a report of several results that a client updated over FHIR through release 0.0.48, since such an
+update took the `uid` by which the bridge finds each result. To find these reports before a correction comes, look
+in the CDR for the compositions with a result (`CLUSTER.laboratory_test_analyte`) that has no `uid`:
+
+```sql
+SELECT DISTINCT e/ehr_id/value, c/uid/value
+FROM EHR e CONTAINS COMPOSITION c CONTAINS CLUSTER r[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]
+WHERE NOT EXISTS r/uid/value
+```
+
+The list also has reports that never came from the laboratory, such as those a client or another application
+created: leave these out. It does not have a report a client took a result out of, nor one that moved with
+a merged patient.
+
+Let the laboratory send such a report again as a whole, with `C` for every result; from then on the bridge
+finds its results. Many laboratories cannot send an unchanged result as `C`. Then correct the report by hand.
+
 When the bridge stored the same result before and could not find it again, that earlier copy
 still stands. The `AA` then says so at the OBX, and the failures queue lists its composition as
 `withdrawn-copy-stands`: correct it by hand.

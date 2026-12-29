@@ -18,6 +18,15 @@ impl Laboratory {
     /// with an author, a place of care and a witness of its own, and returns the
     /// author and the place it had.
     async fn stored_by_another(&self) -> Result<(Value, Value), Box<dyn Error>> {
+        self.stored_as(as_of_another).await
+    }
+
+    /// Has another application store the one report again in the CDR as `edit` leaves it, and
+    /// returns what that returns.
+    pub(super) async fn stored_as<R>(
+        &self,
+        edit: impl FnOnce(&mut Value) -> R,
+    ) -> Result<R, Box<dyn Error>> {
         let rows = self
             .rows("SELECT e/ehr_id/value, c/uid/value, c FROM EHR e CONTAINS COMPOSITION c")
             .await?;
@@ -28,21 +37,7 @@ impl Laboratory {
         let version = row[1].as_str().ok_or("a version")?;
         let container = version.split("::").next().ok_or("a container")?;
         let mut report = row[2].clone();
-        let author = report["composer"].clone();
-        report["composer"] = json!({ "_type": "PARTY_IDENTIFIED", "name": "Invented Author" });
-        let place = report["context"]["health_care_facility"].clone();
-        report["context"]["health_care_facility"] =
-            json!({ "_type": "PARTY_IDENTIFIED", "name": "Invented Place" });
-        report["context"]["participations"] = json!([{
-            "_type": "PARTICIPATION",
-            "function": { "_type": "DV_TEXT", "value": "witness" },
-            "performer": { "_type": "PARTY_IDENTIFIED", "name": "Invented Witness" }
-        }]);
-        for audit in ["originating_system_audit", "feeder_system_audit"] {
-            if let Some(audit) = report["feeder_audit"].get_mut(audit) {
-                audit["system_id"] = json!("other.system");
-            }
-        }
+        let edited = edit(&mut report);
         let stored = reqwest::Client::new()
             .put(format!(
                 "{}/ehr/{ehr}/composition/{container}",
@@ -58,8 +53,28 @@ impl Laboratory {
         if !status.is_success() {
             return Err(format!("the CDR refused the report: {status} {answer}").into());
         }
-        Ok((author, place))
+        Ok(edited)
     }
+}
+
+/// Makes `report` one that another author wrote at another place, and returns the ones before.
+fn as_of_another(report: &mut Value) -> (Value, Value) {
+    let author = report["composer"].clone();
+    report["composer"] = json!({ "_type": "PARTY_IDENTIFIED", "name": "Invented Author" });
+    let place = report["context"]["health_care_facility"].clone();
+    report["context"]["health_care_facility"] =
+        json!({ "_type": "PARTY_IDENTIFIED", "name": "Invented Place" });
+    report["context"]["participations"] = json!([{
+        "_type": "PARTICIPATION",
+        "function": { "_type": "DV_TEXT", "value": "witness" },
+        "performer": { "_type": "PARTY_IDENTIFIED", "name": "Invented Witness" }
+    }]);
+    for audit in ["originating_system_audit", "feeder_system_audit"] {
+        if let Some(audit) = report["feeder_audit"].get_mut(audit) {
+            audit["system_id"] = json!("other.system");
+        }
+    }
+    (author, place)
 }
 
 #[tokio::test]

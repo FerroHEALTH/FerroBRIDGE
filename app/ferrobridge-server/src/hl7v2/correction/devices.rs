@@ -385,6 +385,7 @@ mod tests {
             of_one_device: is_new,
             block: None,
             own_time: None,
+            set_in: None,
             nodes: vec![String::from("node"); unit.segments.len()],
         };
         Report {
