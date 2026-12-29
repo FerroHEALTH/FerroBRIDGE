@@ -396,3 +396,38 @@ pub(crate) fn store_refusal(error: &StoreError) -> Refused {
         Issue::error(IssueType::Exception).diagnosing(chain(&error)),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use http::StatusCode;
+    use openehr_its::rest::client::ErrorBody;
+    use openehr_mapping_core::composition::CanonicalComposition;
+    use openehr_mapping_core::template::Generation;
+
+    use super::unprocessable;
+
+    /// What is said when the CDR refuses an update of a record under `held`, over `v1.1.0`.
+    fn said(held: &str) -> Vec<String> {
+        let text = format!(r#"{{"archetype_details": {{"template_id": {{"value": "{held}"}}}}}}"#);
+        let value = serde_json::from_str(&text).expect("the composition should be JSON");
+        let next = CanonicalComposition::new(value, "synthetic.v1.1.0", Generation::Adl2);
+        let body = ErrorBody::from_bytes(br#"{"message": "no place for a node"}"#.to_vec());
+        let refused = unprocessable(&body, &next);
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, refused.status());
+        let issues = refused.issues().iter();
+        issues
+            .map(|issue| issue.diagnostics().unwrap_or_default().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_refused_update_of_an_earlier_record_says_which_template_judged_it() {
+        let earlier = said("synthetic.v1.0.0");
+        assert_eq!(2, earlier.len(), "{earlier:?}");
+        assert!(earlier[0].contains("no place for a node"), "{earlier:?}");
+        for version in ["synthetic.v1.0.0", "synthetic.v1.1.0"] {
+            assert!(earlier[1].contains(version), "{version}: {earlier:?}");
+        }
+        assert_eq!(1, said("synthetic.v1.1.0").len(), "the CDR's words alone");
+    }
+}

@@ -358,29 +358,3 @@ async fn a_record_of_a_newer_release_is_read_and_never_written() -> Result<(), B
     assert_eq!(StatusCode::OK, status, "{body}");
     never_written(&harness, (&path, "v1.2.0")).await
 }
-
-#[tokio::test]
-async fn an_update_the_earlier_template_has_no_place_for_says_so() -> Result<(), Box<dyn Error>> {
-    let (harness, path) = standing_under("v1.0.0").await?;
-    let earlier = format!("{}.v1.0.0", TEMPLATES[0]);
-    let refused = wiremock::ResponseTemplate::new(422)
-        .set_body_json(serde_json::json!({ "message": "no place for a synthetic node" }));
-    wiremock::Mock::given(wiremock::matchers::method("PUT"))
-        .and(wiremock::matchers::header("openehr-template-id", &*earlier))
-        .and(wiremock::matchers::body_string_contains(&*earlier))
-        .respond_with(refused)
-        .expect(1)
-        .mount(&harness.cdr)
-        .await;
-    let sent = diagnosis_at(&path)?;
-    let request = Request::put(format!("/fhir/{path}"))
-        .header(header::CONTENT_TYPE, "application/fhir+json")
-        .body(Body::from(sent.to_string()))?;
-    let (status, body) = call(app_over(&harness.facade), request).await?;
-    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
-    let said = body["issue"].to_string();
-    for words in ["no place for a synthetic node", "stands under", &earlier] {
-        assert!(said.contains(words), "{words}: {said}");
-    }
-    Ok(())
-}
