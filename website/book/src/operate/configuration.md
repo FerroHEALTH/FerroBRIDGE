@@ -778,9 +778,10 @@ not end in such a version, such as `KDS_Laborbericht`, is read as it stands. So 
 each other OPT 1.4 template, except that `ferrobridge_laboratory_report.v1.1.0` reads and finds
 the records under its `v1.0.0`.
 
-A template the CDR already holds is never replaced. While one is missing,
-differs from the shipped one or is refused by the CDR, the mappings that need it
-wait and everything else runs:
+A template the CDR already holds is never replaced. One with the same definition, rules and
+code meanings as the shipped one is used as it is, whatever its terminology bindings,
+translations, annotations and descriptions. While one is missing, differs from the shipped one
+or is refused by the CDR, the mappings that need it wait and everything else runs:
 
 - A FHIR request that needs it gets `503`, and an HL7 v2 message the answer `AR`,
   so the sender sends it again. Nothing of it is stored.
