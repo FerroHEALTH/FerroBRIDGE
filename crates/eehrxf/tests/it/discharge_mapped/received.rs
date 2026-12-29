@@ -97,11 +97,11 @@ fn a_received_discharge_report_maps_into_one_composition_that_keeps_it()
     assert_eq!(
         crate::support::beside_the_header(elements, &super::accounted::HEADER)?,
         [
-            "Composition.author[0]",
             "Composition.section[0]",
             "Condition.recordedDate",
+            "Composition.author[0]",
         ],
-        "the author, the hospital course and the recorded date, and nothing else"
+        "the hospital course and the recorded date, the author behind them, and nothing else"
     );
     let canonical: Value = serde_json::from_str(received.composition())?;
     assert_eq!(

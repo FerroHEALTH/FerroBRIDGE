@@ -111,6 +111,21 @@ fn section_at(document: &Value, code: &str) -> Result<String, Box<dyn Error>> {
     Ok(format!("Composition.section[{index}]"))
 }
 
+/// The path of the entry of the received `document` whose resource has the id `id`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn entry_at(document: &Value, id: &str) -> Result<String, Box<dyn Error>> {
+    let index = document["entry"]
+        .as_array()
+        .ok_or("the entries")?
+        .iter()
+        .position(|entry| entry["resource"]["id"] == id)
+        .ok_or_else(|| format!("the entry {id}"))?;
+    Ok(format!("Bundle.entry[{index}]"))
+}
+
 /// The path of the element of the received report's `member` list whose
 /// `field` is `value`.
 #[expect(
@@ -177,6 +192,9 @@ fn a_received_report_declares_each_section_and_element_it_does_not_carry()
         format!("{study}.title"),
         String::from("Bundle.identifier"),
         String::from("Bundle.timestamp"),
+        // The authors of the document. The organisation that made the images is stored.
+        entry_at(&document, "gateway")?,
+        entry_at(&document, "operator")?,
     ];
     expected.sort_unstable();
     assert_eq!(

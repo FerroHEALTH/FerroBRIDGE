@@ -261,6 +261,8 @@ impl Resolved<'_> {
                     _ if is_of_another => Order::Document,
                     // What a section tells is care, and the rest of the document its papers.
                     _ if path.starts_with("Composition.section[") => Order::Care,
+                    // An order whose medicine is not stored leaves the medicine out of the record.
+                    Order::Treatment if path == format!("{kind}.medication") => Order::Treatment,
                     Order::Treatment => Order::OfTreatment,
                     order => order,
                 },
