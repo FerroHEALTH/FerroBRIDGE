@@ -143,7 +143,7 @@ fn reason(failed: &dyn Error) -> String {
 
 /// Every element an issue of the answer is about, with the place of the entry that holds it
 /// when the issue names one: such an issue says nothing of another entry.
-fn told(received: &ReceivedComposition) -> Vec<(Option<String>, String)> {
+fn told(received: &ReceivedComposition) -> Vec<Told> {
     received
         .outcome()
         .into_iter()
@@ -151,15 +151,49 @@ fn told(received: &ReceivedComposition) -> Vec<(Option<String>, String)> {
         .flat_map(|issue| {
             let place = issue.diagnostics.as_ref().and_then(|at| at.value.clone());
             // The engine names in words what more a person states: "and does not hold PractitionerRole.code".
+            let text = issue
+                .details
+                .as_ref()
+                .and_then(|details| details.text.as_ref()?.value.as_deref());
+            // Only what is itself left out whole says that everything below it is.
+            let whole = text.is_some_and(|text| {
+                [
+                    "carried into no structured element",
+                    "left out of the composition",
+                    "holds no resource",
+                ]
+                .iter()
+                .any(|said| text.contains(said))
+            });
             let words = (issue.details.iter())
                 .filter_map(|details| details.text.as_ref()?.value.as_deref())
                 .filter_map(|text| Some(text.split_once(" of this party, and does not hold ")?.1))
-                .flat_map(|parts| parts.split(", ").map(|part| (None, String::from(part))));
+                .flat_map(|parts| {
+                    parts.split(", ").map(|part| Told {
+                        place: None,
+                        path: String::from(part),
+                        whole: false,
+                    })
+                });
             let paths = (issue.expression.iter()).filter_map(|path| path.value.clone());
-            let paths = paths.map(move |path| (place.clone(), path));
+            let paths = paths.map(move |path| Told {
+                place: place.clone(),
+                path,
+                whole,
+            });
             words.chain(paths).collect::<Vec<_>>()
         })
         .collect()
+}
+
+/// An element an issue of the answer is about.
+#[derive(Debug)]
+struct Told {
+    /// The place of the entry that holds it, when the issue names one.
+    place: Option<String>,
+    path: String,
+    /// Whether the issue says that the whole of it is left out.
+    whole: bool,
 }
 
 /// The text of `composition` without what it says of the document: the original content, the
@@ -280,11 +314,11 @@ fn lines(name: &str, text: &str, mapping: &Mapping) -> Result<Vec<String>, Box<d
         if ADDED.contains(&kind) {
             continue;
         }
-        let whole = told.iter().any(|(_, path)| *path == place);
-        let plainly: Vec<String> = told
+        let whole = told.iter().any(|one| one.path == place && one.whole);
+        let plainly: Vec<(String, bool)> = told
             .iter()
-            .filter(|(at, _)| at.as_ref().is_none_or(|at| *at == place))
-            .map(|(_, path)| plain(path))
+            .filter(|one| one.place.as_ref().is_none_or(|at| *at == place))
+            .map(|one| (plain(&one.path), one.whole))
             .collect();
         let mut found = BTreeMap::new();
         leaves(resource, kind, &mut found);
@@ -298,9 +332,9 @@ fn lines(name: &str, text: &str, mapping: &Mapping) -> Result<Vec<String>, Box<d
                     || is_a_function(&path, resource, &composition));
             if missing > 0 && !is_stored {
                 let is_told = whole
-                    || plainly.iter().any(|one| {
+                    || plainly.iter().any(|(one, whole)| {
                         path == *one
-                            || path.starts_with(&format!("{one}."))
+                            || (*whole && path.starts_with(&format!("{one}.")))
                             || is_a_choice_of(&path, one)
                     });
                 let total = lost.entry((path, is_told)).or_default();
@@ -417,9 +451,14 @@ fn a_procedure_in_a_section_inside_another_one_is_stored_with_its_period()
 /// The answer and the composition for the official discharge report with medicines in a
 /// `Medication` of their own, an implant and results that belong to another one.
 fn novak() -> Result<(Value, ReceivedComposition), Box<dyn Error>> {
+    letter("Bundle-DischargeBundle-Novak-Petr-Subsections.json")
+}
+
+/// The official discharge report `name` with the answer and the composition for it.
+fn letter(name: &str) -> Result<(Value, ReceivedComposition), Box<dyn Error>> {
     let (_, text) = documents(hdr_package())?
         .into_iter()
-        .find(|(file, _)| file == "Bundle-DischargeBundle-Novak-Petr-Subsections.json")
+        .find(|(file, _)| file == name)
         .ok_or("the package carries the document")?;
     let settings = Settings::new("Device/ferrobridge-test", NOW)
         .with_defaults(Defaults::at(NOW).with_language("en").with_territory("NL"));
@@ -429,7 +468,7 @@ fn novak() -> Result<(Value, ReceivedComposition), Box<dyn Error>> {
 }
 
 // HDR 1.0.0 sectionPharmacotherapy (LOINC 87232-5) is "Drug treatment discontinued before
-// discharge", so its medicines are named and never stored as orders for after it (#3632).
+// discharge", and this letter lists medicines there that go on: neither side is taken for the truth.
 #[test]
 fn each_medicine_device_and_result_that_is_not_stored_is_named() -> Result<(), Box<dyn Error>> {
     let (document, received) = novak()?;
@@ -441,34 +480,38 @@ fn each_medicine_device_and_result_that_is_not_stored_is_named() -> Result<(), B
         let kind = entry["resource"]["resourceType"].as_str().ok_or("a type")?;
         if ["Medication", "Device", "Observation", "MedicationStatement"].contains(&kind) {
             let at = format!("Bundle.entry[{place}]");
-            if !told.iter().any(|(_, path)| *path == at) {
+            if !told.iter().any(|one| one.path == at) {
                 return Err(format!("{at} ({kind}) is not named: {told:?}").into());
             }
         }
         if kind == "Medication" {
             medicines += 1;
             let name = entry["resource"]["code"]["text"].as_str().ok_or("a name")?;
-            let said = "in the list of medicines stopped before this document was written)";
-            for kind in [
-                "Medication: {}, ",
-                "MedicationStatement: {}, status active, ",
+            let opening = format!("a medicine the patient takes or took: {name}");
+            let one = comment.split("\\n").find(|one| one.contains(&opening));
+            let one = one.ok_or_else(|| format!("{opening}: {comment}"))?;
+            for said in [
+                ", status active, ",
+                "Medikace",
+                "LOINC 87232-5, for drug treatment discontinued before discharge",
+                "while its own status is active: the two contradict each other, so ask",
             ] {
-                let opening = kind.replace("{}", name);
-                let one = comment.split("; ").find(|one| one.contains(&opening));
-                if !one.is_some_and(|one| one.contains(said)) {
-                    return Err(format!("{opening} is not said to be stopped: {comment}").into());
+                if !one.contains(said) {
+                    return Err(format!("{said} is not in: {one}").into());
                 }
             }
         }
     }
+    if comment.contains("stopped") {
+        return Err(format!("nobody said that a medicine was stopped: {comment}").into());
+    }
     let issues = &received.outcome().ok_or("the outcome")?.issue;
-    let stopped = (issues.iter())
+    let contradicted = (issues.iter())
         .filter_map(|issue| issue.details.as_ref()?.text.as_ref()?.value.as_deref())
-        .filter(|text| text.starts_with("a medicine the document lists as stopped"))
+        .filter(|text| text.contains("its own status is active: the two contradict each other"))
         .count();
-    // Three statements, three dispenses and the three medicines they name.
-    if stopped != 9 {
-        return Err(format!("{stopped} medicines are told as stopped").into());
+    if contradicted != 3 {
+        return Err(format!("{contradicted} medicines are told as contradicted").into());
     }
     if medicines != 3
         || composition["content"]
@@ -512,4 +555,43 @@ fn the_words_of_the_hospital_course_are_told_when_its_stay_is_stored() -> Result
         return Ok(());
     }
     Err(format!("{:?}", received.not_carried()).into())
+}
+
+/// The words of the answer and the lines of the comment about the medicines of the official letter
+/// `name`.
+fn medicines_of(name: &str) -> Result<(Vec<String>, Vec<String>), Box<dyn Error>> {
+    let (_, received) = letter(name)?;
+    let answer = (received.outcome().ok_or("the outcome")?.issue.iter())
+        .filter_map(|issue| issue.details.as_ref()?.text.as_ref()?.value.clone())
+        .filter(|text| text.contains("87232-5"))
+        .collect();
+    let composition: Value = serde_json::from_str(received.composition())?;
+    let comment = composition["context"]["other_context"].to_string();
+    let lines = (comment.split("\\n"))
+        .filter(|line| line.contains("87232-5"))
+        .map(str::to_owned)
+        .collect();
+    Ok((answer, lines))
+}
+
+#[test]
+fn a_medicine_that_was_just_started_is_never_told_as_ended() -> Result<(), Box<dyn Error>> {
+    let (answer, lines) = medicines_of("Bundle-HDR-Luigi-De-Luca-Example.json")?;
+    let contradicts = |said: &&String| said.contains("in-progress: the two contradict each other");
+    if answer.iter().any(|said| contradicts(&said)) && lines.iter().any(|said| contradicts(&said)) {
+        return Ok(());
+    }
+    Err(format!("{answer:#?} {lines:#?}").into())
+}
+
+#[test]
+fn a_medicine_whose_status_says_nothing_of_its_use_is_left_to_ask() -> Result<(), Box<dyn Error>> {
+    let (answer, lines) = medicines_of("Bundle-HDR-Reijer-Wolff-Example.json")?;
+    if answer.is_empty() || lines.is_empty() {
+        return Err("the letter has medicines in the section".into());
+    }
+    match (answer.iter().chain(&lines)).find(|said| said.contains("contradict")) {
+        None => Ok(()),
+        Some(said) => Err(said.as_str().into()),
+    }
 }

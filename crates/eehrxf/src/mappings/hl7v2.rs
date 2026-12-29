@@ -32,13 +32,10 @@ pub const ALLERGY: Project = Project {
             "ferrobridge_adverse_reaction_event.v1.AllergyIntolerance.yml"
         ),
     ],
-    accounted: &[],
-    followed: &[],
     left_out: &[],
     slices: &[],
     parents: &[],
     note: None,
-    stopped: None,
 };
 
 /// The project of a laboratory report that came in over HL7 v2.
@@ -90,20 +87,10 @@ pub const LABORATORY: Project = Project {
         shipped!("hl7v2-laboratory", "ferrobridge_hl7v2_specimen.v1.yml"),
         shipped!("hl7v2-laboratory", "ferrobridge_hl7v2_device.v1.yml"),
     ],
-    // NOTE: no specification governs this: our own design; a result without its range, its order or
-    // who gave it is misread, so each loss of one is declared.
-    accounted: &[
-        "DiagnosticReport.basedOn",
-        "DiagnosticReport.performer",
-        "Observation.performer",
-        "Observation.referenceRange",
-    ],
-    followed: &[],
     left_out: &[],
     slices: &[],
     parents: &[],
     note: None,
-    stopped: None,
 };
 
 /// The project of a document that came in over HL7 v2.
@@ -121,18 +108,10 @@ pub const DOCUMENT: Project = Project {
         shipped!("hl7v2-document", "ferrobridge_hl7v2_document.context.yml"),
         shipped!("hl7v2-document", "ferrobridge_hl7v2_report.v1.yml"),
     ],
-    // NOTE: no specification governs this: our own design; who signed a document and what it
-    // belongs to change how it is read, so each loss of one is declared.
-    accounted: &[
-        "DocumentReference.authenticator",
-        "DocumentReference.relatesTo",
-    ],
-    followed: &[],
     left_out: &[],
     slices: &[],
     parents: &[],
     note: None,
-    stopped: None,
 };
 
 /// The project of a vaccination that came in over HL7 v2.
@@ -156,15 +135,10 @@ pub const VACCINATION: Project = Project {
             "ferrobridge_hl7v2_medication.v1.Immunization.yml"
         ),
     ],
-    // NOTE: no specification governs this: our own design; no published archetype has a place for
-    // when a vaccination was entered, and a place none can read is lost, so each loss is declared.
-    accounted: &["Immunization.location", "Immunization.recorded"],
-    followed: &[],
     left_out: &[],
     slices: &[],
     parents: &[],
     note: None,
-    stopped: None,
 };
 
 /// The project of a visit that the ADT messages of an HL7 v2 sender tell of.
@@ -182,16 +156,8 @@ pub const VISIT: Project = Project {
         shipped!("hl7v2-visit", "ferrobridge_hl7v2_visit.context.yml"),
         shipped!("hl7v2-visit", "ferrobridge_hl7v2_encounter.v1.yml"),
     ],
-    // NOTE: no specification governs this: our own design; no published archetype has a place for
-    // the service and the discharge disposition, so each loss of one is declared.
-    accounted: &[
-        "Encounter.serviceType",
-        "Encounter.hospitalization.dischargeDisposition",
-    ],
-    followed: &[],
     left_out: &[],
     slices: &[],
     parents: &[],
     note: None,
-    stopped: None,
 };

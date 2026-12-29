@@ -143,6 +143,7 @@ pub struct Transformed<R> {
     warnings: Vec<Warning>,
     reads: Vec<Location>,
     displaced: Vec<Location>,
+    context: String,
 }
 
 impl<R> Transformed<R> {
@@ -172,6 +173,12 @@ impl<R> Transformed<R> {
     #[must_use]
     pub fn displaced(&self) -> &[Location] {
         &self.displaced
+    }
+
+    /// Returns the name of the context mapping that ran.
+    #[must_use]
+    pub fn context(&self) -> &str {
+        &self.context
     }
 
     /// Returns the operation's answer, consuming the result.
@@ -304,6 +311,7 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
         warnings,
         reads: Vec::new(),
         displaced: Vec::new(),
+        context: String::from(program.context().as_str()),
     })
 }
 
@@ -457,6 +465,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         None => answer,
     };
     Ok(Transformed {
+        context: String::from(program.context().as_str()),
         response,
         warnings,
         reads: outcome.reads().to_vec(),

@@ -17,7 +17,7 @@
 //! What the mapping does not carry into structured content is therefore
 //! still stored, and what the run declared lost travels beside the
 //! composition as an `OperationOutcome`. Each element of the received
-//! resources the project accounts for and the run did not carry is also named
+//! resources that the run did not carry is also named
 //! in the composition itself, by its FHIRPath and never by its value, in the
 //! `other_details` of its `FEEDER_AUDIT.feeder_system_audit`, the RM's place
 //! for "custom meta-data" of a system that handled the item (Common IM,
@@ -36,7 +36,7 @@ use std::fmt;
 
 use fhir_types::codec::Value;
 use fhir_types::r4::bundle::Bundle;
-use fhir_types::r4::operation_outcome::{OperationOutcome, OperationOutcomeIssue};
+use fhir_types::r4::operation_outcome::OperationOutcome;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::outcome::Location;
@@ -72,11 +72,9 @@ use openehr_rm::v1_2::data_types::encapsulated::dv_parsable::DvParsable;
 use crate::mapping::Mapping;
 use crate::receive::ReceivedDocument;
 use crate::receive::ReceivedResources;
-use crate::receive::accounted;
-use crate::receive::comment::comment;
-use crate::receive::comment::commented;
 use crate::receive::left_out::LeftOut;
 use crate::receive::left_out::Standing;
+use crate::receive::telling::Telling;
 
 /// The media type of FHIR JSON (<https://hl7.org/fhir/R4/json.html>), the
 /// `DV_PARSABLE.formalism` the original document is kept under.
@@ -85,17 +83,14 @@ pub const FHIR_JSON: &str = "application/fhir+json";
 /// The name of the declaration of the elements a composition does not carry.
 pub const DECLARATION: &str = "Elements of the received document this composition does not carry";
 
-/// The opening of the part of the composition-level comment that names, to the record's
-/// reader, the elements the composition does not carry; the FHIRPath of each
-/// follows it, separated by `"; "`.
+/// The line of the comment of a composition before the elements it does not carry.
+///
+/// Each follows on a line of its own: what it is in words, and its FHIRPath in brackets.
 pub const COMMENT_LEAD: &str = "This composition does not carry these elements of the received \
-                                document, which FEEDER_AUDIT.original_content keeps: ";
+                                document, which FEEDER_AUDIT.original_content keeps:";
 
-/// The status of a document, which a project may account for.
+/// The status of a document.
 pub(super) const DOCUMENT_STATUS: &str = "Composition.status";
-
-/// The status of a report.
-const REPORT_STATUS: &str = "DiagnosticReport.status";
 
 /// The value of each declared element.
 pub const NOT_CARRIED: &str = "The composition carries this element of the received document in no \
@@ -111,11 +106,11 @@ const DECLARED_ELEMENT: &str = "at0001";
 /// The openEHR composition a received document maps to.
 #[derive(Debug, Clone)]
 pub struct ReceivedComposition {
-    model: Composition,
-    composition: String,
-    template_id: String,
-    outcome: Option<OperationOutcome>,
-    not_carried: Vec<String>,
+    pub(super) model: Composition,
+    pub(super) composition: String,
+    pub(super) template_id: String,
+    pub(super) outcome: Option<OperationOutcome>,
+    pub(super) not_carried: Vec<String>,
 }
 
 // NOTE: no specification governs this: our own design; the canonical JSON is written from
@@ -177,9 +172,9 @@ impl Mapping {
     /// The composition is read back as RM 1.2 canonical JSON, the original
     /// document is set as a `DV_PARSABLE` with the formalism [`FHIR_JSON`],
     /// and it is written out again. `settings` names the engine's device,
-    /// the system its `FEEDER_AUDIT` records. Each received instance of an
-    /// element the mapping accounts for ([`Mapping::accounting`]) that the
-    /// run carried into no structured element is declared in the
+    /// the system its `FEEDER_AUDIT` records. Each element of the
+    /// received resources, whatever its type, that the run carried into no
+    /// structured element is declared in the
     /// composition's [`ReceivedComposition::outcome`] beside the engine's own
     /// losses, and named by its FHIRPath in the other details of the
     /// composition's feeder system audit ([`DECLARATION`]), beside the
@@ -249,68 +244,12 @@ impl Mapping {
         whole(transformed.displaced())?;
         let received: Value = serde_json::from_str(original)
             .map_err(|source| ReceiveMappingError::Original { source })?;
-        let named: Vec<String> = (left_out.iter().map(LeftOut::at))
-            .chain(self::left_out(transformed.warnings()))
-            .collect();
-        let mut not_carried = accounted::not_carried(
-            &received,
-            self.accounted(),
-            self.followed(),
-            transformed.reads(),
-            &named,
-            self.stopped(),
-        );
-        let of_the_patient = accounted::of_the_patient(&received, transformed.reads());
-        let overruled = overruled(transformed.warnings());
-        if overruled.iter().any(|path| path == REPORT_STATUS) {
-            // The record holds the status of the document, and not the one of its report.
-            not_carried.retain(|issue| !is_of(issue, DOCUMENT_STATUS));
-        }
-        let not_carried: Vec<OperationOutcomeIssue> = left_out
-            .iter()
-            .map(|one| one.issue(self.note().is_some()))
-            .chain(not_carried)
-            .collect();
-        let mut lost = self::left_out(transformed.warnings());
-        lost.extend(lost_paths(&not_carried));
-        for path in overruled {
-            if !lost.contains(&path) {
-                lost.push(path);
-            }
-        }
-        let response = transformed.into_response();
-        let mut outcome = response.outcome().cloned();
-        let told: Vec<_> = not_carried.into_iter().chain(of_the_patient).collect();
-        if !told.is_empty() {
-            outcome
-                .get_or_insert_with(OperationOutcome::default)
-                .issue
-                .extend(told);
-        }
-        let mut composition: Composition = serde_json::from_str(response.composition())
-            .map_err(|source| ReceiveMappingError::Composition { source })?;
-        let template_id = composition
-            .archetype_details
-            .as_ref()
-            .and_then(|details| details.template_id.as_ref())
-            .map(|template| template.value.clone())
-            .ok_or(ReceiveMappingError::Untemplated)?;
-        keep(&mut composition, original, &lost, settings.device())?;
-        if let Some(note) = self.note()
-            && !lost.is_empty()
-        {
-            let text = commented(&left_out, &lost, &received, self.stopped());
-            comment(&mut composition, &note, &text)?;
-        }
-        let canonical = serde_json::to_string(&composition)
-            .map_err(|source| ReceiveMappingError::Encode { source })?;
-        Ok(ReceivedComposition {
-            model: composition,
-            composition: canonical,
-            template_id,
-            outcome,
-            not_carried: lost,
-        })
+        let telling = Telling::beside(&transformed, received, left_out, self.note());
+        telling.written(
+            transformed.response().composition(),
+            original,
+            settings.device(),
+        )
     }
 
     /// Runs `$toopenehr` over `bundle`, leaving out each resource the
@@ -342,30 +281,6 @@ impl Mapping {
             }
         }
     }
-}
-
-/// Whether `issue` names the element at `path`.
-fn is_of(issue: &OperationOutcomeIssue, path: &str) -> bool {
-    let named = issue.expression.first();
-    named.and_then(|named| named.value.as_deref()) == Some(path)
-}
-
-/// Returns each status that `warnings` say the record does not hold: the one of a document
-/// that is not finished, and one of a document and a report whose two contradict each other.
-/// The run told its sender of it, and the record has to name it too.
-fn overruled(warnings: &[Warning]) -> Vec<String> {
-    warnings
-        .iter()
-        .filter_map(|warning| {
-            let path = warning.location().fhir()?;
-            let is_status = match *warning.loss() {
-                Loss::Contradicted => true,
-                Loss::NotStored => path == DOCUMENT_STATUS,
-                _ => false,
-            };
-            is_status.then(|| path.to_owned())
-        })
-        .collect()
 }
 
 /// Returns the FHIRPath of each entry of a document that `warnings` say was left
@@ -415,7 +330,7 @@ pub fn declared(
 
 /// Writes `original` into `composition` as its original content, and the name of
 /// each element of `lost` into the other details of the audit of `system`.
-fn keep(
+pub(super) fn keep(
     composition: &mut Composition,
     original: &str,
     lost: &[String],
@@ -469,22 +384,6 @@ fn whole(gone: &[Location]) -> Result<(), ReceiveMappingError> {
         return Ok(());
     }
     Err(ReceiveMappingError::Displaced { displaced })
-}
-
-/// The FHIRPath of every element `issues` declares the composition does not
-/// carry, each once, in the order declared.
-fn lost_paths(issues: &[OperationOutcomeIssue]) -> Vec<String> {
-    let mut lost: Vec<String> = Vec::new();
-    for path in issues
-        .iter()
-        .flat_map(|issue| issue.expression.iter())
-        .filter_map(|path| path.value.as_deref())
-    {
-        if !lost.iter().any(|held| held == path) {
-            lost.push(path.to_owned());
-        }
-    }
-    lost
 }
 
 /// The values `details` says the run filled in because nobody stated them
@@ -807,7 +706,7 @@ pub enum ReceiveMappingError {
     },
     /// Several elements end in one place of the composition, so it would hold
     /// one of them and look whole: of two doses, the last.
-    #[error("the composition has one place for several elements, so it would lose {}", displaced.join(", "))]
+    #[error("the composition has one place for several elements, so it would lose {}: send one document for each of them, such as one report for each study", displaced.join(", "))]
     Displaced {
         /// The FHIRPath of each element that another one took the place of.
         displaced: Vec<String>,

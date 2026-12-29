@@ -32,7 +32,7 @@ use eehrxf::draft::{Annex, AnnexCrosswalk, SHIPPED};
 use eehrxf::mapping::{Mapping, left_out};
 use eehrxf::mappings::TEST_REPORT;
 use eehrxf::receive::ReceivedDocument;
-use eehrxf::receive::openehr::{COMMENT_LEAD, ReceivedComposition};
+use eehrxf::receive::openehr::ReceivedComposition;
 use ferrobridge_testkit::fixtures::CKM_LIBRARY_ARCHETYPES;
 use ferrobridge_testkit::report_fixtures::{
     CKM_TEST_REPORT_ARCHETYPES, FERROBRIDGE_TEST_REPORT_TEMPLATE,
@@ -440,17 +440,6 @@ fn received(
     Ok(mapping.to_openehr(&document, &receive_settings())?)
 }
 
-/// The elements of a spirometry report this suite accounts for in place of
-/// the shipped project's.
-const ACCOUNTED: &[&str] = &[
-    "DiagnosticReport.status",
-    "DiagnosticReport.category",
-    "DiagnosticReport.code",
-    "DiagnosticReport.issued",
-    "DiagnosticReport.performer",
-    "DiagnosticReport.text",
-];
-
 #[test]
 #[expect(
     clippy::disallowed_types,
@@ -558,7 +547,7 @@ fn a_fully_carried_report_has_no_comment_on_what_it_does_not_carry() -> Result<(
 )]
 fn an_element_the_received_report_does_not_carry_is_named_in_its_comment()
 -> Result<(), Box<dyn Error>> {
-    let mapping = mapping(SPIROMETRY_CONTEXT)?.accounting(ACCOUNTED);
+    let mapping = mapping(SPIROMETRY_CONTEXT)?;
     let composition = received(
         &mapping,
         SPIROMETRY_CONTEXT,
@@ -572,8 +561,8 @@ fn an_element_the_received_report_does_not_carry_is_named_in_its_comment()
     let canonical: Value = serde_json::from_str(composition.composition())?;
     let comment = comment(&canonical).ok_or("the comment")?;
     assert_eq!(
-        comment["value"]["value"],
-        format!("{COMMENT_LEAD}{}", composition.not_carried().join("; ")),
+        crate::support::named_in(comment["value"]["value"].as_str().ok_or("the comment")?)?,
+        composition.not_carried(),
         "{comment}"
     );
     WebTemplateIndex::build(&template()?)?.accept(canonical)?;

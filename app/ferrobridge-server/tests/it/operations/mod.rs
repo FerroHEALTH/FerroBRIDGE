@@ -24,6 +24,7 @@ mod laboratory_read_back;
 mod laboratory_times;
 mod laboratory_written;
 mod lane;
+mod received_documents;
 mod refusals;
 mod round_trip;
 mod standing;
@@ -164,6 +165,12 @@ fn state_with(
     Ok(Arc::new(
         AppState::with_health(Registry::default()).serving_operations(lane),
     ))
+}
+
+/// Returns the application serving `lane`.
+fn served_by(lane: OperationsLane) -> Router {
+    let state = Arc::new(AppState::with_health(Registry::default()).serving_operations(lane));
+    ferrobridge_server::router(state, &server_settings())
 }
 
 /// Returns server settings whose body ceiling admits a composition.

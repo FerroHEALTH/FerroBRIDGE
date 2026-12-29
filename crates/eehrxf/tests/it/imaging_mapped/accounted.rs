@@ -16,7 +16,6 @@ use std::error::Error;
 use eehrxf::mapping::Mapping;
 use eehrxf::mappings::IMAGING;
 use eehrxf::receive::ReceivedDocument;
-use eehrxf::receive::openehr::COMMENT_LEAD;
 use fhir_types::r4::practitioner::Practitioner;
 use openehr_mapping_core::index::WebTemplateIndex;
 use serde_json::Value;
@@ -270,13 +269,11 @@ fn the_composition_names_what_it_does_not_carry_in_its_comment_and_validates()
         .find(|item| item["archetype_node_id"] == "at0007")
         .ok_or("the comment")?;
     let text = comment["value"]["value"].as_str().ok_or("the comment")?;
-    let named: Vec<&str> = (text
-        .strip_prefix(COMMENT_LEAD)
-        .ok_or("the lead")?
-        .split("; "))
-    .map(|one| one.split_once(" (").map_or(one, |(path, _)| path))
-    .collect();
-    assert_eq!(named, composition.not_carried(), "{comment}");
+    assert_eq!(
+        crate::support::named_in(text)?,
+        composition.not_carried(),
+        "{comment}"
+    );
     WebTemplateIndex::build(&template()?)?.accept(canonical)?;
     Ok(())
 }

@@ -1,0 +1,269 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! What a doctor and a sender are told of things in a received letter that are not stored: in
+//! words, with the state the sender gave each, and whatever its type.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
+use std::error::Error;
+
+use eehrxf::receive::ReceivedDocument;
+use serde_json::Value;
+use serde_json::json;
+
+use super::{composition, diagnosis, mapping, sent, settings};
+
+/// The address of a made-up entry.
+fn url(place: usize) -> String {
+    format!("urn:uuid:5b0c3f7e-0000-4000-8000-00000000f00{place}")
+}
+
+/// The reference to the patient of `document`.
+fn patient(document: &Value) -> Value {
+    document["entry"][0]["resource"]["subject"].clone()
+}
+
+/// The lines of the comment, and each path of the answer with the words of its issue.
+type Said = (Vec<String>, Vec<(String, String)>);
+
+/// The lines of the comment, and each path of the answer with the words of its issue, of a letter
+/// that `change` changed, with `resources` behind its entries.
+fn told(change: impl FnOnce(&mut Value), resources: Vec<Value>) -> Result<Said, Box<dyn Error>> {
+    let mapping = mapping()?;
+    let text = sent(
+        &mapping,
+        &composition(&[diagnosis()]),
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d1f0",
+    )?;
+    let mut document: Value = serde_json::from_str(&text)?;
+    change(&mut document);
+    let entries = document["entry"].as_array_mut().ok_or("the entries")?;
+    for (place, resource) in resources.into_iter().enumerate() {
+        entries.push(json!({"fullUrl": url(place), "resource": resource}));
+    }
+    let received =
+        mapping.to_openehr(&ReceivedDocument::read(&document.to_string())?, &settings())?;
+    let canonical: Value = serde_json::from_str(received.composition())?;
+    let comment = canonical["context"]["other_context"]["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|item| item["archetype_node_id"] == "at0.1")
+        .and_then(|item| item["value"]["value"].as_str())
+        .ok_or("the comment")?;
+    let issues = &received.outcome().ok_or("the outcome")?.issue;
+    let issues = (issues.iter())
+        .filter_map(|issue| {
+            let words = issue.details.as_ref()?.text.as_ref()?.value.clone()?;
+            Some((issue.expression.first()?.value.clone()?, words))
+        })
+        .collect();
+    Ok((comment.lines().map(str::to_owned).collect(), issues))
+}
+
+/// The one line of `lines` that holds `words`.
+fn line<'l>(lines: &'l [String], words: &str) -> Result<&'l str, Box<dyn Error>> {
+    let found: Vec<&String> = lines.iter().filter(|line| line.contains(words)).collect();
+    match found.as_slice() {
+        [one] => Ok(one),
+        _ => Err(format!("{} lines hold {words}: {lines:#?}", found.len()).into()),
+    }
+}
+
+/// The resource of the type `kind` about the patient of the letter, with `members`.
+fn about(kind: &str, subject: &str, mut members: Value) -> Result<Value, Box<dyn Error>> {
+    let mapping = mapping()?;
+    let text = sent(
+        &mapping,
+        &composition(&[diagnosis()]),
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d1f0",
+    )?;
+    members["resourceType"] = json!(kind);
+    members[subject] = patient(&serde_json::from_str(&text)?);
+    Ok(members)
+}
+
+#[test]
+fn a_vaccination_that_was_not_given_is_never_named_without_that() -> Result<(), Box<dyn Error>> {
+    let vaccination = about(
+        "Immunization",
+        "patient",
+        json!({
+            "id": "synthetic-not-given",
+            "status": "not-done",
+            "statusReason": {"text": "Synthetic refusal"},
+            "vaccineCode": {"text": "Synthetic MMR"},
+            "occurrenceDateTime": "2026-10-01"
+        }),
+    )?;
+    let (lines, _) = told(|_| {}, vec![vaccination])?;
+    let line = line(&lines, "Synthetic MMR")?;
+    if line
+        .starts_with("a vaccination: Synthetic MMR, status not-done, reason: Synthetic refusal [")
+    {
+        return Ok(());
+    }
+    Err(line.into())
+}
+
+#[test]
+fn a_refuted_allergy_is_named_as_refuted_and_a_bare_code_as_one() -> Result<(), Box<dyn Error>> {
+    let allergy = about(
+        "AllergyIntolerance",
+        "patient",
+        json!({
+            "id": "synthetic-refuted",
+            "verificationStatus": {"coding": [{
+                "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification",
+                "code": "refuted"
+            }]},
+            "code": {"coding": [{"system": "http://snomed.info/sct", "code": "102261002"}]}
+        }),
+    )?;
+    let (lines, _) = told(|_| {}, vec![allergy])?;
+    let line = line(&lines, "102261002")?;
+    if line.starts_with(
+        "an allergy or intolerance: the code SNOMED CT 102261002, no name given, verification \
+         status refuted [",
+    ) {
+        return Ok(());
+    }
+    Err(line.into())
+}
+
+#[test]
+fn an_allergy_stands_before_the_rest_and_a_doctor_behind_it() -> Result<(), Box<dyn Error>> {
+    let allergy = about(
+        "AllergyIntolerance",
+        "patient",
+        json!({"id": "synthetic-allergy", "code": {"text": "Synthetic penicillin"}}),
+    )?;
+    let result = about(
+        "Observation",
+        "subject",
+        json!({"id": "synthetic-result", "status": "final", "code": {"text": "Synthetic result"}}),
+    )?;
+    let doctor = json!({
+        "resourceType": "Practitioner",
+        "id": "synthetic-doctor",
+        "name": [{"text": "Dr Synthetic"}]
+    });
+    let (lines, issues) = told(|_| {}, vec![doctor, result, allergy])?;
+    let at = |words: &str| {
+        lines
+            .iter()
+            .position(|line| line.contains(words))
+            .ok_or_else(|| format!("{words}: {lines:#?}"))
+    };
+    let order = [
+        at("NOT in this record")?,
+        at("Synthetic penicillin")?,
+        at("Synthetic result")?,
+        at("Dr Synthetic")?,
+    ];
+    if !order.is_sorted() {
+        return Err(format!("{order:?}: {lines:#?}").into());
+    }
+    let first = issues.first().ok_or("an issue")?;
+    if !first.1.starts_with("an allergy or intolerance") {
+        return Err(format!("the answer begins with {first:?}").into());
+    }
+    Ok(())
+}
+
+// NOTE: R4 Composition.relatesTo.code `replaces`: "This composition replaces or supersedes the
+// target composition."
+#[test]
+fn a_letter_that_replaces_another_one_says_so_first() -> Result<(), Box<dyn Error>> {
+    let (lines, issues) = told(
+        |document| {
+            document["entry"][0]["resource"]["relatesTo"] = json!([{
+                "code": "replaces",
+                "targetIdentifier": {"system": "http://example.org/letters", "value": "L-1"}
+            }]);
+        },
+        Vec::new(),
+    )?;
+    let first = lines.first().ok_or("a line")?;
+    if !first.contains("replaces an earlier one") || !first.contains("(L-1)") {
+        return Err(format!("{lines:#?}").into());
+    }
+    let (_, words) = (issues.iter())
+        .find(|(path, _)| path == "Composition.relatesTo[0]")
+        .ok_or("the answer names it")?;
+    if words.contains("take it back") && !words.contains("L-1") {
+        return Ok(());
+    }
+    Err(words.as_str().into())
+}
+
+#[test]
+fn a_medicine_inside_an_order_loses_no_element_in_silence() -> Result<(), Box<dyn Error>> {
+    let order = about(
+        "MedicationRequest",
+        "subject",
+        json!({
+            "id": "synthetic-order",
+            "contained": [{
+                "resourceType": "Medication",
+                "id": "inside",
+                "code": {"text": "Synthetic medicine"},
+                "batch": {"lotNumber": "B-1"}
+            }],
+            "status": "active",
+            "intent": "order",
+            "medicationReference": {"reference": "#inside"}
+        }),
+    )?;
+    let (_, issues) = told(
+        |document| {
+            if let Some(sections) = document["entry"][0]["resource"]["section"].as_array_mut() {
+                sections.push(json!({
+                    "title": "Synthetic medicines",
+                    "code": {"coding": [{"system": "http://loinc.org", "code": "75311-1"}]},
+                    "text": {
+                        "status": "generated",
+                        "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">-</div>"
+                    },
+                    "entry": [{"reference": url(0)}]
+                }));
+            }
+        },
+        vec![order],
+    )?;
+    let paths: Vec<&str> = issues.iter().map(|(path, _)| path.as_str()).collect();
+    if paths.contains(&"MedicationRequest.contained[0].batch")
+        && !paths.contains(&"MedicationRequest.contained[0].code")
+        && !paths.contains(&"MedicationRequest.contained[0]")
+    {
+        return Ok(());
+    }
+    Err(format!("{paths:#?}").into())
+}
+
+#[test]
+fn a_diagnosis_without_an_id_is_not_told_as_missing() -> Result<(), Box<dyn Error>> {
+    let (_, issues) = told(
+        |document| {
+            for entry in document["entry"].as_array_mut().into_iter().flatten() {
+                if entry["resource"]["resourceType"] == "Condition"
+                    && let Some(resource) = entry["resource"].as_object_mut()
+                {
+                    resource.remove("id");
+                }
+            }
+        },
+        Vec::new(),
+    )?;
+    match issues
+        .iter()
+        .find(|(_, words)| words.starts_with("a diagnosis"))
+    {
+        None => Ok(()),
+        Some(told) => Err(format!("{told:?}").into()),
+    }
+}

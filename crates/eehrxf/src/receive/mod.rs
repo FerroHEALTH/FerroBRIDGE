@@ -45,11 +45,16 @@ mod entries;
 #[cfg(feature = "openehr")]
 mod left_out;
 #[cfg(feature = "openehr")]
+mod listed;
+#[cfg(feature = "openehr")]
 pub mod openehr;
 pub mod reference;
 mod references;
-mod stopped;
+#[cfg(feature = "openehr")]
+mod resolved;
 pub(crate) mod strict;
+#[cfg(feature = "openehr")]
+pub mod telling;
 pub mod validation;
 
 use fhir_types::codec::DecodeError;

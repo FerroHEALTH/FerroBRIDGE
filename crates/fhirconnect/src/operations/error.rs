@@ -111,7 +111,8 @@ pub enum OperationError {
     /// The selected mapping writes nothing into openEHR.
     #[error(
         "the mapping `{context}` writes a {resource} from the record and takes none into it, so \
-         nothing of the bundle would be stored"
+         nothing of the bundle would be stored; keep the document itself, since its entries are \
+         not taken in"
     )]
     ReadOnly {
         /// The resource type the program maps.

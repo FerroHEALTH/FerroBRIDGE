@@ -20,7 +20,7 @@ use std::error::Error;
 use eehrxf::mapping::{Mapping, MappingError};
 use eehrxf::mappings::HDR;
 use eehrxf::receive::ReceivedDocument;
-use eehrxf::receive::openehr::{COMMENT_LEAD, DECLARATION, NOT_CARRIED, ReceivedComposition};
+use eehrxf::receive::openehr::{DECLARATION, NOT_CARRIED, ReceivedComposition};
 use ferrobridge_testkit::fixtures::FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE;
 use openehr_mapping_core::composition::audit::FILLED_VALUE;
 use openehr_mapping_core::index::WebTemplateIndex;
@@ -149,13 +149,11 @@ fn an_element_the_composition_does_not_carry_is_named_in_its_comment() -> Result
     };
     assert_eq!(comment["name"]["value"], "Comment", "{comment}");
     let text = comment["value"]["value"].as_str().ok_or("the comment")?;
-    let named: Vec<&str> = (text
-        .strip_prefix(COMMENT_LEAD)
-        .ok_or("the lead")?
-        .split("; "))
-    .map(|one| one.split_once(" (").map_or(one, |(path, _)| path))
-    .collect();
-    assert_eq!(named, composition.not_carried(), "{comment}");
+    assert_eq!(
+        crate::support::named_in(text)?,
+        composition.not_carried(),
+        "{comment}"
+    );
     assert!(
         comment["value"]["value"]
             .as_str()
@@ -172,9 +170,7 @@ fn an_element_the_composition_does_not_carry_is_named_in_its_comment() -> Result
 )]
 fn a_report_that_loses_nothing_has_no_comment() -> Result<(), Box<dyn Error>> {
     let document = ReceivedDocument::read(&noted()?)?;
-    let composition = mapping()?
-        .accounting(&[])
-        .to_openehr(&document, &settings())?;
+    let composition = mapping()?.to_openehr(&document, &settings())?;
     assert!(
         composition.not_carried().is_empty(),
         "{:?}",

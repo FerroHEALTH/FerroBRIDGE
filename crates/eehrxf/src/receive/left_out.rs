@@ -86,12 +86,12 @@ impl LeftOut {
     }
 
     /// Returns what the comment of the composition tells its reader:
-    /// `Bundle.entry[7] (left out whole for its MedicationRequest.doNotPerform)`.
+    /// `left out whole for its MedicationRequest.doNotPerform [Bundle.entry[7]]`.
     pub(super) fn words(&self) -> String {
         format!(
-            "{} (left out whole for its {})",
-            self.at(),
-            self.elements.join(", ")
+            "left out whole for its {} [{}]",
+            self.elements.join(", "),
+            self.at()
         )
     }
 
@@ -104,8 +104,8 @@ impl LeftOut {
         let Some(resource) = entries.get(self.place).and_then(|entry| entry.resource) else {
             return format!("Not in the list: {}", self.words());
         };
-        let name =
-            name(resource, entries, self.place).unwrap_or_else(|| String::from(unnamed(resource)));
+        let name = name(resource, entries, self.place, concept)
+            .unwrap_or_else(|| String::from(unnamed(resource)));
         let mut said = vec![format!("Not in the list: {name}")];
         for element in &self.elements {
             let state = state(element, resource);
@@ -266,10 +266,18 @@ fn unnamed(resource: &Object) -> &'static str {
 /// Returns the name of what `resource`, the one of the entry at `holder`, is
 /// about: a medicine, a vaccine, a diagnosis, a request, a specimen, a plan, a device, a person or
 /// a place.
-pub(super) fn name(resource: &Object, entries: &[Entry<'_>], holder: usize) -> Option<String> {
-    let own = ["medicationCodeableConcept", "vaccineCode", "code", "type"]
+pub(super) fn name(
+    resource: &Object,
+    entries: &[Entry<'_>],
+    holder: usize,
+    worded: fn(&Value) -> Option<String>,
+) -> Option<String> {
+    if resource.get("resourceType").and_then(Value::as_str) == Some("FamilyMemberHistory") {
+        return of_a_relative(resource, worded);
+    }
+    let own = ["medicationCodeableConcept", "vaccineCode", "code"]
         .into_iter()
-        .find_map(|member| concept(resource.get(member)?))
+        .find_map(|member| worded(resource.get(member)?))
         .or_else(|| Some(resource.get("title")?.as_str()?.to_owned()))
         .or_else(|| {
             let named = resource.get("deviceName")?.as_array()?.first()?;
@@ -279,6 +287,11 @@ pub(super) fn name(resource: &Object, entries: &[Entry<'_>], holder: usize) -> O
             let held = resource.get("name")?;
             let whole = held.as_str().map(str::to_owned);
             whole.or_else(|| person(held.as_array()?.first()?))
+        })
+        // The kind of a hospital or a ward says less than its name.
+        .or_else(|| {
+            let kind = resource.get("type")?;
+            worded(kind).or_else(|| worded(kind.as_array()?.first()?))
         });
     own.or_else(|| {
         let reference = resource.get("medicationReference")?;
@@ -294,11 +307,21 @@ pub(super) fn name(resource: &Object, entries: &[Entry<'_>], holder: usize) -> O
                 .get("code"),
             None => None,
         };
-        medicine.and_then(concept).or_else(|| {
+        medicine.and_then(worded).or_else(|| {
             let label = reference.get("display")?.as_str()?;
             Some(label.to_owned())
         })
     })
+}
+
+/// Returns who of the family `resource` is about and each illness it states.
+fn of_a_relative(resource: &Object, worded: fn(&Value) -> Option<String>) -> Option<String> {
+    let relative = resource.get("relationship").and_then(worded);
+    let illnesses = resource.get("condition").and_then(Value::as_array);
+    let said: Vec<String> = (relative.into_iter())
+        .chain((illnesses.unwrap_or_default().iter()).filter_map(|one| worded(one.get("code")?)))
+        .collect();
+    (!said.is_empty()).then(|| said.join(", "))
 }
 
 /// Returns the text of a `HumanName`, or else its parts.
@@ -370,6 +393,36 @@ pub(super) fn concept(held: &Value) -> Option<String> {
         })
         .collect();
     (!codings.is_empty()).then(|| codings.join(", "))
+}
+
+/// Returns the words of a `CodeableConcept` with each of its codes and their system, and says so
+/// when it has a code alone.
+pub(super) fn with_code(held: &Value) -> Option<String> {
+    let codings = held.get("coding").and_then(Value::as_array);
+    let text = |coding: &Value, name: &str| coding.get(name)?.as_str().map(str::to_owned);
+    let codings = codings.unwrap_or_default();
+    let codes: Vec<String> = (codings.iter())
+        .filter_map(|coding| {
+            let code = text(coding, "code")?;
+            let system = text(coding, "system").map_or_else(
+                || String::from("no system"),
+                |system| match system.as_str() {
+                    "http://snomed.info/sct" => String::from("SNOMED CT"),
+                    "http://loinc.org" => String::from("LOINC"),
+                    _ => system,
+                },
+            );
+            Some(format!("{system} {code}"))
+        })
+        .collect();
+    let words =
+        text(held, "text").or_else(|| codings.iter().find_map(|coding| text(coding, "display")));
+    match (words, codes.is_empty()) {
+        (Some(words), true) => Some(words),
+        (Some(words), false) => Some(format!("{words} ({})", codes.join(", "))),
+        (None, false) => Some(format!("the code {}, no name given", codes.join(", "))),
+        (None, true) => None,
+    }
 }
 
 /// Whether `panel` states a result of its own, or why it has none.

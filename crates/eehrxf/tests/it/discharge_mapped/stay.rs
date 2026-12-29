@@ -151,9 +151,63 @@ fn no_ward_is_picked_of_a_patient_who_moved_and_each_is_told() -> Result<(), Box
     let comment = canonical["context"]["other_context"].to_string();
     for ward in ["Synthetic Ward A3", "Synthetic Intensive Care"] {
         assert!(
-            comment.contains(&format!("(Location: {ward})")),
+            comment.contains(&format!("a ward or place: {ward} [Bundle.entry[")),
             "{ward}: {comment}"
         );
     }
+    Ok(())
+}
+
+// openEHR RM 1.1.0, Common IM, PARTICIPATION.function: "The function of the Party in this
+// participation"; each doctor stands under the own part.
+#[test]
+fn two_doctors_of_one_stay_each_keep_their_own_part() -> Result<(), Box<dyn Error>> {
+    let mapping = mapping()?;
+    let (canonical, _) = stay(&["Synthetic Ward A3"])?;
+    let original = canonical["feeder_audit"]["original_content"]["value"]
+        .as_str()
+        .ok_or("the original content")?;
+    let mut document: Value = serde_json::from_str(original)?;
+    let entries = document["entry"].as_array_mut().ok_or("the entries")?;
+    let stay = (entries.iter_mut())
+        .find(|entry| entry["resource"]["resourceType"] == "Encounter")
+        .ok_or("the stay")?;
+    let parts = stay["resource"]["participant"]
+        .as_array_mut()
+        .ok_or("the doctors")?;
+    parts.push(json!({
+        "type": [{"coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v3-ParticipationType",
+            "code": "DIS"
+        }]}],
+        "individual": {"reference": url(9)}
+    }));
+    entries.push(json!({"fullUrl": url(9), "resource": {
+        "resourceType": "Practitioner",
+        "id": "synthetic-discharger",
+        "name": [{"text": "Dr Synthetic Discharger"}]
+    }}));
+    let received =
+        mapping.to_openehr(&ReceivedDocument::read(&document.to_string())?, &settings())?;
+    let canonical: Value = serde_json::from_str(received.composition())?;
+    let mut held: Vec<(Option<&str>, Option<&str>)> = (canonical["context"]["participations"]
+        .as_array()
+        .ok_or("the participations")?
+        .iter())
+    .map(|part| {
+        (
+            part["function"]["value"].as_str(),
+            part["performer"]["name"].as_str(),
+        )
+    })
+    .collect();
+    held.sort_unstable();
+    assert_eq!(
+        held,
+        [
+            (Some("admitter"), Some("Dr Synthetic Admitter")),
+            (Some("discharger"), Some("Dr Synthetic Discharger")),
+        ]
+    );
     Ok(())
 }

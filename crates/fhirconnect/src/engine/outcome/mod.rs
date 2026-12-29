@@ -330,7 +330,7 @@ impl Location {
     /// Returns the literal reference to the resource the FHIR element lies in, when
     /// that resource carries no id and the reader of the element named it.
     #[must_use]
-    pub(crate) fn reference(&self) -> Option<&str> {
+    pub fn reference(&self) -> Option<&str> {
         self.reference.as_deref()
     }
 
@@ -640,7 +640,7 @@ pub enum Loss {
 impl Loss {
     /// Whether it is a mapping the run skipped because its marker names the other direction.
     #[must_use]
-    pub(crate) const fn is_one_way(&self) -> bool {
+    pub const fn is_one_way(&self) -> bool {
         matches!(
             *self,
             Self::Skipped {

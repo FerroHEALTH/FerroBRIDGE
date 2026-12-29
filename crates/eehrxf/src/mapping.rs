@@ -69,9 +69,6 @@ use crate::transformation::Pin;
 pub struct Mapping {
     programs: ProgramSet,
     files: Vec<String>,
-    accounted: &'static [&'static str],
-    followed: &'static [&'static str],
-    stopped: Option<&'static str>,
     note: Option<Note>,
     set: MappingSet,
     contexts: Vec<MappingName>,
@@ -207,9 +204,6 @@ impl Mapping {
         Ok(Self {
             programs,
             files,
-            accounted: shipped.map_or(&[], Project::accounted),
-            followed: shipped.map_or(&[], Project::followed),
-            stopped: shipped.and_then(Project::stopped),
             note,
             set: set.clone(),
             contexts: names,
@@ -274,42 +268,12 @@ impl Mapping {
         &self.template
     }
 
-    /// Returns this mapping accounting for the received elements `accounted`
-    /// names ([`Project::accounted`]): a received instance of one that the
-    /// run carries into no structured element is declared in the run's
-    /// `OperationOutcome` ([`Mapping::to_openehr`]).
-    ///
-    /// A mapping accounts for the elements of the shipped project that
-    /// compiles its contexts, whether it was compiled from the project
-    /// ([`Mapping::compile_project`]) or from files ([`Mapping::compile`],
-    /// [`Mapping::compile_template`]); this replaces them, for a context no
-    /// shipped project compiles or a deployment that accounts for more.
-    #[must_use]
-    pub const fn accounting(mut self, accounted: &'static [&'static str]) -> Self {
-        self.accounted = accounted;
-        self
-    }
-
     /// Returns the composition-level comment where a received document's
     /// composition names the elements it does not carry
     /// ([`Project::note`]), checked against the template when the mapping
     /// was compiled.
     pub(crate) const fn note(&self) -> Option<Note> {
         self.note
-    }
-
-    /// Returns the received elements the mapping accounts for.
-    pub(crate) const fn accounted(&self) -> &'static [&'static str] {
-        self.accounted
-    }
-
-    /// Returns the accounted references the project follows (`Project::followed`).
-    pub(crate) const fn followed(&self) -> &'static [&'static str] {
-        self.followed
-    }
-
-    pub(crate) const fn stopped(&self) -> Option<&'static str> {
-        self.stopped
     }
 
     /// Returns how many compiled context mappings the mapping holds.
@@ -884,6 +848,16 @@ pub enum MappingError {
         /// The template's identifier.
         template: String,
     },
+}
+
+/// Returns the comment a composition that the context `context` made says what it does not carry
+/// in ([`Project::note`]), when a shipped project has that context and the template `index` holds
+/// the comment.
+#[cfg(feature = "openehr")]
+pub(crate) fn comment_in(context: &str, index: &WebTemplateIndex) -> Option<Note> {
+    let note = crate::mappings::shipped_for(&[context])?.note()?;
+    // NOTE: a site may map a template of its own under that context, and one without the comment has none.
+    noted(index, &note).is_ok().then_some(note)
 }
 
 /// Checks that `index` has the free-text comment `note` declares.
