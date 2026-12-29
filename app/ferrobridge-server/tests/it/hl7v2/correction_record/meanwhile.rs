@@ -10,7 +10,7 @@
 use std::error::Error;
 use std::sync::Arc;
 
-use ferrobridge_server::failures::queue::Queue;
+use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::store::MemoryStore;
 use ferrobridge_testkit::containers;
@@ -113,7 +113,9 @@ impl Laboratory {
         let Oru {
             filler, patient, ..
         } = next;
+        let first = format!("{}-FIRST", next.control);
         self.accepted(Oru {
+            control: &first,
             filler,
             patient,
             ..OBSERVED
@@ -149,10 +151,11 @@ impl Laboratory {
     ) -> Result<usize, Box<dyn Error>> {
         let mut judged = 0;
         for place in 1..=REQUESTS {
+            let control = format!("ORU-{place}");
             let filler = format!("FILLED-{place}");
             let patient = format!("synthetic-subject-1{place:03}");
             let next = Oru {
-                control: "ORU-2",
+                control: &control,
                 minute: 20,
                 filler: &filler,
                 patient: &patient,
@@ -255,7 +258,11 @@ async fn a_correction_that_comes_too_late_each_time_is_refused_and_speaks_of_no_
     );
     let why = "nothing of the message is stored";
     assert!(ack.contains(why) && !ack.contains("withdr"), "{ack}");
-    let page = queue.page(&super::disputed::unsettled()).await?;
+    let filter = Filter {
+        limit: 50,
+        ..Filter::default()
+    };
+    let page = queue.page(&filter).await?;
     let [listed] = page.failures.as_slice() else {
         return Err(format!("one entry: {:?}", page.failures).into());
     };

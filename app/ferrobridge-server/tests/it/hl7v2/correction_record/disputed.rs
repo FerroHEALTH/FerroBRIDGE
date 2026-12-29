@@ -86,18 +86,14 @@ impl Laboratory {
     }
 }
 
-/// The entries that are still open.
-pub(super) fn unsettled() -> Filter {
-    Filter {
+/// Returns what `queue` knows each entry by that is still open, in order.
+pub(super) async fn open(queue: &Queue) -> Result<Vec<String>, Box<dyn Error>> {
+    let filter = Filter {
         states: vec![State::NeedsDecision],
         limit: 50,
         ..Filter::default()
-    }
-}
-
-/// Returns what `queue` knows each entry by that is still open, in order.
-pub(super) async fn open(queue: &Queue) -> Result<Vec<String>, Box<dyn Error>> {
-    let ids: Vec<u64> = (queue.page(&unsettled()).await?.failures.iter())
+    };
+    let ids: Vec<u64> = (queue.page(&filter).await?.failures.iter())
         .map(|one| one.id)
         .collect();
     let mut keys: Vec<String> = (queue.targets(&ids).await?.into_iter())
