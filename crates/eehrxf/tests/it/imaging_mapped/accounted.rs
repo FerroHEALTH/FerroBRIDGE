@@ -390,6 +390,17 @@ fn a_document_that_claims_less_than_its_report_gives_the_record_its_status()
     Ok(())
 }
 
+// NOTE: CKM OBSERVATION.imaging_exam_result.v1 at0080 is "Cancelled".
+#[test]
+fn a_cancelled_report_is_stored_as_a_cancelled_one() -> Result<(), Box<dyn Error>> {
+    let text = edited(|document| with_status(document, "DiagnosticReport", "cancelled"))?;
+    let received = mapping()?.to_openehr(&ReceivedDocument::read(&text)?, &settings())?;
+    let content = serde_json::from_str::<Value>(received.composition())?["content"].to_string();
+    assert!(content.contains("at0080"), "it is cancelled: {content}");
+    assert!(!content.contains("at0076"), "it is not final: {content}");
+    Ok(())
+}
+
 #[test]
 fn the_header_of_a_received_document_is_named() -> Result<(), Box<dyn Error>> {
     let declared = not_carried(&received_text()?)?;

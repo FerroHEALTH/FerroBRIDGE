@@ -256,7 +256,7 @@ impl Mapping {
             transformed.reads(),
         );
         let overruled = overruled(transformed.warnings());
-        if overruled.as_deref() == Some(REPORT_STATUS) {
+        if overruled.iter().any(|path| path == REPORT_STATUS) {
             // The record holds the status of the document, and not the one of its report.
             not_carried.retain(|issue| !is_of(issue, DOCUMENT_STATUS));
         }
@@ -267,7 +267,11 @@ impl Mapping {
             .collect();
         let mut lost = self::left_out(transformed.warnings());
         lost.extend(lost_paths(&not_carried));
-        lost.extend(overruled.filter(|path| !lost.contains(path)));
+        for path in overruled {
+            if !lost.contains(&path) {
+                lost.push(path);
+            }
+        }
         let response = transformed.into_response();
         let mut outcome = response.outcome().cloned();
         if !not_carried.is_empty() {
@@ -339,14 +343,22 @@ fn is_of(issue: &OperationOutcomeIssue, path: &str) -> bool {
     named.and_then(|named| named.value.as_deref()) == Some(path)
 }
 
-/// Returns the status that `warnings` say the record does not hold, of a document and a report
-/// whose two contradict each other. The run told its sender of it, and the record has to
-/// name it too.
-fn overruled(warnings: &[Warning]) -> Option<String> {
+/// Returns each status that `warnings` say the record does not hold: the one of a document
+/// that is not finished, and one of a document and a report whose two contradict each other.
+/// The run told its sender of it, and the record has to name it too.
+fn overruled(warnings: &[Warning]) -> Vec<String> {
     warnings
         .iter()
-        .find(|warning| matches!(*warning.loss(), Loss::Contradicted))
-        .and_then(|warning| warning.location().fhir().map(str::to_owned))
+        .filter_map(|warning| {
+            let path = warning.location().fhir()?;
+            let is_status = match *warning.loss() {
+                Loss::Contradicted => true,
+                Loss::NotStored => path == DOCUMENT_STATUS,
+                _ => false,
+            };
+            is_status.then(|| path.to_owned())
+        })
+        .collect()
 }
 
 /// Returns the FHIRPath of each entry of a document that `warnings` say was left

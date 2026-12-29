@@ -56,10 +56,6 @@ const SECTION: &str = "Composition.section";
 /// read reached and no declared element or section names is declared at its place.
 const ENTRY: &str = "Bundle.entry";
 
-/// The accounted status of a document that is not finished, for a project whose template has
-/// no place for one and gives every document back as a finished one.
-const UNFINISHED: &str = "Composition.status.where($this != 'final')";
-
 /// The types whose entry is declared by its elements, or is the subject the caller resolved.
 const APART: [&str; 2] = ["Composition", "Patient"];
 
@@ -71,7 +67,7 @@ const APART: [&str; 2] = ["Composition", "Patient"];
 /// Each `accounted` entry is a FHIRPath of element names rooted at a resource
 /// type (`Observation.referenceRange`), a choice element by its name without a type
 /// (`Condition.onset`), one type of it as the JSON writes it (`Observation.effectivePeriod`),
-/// [`UNFINISHED`] or [`ENTRY`]. An
+/// or [`ENTRY`]. An
 /// instance is reported at the shallowest path below which no read lies, so
 /// a range no mapping read is one issue and a range whose bounds were read
 /// reports only what of it was not.
@@ -107,15 +103,7 @@ pub(super) fn not_carried(
         if kind == "Composition" && accounted.contains(&SECTION) {
             named.extend(sections(&resolved, holder, &mut issues));
         }
-        if kind == "Composition"
-            && accounted.contains(&UNFINISHED)
-            && let Some(status) = resource.get("status")
-            && status.as_str() != Some("final")
-        {
-            report("Composition.status", status, None, &read, &mut issues);
-        }
-        let apart = [SECTION, ENTRY, UNFINISHED];
-        for path in accounted.iter().filter(|path| !apart.contains(path)) {
+        for path in (accounted.iter()).filter(|path| ![SECTION, ENTRY].contains(path)) {
             let Some((root, steps)) = path.split_once('.') else {
                 continue;
             };

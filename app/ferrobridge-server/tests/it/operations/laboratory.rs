@@ -46,9 +46,13 @@ pub(crate) const PROJECT: &str = concat!(
 
 /// Returns the example Bundle `name` of the vendored package.
 pub(super) fn example(name: &str) -> Result<Value, Box<dyn Error>> {
+    example_of(PACKAGE, name)
+}
+
+/// Returns the example Bundle `name` of the vendored package at `file`.
+pub(super) fn example_of(file: &str, name: &str) -> Result<Value, Box<dyn Error>> {
     let wanted = format!("package/examples/{name}");
-    let mut archive =
-        tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(PACKAGE)?));
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(file)?));
     for entry in archive.entries()? {
         let mut entry = entry?;
         if entry.path()?.to_string_lossy() == wanted {

@@ -27,6 +27,7 @@ use openehr_mapping_core::index::WebTemplateIndex;
 use crate::engine::context::CallContext;
 use crate::engine::identity;
 use crate::engine::kept::corrected::corrected;
+use crate::engine::kept::corrected::unfinished;
 use crate::engine::kept::labels;
 use crate::engine::kept::told;
 use crate::engine::kept::turned::Turned;
@@ -447,6 +448,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     let answer = ToOpenehrResponse::new(serialized);
     let mut warnings = told::beside(outcome.warnings(), &document, outcome.arrived());
     warnings.extend(corrected(&document, &entry, outcome.arrived()));
+    warnings.extend(unfinished(&document, outcome.arrived()));
     warnings.extend(worded::of_a_run(&document, &entry, outcome.arrived()));
     warnings.extend(unlisted);
     warnings.extend(labels);

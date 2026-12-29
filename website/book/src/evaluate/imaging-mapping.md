@@ -103,7 +103,8 @@ composition's `FEEDER_AUDIT.original_content`.
 The record holds one status, for the document and its report. When the two contradict each other
 it takes the one that claims less, so a `preliminary` document around a `final` report is stored
 as a preliminary report. The answer and the comment of the record name the status that is not
-held. A document or a report that is `entered-in-error` is refused, and so is a `cancelled` report.
+held. A document or a report that is `entered-in-error` is refused. A `cancelled` report is stored
+as a cancelled one.
 
 The other elements of the document's header, its key images and its PDF stay in the original
 content alone. The answer and the comment name each one.

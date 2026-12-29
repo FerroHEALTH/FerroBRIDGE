@@ -20,7 +20,7 @@ use fhirconnect::engine::outcome::Loss;
 use fhirconnect::operations::error::OperationError;
 use serde_json::{Value, json};
 
-use super::laboratory::{ANNEX_X, EEHRXF_TEMPLATES, Mapped, each_way, example, map_in};
+use super::laboratory::{ANNEX_X, EEHRXF_TEMPLATES, Mapped, each_way, example, example_of, map_in};
 
 /// A weight.
 fn weight() -> Value {
@@ -358,4 +358,37 @@ fn a_report_of_an_unsatisfactory_specimen_is_stored_with_it() -> Result<(), Box<
         refused_for(run, "Specimen.status", way)?;
     }
     Ok(())
+}
+
+/// R4 `Composition.status` is a modifier element, and the discharge template has no place for
+/// it (#3725).
+#[test]
+fn a_discharge_letter_that_is_not_finished_is_told_and_a_withdrawn_one_refused()
+-> Result<(), Box<dyn Error>> {
+    const HDR: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/eehrxf/mappings/hdr"
+    );
+    const PACKAGE: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/specs/eu-hl7-hdr/hl7.fhir.eu.hdr-1.0.0.tgz"
+    );
+    let mut letter = example_of(PACKAGE, "Bundle-HDR-Reijer-Wolff-Example.json")?;
+    let mut with = |status: &str| {
+        letter["entry"][0]["resource"]["status"] = json!(status);
+        map_in(HDR, EEHRXF_TEMPLATES, (&letter, "Composition"))
+    };
+    for (status, count) in [("final", 0), ("preliminary", 1), ("amended", 1)] {
+        let stored = with(status)?.map_err(|error| ferrohealth_server::run::chain(&error))?;
+        let told = (stored.warnings.iter())
+            .filter(|warning| *warning.loss() == Loss::NotStored)
+            .filter(|warning| warning.location().fhir() == Some("Composition.status"))
+            .count();
+        assert_eq!(count, told, "{status}: {:?}", stored.warnings);
+    }
+    refused_for(
+        with("entered-in-error")?,
+        "Composition.status",
+        "entered-in-error",
+    )
 }

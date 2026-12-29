@@ -437,7 +437,7 @@ pub const LABORATORY: Project = Project {
         "DiagnosticReport.basedOn.extension",
         "Observation.basedOn",
         // The event of a report holds one point in time, so the span of a collection is not stored. A
-        // time of a result that is one is the time of that event, or the run refuses it.
+        // member of a panel with another time than its panel is stored at that of the panel (#3694).
         "Observation.effectivePeriod",
         "Observation.effectiveTiming",
         "Observation.effectiveInstant",
@@ -570,7 +570,6 @@ pub const HDR: Project = Project {
     // NOTE: no specification governs this: our own design; every section and every element of an entry
     // but its identity, subject and encounter (the stay the context carries) is accounted.
     accounted: medication_request![
-        "Composition.status.where($this != 'final')",
         "Composition.attester",
         "Composition.section",
         "Condition.extension",
