@@ -934,12 +934,12 @@ and nothing is written under them.
 
 FerroEHR names the other EHR too, from 6.0.0-rc17 on. A lookup by subject answers one
 EHR and names each other one the caller may read in a `Link` header with
-`rel="related"`, and `GET {extensions}/ehr/{ehr_id}/subject` lists them in
-`other_ehrs`. After an undone merge that answer holds `under_review_since` until
-somebody decided whose the documents of that time are: show it to who opens the
-record. All three need FerroEHR's `[pix]`, by which it follows the merges of the
-patient index. Without it FerroEHR says nothing of another record. FerroBRIDGE reads
-none of them: it asks the patient index.
+`rel="related"`. After an undone merge `GET /ehr/{ehr_id}` answers with the header
+`ferroehr-notices: undone-merge=<since>`, from 6.0.0-rc19 on, until somebody decided
+whose the documents of that time are: show it to who opens the record. Both need
+FerroEHR's `[pix]`, by which it follows the merges of the patient index. Without it
+FerroEHR says nothing of another record. FerroBRIDGE reads neither: it asks the
+patient index.
 
 Upgrade in this order: FerroEHR to 6.0.0-rc17, then FerroBRIDGE to v0.0.44, and
 FerroPIX to v0.0.74 right after it. FerroBRIDGE up to v0.0.43 does not find a merged
