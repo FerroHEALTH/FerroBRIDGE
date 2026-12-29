@@ -457,7 +457,9 @@ fn a_medicine_named_without_a_code_is_told_to_be_in_words_alone() -> Result<(), 
         (None, Some("Synthetic syrup"), 1),
         (Some(coded), None, 0),
     ] {
-        let mut sent = json!({"reference": MEDICINE});
+        // A reader refuses an address of the document that no entry has, and takes one outside it.
+        let address = named.as_ref().map_or("Medication/123", |_| MEDICINE);
+        let mut sent = json!({"reference": address});
         if let Some(label) = label {
             sent["display"] = json!(label);
         }
