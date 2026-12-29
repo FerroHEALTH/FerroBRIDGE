@@ -42,6 +42,10 @@ const STILL_OPEN: &str = "the record holds an earlier result of this test withou
 /// What the sender and the failures queue are told of a final result beside an organism.
 const STILL_STANDS: &str = "the record holds an earlier final result of this test without a sub-ID (OBX-4), such as \"no growth\", and this message brings an organism: both stand: ask the laboratory whether the earlier one holds, and let it take that back with OBX-11 D when it does not";
 
+/// What the sender and the failures queue are told of a result of an organism that is stored while
+/// one without a sub-ID stands in another report.
+pub(super) const STANDS_ELSEWHERE: &str = "this result is stored under its organism, and the record holds an earlier result of this test without a sub-ID (OBX-4) in another report of this order, with another time or specimen: both stand: ask the laboratory whether the two are one, and let it take the earlier one back with OBX-11 D when they are";
+
 /// Why nothing says which organism of a culture a result is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Doubt {
@@ -53,6 +57,8 @@ pub enum Doubt {
     TwoTimes,
     /// The organism of its sub-ID stands in another report than the message changes.
     TwoReports,
+    /// An earlier result of it without a sub-ID stands in a report of another time.
+    Elsewhere,
     /// The record holds several results of the test, and the message has not as many.
     OneOfSeveral,
 }
@@ -76,6 +82,10 @@ impl Doubt {
             Self::TwoReports => (
                 "organism-unclear",
                 "this result was not stored: the organism of its sub-ID (OBX-4) stands in another report of this order than other results of its message, and the bridge changes one report for each message: let the laboratory send the results of each organism in a message of its own",
+            ),
+            Self::Elsewhere => (
+                "organism-unclear",
+                "this result was not stored, nor the others of its report: the record holds a result of this test without a sub-ID (OBX-4) in another report of this order, with another time (OBX-14, OBR-7), and it would stand beside this one: let the laboratory take that earlier result back (OBX-11 D) and send the whole culture with it, which can be in one message",
             ),
             Self::OneOfSeveral => (
                 "organism-unclear",

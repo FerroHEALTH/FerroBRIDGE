@@ -174,7 +174,7 @@ pub(super) struct Answered {
     /// The reason code and the reason a refusal enters the failures queue
     /// with, when it has its own.
     pub(super) reason: Option<(&'static str, &'static str)>,
-    /// The order that is refused for what a composition holds, and that composition.
+    /// The order or the result that is refused for what a composition holds, and that composition.
     pub(super) standing: Option<(Location, String)>,
     /// What of the message the queue lists for a person, whatever its code.
     pub(super) open: Vec<Open>,
@@ -693,14 +693,21 @@ pub(super) fn printable(text: &str) -> String {
         .collect()
 }
 
-/// Returns the order (OBR) of a message that is refused for the organisms of the culture that
-/// stands, with the version of its composition, `None` for any other `settled`.
+/// Returns where a message shows that it is refused for the culture that stands, the order (OBR) or
+/// a result of it, with the version of that composition, `None` for any other `settled`.
 fn refused_for<'s>(settled: &'s Settled, tally: &Tally) -> Option<(Location, &'s str)> {
-    let Settled::Refused(refused) = settled else {
-        return None;
-    };
-    let (url, version) = refused.standing()?;
-    Some((tally.order_of(url), version))
+    match settled {
+        Settled::Refused(refused) => {
+            let (url, version) = refused.standing()?;
+            Some((tally.order_of(url), version))
+        }
+        Settled::Results(refusal) => {
+            let (segment, sequence, field) = refusal.at;
+            let at = Location::segment(segment, sequence).with_field(field);
+            Some((at, refusal.composition()?))
+        }
+        _ => None,
+    }
 }
 
 /// Returns the acknowledgment code and the errors `settled` owes, with the

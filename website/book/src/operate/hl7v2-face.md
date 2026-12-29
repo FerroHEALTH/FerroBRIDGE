@@ -2155,6 +2155,7 @@ Later messages about such a culture:
 | A corrected name (`C`) without the antibiotics | The name changes and the antibiotics stay. The event says that they were not sent again, and the queue lists it as `organism-renamed` |
 | An organism taken back (`D`) without its antibiotics | It goes. The antibiotics stay, and each says that nobody knows its organism. The queue lists it as `organism-taken-back`. When the sub-ID comes back, it opens a new event |
 | "No growth" without a sub-ID that was final, and then an organism | Both stand, and the queue lists it as `organism-beside-final`. One that was not final keeps the report partial until the laboratory takes it back |
+| A culture without sub-IDs, and then one with them at another time (OBX-14, OBR-7), of the same tests | Both stand, with a warning (`W`) at each result, and the queue lists it as `organism-beside-earlier` with the earlier composition: the laboratory takes the earlier results back (`D`) when the two are one |
 | A correction of one result of a test that stands twice without a sub-ID | Not made, and listed as `organism-unclear` or `withdrawal-unclear`. A message that names each of them, or takes the whole culture back, is carried out |
 
 What this does not do yet:
@@ -2186,17 +2187,19 @@ Some laboratories number the organisms of a culture only once a second one grows
 stands without sub-IDs comes again with them, the bridge writes it anew if the message leaves no doubt
 which organism the old results are of. All of this has to hold:
 
-- Every result of the report that stands comes again, with the same value, flag, reference range and
-  method.
+- Every result of the report that stands comes again, with the same value, flag, reference range,
+  method and comment (NTE).
 - They all come under one sub-ID, and there is no second sub-ID under which they all come.
 - The message says for certain which results belong to each organism, and it has an organism under
   the sub-ID 1. A message with a later organism alone never takes the place of the first one.
+- No result it brings stands without a sub-ID in another report of the order. A culture without
+  sub-IDs has a report for each time of its results (OBX-14), and an old antibiotic would stay there.
 
 The old results then move into the event of that organism, with the status the message gives them,
 and the other organism gets an event of its own. The version before keeps the culture as it was.
 
 In every other case the message is refused (`AE`, `organism-unclear`) and the record stays as it is, so
-a preliminary result still stands. That is so when one value differs, when a Gram stain that stands
+a preliminary result still stands. That is so when one value differs, when a comment is new, when a Gram stain that stands
 comes again without a sub-ID, or when the sub-IDs are letters. The laboratory then takes the old results
 back (OBX-11 `D`) and sends the whole culture with sub-IDs, which can be in one message. HL7 v2.5.1
 §7.5.5.1 says nothing of a culture that had no sub-IDs before: this is FerroBRIDGE's own design.

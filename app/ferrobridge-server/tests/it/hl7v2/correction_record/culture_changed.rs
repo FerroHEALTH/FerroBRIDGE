@@ -661,3 +661,85 @@ async fn a_second_isolate_that_comes_alone_has_the_number_its_antibiogram_names(
     );
     Ok(())
 }
+
+// Each result of a culture without sub-IDs has the report of its own time (OBX-14).
+#[tokio::test]
+async fn an_antibiotic_of_another_time_never_stays_beside_the_organism_it_is_of()
+-> Result<(), Box<dyn Error>> {
+    let preliminary = |(test, value): (&'static str, &'static str)| (test, "", value, "P");
+    let organism = (ORGANISM, "S. aureus");
+    let whole = [TWO[0], TWO[1], (OXA, "1", "R", "F"), TWO[2], TWO[3]];
+    let changed = [TWO[0], (CIPRO, "1", "R", "F"), TWO[2], TWO[3]];
+    for (first, hours, later) in [
+        (
+            vec![organism, (CIPRO, "S"), (OXA, "R")],
+            vec!["12", "12", "13"],
+            whole.to_vec(),
+        ),
+        (
+            vec![organism, (CIPRO, "S")],
+            vec!["12", "13"],
+            changed.to_vec(),
+        ),
+    ] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        let first: Vec<_> = first.into_iter().map(preliminary).collect();
+        let first = timed(&culture("ORU-1", 10, &first), &hours);
+        laboratory.took(&first).await?;
+        assert_eq!(2, laboratory.blocks().await?.len(), "a report of each time");
+        let noon = vec!["12"; later.len()];
+        let later = timed(&culture("ORU-2", 20, &later), &noon);
+        let why = "stand beside this one";
+        laboratory.refuses_culture(&later, why).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_culture_that_takes_the_result_of_another_time_back_is_written_anew()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let first = [
+        (ORGANISM, "", "S. aureus", "P"),
+        (CIPRO, "", "S", "P"),
+        (OXA, "", "R", "P"),
+    ];
+    let first = timed(&culture("ORU-1", 10, &first), &["12", "12", "13"]);
+    laboratory.took(&first).await?;
+    let mut later = vec![(OXA, "", "", "D")];
+    later.extend([TWO[0], TWO[1], (OXA, "1", "R", "F"), TWO[2], TWO[3]]);
+    let later = timed(
+        &culture("ORU-2", 20, &later),
+        &["13", "12", "12", "12", "12", "12"],
+    );
+    laboratory.took(&later).await?;
+    let mut expected = two();
+    expected[0].1.push(String::from("6932-8 R"));
+    assert_eq!(expected, laboratory.one_culture().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_culture_that_comes_again_at_the_time_of_reading_says_that_it_stands_twice()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let first = FLAT.map(|(test, id, value, _)| (test, id, value, "P"));
+    let first = timed(&culture("ORU-1", 10, &first), &["12", "12"]);
+    laboratory.took(&first).await?;
+    let later = timed(&culture("ORU-2", 20, &TWO), &["14"; 4]);
+    let ack = laboratory.took(&later).await?;
+    let warned = told(&ack, "in another report of this order")?;
+    assert!(warned.contains("|W|"), "{warned}");
+    assert_eq!(2, laboratory.blocks().await?.len(), "both stand");
+    let ack = laboratory
+        .took(&timed(&culture("ORU-3", 30, &[TWO[3]]), &["14"]))
+        .await?;
+    assert!(!ack.contains("in another report of this order"), "{ack}");
+    Ok(())
+}

@@ -438,10 +438,11 @@ impl<'f> Settling<'f> {
             let reports = &mut row.record.reports;
             renew(facade.store(), (reports, &order.test), &kin);
         }
-        self.number(row, (&order.test, &frame_of(None)), &sent);
+        let is_numbered = self.number(row, (&order.test, &frame_of(None)), &sent);
         let mut known = self.standing(row);
         known.retain(|report| !of_another(report));
         let mut others = patient.others(facade, (ingest, bundle), &mut known).await?;
+        self.look_elsewhere((&known, is_numbered), (&order.test, &frame_of(None)), &sent)?;
         let (mut gone, mut lost) = self.rows.get(row).map_or_default(|row| {
             let record = &row.record;
             (record.withdrawn.clone(), record.unfound.clone())

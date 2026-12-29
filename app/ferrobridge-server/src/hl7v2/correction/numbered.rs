@@ -13,14 +13,18 @@
 
 use std::collections::BTreeSet;
 
+use ferrobridge_hl7v2::parse::Location;
+
+use super::placing::{Doubt, STANDS_ELSEWHERE};
 use super::read::Unit;
 use super::recorded::Row;
+use super::refusal::{Unsettled, Why};
 use super::sent::Sent;
 use super::stored::{REPORT, Settling};
 use crate::hl7v2::groups::group_of;
-use crate::identity::block::Tie;
+use crate::identity::block::{Block, Tie};
 use crate::identity::placed::Digest;
-use crate::identity::result::{Frame, Report, Stored};
+use crate::identity::result::{Finality, Frame, Report, Stored};
 
 /// The results of a report that are known by a sub-ID as long as the message is not refused.
 #[derive(Debug)]
@@ -84,16 +88,52 @@ fn under_one(report: &Report, sent: &[&Unit]) -> Option<Vec<Digest>> {
     found.next().filter(|_| found.next().is_none())
 }
 
+/// Whether `stored` is a result without a sub-ID that a reader takes for one of the culture.
+fn is_loose(stored: &Stored) -> bool {
+    let is_untied = |block: &Block| block.tie == Tie::Unsaid;
+    stored.block.as_ref().is_none_or(is_untied) && stored.finality != Finality::Absent
+}
+
+/// Returns each report of `known` that another time or specimen keeps apart from the one a message
+/// says `said` of, an order of `test`, and that holds a result without a sub-ID of a test that a
+/// new one of `units` brings for an organism, with the places of those among `units`.
+///
+/// A report of a specimen with another number is of another culture.
+fn elsewhere<'r>(
+    known: &'r [Report],
+    (test, said): (&Digest, &Frame),
+    units: &[&Unit],
+) -> Vec<(&'r Report, Vec<usize>)> {
+    let results = || known.iter().flat_map(|report| &report.results);
+    let is_new = |unit: &Unit| results().all(|stored| stored.what != unit.said.what);
+    let apart = known.iter().filter(|report| {
+        report.test == *test
+            && !report.frame.takes(said)
+            && !report.frame.is_of_another_specimen(said)
+    });
+    let found = apart.map(|report| {
+        let is_beside = |unit: &Unit| {
+            let mut loose = report.results.iter().filter(|stored| is_loose(stored));
+            loose.any(|stored| Some(stored.test()) == unit.kin.plain.as_ref())
+        };
+        let places = units.iter().enumerate();
+        let places =
+            places.filter(|(_, unit)| is_of_organism(unit) && is_new(unit) && is_beside(unit));
+        (report, places.map(|(place, _)| place).collect::<Vec<_>>())
+    });
+    found.filter(|(_, places)| !places.is_empty()).collect()
+}
+
 impl Settling<'_> {
     /// Has the results of the one report of the ordered `test` in the row at `row` that stand
     /// without a sub-ID be known by that of their organism, when `sent`, of which the message
-    /// says `said`, bring all of them again under it ([`under_one`]).
+    /// says `said`, bring all of them again under it ([`under_one`]). Answers whether they are.
     pub(super) fn number(
         &mut self,
         row: usize,
         (test, said): (&Digest, &Frame),
         sent: &[Sent<'_>],
-    ) {
+    ) -> bool {
         let units: Vec<&Unit> = (sent.iter().map(|one| &one.unit))
             .filter(|unit| is_of_organism(unit))
             .collect();
@@ -104,11 +144,11 @@ impl Settling<'_> {
             .filter(|(_, report)| self.leaving_of(report).is_empty())
             .filter_map(|(place, report)| Some((place, under_one(report, &units)?)));
         let Some((place, names)) = found.next().filter(|_| found.next().is_none()) else {
-            return;
+            return false;
         };
         let row_of = self.rows.get_mut(row);
         let Some(report) = row_of.and_then(|row| row.record.reports.get_mut(place)) else {
-            return;
+            return false;
         };
         let results = report.results.iter_mut().zip(names);
         let before = results.map(|(stored, what)| std::mem::replace(&mut stored.what, what));
@@ -117,6 +157,38 @@ impl Settling<'_> {
             report: place,
             before: before.collect(),
         });
+        true
+    }
+
+    /// Looks for earlier results without a sub-ID in the reports `known` of the ordered `test`
+    /// that would stand beside the ones the results `sent`, of which the message says `said`,
+    /// bring for an organism, since they have another time.
+    ///
+    /// The sender and a person are told of each, and both stand. When `is_numbered`, a part of
+    /// the same culture was just found again under the sub-ID, so the rest of it is old.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the report when `is_numbered`.
+    pub(super) fn look_elsewhere(
+        &mut self,
+        (known, is_numbered): (&[Report], bool),
+        asked: (&Digest, &Frame),
+        sent: &[Sent<'_>],
+    ) -> Result<(), Unsettled> {
+        let units: Vec<&Unit> = sent.iter().map(|one| &one.unit).collect();
+        for (report, places) in elsewhere(known, asked, &units) {
+            let beside: Vec<&Sent<'_>> = places.iter().filter_map(|at| sent.get(*at)).collect();
+            if let Some(first) = beside.first().filter(|_| is_numbered) {
+                let refused = first.refused(Why::Organism(Doubt::Elsewhere));
+                return Err(refused.of_report().because_of(report));
+            }
+            let at = beside.iter();
+            let at = at.map(|one| Location::segment("OBX", one.sequence()).with_field(4));
+            let aside = (at.collect(), STANDS_ELSEWHERE);
+            self.ask(report, aside, "organism-beside-earlier");
+        }
+        Ok(())
     }
 
     /// Returns the rows as they were read, for a message that is settled once more without some
@@ -136,15 +208,19 @@ impl Settling<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_of_organism, under_one};
-    use crate::hl7v2::correction::moment::tests::{MONDAY, SUNDAY, line, stored, with_order};
+    use super::{elsewhere, is_of_organism, under_one};
+    use crate::hl7v2::correction::moment::tests::{
+        MONDAY, SUNDAY, TUESDAY, line, stored, with_order,
+    };
     use crate::hl7v2::correction::read::Unit;
-    use crate::identity::result::Report;
+    use crate::identity::result::{Frame, Report};
 
     /// The test of the organism.
     const ORGANISM: &str = "600-7";
     /// An antibiotic.
     const CIPRO: &str = "185-9";
+    /// Another antibiotic.
+    const OXA: &str = "6932-8";
 
     /// One result: its test, its sub-ID and its value.
     type Line = (&'static str, &'static str, &'static str);
@@ -152,17 +228,22 @@ mod tests {
     /// The culture as it stands: one organism and its antibiotic.
     const FLAT: [Line; 2] = [(ORGANISM, "", "E. coli"), (CIPRO, "", "S")];
 
-    /// The lines of `culture` with the `status`.
-    fn lines(culture: &[Line], status: &str) -> Vec<String> {
+    /// The lines of `culture` with the `status`, all of them measured at `time`.
+    fn lines_at(culture: &[Line], (status, time): (&str, &str)) -> Vec<String> {
         let each = culture.iter();
-        each.map(|(test, id, value)| line(test, id, value, (status, MONDAY)))
+        each.map(|(test, id, value)| line(test, id, value, (status, time)))
             .collect()
     }
 
-    /// The report the preliminary `culture` stands in.
-    fn standing(culture: &[Line]) -> Report {
+    /// The lines of `culture` with the `status`, of Monday.
+    fn lines(culture: &[Line], status: &str) -> Vec<String> {
+        lines_at(culture, (status, MONDAY))
+    }
+
+    /// The report the preliminary `culture` of `time` stands in.
+    fn standing_at(culture: &[Line], time: &str) -> Report {
         let mut found = None;
-        with_order(SUNDAY, &lines(culture, "P"), |order| {
+        with_order(SUNDAY, &lines_at(culture, ("P", time)), |order| {
             let mut report = stored(&order).reports.pop().expect("a report");
             for (place, (stored, unit)) in report.results.iter_mut().zip(&order.units).enumerate() {
                 stored.nodes = vec![format!("node-{place}")];
@@ -173,10 +254,39 @@ mod tests {
         found.expect("an order")
     }
 
+    /// The places among the lines `sent` of the results that would stand beside an earlier one
+    /// of the reports `before`, each a culture without sub-IDs and its time.
+    fn beside(before: &[(&[Line], &str)], sent: &[String]) -> Vec<usize> {
+        let known = before
+            .iter()
+            .map(|(culture, time)| standing_at(culture, time));
+        let mut known: Vec<Report> = known.collect();
+        let mut found = Vec::new();
+        with_order(SUNDAY, sent, |order| {
+            let units: Vec<&Unit> = order.units.iter().collect();
+            let time = order.units.first().and_then(|unit| unit.measured.clone());
+            let said = Frame {
+                time,
+                ..Frame::default()
+            };
+            for report in known.iter_mut().filter(|report| report.frame.takes(&said)) {
+                for (stored, what) in under_one(report, &units)
+                    .into_iter()
+                    .flat_map(|names| report.results.iter_mut().zip(names))
+                {
+                    stored.what = what;
+                }
+            }
+            let reports = elsewhere(&known, (&order.test, &said), &units);
+            found = reports.into_iter().flat_map(|(_, places)| places).collect();
+        });
+        found
+    }
+
     /// Whether each result of the culture `before` is known by the sub-ID `id` once the `sent`
     /// lines come, `None` when nothing says for certain which organism it is of.
     fn known_as(before: &[Line], sent: &[String]) -> Option<Vec<String>> {
-        let report = standing(before);
+        let report = standing_at(before, MONDAY);
         let mut found = None;
         with_order(SUNDAY, sent, |order| {
             let units: Vec<&Unit> = (order.units.iter())
@@ -285,6 +395,50 @@ mod tests {
             (CIPRO, "3", "R"),
         ];
         assert_eq!(None, after_flat(&later));
+    }
+
+    // Each result of a flat culture stands at its own time, and an organism has one.
+    #[test]
+    fn an_earlier_result_of_another_time_is_found_beside_the_new_one() {
+        let second = [(ORGANISM, "2", "S. aureus"), (OXA, "2", "S")];
+        let whole = [
+            (ORGANISM, "1", "E. coli"),
+            (CIPRO, "1", "S"),
+            (OXA, "1", "R"),
+        ];
+        let sent = lines(&[&whole[..], &second].concat(), "F");
+        let oxacillin = [(OXA, "", "R")];
+        assert_eq!(
+            vec![2, 4],
+            beside(&[(&FLAT, MONDAY), (&oxacillin, TUESDAY)], &sent),
+            "it can be of either organism"
+        );
+        let changed = [(ORGANISM, "1", "E. coli"), (CIPRO, "1", "R")];
+        let sent = lines(&[changed, second].concat(), "F");
+        assert_eq!(
+            vec![1],
+            beside(&[(&FLAT[..1], MONDAY), (&FLAT[1..], TUESDAY)], &sent)
+        );
+        let sent = lines_at(&whole, ("F", TUESDAY));
+        assert_eq!(
+            vec![0, 1],
+            beside(&[(&FLAT, MONDAY)], &sent),
+            "all of it at the time it was read"
+        );
+    }
+
+    #[test]
+    fn what_stands_at_another_time_and_is_not_brought_is_nothing_beside() {
+        let whole = [(ORGANISM, "1", "E. coli"), (CIPRO, "1", "S")];
+        let stain = [("664-3", "", "rods")];
+        let before: [(&[Line], &str); 2] = [(&FLAT, MONDAY), (&stain, TUESDAY)];
+        assert_eq!(Vec::<usize>::new(), beside(&before, &lines(&whole, "F")));
+        let flat = lines_at(&FLAT, ("F", TUESDAY));
+        assert_eq!(
+            Vec::<usize>::new(),
+            beside(&[(&FLAT, MONDAY)], &flat),
+            "without sub-IDs each time is a result of its own"
+        );
     }
 
     #[test]

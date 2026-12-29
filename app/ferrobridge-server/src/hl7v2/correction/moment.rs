@@ -152,7 +152,7 @@ pub(super) mod tests {
     /// The culture of Monday, whose specimen was taken on Sunday.
     pub(in crate::hl7v2::correction) const MONDAY: &str = "20260921090000+0000";
     /// The day after.
-    const TUESDAY: &str = "20260922090000+0000";
+    pub(in crate::hl7v2::correction) const TUESDAY: &str = "20260922090000+0000";
     /// When the specimen was taken.
     pub(in crate::hl7v2::correction) const SUNDAY: &str = "20260920090000+0000";
     /// When another specimen was taken.
