@@ -650,6 +650,45 @@ async fn one_value_beside_one_no_read_shows_is_read_as_a_component_and_so_is_tha
     Ok(())
 }
 
+/// RM Data Types IM, `DV_ORDERED.normal_range` is one interval, so a second range of one of several
+/// values has no place: the client hears of it, and never finds one of the two gone (#3730).
+#[tokio::test]
+async fn a_second_range_of_one_of_several_values_is_refused_or_told() -> Result<(), Box<dyn Error>>
+{
+    let placeholder = json!({"valueQuantity": quantity(1.0, "s")});
+    let mut composition = stored(&bundle(
+        &[times(&[placeholder.clone(), placeholder])],
+        json!({}),
+        &[],
+    ))?;
+    fill(&mut composition, &mut [clotted(), minutes()].iter());
+    let range =
+        |low: f64, high: f64| json!({"low": quantity(low, "s"), "high": quantity(high, "s")});
+    let mut one = times(&[seconds(), seconds()]);
+    one["component"][0]["referenceRange"] = json!([range(60.0, 300.0), range(30.0, 200.0)]);
+    let (harness, id) = standing(&composition).await?;
+    let path = format!("/ehr/{EHR_ID}/composition/{CONTAINER}");
+    wiremock::Mock::given(wiremock::matchers::method("PUT"))
+        .and(wiremock::matchers::path(path))
+        .respond_with(EchoUpdate)
+        .mount(&harness.cdr)
+        .await;
+    let request = Request::put(format!("/fhir/DiagnosticReport/{id}"))
+        .header("prefer", "return=OperationOutcome")
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(containing(&[one], &id)?.to_string()))?;
+    let (status, body) = call(harness.app(), request).await?;
+    assert!(
+        status == StatusCode::OK || status == StatusCode::UNPROCESSABLE_ENTITY,
+        "{status}: {body}"
+    );
+    assert!(
+        body.to_string().contains("referenceRange"),
+        "{status}: {body}"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn one_value_that_becomes_several_stays_in_the_place_of_its_reason()
 -> Result<(), Box<dyn Error>> {
