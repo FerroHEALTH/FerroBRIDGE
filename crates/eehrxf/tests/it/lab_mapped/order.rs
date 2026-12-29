@@ -16,13 +16,21 @@ use serde_json::{Value, json};
 
 use super::{document_mapping, received_text_of, report, result, settings};
 
+/// The synthetic document of `report` by one author, since the record holds one that is no person.
+fn by_one_author(report: &Value) -> Result<Value, Box<dyn Error>> {
+    let mut document: Value = serde_json::from_str(&received_text_of(&result(), report)?)?;
+    let authors = document["entry"][0]["resource"]["author"].as_array_mut();
+    authors.ok_or("the authors")?.truncate(1);
+    Ok(document)
+}
+
 /// The composition of the synthetic document whose report names `orders` by their `fullUrl`, each
 /// an entry of the document with the numbers given for it.
 fn ordered(orders: &[&[&str]]) -> Result<(Value, ReceivedComposition), Box<dyn Error>> {
     let mut unordered = report();
     let members = unordered.as_object_mut().ok_or("the report")?;
     members.remove("basedOn");
-    let mut document: Value = serde_json::from_str(&received_text_of(&result(), &unordered)?)?;
+    let mut document = by_one_author(&unordered)?;
     let entries = document["entry"].as_array_mut().ok_or("the entries")?;
     let patient = (entries.iter())
         .find(|entry| entry["resource"]["resourceType"] == "Patient")
@@ -116,20 +124,17 @@ fn an_order_with_two_numbers_is_told_and_none_is_picked() -> Result<(), Box<dyn 
 }
 
 #[test]
-fn a_report_that_answers_two_orders_is_stored_and_loses_no_number_unseen()
--> Result<(), Box<dyn Error>> {
+fn a_report_that_answers_two_orders_is_stored_and_each_order_is_told() -> Result<(), Box<dyn Error>>
+{
     let (canonical, received) = ordered(&[&["synthetic-order-0005"], &["synthetic-order-0006"]])?;
-    let stored = numbers(&canonical["content"]);
+    assert_eq!(numbers(&canonical["content"]), Vec::<&str>::new());
     let told = told(&received)?;
     for (place, number) in ["synthetic-order-0005", "synthetic-order-0006"]
         .iter()
         .enumerate()
     {
         let reference = format!("DiagnosticReport.basedOn[{place}].reference");
-        assert!(
-            stored.contains(number) || told.contains(&reference),
-            "{number} is neither stored nor told: {stored:?} {told:?}"
-        );
+        assert!(told.contains(&reference), "{number}: {told:?}");
     }
     Ok(())
 }
@@ -139,7 +144,7 @@ fn a_report_that_names_an_order_outside_its_document_is_stored_and_the_order_tol
 -> Result<(), Box<dyn Error>> {
     let mut elsewhere = report();
     elsewhere["basedOn"] = json!([{"reference": "ServiceRequest/synthetic-order"}]);
-    let document = ReceivedDocument::read(&received_text_of(&result(), &elsewhere)?)?;
+    let document = ReceivedDocument::read(&by_one_author(&elsewhere)?.to_string())?;
     let received = document_mapping()?.to_openehr(&document, &settings())?;
     let canonical: Value = serde_json::from_str(received.composition())?;
     assert_eq!(numbers(&canonical["content"]), Vec::<&str>::new());

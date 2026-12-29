@@ -285,8 +285,8 @@ mappings:
                 - path: "type"
                   value: "ServiceRequest"
 
-  # An order the report names by a reference alone gives its own number, when it has one: at0063 holds one,
-  # so several are told instead (#3693).
+  # The one order the report names, by a reference alone, gives its own number, when it has one: at0063
+  # holds one number of one order, so several are told instead (#3693).
   - name: "basedOnOrder"
     extension: "add"
     unidirectional: "fhir->openehr"
@@ -294,8 +294,8 @@ mappings:
       fhir: "$resource.basedOn"
       openehr: "$archetype/protocol[at0004]/items[at0094]"
     fhirCondition:
-      targetRoot: "$resource.basedOn"
-      targetAttribute: "identifier"
+      targetRoot: "$resource"
+      targetAttribute: "basedOn[1]"
       operator: "empty"
     followedBy:
       mappings:
@@ -303,6 +303,10 @@ mappings:
           with:
             fhir: "$fhirRoot"
             openehr: "$reference"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttribute: "identifier"
+            operator: "empty"
           reference:
             resourceType: "ServiceRequest"
             mappings:
