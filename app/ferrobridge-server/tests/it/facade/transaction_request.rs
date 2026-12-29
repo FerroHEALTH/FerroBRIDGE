@@ -452,6 +452,24 @@ async fn an_empty_transaction_answers_an_empty_response() -> Result<(), Box<dyn 
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
+async fn a_document_is_refused_with_the_way_it_goes() -> Result<(), Box<dyn Error>> {
+    let harness = harness().await;
+    for (kind, is_shown_the_way) in [("document", true), ("collection", false)] {
+        let bundle = serde_json::json!({ "resourceType": "Bundle", "type": kind });
+        let (status, body) = post_transaction(&harness, &bundle).await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+        let said = body.to_string();
+        assert_eq!(is_shown_the_way, said.contains("$toopenehr"), "{said}");
+    }
+    assert_eq!(0, contributions(&harness).await);
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_head_entry_refuses_the_bundle_with_four_hundred_and_five() -> Result<(), Box<dyn Error>>
 {
     // A server that does not support HEAD answers "405 ("method not allowed")"

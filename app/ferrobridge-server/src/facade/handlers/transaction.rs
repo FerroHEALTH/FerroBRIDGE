@@ -92,21 +92,7 @@ pub(crate) async fn transaction(
         .await;
     }
     if kind != TRANSACTION {
-        // No specification governs this: our own design. What the route does not take it names the
-        // way for, since a client expects a document at the base (R4 documents.html).
-        let instead = if kind == DOCUMENT {
-            "; $toopenehr turns a document into a composition, which you commit"
-        } else {
-            ""
-        };
-        return Err(reply::refusal(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Issue::error(IssueType::NotSupported)
-                .diagnosing(format!(
-                    "Bundle.type is `{kind}`; this route answers a transaction or a batch Bundle{instead}"
-                ))
-                .at("Bundle.type"),
-        ));
+        return Err(not_taken(kind));
     }
     let client = cx.facade.client_for(cx.headers, cx.access).await?;
     let composer = if commits(bundle.document()) {
@@ -175,6 +161,25 @@ pub(crate) async fn transaction(
         )
     })?;
     Ok(reply::resource(StatusCode::OK, &body, &[]))
+}
+
+/// Refuses a Bundle of the type `kind`, and says where a document goes.
+// NOTE: no specification governs this: our own design; a client may expect a document at the base
+// (R4 documents.html), and nothing here stores one.
+fn not_taken(kind: &str) -> Refusal {
+    let instead = if kind == DOCUMENT {
+        "; $toopenehr turns a document into a composition, which you commit"
+    } else {
+        ""
+    };
+    reply::refusal(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Issue::error(IssueType::NotSupported)
+            .diagnosing(format!(
+                "Bundle.type is `{kind}`; this route answers a transaction or a batch Bundle{instead}"
+            ))
+            .at("Bundle.type"),
+    )
 }
 
 /// Checks that `bundle` itself has no security label that restricts it.
