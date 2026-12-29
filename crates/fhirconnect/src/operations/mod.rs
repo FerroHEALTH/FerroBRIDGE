@@ -29,6 +29,8 @@
 //! `collection`; and a Bundle that references more than one subject is a
 //! refusal, because one Bundle maps to one composition.
 
+pub mod alone;
+
 mod consistent;
 
 pub mod contract;

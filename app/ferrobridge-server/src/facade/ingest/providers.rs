@@ -16,8 +16,8 @@
 //!   information need to be recorded", and the audit of each result says which one is whose.
 //!
 //! Both follow from the results, the composer and the audit of a version alone, so they are taken
-//! out of the version that stands before it is changed or compared ([`implied`]), and are put into
-//! the next one last ([`explicit`]). A provider that a mapping or another application wrote stays.
+//! out of the version that stands before it is changed or compared (`implied`), and are put into
+//! the next one last (`explicit`). A provider that a mapping or another application wrote stays.
 //! Who fills the place where the observers are several is our own design.
 
 #![expect(
@@ -76,14 +76,14 @@ pub(super) fn explicit(next: &CanonicalComposition) -> CanonicalComposition {
     CanonicalComposition::new(value, next.template_id(), next.generation())
 }
 
-/// Returns `standing`, a version that was read, without what [`explicit`] put into it.
+/// Returns `standing`, a version that was read, without what `explicit` put into it.
 pub(super) fn implied(standing: &CanonicalComposition) -> CanonicalComposition {
     let mut value = standing.value().clone();
     take_implied(&mut value);
     CanonicalComposition::new(value, standing.template_id(), standing.generation())
 }
 
-/// Takes out of `composition` what [`explicit`] put into it.
+/// Takes out of `composition` what `explicit` put into it.
 pub(super) fn take_implied(composition: &mut Value) {
     each_entry(composition, |entry, found| {
         if entry.get(PROVIDER) != Some(&found.provider) {
