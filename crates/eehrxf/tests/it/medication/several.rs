@@ -517,14 +517,13 @@ fn a_group_with_another_number_than_its_requests_is_refused() -> Result<(), Box<
     Ok(())
 }
 
-/// What each request of `requests` says of its dose, its repeats and its amount.
-fn directions(requests: &[Value]) -> Vec<[Value; 4]> {
+/// What each request of `requests` says of its dose, its duration and its amount.
+fn directions(requests: &[Value]) -> Vec<[Value; 3]> {
     (requests.iter())
         .map(|request| {
             let dosage = &request["dosageInstruction"][0];
             [
                 dosage["doseAndRate"][0]["doseQuantity"]["value"].clone(),
-                dosage["timing"]["repeat"]["frequency"].clone(),
                 dosage["timing"]["repeat"]["boundsDuration"]["value"].clone(),
                 request["dispenseRequest"]["quantity"]["value"].clone(),
             ]
@@ -543,7 +542,15 @@ fn each_medicine_keeps_its_own_dose_and_amount() -> Result<(), Box<dyn Error>> {
         stated.iter().any(|one| one != &stated[0]),
         "the lines differ: {stated:?}"
     );
-    assert_eq!(stated, directions(&requests_back(&received(&sent)?)?));
+    let requests = requests_back(&received(&sent)?)?;
+    assert_eq!(stated, directions(&requests));
+    // "Once a day, late in the evening" has no field in the record, so it stands in words.
+    let timing = &requests[0]["dosageInstruction"][0]["timing"];
+    assert!(timing["code"]["text"].is_string(), "{timing}");
+    for request in &requests[1..] {
+        let timing = &request["dosageInstruction"][0]["timing"];
+        assert_eq!(1, timing["repeat"]["frequency"], "{timing}");
+    }
     Ok(())
 }
 
