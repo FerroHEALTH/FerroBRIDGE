@@ -32,18 +32,6 @@ pub(super) fn cdr_refusal(error: &CdrError) -> Refused {
     Refused::of_answer(&status::of_client_error(error)).with_upstream(error.upstream_status())
 }
 
-/// Returns the refusal of a change to a composition of which somebody else stored a version
-/// since the change was judged.
-pub(super) fn changed_since() -> Refused {
-    let answer = status::Answer::new(
-        status::PRECONDITION_FAILED,
-        String::from(
-            "somebody else stored a newer version of the composition than the one this change was judged on, so nothing is stored: read what stands there now",
-        ),
-    );
-    Refused::of_answer(&answer).with_cause(Cause::ChangedSince)
-}
-
 /// Returns the refusal a CDR query that brought no rows renders as, through the
 /// status table.
 pub(super) fn query_refusal(error: &QueryPageError) -> Refused {

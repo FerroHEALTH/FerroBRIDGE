@@ -11,6 +11,7 @@
 //! not bring it back. No specification governs that: our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
@@ -572,8 +573,9 @@ impl Settling<'_> {
         };
         let judged = is_its_own((ingest, bundle), (&container, what)).await;
         judged.map_err(Unsettled::Upstream)?;
-        let latest = ingest.finished_version(&ehr_id, &container).await;
-        let latest = latest.map_err(Unsettled::Upstream)?;
+        let standing = ingest.finished(&ehr_id, &container).await;
+        let standing = standing.map_err(Unsettled::Upstream)?;
+        let latest = standing.as_ref().map(|standing| standing.uid.clone());
         for unit in &units {
             self.tell_taken(unit);
         }
@@ -629,15 +631,11 @@ impl Settling<'_> {
         }
         self.tell_gone(report, &units, &closing);
         let is_open = stays.iter().any(|stored| stored.finality.is_open());
-        let at = latest.value().to_owned();
         let place = if let Some(place) = changed {
-            self.leave_changed(place, (&leaves, closing), at)
+            self.leave_changed(place, (&leaves, closing))
         } else {
-            let update = Update {
-                id,
-                binding,
-                at: Some(at),
-            };
+            let standing = standing.map(Arc::new);
+            let update = Update::new(id, binding, standing);
             let own = (place, reports);
             self.leave_alone(own, (report, &leaves, closing), update)
         };
@@ -687,12 +685,11 @@ impl Settling<'_> {
     }
 
     /// Takes the results `leaves` out of the report that the message changes with its
-    /// entry at `place`, whose composition was checked `at` a version.
+    /// entry at `place`. It still follows the version that change was judged on.
     fn leave_changed(
         &mut self,
         place: usize,
         (leaves, closing): (&[&Stored], Vec<String>),
-        at: String,
     ) -> Result<usize, Fault> {
         let addition = self.additions.remove(&place);
         if addition.is_some_and(|addition| addition.superseded) {
@@ -700,7 +697,7 @@ impl Settling<'_> {
         }
         let out = taken_out(leaves)?;
         let changed = self.corrected.get_mut(&place);
-        let (update, correction) = changed.ok_or(Fault::Unclear)?;
+        let (_, correction) = changed.ok_or(Fault::Unclear)?;
         let part = correction.part.as_mut().ok_or(Fault::Unclear)?;
         let nodes = leaves.iter().map(|stored| stored.nodes.clone());
         part.nodes.extend(nodes);
@@ -708,7 +705,6 @@ impl Settling<'_> {
         part.changes.extend(out);
         part.restates = true;
         correction.corrects = true;
-        update.at = Some(at);
         Ok(place)
     }
 

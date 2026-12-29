@@ -17,6 +17,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use fhir_types::codec::Value;
 use fhir_types::r4::bundle::BundleEntry;
@@ -24,6 +25,7 @@ use fhir_types::r4::bundle::BundleEntryResponse;
 use http::StatusCode;
 
 use crate::cdr::CdrClient;
+use crate::cdr::held::Stored;
 use crate::facade::Facade;
 use crate::facade::handlers::batch;
 use crate::facade::handlers::conditional;
@@ -145,7 +147,7 @@ pub(super) async fn plan(
                     continue;
                 };
                 if let Some(named) = request.if_match {
-                    update.at = Some(followed(client, &update, named).await?);
+                    update.standing = Some(followed(client, &update, named).await?);
                 }
                 let key = format!("{}/{}", request.resource_type(), update.id.as_str());
                 if let Some(first) = updated.insert(key.clone(), request.position) {
@@ -345,13 +347,18 @@ async fn update(facade: &Facade, request: &Request<'_>) -> Result<Option<Update>
 ///
 /// Returns what the update alone answers: a `400` for a value that names no version, a `412` for
 /// one that is not the latest, and the refusal of the read.
-async fn followed(client: &CdrClient, update: &Update, named: &str) -> Result<String, Refusal> {
+async fn followed(
+    client: &CdrClient,
+    update: &Update,
+    named: &str,
+) -> Result<Arc<Stored>, Refusal> {
     let Update { id, binding, .. } = update;
     let ehr_id = binding.ehr(id).map_err(|error| store_identifier(&error))?;
     let container = binding.container(id);
     let container = container.map_err(|error| store_identifier(&error))?;
-    let version = read::version::version_of_etag(client, &ehr_id, &container, named).await?;
-    Ok(version.0.value().to_owned())
+    let (version, _) = read::version::version_of_etag(client, &ehr_id, &container, named).await?;
+    let stored = read::version::followed_version(client, &ehr_id, &version).await?;
+    Ok(Arc::new(stored))
 }
 
 /// The element paths a refusal of a conditional update names: the resource's
@@ -462,11 +469,7 @@ pub(super) async fn bound(
         };
         return Err(reply::refusal(StatusCode::METHOD_NOT_ALLOWED, issue));
     }
-    Ok(Update {
-        id,
-        binding,
-        at: None,
-    })
+    Ok(Update::new(id, binding, None))
 }
 
 /// Runs the search `query` of `resource_type`, returning the one resource

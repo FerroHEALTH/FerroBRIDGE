@@ -16,6 +16,7 @@
 )]
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use ferrobridge_hl7v2::parse::Location;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -86,16 +87,13 @@ pub(super) struct Overwritten {
     report: String,
     /// The version that stands.
     version: String,
+    /// What the CDR holds as that version, `None` when none stands.
+    pub(super) standing: Option<Arc<crate::cdr::held::Stored>>,
     /// Each result that is not known to stand as the laboratory reported it, by its test.
     results: BTreeMap<Digest, Since>,
 }
 
 impl Overwritten {
-    /// Returns the version the results were held against, `None` when none stands.
-    pub(super) fn judged_at(&self) -> Option<String> {
-        (!self.version.is_empty()).then(|| self.version.clone())
-    }
-
     /// Returns what `said` does to `stood`, the result as the laboratory reported it, when it does
     /// `plan` to one that nobody else changed.
     ///
@@ -328,9 +326,11 @@ impl Settling<'_> {
             return Ok(Overwritten::default());
         };
         let version = latest.uid.value().to_owned();
+        let latest = Arc::new(latest);
         let mut found = Overwritten {
             report: format!("{}/{}", report.kind, report.id),
             version: version.clone(),
+            standing: Some(Arc::clone(&latest)),
             results: BTreeMap::new(),
         };
         if report.version.as_ref() == Some(&version) {
@@ -504,6 +504,7 @@ mod tests {
         let overwritten = Overwritten {
             report: String::from("DiagnosticReport/one"),
             version: String::from("one::system::2"),
+            standing: None,
             results: BTreeMap::from([(stood.what.clone(), since)]),
         };
         let said = with_number(status, value, minute);

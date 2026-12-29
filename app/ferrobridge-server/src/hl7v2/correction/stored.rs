@@ -662,8 +662,8 @@ impl<'f> Settling<'f> {
             self.note(report, sent, TAKEN_AS_EARLIER);
             self.note_devices(report, sent);
         }
-        let at = overwritten.judged_at();
-        let update = Update { id, binding, at };
+        let standing = overwritten.standing.clone();
+        let update = Update::new(id, binding, standing);
         self.corrected
             .insert(place, (update, Correction { corrects, part }));
         Ok(recorded)

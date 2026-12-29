@@ -67,7 +67,6 @@ use super::providers::{explicit, implied};
 use super::reconcile::one_contribution;
 use super::reconcile::unbound_of;
 use super::refusal::cdr_refusal;
-use super::refusal::changed_since;
 use super::refusal::ehr_refusal;
 use super::refusal::refuse_all;
 use super::refusal::store_refusal;
@@ -616,11 +615,8 @@ impl Ingest<'_> {
                         .at(entry.full_url.clone()),
                 ));
             }
-            let (latest, standing) = self.latest(ehr_id, &container).await?;
+            let (latest, standing) = self.followed((ehr_id, &container), update).await?;
             let correction = self.corrections.get(&entry.position);
-            if (update.at.as_deref()).is_some_and(|at| at != latest.value()) {
-                return Err(changed_since().at(&entry.full_url));
-            }
             let revision = Revision {
                 ehr_id,
                 container: &container,

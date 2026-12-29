@@ -12,6 +12,7 @@ use openehr_rm::v1_2::composition::composition::Composition;
 
 use super::Ingest;
 use super::Refused;
+use super::Update;
 use super::refusal::cdr_refusal;
 use super::refusal::upstream_refusal;
 use crate::cdr::drafts::DraftError;
@@ -65,6 +66,24 @@ impl Ingest<'_> {
         Ok((stored.uid, stored.composition))
     }
 
+    /// Returns the version of the composition `container` in the EHR `ehr_id` that `update`
+    /// follows: the one it was judged on, which is not read again, or the latest.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `409` for a draft, and the refusals of [`Self::latest`].
+    pub(super) async fn followed(
+        &self,
+        (ehr_id, container): (&EhrId, &HierObjectId),
+        update: &Update,
+    ) -> Result<(ObjectVersionId, Composition), Refused> {
+        match &update.standing {
+            Some(stored) if is_draft(stored.state) => Err(draft::being_written()),
+            Some(stored) => Ok((stored.uid.clone(), stored.composition.clone())),
+            None => self.latest(ehr_id, container).await,
+        }
+    }
+
     /// Returns the composition `container` of the EHR `ehr_id` at `version`, or its latest version,
     /// a draft too; `None` when the CDR does not hold it or it is deleted.
     ///
@@ -90,7 +109,7 @@ impl Ingest<'_> {
     ///
     /// Returns a `409` for a draft, a `404` for a composition the EHR does not
     /// hold, and the CDR's refusal of the read.
-    pub(super) async fn finished(
+    pub async fn finished(
         &self,
         ehr_id: &EhrId,
         container: &HierObjectId,

@@ -173,7 +173,7 @@ impl Ingest<'_> {
         let container = binding
             .container(&update.id)
             .map_err(|error| stored_identifier(&error))?;
-        let (latest, standing) = self.latest(&ehr_id, &container).await?;
+        let (latest, standing) = self.followed((&ehr_id, &container), update).await?;
         let revision = Revision {
             ehr_id: &ehr_id,
             container: &container,

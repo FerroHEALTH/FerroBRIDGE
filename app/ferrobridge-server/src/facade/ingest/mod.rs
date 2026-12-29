@@ -73,6 +73,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::cdr::CdrClient;
+use crate::cdr::held::Stored;
 use crate::cdr::ids::ContributionUid;
 use crate::cdr::ids::EhrId;
 use crate::facade::Settings;
@@ -402,9 +403,25 @@ pub struct Update {
     pub id: FhirResourceId,
     /// Where the identity map binds that id.
     pub binding: CompositionBinding,
-    /// The version of the composition the change was judged on. The update of any other one is
-    /// refused, `None` for one that is judged on whatever stands when it is stored.
-    pub at: Option<String>,
+    /// The version of the composition the change was judged on, which it follows. One without
+    /// follows the latest when it is stored.
+    pub standing: Option<Arc<Stored>>,
+}
+
+impl Update {
+    /// Returns the update of the resource `id`, bound at `binding`, that was judged on `standing`.
+    #[must_use]
+    pub const fn new(
+        id: FhirResourceId,
+        binding: CompositionBinding,
+        standing: Option<Arc<Stored>>,
+    ) -> Self {
+        Self {
+            id,
+            binding,
+            standing,
+        }
+    }
 }
 
 /// The composition version one update follows, and the entry of it the

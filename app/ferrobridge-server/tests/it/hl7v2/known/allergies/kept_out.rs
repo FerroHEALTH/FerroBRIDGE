@@ -157,10 +157,11 @@ async fn start_as(
 }
 
 /// Has the CDR of `running` answer `status` to each contribution that holds `what`.
-pub(super) async fn refuse(running: &Running, status: u16, what: &'static str) {
+pub(super) async fn refuse(running: &Running, status: u16, what: &str) {
+    let what = what.to_owned();
     Mock::given(matchers::method("POST"))
         .and(matchers::path(format!("/ehr/{EHR_ID}/contribution")))
-        .and(move |request: &Request| String::from_utf8_lossy(&request.body).contains(what))
+        .and(move |request: &Request| String::from_utf8_lossy(&request.body).contains(&what))
         .respond_with(ResponseTemplate::new(status))
         .with_priority(1)
         .mount(&running.cdr)
@@ -736,6 +737,9 @@ async fn an_allergy_changed_after_it_was_judged_is_not_replaced() -> Result<(), 
         .with_priority(1)
         .mount(&running.cdr)
         .await;
+    // The CDR refuses what follows a version that is no longer the latest.
+    let superseded = format!("{container}::ferrobridge.test::1");
+    refuse(&running, 412, &superseded).await;
     let hives = PENICILLIN.replace("Rash", "Hives");
     let (code, errors) = send(&running, &admission("M-2", &[&hives, PEANUT])).await?;
     assert_eq!("AA", code, "{errors:?}");

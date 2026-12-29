@@ -499,7 +499,11 @@ async fn precondition(
     let (version, held) = read::version::version_of_etag(client, ehr_id, container, text).await?;
     let composition = match held {
         Some(composition) => composition,
-        None => read::version::followed_version(client, ehr_id, &version).await?,
+        None => {
+            read::version::followed_version(client, ehr_id, &version)
+                .await?
+                .composition
+        }
     };
     Ok((version, composition))
 }

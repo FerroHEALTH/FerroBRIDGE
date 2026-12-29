@@ -331,10 +331,7 @@ fn decide(
             Fate::Told(Word::ListDiffers)
         }
         Latest::Ours(..) if act == Act::Same => Fate::Told(Word::NotTheSame),
-        Latest::Ours(update, version) => Fate::Stored(Some(Box::new(Update {
-            at: Some(version),
-            ..*update
-        }))),
+        Latest::Ours(update, _) => Fate::Stored(Some(update)),
         Latest::Another(update, version) if act != Act::Delete => Fate::Compared(update, version),
         // What is gone already needs no deletion.
         Latest::Gone if act == Act::Delete => Fate::Deleted(None),
