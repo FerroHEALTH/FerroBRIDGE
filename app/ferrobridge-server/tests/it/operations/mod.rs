@@ -26,6 +26,7 @@ mod laboratory_written;
 mod lane;
 mod refusals;
 mod round_trip;
+mod shared_template;
 mod standing;
 mod terminology;
 mod vaccination_facts;

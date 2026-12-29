@@ -71,6 +71,15 @@ the context's condition does not admit maps no resource and is counted as an
 `informational` issue; when the condition admits none, the call is refused.
 Two resources that would take one id refuse the call.
 
+Several contexts can map one template. The shipped set `mpd` has one for a prescription
+and one for a dispense. What the composition holds then decides, and the order of the
+mapping files never does: an order gives its `MedicationRequest`, an action at the step
+"Prescription dispensed" its `MedicationDispense`, and a composition that holds both
+answers with both. An action at another step, such as a dose that was given, is no dispense
+and is counted in the `OperationOutcome`. When two contexts map the same entry, the call
+is refused with the issue code `multiple-matches`, which names them: load one of the two.
+No specification says which context runs, so this is FerroBRIDGE's own design.
+
 Without an identity seam, and when the mapping writes no `id`, a resource
 takes the deterministic id the FHIRconnect engine chapter recommends: a hash
 of the composition uid and the entry path. FerroBRIDGE hashes the

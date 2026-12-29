@@ -1297,7 +1297,9 @@ transformations that change no server state:
   holding the context's start archetype more than once answers one resource
   per occurrence through `traverse::to_fhir_each` (section 4.4), and the
   occurrences the condition does not admit counted; no specification governs
-  this: our own design. **As built (#1276):** a resource without an id from
+  this: our own design. Of several contexts over the template, each one runs whose
+  start archetype the composition holds and whose condition admits it, and two that
+  map one entry refuse the call (#3774): our own design. **As built (#1276):** a resource without an id from
   the identity seam or the mapping takes the deterministic id
   `engine/id-management.adoc` §Deterministic IDs recommends, "a hash of the
   Composition UID and the Entry Path": `fhirconnect::engine::identity`

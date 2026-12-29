@@ -64,6 +64,7 @@ use crate::operations::reports;
 use crate::operations::subjects;
 use crate::resolve::program::Program;
 use crate::resolve::program::binding::TemplateId;
+use crate::resolve::select::every_by_template;
 use crate::resolve::select::select_by_profile;
 use crate::resolve::select::select_by_template;
 use crate::tree::element::Table;
@@ -229,31 +230,31 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
             template: String::from(template.as_str()),
         })?;
     let composition = composition_of(request.composition(), index, settings.now())?;
-    let program = select_by_template(programs.programs(), &template)
+    let chosen = every_by_template(programs.programs(), &template)
         .map_err(|source| OperationError::Select { source })?;
     let context = request.context().cloned().unwrap_or_default();
     let (occurrences, mut warnings) =
-        occurrences::occurrences(program, table, index, &composition, seams, &context)?;
-    let resource_type = String::from(program.resource().as_str());
+        occurrences::occurrences(&chosen, table, index, &composition, seams, &context)?;
     let mut targets = Vec::new();
     let mut resources = Vec::new();
-    for (occurrence, path, outcome) in &occurrences {
-        let mut object = object_of(outcome.value())?;
-        subject(table, &mut object, &resource_type, request.context())?;
+    for one in &occurrences {
+        let resource_type = one.program.resource().as_str();
+        let mut object = object_of(one.outcome.value())?;
+        subject(table, &mut object, resource_type, request.context())?;
         let mapped = Mapped {
-            resource_type: &resource_type,
+            resource_type,
             template: template.as_str(),
-            occurrence,
-            path,
+            occurrence: &one.positions,
+            path: &one.name,
         };
         let id = identity(&object, &composition, &mapped, seams)?;
         object.insert(String::from("id"), Value::String(id.clone()));
         targets.push(format!("{resource_type}/{id}"));
-        resources.push(typed(&object, &resource_type)?);
+        resources.push(typed(&object, resource_type)?);
         // NOTE: a created resource carries the id the identity sink gave it and is
         // referenced as `<type>/<id>`, so it travels as one more entry of the answer
         // (<https://hl7.org/fhir/R4/bundle.html#references>).
-        for created in outcome.created() {
+        for created in one.outcome.created() {
             let mut object = object_of(created)?;
             let kind = object
                 .get("resourceType")
@@ -272,8 +273,9 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
     refuse_duplicates(&targets)?;
     // NOTE: no specification governs this: our own design; a mapping that runs into openEHR alone
     // loses nothing on the way out, and what no other one reads is declared as `Loss::Unread`.
-    for (_, _, outcome) in &occurrences {
-        let told = outcome
+    for one in &occurrences {
+        let told = one
+            .outcome
             .warnings()
             .iter()
             .filter(|warning| !warning.loss().is_one_way());
