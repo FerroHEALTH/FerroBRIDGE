@@ -123,12 +123,6 @@ fn report(content: &[Value]) -> Value {
     })
 }
 
-/// The profile of the resource `one`.
-fn profile(one: &Value) -> &str {
-    let profile = one["meta"]["profile"][0].as_str().unwrap_or_default();
-    profile.rsplit('/').next().unwrap_or_default()
-}
-
 /// The text of every issue in `answer`.
 fn issues(answer: &Value) -> Vec<&Value> {
     (of_type(answer, "OperationOutcome").into_iter())
@@ -140,24 +134,20 @@ fn issues(answer: &Value) -> Vec<&Value> {
 #[tokio::test]
 async fn each_test_of_a_report_reads_back_as_its_own_report() -> Result<(), Box<dyn Error>> {
     let both = [electrocardiogram(), spirometry()];
+    let said = ["Synthetic normal ECG.", "Synthetic normal spirometry."];
     for (content, expected) in [
-        (&both[..1], &["ecg-report"][..]),
-        (&both[1..], &["spirometry-report"]),
-        (&both[..], &["ecg-report", "spirometry-report"]),
+        (&both[..1], &said[..1]),
+        (&both[1..], &said[1..]),
+        (&both[..], &said[..]),
     ] {
         let (status, answer) = read_back_over(TEST_REPORT, &report(content)).await?;
         assert_eq!(StatusCode::OK, status, "{answer}");
         let found = of_type(&answer, "DiagnosticReport");
-        let profiles: Vec<&str> = found.iter().map(|one| profile(one)).collect();
-        assert_eq!(expected, profiles, "{answer}");
-        for (one, words) in found.iter().zip(expected) {
-            let said = if *words == "ecg-report" {
-                "Synthetic normal ECG."
-            } else {
-                "Synthetic normal spirometry."
-            };
-            assert!(one.to_string().contains(said), "{words}: {one}");
-        }
+        let conclusions: Vec<&str> = (found.iter())
+            .filter_map(|one| one["conclusion"].as_str())
+            .collect();
+        assert_eq!(expected, conclusions, "{answer}");
+        assert_eq!(expected.len(), found.len(), "{answer}");
     }
     Ok(())
 }

@@ -135,9 +135,14 @@ fn dispensed() -> Value {
             "valueDateTime": "2026-03-03T10:00:00+01:00"
         }],
         "status": "completed",
-        "medicationCodeableConcept": { "coding": [{
-            "system": "http://snomed.info/sct", "code": "387517004", "display": "Paracetamol"
-        }]},
+        "contained": [{
+            "resourceType": "Medication",
+            "id": "medicine",
+            "code": { "coding": [{
+                "system": "http://snomed.info/sct", "code": "387517004", "display": "Paracetamol"
+            }]}
+        }],
+        "medicationReference": { "reference": "#medicine" },
         "subject": subject(),
         "whenHandedOver": "2026-03-03T10:05:00+01:00"
     })
@@ -162,7 +167,8 @@ async fn an_action_at_another_step_is_never_read_as_a_dispense() -> Result<(), B
             .body(Body::from(sent.to_string()))?;
         let (status, body) = call(harness.app(), post).await?;
         assert_eq!(StatusCode::CREATED, status, "{step}: {body}");
-        let id = body["id"].as_str().ok_or("an id")?.to_owned();
+        let id = body["id"].as_str();
+        let id = id.ok_or_else(|| format!("{step}: {body}"))?.to_owned();
 
         assert_eq!(1, recoded(&mut stored, "at0003", step), "{step}: {stored}");
         mount_read(&harness.cdr, VERSION_ONE, &stored).await;

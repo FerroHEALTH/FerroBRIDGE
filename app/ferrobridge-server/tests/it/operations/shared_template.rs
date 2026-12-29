@@ -376,13 +376,15 @@ async fn a_real_cdr_gives_a_prescription_and_a_dispense_back_each_as_itself()
     // Over `$tofhir`: a prescription, a dispense, and one composition of both.
     let (order, handed) = (prescription().await?, dispense().await?);
     let both = joined(order.clone(), &handed)?;
+    let ehr_id = crate::cdr::end_to_end::create_ehr(&client).await?;
     for (composition, expected) in [(&order, (1, 0)), (&handed, (0, 1)), (&both, (1, 1))] {
         let mut unstamped = composition.clone();
         unstamped.as_object_mut().ok_or("an object")?.remove("uid");
         let written =
             openehr_its::json::from_canonical_json::<Composition>(&unstamped.to_string())?;
         let template = ferrobridge_server::cdr::ids::template_id(MEDICATION)?;
-        let read = crate::cdr::end_to_end::written_and_read(&client, &written, &template).await?;
+        let read =
+            crate::cdr::end_to_end::written_and_read(&client, &ehr_id, &written, &template).await?;
         let mut held: Value = serde_json::from_str(&openehr_its::json::to_canonical_json(&read))?;
         held["uid"] = composition["uid"].clone();
         let (status, answer) = read_back(&held).await?;

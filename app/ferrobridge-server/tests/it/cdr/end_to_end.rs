@@ -134,7 +134,7 @@ async fn upload_template(base_url: &str) -> Result<(), Box<dyn Error>> {
 }
 
 /// Creates the EHR of the synthetic subject and returns its identifier.
-async fn create_ehr(client: &CdrClient) -> Result<EhrId, Box<dyn Error>> {
+pub(crate) async fn create_ehr(client: &CdrClient) -> Result<EhrId, Box<dyn Error>> {
     let status = openehr_its::json::from_canonical_json::<EhrStatus>(EHR_STATUS_JSON)?;
     let answered = client
         .create_ehr(Some(&status), Prefer::Representation)
@@ -234,17 +234,17 @@ async fn commit(
     }
 }
 
-/// Commits `written` into the EHR of the synthetic subject, which it creates,
-/// and returns what the CDR answers for it, without the `uid` it assigned.
+/// Commits `written` into the EHR `ehr_id` and returns what the CDR answers for it, without the
+/// `uid` it assigned.
 pub(crate) async fn written_and_read(
     client: &CdrClient,
+    ehr_id: &EhrId,
     written: &Composition,
     template_id: &TemplateId,
 ) -> Result<Composition, Box<dyn Error>> {
-    let ehr_id = create_ehr(client).await?;
     let answered = client
         .create_composition(
-            &ehr_id,
+            ehr_id,
             written,
             &commit_context(CREATION, template_id),
             Prefer::Minimal,
@@ -259,7 +259,7 @@ pub(crate) async fn written_and_read(
         headers.etag.as_deref(),
     )?;
     let answered = client
-        .composition(&ehr_id, &UidBasedId::ObjectVersionId(version_id), None)
+        .composition(ehr_id, &UidBasedId::ObjectVersionId(version_id), None)
         .await?;
     let CompositionGetOutcome::Ok { body: mut read, .. } = answered.outcome else {
         return Err(format!("expected the composition, got {:?}", answered.outcome).into());

@@ -719,8 +719,10 @@ async fn a_real_cdr_takes_every_shipped_template_and_the_facade_runs_the_annex_x
             .is_some_and(|context| context.other_context.is_some()),
         "the example has an other_context"
     );
+    let ehr_id = crate::cdr::end_to_end::create_ehr(&client).await?;
     let read = crate::cdr::end_to_end::written_and_read(
         &client,
+        &ehr_id,
         &written,
         &ferrobridge_server::cdr::ids::template_id(DISCHARGE)?,
     )
