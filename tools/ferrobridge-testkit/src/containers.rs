@@ -215,8 +215,8 @@ pub const CDR_POSTGRES: PinnedImage = PinnedImage {
 /// The `FerroHEALTH` SMART App Launch 2.x authorization server.
 pub const FERROSMART: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferrosmart",
-    tag: "0.25.0",
-    digest: "sha256:a9e91289cbaccc80598b7156ae8b70cf4388f19b6a980671b7847857457190e9",
+    tag: "0.26.1",
+    digest: "sha256:ddd9b5e46038d941b38e0ca747c52001c3e48afe7ee688f0ed1bf67f799f2154",
 };
 
 /// `FerroPIX`, the `FerroHEALTH` patient identity source: a `PIXm` Manager and
