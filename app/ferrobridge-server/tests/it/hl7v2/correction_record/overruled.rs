@@ -36,14 +36,14 @@ impl Laboratory {
         laboratory.potassium_changed().await?;
         assert_eq!(
             vec![(POTASSIUM.to_owned(), 4.5), (SODIUM.to_owned(), 140.0)],
-            laboratory.values().await?,
+            laboratory.standing_values().await?,
             "the client changed the potassium"
         );
         Ok(Some(laboratory))
     }
 
     /// Returns each result of the one report with its value.
-    async fn values(&self) -> Result<Vec<(String, f64)>, Box<dyn Error>> {
+    async fn standing_values(&self) -> Result<Vec<(String, f64)>, Box<dyn Error>> {
         let (_, results) = self.report().await?;
         let mut values: Vec<_> = (results.into_iter())
             .map(|(code, value, _)| (code, value))
@@ -54,7 +54,7 @@ impl Laboratory {
 
     /// Returns the value of the potassium that stands.
     async fn potassium(&self) -> Result<f64, Box<dyn Error>> {
-        let values = self.values().await?;
+        let values = self.standing_values().await?;
         let found = values.iter().find(|(code, _)| code == POTASSIUM);
         Ok(found.ok_or("the potassium")?.1)
     }
@@ -163,7 +163,7 @@ async fn a_whole_report_that_comes_again_with_a_new_result_leaves_what_a_client_
             (POTASSIUM.to_owned(), 4.5),
             (SODIUM.to_owned(), 140.0)
         ],
-        laboratory.values().await?,
+        laboratory.standing_values().await?,
         "{ack}"
     );
     assert_eq!(
