@@ -4,7 +4,7 @@
 //! Which rows that ran the other way only left something out.
 //!
 //! A row with a `unidirectional` marker is declared as skipped on every run
-//! the other way ([`SkipReason::Unidirectional`]), whatever the resource says.
+//! the other way (`SkipReason::Unidirectional`), whatever the resource says.
 //! What a sender is told is what was lost: an element that another row stored,
 //! that reads back, or that nobody sent is no loss. No specification governs
 //! it: our own design.

@@ -159,16 +159,13 @@ mod tests {
     #[test]
     fn a_visit_that_may_stand_twice_names_the_one_the_bridge_follows() {
         let named = Beside::Visit(Some(String::from("visit-2"))).reason();
-        assert!(named.contains("the composition visit-2"), "{named}");
+        assert!(named.contains("the composition visit-2"));
         let unnamed = Beside::Visit(None).reason();
-        assert!(!unnamed.contains("the composition"), "{unnamed}");
+        assert!(!unnamed.contains("the composition"));
         for reason in [named, unnamed] {
-            assert!(
-                reason.contains("keep the one the bridge follows"),
-                "{reason}"
-            );
-            assert!(reason.contains("what only this one says"), "{reason}");
-            assert!(reason.contains("was cancelled meanwhile"), "{reason}");
+            assert!(reason.contains("keep the one the bridge follows"));
+            assert!(reason.contains("what only this one says"));
+            assert!(reason.contains("was cancelled meanwhile"));
         }
     }
 

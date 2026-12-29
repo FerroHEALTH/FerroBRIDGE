@@ -306,7 +306,7 @@ impl Ingest<'_> {
     /// A Bundle whose every entry one recorded contribution committed is bound
     /// from that contribution read back, commits nothing and answers
     /// [`Commit::AlreadyConsumed`], so a retry after a failed binding is safe. A
-    /// face that finishes a message ([`Self::finishing`]) gets that contribution with
+    /// face that finishes a message (`finishing`) gets that contribution with
     /// a refusal, since another message may have stored a part of it meanwhile.
     ///
     /// Every keyed entry is claimed ([`Claims`]) before the identity map is
