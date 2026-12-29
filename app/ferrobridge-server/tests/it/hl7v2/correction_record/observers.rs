@@ -143,3 +143,27 @@ async fn a_correction_of_every_result_takes_the_observer_it_names() -> Result<()
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn an_observer_who_comes_later_stands_with_the_value_that_nobody_was_named_for()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(PANEL).await?;
+    let (code, ack) = laboratory
+        .send(Oru {
+            control: "ORU-2",
+            minute: 20,
+            observer: OMAR,
+            ..PANEL
+        })
+        .await?;
+    assert_eq!("AA", code, "{ack}");
+    assert!(!ack.contains("not stored"), "{ack}");
+    assert_eq!(
+        names("Omar Observer", "Omar Observer"),
+        laboratory.observers().await?.1
+    );
+    Ok(())
+}
