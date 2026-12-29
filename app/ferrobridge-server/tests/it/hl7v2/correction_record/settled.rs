@@ -99,6 +99,54 @@ async fn an_entry_about_another_result_of_the_report_stays_open() -> Result<(), 
     Ok(())
 }
 
+/// The correction was stored, somebody changed the result once more, and then the same message
+/// comes again: it replaces nothing now.
+#[tokio::test]
+async fn a_stored_correction_that_is_delivered_again_settles_nothing() -> Result<(), Box<dyn Error>>
+{
+    let Some((_postgres, store)) = crate::store::sealed_store().await? else {
+        return Ok(());
+    };
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let policy = Policy::CreateOnFirstWrite;
+    let opened = Laboratory::open_listing(policy, Some(Arc::clone(&queue))).await?;
+    let Some(laboratory) = opened else {
+        return Ok(());
+    };
+    let changed = async || {
+        laboratory
+            .stored_as(|report| change(&mut report["content"]))
+            .await
+    };
+    let correction = next(("ORU-2", 20), &[(POTASSIUM, "5.4", "C")], "C");
+    laboratory.accepted(OBSERVED).await?;
+    changed().await?;
+    laboratory.accepted(correction).await?;
+    changed().await?;
+    laboratory
+        .accepted(next(("ORU-3", 30), &[(POTASSIUM, "5.4", "F")], "F"))
+        .await?;
+    let before = super::disputed::open(&queue).await?;
+    assert!(
+        before.iter().any(|key| key.contains(STANDS)),
+        "the change stands: {before:?}"
+    );
+
+    let (code, ack) = laboratory.send(correction).await?;
+    assert_eq!("AA", code, "{ack}");
+    assert!(
+        !ack.contains("takes the place"),
+        "it replaces nothing: {ack}"
+    );
+    assert_eq!(before, super::disputed::open(&queue).await?, "{ack}");
+    let (_, results) = laboratory.report().await?;
+    assert!(
+        (results.iter()).any(|(code, value, _)| code == POTASSIUM && (value - 4.5).abs() < 0.01),
+        "the change stands: {results:?}"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_result_that_only_comes_again_leaves_its_entry_open() -> Result<(), Box<dyn Error>> {
     let last = next(("ORU-3", 30), &[(POTASSIUM, "5.4", "F")], "F");

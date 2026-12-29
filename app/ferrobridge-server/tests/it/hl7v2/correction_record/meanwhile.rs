@@ -202,6 +202,76 @@ async fn a_correction_says_that_somebody_changed_the_result_at_any_moment()
     Ok(())
 }
 
+/// The withdrawal is not made in a report that somebody else changed, so the correction beside it
+/// is refused with it.
+#[tokio::test]
+async fn a_withdrawal_beside_a_correction_leaves_a_change_of_any_moment()
+-> Result<(), Box<dyn Error>> {
+    let Some((laboratory, way)) = Laboratory::open_beside(None).await? else {
+        return Ok(());
+    };
+    let both = [(POTASSIUM, "4.9", "C"), (SODIUM, "140", "D")];
+    let judged = laboratory
+        .at_each_request(&way, (&both, "C"), |ended, place| {
+            let Ended { code, ack, .. } = ended;
+            let is_left = (ended.potassium - 4.5).abs() < 0.01 && ended.results == 2;
+            assert!(code == "AE" && is_left, "at request {place}: {ack}");
+        })
+        .await?;
+    assert!(judged > 1, "a change falls between two requests: {judged}");
+    Ok(())
+}
+
+/// One contribution holds both reports, so a change of one has both judged again.
+#[tokio::test]
+async fn two_reports_of_a_message_are_both_stored_after_a_change_of_one()
+-> Result<(), Box<dyn Error>> {
+    let Some((laboratory, way)) = Laboratory::open_beside(None).await? else {
+        return Ok(());
+    };
+    let of = |control: &'static str, filler: &'static str| Oru {
+        control,
+        filler,
+        ..OBSERVED
+    };
+    laboratory.accepted(of("ORU-A", "FILLED-A")).await?;
+    laboratory.accepted(of("ORU-B", "FILLED-B")).await?;
+    let corrected = |filler| {
+        let corrected = Oru {
+            minute: 20,
+            status: "C",
+            results: &[(POTASSIUM, "4.9", "C")],
+            ..of("ORU-2", filler)
+        };
+        corrected.message()
+    };
+    let mut message = corrected("FILLED-A");
+    let second = corrected("FILLED-B").replace("OBR|1|", "OBR|2|");
+    let (_, order) = second.split_once("OBR|").ok_or("an order")?;
+    message.push_str("OBR|");
+    message.push_str(order);
+    let sending = laboratory.serving.send(message.as_bytes());
+    let changing = async |time: usize| {
+        if time == 1 {
+            laboratory.changed_to("FILLED-B", 4.5).await?;
+        }
+        Ok(())
+    };
+    let (ack, written) = way.during(At::Commit, sending, changing).await?;
+    assert!(ack.contains("MSA|AA|ORU-2"), "{ack}");
+    assert_eq!(2, written.len(), "it is stored at the second time: {ack}");
+    assert_eq!(1, ack.matches(CHANGED).count(), "one was changed: {ack}");
+    for filler in ["FILLED-A", "FILLED-B"] {
+        let (_, _, report) = laboratory.report_of(filler).await?;
+        let results = analytes(&report)?;
+        assert!(
+            (results.iter()).any(|(_, value, _)| (value - 4.9).abs() < 0.01),
+            "{filler}: {results:?}"
+        );
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_repeated_final_report_with_a_new_result_leaves_a_change_of_any_moment()
 -> Result<(), Box<dyn Error>> {
