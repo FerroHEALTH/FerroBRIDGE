@@ -68,7 +68,7 @@ pub struct Compared {
     /// What becomes of the remarks on the report that stand.
     pub remarked: Option<Remarked>,
     /// Whether the stated author of what stands is not the one of the composition, since who
-    /// ordered the test fills in ([`super::authored`]).
+    /// ordered the test fills in (`authored`).
     pub gives_way: bool,
     /// What the message leaves apart between the files of the report and its results.
     pub files: Option<Told>,
