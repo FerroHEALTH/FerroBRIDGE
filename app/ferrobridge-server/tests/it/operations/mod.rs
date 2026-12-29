@@ -27,6 +27,8 @@ mod lane;
 mod received_documents;
 mod refusals;
 mod round_trip;
+mod shared_sets;
+mod shared_template;
 mod standing;
 mod terminology;
 mod vaccination_facts;

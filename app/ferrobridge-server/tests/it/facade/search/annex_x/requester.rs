@@ -56,7 +56,7 @@ const MPD: &str = concat!(
 const BESIDE: &str = "openEHR-EHR-EVALUATION.adverse_reaction_risk.v2";
 
 /// Returns a harness whose facade runs the prescription project.
-async fn prescriptions() -> Result<Harness, Box<dyn Error>> {
+pub(super) async fn prescriptions() -> Result<Harness, Box<dyn Error>> {
     let cdr = MockServer::start().await;
     let template = operational(
         FERROBRIDGE_MEDICATION_TEMPLATE,

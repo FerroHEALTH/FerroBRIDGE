@@ -72,13 +72,14 @@ impl fmt::Display for Loss {
                 f,
                 "the context's condition does not hold at {count} occurrences of {archetype}, so no resource maps them"
             ),
+            Self::Uncovered {
+                ref archetype,
+                count,
+            } => uncovered(f, archetype, count),
             Self::AnotherSubject {
                 ref archetype,
                 count,
-            } => write!(
-                f,
-                "{count} entries of {archetype} are about somebody else than the patient, so no resource carries them"
-            ),
+            } => another_subject(f, archetype, count),
             Self::Absent { ref reason } => write!(
                 f,
                 "the element is written absent, data-absent-reason `{reason}`"
@@ -144,6 +145,22 @@ impl fmt::Display for Loss {
             } => display_warned(f, (mapping, system, code), &warnings.join("; ")),
         }
     }
+}
+
+/// Writes what [`Loss::Uncovered`] says of `count` entries of `archetype`.
+fn uncovered(f: &mut fmt::Formatter<'_>, archetype: &str, count: usize) -> fmt::Result {
+    write!(
+        f,
+        "the composition holds {count} entries of {archetype}, which no context of the mapping set maps, so no resource carries them"
+    )
+}
+
+/// Writes what [`Loss::AnotherSubject`] says of `count` entries of `archetype`.
+fn another_subject(f: &mut fmt::Formatter<'_>, archetype: &str, count: usize) -> fmt::Result {
+    write!(
+        f,
+        "{count} entries of {archetype} are about somebody else than the patient, so no resource carries them"
+    )
 }
 
 /// Writes what [`Loss::Unseen`] says of `about`.

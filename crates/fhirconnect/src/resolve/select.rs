@@ -50,6 +50,16 @@ pub enum SelectError {
     },
 }
 
+impl SelectError {
+    /// Returns the refusal of `wanted`, which each of `programs` answers.
+    pub(crate) fn ambiguous(wanted: String, programs: &[&Program]) -> Self {
+        Self::Ambiguous {
+            wanted,
+            candidates: programs.iter().map(|program| describe(program)).collect(),
+        }
+    }
+}
+
 /// Returns the program whose profile the instance claims, pinned by template
 /// when `template` names one.
 ///
@@ -97,26 +107,52 @@ pub fn select_by_profile<'a>(
     })
 }
 
-/// Returns the program compiled against the template a composition names.
+/// Returns every program compiled against the template a composition names, by the name of its
+/// context, so the order in which they were loaded decides nothing.
 ///
 /// Of several, one whose resources another creates in its own run
-/// ([`Program::creates_every`]) is no candidate: the enclosing one gives the
+/// ([`Program::creates_every`]) is left out: the enclosing one gives the
 /// whole.
 ///
 /// # Errors
 ///
 /// Returns [`SelectError::NoMatch`] when no program was compiled against the
-/// template and [`SelectError::Ambiguous`] when more than one candidate was.
-pub fn select_by_template<'a>(
+/// template.
+pub fn every_by_template<'a>(
     programs: &'a [Arc<Program>],
     template: &TemplateId,
-) -> Result<&'a Arc<Program>, SelectError> {
-    let found: Vec<&'a Arc<Program>> = programs
+) -> Result<Vec<&'a Arc<Program>>, SelectError> {
+    let mut found: Vec<&'a Arc<Program>> = programs
         .iter()
         .filter(|program| program.template().id() == template)
         .filter(|program| !programs.iter().any(|whole| whole.creates_every(program)))
         .collect();
-    narrow(found, None, format!("the template `{template}`"))
+    if found.is_empty() {
+        return Err(SelectError::NoMatch {
+            wanted: of_template(template),
+        });
+    }
+    found.sort_by(|one, other| one.context().as_str().cmp(other.context().as_str()));
+    Ok(found)
+}
+
+/// Returns the one program compiled against the template a composition names.
+///
+/// # Errors
+///
+/// Returns [`SelectError::NoMatch`] when no program was compiled against the
+/// template and [`SelectError::Ambiguous`] when [`every_by_template`] gives more than one.
+pub fn select_by_template<'a>(
+    programs: &'a [Arc<Program>],
+    template: &TemplateId,
+) -> Result<&'a Arc<Program>, SelectError> {
+    let found = every_by_template(programs, template)?;
+    narrow(found, None, of_template(template))
+}
+
+/// Names what a selection by `template` asks for.
+fn of_template(template: &TemplateId) -> String {
+    format!("the template `{template}`")
 }
 
 /// Narrows a candidate set to one program, with the template as the pin.

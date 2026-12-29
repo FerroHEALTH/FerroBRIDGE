@@ -13,11 +13,16 @@
 
 use std::error::Error;
 
+use axum::body::Body;
+use http::Request;
 use http::StatusCode;
+use http::header;
 use serde_json::Value;
 use serde_json::json;
 
 use super::super::super::VERSION_ONE;
+use super::super::super::stub::mount_create;
+use super::super::super::stub::mount_ehr;
 use super::super::super::stub::mount_read;
 use super::super::SUBJECT;
 use super::super::get;
@@ -28,6 +33,9 @@ use super::annex_x;
 use super::composition_of;
 use super::entry_row;
 use super::group_named;
+use super::groups::subject;
+use super::requester::prescriptions;
+use crate::facade::call;
 
 /// Gives every coded value of `value` whose code is `from` the code `to`, and
 /// returns how many it changed.
@@ -111,6 +119,68 @@ async fn an_entry_its_context_does_not_admit_fails_no_search_and_no_read()
         );
         let (status, body) = get(&harness, &format!("{kind}/{id}")).await?;
         assert_eq!(StatusCode::NOT_FOUND, status, "{name}: {body}");
+    }
+    Ok(())
+}
+
+/// The invented dispense.
+fn dispensed() -> Value {
+    json!({
+        "resourceType": "MedicationDispense",
+        "meta": { "profile": [
+            "http://hl7.eu/fhir/mpd/StructureDefinition/MedicationDispense-eu-mpd"
+        ]},
+        "extension": [{
+            "url": "http://hl7.org/fhir/5.0/StructureDefinition/extension-MedicationDispense.recorded",
+            "valueDateTime": "2026-03-03T10:00:00+01:00"
+        }],
+        "status": "completed",
+        "contained": [{
+            "resourceType": "Medication",
+            "id": "medicine",
+            "code": { "coding": [{
+                "system": "http://snomed.info/sct", "code": "387517004", "display": "Paracetamol"
+            }]}
+        }],
+        "medicationReference": { "reference": "#medicine" },
+        "subject": subject(),
+        "whenHandedOver": "2026-03-03T10:05:00+01:00"
+    })
+}
+
+#[tokio::test]
+async fn an_action_at_another_step_is_never_read_as_a_dispense() -> Result<(), Box<dyn Error>> {
+    // ACTION.medication.v1: at0003 is "Prescription dispensed", at0006 "Dose administered" and
+    // at0150 "Prescription cancelled".
+    for (step, expected) in [
+        ("at0003", StatusCode::OK),
+        ("at0006", StatusCode::NOT_FOUND),
+        ("at0150", StatusCode::NOT_FOUND),
+    ] {
+        let harness = prescriptions().await?;
+        let sent = dispensed();
+        let mut stored = harness.composition_under("ferrobridge_eu_mpd_dispense.context", &sent);
+        mount_ehr(&harness.cdr).await;
+        mount_create(&harness.cdr, VERSION_ONE, &stored).await;
+        let post = Request::post("/fhir/MedicationDispense")
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(sent.to_string()))?;
+        let (status, body) = call(harness.app(), post).await?;
+        assert_eq!(StatusCode::CREATED, status, "{step}: {body}");
+        let id = body["id"].as_str();
+        let id = id.ok_or_else(|| format!("{step}: {body}"))?.to_owned();
+
+        assert_eq!(1, recoded(&mut stored, "at0003", step), "{step}: {stored}");
+        mount_read(&harness.cdr, VERSION_ONE, &stored).await;
+        let (status, body) = get(&harness, &format!("MedicationDispense/{id}")).await?;
+        assert_eq!(expected, status, "{step}: {body}");
+        let read = body["resourceType"] == "MedicationDispense";
+        assert_eq!(expected == StatusCode::OK, read, "{step}: {body}");
+        // The set `mpd` declares no search, so a search says so and gives nothing.
+        let search = format!("MedicationDispense?patient={SUBJECT}");
+        let (status, body) = get(&harness, &search).await?;
+        assert!(status.is_client_error(), "{step}: {status} {body}");
+        assert_eq!("OperationOutcome", body["resourceType"], "{step}: {body}");
     }
     Ok(())
 }

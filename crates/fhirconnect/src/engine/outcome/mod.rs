@@ -523,6 +523,17 @@ pub enum Loss {
         /// How many occurrences the condition did not admit.
         count: usize,
     },
+    /// Entries of the composition that no context of the run starts at or reads, so the
+    /// answer carries nothing of them.
+    ///
+    /// No specification governs the declaration: our own design, as [`Self::Unread`] is for
+    /// an element.
+    Uncovered {
+        /// The archetype of the entries.
+        archetype: String,
+        /// How many entries were left out.
+        count: usize,
+    },
     /// Entries about somebody else than the person of the record, such as a
     /// mother or an unborn child, which no resource of the patient carries.
     ///
