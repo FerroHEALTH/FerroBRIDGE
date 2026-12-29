@@ -738,7 +738,7 @@ pub fn from_compiled(
 /// Returns the templates every context of `sets` names: those `library` ships
 /// from there, the others fetched from the CDR.
 ///
-/// Each is fetched once, through [`crate::mappings::template_index`],
+/// Each is fetched once, through [`crate::mappings::held_template`],
 /// and a refusal names the first context, in name order, that maps it.
 ///
 /// # Errors

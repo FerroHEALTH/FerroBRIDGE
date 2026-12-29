@@ -333,8 +333,8 @@ async fn template_of(
     if let Some(index) = templates.get(template) {
         return Ok(Ok(Arc::clone(index)));
     }
-    match crate::mappings::template_index(cdr, template).await {
-        Ok(index) => {
+    match crate::mappings::held_template(cdr, template).await {
+        Ok((_, index)) => {
             let index = Arc::new(index);
             templates.insert(template.to_owned(), Arc::clone(&index));
             Ok(Ok(index))

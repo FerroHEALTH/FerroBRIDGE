@@ -48,7 +48,8 @@ write a record or query every record.
   on, which needs the `c` of `template-*`. Leave the key off to load them
   yourself.
 - **`commit_composition`** names the origin (`relay` for a message about what a
-  person did, `device` for a device's own registration) and each facility the
+  person did, `device` for a device's own registration, and for [what names no
+  clinician](hl7v2-face.md#a-result-that-names-no-clinician)) and each facility the
   bridge may write for. FerroEHR refuses a composition of any other facility.
   For FHIR in that is the identifier of `[facade.custodian]`; for HL7 v2 the
   facility the message names.

@@ -17,6 +17,7 @@ use openehr_rm::v1_2::data_types::text::dv_text::DvText;
 use crate::engine::lens::Lens as _;
 use crate::engine::lens::interval::DateTimeIntervalLens;
 use crate::engine::library::port_value;
+use crate::engine::library::range_in_words;
 use crate::engine::traverse::functions::MappingCodeError;
 use crate::engine::traverse::functions::Ports;
 use crate::engine::traverse::functions::SELF_PORT;
@@ -87,6 +88,11 @@ pub const GUARDS: &[Guard] = &[
         code: ONE_OF_SEVERAL,
         ports: &[],
         admits: |ports| Ok(ports.is_one_of_several()),
+    },
+    Guard {
+        code: range_in_words::NO_RANGE_IN_WORDS,
+        ports: range_in_words::PORTS,
+        admits: range_in_words::is_a_remark,
     },
 ];
 
