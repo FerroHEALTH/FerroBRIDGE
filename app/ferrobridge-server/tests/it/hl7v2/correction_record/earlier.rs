@@ -58,7 +58,12 @@ impl Laboratory {
         let (serving, _source) = Self::serve(Arc::clone(&old), None).await?;
         let ack = serving.send(PANEL.message().as_bytes()).await?;
         assert!(ack.contains("MSA|AA|"), "{ack}");
-        assert_eq!(vec![json!([earlier])], self.rows(UNDER).await?);
+        let under = self.rows(UNDER).await?;
+        assert_eq!(
+            vec![json!([earlier])],
+            under,
+            "the report of the earlier release"
+        );
         Ok((old, names))
     }
 }

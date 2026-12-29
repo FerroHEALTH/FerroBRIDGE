@@ -1,0 +1,267 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Records that an earlier release stored under the earlier version of their template, through
+//! the present set (#3788): over the facade in the reference CDR and over the outbound lane,
+//! both behind the `FERROBRIDGE_E2E` gate, and the refusal of a record under another major
+//! version (openEHR AM Identification §4.4.2, §4.4.3).
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
+use std::error::Error;
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::body::Body;
+use ferrobridge_server::cdr::CdrClient;
+use ferrobridge_server::cdr::config::CdrConfig;
+use ferrobridge_server::cdr::template::{TemplateForm, UploadOutcome};
+use ferrobridge_server::facade::search::{self, Limits};
+use ferrobridge_server::facade::{Facade, programs};
+use ferrobridge_server::mappings::shipped::{self, Shipped};
+use ferrobridge_testkit::containers;
+use http::{Request, StatusCode, header};
+use serde_json::Value;
+
+use super::groups::groups;
+use super::written::{about, shipped_facade};
+use super::{ANNEX_X, Group, annex_x, composition_of, entry_row, group_named, matches};
+use crate::facade::outbound::{put, sent};
+use crate::facade::stub::mount_read;
+use crate::facade::{VERSION_ONE, app_over, call};
+use crate::support::PATIENT_SYSTEM;
+
+/// The templates of the set with an earlier version, which releases up to 0.0.43 shipped as
+/// `v1.0.0`.
+const TEMPLATES: [&str; 3] = [
+    "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary",
+    "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record",
+    "openEHR-EHR-COMPOSITION.ferrobridge_ehds_administration",
+];
+
+/// `text` with the present version of each of [`TEMPLATES`] written as `version`.
+fn under(text: &str, version: &str) -> String {
+    let mut text = text.to_owned();
+    for template in TEMPLATES {
+        text = text.replace(
+            &format!("{template}.v1.1.0"),
+            &format!("{template}.{version}"),
+        );
+    }
+    text
+}
+
+/// A facade of the earlier release: the set over the earlier versions, over the CDR and the
+/// identity map of `present`.
+///
+/// A record under `v1.0.0` is the same under the present text with that id, which only adds
+/// places.
+async fn of_an_earlier_release(
+    cdr: &containers::Cdr,
+    present: &Facade,
+) -> Result<Arc<Facade>, Box<dyn Error>> {
+    let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
+    let set = Shipped::named("annex-x")
+        .ok_or("the set is shipped")?
+        .with_parties(false);
+    for template in shipped::library(&[set])?.iter() {
+        let TemplateForm::Adl2(text) = template.form() else {
+            continue;
+        };
+        let earlier = under(text, "v1.0.0");
+        if earlier != text {
+            let stored = client.upload_template(TemplateForm::Adl2(&earlier)).await?;
+            assert!(matches!(stored, UploadOutcome::Stored), "{stored:?}");
+        }
+    }
+    let mapping = tempfile::tempdir()?;
+    let parties: Vec<&str> = set.left_out().collect();
+    for file in std::fs::read_dir(Path::new(ANNEX_X))? {
+        let file = file?;
+        let name = file.file_name();
+        let name = name.to_str().ok_or("a name")?;
+        if !parties.contains(&name) {
+            let text = std::fs::read_to_string(file.path())?;
+            std::fs::write(mapping.path().join(name), under(&text, "v1.0.0"))?;
+        }
+    }
+    let sets = [programs::read_set(mapping.path())?];
+    let templates = programs::fetch_templates(&sets, &client, None).await?;
+    let compiled = programs::compile_sets(&sets, &templates)?;
+    let catalog = search::load(mapping.path(), &compiled)?;
+    let settings = present.settings().clone();
+    Ok(Arc::new(
+        Facade::new(compiled, present.store_handle(), client, settings)
+            .with_search(catalog, Limits::default()),
+    ))
+}
+
+/// What `facade` answers to a GET of `path`.
+async fn got(facade: &Arc<Facade>, path: &str) -> Result<(StatusCode, Value), Box<dyn Error>> {
+    let request = Request::get(format!("/fhir/{path}")).body(Body::empty())?;
+    call(app_over(facade), request).await
+}
+
+/// The template the latest version of the composition at `source` stands under.
+async fn template_of(cdr: &containers::Cdr, source: &str) -> Result<String, Box<dyn Error>> {
+    let (_, held) = source.split_once("/ehr/").ok_or("the EHR of the record")?;
+    let (container, _) = held.split_once("::").ok_or("a version")?;
+    let base = cdr.base_url().trim_end_matches('/');
+    let answered = reqwest::Client::new()
+        .get(format!("{base}/ehr/{container}"))
+        .header("Accept", "application/json")
+        .send()
+        .await?;
+    let composition: Value = answered.error_for_status()?.json().await?;
+    let id = &composition["archetype_details"]["template_id"]["value"];
+    Ok(id.as_str().ok_or("the template")?.to_owned())
+}
+
+/// Stores the resource of `group` through `old`, and reads and updates it through `now`.
+/// Returns what went another way than for a record of the present release.
+async fn carried(
+    cdr: &containers::Cdr,
+    (old, now): (&Arc<Facade>, &Arc<Facade>),
+    group: &Group,
+) -> Result<Vec<String>, Box<dyn Error>> {
+    let number = format!("SYN-EARLIER-{}", group.name);
+    let mut resource = about(group.resource.clone(), &number);
+    if resource.get("meta").is_none() {
+        resource["meta"] = serde_json::json!({ "profile": [group.profile] });
+    }
+    let posted = resource["resourceType"].as_str().ok_or("a type")?;
+    let request = Request::post(format!("/fhir/{posted}"))
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(resource.to_string()))?;
+    let (status, created) = call(app_over(old), request).await?;
+    if status != StatusCode::CREATED {
+        return Err(format!("the earlier release answers the create {status}: {created}").into());
+    }
+    let person = crate::support::pseudonym_of(PATIENT_SYSTEM, &number);
+    let search = format!("{}?patient=Patient/{person}", group.resource_type);
+    let (_, body) = got(old, &search).await?;
+    let ids: Vec<String> = (matches(&body).iter())
+        .filter_map(|one| one["resource"]["id"].as_str().map(str::to_owned))
+        .collect();
+    let [id] = ids.as_slice() else {
+        return Err(format!("the earlier release finds {ids:?}: {body}").into());
+    };
+    let path = format!("{}/{id}", group.resource_type);
+    let (status, before) = got(old, &path).await?;
+    if status != StatusCode::OK {
+        return Err(format!("the earlier release answers the read {status}: {before}").into());
+    }
+
+    let mut failed = Vec::new();
+    for path in [path.clone(), format!("{path}/_history/1")] {
+        let (status, read) = got(now, &path).await?;
+        if status != StatusCode::OK || read != before {
+            failed.push(format!("read {path}: {status} {read}"));
+        }
+    }
+    let (status, body) = got(now, &search).await?;
+    let found: Vec<&str> = (matches(&body).iter())
+        .filter_map(|one| one["resource"]["id"].as_str())
+        .collect();
+    if status != StatusCode::OK || found != [id.as_str()] {
+        failed.push(format!("search: {status} {body}"));
+    }
+
+    let request = Request::put(format!("/fhir/{path}"))
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .header(header::IF_MATCH, "W/\"1\"")
+        .body(Body::from(before.to_string()))?;
+    let (status, updated) = call(app_over(now), request).await?;
+    if status != StatusCode::OK {
+        failed.push(format!("update: {status} {updated}"));
+        return Ok(failed);
+    }
+    let (status, after) = got(now, &path).await?;
+    if status != StatusCode::OK || after["meta"]["versionId"] != "2" {
+        failed.push(format!("read after the update: {status} {after}"));
+        return Ok(failed);
+    }
+    let stands = template_of(cdr, before["meta"]["source"].as_str().ok_or("a source")?).await?;
+    if stands.ends_with(".v1.0.0") {
+        failed.push(format!("the update stands under {stands}"));
+    }
+    Ok(failed)
+}
+
+#[tokio::test]
+async fn a_record_of_an_earlier_release_is_read_found_and_updated() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let (_pix, now) = shipped_facade(&cdr).await?;
+    let old = of_an_earlier_release(&cdr, &now).await?;
+    let mut failed = Vec::new();
+    // A body structure is a part of a diagnosis and is never created on its own (`structures`).
+    for group in groups()
+        .into_iter()
+        .filter(|group| group.name != "EHDSBodyStructure")
+    {
+        match carried(&cdr, (&old, &now), &group).await {
+            Ok(lines) => failed.extend(
+                lines
+                    .into_iter()
+                    .map(|line| format!("{}: {line}", group.name)),
+            ),
+            Err(error) => failed.push(format!("{}: {error}", group.name)),
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_record_of_an_earlier_release_goes_out_when_it_changes() -> Result<(), Box<dyn Error>> {
+    for name in [
+        "EHDSCondition",
+        "EHDSEncounter",
+        "EHDSMedicationAdministration",
+    ] {
+        let group = group_named(name)?;
+        let harness = annex_x().await?;
+        let present = composition_of(&harness, &group).to_string();
+        let earlier = under(&present, "v1.0.0");
+        assert_ne!(present, earlier, "{name} names its template");
+        let Some(bundle) = sent(harness, &serde_json::from_str(&earlier)?).await? else {
+            return Ok(());
+        };
+        assert_eq!(1, put(&bundle, group.resource_type).len(), "{bundle}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_record_under_another_major_version_is_refused_by_its_template()
+-> Result<(), Box<dyn Error>> {
+    let group = group_named("EHDSCondition")?;
+    let harness = annex_x().await?;
+    let composition = composition_of(&harness, &group);
+    super::mount_rows(&harness.cdr, &[entry_row(&composition, group.archetype)?]).await;
+    let search = format!("{}?patient={}", group.resource_type, super::SUBJECT);
+    let (status, body) = super::get(&harness, &search).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let id = matches(&body)
+        .first()
+        .and_then(|one| one["resource"]["id"].as_str().map(str::to_owned))
+        .ok_or("one is found")?;
+    let other: Value = serde_json::from_str(&under(&composition.to_string(), "v2.0.0"))?;
+    mount_read(&harness.cdr, VERSION_ONE, &other).await;
+    let (status, body) = super::get(&harness, &format!("{}/{id}", group.resource_type)).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    let issue = &body["issue"][0];
+    assert_eq!("not-supported", issue["code"], "{body}");
+    let said = issue["diagnostics"].as_str().ok_or("a text")?;
+    for version in ["v2.0.0", "v1.1.0"] {
+        let template = format!("{}.{version}", TEMPLATES[0]);
+        assert!(said.contains(&template), "{template}: {said}");
+    }
+    Ok(())
+}
