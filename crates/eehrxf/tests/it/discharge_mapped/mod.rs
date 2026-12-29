@@ -631,4 +631,5 @@ mod medicines;
 mod not_carried;
 mod received;
 mod status;
+mod stay;
 mod steps;

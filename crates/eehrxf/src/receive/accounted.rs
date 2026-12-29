@@ -365,6 +365,7 @@ impl<'d> Resolved<'d> {
                     report(&format!("{kind}.{name}"), member, held, &read, &mut left);
                 }
             }
+            left.retain(|one| !is_the_function(one, resource));
             if left.is_empty() {
                 continue;
             }
@@ -379,6 +380,23 @@ impl<'d> Resolved<'d> {
             issues.push(declared);
         }
     }
+}
+
+/// Whether `left` is about the one role of a doctor of the stay `resource` whom the record holds:
+/// the function of the participation says it.
+fn is_the_function(left: &OperationOutcomeIssue, resource: &Object) -> bool {
+    let path = left
+        .expression
+        .first()
+        .and_then(|path| path.value.as_deref());
+    let types = path
+        .and_then(|path| path.strip_prefix("Encounter.participant["))
+        .and_then(|rest| rest.strip_suffix("].type")?.parse::<usize>().ok())
+        .and_then(|place| {
+            let doctor = resource.get("participant")?.as_array()?.get(place)?;
+            doctor.get("type")?.as_array()
+        });
+    types.is_some_and(|types| types.len() == 1)
 }
 
 /// Returns the FHIRPath of the entry at `index` of the Bundle.

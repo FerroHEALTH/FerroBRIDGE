@@ -169,15 +169,45 @@ fn structured(composition: &Value) -> String {
 }
 
 /// Whether `path` is the name or an identifier of a party or an order, which the record holds
-/// under another element than it came in: an author, or the number of an order.
+/// under another element than it came in: an author, a doctor, the hospital or the ward of the
+/// stay, or the number of an order.
 fn is_held_elsewhere(path: &str) -> bool {
-    const HOLDERS: [&str; 4] = ["Organization", "Practitioner", "Device", "ServiceRequest"];
+    const HOLDERS: [&str; 5] = [
+        "Organization",
+        "Practitioner",
+        "Device",
+        "ServiceRequest",
+        "Location",
+    ];
     path.split_once('.').is_some_and(|(kind, element)| {
         HOLDERS.contains(&kind)
             && ["name", "deviceName", "identifier"]
                 .iter()
                 .any(|one| element == *one || element.starts_with(&format!("{one}.")))
     })
+}
+
+/// Whether `path` is the role of the doctors of the stay `resource`, and `composition` holds each
+/// of them as the function of a participation (openEHR RM 1.1.0, `PARTICIPATION.function`).
+fn is_a_function(path: &str, resource: &Value, composition: &Value) -> bool {
+    const FUNCTIONS: [(&str, &str); 4] = [
+        ("ATND", "attender"),
+        ("ADM", "admitter"),
+        ("DIS", "discharger"),
+        ("REF", "referrer"),
+    ];
+    let list = |held: &Value| held.as_array().cloned().unwrap_or_default();
+    let held: Vec<Value> = (list(&composition["context"]["participations"]).iter())
+        .map(|part| part["function"]["value"].clone())
+        .collect();
+    path.starts_with("Encounter.participant.type.")
+        && (list(&resource["participant"]).iter()).all(|doctor| {
+            let types = list(&doctor["type"]);
+            types.len() == 1
+                && FUNCTIONS.iter().any(|(code, function)| {
+                    types[0]["coding"][0]["code"] == *code && held.iter().any(|one| one == function)
+                })
+        })
 }
 
 /// Whether `path`, as the JSON writes it, is one type of the choice element `named`:
@@ -258,7 +288,9 @@ fn lines(name: &str, text: &str, mapping: &Mapping) -> Result<Vec<String>, Box<d
             let missing = count.saturating_sub(*kept);
             *kept = kept.saturating_sub(count);
             let word = value.trim_matches('"');
-            let is_stored = !whole && is_held_elsewhere(&path) && stored.contains(word);
+            let is_stored = !whole
+                && (is_held_elsewhere(&path) && stored.contains(word)
+                    || is_a_function(&path, resource, &composition));
             if missing > 0 && !is_stored {
                 let is_told = whole
                     || plainly.iter().any(|one| {

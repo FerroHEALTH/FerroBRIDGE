@@ -1,0 +1,149 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The hospital, the ward and the doctors of the stay a received discharge report is about, in the
+//! context of its composition (openEHR RM 1.1.0, EHR IM, `EVENT_CONTEXT`; #3634).
+
+#![expect(
+    clippy::panic_in_result_fn,
+    reason = "a test asserts, and returns its setup errors"
+)]
+
+use std::error::Error;
+
+use eehrxf::receive::ReceivedDocument;
+use eehrxf::receive::openehr::ReceivedComposition;
+use serde_json::{Value, json};
+
+use super::{composition, diagnosis, mapping, sent, settings};
+
+/// The address of a made-up entry.
+fn url(place: usize) -> String {
+    format!("urn:uuid:5b0c3f7e-0000-4000-8000-00000000e00{place}")
+}
+
+/// The composition of a report about a stay in one hospital, on each of `wards`, with a doctor
+/// who admitted the patient.
+fn stay(wards: &[&str]) -> Result<(Value, ReceivedComposition), Box<dyn Error>> {
+    let mapping = mapping()?;
+    let text = sent(
+        &mapping,
+        &composition(&[diagnosis()]),
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d1e0",
+    )?;
+    let mut document: Value = serde_json::from_str(&text)?;
+    let entries = document["entry"].as_array_mut().ok_or("the entries")?;
+    let encounter = (entries.iter_mut())
+        .find(|entry| entry["resource"]["resourceType"] == "Encounter")
+        .ok_or("the stay")?;
+    encounter["resource"]["serviceProvider"] = json!({"reference": url(0)});
+    encounter["resource"]["participant"] = json!([{
+        "type": [{"coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v3-ParticipationType",
+            "code": "ADM"
+        }]}],
+        "individual": {"reference": url(1)}
+    }]);
+    encounter["resource"]["location"] = (2..)
+        .zip(wards)
+        .map(|(place, _)| json!({"location": {"reference": url(place)}}))
+        .collect();
+    entries.push(json!({"fullUrl": url(0), "resource": {
+        "resourceType": "Organization",
+        "id": "synthetic-hospital",
+        "identifier": [{"system": "http://example.org/hospitals", "value": "H-1"}],
+        "name": "Synthetic Hospital",
+        "telecom": [{"system": "phone", "value": "000"}]
+    }}));
+    entries.push(json!({"fullUrl": url(1), "resource": {
+        "resourceType": "Practitioner",
+        "id": "synthetic-admitter",
+        "identifier": [{"system": "http://example.org/doctors", "value": "D-1"}],
+        "name": [{"text": "Dr Synthetic Admitter"}]
+    }}));
+    for (place, ward) in (2..).zip(wards) {
+        entries.push(json!({"fullUrl": url(place), "resource": {
+            "resourceType": "Location",
+            "id": format!("synthetic-ward-{place}"),
+            "name": ward
+        }}));
+    }
+    let received = ReceivedDocument::read(&document.to_string())?;
+    let composition = mapping.to_openehr(&received, &settings())?;
+    Ok((
+        serde_json::from_str(composition.composition())?,
+        composition,
+    ))
+}
+
+/// Every path an issue of the answer names.
+fn told(received: &ReceivedComposition) -> Result<Vec<String>, Box<dyn Error>> {
+    let issues = &received.outcome().ok_or("the outcome")?.issue;
+    Ok((issues.iter())
+        .flat_map(|issue| &issue.expression)
+        .filter_map(|path| path.value.clone())
+        .collect())
+}
+
+#[test]
+fn the_hospital_and_the_ward_of_the_stay_are_in_the_context() -> Result<(), Box<dyn Error>> {
+    let (canonical, received) = stay(&["Synthetic Ward A3"])?;
+    let context = &canonical["context"];
+    assert_eq!(
+        context["health_care_facility"]["name"], "Synthetic Hospital",
+        "{context}"
+    );
+    assert_eq!(
+        context["health_care_facility"]["identifiers"][0]["id"], "H-1",
+        "{context}"
+    );
+    assert_eq!(context["location"], "Synthetic Ward A3", "{context}");
+    let told = told(&received)?;
+    assert!(
+        told.contains(&String::from("Organization.telecom")),
+        "{told:?}"
+    );
+    assert!(
+        !(told.iter()).any(|path| path == "Organization.name" || path == "Location.name"),
+        "{told:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_doctor_who_admitted_the_patient_takes_part_in_the_stay() -> Result<(), Box<dyn Error>> {
+    let (canonical, _) = stay(&["Synthetic Ward A3"])?;
+    let parts = canonical["context"]["participations"]
+        .as_array()
+        .ok_or("the participations")?;
+    let [part] = parts.as_slice() else {
+        return Err(format!("{parts:?}").into());
+    };
+    assert_eq!(part["function"]["value"], "admitter");
+    assert_eq!(part["performer"]["name"], "Dr Synthetic Admitter");
+    assert_eq!(part["performer"]["identifiers"][0]["id"], "D-1");
+    Ok(())
+}
+
+#[test]
+fn no_ward_is_picked_of_a_patient_who_moved_and_each_is_told() -> Result<(), Box<dyn Error>> {
+    let (canonical, received) = stay(&["Synthetic Ward A3", "Synthetic Intensive Care"])?;
+    assert!(
+        canonical["context"].get("location").is_none(),
+        "{}",
+        canonical["context"]
+    );
+    let told = told(&received)?;
+    let wards = (told.iter())
+        .filter(|path| path.starts_with("Bundle.entry["))
+        .count();
+    assert!(wards >= 2, "each ward is named: {told:?}");
+    let comment = canonical["context"]["other_context"].to_string();
+    for ward in ["Synthetic Ward A3", "Synthetic Intensive Care"] {
+        assert!(
+            comment.contains(&format!("(Location: {ward})")),
+            "{ward}: {comment}"
+        );
+    }
+    Ok(())
+}
