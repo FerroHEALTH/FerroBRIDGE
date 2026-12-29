@@ -642,6 +642,7 @@ program ferrobridge_eu_laboratory.context
     fhir $resource.basedOn -> DiagnosticReport.basedOn complex writable
     openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/protocol[at0004]/items[at0094] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/protocol[at0004]/items[at0094] CLUSTER
     derived anchor
+    mappingCode oneOrderNumber
     fhirCondition not empty [] on fhir $resource.basedOn -> DiagnosticReport.basedOn complex writable (element)
       attribute fhir $resource.basedOn.identifier -> Reference.identifier complex writable
     mapping basedOn.orderIdentifier from ferrobridge_eu_laboratory_result

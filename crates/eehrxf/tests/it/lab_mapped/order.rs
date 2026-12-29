@@ -237,3 +237,25 @@ fn a_reference_with_the_number_of_the_one_who_asked_stores_no_number() -> Result
     }
     Ok(())
 }
+
+#[test]
+fn references_with_two_numbers_store_none_and_each_is_told() -> Result<(), Box<dyn Error>> {
+    let mut logical = report();
+    logical["basedOn"] = ["synthetic-order-0007", "synthetic-order-0008"]
+        .iter()
+        .map(|number| json!({"type": "ServiceRequest", "identifier": number_of((*number, None))}))
+        .collect();
+    let document = ReceivedDocument::read(&by_one_author(&logical)?.to_string())?;
+    let received = document_mapping()?.to_openehr(&document, &settings())?;
+    let canonical: Value = serde_json::from_str(received.composition())?;
+    assert_eq!(numbers(&canonical["content"]), Vec::<&str>::new());
+    let told = told(&received)?;
+    for place in 0..2 {
+        let reference = format!("DiagnosticReport.basedOn[{place}]");
+        assert!(
+            told.iter().any(|one| one.starts_with(&reference)),
+            "{told:?}"
+        );
+    }
+    Ok(())
+}

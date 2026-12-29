@@ -945,6 +945,8 @@ Bundle-SimpleChemistryResultReport.json	ServiceRequest.code.coding.code	1	told
 Bundle-SimpleChemistryResultReport.json	ServiceRequest.code.coding.display	1	told
 Bundle-SimpleChemistryResultReport.json	ServiceRequest.code.coding.system	1	told
 Bundle-SimpleChemistryResultReport.json	ServiceRequest.code.text	1	told
+Bundle-SimpleChemistryResultReport.json	ServiceRequest.identifier.system	1	told
+Bundle-SimpleChemistryResultReport.json	ServiceRequest.identifier.value	1	told
 Bundle-SimpleChemistryResultReport.json	ServiceRequest.intent	1	told
 Bundle-SimpleChemistryResultReport.json	ServiceRequest.priority	1	told
 Bundle-SimpleChemistryResultReport.json	ServiceRequest.requisition.assigner.display	1	told

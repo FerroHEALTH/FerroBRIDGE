@@ -42,8 +42,9 @@ pub const LEFT_OUT: &str = "leftOut";
 /// The function that takes the one number the laboratory gave an order.
 pub const FILLER_NUMBER: &str = "fillerNumber";
 
-/// The function that takes a number of an order unless the one who asked gave it.
-pub const NO_PLACER_NUMBER: &str = "noPlacerNumber";
+/// The function that takes the one reference to an order by a number, unless the one who
+/// asked gave that number.
+pub const ONE_ORDER_NUMBER: &str = "oneOrderNumber";
 
 /// The function that takes the one ward of a stay the patient was on.
 pub const STAYED_WARD: &str = "stayedWard";
@@ -71,8 +72,10 @@ pub const CHOICES: &[(&str, Choice)] = &[
     (FILLER_NUMBER, |entries, _resource| {
         only(entries, |entry| is_typed(entry, "FILL"))
     }),
-    (NO_PLACER_NUMBER, |entries, _resource| {
-        places(entries, |entry| !is_typed(entry, "PLAC"))
+    (ONE_ORDER_NUMBER, |entries, _resource| {
+        only(entries, |entry| {
+            (entry.get("identifier")).is_none_or(|number| !is_typed(number, "PLAC"))
+        })
     }),
     (STAYED_WARD, |entries, _resource| {
         only(entries, |entry| {
