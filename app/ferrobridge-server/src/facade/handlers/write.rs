@@ -580,7 +580,7 @@ pub(crate) fn store_refusal(error: &crate::identity::store::StoreError) -> Refus
 }
 
 /// Returns the refusal a malformed stored identifier renders as.
-fn store_identifier(error: &impl std::fmt::Display) -> Refusal {
+pub(super) fn store_identifier(error: &impl std::fmt::Display) -> Refusal {
     reply::refusal(
         StatusCode::INTERNAL_SERVER_ERROR,
         Issue::error(IssueType::Exception).diagnosing(format!(

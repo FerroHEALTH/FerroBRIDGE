@@ -388,7 +388,11 @@ async fn stands(
         return Ok(Stands::Nowhere);
     };
     Ok(if ehrs.contains(&binding.ehr(&id)?) {
-        Stands::Here(Box::new(Update { id, binding }))
+        Stands::Here(Box::new(Update {
+            id,
+            binding,
+            at: None,
+        }))
     } else {
         Stands::Elsewhere(binding.container(&id)?)
     })

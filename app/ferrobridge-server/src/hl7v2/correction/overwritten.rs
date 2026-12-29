@@ -55,6 +55,9 @@ const JOINED: &str = "somebody else changed this result in the record after the 
 /// What the sender is told of a result that comes again as it was before somebody else changed it.
 const LEFT: &str = "somebody else changed this result in the record after the laboratory reported it, and this message says again what was reported before, so the changed result still stands and a person is asked to look at it: when the result of the laboratory holds, let it send that as a correction (OBX-11 C)";
 
+/// What the queue lists a result under that somebody else changed and the laboratory repeats.
+const STANDS: &str = "changed-result-stands";
+
 /// What the queue lists a result under of which nobody can tell who wrote what stands.
 const UNCLEAR: &str = "changed-result-unclear";
 
@@ -88,6 +91,11 @@ pub(super) struct Overwritten {
 }
 
 impl Overwritten {
+    /// Returns the version the results were held against, `None` when none stands.
+    pub(super) fn judged_at(&self) -> Option<String> {
+        (!self.version.is_empty()).then(|| self.version.clone())
+    }
+
     /// Returns what `said` does to `stood`, the result as the laboratory reported it, when it does
     /// `plan` to one that nobody else changed.
     ///
@@ -140,6 +148,12 @@ impl Overwritten {
             (Err(_), Since::Changed { .. }) => Err(Refusal::ChangedSince),
             (plan, Since::Unknown) => plan,
         }
+    }
+
+    /// Returns what the queue knows a disagreement about the result of `said` by, which it lists
+    /// under `code`.
+    fn listed_as(&self, code: &str, said: &Said) -> String {
+        format!("{code}/{}/{}", self.report, said.what)
     }
 
     /// Whether `said` has the number that somebody else wrote.
@@ -405,6 +419,12 @@ impl Settling<'_> {
     ) {
         for one @ (sent, _, plan) in planned {
             let said = &sent.unit.said;
+            let is_taken = *plan != Some(Plan::Beside) || overwritten.is_confirmed_by(said);
+            if is_whole || (alters(one) && is_taken) {
+                // The laboratory stands behind what is stored, so nobody has to look at it.
+                let settled = [STANDS, UNCLEAR].map(|code| overwritten.listed_as(code, said));
+                self.listing.settled.extend(settled);
+            }
             let Some(since) = overwritten.results.get(&said.what) else {
                 continue;
             };
@@ -421,19 +441,19 @@ impl Settling<'_> {
                     ("changed-result-replaced", JOINED)
                 }
                 (false, true) => ("changed-result-replaced", REPLACED),
-                (false, false) => ("changed-result-stands", LEFT),
+                (false, false) => (STANDS, LEFT),
                 (true, true) => (UNCLEAR, UNSURE_REPLACED),
                 (true, false) => (UNCLEAR, UNSURE_LEFT),
             };
             // A disagreement that goes on is one, and each version that goes is another.
-            let about = if is_replaced {
-                overwritten.version.clone()
+            let key = if is_replaced {
+                format!("{code}/{}/{}", overwritten.version, said.what)
             } else {
-                overwritten.report.clone()
+                overwritten.listed_as(code, said)
             };
             let at = Location::segment("OBX", sent.sequence());
             self.open.push(Open {
-                key: format!("{code}/{about}/{}", said.what),
+                key,
                 code,
                 reason: format!("OBX {}: {told}", sent.sequence()).into(),
                 composition: Some(overwritten.version.clone()),

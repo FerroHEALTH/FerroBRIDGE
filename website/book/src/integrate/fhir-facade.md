@@ -80,7 +80,7 @@ map, with `create`, `read`, `vread` and `update` per type, `transaction` and
 `Composition`, `$summary` on `Patient` with `[facade.summary]` on,
 `updateCreate: false`,
 `conditionalCreate` and `conditionalUpdate` true (`PUT [type]?[search]`;
-`If-Match` on an update is the version-aware update),
+`If-Match` on an update, or `request.ifMatch` on a transaction entry, is the version-aware update),
 `versioning: versioned-update` and `readHistory: true` per type, and
 `fhirVersion: 4.0.1`. A type whose resource only stands inside an entry of the
 record, such as a `BodyStructure`, is listed without `create` and

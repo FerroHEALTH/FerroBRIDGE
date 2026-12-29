@@ -177,10 +177,12 @@ pub enum Cause {
     ResultUnclear,
     /// An antibiotic that stands beside one organism would read as one of another as well.
     OrganismUnclear,
-    /// Somebody else wrote a version of the composition since it was checked.
+    /// Somebody else wrote a version of the composition to withdraw since it was checked.
     WrittenSince,
     /// The same, after another part of the message was withdrawn already.
     WrittenSinceInPart,
+    /// Somebody else wrote a version of the composition to change since the change was judged.
+    ChangedSince,
     /// A person has to decide first in whose record the composition belongs.
     AwaitsDecision,
     /// The patient was merged, has a record under the old number alone, and
@@ -400,6 +402,9 @@ pub struct Update {
     pub id: FhirResourceId,
     /// Where the identity map binds that id.
     pub binding: CompositionBinding,
+    /// The version of the composition the change was judged on. The update of any other one is
+    /// refused, `None` for one that is judged on whatever stands when it is stored.
+    pub at: Option<String>,
 }
 
 /// The composition version one update follows, and the entry of it the

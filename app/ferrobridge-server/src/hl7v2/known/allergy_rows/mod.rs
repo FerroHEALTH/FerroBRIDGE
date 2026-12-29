@@ -331,7 +331,10 @@ fn decide(
             Fate::Told(Word::ListDiffers)
         }
         Latest::Ours(..) if act == Act::Same => Fate::Told(Word::NotTheSame),
-        Latest::Ours(update, _) => Fate::Stored(Some(update)),
+        Latest::Ours(update, version) => Fate::Stored(Some(Box::new(Update {
+            at: Some(version),
+            ..*update
+        }))),
         Latest::Another(update, version) if act != Act::Delete => Fate::Compared(update, version),
         // What is gone already needs no deletion.
         Latest::Gone if act == Act::Delete => Fate::Deleted(None),
@@ -471,7 +474,7 @@ impl<'f> Settling<'f> {
         // Somebody wrote what stands meanwhile, or a message cannot replace what it holds.
         let is_of_change = matches!(
             refused.cause(),
-            None | Some(Cause::WrittenSince | Cause::BeingWritten)
+            None | Some(Cause::WrittenSince | Cause::ChangedSince | Cause::BeingWritten)
         ) && !is_no_answer(refused.upstream().unwrap_or(refused.status()));
         is_of_change && self.turn_away_changes(Word::NotChanged, |_, _| true)
     }

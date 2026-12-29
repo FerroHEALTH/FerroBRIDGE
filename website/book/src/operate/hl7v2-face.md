@@ -2644,6 +2644,17 @@ result, and nothing that the other one wrote goes without a word:
 An `AA` ends the matter for the sending system: nobody there sees a warning unless the interface engine
 shows ERR segments of severity `W`. An `AE` stops it or puts it on its list of errors.
 
+The entries `changed-result-stands` and `changed-result-unclear` close by themselves, once the laboratory
+corrects the result or confirms the value that stands. A comment beside an unchanged value closes none, and an entry
+about another result of the report stays open.
+
+Somebody can change the record while a message is being stored. A message changes only the version it was judged
+on. When there is a newer one, the bridge judges it again, up to two times more, and the table above holds for what it then finds.
+When the record changed each time, the answer is `AE`, nothing of the message is stored, and the failures queue lists
+`changed-while-stored`: look at what stands there, and let the sender send the message again. The same holds for
+a message about a visit, which is not judged again. An allergy that somebody changed meanwhile stays as it is, with the rest of
+the message stored and `allergy-not-changed` in the queue.
+
 The bridge sees a change by holding the version that the laboratory last set against the one that stands.
 It knows a confirmed value by its number and unit alone, with the unit written as in the record: a final
 text or code that says what a client wrote is answered `AE`, and goes in with `C`.

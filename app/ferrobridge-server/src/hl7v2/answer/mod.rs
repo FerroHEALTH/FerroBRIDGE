@@ -402,6 +402,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         Cause::OrganismUnclear => Some(("organism-unclear", correction::answer::ORGANISM_UNCLEAR)),
         Cause::WrittenSince => Some(("withdrawal-changed-since", CHANGED_MEANWHILE)),
         Cause::WrittenSinceInPart => Some(("withdrawal-changed-since", CHANGED_AFTER_A_PART)),
+        Cause::ChangedSince => Some(("changed-while-stored", CHANGED_WHILE_STORED)),
         Cause::BeingWritten => Some(("draft-open", DRAFT_OPEN)),
         Cause::NothingMapped
         | Cause::ConsumedInPart
@@ -496,6 +497,9 @@ const DRAFT_OPEN: &str = "somebody has a draft of this composition open in the r
 
 /// What a person has to know of a message whose withdrawal another writer was ahead of.
 const CHANGED_MEANWHILE: &str = "nothing of the message is stored and nothing is withdrawn: somebody else changed the composition it withdraws while it was read: look at what stands there, and let the sender send the message again or correct the record by hand";
+
+/// What the sender and a person have to know of a change that each time came too late.
+const CHANGED_WHILE_STORED: &str = "nothing of the message is stored: somebody else changed what it changes in the record while it was being stored: look at what stands there, and let the sender send the message again";
 
 /// What a person has to know of the same after the message withdrew something else.
 const CHANGED_AFTER_A_PART: &str = "a part of what the message takes back may be withdrawn already, and the rest is not: somebody else changed another composition it withdraws while it was read: look at what stands there, and let the sender send the message again or correct the record by hand";
@@ -647,9 +651,13 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
     if let Some(text) = waits {
         return one(Code::Reject, None, ErrorCode::Application, text.to_owned());
     }
-    if refused.cause() == Some(Cause::OrganismUnclear) {
-        let text = String::from(correction::answer::ORGANISM_UNCLEAR);
-        return one(Code::Error, None, ErrorCode::Application, text);
+    let named = match refused.cause() {
+        Some(Cause::OrganismUnclear) => Some(correction::answer::ORGANISM_UNCLEAR),
+        Some(Cause::ChangedSince) => Some(CHANGED_WHILE_STORED),
+        _ => None,
+    };
+    if let Some(text) = named {
+        return one(Code::Error, None, ErrorCode::Application, text.to_owned());
     }
     if refused.number_reused() {
         let text = refused

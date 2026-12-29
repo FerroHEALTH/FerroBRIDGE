@@ -23,10 +23,12 @@ use fhir_types::r4::bundle::BundleEntry;
 use fhir_types::r4::bundle::BundleEntryResponse;
 use http::StatusCode;
 
+use crate::cdr::CdrClient;
 use crate::facade::Facade;
 use crate::facade::handlers::batch;
 use crate::facade::handlers::conditional;
 use crate::facade::handlers::read;
+use crate::facade::handlers::write::store_identifier;
 use crate::facade::ingest::Update;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -83,6 +85,8 @@ struct Request<'a> {
     resource: Option<&'a Value>,
     /// The entry's `request.ifNoneExist`.
     if_none_exist: Option<&'a str>,
+    /// The entry's `request.ifMatch`.
+    if_match: Option<&'a str>,
 }
 
 impl Request<'_> {
@@ -117,7 +121,10 @@ impl Request<'_> {
 /// would answer on its own (a type mismatch or id mismatch is `400`, an
 /// unknown id `404`, a resource a mapping creates `405`, several matches
 /// `412`); and the `400` of two entries that update one resource.
-pub(super) async fn plan(facade: &Facade, bundle: &Value) -> Result<Plan, Refusal> {
+pub(super) async fn plan(
+    (facade, client): (&Facade, &CdrClient),
+    bundle: &Value,
+) -> Result<Plan, Refusal> {
     let base_url = &facade.settings().base_url;
     let listed = bundle
         .get("entry")
@@ -134,9 +141,12 @@ pub(super) async fn plan(facade: &Facade, bundle: &Value) -> Result<Plan, Refusa
                 }
             }
             "PUT" => {
-                let Some(update) = update(facade, request).await? else {
+                let Some(mut update) = update(facade, request).await? else {
                     continue;
                 };
+                if let Some(named) = request.if_match {
+                    update.at = Some(followed(client, &update, named).await?);
+                }
                 let key = format!("{}/{}", request.resource_type(), update.id.as_str());
                 if let Some(first) = updated.insert(key.clone(), request.position) {
                     // NOTE: R4 http.html §3.1.0.11.2, "If any resource identities ... overlap in
@@ -216,6 +226,7 @@ fn requests_of<'a>(listed: &'a [Value], base_url: &str) -> Result<Vec<Request<'a
             query,
             resource,
             if_none_exist: member("ifNoneExist"),
+            if_match: member("ifMatch"),
         });
     }
     if issues.is_empty() {
@@ -326,6 +337,23 @@ async fn update(facade: &Facade, request: &Request<'_>) -> Result<Option<Update>
     }
 }
 
+/// Returns the version of its composition that `update` follows, which the `request.ifMatch` of
+/// its entry `named`, as the `If-Match` of the update alone does
+/// (<https://hl7.org/fhir/R4/http.html#concurrency>, §3.1.0.5).
+///
+/// # Errors
+///
+/// Returns what the update alone answers: a `400` for a value that names no version, a `412` for
+/// one that is not the latest, and the refusal of the read.
+async fn followed(client: &CdrClient, update: &Update, named: &str) -> Result<String, Refusal> {
+    let Update { id, binding, .. } = update;
+    let ehr_id = binding.ehr(id).map_err(|error| store_identifier(&error))?;
+    let container = binding.container(id);
+    let container = container.map_err(|error| store_identifier(&error))?;
+    let version = read::version::version_of_etag(client, &ehr_id, &container, named).await?;
+    Ok(version.0.value().to_owned())
+}
+
 /// The element paths a refusal of a conditional update names: the resource's
 /// `id` and the search.
 #[derive(Debug)]
@@ -434,7 +462,11 @@ pub(super) async fn bound(
         };
         return Err(reply::refusal(StatusCode::METHOD_NOT_ALLOWED, issue));
     }
-    Ok(Update { id, binding })
+    Ok(Update {
+        id,
+        binding,
+        at: None,
+    })
 }
 
 /// Runs the search `query` of `resource_type`, returning the one resource

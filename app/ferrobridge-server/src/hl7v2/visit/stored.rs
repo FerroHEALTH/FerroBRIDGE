@@ -583,9 +583,11 @@ pub async fn due(
         }
         Plan::Change { edits, next } => {
             let (id, binding) = bound(facade, encounter.as_deref()).await?;
-            let whole = changed((facade, client), message, (&told, &id, &binding), &edits).await?;
+            let changed = changed((facade, client), message, (&told, &id, &binding), &edits);
+            let (whole, at) = changed.await?;
             replace(bundle, position, whole);
-            due.update = Some((position, Update { id, binding }));
+            let at = Some(at);
+            due.update = Some((position, Update { id, binding, at }));
             due.next = Some(next);
         }
         Plan::Withdraw { next } => {
@@ -689,13 +691,14 @@ pub(super) async fn bound(
     Ok((id, binding.ok_or(Fault::Gone)?))
 }
 
-/// Returns the stored `Encounter` at `binding` with `edits` applied.
+/// Returns the stored `Encounter` at `binding` with `edits` applied, and the version of the
+/// composition it was read from.
 async fn changed(
     (facade, client): (&Facade, &CdrClient),
     message: &Message,
     (told, id, binding): (&Value, &FhirResourceId, &CompositionBinding),
     edits: &BTreeMap<VisitField, Edit>,
-) -> Result<Value, Fault> {
+) -> Result<(Value, String), Fault> {
     let held = Held::of((id, binding))?;
     let (version, composition) = facade
         .ingest(client.clone())
@@ -714,7 +717,8 @@ async fn changed(
         encounter::clinicians(&composition),
     );
     let standing = Value::Object(standing);
-    Ok(encounter::merged(message, (told, Some(&standing)), edits))
+    let whole = encounter::merged(message, (told, Some(&standing)), edits);
+    Ok((whole, version.value().to_owned()))
 }
 
 /// Returns the fault of a composition the CDR did not answer: a deleted or an

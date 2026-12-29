@@ -633,12 +633,13 @@ impl Settling<'_> {
         let place = if let Some(place) = changed {
             self.leave_changed(place, (&leaves, closing), at)
         } else {
+            let update = Update {
+                id,
+                binding,
+                at: Some(at),
+            };
             let own = (place, reports);
-            self.leave_alone(
-                own,
-                (report, &leaves, closing),
-                (Update { id, binding }, at),
-            )
+            self.leave_alone(own, (report, &leaves, closing), update)
         };
         let place = place.map_err(|fault| fault.of(first))?;
         if changed.is_none() && said.time.is_none() {
@@ -698,8 +699,8 @@ impl Settling<'_> {
             return Err(Fault::Older);
         }
         let out = taken_out(leaves)?;
-        let correction = self.corrected.get_mut(&place).map(|(_, one)| one);
-        let correction = correction.ok_or(Fault::Unclear)?;
+        let changed = self.corrected.get_mut(&place);
+        let (update, correction) = changed.ok_or(Fault::Unclear)?;
         let part = correction.part.as_mut().ok_or(Fault::Unclear)?;
         let nodes = leaves.iter().map(|stored| stored.nodes.clone());
         part.nodes.extend(nodes);
@@ -707,7 +708,7 @@ impl Settling<'_> {
         part.changes.extend(out);
         part.restates = true;
         correction.corrects = true;
-        correction.at = Some(at);
+        update.at = Some(at);
         Ok(place)
     }
 
@@ -718,7 +719,7 @@ impl Settling<'_> {
         &mut self,
         (place, reports): (Option<usize>, &[Entry<'_>]),
         (report, leaves, closing): (&Report, &[&Stored], Vec<String>),
-        (update, at): (Update, String),
+        update: Update,
     ) -> Result<usize, Fault> {
         let place = place
             .filter(|place| !self.corrected.contains_key(place))
@@ -735,7 +736,6 @@ impl Settling<'_> {
         let correction = Correction {
             corrects: true,
             part: Some(part),
-            at: Some(at),
         };
         self.corrected.insert(place, (update, correction));
         self.carriers.insert(place);

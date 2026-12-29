@@ -662,13 +662,10 @@ impl<'f> Settling<'f> {
             self.note(report, sent, TAKEN_AS_EARLIER);
             self.note_devices(report, sent);
         }
-        let change = Correction {
-            corrects,
-            part,
-            at: None,
-        };
+        let at = overwritten.judged_at();
+        let update = Update { id, binding, at };
         self.corrected
-            .insert(place, (Update { id, binding }, change));
+            .insert(place, (update, Correction { corrects, part }));
         Ok(recorded)
     }
 
