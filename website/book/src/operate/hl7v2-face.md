@@ -2629,6 +2629,22 @@ it out of the record:
 | The message that brought the result, again | Nothing is stored, and the `AA` says that the result was taken back |
 | The withdrawn result in a message that is not dated (MSH-7) after the withdrawal | `AE`, as it may be the old one that comes late. A newer message stores it as a new result, and so does one of the same moment with another value |
 
+**A result that somebody else changed in the record.** A client can change a result over FHIR, or
+in the CDR itself, after the laboratory reported it. The laboratory stays the authority on its own
+result, and nothing that the other one wrote goes without a word:
+
+| The laboratory then sends | What happens |
+|---|---|
+| `F` or `C` with the number and unit that stand now | It is stored as the result of the laboratory, with its observer, and the answer is `AA` |
+| `C` or `A` with another value, also with the one it reported first | It takes the place of the changed one, in a new version. The `AA` says so at the OBX with a warning, and the failures queue lists `changed-result-replaced` with the version that held the change |
+| `F` with the value it reported first | It says nothing new, so the changed result stays. The `AA` says so at the OBX with a warning, and the failures queue lists `changed-result-stands`. When the value of the laboratory holds, it has to send it with `C` |
+| `F` with a third value | `AE`, as for any final result |
+
+The bridge sees a change by holding the version that the laboratory last set against the one that stands.
+It knows a confirmed value by its number and unit alone: a final text or code that says what a client
+wrote is answered `AE`, and goes in with `C`. After the record of a merged patient moved, a change made
+before the move is not seen.
+
 When the bridge stored the same result before and could not find it again, that earlier copy
 still stands. The `AA` then says so at the OBX, and the failures queue lists its composition as
 `withdrawn-copy-stands`: correct it by hand.

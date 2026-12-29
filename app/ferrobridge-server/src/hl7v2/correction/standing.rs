@@ -355,6 +355,7 @@ mod tests {
             of_one_device: true,
             block: None,
             own_time: None,
+            set_in: None,
             nodes: Vec::new(),
         }
     }
@@ -376,6 +377,7 @@ mod tests {
             Plan::Replace { corrects: false } => "replaces",
             Plan::Same => "same",
             Plan::Kept => "kept",
+            Plan::Overwritten => "overwritten",
             Plan::Older => "older",
         };
         (does, told.join(" "))

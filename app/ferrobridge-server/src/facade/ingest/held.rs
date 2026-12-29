@@ -65,6 +65,24 @@ impl Ingest<'_> {
         Ok((stored.uid, stored.composition))
     }
 
+    /// Returns the composition `container` of the EHR `ehr_id` at `version`, or its latest version,
+    /// a draft too; `None` when the CDR does not hold it or it is deleted.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the read by the CDR.
+    pub async fn held_at(
+        &self,
+        ehr_id: &EhrId,
+        (container, version): (&HierObjectId, Option<&ObjectVersionId>),
+    ) -> Result<Option<Stored>, Refused> {
+        let held = self.client.composition_version(ehr_id, container, version);
+        match held.await.map_err(|error| cdr_refusal(&error))? {
+            Held::Extant(stored) => Ok(Some(*stored)),
+            Held::Deleted | Held::Unknown(_) => Ok(None),
+        }
+    }
+
     /// Returns the latest version of the composition `container`, `None` for a
     /// deleted one.
     ///

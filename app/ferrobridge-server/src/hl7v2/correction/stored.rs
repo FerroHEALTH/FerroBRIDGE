@@ -617,7 +617,8 @@ impl<'f> Settling<'f> {
             return Err(correction.unwrap_or(first).refused(Why::Unpaired));
         };
         // Without the refused one the rest would be results of another time or specimen.
-        let planned = planned(report, sent).map_err(|one| one.of_frame(takes))?;
+        let overwritten = Self::overwritten(facade, asked.0, (&id, &binding, report)).await?;
+        let planned = planned(report, sent, &overwritten).map_err(|one| one.of_frame(takes))?;
         let placed = places(report, &planned);
         self.left_out.extend(left_out(&planned));
         self.outranked.extend(outranked(&planned));
@@ -631,6 +632,7 @@ impl<'f> Settling<'f> {
             (&planned, placed.as_deref().unwrap_or_default()),
         )
         .map_err(|why| shown_at(&planned, why, correction.unwrap_or(first)).refused(why))?;
+        self.tell_overwritten(&overwritten, (&planned, matches!(done, Taken::Whole)));
         let mut superseded = false;
         let (mut part, recorded) = match done {
             Taken::Nothing(part) => {
@@ -653,24 +655,36 @@ impl<'f> Settling<'f> {
                 .iter()
                 .any(|(_, _, plan)| *plan == Some(Plan::Replace { corrects: true }));
         if !moved && !planned.iter().any(restates) {
-            let altered = planned.iter().filter(|one| alters(one));
-            let names = altered.map(|(one, _, _)| one.name()).collect();
-            let addition = Addition {
-                entries,
-                names,
-                superseded,
-            };
-            self.additions.insert(place, addition);
+            self.adds(place, entries, (&planned, superseded));
         }
         if timed {
             self.note(report, sent, TAKEN_AS_EARLIER);
             self.note_devices(report, sent);
         }
-        let at = None;
-        let change = Correction { corrects, part, at };
+        let change = Correction {
+            corrects,
+            part,
+            at: None,
+        };
         self.corrected
             .insert(place, (Update { id, binding }, change));
         Ok(recorded)
+    }
+
+    /// Notes that `planned` only adds to the report at `place`, with its results at `entries`.
+    fn adds(
+        &mut self,
+        place: usize,
+        entries: Vec<usize>,
+        (planned, superseded): (&[Planned<'_, '_>], bool),
+    ) {
+        let altered = planned.iter().filter(|one| alters(one));
+        let addition = Addition {
+            entries,
+            names: altered.map(|(one, _, _)| one.name()).collect(),
+            superseded,
+        };
+        self.additions.insert(place, addition);
     }
 
     /// Notes whether the report at `place` among `reports` is final or corrected

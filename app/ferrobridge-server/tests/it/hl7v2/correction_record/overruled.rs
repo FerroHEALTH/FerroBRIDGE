@@ -5,7 +5,7 @@
 //!
 //! HL7 table 0085 has `F` for a final result, which "can only be changed with a corrected
 //! result", and `C` for a correction, which "replaces a final result". What a repeated `F` does to
-//! a value that another author wrote since is said nowhere: our own design.
+//! a value that another author wrote since is said nowhere: our own design (#3766).
 
 use std::error::Error;
 
