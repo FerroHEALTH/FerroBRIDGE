@@ -42,6 +42,14 @@ const STILL_OPEN: &str = "the record holds an earlier result of this test withou
 /// What the sender and the failures queue are told of a final result beside an organism.
 const STILL_STANDS: &str = "the record holds an earlier final result of this test without a sub-ID (OBX-4), such as \"no growth\", and this message brings an organism: both stand: ask the laboratory whether the earlier one holds, and let it take that back with OBX-11 D when it does not";
 
+/// What the sender and the failures queue are told of a result of an organism that is stored while
+/// one without a sub-ID stands in another report.
+pub(super) const STANDS_ELSEWHERE: &str = "this result is stored under its organism, and the record holds an earlier result of this test without a sub-ID (OBX-4) in another report of this order, with another time or specimen: both stand: ask the laboratory whether the two are one, and let it take the earlier one back when they are, with OBX-11 D, no sub-ID and the time it was sent with (OBX-14)";
+
+/// What the sender and the failures queue are told of a culture that got sub-IDs, while a result it
+/// does not bring stands with no organism in another report.
+pub(super) const LEFT_ALONE: &str = "this culture has sub-IDs (OBX-4) now, and the record holds an earlier result of this order in another report, with another time or specimen, that this message does not bring: it still stands, and with no organism: ask the laboratory whether it holds, and let it take that one back when it does not, with OBX-11 D and the sub-ID (or none) and the time (OBX-14) it was sent with";
+
 /// Why nothing says which organism of a culture a result is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Doubt {
@@ -53,6 +61,8 @@ pub enum Doubt {
     TwoTimes,
     /// The organism of its sub-ID stands in another report than the message changes.
     TwoReports,
+    /// An earlier result of it without a sub-ID stands in a report of another time.
+    Elsewhere,
     /// The record holds several results of the test, and the message has not as many.
     OneOfSeveral,
 }
@@ -76,6 +86,10 @@ impl Doubt {
             Self::TwoReports => (
                 "organism-unclear",
                 "this result was not stored: the organism of its sub-ID (OBX-4) stands in another report of this order than other results of its message, and the bridge changes one report for each message: let the laboratory send the results of each organism in a message of its own",
+            ),
+            Self::Elsewhere => (
+                "organism-unclear",
+                "this result was not stored, nor the others of its report: the record holds a result of this test without a sub-ID (OBX-4) in another report of this order, with another time (OBX-14, OBR-7), and it would stand beside this one: let the laboratory take that earlier result back (OBX-11 D), without a sub-ID and with the time it was sent with (OBX-14), and send the whole culture, which can be in one message",
             ),
             Self::OneOfSeveral => (
                 "organism-unclear",
@@ -318,7 +332,7 @@ pub(super) fn is_told_apart(planned: &[Planned<'_, '_>]) -> Result<(), Unsettled
 /// Gives the results of `reports` of the ordered `test` whose block is closed names of their
 /// own once the sub-ID of it comes back with an organism, as one of `planned` says, so that
 /// what comes with that organism is never taken for them.
-pub(super) fn renew(store: &dyn Store, (reports, test): (&mut [Report], &Digest), sent: &[&Kin]) {
+fn renew(store: &dyn Store, (reports, test): (&mut [Report], &Digest), sent: &[&Kin]) {
     let of_test = reports.iter_mut().filter(|report| report.test == *test);
     for stored in of_test.flat_map(|report| &mut report.results) {
         let Some(block) = stored.block.as_mut() else {
@@ -341,6 +355,20 @@ pub(super) fn renew(store: &dyn Store, (reports, test): (&mut [Report], &Digest)
 }
 
 impl Settling<'_> {
+    /// Gives the results in the row at `row` whose block is closed names of their own once `sent`
+    /// open it again ([`renew`]).
+    pub(super) fn reopen(
+        &mut self,
+        store: &dyn Store,
+        (row, test): (usize, &Digest),
+        sent: &[Sent<'_>],
+    ) {
+        if let Some(row) = self.rows.get_mut(row) {
+            let kin: Vec<&Kin> = sent.iter().map(|one| &one.unit.kin).collect();
+            renew(store, (&mut row.record.reports, test), &kin);
+        }
+    }
+
     /// Takes in where each of `planned` goes, as `placed` says, when they change the `part` of
     /// `report`.
     ///

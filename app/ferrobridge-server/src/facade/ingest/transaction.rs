@@ -51,7 +51,7 @@ use super::Revision;
 use super::Scope;
 use super::UnmappedEntries;
 use super::Update;
-use super::authored::authored;
+use super::authored::{authored, by_who_says_it};
 use super::binding::canonical_of;
 use super::binding::resource_source;
 use super::binding::strict_read;
@@ -64,6 +64,7 @@ use super::finish::{Leftover, is_refused_for_good};
 use super::nodes;
 use super::order::identified;
 use super::reconcile::one_contribution;
+use super::reconcile::unbound_of;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
 use super::refusal::refuse_all;
@@ -73,6 +74,9 @@ use super::replace::Sent;
 use super::single::writing_under;
 use super::whose::in_another_ehr;
 use super::withdrawal::{aggregate, written_since};
+
+/// The resource an allergy is.
+const ALLERGY: &str = "AllergyIntolerance";
 
 /// Returns the change the version of `entry` that follows `preceding` makes: a
 /// creation when it follows nothing, an amendment when it corrects a final
@@ -301,7 +305,9 @@ impl Ingest<'_> {
     /// or, when it carries none, from the CONTRIBUTION read back by that uid.
     /// A Bundle whose every entry one recorded contribution committed is bound
     /// from that contribution read back, commits nothing and answers
-    /// [`Commit::AlreadyConsumed`], so a retry after a failed binding is safe.
+    /// [`Commit::AlreadyConsumed`], so a retry after a failed binding is safe. A
+    /// face that finishes a message (`finishing`) gets that contribution with
+    /// a refusal, since another message may have stored a part of it meanwhile.
     ///
     /// Every keyed entry is claimed ([`Claims`]) before the identity map is
     /// read and released when the Bundle settles, so of two deliveries of one
@@ -352,6 +358,11 @@ impl Ingest<'_> {
         let consumed = known.iter().flatten().count();
         if consumed > 0 && consumed == known.len() {
             return self.replay(partition, (entries, &known)).await;
+        }
+        if self.finishes
+            && let Some(first) = unbound_of(&known, &committed)
+        {
+            return Err(self.committed_in(first).await?.unfinished());
         }
         if let Some(first) = one_contribution(&committed) {
             return self.reconcile((partition, entries), &sources, first).await;
@@ -635,7 +646,11 @@ impl Ingest<'_> {
             };
             let spliced = match before {
                 Some(before) => {
-                    let spliced = authored(&before, spliced, &entry.built)?;
+                    let spliced = if entry.inbound.resource_type() == ALLERGY {
+                        by_who_says_it(spliced, &entry.built)
+                    } else {
+                        authored(&before, spliced, &entry.built)?
+                    };
                     files::settled(&before, spliced, entry)?
                 }
                 None => spliced,

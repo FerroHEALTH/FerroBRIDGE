@@ -159,9 +159,13 @@ mappings:
           operator: "one of"
           criteria: "registered"
 
-      # The run gives the document the status of its report before it maps it.
+      # The run gives the document the status of its report before it maps it. Each row names the
+      # element it stores, so that the status is known to be in the record.
       - name: "registeredReport"
         unidirectional: "fhir->openehr"
+        fhir:
+          - path: "status"
+            value: "registered"
         fhirCondition:
           targetRoot: "$fhirRoot"
           targetAttribute: "status"
@@ -176,6 +180,9 @@ mappings:
             value: "Registered"
       - name: "partialReport"
         unidirectional: "fhir->openehr"
+        fhir:
+          - path: "status"
+            value: "partial"
         fhirCondition:
           targetRoot: "$fhirRoot"
           targetAttribute: "status"
@@ -190,6 +197,9 @@ mappings:
             value: "Partial"
       - name: "correctedReport"
         unidirectional: "fhir->openehr"
+        fhir:
+          - path: "status"
+            value: "corrected"
         fhirCondition:
           targetRoot: "$fhirRoot"
           targetAttribute: "status"
@@ -204,6 +214,9 @@ mappings:
             value: "Corrected"
       - name: "appendedReport"
         unidirectional: "fhir->openehr"
+        fhir:
+          - path: "status"
+            value: "appended"
         fhirCondition:
           targetRoot: "$fhirRoot"
           targetAttribute: "status"
@@ -218,6 +231,9 @@ mappings:
             value: "Appended"
       - name: "cancelledReport"
         unidirectional: "fhir->openehr"
+        fhir:
+          - path: "status"
+            value: "cancelled"
         fhirCondition:
           targetRoot: "$fhirRoot"
           targetAttribute: "status"
@@ -232,6 +248,9 @@ mappings:
             value: "Cancelled"
       - name: "unknownReport"
         unidirectional: "fhir->openehr"
+        fhir:
+          - path: "status"
+            value: "unknown"
         fhirCondition:
           targetRoot: "$fhirRoot"
           targetAttribute: "status"

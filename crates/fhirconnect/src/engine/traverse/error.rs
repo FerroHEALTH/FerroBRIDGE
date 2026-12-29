@@ -54,19 +54,19 @@ pub enum EngineError {
         /// The node of the template.
         node: String,
     },
-    /// A result of a report states no time, and the event it would stand in has
+    /// A result of a report or a panel states no time, and the event it would stand in has
     /// the time of another result.
     #[error(
-        "{result} names a result that states no time the record can hold (effectiveDateTime), and neither does the report; the record would give it the time of another result"
+        "{result} names a result that states no time the record can hold (effectiveDateTime) beside one that does; the record has one time for both, so it would give this result the time of another"
     )]
     TimeOfAnother {
         /// The reference to the result, as its FHIRPath in the report.
         result: String,
     },
-    /// Two results of a report state different times, and the event they would stand
+    /// Two results of a report or a panel state different times, and the event they would stand
     /// in has one.
     #[error(
-        "{result} names a result at another time (effectiveDateTime) than {other}, and the report states none; the record has one time for both, so one of them would be shown at the time of the other. A report with results of different times states its own effective[x]"
+        "{result} names a result at another time (effectiveDateTime) than {other}; the record has one time for both, so one of them would be shown at the time of the other. Send results of different times in a report for each time"
     )]
     TimesDiffer {
         /// The reference to the result, as its FHIRPath in the report.

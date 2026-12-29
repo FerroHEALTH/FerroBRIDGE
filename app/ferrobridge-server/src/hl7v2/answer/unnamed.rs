@@ -5,14 +5,17 @@
 //! refuses while it names none.
 
 use ferrobridge_hl7v2::ack::{Error, Severity};
-use ferrobridge_hl7v2::parse::ErrorCode;
+use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 use http::StatusCode;
 
+use super::Settled;
 use super::tally::Tally;
-use super::{Settled, left_aside};
 
 /// What the sender is told of results that are stored and name no clinician.
-pub(in crate::hl7v2) const UNNAMED: &str = "no clinician is named for these results (OBR-32, OBX-16, ORC-12, OBR-16 or EVN-5). A new report, and one that gets a new value from them, has the system that sent it (MSH-3) in the place of its author and shows no author. The version before keeps its author";
+const UNNAMED: &str = "no clinician is named for these results (OBR-32, OBX-16, ORC-12, OBR-16 or EVN-5). A new report, and one that gets a new value from them, has the system that sent it (MSH-3) in the place of its author and shows no author. The version before keeps its author";
+
+/// What the sender is told of new and changed allergies that are stored and name no clinician.
+const UNNAMED_ALLERGY: &str = "nobody is named who recorded the allergies of this message (EVN-5). Each new one, and each that this message changes, has the system that sent it (MSH-3) in the place of its author and shows no author. The version before a change keeps its author";
 
 /// What the sender is told of a report whose stated author gives way to who ordered the test.
 pub(super) const GIVES_WAY: &str = "this message brings a new value and names who ordered the test, and no interpreter (OBR-32) or observer (OBX-16). So who ordered it fills the place of the earlier author in the new version of this report, and is no stated author. The version before keeps its author";
@@ -52,11 +55,13 @@ pub(in crate::hl7v2) fn reason(
     ))
 }
 
-/// Returns the warning beside an `AA` for the results in `tally` that name no clinician, once
-/// for the message.
-pub(in crate::hl7v2) fn warned(tally: &Tally) -> Option<Error> {
-    let places = &tally.unnamed;
-    (!places.is_empty()).then(|| left_aside(places.clone(), UNNAMED))
+/// Returns what is said beside an `AA` of what `tally` holds that names no clinician, each once
+/// for the message and with its places: its results, and its allergies.
+pub(in crate::hl7v2) fn told(tally: &Tally) -> Vec<(Vec<Location>, &'static str)> {
+    let results = (!tally.unnamed.is_empty()).then(|| (tally.unnamed.clone(), UNNAMED));
+    let recorder = || vec![Location::segment("EVN", 1).with_field(5)];
+    let allergies = (tally.are_allergies_unnamed).then(|| (recorder(), UNNAMED_ALLERGY));
+    results.into_iter().chain(allergies).collect()
 }
 
 /// Returns the error of a message with such results that the CDR refused
@@ -76,7 +81,7 @@ mod tests {
     use ferrobridge_hl7v2::parse::Location;
     use http::StatusCode;
 
-    use super::{reason, warned};
+    use super::{reason, told};
     use crate::facade::ingest::Refused;
     use crate::facade::outcome::{Issue, IssueType};
     use crate::hl7v2::answer::Settled;
@@ -127,7 +132,7 @@ mod tests {
 
     #[test]
     fn results_that_all_name_somebody_are_told_nothing() {
-        assert!(warned(&Tally::default()).is_none());
+        assert_eq!(0, told(&Tally::default()).len());
         let settled = answered(StatusCode::FORBIDDEN);
         assert!(super::refused(&settled, &Tally::default()).is_none());
         assert!(reason(&settled, &Tally::default()).is_none());

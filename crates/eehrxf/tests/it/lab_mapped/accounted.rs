@@ -449,3 +449,56 @@ fn a_reference_range_text_is_named_in_the_comment_the_reader_sees_and_the_compos
     WebTemplateIndex::build(&TemplateSource::opt14(LAB_TEMPLATE)?)?.accept(canonical)?;
     Ok(())
 }
+
+// NOTE: R4 Composition.attester, "a participant who has attested to the accuracy of the
+// composition/document", is no author (#3615).
+#[test]
+fn a_signer_of_a_received_document_is_named_and_none_names_nothing() -> Result<(), Box<dyn Error>> {
+    for (attester, count) in [(Some("legal"), 1), (None, 0)] {
+        let mut document: Value = serde_json::from_str(&received_text()?)?;
+        let composition = &mut document["entry"][0]["resource"];
+        if let Some(members) = composition.as_object_mut() {
+            members.remove("attester");
+        }
+        if let Some(mode) = attester {
+            composition["attester"] =
+                serde_json::json!([{"mode": mode, "time": "2026-05-01T09:00:00Z"}]);
+        }
+        let text = serde_json::to_string(&document)?;
+        let received = mapping()?.to_openehr(&ReceivedDocument::read(&text)?, &settings())?;
+        let named = (received.not_carried().iter())
+            .filter(|path| path.starts_with("Composition.attester"))
+            .count();
+        assert_eq!(count, named, "{attester:?}: {:?}", received.not_carried());
+    }
+    Ok(())
+}
+
+// NOTE: HL7 Europe Laboratory Report 2.1.0, Observation-resultslab-eu-lab: effective[x] is a dateTime
+// or a Period, and the event of the report holds one point in time (#3631).
+#[test]
+fn the_period_of_a_result_is_named_and_the_time_of_its_report_is_not() -> Result<(), Box<dyn Error>>
+{
+    let mut collected = result();
+    let members = collected.as_object_mut().ok_or("the result")?;
+    members.remove("effectiveDateTime");
+    members.insert(
+        String::from("effectivePeriod"),
+        serde_json::json!({
+            "start": "2026-03-01T07:00:00+01:00", "end": "2026-03-02T07:00:00+01:00"
+        }),
+    );
+    for (sent, count) in [(collected, 1), (result(), 0)] {
+        let composition = received(&sent, &report())?;
+        let canonical: Value = serde_json::from_str(composition.composition())?;
+        let named = (composition.not_carried().iter())
+            .filter(|path| *path == "Observation.effective")
+            .count();
+        assert_eq!(count, named, "{:?}", composition.not_carried());
+        let told = (comments(&canonical).iter())
+            .filter(|comment| comment.to_string().contains("Observation.effective"))
+            .count();
+        assert_eq!(count, told, "the reader is told: {canonical}");
+    }
+    Ok(())
+}

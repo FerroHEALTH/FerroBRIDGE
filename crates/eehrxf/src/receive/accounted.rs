@@ -26,6 +26,7 @@
 
 use std::collections::BTreeSet;
 
+use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 use fhir_types::r4::operation_outcome::OperationOutcomeIssue;
 use fhir_types::r4::primitives;
@@ -51,13 +52,22 @@ const NOT_CARRIED: &str = "the element is carried into no structured element of 
 /// when one of its entries is.
 const SECTION: &str = "Composition.section";
 
+/// The accounted path of an entry of the Bundle, whatever its type: one whose resource no
+/// read reached and no declared element or section names is declared at its place.
+const ENTRY: &str = "Bundle.entry";
+
+/// The types whose entry is declared by its elements, or is the subject the caller resolved.
+const APART: [&str; 2] = ["Composition", "Patient"];
+
 /// Returns one issue per present instance of an element `accounted` names
 /// that no element of `reads` reached, in the entries of the Bundle `document`;
 /// an instance of an element `followed` names that resolves to a resource
 /// `reads` reached is carried.
 ///
 /// Each `accounted` entry is a FHIRPath of element names rooted at a resource
-/// type (`Observation.referenceRange`) with no choice element on it. An
+/// type (`Observation.referenceRange`), a choice element by its name without a type
+/// (`Condition.onset`), one type of it as the JSON writes it (`Observation.effectivePeriod`),
+/// or [`ENTRY`]. An
 /// instance is reported at the shallowest path below which no read lies, so
 /// a range no mapping read is one issue and a range whose bounds were read
 /// reports only what of it was not.
@@ -68,6 +78,7 @@ pub(super) fn not_carried(
     reads: &[Location],
 ) -> Vec<OperationOutcomeIssue> {
     let mut issues = Vec::new();
+    let mut named: Vec<(usize, &Value)> = Vec::new();
     let Some(Value::Array(entries)) = document.get("entry") else {
         return issues;
     };
@@ -90,9 +101,9 @@ pub(super) fn not_carried(
             .filter_map(Location::fhir)
             .collect();
         if kind == "Composition" && accounted.contains(&SECTION) {
-            sections(&resolved, holder, &mut issues);
+            named.extend(sections(&resolved, holder, &mut issues));
         }
-        for path in accounted.iter().filter(|path| **path != SECTION) {
+        for path in (accounted.iter()).filter(|path| ![SECTION, ENTRY].contains(path)) {
             let Some((root, steps)) = path.split_once('.') else {
                 continue;
             };
@@ -101,15 +112,23 @@ pub(super) fn not_carried(
             }
             let steps: Vec<&str> = steps.split('.').collect();
             let mut found = Vec::new();
-            instances(resource, String::from(kind), &steps, &mut found);
+            let held = SCHEMAS.type_named(kind);
+            instances((resource, held), String::from(kind), &steps, &mut found);
             let follows = followed.contains(path);
-            let held = SCHEMAS.type_of(path);
-            for (at, value) in found {
-                if !(follows && resolved.reaches_read(holder, value)) {
-                    report(&at, value, held, &read, &mut issues);
+            for (at, value, held) in found {
+                if follows && resolved.reaches_read(holder, value) {
+                    continue;
+                }
+                let before = issues.len();
+                report(&at, value, held, &read, &mut issues);
+                if issues.len() > before {
+                    named.push((holder, value));
                 }
             }
         }
+    }
+    if accounted.contains(&ENTRY) {
+        resolved.unread_entries(named, &mut issues);
     }
     issues
 }
@@ -131,41 +150,113 @@ impl<'d> Resolved<'d> {
         }
     }
 
-    /// Returns whether `value`, held by the resource of the entry at
-    /// `holder`, is a reference that resolves to an entry whose resource the
+    /// Returns whether `value`, held by the resource of the entry at `holder`, is a
+    /// reference that resolves to an entry, or to a resource its holder contains, that the
     /// run read.
     fn reaches_read(&self, holder: usize, value: &Value) -> bool {
-        let Some(reference) = value.as_object() else {
-            return false;
-        };
         // NOTE: no specification governs this: our own design; a reference that names no single entry
         // names no resource the run read, so it carries nothing.
-        let Ok(Target::Entry(index)) = reference::resolve_in(&self.entries, holder, reference)
-        else {
-            return false;
-        };
-        self.entries
-            .get(index)
-            .and_then(|entry| entry.resource)
-            .and_then(|resource| {
-                let kind = resource.get("resourceType").and_then(Value::as_str)?;
-                let id = resource.get("id").and_then(Value::as_str)?;
-                Some(format!("{kind}/{id}"))
-            })
+        let target = value
+            .as_object()
+            .and_then(|reference| reference::resolve_in(&self.entries, holder, reference).ok());
+        match target {
+            Some(Target::Entry(index)) => self.is_read(index),
+            Some(Target::Contained { entry, ref id }) => self
+                .resource(entry)
+                .and_then(|resource| resource.get("contained")?.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_object)
+                .filter(|held| held.get("id").and_then(Value::as_str) == Some(id))
+                .filter_map(name_of)
+                .any(|named| self.read.contains(named.as_str())),
+            None => false,
+        }
+    }
+
+    /// Returns the resource of the entry at `index`.
+    fn resource(&self, index: usize) -> Option<&'d Object> {
+        self.entries.get(index)?.resource
+    }
+
+    /// Returns whether the run read the resource of the entry at `index`.
+    fn is_read(&self, index: usize) -> bool {
+        self.resource(index)
+            .and_then(name_of)
             .is_some_and(|named| self.read.contains(named.as_str()))
+    }
+
+    /// Appends one issue per entry whose resource the run did not read and that nothing of
+    /// `named` names, each an element that was declared, with the entry that holds it.
+    ///
+    /// A resource that a declared one names is said to be missing with it.
+    fn unread_entries(
+        &self,
+        named: Vec<(usize, &'d Value)>,
+        issues: &mut Vec<OperationOutcomeIssue>,
+    ) {
+        let mut covered = BTreeSet::new();
+        let mut left = named;
+        while let Some((holder, value)) = left.pop() {
+            match value {
+                Value::Object(members) => {
+                    if let Ok(Target::Entry(index)) =
+                        reference::resolve_in(&self.entries, holder, members)
+                        && !self.is_read(index)
+                        && covered.insert(index)
+                        && let Some(resource) = self.resource(index)
+                    {
+                        left.extend(resource.values().map(|member| (index, member)));
+                    }
+                    left.extend(members.values().map(|member| (holder, member)));
+                }
+                Value::Array(items) => left.extend(items.iter().map(|item| (holder, item))),
+                Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+            }
+        }
+        for index in 0..self.entries.len() {
+            let Some(kind) = self
+                .resource(index)
+                .and_then(|resource| resource.get("resourceType")?.as_str())
+            else {
+                continue;
+            };
+            if APART.contains(&kind) || covered.contains(&index) || self.is_read(index) {
+                continue;
+            }
+            let text = format!(
+                "the {kind} of this entry is carried into no structured element of the \
+                 composition; the composition's original content keeps it"
+            );
+            let mut declared = issue(WARNING, INCOMPLETE, &text);
+            declared.expression = vec![primitives::String::from(format!("{ENTRY}[{index}]"))];
+            issues.push(declared);
+        }
     }
 }
 
+/// Returns the type and the id of `resource`, as a read names it.
+fn name_of(resource: &Object) -> Option<String> {
+    let text = |name: &str| resource.get(name).and_then(Value::as_str);
+    Some(format!("{}/{}", text("resourceType")?, text("id")?))
+}
+
 /// Appends one issue per section of the `Composition` of the entry at
-/// `holder` none of whose entries resolves to a resource the run read.
-fn sections(resolved: &Resolved<'_>, holder: usize, issues: &mut Vec<OperationOutcomeIssue>) {
+/// `holder` none of whose entries resolves to a resource the run read, and returns
+/// each such section with `holder`.
+fn sections<'d>(
+    resolved: &Resolved<'d>,
+    holder: usize,
+    issues: &mut Vec<OperationOutcomeIssue>,
+) -> Vec<(usize, &'d Value)> {
+    let mut named = Vec::new();
     let Some(Value::Array(held)) = resolved
         .entries
         .get(holder)
         .and_then(|entry| entry.resource)
         .and_then(|composition| composition.get("section"))
     else {
-        return;
+        return named;
     };
     for (index, section) in held.iter().enumerate() {
         let carried = section
@@ -178,32 +269,56 @@ fn sections(resolved: &Resolved<'_>, holder: usize, issues: &mut Vec<OperationOu
             let mut declared = issue(WARNING, INCOMPLETE, NOT_CARRIED);
             declared.expression = vec![primitives::String::from(format!("{SECTION}[{index}]"))];
             issues.push(declared);
+            named.push((holder, section));
         }
+    }
+    named
+}
+
+/// Appends every instance of the element `steps` names below `value`, which is of the type
+/// `held`, with its FHIRPath rendered from `path`, an index on every repeating step, and the
+/// type it holds.
+///
+/// R4 json.html §Choice of data types writes `onsetDateTime` for the element `onset`, which a
+/// step names as FHIRPath does. A step may name one type of it instead, and the path it renders
+/// is the one of the element.
+fn instances<'value>(
+    (value, held): (&'value Value, Option<&'static TypeSchema>),
+    path: String,
+    steps: &[&str],
+    found: &mut Vec<Instance<'value>>,
+) {
+    let Some((step, rest)) = steps.split_first() else {
+        found.push((path, value, held));
+        return;
+    };
+    let member = value.as_object().and_then(|members| {
+        members
+            .iter()
+            .filter(|(key, _)| !key.starts_with('_'))
+            .find(|(key, _)| element_of(held, key).0 == *step || key.as_str() == *step)
+    });
+    let Some((key, member)) = member else {
+        return;
+    };
+    let (name, inner) = element_of(held, key);
+    match member {
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                instances(
+                    (item, inner),
+                    format!("{path}.{name}[{index}]"),
+                    rest,
+                    found,
+                );
+            }
+        }
+        member => instances((member, inner), format!("{path}.{name}"), rest, found),
     }
 }
 
-/// Appends every instance of the element `steps` names below `value`, with
-/// its FHIRPath rendered from `path`, an index on every repeating step.
-fn instances<'value>(
-    value: &'value Value,
-    path: String,
-    steps: &[&str],
-    found: &mut Vec<(String, &'value Value)>,
-) {
-    let Some((step, rest)) = steps.split_first() else {
-        found.push((path, value));
-        return;
-    };
-    match value.get(step) {
-        Some(Value::Array(items)) => {
-            for (index, item) in items.iter().enumerate() {
-                instances(item, format!("{path}.{step}[{index}]"), rest, found);
-            }
-        }
-        Some(member) => instances(member, format!("{path}.{step}"), rest, found),
-        None => {}
-    }
-}
+/// An instance of an accounted element: its FHIRPath, its value and the type it holds.
+type Instance<'value> = (String, &'value Value, Option<&'static TypeSchema>);
 
 /// Appends the issues of the instance `value` at `path`, of the type `held`,
 /// that `read` leaves unreached.

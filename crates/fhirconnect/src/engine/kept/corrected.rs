@@ -87,6 +87,24 @@ pub fn corrected<'a>(
         .collect()
 }
 
+/// Returns a warning for the status of `document`, a `Composition` that is not `final`, when it
+/// reached no value of the composition, so that the document reads as a finished one.
+///
+/// R4 calls `Composition.status` a modifier element, and `preliminary` a document whose content
+/// "may be incomplete or unverified".
+#[must_use]
+pub fn unfinished(document: &Value, arrived: &[Arrival]) -> Option<Warning> {
+    const STATUS: &str = "Composition.status";
+    let text = |name: &str| document.get(name).and_then(Value::as_str);
+    let is_unfinished = text("resourceType") == Some("Composition")
+        && text("status").is_some_and(|status| status != "final");
+    let is_held = paths_of(arrived, None)
+        .iter()
+        .any(|held| covers(held, STATUS));
+    (is_unfinished && !is_held)
+        .then(|| Warning::new(Loss::NotStored, Location::default().with_fhir(STATUS)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::found;
@@ -94,6 +112,7 @@ mod tests {
     use super::super::tests::read;
     use super::Weight;
     use super::corrected;
+    use super::unfinished;
     use crate::engine::arrival::Arrival;
     use crate::engine::outcome::Loss;
 
@@ -121,6 +140,22 @@ mod tests {
             );
             let told: Vec<Loss> = missing.iter().map(super::Missing::loss).collect();
             assert_eq!(vec![loss], told, "{status}");
+        }
+    }
+
+    #[test]
+    fn a_document_that_is_not_finished_is_told_unless_its_status_is_held() {
+        for (status, stored, count) in [
+            ("final", "Composition.title", 0),
+            ("preliminary", "Composition.title", 1),
+            ("amended", "Composition.title", 1),
+            ("preliminary", "Composition.status", 0),
+        ] {
+            let sent = read(&format!(
+                r#"{{"resourceType":"Composition","status":"{status}"}}"#
+            ));
+            let told = unfinished(&sent, &[Arrival::of_own(stored)]);
+            assert_eq!(count, usize::from(told.is_some()), "{status}, {stored}");
         }
     }
 

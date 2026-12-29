@@ -6,12 +6,12 @@
 # under docs/specs/fhirconnect-mapping-lib), Apache License 2.0; the source
 # file carries no copyright line to keep.
 # Changed: the model maps a Specimen, which is what the cluster becomes, and
-# keeps the published methods that compile against KDS_Laborbericht. Left
-# out: `status`, whose manual paths walk `defining_code` and `value` below
-# the CLUSTER itself, which the reference model does not define; the
-# adequacy, `collectedPeriod`, `collector`, `samplingContext`, `parent` and
-# `request` methods, whose at0041 names two template nodes or whose paths
-# reach no carried value; and `identifier` on the at0088 choice element. The
+# keeps the published methods that compile against KDS_Laborbericht. The
+# `status` is written anew, with the codes of the value set the template binds
+# it to: the published one walks `defining_code` and `value` below the CLUSTER
+# itself, which the reference model does not define. Left out:
+# `collectedPeriod`, `collector`, `samplingContext`, `parent` and `request`,
+# whose paths reach no carried value; and `identifier` on the at0088 choice element. The
 # laboratory specimen identifier (at0001) is `accessionIdentifier`, as the
 # published file maps it. Added: `specimenCollector`, the identifier of who
 # collected the specimen.
@@ -69,10 +69,16 @@ mappings:
       openehr: "$archetype/items[at0045]"
     mappingCode: "joinedTexts"
 
+  # NOTE: DV_CODED_TEXT.adoc, the node takes a code, so a condition in words alone is told as not
+  # stored (#3732).
   - name: "descriptionOfSpecimen"
     with:
       fhir: "$resource.condition"
       openehr: "$archetype/items[at0097]"
+    fhirCondition:
+      targetRoot: "$resource.condition"
+      targetAttribute: "coding.code"
+      operator: "not empty"
 
   - name: "identifierOfSpecimen"
     with:
@@ -83,3 +89,92 @@ mappings:
     with:
       fhir: "$resource.receivedTime"
       openehr: "$archetype/items[at0034]"
+
+  # NOTE: DV_CODED_TEXT.adoc, a FHIR `code` cannot convert to a DV_CODED_TEXT, so the status maps
+  # through a `manual` table over the value set the template binds the coded one of its two nodes
+  # at0041 to. The class of the value tells that node from the one in words. A specimen entered in
+  # error is taken into no record, and one that a record holds goes out as such.
+  - name: "status"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/items[at0041]/value/defining_code"
+    manual:
+      - name: "available"
+        fhir:
+          - path: "status"
+            value: "available"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "available"
+        openehr:
+          - path: "terminology_id/value"
+            value: "http://hl7.org/fhir/specimen-status"
+          - path: "code_string"
+            value: "available"
+          - path: "$archetype/items[at0041]/value/value"
+            value: "Available"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "code_string"
+          operator: "one of"
+          criteria: "available"
+      - name: "unavailable"
+        fhir:
+          - path: "status"
+            value: "unavailable"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "unavailable"
+        openehr:
+          - path: "terminology_id/value"
+            value: "http://hl7.org/fhir/specimen-status"
+          - path: "code_string"
+            value: "unavailable"
+          - path: "$archetype/items[at0041]/value/value"
+            value: "Unavailable"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "code_string"
+          operator: "one of"
+          criteria: "unavailable"
+      - name: "unsatisfactory"
+        fhir:
+          - path: "status"
+            value: "unsatisfactory"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "unsatisfactory"
+        openehr:
+          - path: "terminology_id/value"
+            value: "http://hl7.org/fhir/specimen-status"
+          - path: "code_string"
+            value: "unsatisfactory"
+          - path: "$archetype/items[at0041]/value/value"
+            value: "Unsatisfactory"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "code_string"
+          operator: "one of"
+          criteria: "unsatisfactory"
+
+  - name: "statusInError"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/items[at0041]/value/defining_code"
+    manual:
+      - name: "enteredInError"
+        fhir:
+          - path: "status"
+            value: "entered-in-error"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "code_string"
+          operator: "one of"
+          criteria: "entered-in-error"

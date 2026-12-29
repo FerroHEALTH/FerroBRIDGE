@@ -353,8 +353,8 @@ pub(crate) enum Echo {
     /// for a uid that is taken (ITS-REST 1.1.0, `contribution_create`).
     Lost,
     /// The answers of so many contributions, the first ones, are lost (`504`). Each
-    /// contribution is taken and can be read under the uid it named, and that uid is
-    /// refused (`409`) from then on.
+    /// contribution is taken, is answered with the uid it named and can be read under it,
+    /// and that uid is refused (`409`) from then on.
     Losing(usize),
 }
 
@@ -486,7 +486,9 @@ impl TakeContribution {
             named.push(version);
         }
         committed.latest.clone_from(&named);
-        committed.named.extend(uid.map(|uid| (uid, named.clone())));
+        committed
+            .named
+            .extend(uid.clone().map(|uid| (uid, named.clone())));
         if matches!(self.echo, Echo::Losing(lost) if committed.named.len() <= lost) {
             return ResponseTemplate::new(504);
         }
@@ -502,13 +504,15 @@ impl TakeContribution {
             );
         }
         let named: Vec<&str> = named.iter().map(String::as_str).collect();
-        contribution_created(CONTRIBUTION, &named)
+        let own = uid.filter(|_| matches!(self.echo, Echo::Losing(_)));
+        contribution_created(own.as_deref().unwrap_or(CONTRIBUTION), &named)
     }
 }
 
 /// The stub CDR half that answers a CONTRIBUTION on its read
 /// (`ehr-codegen.openapi.yaml`, `contribution_get`): the one that named the uid, or
-/// the latest one under [`CONTRIBUTION`], which every answer names.
+/// the latest one under [`CONTRIBUTION`], which every answer but that of
+/// [`Echo::Losing`] names.
 struct ReadContribution {
     /// What was committed.
     committed: Arc<std::sync::Mutex<Committed>>,

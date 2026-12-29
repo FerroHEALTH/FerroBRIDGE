@@ -25,7 +25,7 @@ use super::claim::{claim_keys, contended_entries};
 use super::entries::Minted;
 use super::pairing::{Paired, Sought, pair_each};
 use super::plan::{Partition, Pending, Scope};
-use super::reconcile::listed_versions;
+use super::reconcile::{committed_ids, listed_versions};
 use super::refusal::{cdr_refusal, stored_identifier};
 use super::transaction::{committable, outcomes};
 use super::{
@@ -37,7 +37,7 @@ use crate::cdr::versions::reads;
 use crate::facade::commit;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::identity::message::MessageKey;
-use crate::identity::record::SourceVersion;
+use crate::identity::record::{CommittedSource, SourceVersion};
 
 /// A version with the composition the CDR holds for it.
 type Stored = (ObjectVersionId, Composition);
@@ -218,6 +218,24 @@ impl Ingest<'_> {
             }
         }
         Ok(None)
+    }
+
+    /// Returns the commit the identity map recorded as `committed`, read back.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a CDR that does not say, or does not hold it.
+    pub(super) async fn committed_in(
+        &self,
+        committed: &CommittedSource,
+    ) -> Result<Earlier, Refused> {
+        let (ehr_id, uid) = committed_ids(committed)?;
+        let contribution = self.read_contribution(&ehr_id, &uid).await?;
+        Ok(Earlier {
+            ehr_id,
+            uid,
+            contribution,
+        })
     }
 
     /// Binds what `earlier` committed of the message `bundle` stands for, and commits

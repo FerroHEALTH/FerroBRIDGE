@@ -121,3 +121,52 @@ async fn every_way_in_warns_of_an_allergen_in_words() -> Result<(), Box<dyn Erro
     }
     Ok(())
 }
+
+/// How many warnings of `outcome` say that the element at `path` is in words alone.
+fn warned_of(outcome: &Value, path: &str) -> usize {
+    outcome["issue"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|issue| {
+            issue["severity"] == "warning"
+                && issue["expression"][0] == path
+                && issue.to_string().contains("stored in words alone")
+        })
+        .count()
+}
+
+/// "No known medication" and "No known problems" in words are stored as a medicine and a
+/// problem of that name (#3641).
+#[tokio::test]
+async fn a_create_warns_of_a_problem_and_a_medicine_in_words() -> Result<(), Box<dyn Error>> {
+    let coded = json!({
+        "coding": [{ "system": "http://snomed.info/sct", "code": "73211009" }],
+        "text": "Synthetic"
+    });
+    for (code, warnings) in [(json!({ "text": "None known" }), 1), (coded, 0)] {
+        for (name, path) in [
+            ("EHDSCondition", "Condition.code"),
+            ("EHDSMedicationUse", "MedicationStatement.medication"),
+        ] {
+            let mut group = group_named(name)?;
+            group.resource["meta"] = json!({ "profile": [group.profile] });
+            match group.resource.pointer_mut("/contained/0/code") {
+                Some(medicine) => *medicine = code.clone(),
+                None => group.resource["code"] = code.clone(),
+            }
+            let harness = annex_x().await?;
+            mount_ehr(&harness.cdr).await;
+            mount_create(&harness.cdr, VERSION_ONE, &composition_of(&harness, &group)).await;
+            let address = format!("/fhir/{}", group.resource_type);
+            let (status, created) = posted(&harness, &group, &address).await?;
+            assert_eq!(StatusCode::CREATED, status, "{name}, {code}: {created}");
+            assert_eq!(
+                warnings,
+                warned_of(&created, path),
+                "{name}, {code}: {created}"
+            );
+        }
+    }
+    Ok(())
+}

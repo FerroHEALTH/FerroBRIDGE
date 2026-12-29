@@ -68,6 +68,10 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
             "document-time-left-out",
             "this version of the document was not stored, and the one stored before is unchanged: that one states when the document was made and this one names no time (TXA-4, TXA-6): send it again with the time",
         ),
+        Why::DocumentWaits => (
+            "awaits-a-decision",
+            "this document was not stored: two patients were separated again, and one of the two has a document with the same number (TXA-12) that stands in the record of the other or in a record of both. Decide first in whose record that one belongs (the bridge lists it in the failures queue within the hour), then send this one again. When this document is another one, send it under a number of its own",
+        ),
         Why::Allergy => Word::Touched.told(),
         Why::InPart => (
             "message-stored-in-part",
@@ -116,7 +120,7 @@ pub(super) fn waited_for(why: Why, earlier: Option<&Sent>) -> (&'static str, Str
 /// be sent again as it is, `AE` for any other.
 pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
     let (code, error) = match refusal.why {
-        Why::Busy | Why::Unfinished | Why::AwaitsMove | Why::OfAnother => {
+        Why::Busy | Why::Unfinished | Why::AwaitsMove | Why::OfAnother | Why::DocumentWaits => {
             (Code::Reject, ErrorCode::Application)
         }
         Why::DocumentNumber | Why::VaccinationNumber | Why::InPart => {

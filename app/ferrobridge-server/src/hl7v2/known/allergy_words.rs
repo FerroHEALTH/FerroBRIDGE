@@ -157,7 +157,7 @@ impl Word {
             ),
             Self::Refused => (
                 "allergy-refused",
-                "this allergy is not stored, and the rest of the message is: the CDR refuses its content. The sender has to correct it and state it again in a new message, since this one counts as received",
+                "this allergy is not stored, and the rest of the message is: the CDR refuses its content. When nobody is named who recorded it (EVN-5), the CDR can ask for that: the sender names somebody, or the sending system stands as the author, with the grant for it in the CDR and `device_identifier_issuer` in the source. Then the sender has to state it again, corrected where it is wrong, in a new message, since this one counts as received",
             ),
             Self::Awaits => (
                 "allergy-awaits-decision",

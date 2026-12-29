@@ -32,7 +32,7 @@ use crate::identity::store::Store;
 use crate::terminology::Translator;
 
 /// The R4 type an allergy is mapped as.
-pub(super) const ALLERGY: &str = "AllergyIntolerance";
+pub(in crate::hl7v2) const ALLERGY: &str = "AllergyIntolerance";
 
 /// What the digest of a sender is taken for.
 const SENDER: &str = "placed.allergy.sender";

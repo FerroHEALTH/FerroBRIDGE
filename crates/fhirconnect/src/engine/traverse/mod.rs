@@ -52,7 +52,7 @@ pub mod party;
 pub mod place;
 pub mod programmed;
 pub mod reference;
-mod results;
+pub(crate) mod results;
 pub mod split;
 pub mod tail;
 mod times;
@@ -591,11 +591,12 @@ fn read_out<T: Table + ?Sized>(
             &run.others,
         )?;
         // NOTE: no specification governs this: our own design, an element a warning of the run
-        // already names (a mapping it skipped) is declared once. A value that goes alone is always
-        // declared: a reader is not told of a mapping skipped for running inward.
+        // already names (a mapping it skipped) is declared once. One skipped for running inward names
+        // nothing to a reader, and neither does it cover a value that goes alone.
         let named: std::collections::BTreeSet<String> = run
             .warnings
             .iter()
+            .filter(|warning| !warning.loss().is_one_way())
             .filter_map(|warning| warning.location().openehr().map(String::from))
             .collect();
         run.warnings.extend(unread.into_iter().filter(|warning| {

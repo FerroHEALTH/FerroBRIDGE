@@ -73,6 +73,16 @@ impl Arrival {
         }
     }
 
+    /// Returns the arrival of the element at `path` of the resource the run reached through
+    /// `reference`.
+    #[cfg(test)]
+    pub(crate) fn of_another(reference: &str, path: &str) -> Self {
+        Self {
+            reference: Some(reference.to_owned()),
+            ..Self::of_own(path)
+        }
+    }
+
     /// Returns the arrival of the same element, found at `location`.
     #[must_use]
     pub(crate) fn at(self, location: Location) -> Self {

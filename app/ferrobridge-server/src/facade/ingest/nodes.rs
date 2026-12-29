@@ -228,7 +228,11 @@ pub(super) fn corrected(
     match goes.done(&mut merged, (events, &shells), (part, &firsts)) {
         Done::Whole => {}
         Done::Unplaced => return Err(unclear(&mapped.full_url)),
-        Done::Misread => return Err(of_another_organism(&mapped.full_url)),
+        Done::Misread => {
+            let refused = of_another_organism(&mapped.full_url);
+            let version = uid(standing.value()).unwrap_or_default();
+            return Err(refused.with_standing(&mapped.full_url, version));
+        }
     }
     if let Some(members) = merged.as_object_mut() {
         members.remove("uid");

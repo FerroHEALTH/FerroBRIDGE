@@ -59,7 +59,9 @@ use super::refusal::upstream_refusal;
 use super::transaction::outcomes;
 
 /// Returns the EHR and the contribution a commit record names.
-fn committed_ids(committed: &CommittedSource) -> Result<(EhrId, ContributionUid), Refused> {
+pub(super) fn committed_ids(
+    committed: &CommittedSource,
+) -> Result<(EhrId, ContributionUid), Refused> {
     let ehr_id = EhrId::new(&committed.ehr_id).map_err(|error| stored_identifier(&error))?;
     let contribution = ContributionUid::new(&committed.contribution_uid)
         .map_err(|error| stored_identifier(&error))?;
@@ -113,6 +115,16 @@ pub(super) fn one_contribution(committed: &[Option<CommittedSource>]) -> Option<
         .iter()
         .all(|record| record.as_ref() == Some(first))
         .then_some(first)
+}
+
+/// Returns the contribution of an entry that was committed and never bound, `known` and
+/// `committed` being what the identity map records of each entry.
+pub(super) fn unbound_of<'c>(
+    known: &[Option<ConsumedSource>],
+    committed: &'c [Option<CommittedSource>],
+) -> Option<&'c CommittedSource> {
+    let mut entries = known.iter().zip(committed);
+    entries.find_map(|(known, committed)| committed.as_ref().filter(|_| known.is_none()))
 }
 
 /// Returns the versions a committed contribution names.
@@ -431,7 +443,7 @@ impl Ingest<'_> {
     }
 
     /// Reads the committed CONTRIBUTION `contribution` back from the CDR.
-    async fn read_contribution(
+    pub(super) async fn read_contribution(
         &self,
         ehr_id: &EhrId,
         contribution: &ContributionUid,

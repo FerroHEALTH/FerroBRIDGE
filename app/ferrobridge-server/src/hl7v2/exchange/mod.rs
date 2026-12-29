@@ -174,6 +174,8 @@ pub(super) struct Answered {
     /// The reason code and the reason a refusal enters the failures queue
     /// with, when it has its own.
     pub(super) reason: Option<(&'static str, &'static str)>,
+    /// The order or the result that is refused for what a composition holds, and that composition.
+    pub(super) standing: Option<(Location, String)>,
     /// What of the message the queue lists for a person, whatever its code.
     pub(super) open: Vec<Open>,
     /// Whether the queue lists each result of a refused message already, and not the message.
@@ -195,6 +197,7 @@ impl Answered {
             code,
             reply,
             reason,
+            standing: None,
             open: Vec::new(),
             is_listed: false,
             settled: Vec::new(),
@@ -372,6 +375,8 @@ impl Face {
                 tracing::debug!(outcome = kind, count, "counted outcome of the run");
             }
         }
+        let standing = refused_for(settled, tally);
+        let standing = standing.map(|(order, version)| (order, version.to_owned()));
         let open = match settled {
             Settled::Known(refusal) => refusal.open.clone(),
             _ if code == Code::Accept => tally.open.clone(),
@@ -391,6 +396,7 @@ impl Face {
                     .collect(),
                 patient: tally.patient.clone(),
                 reason,
+                standing,
             }),
             Err(error) => {
                 tracing::warn!(error = %error, "the acknowledgment cannot be encoded");
@@ -543,7 +549,7 @@ impl Face {
             ..
         } = checked;
         let visit = self
-            .visit(client, message, (routed, patient.death), &mut bundle)
+            .visit(client, message, (routed, patient.death, &key), &mut bundle)
             .await;
         if !matches!(visit, Ok(Some(_))) {
             patient.death.tell(patient.key.as_deref(), tally);
@@ -687,6 +693,23 @@ pub(super) fn printable(text: &str) -> String {
         .collect()
 }
 
+/// Returns where a message shows that it is refused for the culture that stands, the order (OBR) or
+/// a result of it, with the version of that composition, `None` for any other `settled`.
+fn refused_for<'s>(settled: &'s Settled, tally: &Tally) -> Option<(Location, &'s str)> {
+    match settled {
+        Settled::Refused(refused) => {
+            let (url, version) = refused.standing()?;
+            Some((tally.order_of(url), version))
+        }
+        Settled::Results(refusal) => {
+            let (segment, sequence, field) = refusal.at;
+            let at = Location::segment(segment, sequence).with_field(field);
+            Some((at, refusal.composition()?))
+        }
+        _ => None,
+    }
+}
+
 /// Returns the acknowledgment code and the errors `settled` owes, with the
 /// reasons `tally` holds why the message's visit, a specimen or something it
 /// says of a report is not kept: a warning beside an `AA`, as for a time nobody
@@ -694,6 +717,9 @@ pub(super) fn printable(text: &str) -> String {
 /// kept as text is named beside an `AA` too.
 pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
     let (code, mut errors) = answer::acknowledgment(settled);
+    if let (Some((order, _)), Some(first)) = (refused_for(settled, tally), errors.first_mut()) {
+        first.locations = vec![order];
+    }
     let results = answer::unnamed::refused(settled, tally);
     let lacking = results.into_iter();
     let lacking: Vec<ack::Error> = lacking
@@ -708,7 +734,8 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
     };
     errors.splice(0..0, lacking);
     if code == Code::Accept {
-        errors.splice(0..0, answer::unnamed::warned(tally));
+        let unnamed = answer::unnamed::told(tally).into_iter();
+        errors.splice(0..0, unnamed.map(|(at, why)| answer::left_aside(at, why)));
         // First, so that nobody reads the answer as one to a message that is stored whole.
         errors.splice(0..0, tally.held.iter().map(HeldBack::told));
         errors.extend(answer::vaccinations::kept_as_text(&tally.beside));

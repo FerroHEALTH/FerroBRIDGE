@@ -28,14 +28,14 @@ use crate::hl7v2::CONTAINERS;
 const APART: &str = "may stand in the record twice, or still say";
 
 /// Sends `message` and returns its warnings once it is taken.
-async fn taken(running: &Running, message: &str) -> Result<Vec<String>, Box<dyn Error>> {
+pub(super) async fn taken(running: &Running, message: &str) -> Result<Vec<String>, Box<dyn Error>> {
     let (code, errors) = send(running, message).await?;
     assert_eq!("AA", code, "{message}: {errors:?}");
     Ok(errors)
 }
 
 /// Returns whether one of `errors` at MSH-10 says that something may stand apart.
-fn is_apart(errors: &[String]) -> bool {
+pub(super) fn is_apart(errors: &[String]) -> bool {
     (errors.iter()).any(|one| one.contains("MSH^1^10") && one.contains(APART))
 }
 
@@ -56,7 +56,7 @@ async fn container(
 
 /// Asserts that `queue`, when there is one, lists each of `expected` as a composition
 /// that may stand twice, and no other.
-async fn twice(queue: Option<&Queue>, expected: &[&str]) -> Result<(), Box<dyn Error>> {
+pub(super) async fn twice(queue: Option<&Queue>, expected: &[&str]) -> Result<(), Box<dyn Error>> {
     let Some(queue) = queue else {
         return Ok(());
     };
@@ -253,7 +253,7 @@ async fn a_fresh_commit_with_a_version_too_many_is_refused() -> Result<(), Box<d
 
 /// Returns the visit of [`admission`] in the message `control` of `kind`, whose event was
 /// recorded at `hour`.
-fn visit((control, kind, hour): (&str, &str, u8), allergies: &[&str]) -> String {
+pub(super) fn visit((control, kind, hour): (&str, &str, u8), allergies: &[&str]) -> String {
     let message = admission(control, allergies);
     message.replace("ADT^A01^ADT_A01", kind).replace(
         "EVN||20261204100000",

@@ -133,7 +133,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
                     refused => first = refused,
                 }
                 if is_met {
-                    rows = std::mem::take(&mut settling.rows);
+                    rows = settling.rows_again();
                     continue;
                 }
                 settling.results = results.iter().map(|(place, _, _)| *place).collect();
@@ -157,7 +157,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
                     break (settling, refused);
                 }
                 first = Some(refused.unwrap_or(refusal));
-                rows = std::mem::take(&mut settling.rows);
+                rows = settling.rows_again();
             }
             (Err(error), _) => return Err(error),
         }
@@ -165,6 +165,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
     if run == Run::Trial {
         return Err(refused);
     }
+    settling.rows = settling.rows_again();
     let asked = (ingest, bundle, &mut patient);
     Err(Box::pin(settling.refuse(facade, asked, held, refused)).await)
 }

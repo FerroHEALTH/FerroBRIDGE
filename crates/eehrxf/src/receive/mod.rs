@@ -37,6 +37,8 @@
 #[cfg(feature = "openehr")]
 mod accounted;
 pub mod category;
+#[cfg(feature = "openehr")]
+mod comment;
 pub mod conform;
 pub mod displays;
 mod entries;

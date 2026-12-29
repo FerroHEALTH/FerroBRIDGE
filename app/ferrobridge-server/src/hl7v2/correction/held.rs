@@ -259,7 +259,9 @@ impl HeldBack {
                 places.join(", "),
                 self.reason
             )),
-            composition: None,
+            composition: (self.refusal.as_ref())
+                .and_then(Refusal::composition)
+                .map(str::to_owned),
         })
     }
 }

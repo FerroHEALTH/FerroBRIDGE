@@ -98,6 +98,7 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         | Loss::Corrected
         | Loss::PartyParts { .. }
         | Loss::InWords
+        | Loss::StatedInWords { .. }
         | Loss::FurtherAuthor
         | Loss::Replaced { .. }
         | Loss::LeftOut { .. }

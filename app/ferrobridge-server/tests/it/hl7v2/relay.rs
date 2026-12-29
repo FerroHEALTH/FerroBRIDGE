@@ -24,8 +24,11 @@ use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::Facade;
 use ferrobridge_server::facade::programs;
+use ferrobridge_server::hl7v2::visit::stored;
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_server::mappings::shipped::provision::Keeper;
+use ferrobridge_server::mappings::shipped::{Library, Shipped};
 use ferrobridge_testkit::containers::Cdr;
 use ferrobridge_testkit::facility_cdr::{Facility, RelayClient, relay};
 use ferrobridge_testkit::mllp_tls::ClientIdentity;
@@ -55,9 +58,12 @@ const FACILITIES: &str = "urn:oid:2.999.1";
 /// The issuer of the device identifiers a device sender's results name.
 const DEVICES: &str = "urn:oid:2.999.9";
 
+/// The profile of the shipped allergy set.
+const ALLERGY: &str = "http://hl7.eu/fhir/base/StructureDefinition/allergyIntolerance-eu-core";
+
 /// The scopes the bridge's token carries: every composition, the templates
 /// and every query (SMART on openEHR, `system/` resource scopes).
-const SCOPES: &str = "system/composition-*.cruds system/template-*.r system/aql-*.s";
+const SCOPES: &str = "system/composition-*.cruds system/template-*.cr system/aql-*.s";
 
 /// The DNS name the sending facility SOUTHLAB's client certificate carries.
 const SOUTHLAB_SUBJECT: &str = "southlab.example.org";
@@ -212,25 +218,38 @@ async fn node(provider: &Provider, origins: &[&str]) -> Result<Cdr, Box<dyn Erro
 /// `provider`, accepting NORTHLAB and SOUTHLAB on their own certificates,
 /// each sender of `issuing` with the origin and the namespace of its systems it maps
 /// to, with the stub identity source it asks, held while the face runs.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn face(
     cdr: &Cdr,
     provider: &Provider,
     issuing: std::collections::BTreeMap<&str, (&str, &str)>,
 ) -> Result<(Serving, wiremock::MockServer), Box<dyn Error>> {
-    let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?).with_oauth(
-        ClientCredentials::new(
-            Endpoint::Token(provider.token_endpoint().parse()?),
-            String::from(CLIENT),
-            SecretString::from("synthetic-secret"),
-        ),
-    ))?;
+    let client = client_of(cdr, provider)?;
     let set = programs::read_set(Path::new(FIXTURES))?;
     let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
+    served(client, compiled, issuing).await
+}
+
+/// Returns the client that reaches `cdr` with the client credentials grant at `provider`.
+fn client_of(cdr: &Cdr, provider: &Provider) -> Result<CdrClient, Box<dyn Error>> {
+    let config = CdrConfig::new(cdr.base_url().parse()?).with_oauth(ClientCredentials::new(
+        Endpoint::Token(provider.token_endpoint().parse()?),
+        String::from(CLIENT),
+        SecretString::from("synthetic-secret"),
+    ));
+    Ok(CdrClient::new(&config)?)
+}
+
+/// Starts the face over the mappings `compiled` and the CDR `client` calls, as [`face`] does.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn served(
+    client: CdrClient,
+    compiled: programs::Programs,
+    issuing: std::collections::BTreeMap<&str, (&str, &str)>,
+) -> Result<(Serving, wiremock::MockServer), Box<dyn Error>> {
     let pix = wiremock::MockServer::start().await;
     let mut facade_settings = crate::support::served_identity(&pix, settings()).await;
     facade_settings.ehr_policy = Policy::CreateOnFirstWrite;
@@ -255,7 +274,11 @@ async fn face(
         );
         let mut source = serde_json::json!({
             "routes": routes,
-            "profiles": { "Observation": super::PROFILE },
+            "profiles": {
+                "Observation": super::PROFILE,
+                "Encounter": stored::PROFILE,
+                "AllergyIntolerance": ALLERGY,
+            },
             "patient_domains": [super::PATIENTS],
             "facility_identifier_issuer": FACILITIES,
         });
@@ -526,6 +549,50 @@ async fn a_cdr_whose_grant_lacks_the_system_refuses_it_once_and_the_answer_names
     assert!(
         device_acts(cdr.base_url(), &access).await?.is_empty(),
         "nothing is stored"
+    );
+    serving.stop().await
+}
+
+/// An admission and an allergy that name nobody, over the shipped sets (#3575).
+#[tokio::test]
+async fn a_visit_and_an_allergy_that_name_no_clinician_commit_as_acts_of_their_system()
+-> Result<(), Box<dyn Error>> {
+    if !ferrobridge_testkit::containers::e2e_enabled() {
+        return Ok(());
+    }
+    let (provider, access) = issuing().await?;
+    let cdr = node(&provider, &["device"]).await?;
+    let client = client_of(&cdr, &provider)?;
+    let shipped = (["hl7v2-visit", "hl7v2-allergy"].into_iter())
+        .map(|name| Shipped::named(name).ok_or("the set is shipped"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let sets = programs::read_sets(&shipped, None)?;
+    let keeper = Keeper::new(Library::of(&sets)?, client.clone(), true);
+    keeper.settle().await?;
+    let templates = programs::fetch_templates(&sets, &client, Some(keeper.library())).await?;
+    let compiled = programs::compile_sets(&sets, &templates)?;
+    let issuing = std::collections::BTreeMap::from([("NORTHLAB", ("clinician", DEVICES))]);
+    let (serving, _pix) = served(client, compiled, issuing).await?;
+    let visit = format!(
+        "PV1|1|I|WARD-1^ROOM-1^BED-1^NORTHWARD{}VISIT-1{}202612040845+0100",
+        "|".repeat(16),
+        "|".repeat(25)
+    );
+    let message = [
+        "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20261204100000+0100||ADT^A01^ADT_A01|MSG-ALLERGY-N1|P|2.5.1",
+        "EVN||20261204100000+0100",
+        "PID|1||synthetic-north-0005^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M",
+        visit.as_str(),
+        "AL1|1|DA|7980^Penicillin^RXNORM|SV|Rash",
+    ]
+    .join("\r");
+    let ack = send_as(&serving, &NORTHLAB, format!("{message}\r").as_bytes()).await?;
+    assert_eq!(Some("MSA|AA|MSG-ALLERGY-N1"), msa(&ack), "{ack}");
+    let of_the_system = (String::from("LAB"), String::from("LAB"));
+    assert_eq!(
+        vec![of_the_system.clone(), of_the_system],
+        device_acts(cdr.base_url(), &access).await?,
+        "the visit and the allergy: {ack}"
     );
     serving.stop().await
 }

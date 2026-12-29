@@ -7,6 +7,7 @@
 use openehr_mapping_core::index::ResolvedNode;
 use openehr_mapping_core::index::paths::FlatId;
 use openehr_mapping_core::template::PathError;
+use openehr_rm::v1_2::model;
 use openehr_rm::v1_2::paths::RmPath;
 
 use crate::engine::rm::tail_walk;
@@ -159,17 +160,27 @@ impl<'a> Compiler<'a> {
 /// A polymorphic `ELEMENT` gives each data type it admits a value node at one
 /// path, and a tail below that path names the attributes of one class: a
 /// `normal_range` below the value of an element admitting `DV_QUANTITY` and
-/// `DV_TEXT` names the quantity, which alone is a `DV_ORDERED`. An empty tail
-/// selects no alternative. No specification governs this: our own design.
+/// `DV_TEXT` names the quantity, which alone is a `DV_ORDERED`. A class that has the attribute
+/// itself goes before one that only a descendant gives it: a `defining_code` names the
+/// `DV_CODED_TEXT` beside a `DV_TEXT`. An empty tail selects no alternative. No specification governs this: our own design.
 fn carrying<'a>(candidates: &[&'a ResolvedNode], tail: &RmPath) -> Vec<&'a ResolvedNode> {
-    if tail.segments.is_empty() {
+    let Some(first) = tail.segments.first() else {
         return Vec::new();
-    }
-    candidates
+    };
+    let mut carrying: Vec<&ResolvedNode> = candidates
         .iter()
         .copied()
         .filter(|node| rm_tail(node.rm_type(), tail).is_ok())
-        .collect()
+        .collect();
+    let has_it = |node: &ResolvedNode| {
+        let class = node.rm_type();
+        let base = class.split_once('<').map_or(class, |(base, _)| base);
+        model::attribute(base, &first.attribute).is_some()
+    };
+    if carrying.iter().any(|node| has_it(node)) {
+        carrying.retain(|node| has_it(node));
+    }
+    carrying
 }
 
 /// Returns the class a tail ends on when it names attributes of the
