@@ -1,0 +1,210 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! An allergen, a problem or a medicine that its sender states in words alone.
+//!
+//! R4 lets `AllergyIntolerance.code` be "either a positive or a negated/excluded
+//! statement", and the IPS guide does the same for a problem and a medicine (2.0.1, Empty
+//! Sections and Missing Data). Words do not say which of the two they are to a program, so
+//! "No known medication" is stored as a medicine of that name. It is stored, since a true one
+//! that was left out would harm, and its sender is told. No list of such words is kept. No
+//! specification governs the warning: our own design.
+
+use fhir_types::codec::Value;
+
+use super::contained;
+use super::covers;
+use super::local;
+use super::paths_of;
+use super::turned::taken;
+use crate::engine::arrival::Arrival;
+use crate::engine::outcome::Location;
+use crate::engine::outcome::Loss;
+use crate::engine::outcome::Warning;
+
+/// Returns the warning for what `document` is about, when it states that in words alone.
+///
+/// `entry` answers the resource a literal reference names, for a medicine that `document`
+/// does not contain.
+#[must_use]
+pub fn in_words<'a>(
+    document: &'a Value,
+    entry: &dyn Fn(&str) -> Option<&'a Value>,
+) -> Option<Warning> {
+    let (path, loss, concept, _) = about(document, entry)?;
+    is_in_words(concept).then(|| Warning::new(loss, Location::default().with_fhir(path)))
+}
+
+/// Returns the warning of [`in_words`] for each resource a run took whose words `arrived`
+/// says the composition holds.
+#[must_use]
+pub fn of_a_run<'a>(
+    document: &'a Value,
+    entry: &dyn Fn(&str) -> Option<(usize, &'a Value)>,
+    arrived: &[Arrival],
+) -> Vec<Warning> {
+    taken(document, entry, arrived)
+        .into_iter()
+        .filter_map(|one| {
+            let of = |literal: &str| entry(literal).map(|(_, resource)| resource);
+            let (path, loss, concept, through) = about(one.resource, &of)?;
+            let (held, below) = match through {
+                Some(literal) => (paths_of(arrived, Some(literal)), "Medication.code"),
+                None => (paths_of(arrived, one.reference.as_deref()), path),
+            };
+            if !is_in_words(concept) || !held.iter().any(|held| covers(below, held)) {
+                return None;
+            }
+            let at = Location::default().with_fhir(path);
+            let kind = one.resource.get("resourceType").and_then(Value::as_str);
+            let id = one.resource.get("id").and_then(Value::as_str);
+            Some(Warning::new(
+                loss,
+                match kind.zip(id) {
+                    Some((kind, id)) => at.with_resource(format!("{kind}/{id}")),
+                    None => at,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// Returns the element that says what `document` is about, what is told of it in words, its
+/// concept, and the literal reference to the resource that holds the concept.
+fn about<'a>(
+    document: &'a Value,
+    entry: &dyn Fn(&str) -> Option<&'a Value>,
+) -> Option<(&'static str, Loss, &'a Value, Option<&'a str>)> {
+    let worded = |about: &str| Loss::StatedInWords {
+        about: String::from(about),
+    };
+    match document.get("resourceType").and_then(Value::as_str)? {
+        "AllergyIntolerance" => Some((
+            "AllergyIntolerance.code",
+            Loss::InWords,
+            document.get("code")?,
+            None,
+        )),
+        "Condition" => Some((
+            "Condition.code",
+            worded("problem"),
+            document.get("code")?,
+            None,
+        )),
+        kind @ ("MedicationRequest" | "MedicationStatement") => {
+            let path = if kind == "MedicationRequest" {
+                "MedicationRequest.medication"
+            } else {
+                "MedicationStatement.medication"
+            };
+            if let Some(concept) = document.get("medicationCodeableConcept") {
+                return Some((path, worded("medicine"), concept, None));
+            }
+            let literal = document
+                .get("medicationReference")?
+                .get("reference")?
+                .as_str()?;
+            let medicine = contained(document)
+                .iter()
+                .find(|one| local(one).as_deref() == Some(literal))
+                .or_else(|| entry(literal))?;
+            Some((
+                path,
+                worded("medicine"),
+                medicine.get("code")?,
+                Some(literal),
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// Whether `concept` has words, a text or the display of a coding, and no code.
+fn is_in_words(concept: &Value) -> bool {
+    let codings = concept.get("coding").and_then(Value::as_array);
+    let codings = codings.unwrap_or_default();
+    let is_coded = codings.iter().any(|coding| coding.get("code").is_some());
+    let mut words = std::iter::once(concept.get("text"))
+        .chain(codings.iter().map(|coding| coding.get("display")))
+        .filter_map(|words| words.and_then(Value::as_str));
+    !is_coded && words.any(|words| !words.trim().is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::read;
+    use super::in_words;
+    use super::of_a_run;
+    use crate::engine::arrival::Arrival;
+
+    /// What is told of `text`, by the element it names.
+    fn told(text: &str) -> Vec<(String, String)> {
+        in_words(&read(text), &|_| None)
+            .into_iter()
+            .map(|warning| {
+                let path = warning.location().fhir().unwrap_or_default().to_owned();
+                (path, warning.to_string())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_problem_and_a_medicine_in_words_are_told_and_coded_ones_are_not() {
+        let words = r#"{"text":"No known synthetic thing"}"#;
+        let coded = r#"{"coding":[{"system":"urn:local","code":"1"}],"text":"Synthetic"}"#;
+        for (concept, count) in [(words, 1), (coded, 0), (r#"{"text":" "}"#, 0)] {
+            for (text, path) in [
+                (
+                    format!(r#"{{"resourceType":"Condition","code":{concept}}}"#),
+                    "Condition.code",
+                ),
+                (
+                    format!(r#"{{"resourceType":"AllergyIntolerance","code":{concept}}}"#),
+                    "AllergyIntolerance.code",
+                ),
+                (
+                    format!(
+                        r#"{{"resourceType":"MedicationRequest",
+                            "medicationCodeableConcept":{concept}}}"#
+                    ),
+                    "MedicationRequest.medication",
+                ),
+                (
+                    format!(
+                        r#"{{"resourceType":"MedicationStatement",
+                            "medicationCodeableConcept":{concept}}}"#
+                    ),
+                    "MedicationStatement.medication",
+                ),
+                (
+                    format!(
+                        r##"{{"resourceType":"MedicationStatement",
+                            "contained":[{{"resourceType":"Medication","id":"m","code":{concept}}}],
+                            "medicationReference":{{"reference":"#m"}}}}"##
+                    ),
+                    "MedicationStatement.medication",
+                ),
+            ] {
+                let told = told(&text);
+                assert_eq!(count, told.len(), "{text}: {told:?}");
+                for (at, said) in told {
+                    assert_eq!(path, at, "{text}");
+                    assert!(said.contains("stored in words alone"), "{said}");
+                    assert!(!said.contains("synthetic"), "a value is told: {said}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_run_tells_of_the_words_it_stored_alone() {
+        let sent = read(r#"{"resourceType":"Condition","id":"c","code":{"text":"None"}}"#);
+        for (stored, count) in [("Condition.code.text", 1), ("Condition.recordedDate", 0)] {
+            let told = of_a_run(&sent, &|_| None, &[Arrival::of_own(stored)]);
+            assert_eq!(count, told.len(), "{stored}: {told:?}");
+            for warning in told {
+                assert_eq!(Some("Condition/c"), warning.location().resource());
+            }
+        }
+    }
+}

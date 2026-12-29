@@ -119,6 +119,14 @@ composition's encounter and the entries of its three sections. The
 document as received is kept in the composition's
 `FEEDER_AUDIT.original_content`.
 
+A stay that is `planned`, `cancelled` or `entered-in-error` is left out, and the comment names it:
+"Not in the list: a visit or stay, status cancelled". The record then has no admission, so its
+start is the time the letter was received, which the feeder audit names as filled in.
+
+The template has no place for the status of the letter. A letter that is `entered-in-error` is
+refused. One that is `preliminary` or `amended` is stored, and the comment says which status its
+sender gave it.
+
 The composition's `OperationOutcome` declares every mapping that runs only
 out of openEHR (the fixed type, title, status and date, the encounter's
 status and class, and the claimed profiles) and every composition field the

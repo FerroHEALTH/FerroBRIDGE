@@ -22,7 +22,7 @@ use fhirconnect::engine::context::CallContext;
 use serde_json::Value;
 use serde_json::json;
 
-use super::{element, full_report, mapping, only, order, reference, sent, settings};
+use super::{BASE, element, full_report, mapping, only, order, reference, sent, settings};
 
 /// The document of the full report with `change` made to its order, and the
 /// place of that order in the Bundle.
@@ -513,5 +513,135 @@ fn several_routes_are_named_and_none_is_picked() -> Result<(), Box<dyn Error>> {
         text.starts_with("One synthetic tablet each morning") && text.contains("intravenous, oral"),
         "{text}"
     );
+    Ok(())
+}
+
+// NOTE: R4 medication[x] in words does not say whether it is a medicine or that there is none (#3641).
+#[test]
+fn a_received_medicine_in_words_is_stored_and_told() -> Result<(), Box<dyn Error>> {
+    let words = json!({"text": "No known synthetic medicine"});
+    let coded = json!({
+        "coding": [{"system": "http://www.whocc.no/atc", "code": "N02BE01"}],
+        "text": "Synthetic medicine"
+    });
+    for (code, count) in [(words, 1), (coded, 0)] {
+        let (text, _) = changed("urn:uuid:5b0c3f7e-0000-4000-8000-00000000d211", |order| {
+            if let Some(members) = order.as_object_mut() {
+                members.remove("medicationReference");
+                members.insert(String::from("medicationCodeableConcept"), code.clone());
+            }
+        })?;
+        let received = received(&text)?;
+        assert!(
+            received.composition().contains("ynthetic medicine"),
+            "{code}: it is stored"
+        );
+        let told = received
+            .outcome()
+            .into_iter()
+            .flat_map(|outcome| &outcome.issue)
+            .filter(|issue| {
+                let said = issue
+                    .details
+                    .as_ref()
+                    .and_then(|details| details.text.as_ref());
+                said.and_then(|said| said.value.as_deref())
+                    .is_some_and(|said| said.contains("stored in words alone"))
+            })
+            .count();
+        assert_eq!(count, told, "{code}: {:?}", received.outcome());
+    }
+    Ok(())
+}
+
+/// The comment and the start time of `received`.
+fn read(received: &ReceivedComposition) -> Result<(String, Value), Box<dyn Error>> {
+    let canonical: Value = serde_json::from_str(received.composition())?;
+    let context = &canonical["context"];
+    Ok((
+        held(&context["other_context"], "at0.1").unwrap_or_default(),
+        context["start_time"]["value"].clone(),
+    ))
+}
+
+// NOTE: R4 encounter-status: a `cancelled` one "has ended before it has begun" (#3599).
+#[test]
+fn a_letter_of_a_cancelled_stay_is_stored_without_it() -> Result<(), Box<dyn Error>> {
+    let urn = "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d213";
+    let (text, at) = changed_of(
+        "Encounter",
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d212",
+        |stay| stay["status"] = json!("cancelled"),
+    )?;
+    let document: Value = serde_json::from_str(&text)?;
+    let url = document["entry"][at]["fullUrl"]
+        .as_str()
+        .ok_or("the address of the stay")?;
+    // A relative reference has no base in an entry that a urn names.
+    let patient = format!("\"{BASE}/Patient/");
+    let relative = url.strip_prefix(&format!("{BASE}/")).ok_or("a base")?;
+    let by_urn = text
+        .replace(url, urn)
+        .replace(&format!("\"{relative}\""), &format!("\"{urn}\""))
+        .replace("\"Patient/", &patient);
+    for (text, why) in [(text.clone(), "relative"), (by_urn, "urn:uuid")] {
+        let received = received(&text)?;
+        let place = format!("Bundle.entry[{at}]");
+        assert!(
+            received.not_carried().contains(&place),
+            "{why}: {:?}",
+            received.not_carried()
+        );
+        let (comment, start) = read(&received)?;
+        assert!(
+            comment.contains("a visit or stay, status cancelled"),
+            "{comment}"
+        );
+        assert_eq!(settings().now(), start, "it does not start with the stay");
+    }
+    Ok(())
+}
+
+// NOTE: R4 Composition.status is a modifier element, and the template has no place for it.
+#[test]
+fn a_letter_that_is_not_finished_says_so_and_a_withdrawn_one_is_refused()
+-> Result<(), Box<dyn Error>> {
+    let with = |status: &'static str| {
+        changed_of(
+            "Composition",
+            "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d214",
+            move |letter| letter["status"] = json!(status),
+        )
+    };
+    for (status, is_named) in [("final", false), ("preliminary", true), ("amended", true)] {
+        let received = received(&with(status)?.0)?;
+        let named = received
+            .not_carried()
+            .contains(&String::from("Composition.status"));
+        assert_eq!(is_named, named, "{status}: {:?}", received.not_carried());
+        let (comment, _) = read(&received)?;
+        assert_eq!(
+            is_named,
+            comment.contains(&format!(
+                "The sender gave this document the status {status}"
+            )),
+            "{comment}"
+        );
+    }
+    let refused = mapping()?
+        .to_openehr(
+            &ReceivedDocument::read(&with("entered-in-error")?.0)?,
+            &settings(),
+        )
+        .err()
+        .ok_or("a withdrawn letter is refused")?;
+    let mut told = refused.to_string();
+    let mut cause = Error::source(&refused);
+    while let Some(error) = cause {
+        told = format!("{told}: {error}");
+        cause = error.source();
+    }
+    assert!(told.contains("`Composition.status`"), "{told}");
+    assert!(told.contains("still stands"), "{told}");
     Ok(())
 }

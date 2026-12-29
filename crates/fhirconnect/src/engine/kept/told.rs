@@ -16,7 +16,6 @@ use super::contained;
 use crate::engine::arrival::Arrival;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
-use crate::engine::outcome::SkipReason;
 use crate::engine::outcome::Warning;
 
 /// Returns the losses among `warnings` of a run over `document` that
@@ -25,7 +24,9 @@ use crate::engine::outcome::Warning;
 pub fn beside(warnings: &[Warning], document: &Value, arrived: &[Arrival]) -> Vec<Warning> {
     warnings
         .iter()
-        .filter(|warning| !(one_way(warning) && stored(warning.location(), document, arrived)))
+        .filter(|warning| {
+            !(warning.loss().is_one_way() && stored(warning.location(), document, arrived))
+        })
         .cloned()
         .collect()
 }
@@ -44,7 +45,9 @@ pub fn of(
 ) -> Vec<Warning> {
     warnings
         .iter()
-        .filter(|warning| !one_way(warning) || lost(warning.location(), document, missing, arrived))
+        .filter(|warning| {
+            !warning.loss().is_one_way() || lost(warning.location(), document, missing, arrived)
+        })
         .cloned()
         .collect()
 }
@@ -85,17 +88,6 @@ fn is_fetched(location: &Location, document: &Value) -> bool {
             let member = |name: &str| held.get(name).and_then(Value::as_str);
             named.split_once('/') == member("resourceType").zip(member("id"))
         })
-}
-
-/// Whether `warning` is a row the direction skipped by its marker.
-const fn one_way(warning: &Warning) -> bool {
-    matches!(
-        *warning.loss(),
-        Loss::Skipped {
-            reason: SkipReason::Unidirectional,
-            ..
-        }
-    )
 }
 
 /// Whether the element at `skipped` is lost.

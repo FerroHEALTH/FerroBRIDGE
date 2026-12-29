@@ -104,8 +104,8 @@ impl LeftOut {
         let Some(resource) = entries.get(self.place).and_then(|entry| entry.resource) else {
             return format!("Not in the list: {}", self.words());
         };
-        let name = name(resource, entries, self.place)
-            .unwrap_or_else(|| String::from("an entry the sender gave no name"));
+        let name =
+            name(resource, entries, self.place).unwrap_or_else(|| String::from(unnamed(resource)));
         let mut said = vec![format!("Not in the list: {name}")];
         for element in &self.elements {
             let state = state(element, resource);
@@ -211,7 +211,8 @@ impl Standing {
     }
 
     /// Takes the entry at `at` out of the sections, the reports and the panels that
-    /// list it, and returns the place of each panel it was the last member of.
+    /// list it, out of the reports it is the specimen of and the document it is the stay
+    /// of, and returns the place of each panel it was the last member of.
     ///
     /// Any other reference to it stays, so a resource that needs it is not
     /// stored as if it had never named it.
@@ -231,10 +232,12 @@ impl Standing {
                 for section in &mut composition.section {
                     unlisted(section, &url);
                 }
+                composition.encounter.take_if(|stay| names(stay, &url));
             }
             match entry.resource {
                 Some(Resource::DiagnosticReport(ref mut report)) => {
                     report.result.retain(|result| !names(result, &url));
+                    report.specimen.retain(|specimen| !names(specimen, &url));
                 }
                 Some(Resource::Observation(ref mut panel)) => {
                     let listed = !panel.has_member.is_empty();
@@ -250,12 +253,23 @@ impl Standing {
     }
 }
 
+/// Returns what is said of `resource`, which its sender gave no name.
+fn unnamed(resource: &Object) -> &'static str {
+    match resource.get("resourceType").and_then(Value::as_str) {
+        Some("Encounter") => "a visit or stay",
+        Some("CarePlan") => "a care plan the sender gave no name",
+        Some("Specimen") => "a specimen the sender gave no name",
+        _ => "an entry the sender gave no name",
+    }
+}
+
 /// Returns the name of what `resource`, the one of the entry at `holder`, is
-/// about: a medicine, a vaccine, a diagnosis or a request.
+/// about: a medicine, a vaccine, a diagnosis, a request, a specimen or a plan.
 fn name(resource: &Object, entries: &[Entry<'_>], holder: usize) -> Option<String> {
-    let own = ["medicationCodeableConcept", "vaccineCode", "code"]
+    let own = ["medicationCodeableConcept", "vaccineCode", "code", "type"]
         .into_iter()
-        .find_map(|member| concept(resource.get(member)?));
+        .find_map(|member| concept(resource.get(member)?))
+        .or_else(|| Some(resource.get("title")?.as_str()?.to_owned()));
     own.or_else(|| {
         let reference = resource.get("medicationReference")?;
         // NOTE: a reference that resolves to no entry is no error here: its own label is the name.

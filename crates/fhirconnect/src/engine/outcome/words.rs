@@ -93,6 +93,10 @@ impl fmt::Display for Loss {
                 parts.join(", ")
             ),
             Self::InWords => f.write_str(IN_WORDS),
+            Self::StatedInWords { ref about } => write!(
+                f,
+                "the {about} is stored in words alone: a program that lists what the record holds cannot tell a {about} from the statement that there is none, so send its code"
+            ),
             Self::FurtherAuthor => f.write_str(FURTHER_AUTHOR),
             Self::Replaced { ref about } => write!(
                 f,

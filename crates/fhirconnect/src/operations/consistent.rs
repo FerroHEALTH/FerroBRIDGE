@@ -193,6 +193,37 @@ pub(super) fn status(
     Ok(contradict.then(|| Warning::new(Loss::Contradicted, location)))
 }
 
+/// Holds the report at `report`, which a run maps, to the status of the document it stands in,
+/// the first of `entries` (R4 `bdl-11`).
+///
+/// The record has one place for both. A document that claims less gives the report its
+/// status, so a withdrawn or an early document is never stored as a final report. The answer
+/// tells of the one that the record does not hold.
+///
+/// # Errors
+///
+/// The errors of [`status`].
+pub(super) fn with_the_document(
+    entries: &mut [Entry],
+    report: usize,
+) -> Result<Option<Warning>, OperationError> {
+    const DOCUMENT: usize = 0;
+    if text(entries, DOCUMENT, "resourceType") != Some("Composition") {
+        return Ok(None);
+    }
+    let told = status(entries, &[report], DOCUMENT)?;
+    let is_overruled = told
+        .as_ref()
+        .is_some_and(|warning| warning.location().fhir() == Some("DiagnosticReport.status"));
+    if is_overruled
+        && let Some(document) = text(entries, DOCUMENT, STATUS).map(str::to_owned)
+        && let Some((_, Value::Object(members))) = entries.get_mut(report)
+    {
+        members.insert(String::from(STATUS), Value::String(document));
+    }
+    Ok(told)
+}
+
 /// How much `status`, one of a report or of a `Composition`, claims about the
 /// results.
 fn claims(status: &str) -> usize {
@@ -215,6 +246,7 @@ fn are_a_pair(report: &str, document: &str) -> bool {
         "amended" | "corrected" | "appended" => document == "amended",
         "final" | "cancelled" => document == "final",
         "entered-in-error" => document == "entered-in-error",
+        "unknown" => document != "entered-in-error",
         _ => true,
     }
 }

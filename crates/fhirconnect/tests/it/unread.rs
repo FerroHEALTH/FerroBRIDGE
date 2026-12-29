@@ -270,3 +270,18 @@ fn an_activity_timing_no_mapping_reads_is_declared() -> Result<(), Box<dyn Error
     assert!(timing.ends_with("/activities[at0001]/timing"), "{timing}");
     Ok(())
 }
+
+#[test]
+fn an_element_a_mapping_only_takes_in_is_declared() -> Result<(), Box<dyn Error>> {
+    let index = medication_template()?;
+    let declared = unread(
+        &index,
+        "ferrobridge_unread_bare.context",
+        &every_element(&index, |_| Ok(()))?,
+    )?;
+    assert!(
+        nodes(&declared).contains(&"at0021"),
+        "the reason goes in and never comes out: {declared:?}"
+    );
+    Ok(())
+}

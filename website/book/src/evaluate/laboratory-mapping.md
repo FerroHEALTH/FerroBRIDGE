@@ -150,6 +150,14 @@ a period, such as the collection of a day, gets the time the report states, and 
 alike. Refused too are several flags of one result, because the
 template holds one flag code.
 
+A result collected over a time (`effectivePeriod`), such as a 24-hour urine, is stored at the time
+of its report. The answer and the comment of the record name `Observation.effective`, and the
+original content keeps the period.
+
+The status of a specimen is stored beside its type (`items[at0041]`), so a reader sees that a
+result was measured in an `unsatisfactory` one, with its `condition` and its `note`. A specimen
+`entered-in-error` is left out and named, and the results stay.
+
 Of several `identifier`s the first one that is not `old` or `temp` is stored,
 and the answer names the others.
 
