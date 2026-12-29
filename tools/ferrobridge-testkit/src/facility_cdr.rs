@@ -166,7 +166,11 @@ pub(crate) async fn grant_readers(cdr: &Cdr) -> Result<(), HarnessError> {
 
 /// How many times a reader's feed is read while the CDR has not yet read its
 /// grant.
-const FEED_ATTEMPTS: u32 = 20;
+const FEED_ATTEMPTS: u32 = 100;
+
+/// How long the harness waits between two reads of a feed the CDR does not
+/// serve yet.
+const FEED_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// Reads the outbox feed of each of [`CDR_READERS`] until the CDR serves it,
 /// which makes the CDR register the readers its grants name before the first
@@ -203,7 +207,7 @@ pub(crate) async fn open_feeds(cdr: &Cdr) -> Result<(), HarnessError> {
                 return Err(HarnessError::FeedRefused { url, status });
             }
             attempt += 1;
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            tokio::time::sleep(FEED_INTERVAL).await;
         }
     }
     Ok(())
