@@ -105,7 +105,8 @@ async fn written(
         let profile = json!({"profile": ["http://hl7.eu/fhir/laboratory/StructureDefinition/DiagnosticReport-eu-lab"]});
         let lipids = json!({"coding": [{"system": "http://loinc.org", "code": "24331-1",
             "display": "Lipid panel - Serum or Plasma"}]});
-        let more = json!({"meta": profile, "code": lipids, "effectiveDateTime": time.unwrap_or(OF_THE_REPORT)});
+        let more = json!({"meta": profile, "code": lipids,
+            "identifier": [{"value": "synthetic-report-0005"}], "effectiveDateTime": time.unwrap_or(OF_THE_REPORT)});
         (bundle(&results, more, &[]), results)
     };
     let harness = harness_built(PROJECT, settings(), None).await;

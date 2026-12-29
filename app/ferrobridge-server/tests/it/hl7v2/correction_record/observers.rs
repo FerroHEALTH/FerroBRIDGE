@@ -321,7 +321,10 @@ async fn an_update_over_fhir_leaves_the_observer_of_what_it_does_not_change()
     };
     laboratory.accepted(OBSERVED).await?;
     let found = laboratory
-        .read(&format!("DiagnosticReport?patient={}", PANEL.patient))
+        .read(&format!(
+            "DiagnosticReport?patient:identifier=urn:oid:2.999.1%7C{}",
+            PANEL.patient
+        ))
         .await?;
     let mut report = found["entry"][0]["resource"].clone();
     let id = report["id"].as_str().ok_or("an id")?.to_owned();
