@@ -135,11 +135,11 @@ pub(super) fn responsible(
                 unnamed.extend(unnamed_at(message, one).filter(|_| is_mapped(one.resource)));
             }
             if let Some(composer) = &composer {
-                let names = |place: &usize| {
+                let has_them = |place: &usize| {
                     let segment = message.segments().get(*place);
                     segment.is_some_and(|segment| origin::is_interpreted_by(segment, composer))
                 };
-                let places = one.places.iter().copied().filter(names);
+                let places = one.places.iter().copied().filter(has_them);
                 interpreted.extend(places.map(|place| parsed.location(place).sequence));
             }
             let attribution = Attribution {
