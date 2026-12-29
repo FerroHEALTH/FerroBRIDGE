@@ -462,6 +462,76 @@ opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
 
+# What reads and compiles a mapping set runs optimised in test builds, with
+# their debug assertions and overflow checks: most cases of ferrobridge-server
+# compile a shipped set first, against templates read from ADL, OPT XML and
+# YAML, and unoptimised that is most of the time of the e2e shards (#3742).
+# The generated models no case spends time in (fhir-types, hl7v2-types,
+# openehr-rm) stay unoptimised, since they cost the most to optimise. No
+# specification governs this: our own design.
+[profile.dev.package.fhirconnect]
+opt-level = 1
+
+[profile.dev.package.openehr-mapping-core]
+opt-level = 1
+
+[profile.dev.package.openehr-adl]
+opt-level = 1
+
+[profile.dev.package.openehr-am]
+opt-level = 1
+
+[profile.dev.package.openehr-base]
+opt-level = 1
+
+[profile.dev.package.openehr-its]
+opt-level = 1
+
+[profile.dev.package.openehr-lang]
+opt-level = 1
+
+[profile.dev.package.openehr-sdt]
+opt-level = 1
+
+[profile.dev.package.openehr-term]
+opt-level = 1
+
+[profile.dev.package.chumsky]
+opt-level = 1
+
+[profile.dev.package.fancy-regex]
+opt-level = 1
+
+[profile.dev.package.granit-parser]
+opt-level = 1
+
+[profile.dev.package.jsonschema]
+opt-level = 1
+
+[profile.dev.package.logos]
+opt-level = 1
+
+[profile.dev.package.memchr]
+opt-level = 1
+
+[profile.dev.package.quick-xml]
+opt-level = 1
+
+[profile.dev.package.regex]
+opt-level = 1
+
+[profile.dev.package.regex-automata]
+opt-level = 1
+
+[profile.dev.package.regex-syntax]
+opt-level = 1
+
+[profile.dev.package.serde-saphyr]
+opt-level = 1
+
+[profile.dev.package.serde_json]
+opt-level = 1
+
 # The full-emit tests of fhir-codegen (`cargo nextest run --cargo-profile emit
 # -p fhir-codegen`): the emitter runs optimised, while the two generated crates
 # its tests link stay unoptimised, as in a test build, because optimising them

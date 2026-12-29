@@ -14,9 +14,7 @@
 use std::error::Error;
 use std::path::Path;
 
-use ferrobridge_server::config::MappingSettings;
 use ferrobridge_server::facade::engine::entry::entries_of;
-use ferrobridge_server::mappings;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::template::Generation;
@@ -28,6 +26,7 @@ use super::laboratory::{
     map_report, to_fhir_in,
 };
 use super::laboratory_panels::two_organisms;
+use super::shipped_set;
 
 /// The template of the set `annex-x`, below [`EEHRXF_TEMPLATES`].
 const KDS: &str = "kds-laborbericht/KDS_Laborbericht.opt";
@@ -217,10 +216,7 @@ fn alone(bundle: &Value) -> Result<(usize, usize), Box<dyn Error>> {
     let stored = annex_x_report(bundle)?
         .map_err(|error| ferrohealth_server::run::chain(&error))?
         .composition;
-    let loaded = mappings::load(&MappingSettings {
-        directory: Path::new(ANNEX_X).to_path_buf(),
-        templates: Path::new(EEHRXF_TEMPLATES).to_path_buf(),
-    })?;
+    let loaded = shipped_set(ANNEX_X, EEHRXF_TEMPLATES)?;
     let opt = std::fs::read_to_string(Path::new(EEHRXF_TEMPLATES).join(KDS))?;
     let index = WebTemplateIndex::build(&TemplateSource::opt14(&opt)?)?;
     let program = loaded

@@ -38,9 +38,12 @@ use ferrobridge_server::operations::lane::OperationsLane;
 use ferrobridge_server::state::AppState;
 use ferrobridge_server::terminology::Translator;
 use ferrohealth_health::registry::Registry;
+use fhirconnect::operations::programs::ProgramSet;
 use http::{Request, Response, StatusCode, header};
+use std::collections::BTreeMap;
 use std::error::Error;
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use tower::ServiceExt as _;
 
 use crate::support;
@@ -141,6 +144,28 @@ fn app(root: &tempfile::TempDir) -> Result<Router, Box<dyn Error>> {
 fn app_with(root: &tempfile::TempDir, translator: Translator) -> Result<Router, Box<dyn Error>> {
     let state = state_with(root, translator)?;
     Ok(ferrobridge_server::router(state, &server_settings()))
+}
+
+/// Returns the shipped set in `directory`, compiled against the templates in
+/// `templates` as the operations lane loads it.
+///
+/// A set is loaded once for a process, since the load takes seconds, a case may
+/// map many documents and a run changes nothing in the programs it reads.
+fn shipped_set(directory: &str, templates: &str) -> Result<Arc<ProgramSet>, Box<dyn Error>> {
+    static LOADED: Mutex<BTreeMap<(PathBuf, PathBuf), Arc<ProgramSet>>> =
+        Mutex::new(BTreeMap::new());
+    let settings = MappingSettings {
+        directory: PathBuf::from(directory),
+        templates: PathBuf::from(templates),
+    };
+    let key = (settings.directory.clone(), settings.templates.clone());
+    let mut loaded = LOADED.lock().map_err(|_poisoned| "a load panicked")?;
+    if let Some(programs) = loaded.get(&key) {
+        return Ok(Arc::clone(programs));
+    }
+    let programs = Arc::new(mappings::load(&settings)?);
+    loaded.insert(key, Arc::clone(&programs));
+    Ok(programs)
 }
 
 /// Returns the state serving the mapping set under `root`, translating every

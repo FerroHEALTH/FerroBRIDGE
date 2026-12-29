@@ -99,13 +99,25 @@ pub(crate) const CDR_DATABASE_CA: &str = "/etc/ferroehr/database-ca.pem";
 const READINESS_BUDGET: Duration = Duration::from_secs(120);
 
 /// How long the readiness poll sleeps between two probes.
-const READINESS_INTERVAL: Duration = Duration::from_millis(250);
+const READINESS_INTERVAL: Duration = Duration::from_millis(100);
+
+/// How long one readiness probe may take.
+const READINESS_PROBE: Duration = Duration::from_secs(2);
 
 /// How often a container's own health check runs, and its per-run budget.
 const HEALTH_INTERVAL: Duration = Duration::from_secs(1);
 
 /// How many consecutive health-check failures make a container unhealthy.
 const HEALTH_RETRIES: u32 = 30;
+
+/// How long a container counts as starting, and how often its health check
+/// runs until it first passes.
+///
+/// A PostgreSQL serves within two or three seconds of its start, so a check
+/// each [`HEALTH_INTERVAL`] would leave every case waiting for a server that is
+/// ready. After its first pass a container is checked at that interval
+/// (<https://docs.docker.com/reference/dockerfile/#healthcheck>).
+const HEALTH_START: (Duration, Duration) = (Duration::from_secs(30), Duration::from_millis(100));
 
 /// Distinguishes the networks of two harnesses in one process.
 pub(crate) static NETWORK_SEQUENCE: AtomicU32 = AtomicU32::new(0);
@@ -776,6 +788,8 @@ pub(crate) fn postgres_health_check(role: &str, database: &str) -> Healthcheck {
         .with_interval(HEALTH_INTERVAL)
         .with_timeout(HEALTH_INTERVAL)
         .with_retries(HEALTH_RETRIES)
+        .with_start_period(HEALTH_START.0)
+        .with_start_interval(HEALTH_START.1)
 }
 
 /// Returns what `container` wrote on stdout and stderr, as far as Docker
@@ -795,7 +809,7 @@ pub(crate) async fn log_of(container: &ContainerAsync<GenericImage>) -> String {
 /// Polls `url` until it answers `200`, or the budget runs out.
 pub(crate) async fn await_readiness(url: &str) -> Result<(), HarnessError> {
     let client = reqwest::Client::builder()
-        .timeout(READINESS_INTERVAL.saturating_mul(8))
+        .timeout(READINESS_PROBE)
         .build()
         .map_err(|source| HarnessError::Probe {
             url: url.to_owned(),
