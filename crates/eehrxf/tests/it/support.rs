@@ -493,7 +493,7 @@ pub(crate) fn named_in(text: &str) -> Result<Vec<&str>, Box<dyn Error>> {
 /// An element of `header` that is not among `paths` fails, so each list asserted with it is exact.
 #[cfg(all(
     feature = "openehr",
-    any(feature = "laboratory", feature = "imaging", feature = "discharge")
+    any(feature = "laboratory", feature = "discharge")
 ))]
 pub(crate) fn beside_the_header<'p>(
     paths: impl IntoIterator<Item = &'p str>,
