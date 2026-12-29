@@ -100,8 +100,10 @@ async fn a_real_cdr_holds_a_prescription_of_several_medicines_together()
     let answer = answered(Path::new(PROJECT), "toopenehr", &sent).await?;
     let written =
         openehr_its::json::from_canonical_json::<Composition>(composition_text(&answer)?)?;
+    let ehr_id = crate::cdr::end_to_end::create_ehr(&client).await?;
     let read = crate::cdr::end_to_end::written_and_read(
         &client,
+        &ehr_id,
         &written,
         &ferrobridge_server::cdr::ids::template_id(MEDICATION)?,
     )
