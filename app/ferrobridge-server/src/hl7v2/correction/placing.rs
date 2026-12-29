@@ -328,7 +328,7 @@ pub(super) fn is_told_apart(planned: &[Planned<'_, '_>]) -> Result<(), Unsettled
 /// Gives the results of `reports` of the ordered `test` whose block is closed names of their
 /// own once the sub-ID of it comes back with an organism, as one of `planned` says, so that
 /// what comes with that organism is never taken for them.
-pub(super) fn renew(store: &dyn Store, (reports, test): (&mut [Report], &Digest), sent: &[&Kin]) {
+fn renew(store: &dyn Store, (reports, test): (&mut [Report], &Digest), sent: &[&Kin]) {
     let of_test = reports.iter_mut().filter(|report| report.test == *test);
     for stored in of_test.flat_map(|report| &mut report.results) {
         let Some(block) = stored.block.as_mut() else {
@@ -351,6 +351,20 @@ pub(super) fn renew(store: &dyn Store, (reports, test): (&mut [Report], &Digest)
 }
 
 impl Settling<'_> {
+    /// Gives the results in the row at `row` whose block is closed names of their own once `sent`
+    /// open it again ([`renew`]).
+    pub(super) fn reopen(
+        &mut self,
+        store: &dyn Store,
+        (row, test): (usize, &Digest),
+        sent: &[Sent<'_>],
+    ) {
+        if let Some(row) = self.rows.get_mut(row) {
+            let kin: Vec<&Kin> = sent.iter().map(|one| &one.unit.kin).collect();
+            renew(store, (&mut row.record.reports, test), &kin);
+        }
+    }
+
     /// Takes in where each of `planned` goes, as `placed` says, when they change the `part` of
     /// `report`.
     ///

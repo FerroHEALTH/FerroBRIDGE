@@ -29,14 +29,13 @@ use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, res
 use super::disputed::InDispute;
 use super::fault::Fault;
 use super::held::HeldBack;
-use super::kin::Kin;
 use super::listed::Replaced;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::meant::{late, stands_beside_lost};
 use super::moment;
 use super::numbered::Numbered;
 use super::patient::{Patient, is_its_own, of_nobody_else};
-use super::placing::{Doubt, places, renew};
+use super::placing::{Doubt, places};
 use super::plan::Plan;
 use super::read::Order;
 use super::recorded::{Row, Set};
@@ -433,11 +432,7 @@ impl<'f> Settling<'f> {
             let is = |time: &Measured| report.frame.time.as_ref().is_some_and(|mine| mine.is(time));
             !measured.as_ref().is_some_and(is) && times.iter().any(is)
         };
-        if let Some(row) = self.rows.get_mut(row) {
-            let kin: Vec<&Kin> = sent.iter().map(|one| &one.unit.kin).collect();
-            let reports = &mut row.record.reports;
-            renew(facade.store(), (reports, &order.test), &kin);
-        }
+        self.reopen(facade.store(), (row, &order.test), &sent);
         let is_numbered = self.number(row, (&order.test, &frame_of(None)), &sent);
         let mut known = self.standing(row);
         known.retain(|report| !of_another(report));

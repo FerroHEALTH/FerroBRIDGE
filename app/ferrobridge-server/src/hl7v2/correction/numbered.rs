@@ -270,10 +270,8 @@ mod tests {
                 ..Frame::default()
             };
             for report in known.iter_mut().filter(|report| report.frame.takes(&said)) {
-                for (stored, what) in under_one(report, &units)
-                    .into_iter()
-                    .flat_map(|names| report.results.iter_mut().zip(names))
-                {
+                let names = under_one(report, &units).unwrap_or_default();
+                for (stored, what) in report.results.iter_mut().zip(names) {
                     stored.what = what;
                 }
             }
