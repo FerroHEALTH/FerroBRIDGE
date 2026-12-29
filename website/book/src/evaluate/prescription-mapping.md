@@ -143,11 +143,32 @@ The number of the prescription (`groupIdentifier`) stands on the entry and comes
 group itself. The answer names each, and the original content of the composition keeps them. How a
 prescription becomes a composition is our own design.
 
+The orders stand in the order of the group's actions, whatever the order of the Bundle, so "the first
+medicine" is the first one in the record too.
+
 What the group says in words is stored word for word in the comment of the order (`at0167`), after the note of
 the request itself, and comes back as `MedicationRequest.note`:
 
 - the `title`, `description` and `textEquivalent` of an action stand with the order of its request;
-- the `note` of the group, and an action in words alone, stand with every order of the group.
+- the `note` of the group stands with every order of the group. So do the words of an action that names no
+  medicine, such as a blood count.
+
+A doctor or a pharmacist often sees one order alone. So the words stand in quotes behind a sentence of
+FerroBRIDGE, which names the prescription, its other medicines and whom the words are of:
+
+> Prescription 100, with Thalidomide 50 mg oral capsule and Prednisone 50 mg oral tablet. The sender says of
+> this medicine: "Only if the first medicine does not help."
+
+- The `prefix` of an action is named with its medicine: "medicine B, with A: Thalidomide 50 mg oral capsule".
+  When the group says anything in words, each medicine with a prefix has this sentence.
+- The author and the time of a note of the group are named with it: "A note with the prescription by ... of ...
+  says of all its medicines". When nothing in the Bundle names the author, the sentence says that too, and the
+  answer names `RequestGroup.note[n].authorReference`.
+- Words that the request has in its own `note` are not stored twice.
+
+The answer names each of these elements of the group, since a comment is all that holds them. A program shows each
+medicine as an order to be carried out. **Send medicines of which the patient is to take one or the other as
+separate prescriptions.** This sentence and its place are our own design.
 
 When the group replaces an earlier prescription (`replaces`), the answer says that the earlier one still stands
 in the record. Storing the new one does not take it back.

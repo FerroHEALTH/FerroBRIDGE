@@ -36,6 +36,7 @@ mod consistent;
 pub mod contract;
 
 pub mod error;
+mod grouped;
 
 pub mod issues;
 

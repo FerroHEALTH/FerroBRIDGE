@@ -591,6 +591,9 @@ pub enum Loss {
     OtherWords,
     /// A request that a new one takes the place of, which the record goes on showing as an order.
     StillOrdered,
+    /// Words that a group of requests says of its medicines, which stand in the comment of each
+    /// order they concern and nowhere else.
+    InComment,
     /// An author of a document who is not its composer: the composition holds one, and
     /// this one as a participation of its context.
     FurtherAuthor,

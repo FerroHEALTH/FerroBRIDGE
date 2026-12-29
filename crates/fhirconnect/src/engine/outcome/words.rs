@@ -27,6 +27,9 @@ const OTHER_WORDS: &str = "the resource has a name of its own, which is stored, 
 /// What [`Loss::StillOrdered`] says.
 const STILL_ORDERED: &str = "this prescription replaces an earlier one, and storing it changes nothing of that one: when the record holds it, it still stands there as an order, so take it back";
 
+/// What [`Loss::InComment`] says.
+const IN_COMMENT: &str = "these words stand in the comment of the order alone, and a program shows each medicine as an order to be carried out: send medicines of which the patient is to take one or the other as separate prescriptions";
+
 /// What [`Loss::FurtherAuthor`] says.
 const FURTHER_AUTHOR: &str = "the composition has one composer, the author who attests the document or else the first person among the authors, and holds this author as a participation with the function `author`";
 
@@ -111,6 +114,7 @@ impl fmt::Display for Loss {
             ),
             Self::OtherWords => f.write_str(OTHER_WORDS),
             Self::StillOrdered => f.write_str(STILL_ORDERED),
+            Self::InComment => f.write_str(IN_COMMENT),
             Self::FurtherAuthor => f.write_str(FURTHER_AUTHOR),
             Self::Replaced { ref about } => write!(
                 f,
@@ -133,8 +137,7 @@ impl fmt::Display for Loss {
                 f,
                 "the record still holds {about}, which a read does not show, beside what this update changes: check in the application that wrote this that it is still true"
             ),
-            Self::ChangedResult { is_sent: true } => f.write_str(OBSERVER_OF_BEFORE),
-            Self::ChangedResult { is_sent: false } => f.write_str(WITHOUT_OBSERVER),
+            Self::ChangedResult { is_sent } => f.write_str(observer(is_sent)),
             Self::DayKept => f.write_str(DAY_KEPT),
             Self::QuoteChanged { ref about } => write!(
                 f,
@@ -147,6 +150,15 @@ impl fmt::Display for Loss {
                 ref warnings,
             } => display_warned(f, (mapping, system, code), &warnings.join("; ")),
         }
+    }
+}
+
+/// Returns what [`Loss::ChangedResult`] says of a performer that the update sends, or leaves out.
+const fn observer(is_sent: bool) -> &'static str {
+    if is_sent {
+        OBSERVER_OF_BEFORE
+    } else {
+        WITHOUT_OBSERVER
     }
 }
 

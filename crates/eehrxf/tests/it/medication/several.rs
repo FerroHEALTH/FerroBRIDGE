@@ -35,8 +35,8 @@ use crate::support::mpd_package;
 const PUBLISHED: &str = "Bundle-100A";
 
 /// The place of the group in it, and of its first request.
-const GROUP: usize = 0;
-const FIRST: usize = 1;
+pub(super) const GROUP: usize = 0;
+pub(super) const FIRST: usize = 1;
 
 /// The published Bundle.
 fn published() -> Result<Value, Box<dyn Error>> {
@@ -46,14 +46,17 @@ fn published() -> Result<Value, Box<dyn Error>> {
 }
 
 /// The published Bundle, the resource at `place` changed by `change`.
-fn changed(place: usize, change: impl FnOnce(&mut Value)) -> Result<Value, Box<dyn Error>> {
+pub(super) fn changed(
+    place: usize,
+    change: impl FnOnce(&mut Value),
+) -> Result<Value, Box<dyn Error>> {
     let mut sent = published()?;
     change(&mut sent["entry"][place]["resource"]);
     Ok(sent)
 }
 
 /// The composition of the Bundle `sent`.
-fn received(sent: &Value) -> Result<ReceivedComposition, Box<dyn Error>> {
+pub(super) fn received(sent: &Value) -> Result<ReceivedComposition, Box<dyn Error>> {
     let read = ReceivedResources::read(&sent.to_string())?;
     Ok(mapping(REQUEST)?.resources_to_openehr(&read, &settings())?)
 }
@@ -74,7 +77,7 @@ fn refused(sent: &Value) -> Result<String, Box<dyn Error>> {
 }
 
 /// The orders of the one entry of `composition`.
-fn orders(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
+pub(super) fn orders(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
     let content = composition["content"].as_array().ok_or("the content")?;
     let [entry] = content.as_slice() else {
         return Err(format!("the template holds one entry: {content:?}").into());
@@ -83,7 +86,7 @@ fn orders(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
 }
 
 /// The places the answer to `received` names for `path`.
-fn told_at(received: &ReceivedComposition, path: &str) -> Vec<String> {
+pub(super) fn told_at(received: &ReceivedComposition, path: &str) -> Vec<String> {
     (received.outcome().into_iter())
         .flat_map(|outcome| &outcome.issue)
         .filter(|issue| (issue.expression.iter()).any(|named| named.value.as_deref() == Some(path)))
@@ -337,7 +340,7 @@ fn an_order_with_refills_and_no_number_left_goes_out_without_one() -> Result<(),
 }
 
 /// The comment of each of `orders`, `None` for one without.
-fn comments(orders: &[Value]) -> Vec<Option<String>> {
+pub(super) fn comments(orders: &[Value]) -> Vec<Option<String>> {
     (orders.iter())
         .map(|order| {
             let items = order["description"]["items"].as_array()?;
@@ -350,13 +353,13 @@ fn comments(orders: &[Value]) -> Vec<Option<String>> {
 }
 
 /// The comment of each order that the Bundle `sent` is stored as.
-fn stored_comments(sent: &Value) -> Result<Vec<Option<String>>, Box<dyn Error>> {
+pub(super) fn stored_comments(sent: &Value) -> Result<Vec<Option<String>>, Box<dyn Error>> {
     let composition: Value = serde_json::from_str(received(sent)?.composition())?;
     Ok(comments(&orders(&composition)?))
 }
 
 /// Each request that `received` is read back as.
-fn requests_back(received: &ReceivedComposition) -> Result<Vec<Value>, Box<dyn Error>> {
+pub(super) fn requests_back(received: &ReceivedComposition) -> Result<Vec<Value>, Box<dyn Error>> {
     let mut requests = Vec::new();
     for resource in read_back(&mapping(REQUEST)?, &committed(received.composition())?)? {
         let resource = Read::Object(resource).to_serde_json(&mut Path::root("Resource"))?;
@@ -365,55 +368,6 @@ fn requests_back(received: &ReceivedComposition) -> Result<Vec<Value>, Box<dyn E
         }
     }
     Ok(requests)
-}
-
-#[test]
-fn what_a_group_says_of_one_medicine_in_words_stands_with_that_order() -> Result<(), Box<dyn Error>>
-{
-    for name in ["title", "description", "textEquivalent"] {
-        let words = "Only if the first medicine does not help, days 1 to 4.";
-        let sent = changed(GROUP, |group| group["action"][1][name] = json!(words))?;
-        assert_eq!(
-            vec![None, Some(words.to_owned()), None],
-            stored_comments(&sent)?,
-            "{name}"
-        );
-        let requests = requests_back(&received(&sent)?)?;
-        let notes: Vec<&Value> = (requests.iter())
-            .map(|request| &request["note"][0]["text"])
-            .collect();
-        assert_eq!(
-            vec![&Value::Null, &json!(words), &Value::Null],
-            notes,
-            "{name}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn what_a_group_says_of_all_its_medicines_in_words_stands_with_each_order()
--> Result<(), Box<dyn Error>> {
-    let note = "Synthetic: take the three together.";
-    let alone = "Synthetic: stop the earlier painkiller.";
-    let mut sent = changed(GROUP, |group| {
-        group["note"] = json!([{"text": note}]);
-        if let Some(actions) = group["action"].as_array_mut() {
-            actions.push(json!({"title": alone}));
-        }
-    })?;
-    let own = "Synthetic: a note of the line itself.";
-    sent["entry"][FIRST]["resource"]["note"] = json!([{"text": own}]);
-    let of_all = format!("{note}\n{alone}");
-    assert_eq!(
-        vec![
-            Some(format!("{own}\n{of_all}")),
-            Some(of_all.clone()),
-            Some(of_all)
-        ],
-        stored_comments(&sent)?
-    );
-    Ok(())
 }
 
 #[test]

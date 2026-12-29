@@ -7,9 +7,9 @@
 //! by a `RequestGroup` where they belong together (examples 100A, 200A and 300A). CKM
 //! `INSTRUCTION.medication_order.v3` holds them: "Multiple orders can be represented as separate
 //! activities within this single archetype instance". So each request is mapped by itself and
-//! becomes one activity. What stands once in the composition, such as the prescriber and the
+//! becomes one activity, in the order of the actions of the group. What stands once in the composition, such as the prescriber and the
 //! time, has to be the same for each. What the group says of a line in words becomes a note of
-//! its order. The archetype identifies the whole order alone, so the
+//! its order ([`crate::operations::grouped`]). The archetype identifies the whole order alone, so the
 //! number of one line is left out and named as not stored. No specification says how a
 //! prescription becomes a composition: our own design.
 
@@ -35,21 +35,27 @@ use crate::engine::bundle::Entry;
 use crate::engine::bundle::resolve;
 use crate::engine::kept::codes::is_assumed;
 use crate::engine::kept::turned::Turned;
-use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::Warning;
 use crate::operations::contract::ToOpenehrRequest;
 use crate::operations::contract::ToOpenehrResponse;
 use crate::operations::error::OperationError;
 use crate::operations::error::PrescriptionError;
+use crate::operations::grouped::Concerning;
+use crate::operations::grouped::GROUP;
+use crate::operations::grouped::Group;
+use crate::operations::grouped::Said;
+use crate::operations::grouped::WORDS;
+use crate::operations::grouped::actions;
+use crate::operations::grouped::concerning;
+use crate::operations::grouped::of_group;
+use crate::operations::grouped::text;
+use crate::operations::grouped::told_of;
 use crate::operations::run::Transformed;
 use crate::resolve::program::Program;
 
 /// The type of a line of a prescription.
 const REQUEST: &str = "MedicationRequest";
-
-/// The type of the resource that joins the lines.
-const GROUP: &str = "RequestGroup";
 
 /// The intent of a request that is a part of a group.
 // NOTE: R4 valueset-medicationrequest-intent, `option`: "The request represents a component or
@@ -58,45 +64,15 @@ const GROUP: &str = "RequestGroup";
 const PART: &str = "option";
 
 /// The members of an action that say nothing of the request it names.
+// Each member that is neither here nor among the [`WORDS`] says when, whether, by whom or in place
+// of what a request is carried out (R4 `RequestGroup.action`), such as `relatedAction`, and no
+// order has a place for it.
 const PLAIN: [&str; 3] = ["id", "prefix", "resource"];
-
-/// The members of an action that say something of its request in words, such as "only if the
-/// cream does not help".
-///
-/// The order holds them as a note. Each other member says when, whether, by whom or in place of
-/// what a request is carried out (R4 `RequestGroup.action`), such as `relatedAction`, and no
-/// order has a place for it.
-const WORDS: [&str; 3] = ["title", "description", "textEquivalent"];
 
 /// The members of a group that may change what its requests say: those no reader may ignore (R4
 /// `extensibility.html` §2.4.1.2 and `resource.html`, `implicitRules`), and an extension, which
 /// says anything.
 const MODIFIERS: [&str; 3] = ["modifierExtension", "implicitRules", "extension"];
-
-/// A group of requests.
-#[derive(Debug)]
-struct Group {
-    /// Its place among the entries.
-    place: usize,
-    /// The place of the entry each action names, `None` for an action in words alone.
-    lines: Vec<Option<usize>>,
-}
-
-impl Group {
-    /// Whether an action names the entry at `line`.
-    fn lists(&self, line: usize) -> bool {
-        self.lines.contains(&Some(line))
-    }
-}
-
-/// What a group says of a request in words.
-#[derive(Debug)]
-struct Said {
-    /// The element that says it.
-    path: String,
-    /// The words.
-    words: String,
-}
 
 /// The lines of one prescription, each to be mapped by itself.
 #[derive(Debug)]
@@ -110,8 +86,9 @@ pub(super) struct Lines {
     names: Vec<Option<String>>,
     /// What the groups say of each line in words, which its request has as notes.
     said: Vec<Vec<Said>>,
-    /// The requests that the groups replace, which stay in the record.
-    replaced: Vec<Warning>,
+    /// What the sender is told of the groups: the words that stand in a comment alone, and the
+    /// requests they replace, which stay in the record.
+    told: Vec<Warning>,
 }
 
 /// Returns the lines of the prescription that `entries`, those of the Bundle of `request`, hold,
@@ -133,7 +110,7 @@ pub(super) fn lines(
         let kind = kind.to_owned();
         move |entry: &Entry| text(&entry.1, "resourceType") == Some(kind.as_str())
     };
-    let places = at(entries, is_of(REQUEST));
+    let mut places = at(entries, is_of(REQUEST));
     if request.focus().is_some()
         || program.resource().as_str() != REQUEST
         || program.hierarchy().is_none()
@@ -148,6 +125,7 @@ pub(super) fn lines(
             groups.push(group);
         }
     }
+    places.sort_by_key(|line| standing(&groups, *line));
     let is_part = |line: &usize| {
         let intent = entries
             .get(*line)
@@ -170,7 +148,9 @@ pub(super) fn lines(
         let group = (groups.iter()).find(|group| group.lists(line) && is_part(&line))?;
         text(&entries.get(group.place)?.1, "intent").map(Code::from)
     };
-    let mut said = said_of(entries, &places, &groups);
+    let mut said: BTreeMap<usize, Concerning> = (places.iter())
+        .map(|&line| (line, concerning(entries, &places, &groups, line)))
+        .collect();
     let mut numbers = BTreeMap::new();
     for &line in &places {
         if let Some(number) = number_of(request.bundle(), entries, &groups, line)? {
@@ -194,17 +174,13 @@ pub(super) fn lines(
         }
         // NOTE: R4 MedicationRequest.note: "Extra information about the prescription that could not
         // be conveyed by the other attributes."
-        let notes = said.get(&place).into_iter().flatten();
-        line.note.extend(notes.map(|one| Annotation {
-            text: Markdown::from(one.words.as_str()),
+        let note = said.get(&place).and_then(|one| one.note.as_deref());
+        line.note.extend(note.map(|words| Annotation {
+            text: Markdown::from(words),
             ..Annotation::default()
         }));
     }
-    let is_named = |line: &usize| {
-        let named = entries.get(*line);
-        named.is_some_and(|(full_url, held)| full_url.is_some() || held.get("id").is_some())
-    };
-    if let Some(&line) = places.iter().find(|line| !is_named(line)) {
+    if let Some(&line) = places.iter().find(|line| !is_named(entries, **line)) {
         return Err(PrescriptionError::Unnamed {
             place: in_bundle(request.bundle(), line),
         }
@@ -217,26 +193,44 @@ pub(super) fn lines(
     Ok(Some(Lines {
         names: places.iter().map(name).collect(),
         said: (places.iter())
-            .map(|line| said.remove(line).unwrap_or_default())
+            .map(|line| said.remove(line).unwrap_or_default().said)
             .collect(),
-        replaced: groups
-            .iter()
-            .flat_map(|group| replaced_by(entries, group.place))
-            .collect(),
+        told: told_by(entries, &groups),
         places,
         bundle,
     }))
+}
+
+/// Returns where the request at `line` stands in the prescription: a Bundle says nothing by the order
+/// of its entries, and "the first medicine" is the one of the first action.
+fn standing(groups: &[Group], line: usize) -> (usize, usize) {
+    let mut listed = groups.iter().enumerate();
+    listed
+        .find_map(|(at, group)| Some((at, group.position(line)?)))
+        .unwrap_or((usize::MAX, line))
+}
+
+/// Whether the entry at `line` has an address or an id.
+fn is_named(entries: &[Entry], line: usize) -> bool {
+    let named = entries.get(line);
+    named.is_some_and(|(full_url, held)| full_url.is_some() || held.get("id").is_some())
+}
+
+/// Returns what the sender is told of `groups`.
+fn told_by(entries: &[Entry], groups: &[Group]) -> Vec<Warning> {
+    let held = groups.iter().filter_map(|group| entries.get(group.place));
+    held.flat_map(|group| {
+        told_of(entries, group)
+            .into_iter()
+            .chain(replaced_by(group))
+    })
+    .collect()
 }
 
 /// Returns the places of the `entries` that `is_it` holds for.
 fn at(entries: &[Entry], is_it: impl Fn(&Entry) -> bool) -> Vec<usize> {
     let places = entries.iter().enumerate().filter(|(_, entry)| is_it(entry));
     places.map(|(place, _)| place).collect()
-}
-
-/// Returns the text of the member `name` of `held`.
-fn text<'a>(held: &'a Value, name: &str) -> Option<&'a str> {
-    held.get(name)?.as_str()
 }
 
 /// Returns the group at `place` of `entries` with the entries it lists.
@@ -265,42 +259,6 @@ fn listed(entries: &[Entry], place: usize) -> Result<Group, OperationError> {
         lines.push(Some(one));
     }
     Ok(Group { place, lines })
-}
-
-/// Returns what `groups` say in words of each line at `places` of `entries`: the notes of a group
-/// and an action without a request concern each of its lines, another action the one it names.
-fn said_of(entries: &[Entry], places: &[usize], groups: &[Group]) -> BTreeMap<usize, Vec<Said>> {
-    let mut all: BTreeMap<usize, Vec<Said>> = BTreeMap::new();
-    for &line in places {
-        let said = all.entry(line).or_default();
-        for group in groups.iter().filter(|group| group.lists(line)) {
-            let Some((_, held)) = entries.get(group.place) else {
-                continue;
-            };
-            let notes = held.get("note").and_then(Value::as_array);
-            let mut found: Vec<(String, &str)> = (notes.unwrap_or_default().iter().enumerate())
-                .filter_map(|(at, note)| Some((format!("note[{at}].text"), text(note, "text")?)))
-                .collect();
-            for (at, (action, named)) in actions(held).iter().zip(&group.lines).enumerate() {
-                if named.is_none_or(|named| named == line) {
-                    let words = WORDS
-                        .iter()
-                        .filter_map(|name| Some((name, text(action, name)?)));
-                    found
-                        .extend(words.map(|(name, words)| (format!("action[{at}].{name}"), words)));
-                }
-            }
-            for (path, words) in found {
-                if !said.iter().any(|one| one.words == words) {
-                    said.push(Said {
-                        path: format!("{GROUP}.{path}"),
-                        words: words.to_owned(),
-                    });
-                }
-            }
-        }
-    }
-    all
 }
 
 /// Returns the number that `groups` give the prescription of the request at `line` of `entries`,
@@ -346,31 +304,19 @@ fn number_in(held: &Value) -> Option<(Option<&str>, &str)> {
     text(number, "value").map(|value| (text(number, "system"), value))
 }
 
-/// Returns the warning for each request that the group at `place` of `entries` replaces.
+/// Returns the warning for each request that the group `entry` replaces.
 // NOTE: R4 RequestGroup.replaces: "Completed or terminated request(s) whose function is taken by
 // this new request."
-fn replaced_by(entries: &[Entry], place: usize) -> Vec<Warning> {
-    let Some((full_url, group)) = entries.get(place) else {
-        return Vec::new();
-    };
-    let replaced = group.get("replaces").and_then(Value::as_array);
+fn replaced_by(entry: &Entry) -> Vec<Warning> {
+    let replaced = entry.1.get("replaces").and_then(Value::as_array);
     (0..replaced.unwrap_or_default().len())
         .map(|at| {
-            let path = Location::default().with_fhir(format!("{GROUP}.replaces[{at}]"));
-            let path = match (text(group, "id"), full_url) {
-                (Some(id), _) => path.with_resource(format!("{GROUP}/{id}")),
-                (None, Some(url)) => path.with_reference(url.clone()),
-                (None, None) => path,
-            };
-            Warning::new(Loss::StillOrdered, path)
+            Warning::new(
+                Loss::StillOrdered,
+                of_group(entry, &format!("replaces[{at}]")),
+            )
         })
         .collect()
-}
-
-/// Returns the actions of `group`.
-fn actions(group: &Value) -> &[Value] {
-    let actions = group.get("action").and_then(Value::as_array);
-    actions.unwrap_or_default()
 }
 
 /// Checks that `group` of `entries` orders its requests and says nothing of them but that they
@@ -465,7 +411,7 @@ impl Lines {
                     let content = composition.get("content");
                     !content.is_some_and(|content| holds(content, &one.words))
                 })
-                .map(|one| Turned::new(None, one.path.clone()))
+                .map(|one| Turned::new(None, format!("{GROUP}.{}", one.path)))
                 .collect();
             if !unheld.is_empty() {
                 return Err(OperationError::Turned {
@@ -487,7 +433,7 @@ impl Lines {
                 resource: String::from(REQUEST),
                 count: 0,
             })?;
-        whole.tell(self.replaced);
+        whole.tell(self.told);
         let composition =
             (index.accept(composition)).map_err(|source| OperationError::Serialization {
                 source: Box::new(source),

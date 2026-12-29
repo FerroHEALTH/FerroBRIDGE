@@ -152,10 +152,14 @@ async fn a_real_cdr_holds_a_prescription_of_several_medicines_together()
             ]
         })
         .collect();
+    let comment = format!(
+        "Prescription 100, with Thalidomide 50 mg oral capsule and Prednisone 50 mg oral tablet. \
+         The sender says of this medicine: \"{words}\""
+    );
     let line = |code: &str, note: Value| (json!(code), json!("100"), note);
     let expected = [
         line("376255008", Value::Null),
-        line("326766003", json!(words)),
+        line("326766003", json!(comment)),
         line("374072009", Value::Null),
     ];
     assert_eq!(expected.len(), facts.len(), "{back}");
