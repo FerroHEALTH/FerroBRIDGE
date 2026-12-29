@@ -274,7 +274,7 @@ tar = { version = "0.4.46", default-features = false }
 similar = { version = "3.2.1", default-features = false, features = ["std", "text"] }
 # The mapping-set archive the operator API exports and imports (#610): a ZIP
 # written with fixed timestamps in sorted order, read with a ceiling. MIT.
-zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "=9.10.0", default-features = false, features = ["deflate-flate2"] }
 # The operator console (app/ferrobridge-console, #2816): Laravel for Rust
 # with Inertia, pinned exactly because each 0.x minor breaks its API. Built without
 # `opentelemetry`, whose spans name the path of a request (#3021).
