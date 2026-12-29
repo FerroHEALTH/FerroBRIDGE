@@ -261,12 +261,18 @@ async fn two_reports_of_a_message_are_both_stored_after_a_change_of_one()
     assert!(ack.contains("MSA|AA|ORU-2"), "{ack}");
     assert_eq!(2, written.len(), "it is stored at the second time: {ack}");
     assert_eq!(1, ack.matches(CHANGED).count(), "one was changed: {ack}");
-    for filler in ["FILLED-A", "FILLED-B"] {
-        let (_, _, report) = laboratory.report_of(filler).await?;
-        let results = analytes(&report)?;
+    let mut reports = laboratory.reports().await?;
+    reports.sort_by(|one, other| one.0.cmp(&other.0));
+    let versions: Vec<&str> = (reports.iter()).map(|(one, _)| one.as_str()).collect();
+    assert_eq!(
+        vec!["2", "3"],
+        versions,
+        "the change of the other one stays"
+    );
+    for (version, results) in &reports {
         assert!(
             (results.iter()).any(|(_, value, _)| (value - 4.9).abs() < 0.01),
-            "{filler}: {results:?}"
+            "version {version}: {results:?}"
         );
     }
     Ok(())
