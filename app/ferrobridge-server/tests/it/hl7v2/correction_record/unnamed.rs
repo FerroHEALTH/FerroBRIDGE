@@ -83,18 +83,27 @@ fn composer(report: &Value) -> Result<(String, bool), Box<dyn Error>> {
 }
 
 /// Checks that `ack` has one warning, that nobody is named, and calls nothing stored.
-fn only_told_that_nobody_is_named(ack: &str) -> Result<(), Box<dyn Error>> {
-    let errors = segments(ack, "ERR");
-    let [error] = errors.as_slice() else {
-        return Err(format!("one warning: {ack}").into());
-    };
-    assert!(
-        error.contains("|OBR^1^16|") && error.contains("|W|"),
-        "{ack}"
-    );
-    assert!(!error.contains("they are stored"), "{ack}");
-    Ok(())
+fn only_told_that_nobody_is_named(ack: &str) {
+    told_that_nobody_is_named(ack, &[]);
 }
+
+/// Checks that `ack` says that nobody is named, calls nothing stored, and has one more warning
+/// alone for each of `others`, the place and the words of it.
+fn told_that_nobody_is_named(ack: &str, others: &[(&str, &str)]) {
+    let unnamed = ("OBR^1^16", "no clinician is named for these results");
+    let expected: Vec<_> = std::iter::once(&unnamed).chain(others).collect();
+    let errors = segments(ack, "ERR");
+    assert_eq!(expected.len(), errors.len(), "{ack}");
+    for (error, (place, words)) in errors.iter().zip(expected) {
+        let is_at = error.contains(&format!("|{place}|"));
+        assert!(is_at && error.contains("|W|"), "{place}: {ack}");
+        assert!(error.contains(words), "{words}: {ack}");
+        assert!(!error.contains("they are stored"), "{ack}");
+    }
+}
+
+/// What the sender of a result that is taken back is told of it.
+const TAKEN_BACK: (&str, &str) = ("OBX^1^11", "this result is taken back");
 
 /// The potassium of [`PANEL`] corrected, beside the sodium as it was.
 fn corrected() -> Vec<super::Analyte> {
@@ -135,7 +144,8 @@ async fn a_correction_that_names_nobody_does_not_stand_under_who_ordered_the_tes
         laboratory.first_author().await?,
         "the version before keeps its own"
     );
-    only_told_that_nobody_is_named(&ack)
+    only_told_that_nobody_is_named(&ack);
+    Ok(())
 }
 
 #[tokio::test]
@@ -157,7 +167,8 @@ async fn an_observer_is_not_the_author_of_what_a_correction_without_a_name_chang
         laboratory.first_author().await?,
         "the version before says who reported the value it has"
     );
-    only_told_that_nobody_is_named(&ack)
+    only_told_that_nobody_is_named(&ack);
+    Ok(())
 }
 
 #[tokio::test]
@@ -260,7 +271,8 @@ async fn an_observer_stays_the_author_when_a_message_without_a_name_brings_no_va
         laboratory.author().await?,
         "she reported what is left"
     );
-    only_told_that_nobody_is_named(&ack)
+    told_that_nobody_is_named(&ack, &[TAKEN_BACK]);
+    Ok(())
 }
 
 #[tokio::test]
@@ -280,7 +292,8 @@ async fn a_result_taken_back_without_a_name_is_not_said_to_be_stored() -> Result
         vec![analyte(SODIUM, 140.0, "Final")],
         laboratory.report().await?.1
     );
-    only_told_that_nobody_is_named(&ack)
+    told_that_nobody_is_named(&ack, &[TAKEN_BACK]);
+    Ok(())
 }
 
 #[tokio::test]
