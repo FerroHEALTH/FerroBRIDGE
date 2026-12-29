@@ -633,10 +633,6 @@ async fn a_device_composer_carries_its_id_issued_in_the_device_namespace()
 }
 
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn an_interpreter_is_told_when_a_device_is_the_author() -> Result<(), Box<dyn Error>> {
     for is_device in [true, false] {
         let mut lane = face_settings(true);
