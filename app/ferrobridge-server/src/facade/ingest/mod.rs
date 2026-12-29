@@ -27,6 +27,7 @@ pub mod files;
 pub(crate) mod finish;
 mod held;
 pub(crate) mod ingested;
+mod known;
 pub(crate) mod linked;
 pub(crate) mod meaning;
 pub mod nodes;
