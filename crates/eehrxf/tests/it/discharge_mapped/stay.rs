@@ -112,7 +112,7 @@ fn the_hospital_and_the_ward_of_the_stay_are_in_the_context() -> Result<(), Box<
 
 #[test]
 fn the_doctor_who_admitted_the_patient_takes_part_in_the_stay() -> Result<(), Box<dyn Error>> {
-    let (canonical, _) = stay(&["Synthetic Ward A3"])?;
+    let (canonical, received) = stay(&["Synthetic Ward A3"])?;
     let parts = canonical["context"]["participations"]
         .as_array()
         .ok_or("the participations")?;
@@ -122,6 +122,16 @@ fn the_doctor_who_admitted_the_patient_takes_part_in_the_stay() -> Result<(), Bo
     assert_eq!(part["function"]["value"], "admitter");
     assert_eq!(part["performer"]["name"], "Dr Synthetic Admitter");
     assert_eq!(part["performer"]["identifiers"][0]["id"], "D-1");
+    let comment = canonical["context"]["other_context"].to_string();
+    assert!(
+        !comment.contains("Synthetic Admitter"),
+        "a doctor who is stored is not named as missing: {comment}"
+    );
+    let told = told(&received)?;
+    assert!(
+        !(told.iter()).any(|path| path.starts_with("Encounter.participant")),
+        "{told:?}"
+    );
     Ok(())
 }
 

@@ -91,12 +91,13 @@ fn a_received_discharge_report_maps_into_one_composition_that_keeps_it()
         others,
         [
             "a hospital, department or other organisation",
+            "a statement of who made the document",
             "a visit or stay",
             "the record is about the patient of its EHR, so what the document states of the \
              patient is taken into no element of the composition and does not change the patient \
              index; the composition's original content keeps it",
         ],
-        "the author's organisation, what else the stay states, and the patient once"
+        "the author's organisation, the provenance, what else the stay states, and the patient once"
     );
     let canonical: Value = serde_json::from_str(received.composition())?;
     assert_eq!(

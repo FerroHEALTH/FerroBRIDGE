@@ -437,6 +437,7 @@ fn called(kind: &str) -> &str {
         "Practitioner" => "a doctor or other professional",
         ROLE => "a professional in a role",
         "Procedure" => "an operation or procedure",
+        "Provenance" => "a statement of who made the document",
         "ServiceRequest" => "an order",
         "Specimen" => "a specimen",
         other => other,
