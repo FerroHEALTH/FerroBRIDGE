@@ -617,7 +617,8 @@ impl<'f> Settling<'f> {
             return Err(correction.unwrap_or(first).refused(Why::Unpaired));
         };
         // Without the refused one the rest would be results of another time or specimen.
-        let overwritten = Self::overwritten(facade, asked.0, (&id, &binding, report)).await?;
+        let overwritten =
+            Self::overwritten(facade, asked.0, (&id, &binding, report), (sent, takes)).await?;
         let planned = planned(report, sent, &overwritten).map_err(|one| one.of_frame(takes))?;
         let placed = places(report, &planned);
         self.left_out.extend(left_out(&planned));

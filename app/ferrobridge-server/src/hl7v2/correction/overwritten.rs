@@ -22,11 +22,12 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 use openehr_rm::v1_2::composition::composition::Composition;
 use serde_json::Value;
 
-use super::changes::{Planned, alters};
+use super::changes::{Planned, alters, planned};
 use super::plan::status::Status;
 use super::plan::{Plan, Refusal, Said};
 use super::quantity;
 use super::refusal::Unsettled;
+use super::sent::Sent;
 use super::stored::Settling;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
@@ -165,7 +166,7 @@ impl Settling<'_> {
     /// # Errors
     ///
     /// Returns the CDR's refusal of a read.
-    pub(super) async fn overwritten(
+    async fn read_overwritten(
         facade: &Facade,
         ingest: &Ingest<'_>,
         (id, binding, report): (&FhirResourceId, &CompositionBinding, &Report),
@@ -218,6 +219,27 @@ impl Settling<'_> {
             found.results.insert(stored.what.clone(), digests);
         }
         Ok(found)
+    }
+
+    /// Returns which results of `report` somebody else changed, for the results `sent`, which the
+    /// report `takes` or not.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a result that is refused by what the laboratory said itself, also
+    /// while the CDR does not answer, and that of the CDR otherwise.
+    pub(super) async fn overwritten(
+        facade: &Facade,
+        ingest: &Ingest<'_>,
+        (id, binding, report): (&FhirResourceId, &CompositionBinding, &Report),
+        (sent, takes): (&[Sent<'_>], bool),
+    ) -> Result<Overwritten, Unsettled> {
+        let read = Self::read_overwritten(facade, ingest, (id, binding, report)).await;
+        if read.is_err() {
+            let alone = planned(report, sent, &Overwritten::default());
+            alone.map_err(|refused| refused.of_frame(takes))?;
+        }
+        read
     }
 
     /// Returns the composition at the version `uid`, `None` when the CDR does not hold it.
