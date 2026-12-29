@@ -335,3 +335,231 @@ fn an_order_with_refills_and_no_number_left_goes_out_without_one() -> Result<(),
     assert_eq!(vec![json!(1), json!(1), json!(1)], refills);
     Ok(())
 }
+
+/// The comment of each of `orders`, `None` for one without.
+fn comments(orders: &[Value]) -> Vec<Option<String>> {
+    (orders.iter())
+        .map(|order| {
+            let items = order["description"]["items"].as_array()?;
+            let comment = items
+                .iter()
+                .find(|item| item["archetype_node_id"] == "at0167")?;
+            comment["value"]["value"].as_str().map(str::to_owned)
+        })
+        .collect()
+}
+
+/// The comment of each order that the Bundle `sent` is stored as.
+fn stored_comments(sent: &Value) -> Result<Vec<Option<String>>, Box<dyn Error>> {
+    let composition: Value = serde_json::from_str(received(sent)?.composition())?;
+    Ok(comments(&orders(&composition)?))
+}
+
+/// Each request that `received` is read back as.
+fn requests_back(received: &ReceivedComposition) -> Result<Vec<Value>, Box<dyn Error>> {
+    let mut requests = Vec::new();
+    for resource in read_back(&mapping(REQUEST)?, &committed(received.composition())?)? {
+        let resource = Read::Object(resource).to_serde_json(&mut Path::root("Resource"))?;
+        if resource["resourceType"] == "MedicationRequest" {
+            requests.push(resource);
+        }
+    }
+    Ok(requests)
+}
+
+#[test]
+fn what_a_group_says_of_one_medicine_in_words_stands_with_that_order() -> Result<(), Box<dyn Error>>
+{
+    for name in ["title", "description", "textEquivalent"] {
+        let words = "Only if the first medicine does not help, days 1 to 4.";
+        let sent = changed(GROUP, |group| group["action"][1][name] = json!(words))?;
+        assert_eq!(
+            vec![None, Some(words.to_owned()), None],
+            stored_comments(&sent)?,
+            "{name}"
+        );
+        let requests = requests_back(&received(&sent)?)?;
+        let notes: Vec<&Value> = (requests.iter())
+            .map(|request| &request["note"][0]["text"])
+            .collect();
+        assert_eq!(
+            vec![&Value::Null, &json!(words), &Value::Null],
+            notes,
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn what_a_group_says_of_all_its_medicines_in_words_stands_with_each_order()
+-> Result<(), Box<dyn Error>> {
+    let note = "Synthetic: take the three together.";
+    let alone = "Synthetic: stop the earlier painkiller.";
+    let mut sent = changed(GROUP, |group| {
+        group["note"] = json!([{"text": note}]);
+        if let Some(actions) = group["action"].as_array_mut() {
+            actions.push(json!({"title": alone}));
+        }
+    })?;
+    let own = "Synthetic: a note of the line itself.";
+    sent["entry"][FIRST]["resource"]["note"] = json!([{"text": own}]);
+    let of_all = format!("{note}\n{alone}");
+    assert_eq!(
+        vec![
+            Some(format!("{own}\n{of_all}")),
+            Some(of_all.clone()),
+            Some(of_all)
+        ],
+        stored_comments(&sent)?
+    );
+    Ok(())
+}
+
+#[test]
+fn what_a_group_says_that_no_order_can_hold_is_refused_by_its_path() -> Result<(), Box<dyn Error>> {
+    let extension = json!([{"url": "https://example.org/synthetic", "valueString": "x"}]);
+    for (path, name, value) in [
+        ("extension", "extension", extension.clone()),
+        ("action[0].extension", "", json!({"extension": extension})),
+        (
+            "action[0].code",
+            "",
+            json!({"code": [{"text": "Synthetic"}]}),
+        ),
+        ("action[0].priority", "", json!({"priority": "stat"})),
+        (
+            "action[0].documentation",
+            "",
+            json!({"documentation": [{"type": "documentation", "label": "Synthetic"}]}),
+        ),
+    ] {
+        let sent = changed(GROUP, |group| {
+            if name.is_empty() {
+                for (member, value) in value.as_object().into_iter().flatten() {
+                    group["action"][0][member] = value.clone();
+                }
+            } else {
+                group[name] = value;
+            }
+        })?;
+        let said = refused(&sent)?;
+        assert!(said.contains(&format!("`RequestGroup.{path}`")), "{said}");
+    }
+    let sent = changed(GROUP, |group| {
+        if let Some(actions) = group["action"].as_array_mut() {
+            actions.push(json!({"prefix": "4"}));
+        }
+    })?;
+    let said = refused(&sent)?;
+    assert!(said.contains("`RequestGroup.action[3].resource`"), "{said}");
+    Ok(())
+}
+
+#[test]
+fn a_prescription_that_a_group_replaces_is_said_to_stand_still() -> Result<(), Box<dyn Error>> {
+    let sent = changed(GROUP, |group| {
+        group["replaces"] = json!([{"display": "Synthetic earlier prescription"}]);
+    })?;
+    let received = received(&sent)?;
+    let outcome = received.outcome().ok_or("the answer tells")?;
+    let told = format!("{:?}", outcome.issue);
+    assert!(told.contains("RequestGroup.replaces[0]"), "{told}");
+    assert!(told.contains("it still stands there as an order"), "{told}");
+    Ok(())
+}
+
+#[test]
+fn a_cancelled_line_says_that_a_stored_version_still_shows_the_order() -> Result<(), Box<dyn Error>>
+{
+    for (place, code) in [
+        (FIRST, "cancelled"),
+        (FIRST, "stopped"),
+        (FIRST, "on-hold"),
+        (FIRST, "completed"),
+        (GROUP, "revoked"),
+    ] {
+        let said = refused(&changed(place, |one| one["status"] = json!(code))?)?;
+        assert!(
+            said.contains("still shows this medicine as an order"),
+            "{code}: {said}"
+        );
+        assert!(
+            said.contains("store a version without it"),
+            "{code}: {said}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_number_that_the_group_alone_has_is_stored() -> Result<(), Box<dyn Error>> {
+    let mut sent = published()?;
+    for line in FIRST..FIRST + 3 {
+        let line = sent["entry"][line]["resource"].as_object_mut();
+        line.ok_or("the line")?.remove("groupIdentifier");
+    }
+    let requests = requests_back(&received(&sent)?)?;
+    assert_eq!(3, requests.len(), "{requests:?}");
+    for request in requests {
+        assert_eq!("100", request["groupIdentifier"]["value"], "{request}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_group_with_another_number_than_its_requests_is_refused() -> Result<(), Box<dyn Error>> {
+    let sent = changed(GROUP, |group| {
+        group["groupIdentifier"] = json!({"value": "101"});
+    })?;
+    let said = refused(&sent)?;
+    assert!(said.contains("RequestGroup.groupIdentifier"), "{said}");
+    Ok(())
+}
+
+/// What each request of `requests` says of its dose, its repeats and its amount.
+fn directions(requests: &[Value]) -> Vec<[Value; 4]> {
+    (requests.iter())
+        .map(|request| {
+            let dosage = &request["dosageInstruction"][0];
+            [
+                dosage["doseAndRate"][0]["doseQuantity"]["value"].clone(),
+                dosage["timing"]["repeat"]["frequency"].clone(),
+                dosage["timing"]["repeat"]["boundsDuration"]["value"].clone(),
+                request["dispenseRequest"]["quantity"]["value"].clone(),
+            ]
+        })
+        .collect()
+}
+
+#[test]
+fn each_medicine_keeps_its_own_dose_and_amount() -> Result<(), Box<dyn Error>> {
+    let sent = published()?;
+    let lines: Vec<Value> = (FIRST..FIRST + 3)
+        .map(|line| sent["entry"][line]["resource"].clone())
+        .collect();
+    let stated = directions(&lines);
+    assert!(
+        stated.iter().any(|one| one != &stated[0]),
+        "the lines differ: {stated:?}"
+    );
+    assert_eq!(stated, directions(&requests_back(&received(&sent)?)?));
+    Ok(())
+}
+
+#[test]
+fn two_lines_of_one_medicine_stay_two_orders() -> Result<(), Box<dyn Error>> {
+    let mut sent = published()?;
+    let medicine = sent["entry"][FIRST]["resource"]["medicationCodeableConcept"].clone();
+    assert!(medicine.is_object(), "{medicine}");
+    sent["entry"][FIRST + 1]["resource"]["medicationCodeableConcept"] = medicine;
+    let requests = requests_back(&received(&sent)?)?;
+    assert_eq!(3, requests.len(), "{requests:?}");
+    assert_eq!(
+        requests[0]["medicationCodeableConcept"],
+        requests[1]["medicationCodeableConcept"]
+    );
+    let directions = directions(&requests);
+    assert_ne!(directions[0], directions[1], "{directions:?}");
+    Ok(())
+}

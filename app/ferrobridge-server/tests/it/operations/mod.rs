@@ -27,6 +27,7 @@ mod lane;
 mod received_documents;
 mod refusals;
 mod round_trip;
+mod several_medicines;
 mod standing;
 mod terminology;
 mod vaccination_facts;

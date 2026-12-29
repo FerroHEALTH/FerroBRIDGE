@@ -24,6 +24,9 @@ const IN_WORDS: &str = "the allergen is stored in words alone: a program that co
 /// What [`Loss::OtherWords`] says.
 const OTHER_WORDS: &str = "the resource has a name of its own, which is stored, and the words of the reference to it say something else: these words, such as a strength, are carried into no structured element of the composition";
 
+/// What [`Loss::StillOrdered`] says.
+const STILL_ORDERED: &str = "this prescription replaces an earlier one, and storing it changes nothing of that one: when the record holds it, it still stands there as an order, so take it back";
+
 /// What [`Loss::FurtherAuthor`] says.
 const FURTHER_AUTHOR: &str = "the composition has one composer, the author who attests the document or else the first person among the authors, and holds this author as a participation with the function `author`";
 
@@ -107,6 +110,7 @@ impl fmt::Display for Loss {
                 "the {about} is stored in words alone: a program that lists what the record holds cannot tell a {about} from the statement that there is none, so send its code"
             ),
             Self::OtherWords => f.write_str(OTHER_WORDS),
+            Self::StillOrdered => f.write_str(STILL_ORDERED),
             Self::FurtherAuthor => f.write_str(FURTHER_AUTHOR),
             Self::Replaced { ref about } => write!(
                 f,

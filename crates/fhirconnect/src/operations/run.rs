@@ -205,6 +205,11 @@ impl<R> Transformed<R> {
         self.displaced.extend(other.displaced);
     }
 
+    /// Tells `warnings` as well.
+    pub(super) fn tell(&mut self, warnings: Vec<Warning>) {
+        self.warnings.extend(warnings);
+    }
+
     /// Returns the operation's answer, consuming the result.
     #[must_use]
     pub fn into_response(self) -> R {

@@ -24,6 +24,15 @@ use crate::resolve::select::SelectError;
 const STILL_STANDS: &str = "; an earlier version that is in the record still stands, so take it \
                             back there";
 
+/// The elements that say that a request is no order that stands.
+const ORDER_STATUS: [&str; 2] = ["MedicationRequest.status", "RequestGroup.status"];
+
+/// What the sender of an order that was cancelled, stopped or completed has to do, since a
+/// refusal changes nothing of a version that is stored.
+const STILL_ORDERED: &str = "; if the record holds an earlier version, it still shows this medicine \
+                             as an order there: store a version without it over that one, or take \
+                             that one back";
+
 /// The element that says whether a request is an order.
 const INTENT: &str = "MedicationRequest.intent";
 
@@ -53,6 +62,8 @@ fn refused_for(turned: &[Turned]) -> String {
             paths.join(", "),
             if others.iter().any(|one| one.is_withdrawn()) {
                 STILL_STANDS
+            } else if (others.iter()).any(|one| ORDER_STATUS.contains(&one.path())) {
+                STILL_ORDERED
             } else if others.iter().any(|one| one.path() == INTENT) {
                 SEND_THE_GROUP
             } else {
@@ -113,6 +124,16 @@ pub enum PrescriptionError {
     )]
     Unnamed {
         /// Its place in `Bundle.entry`.
+        place: usize,
+    },
+    /// The group and a request give the prescription another number.
+    #[error(
+        "`RequestGroup.groupIdentifier` is not the `MedicationRequest.groupIdentifier` in \
+         Bundle.entry[{place}], and the record holds one number for the prescription; send the same \
+         number in both"
+    )]
+    Numbered {
+        /// The place of the request in `Bundle.entry`.
         place: usize,
     },
     /// The requests state another value for what the composition holds once.
@@ -405,9 +426,9 @@ impl OperationError {
                 PrescriptionError::Refused { ref source, .. } => source.issue_type(),
                 PrescriptionError::NotHeld { .. } => "not-found",
                 PrescriptionError::Unreadable { .. } => "processing",
-                PrescriptionError::Unnamed { .. } | PrescriptionError::Differ { .. } => {
-                    "business-rule"
-                }
+                PrescriptionError::Unnamed { .. }
+                | PrescriptionError::Numbered { .. }
+                | PrescriptionError::Differ { .. } => "business-rule",
             },
             Self::Body { .. }
             | Self::Payload { .. }
