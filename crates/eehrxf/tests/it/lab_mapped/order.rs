@@ -23,6 +23,7 @@ fn ordered(orders: &[&[&str]]) -> Result<(Value, ReceivedComposition), Box<dyn E
     let members = unordered.as_object_mut().ok_or("the report")?;
     members.remove("basedOn");
     let mut document: Value = serde_json::from_str(&received_text_of(&result(), &unordered)?)?;
+    let subject = document["entry"][0]["resource"]["subject"].clone();
     let entries = document["entry"].as_array_mut().ok_or("the entries")?;
     let mut named = Vec::new();
     for (place, numbers) in orders.iter().enumerate() {
@@ -38,7 +39,7 @@ fn ordered(orders: &[&[&str]]) -> Result<(Value, ReceivedComposition), Box<dyn E
             "identifier": numbers,
             "status": "active",
             "intent": "order",
-            "subject": {"reference": "Patient/synthetic-patient"}
+            "subject": subject
         }}));
     }
     let report = (entries.iter_mut())

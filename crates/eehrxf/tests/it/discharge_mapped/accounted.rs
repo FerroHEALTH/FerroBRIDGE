@@ -69,7 +69,7 @@ fn section(document: &Value, code: &str) -> Result<usize, Box<dyn Error>> {
 }
 
 /// The path of each section of the sent `document` that is told of: the hospital course whole,
-/// and of each stored one its narrative, which says more than its entries.
+/// and of a stored one its narrative when it says more than the entries (R4 `NarrativeStatus`).
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
@@ -77,8 +77,12 @@ fn section(document: &Value, code: &str) -> Result<usize, Box<dyn Error>> {
 fn sections_told(document: &Value) -> Result<Vec<String>, Box<dyn Error>> {
     let course = section(document, "8648-8")?;
     let sections = document["entry"][0]["resource"]["section"].as_array();
-    Ok((0..sections.ok_or("the sections")?.len())
-        .map(|at| {
+    Ok((sections.ok_or("the sections")?.iter().enumerate())
+        .filter(|(at, section)| {
+            let status = section["text"]["status"].as_str();
+            *at == course || status == Some("additional") || status == Some("extensions")
+        })
+        .map(|(at, _)| {
             let path = format!("Composition.section[{at}]");
             if at == course {
                 path

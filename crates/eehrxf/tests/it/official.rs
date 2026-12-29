@@ -213,10 +213,11 @@ fn is_a_function(path: &str, resource: &Value, composition: &Value) -> bool {
 /// Whether `path`, as the JSON writes it, is one type of the choice element `named`:
 /// `Condition.onsetDateTime` is `Condition.onset` (R4 json.html, Choice of data types).
 fn is_a_choice_of(path: &str, named: &str) -> bool {
-    const CHOICES: [&str; 6] = [
+    const CHOICES: [&str; 7] = [
         "abatement",
         "effective",
         "medication",
+        "multipleBirth",
         "onset",
         "performed",
         "value",
