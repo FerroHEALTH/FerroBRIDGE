@@ -43,6 +43,9 @@ pub(super) struct Resolved<'d> {
     pub(super) parties: BTreeSet<usize>,
     /// The contained resources that are.
     pub(super) contained_parties: BTreeSet<(usize, usize)>,
+    /// The words a reference gave the record as the name of a party, by the entry and the place
+    /// in it of a contained one.
+    pub(super) shown: BTreeMap<(usize, Option<usize>), &'d str>,
 }
 
 impl<'d> Resolved<'d> {
@@ -54,6 +57,7 @@ impl<'d> Resolved<'d> {
             contained: BTreeMap::new(),
             parties: BTreeSet::new(),
             contained_parties: BTreeSet::new(),
+            shown: BTreeMap::new(),
         };
         for read in reads {
             let Some(path) = read.fhir() else {
@@ -131,7 +135,7 @@ impl<'d> Resolved<'d> {
     /// Finds the parties of the record: the resources an element the run read refers to, and the
     /// person of such a [`ROLE`].
     fn find_parties(&mut self) {
-        let mut references: Vec<(usize, &'d Value)> = Vec::new();
+        let mut references: Vec<(usize, &'d Value, Option<&'d str>)> = Vec::new();
         for (holder, entry) in self.entries.iter().enumerate() {
             let read = self.read_in(holder);
             let Some((resource, kind)) =
@@ -149,7 +153,7 @@ impl<'d> Resolved<'d> {
                 match value {
                     Value::Object(members) => {
                         if read.iter().any(|reached| within(&path, reached)) {
-                            references.push((holder, value));
+                            references.push((holder, value, None));
                         }
                         for (key, member) in members {
                             let (name, inner) = element_of(held, key);
@@ -165,12 +169,18 @@ impl<'d> Resolved<'d> {
                 }
             }
         }
-        while let Some((holder, value)) = references.pop() {
+        while let Some((holder, value, above)) = references.pop() {
+            // NOTE: no specification governs this: our own design; the engine takes the words of a
+            // reference for the name of the party, before the name its resource has.
+            let shown = above.or_else(|| value.get("display").and_then(Value::as_str));
             let (resource, next) = match self.target(holder, value) {
                 Some(Target::Entry(index)) => {
                     let party = self.entries.get(index).and_then(|entry| entry.resource);
                     if party.is_none_or(|party| !is_a_party(party)) || !self.parties.insert(index) {
                         continue;
+                    }
+                    if let Some(shown) = shown {
+                        self.shown.insert((index, None), shown);
                     }
                     (party, index)
                 }
@@ -186,6 +196,9 @@ impl<'d> Resolved<'d> {
                     if !self.contained_parties.insert((entry, place)) {
                         continue;
                     }
+                    if let Some(shown) = shown {
+                        self.shown.insert((entry, Some(place)), shown);
+                    }
                     (party, entry)
                 }
                 None => continue,
@@ -193,7 +206,7 @@ impl<'d> Resolved<'d> {
             let person = resource
                 .filter(|role| role.get("resourceType").and_then(Value::as_str) == Some(ROLE))
                 .and_then(|role| role.get("practitioner"));
-            references.extend(person.map(|person| (next, person)));
+            references.extend(person.map(|person| (next, person, shown)));
         }
     }
 }

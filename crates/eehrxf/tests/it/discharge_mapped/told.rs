@@ -206,50 +206,6 @@ fn a_letter_that_replaces_another_one_says_so_first() -> Result<(), Box<dyn Erro
 }
 
 #[test]
-fn an_order_whose_medicine_is_a_resource_of_its_own_says_that_it_is_missing()
--> Result<(), Box<dyn Error>> {
-    let mapping = mapping()?;
-    let text = sent(
-        &mapping,
-        &full_report(),
-        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d1f1",
-    )?;
-    let mut document: Value = serde_json::from_str(&text)?;
-    let entries = document["entry"].as_array_mut().ok_or("the entries")?;
-    let order = (entries.iter_mut())
-        .map(|entry| &mut entry["resource"])
-        .find(|resource| resource["resourceType"] == "MedicationRequest")
-        .ok_or("the order")?;
-    let name = order["medicationCodeableConcept"].clone();
-    if name.is_null() {
-        return Err(format!("the order names its medicine in words: {order}").into());
-    }
-    order["contained"] = json!([{
-        "resourceType": "Medication",
-        "id": "inside",
-        "code": name,
-        "batch": {"lotNumber": "B-1"}
-    }]);
-    let members = order.as_object_mut().ok_or("the order")?;
-    members.remove("medicationCodeableConcept");
-    members.insert(
-        String::from("medicationReference"),
-        json!({"reference": "#inside"}),
-    );
-    let received =
-        mapping.to_openehr(&ReceivedDocument::read(&document.to_string())?, &settings())?;
-    let named = |path: &str| received.not_carried().iter().any(|one| one == path);
-    // The mapping takes a medicine as a concept alone, so the order in the record names none.
-    let is_told = ["contained[0]", "medication"]
-        .iter()
-        .all(|inner| named(&format!("MedicationRequest.{inner}")));
-    if is_told && received.composition().contains("NOT in this record") {
-        return Ok(());
-    }
-    Err(format!("{:#?}", received.not_carried()).into())
-}
-
-#[test]
 fn a_letter_whose_medicines_are_stored_never_says_that_they_are_not() -> Result<(), Box<dyn Error>>
 {
     let mapping = mapping()?;

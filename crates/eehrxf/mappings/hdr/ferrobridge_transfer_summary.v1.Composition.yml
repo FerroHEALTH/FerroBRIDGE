@@ -129,22 +129,27 @@ mappings:
             openehr: "$composition/context/health_care_facility"
 
         # The context holds one ward, so the wards of a patient who moved are told and none is picked.
+        # NOTE: R4 encounter-location-status: the patient has not been on a `planned` or `reserved` one (#3747).
         - name: "ward"
           unidirectional: "fhir->openEHR"
           with:
-            fhir: "$fhirRoot.location.location"
-            openehr: "$reference"
-          fhirCondition:
-            targetRoot: "$fhirRoot"
-            targetAttribute: "location[1]"
-            operator: "empty"
-          reference:
-            resourceType: "Location"
+            fhir: "$fhirRoot.location"
+            openehr: "$composition/context"
+            type: "NONE"
+          mappingCode: "stayedWard"
+          followedBy:
             mappings:
-              - name: "wardName"
+              - name: "wardPlace"
                 with:
-                  fhir: "$fhirRoot.name"
-                  openehr: "$composition/context/location"
+                  fhir: "location"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Location"
+                  mappings:
+                    - name: "wardName"
+                      with:
+                        fhir: "$fhirRoot.name"
+                        openehr: "$composition/context/location"
 
         - name: "attending"
           unidirectional: "fhir->openEHR"
@@ -152,11 +157,7 @@ mappings:
             fhir: "$fhirRoot.participant"
             openehr: "$composition/context"
             type: "NONE"
-          fhirCondition:
-            targetRoot: "$fhirRoot.participant"
-            targetAttribute: "type.coding.code"
-            operator: "one of"
-            criteria: "ATND"
+          mappingCode: "attenders"
           followedBy:
             mappings:
               - name: "attendingDoctor"
@@ -171,11 +172,7 @@ mappings:
             fhir: "$fhirRoot.participant"
             openehr: "$composition/context"
             type: "NONE"
-          fhirCondition:
-            targetRoot: "$fhirRoot.participant"
-            targetAttribute: "type.coding.code"
-            operator: "one of"
-            criteria: "ADM"
+          mappingCode: "admitters"
           followedBy:
             mappings:
               - name: "admittingDoctor"
@@ -190,11 +187,7 @@ mappings:
             fhir: "$fhirRoot.participant"
             openehr: "$composition/context"
             type: "NONE"
-          fhirCondition:
-            targetRoot: "$fhirRoot.participant"
-            targetAttribute: "type.coding.code"
-            operator: "one of"
-            criteria: "DIS"
+          mappingCode: "dischargers"
           followedBy:
             mappings:
               - name: "dischargingDoctor"
@@ -209,11 +202,7 @@ mappings:
             fhir: "$fhirRoot.participant"
             openehr: "$composition/context"
             type: "NONE"
-          fhirCondition:
-            targetRoot: "$fhirRoot.participant"
-            targetAttribute: "type.coding.code"
-            operator: "one of"
-            criteria: "REF"
+          mappingCode: "referrers"
           followedBy:
             mappings:
               - name: "referringDoctor"

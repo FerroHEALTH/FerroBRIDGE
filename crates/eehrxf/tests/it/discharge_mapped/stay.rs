@@ -25,6 +25,14 @@ fn url(place: usize) -> String {
 /// The composition of a report about a stay in one hospital, on each of `wards`, with a doctor
 /// who admitted the patient.
 fn stay(wards: &[&str]) -> Result<(Value, ReceivedComposition), Box<dyn Error>> {
+    stay_with(wards, &|_| {})
+}
+
+/// The composition of [`stay`], with `change` made to the stay and the entries of the document.
+fn stay_with(
+    wards: &[&str],
+    change: &dyn Fn(&mut Vec<Value>),
+) -> Result<(Value, ReceivedComposition), Box<dyn Error>> {
     let mapping = mapping()?;
     let text = sent(
         &mapping,
@@ -68,6 +76,7 @@ fn stay(wards: &[&str]) -> Result<(Value, ReceivedComposition), Box<dyn Error>> 
             "name": ward
         }}));
     }
+    change(entries);
     let received = ReceivedDocument::read(&document.to_string())?;
     let composition = mapping.to_openehr(&received, &settings())?;
     Ok((
@@ -209,5 +218,116 @@ fn two_doctors_of_one_stay_each_keep_their_own_part() -> Result<(), Box<dyn Erro
             (Some("discharger"), Some("Dr Synthetic Discharger")),
         ]
     );
+    Ok(())
+}
+
+/// The stay among `entries`.
+fn stay_of(entries: &mut [Value]) -> Option<&mut Value> {
+    (entries.iter_mut())
+        .map(|entry| &mut entry["resource"])
+        .find(|resource| resource["resourceType"] == "Encounter")
+}
+
+// NOTE: R4 encounter-location-status: the patient has not been on a `planned` or a `reserved` ward (#3747).
+#[test]
+fn a_ward_the_patient_was_not_on_is_told_and_never_stored() -> Result<(), Box<dyn Error>> {
+    for (statuses, stored) in [
+        (&["planned"][..], None),
+        (&["reserved"], None),
+        (&["active"], Some("Synthetic Ward 0")),
+        (&["completed", "planned"], Some("Synthetic Ward 0")),
+        (&["planned", "completed"], Some("Synthetic Ward 1")),
+        (&["completed", "active"], None),
+    ] {
+        let wards: Vec<String> = (0..statuses.len())
+            .map(|place| format!("Synthetic Ward {place}"))
+            .collect();
+        let wards: Vec<&str> = wards.iter().map(String::as_str).collect();
+        let (canonical, received) = stay_with(&wards, &|entries| {
+            if let Some(stay) = stay_of(entries) {
+                for (place, status) in statuses.iter().enumerate() {
+                    stay["location"][place]["status"] = json!(status);
+                }
+            }
+        })?;
+        assert_eq!(
+            canonical["context"]["location"].as_str(),
+            stored,
+            "{statuses:?}"
+        );
+        let comment = canonical["context"]["other_context"].to_string();
+        for ward in wards.iter().filter(|ward| Some(**ward) != stored) {
+            assert!(comment.contains(*ward), "{statuses:?}, {ward}: {comment}");
+        }
+        assert!(!told(&received)?.is_empty(), "{statuses:?}");
+    }
+    Ok(())
+}
+
+// NOTE: encounter-eu-hdr binds the part of a doctor to the HL7 v3 ParticipationType (#3749).
+#[test]
+fn a_part_of_another_code_system_or_in_words_is_told_and_never_read_as_one()
+-> Result<(), Box<dyn Error>> {
+    let part = |of: Value| {
+        stay_with(&["Synthetic Ward A3"], &move |entries| {
+            if let Some(stay) = stay_of(entries) {
+                stay["participant"][0]["type"] = json!([of]);
+            }
+        })
+    };
+    let (canonical, _) = part(json!({"coding": [{
+        "system": "http://example.org/parts",
+        "code": "ADM"
+    }]}))?;
+    let context = &canonical["context"];
+    assert!(context.get("participations").is_none(), "{context}");
+    assert!(
+        context["other_context"]
+            .to_string()
+            .contains("Dr Synthetic Admitter"),
+        "{context}"
+    );
+    let (canonical, received) = part(json!({
+        "coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v3-ParticipationType",
+            "code": "ADM"
+        }],
+        "text": "Synthetic other words"
+    }))?;
+    assert_eq!(
+        canonical["context"]["participations"][0]["function"]["value"],
+        "admitter"
+    );
+    let told = told(&received)?;
+    assert!(
+        (told.iter()).any(|path| path.starts_with("Encounter.participant[0].type")),
+        "{told:?}"
+    );
+    Ok(())
+}
+
+// NOTE: R4 Reference.display is the words the record takes for the name (#3748).
+#[test]
+fn a_name_that_is_another_than_the_one_in_the_record_is_told() -> Result<(), Box<dyn Error>> {
+    for (display, is_told) in [
+        ("Dr Synthetic Admitter", false),
+        ("Dr Synthetic Other", true),
+    ] {
+        let (canonical, received) = stay_with(&["Synthetic Ward A3"], &|entries| {
+            if let Some(stay) = stay_of(entries) {
+                stay["participant"][0]["individual"]["display"] = json!(display);
+            }
+        })?;
+        assert_eq!(
+            canonical["context"]["participations"][0]["performer"]["name"],
+            display
+        );
+        let told = told(&received)?;
+        assert_eq!(
+            told.iter().any(|path| path == "Practitioner.name[0]"),
+            is_told,
+            "{display}: {told:?}"
+        );
+    }
     Ok(())
 }

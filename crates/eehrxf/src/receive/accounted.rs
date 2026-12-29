@@ -186,7 +186,21 @@ pub(super) fn not_carried(
     found
 }
 
+/// A party of the record.
+#[derive(Clone, Copy)]
+struct Party<'a> {
+    /// The words of the reference that name it there, `None` for the name of its resource.
+    shown: Option<&'a str>,
+}
+
 impl Resolved<'_> {
+    /// Returns the party at `place`, an entry and the place of a resource it contains.
+    fn party_at(&self, place: (usize, Option<usize>)) -> Party<'_> {
+        Party {
+            shown: self.shown.get(&place).copied(),
+        }
+    }
+
     /// Appends what the record does not hold of `entry`, the one at `index`: the whole of it when
     /// the run read nothing of its resource, or else each element it did not read.
     fn left_of(
@@ -231,7 +245,7 @@ impl Resolved<'_> {
         self.elements(
             (index, resource, kind),
             self.read_in(index),
-            is_party,
+            is_party.then(|| self.party_at((index, None))),
             &mut left,
         );
         for (place, held) in contained(resource).enumerate() {
@@ -245,7 +259,8 @@ impl Resolved<'_> {
             };
             let read = read.map_or(&[][..], Vec::as_slice);
             let mut inside = Vec::new();
-            self.elements((index, held, inner), read, is_party, &mut inside);
+            let party = is_party.then(|| self.party_at((index, Some(place))));
+            self.elements((index, held, inner), read, party, &mut inside);
             left.extend(
                 (inside.iter())
                     .map(|path| format!("{at}{}", path.strip_prefix(inner).unwrap_or_default())),
@@ -273,11 +288,14 @@ impl Resolved<'_> {
 
     /// Appends the path of each element of `resource`, of the type `kind` and held by the entry at
     /// `holder`, that `read` leaves unreached and nothing else accounts for.
+    ///
+    /// `party` is there for a party of the record, with the words that name it there when they
+    /// are of the reference to it.
     fn elements(
         &self,
         (holder, resource, kind): (usize, &Object, &str),
         read: &[&str],
-        is_party: bool,
+        party: Option<Party<'_>>,
         left: &mut Vec<String>,
     ) {
         let held = SCHEMAS.type_named(kind);
@@ -303,8 +321,9 @@ impl Resolved<'_> {
                     if kind == "Observation" && self.is_the_time_of_a_report(key, member) => {}
                 // The stay of the document, which the context of the composition is about.
                 "encounter" | "context" if self.reaches_read(holder, member) => {}
-                _ if is_party && OF_A_PARTY.contains(&name) => {
-                    beside_the_name(resource, (kind, name), member, &mut own);
+                _ if party.is_some() && OF_A_PARTY.contains(&name) => {
+                    let shown = party.and_then(|party| party.shown);
+                    beside_the_name((resource, shown), (kind, name), member, &mut own);
                 }
                 _ => report(&path, member, inner, read, &mut own),
             }
@@ -472,14 +491,24 @@ fn order_of(kind: &str, is_party: bool) -> Order {
 
 /// Appends the path of what the record does not hold of `held`, the element `name` of `resource`, a
 /// party of the type `kind` that it keeps by one name and an identifier: each other name, and the
-/// use and the period of one it keeps.
+/// use and the period of one it keeps. With `shown` the record has these words as the name.
 fn beside_the_name(
-    resource: &Object,
+    (resource, shown): (&Object, Option<&str>),
     (kind, name): (&str, &str),
     held: &Value,
     left: &mut Vec<String>,
 ) {
     let kept = member::name_of(&Value::Object(resource.clone()));
+    let is_another = shown.is_some_and(|shown| kept.as_deref() != Some(shown));
+    if is_another && ["name", "deviceName"].contains(&name) {
+        match held {
+            Value::Array(names) => {
+                left.extend((0..names.len()).map(|place| format!("{kind}.{name}[{place}]")));
+            }
+            _ => left.push(format!("{kind}.{name}")),
+        }
+        return;
+    }
     let mut is_kept = false;
     for (place, one) in held.as_array().unwrap_or_default().iter().enumerate() {
         let at = format!("{kind}.{name}[{place}]");
@@ -507,8 +536,8 @@ fn used(held: &Value, at: &str) -> Vec<String> {
         .collect()
 }
 
-/// Whether `path` is the one role of a doctor of the stay `resource` whom the record holds: the
-/// function of the participation says it.
+/// Whether `path` is the one role of a doctor of the stay `resource` whom the record holds, a code
+/// the function of the participation says and nothing beside it.
 fn is_the_function(path: &str, resource: &Object) -> bool {
     let types = path
         .strip_prefix("Encounter.participant[")
@@ -517,7 +546,13 @@ fn is_the_function(path: &str, resource: &Object) -> bool {
             let doctor = resource.get("participant")?.as_array()?.get(place)?;
             doctor.get("type")?.as_array()
         });
-    types.is_some_and(|types| types.len() == 1)
+    types.is_some_and(|types| {
+        let [ref one] = *types else {
+            return false;
+        };
+        let codings = one.get("coding").and_then(Value::as_array);
+        one.get("text").is_none() && codings.is_some_and(|codings| codings.len() == 1)
+    })
 }
 
 /// Returns the FHIRPath of the entry at `index` of the Bundle.

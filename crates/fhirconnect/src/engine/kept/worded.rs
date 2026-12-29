@@ -90,7 +90,7 @@ fn conditions(one: &Taken<'_>, arrived: &[Arrival]) -> Vec<Warning> {
 
 /// Returns the element that says what `document` is about, what is told of it in words, its
 /// concept, and the literal reference to the resource that holds the concept.
-fn about<'a>(
+pub(super) fn about<'a>(
     document: &'a Value,
     entry: &dyn Fn(&str) -> Option<&'a Value>,
 ) -> Option<(&'static str, Loss, &'a Value, Option<&'a str>)> {
@@ -136,6 +136,16 @@ fn about<'a>(
         }
         _ => None,
     }
+}
+
+/// Whether `concept` names something: by a text, or by the code or the display of a coding.
+pub(super) fn is_named(concept: &Value) -> bool {
+    let codings = concept.get("coding").and_then(Value::as_array);
+    let codings = codings.unwrap_or_default().iter();
+    (codings.flat_map(|coding| [coding.get("code"), coding.get("display")]))
+        .chain([concept.get("text")])
+        .filter_map(|words| words.and_then(Value::as_str))
+        .any(|words| !words.trim().is_empty())
 }
 
 /// Whether `concept` has words, a text or the display of a coding, and no code.

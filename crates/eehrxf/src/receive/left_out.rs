@@ -42,6 +42,9 @@ const INCOMPLETE: &str = "incomplete";
 /// The element that lists the results of a panel.
 const MEMBERS: &str = "Observation.hasMember";
 
+/// The element that names the medicine of an order.
+const MEDICINE: &str = "MedicationRequest.medication";
+
 /// An entry of a received Bundle that was left out of the composition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct LeftOut {
@@ -68,17 +71,23 @@ impl LeftOut {
         } else {
             "the reader of the record is not told, since its template has no comment"
         };
+        let elements = (self.elements.iter())
+            .map(|element| format!("`{element}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let why = if self.elements.iter().any(|element| element == MEDICINE) {
+            format!(
+                "for its {elements}: an order is stored under the name of its medicine, and none \
+                 was found; send the name in `Medication.code` or `medicationCodeableConcept`"
+            )
+        } else {
+            format!("which has no place for its {elements} and would say something else without it")
+        };
         let mut declared = issue(
             WARNING,
             INCOMPLETE,
             &format!(
-                "the resource is left out of the composition, which has no place for its {} and \
-                 would say something else without it; {}, and {seen}",
-                self.elements
-                    .iter()
-                    .map(|element| format!("`{element}`"))
-                    .collect::<Vec<_>>()
-                    .join(", "),
+                "the resource is left out of the composition, {why}; {}, and {seen}",
                 original.words()
             ),
         );
@@ -353,6 +362,7 @@ fn state(path: &str, resource: &Object) -> String {
         ("status", _) if path == "DiagnosticReport.status" && !is_report => {
             String::from("its report was taken back")
         }
+        _ if path == MEDICINE => String::from("its medicine has no name the record can take"),
         ("effective", _) => String::from("of another time than its report"),
         ("note", Some(_)) => String::from("with a note the record has no place for"),
         ("note", None) => String::from("another result of its code has a note, and it has none"),

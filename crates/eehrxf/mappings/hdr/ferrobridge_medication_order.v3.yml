@@ -121,6 +121,44 @@ mappings:
             fhir: "medication.as(CodeableConcept)"
             openehr: "description[at0002]/items[at0070]"
 
+        # A medicine that is a resource of its own gives the order its name (#3753). A code that says that
+        # there is none, or that nothing is known of one, names no medicine.
+        - name: "medicationResource"
+          unidirectional: "fhir->openEHR"
+          with:
+            fhir: "medication.as(Reference)"
+            openehr: "$reference"
+          fhirCondition:
+            targetRoot: "$fhirRoot.medication.as(Reference)"
+            targetAttribute: "reference"
+            operator: "not empty"
+          reference:
+            resourceType: "Medication"
+            mappings:
+              - name: "medicationName"
+                with:
+                  fhir: "$fhirRoot.code"
+                  openehr: "description[at0002]/items[at0070]"
+                fhirCondition:
+                  targetRoot: "$fhirRoot.code"
+                  targetAttribute: "coding.code"
+                  operator: "not of"
+                  criteria:
+                    - "787481004"
+                    - "no-medication-info"
+                    - "no-known-medications"
+
+        # NOTE: R4 Reference.display is "Plain text narrative that identifies the resource".
+        - name: "medicationInWords"
+          unidirectional: "fhir->openEHR"
+          with:
+            fhir: "medication.as(Reference).display"
+            openehr: "description[at0002]/items[at0070]"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttribute: "medication.as(Reference).reference"
+            operator: "empty"
+
         # NOTE: CKM INSTRUCTION.medication_order.v3 at0009 is the "Complete narrative description
         # about how the ordered item is to be used", so it holds the text of every step in order.
         - name: "everyDirection"

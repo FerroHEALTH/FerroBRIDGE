@@ -131,8 +131,9 @@ it answers:
 
 Nothing here remembers what it was sent, so the same document sent twice and committed twice is in
 the record twice. Keep `Bundle.identifier` beside the version id the CDR answers. A new edition
-of a document has a new `Bundle.identifier` and names the earlier one in `Composition.relatesTo`:
-commit it with `PUT` over the version of the earlier one.
+of a document has a new `Bundle.identifier` and names the earlier one in `Composition.relatesTo`.
+With the code `replaces`, commit it with `PUT` over the version of the earlier one. With any other
+code, such as `appends`, the earlier one still counts: commit the new one as a composition of its own.
 
 With `format=flat` the composition holds no original document, so keep the document yourself.
 

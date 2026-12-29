@@ -25,8 +25,36 @@ fn by_one_author(report: &Value) -> Result<Value, Box<dyn Error>> {
 }
 
 /// The composition of the synthetic document whose report names `orders` by their `fullUrl`, each
-/// an entry of the document with the numbers given for it.
+/// an entry of the document with the numbers given for it, each of the laboratory.
 fn ordered(orders: &[&[&str]]) -> Result<(Value, ReceivedComposition), Box<dyn Error>> {
+    let typed: Vec<Vec<(&str, Option<&str>)>> = (orders.iter())
+        .map(|numbers| {
+            numbers
+                .iter()
+                .map(|number| (*number, Some("FILL")))
+                .collect()
+        })
+        .collect();
+    let typed: Vec<&[(&str, Option<&str>)]> = typed.iter().map(Vec::as_slice).collect();
+    ordered_by(&typed)
+}
+
+/// A number of an order, with its type of HL7 v2-0203 when it has one.
+fn number_of((number, kind): (&str, Option<&str>)) -> Value {
+    let mut identifier = json!({"system": "http://example.org/orders", "value": number});
+    if let Some(kind) = kind {
+        identifier["type"] = json!({"coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+            "code": kind
+        }]});
+    }
+    identifier
+}
+
+/// The composition of [`ordered`], each number with its type.
+fn ordered_by(
+    orders: &[&[(&str, Option<&str>)]],
+) -> Result<(Value, ReceivedComposition), Box<dyn Error>> {
     let mut unordered = report();
     let members = unordered.as_object_mut().ok_or("the report")?;
     members.remove("basedOn");
@@ -40,9 +68,7 @@ fn ordered(orders: &[&[&str]]) -> Result<(Value, ReceivedComposition), Box<dyn E
     for (place, numbers) in orders.iter().enumerate() {
         let id = format!("5b0c3f7e-0000-4000-8000-00000000c00{place}");
         let url = format!("urn:uuid:{id}");
-        let numbers: Vec<Value> = (numbers.iter())
-            .map(|number| json!({"system": "http://example.org/orders", "value": number}))
-            .collect();
+        let numbers: Vec<Value> = numbers.iter().copied().map(number_of).collect();
         named.push(json!({"reference": url}));
         entries.push(json!({"fullUrl": url, "resource": {
             "resourceType": "ServiceRequest",
@@ -153,5 +179,61 @@ fn a_report_that_names_an_order_outside_its_document_is_stored_and_the_order_tol
         told.contains(&String::from("DiagnosticReport.basedOn[0]")),
         "{told:?}"
     );
+    Ok(())
+}
+
+// NOTE: CKM test request details at0063 is the number of the order filler, and R4
+// ServiceRequest.identifier.type tells it from the one of the orderer. A number without a type may be
+// of either, so it is told (#3746).
+#[test]
+fn only_the_number_of_the_laboratory_is_stored_as_its_number() -> Result<(), Box<dyn Error>> {
+    let placer = ("synthetic-placer", Some("PLAC"));
+    let filler = ("synthetic-filler", Some("FILL"));
+    let untyped = ("synthetic-untyped", None);
+    for (sent, stored) in [
+        (&[placer][..], &[][..]),
+        (&[untyped], &[]),
+        (&[filler], &["synthetic-filler"]),
+        (&[placer, filler], &["synthetic-filler"]),
+    ] {
+        let (canonical, received) = ordered_by(&[sent])?;
+        assert_eq!(numbers(&canonical["content"]), stored, "{sent:?}");
+        if sent.len() > stored.len() {
+            let told = told(&received)?;
+            assert!(
+                (told.iter()).any(|one| one.starts_with("ServiceRequest.identifier")
+                    || one.starts_with("Bundle.entry[")),
+                "{sent:?}: {told:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_reference_with_the_number_of_the_one_who_asked_stores_no_number() -> Result<(), Box<dyn Error>>
+{
+    for (kind, stored) in [
+        (Some("PLAC"), &[][..]),
+        (Some("FILL"), &["synthetic-order"]),
+        (None, &["synthetic-order"]),
+    ] {
+        let mut logical = report();
+        logical["basedOn"] = json!([{
+            "type": "ServiceRequest",
+            "identifier": number_of(("synthetic-order", kind))
+        }]);
+        let document = ReceivedDocument::read(&by_one_author(&logical)?.to_string())?;
+        let received = document_mapping()?.to_openehr(&document, &settings())?;
+        let canonical: Value = serde_json::from_str(received.composition())?;
+        assert_eq!(numbers(&canonical["content"]), stored, "{kind:?}");
+        if stored.is_empty() {
+            let told = told(&received)?;
+            assert!(
+                (told.iter()).any(|one| one.starts_with("DiagnosticReport.basedOn[0]")),
+                "{told:?}"
+            );
+        }
+    }
     Ok(())
 }

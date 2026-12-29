@@ -284,6 +284,7 @@ mappings:
           with:
             fhir: "identifier"
             openehr: "items[at0063]"
+          mappingCode: "noPlacerNumber"
         - name: "orderType"
           unidirectional: "openEHR->fhir"
           manual:

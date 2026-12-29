@@ -277,6 +277,7 @@ mappings:
           with:
             fhir: "identifier"
             openehr: "items[at0063]"
+          mappingCode: "noPlacerNumber"
         - name: "orderType"
           unidirectional: "openEHR->fhir"
           manual:
@@ -285,8 +286,8 @@ mappings:
                 - path: "type"
                   value: "ServiceRequest"
 
-  # The one order the report names, by a reference alone, gives its own number, when it has one: at0063
-  # holds one number of one order, so several are told instead (#3693).
+  # The one order the report names, by a reference alone, gives the number of the laboratory, by its
+  # type `FILL` in HL7 v2-0203: at0063 is the number of the filler, so any other number is told (#3693, #3746).
   - name: "basedOnOrder"
     extension: "add"
     unidirectional: "fhir->openehr"
@@ -314,10 +315,7 @@ mappings:
                 with:
                   fhir: "$fhirRoot.identifier"
                   openehr: "$openehrRoot/items[at0063]"
-                fhirCondition:
-                  targetRoot: "$fhirRoot"
-                  targetAttribute: "identifier[1]"
-                  operator: "empty"
+                mappingCode: "fillerNumber"
 
   # NOTE: HL7 Europe Laboratory Report 2.1.0 gives DiagnosticReport-eu-lab effective[x] 0..1 and
   # Observation-resultslab-eu-lab effective[x] 1..1, so a report stating no time takes its results';

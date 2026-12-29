@@ -29,6 +29,7 @@ use crate::engine::identity;
 use crate::engine::kept::corrected::corrected;
 use crate::engine::kept::corrected::unfinished;
 use crate::engine::kept::labels;
+use crate::engine::kept::nameless;
 use crate::engine::kept::told;
 use crate::engine::kept::turned::Turned;
 use crate::engine::kept::turned::turned;
@@ -515,11 +516,13 @@ fn turned_in<'a, T>(
     run: &Outcome<T>,
     index: &WebTemplateIndex,
 ) -> Vec<Turned> {
-    unfit(document, entry, (run.arrived(), run.reads()), index).settle(turned(
+    let mut found = unfit(document, entry, (run.arrived(), run.reads()), index).settle(turned(
         document,
         entry,
         (run.arrived(), run.displaced()),
-    ))
+    ));
+    found.extend(nameless::orders(document, entry, run.arrived()));
+    found
 }
 
 /// Returns the loss of each security label of `bundle` and of the resources it

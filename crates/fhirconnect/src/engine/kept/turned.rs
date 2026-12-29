@@ -141,7 +141,7 @@ pub(super) struct Taken<'a> {
     /// The literal reference the run took it through, `None` for the one it mapped.
     pub(super) reference: Option<String>,
     /// Its place in the Bundle, when it is an entry the run reached.
-    entry: Option<usize>,
+    pub(super) entry: Option<usize>,
 }
 
 /// Returns `document`, the resource a run mapped, and each one the run reached: those
