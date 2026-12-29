@@ -2162,7 +2162,7 @@ Later messages about such a culture:
 | An organism taken back (`D`) without its antibiotics | It goes. The antibiotics stay, and each says that nobody knows its organism. The queue lists it as `organism-taken-back`. When the sub-ID comes back, it opens a new event |
 | "No growth" without a sub-ID that was final, and then an organism | Both stand, and the queue lists it as `organism-beside-final`. One that was not final keeps the report partial until the laboratory takes it back |
 | A culture without sub-IDs, and then one with them at another time (OBX-14, OBR-7), of the same tests | Both stand, with a warning (`W`) at each result, and the queue lists it as `organism-beside-earlier` with the earlier composition: the laboratory takes the earlier results back when the two are one: `D`, no sub-ID and the time they were sent with (OBX-14) |
-| A culture that gets sub-IDs, while an earlier result without one stands at another time and is not sent again | The culture is stored and the earlier result still stands, with a warning (`W`) and an entry `organism-beside-earlier`: the laboratory says whether it holds |
+| A culture that gets sub-IDs, while an earlier result that stands with no organism at another time is not sent again | The culture is stored and the earlier result still stands, with a warning (`W`) and an entry `organism-beside-earlier`: the laboratory says whether it holds |
 | A correction of one result of a test that stands twice without a sub-ID | Not made, and listed as `organism-unclear` or `withdrawal-unclear`. A message that names each of them, or takes the whole culture back, is carried out |
 
 What this does not do yet:

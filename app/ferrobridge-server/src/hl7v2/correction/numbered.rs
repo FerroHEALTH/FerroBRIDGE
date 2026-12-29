@@ -88,7 +88,8 @@ fn under_one(report: &Report, sent: &[&Unit]) -> Option<Vec<Digest>> {
     found.next().filter(|_| found.next().is_none())
 }
 
-/// Whether `stored` is a result without a sub-ID that a reader takes for one of the culture.
+/// Whether `stored` is a result that stands with no organism and that a reader takes for one of the
+/// culture. One that was sent alone can have a sub-ID.
 fn is_loose(stored: &Stored) -> bool {
     let is_untied = |block: &Block| block.tie == Tie::Unsaid;
     stored.block.as_ref().is_none_or(is_untied) && stored.finality != Finality::Absent
@@ -109,8 +110,8 @@ fn apart<'r>(
     })
 }
 
-/// Returns each report of `known` that stands [`apart`] and holds a result without a sub-ID,
-/// which reads as one of the culture although the message does not bring it.
+/// Returns each report of `known` that stands [`apart`] and holds a result beside no
+/// organism, without a sub-ID or sent alone, although the message does not bring it.
 fn left_alone<'r>(known: &'r [Report], asked: (&Digest, &Frame)) -> Vec<&'r Report> {
     let holds_one = |report: &&Report| report.results.iter().any(is_loose);
     apart(known, asked).filter(holds_one).collect()
@@ -466,7 +467,7 @@ mod tests {
     #[test]
     fn an_earlier_result_that_is_not_brought_is_found_where_it_stands_alone() {
         let oxacillin = [(OXA, "", "R")];
-        let numbered = [(OXA, "1", "R")];
+        let of_one = [(ORGANISM, "1", "E. coli"), (OXA, "1", "R")];
         with_order(SUNDAY, &lines(&FLAT, "F"), |order| {
             let time = order.units.first().and_then(|unit| unit.measured.clone());
             let said = Frame {
@@ -478,7 +479,12 @@ mod tests {
             };
             assert_eq!(1, found(&oxacillin, TUESDAY));
             assert_eq!(0, found(&oxacillin, MONDAY), "it is in the same report");
-            assert_eq!(0, found(&numbered, TUESDAY), "it names its organism");
+            assert_eq!(0, found(&of_one, TUESDAY), "it stands with its organism");
+            assert_eq!(
+                1,
+                found(&of_one[1..], TUESDAY),
+                "one that came alone stands with none, whatever its sub-ID"
+            );
         });
     }
 

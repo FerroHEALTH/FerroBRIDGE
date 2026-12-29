@@ -47,8 +47,8 @@ const STILL_STANDS: &str = "the record holds an earlier final result of this tes
 pub(super) const STANDS_ELSEWHERE: &str = "this result is stored under its organism, and the record holds an earlier result of this test without a sub-ID (OBX-4) in another report of this order, with another time or specimen: both stand: ask the laboratory whether the two are one, and let it take the earlier one back when they are, with OBX-11 D, no sub-ID and the time it was sent with (OBX-14)";
 
 /// What the sender and the failures queue are told of a culture that got sub-IDs, while a result it
-/// does not bring stands without one in another report.
-pub(super) const LEFT_ALONE: &str = "this culture has sub-IDs (OBX-4) now, and the record holds an earlier result of this order without one in another report, with another time or specimen, that this message does not bring: it still stands and names no organism: ask the laboratory whether it holds, and let it take that one back when it does not, with OBX-11 D, no sub-ID and the time it was sent with (OBX-14)";
+/// does not bring stands with no organism in another report.
+pub(super) const LEFT_ALONE: &str = "this culture has sub-IDs (OBX-4) now, and the record holds an earlier result of this order in another report, with another time or specimen, that this message does not bring: it still stands, and with no organism: ask the laboratory whether it holds, and let it take that one back when it does not, with OBX-11 D and the sub-ID (or none) and the time (OBX-14) it was sent with";
 
 /// Why nothing says which organism of a culture a result is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
