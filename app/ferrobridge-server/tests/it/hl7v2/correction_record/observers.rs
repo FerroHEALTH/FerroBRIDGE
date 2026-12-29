@@ -10,15 +10,19 @@
 
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::sync::Arc;
 
 use axum::body::Body;
+use ferrobridge_server::identity::ehr::Policy;
+use ferrobridge_server::identity::store::MemoryStore;
 use http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 
 use crate::operations::hl7v2_laboratory::nodes;
+use crate::support::{SOURCE_DOMAIN, pseudonym_of};
 
 use super::culture::{CIPRO, ORGANISM, OXA};
-use super::{CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM};
+use super::{CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, TEMPLATE};
 
 /// [`PANEL`] with its observer.
 const OBSERVED: Oru<'static> = Oru {
@@ -322,12 +326,14 @@ async fn an_update_over_fhir_leaves_the_observer_of_what_it_does_not_change()
     laboratory.accepted(OBSERVED).await?;
     let found = laboratory
         .read(&format!(
-            "DiagnosticReport?patient:identifier=urn:oid:2.999.1%7C{}",
-            PANEL.patient
+            "DiagnosticReport?patient=Patient/{}",
+            pseudonym_of(SOURCE_DOMAIN, PANEL.patient)
         ))
         .await?;
     let mut report = found["entry"][0]["resource"].clone();
-    let id = report["id"].as_str().ok_or("an id")?.to_owned();
+    let id = (report["id"].as_str())
+        .ok_or_else(|| format!("no report: {found}"))?
+        .to_owned();
     let mut contained = Vec::new();
     for (place, result) in (0..).zip(report["result"].as_array().ok_or("results")?) {
         let reference = result["reference"].as_str().ok_or("a reference")?;
@@ -361,5 +367,47 @@ async fn an_update_over_fhir_leaves_the_observer_of_what_it_does_not_change()
     let (provider, others) = laboratory.provided().await?;
     assert!(provider.is_some_and(|name| !name.contains("Olga")));
     assert_eq!(vec![String::from("Olga Observer")], others);
+    Ok(())
+}
+
+/// The shipped template as a site can change it: the entry of the results takes no provider.
+fn without_provider() -> String {
+    let entry = "<rm_type_name>OBSERVATION</rm_type_name>";
+    let (before, after) = TEMPLATE
+        .split_once(entry)
+        .expect("the template has an entry");
+    let (occurrences, rest) = after
+        .split_once("<node_id>at0000</node_id>")
+        .expect("the entry has its node id");
+    format!(
+        "{before}{entry}{occurrences}<node_id>at0000</node_id>\
+         <attributes xsi:type=\"C_SINGLE_ATTRIBUTE\">\
+         <rm_attribute_name>provider</rm_attribute_name>\
+         <existence><lower_included>true</lower_included><upper_included>true</upper_included>\
+         <lower_unbounded>false</lower_unbounded><upper_unbounded>false</upper_unbounded>\
+         <lower>0</lower><upper>0</upper></existence></attributes>{rest}"
+    )
+}
+
+/// A site whose template forbids `ENTRY.provider` hears which attribute the record refuses, and
+/// where it stands.
+#[tokio::test]
+async fn a_template_that_forbids_the_provider_is_named_in_the_refusal() -> Result<(), Box<dyn Error>>
+{
+    let map = Arc::new(MemoryStore::default());
+    let template = without_provider();
+    let opened = Laboratory::open_on(&template, Policy::CreateOnFirstWrite, map, None).await?;
+    let Some(laboratory) = opened else {
+        return Ok(());
+    };
+    laboratory.accepted(OBSERVED).await?;
+    let omar = Oru {
+        observer: OMAR,
+        ..CORRECTED
+    };
+    let (code, told) = laboratory.send(omar).await?;
+    assert_eq!("AE", code, "{told}");
+    assert!(told.contains("/provider"), "the place is told: {told}");
+    assert!(!told.contains("Omar"), "no person is named: {told}");
     Ok(())
 }

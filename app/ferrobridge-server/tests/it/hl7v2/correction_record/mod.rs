@@ -269,11 +269,22 @@ impl Laboratory {
         map: Arc<dyn Store>,
         failures: Option<Arc<Queue>>,
     ) -> Result<Option<Self>, Box<dyn Error>> {
+        Self::open_on(TEMPLATE, ehr_policy, map, failures).await
+    }
+
+    /// Starts what [`Laboratory::open_with`] starts, over a CDR that holds `template` in the
+    /// place of the shipped one.
+    async fn open_on(
+        template: &str,
+        ehr_policy: Policy,
+        map: Arc<dyn Store>,
+        failures: Option<Arc<Queue>>,
+    ) -> Result<Option<Self>, Box<dyn Error>> {
         if !containers::e2e_enabled() {
             return Ok(None);
         }
         let cdr = containers::cdr().await?;
-        crate::facade_e2e::upload_published(cdr.base_url(), TEMPLATE).await?;
+        crate::facade_e2e::upload_published(cdr.base_url(), template).await?;
         let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
         let set = programs::read_set(std::path::Path::new(MAPPING))?;
         let templates =
