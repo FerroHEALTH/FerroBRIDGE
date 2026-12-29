@@ -266,6 +266,27 @@ Between 0.0.44 and 0.0.47 a letter sent as text (OBX-2 `ED`, encoding `A`) was c
 unescaped `&` or `^`, without a warning. If a sender of yours uses that encoding, compare its
 letters with the source, and let it send the ones that end too early again.
 
+### FerroEHR 6.0.0-rc19 and an older bridge (0.0.48)
+
+Upgrade FerroBRIDGE to 0.0.48 together with FerroEHR 6.0.0-rc19, with every older replica stopped
+before FerroEHR starts. 0.0.47 beside 6.0.0-rc19 answers each request about a `Patient` with `503`, and
+each request that names a stored `Patient/<id>`, when `annex-x` is in `[mappings] shipped` and
+`[cdr] demographic` is on. It stores nothing wrongly, and it ends with 0.0.48. A site without the two
+is not concerned, and neither is HL7 v2. 0.0.48 takes the patient definition of
+6.0.0-rc17 and 6.0.0-rc18 as well.
+
+### A reference range in words (0.0.48)
+
+Between 0.0.44 and 0.0.47 a result over FHIR whose reference range is only a text was stored with that text
+as a bare comment. "Positive" with the comment "Negative" reads as a correction, and "Negative" was the
+normal range. 0.0.48 writes "Reference range: Negative". What is stored is not changed, and results
+over HL7 v2 are not concerned.
+
+To find them, look in the compositions of `KDS_Laborbericht` and `ferrobridge_laborbericht.v1.0.0` for a
+comment of a result (`at0003` of `openEHR-EHR-CLUSTER.laboratory_test_analyte.v1`) that holds only a
+value, such as "Negative" or "< 5". Compare it with the report that the laboratory sent, and send
+that report again to correct the record.
+
 ### More warnings and entries from HL7 v2 (0.0.48)
 
 The answer names each filled-in field of a stored segment that the record does not hold, unless

@@ -73,12 +73,12 @@ fn named(names: &[&str]) -> Result<Vec<Shipped>, Box<dyn Error>> {
 }
 
 /// Returns the templates the shipped sets called `names` map over.
-fn library(names: &[&str]) -> Result<Library, Box<dyn Error>> {
+pub(crate) fn library(names: &[&str]) -> Result<Library, Box<dyn Error>> {
     Ok(Library::of(&shipped::load(&named(names)?)?)?)
 }
 
 /// Returns a client of the CDR at `base`.
-fn client(base: &str) -> Result<CdrClient, Box<dyn Error>> {
+pub(crate) fn client(base: &str) -> Result<CdrClient, Box<dyn Error>> {
     Ok(CdrClient::new(&CdrConfig::new(base.parse()?))?)
 }
 
@@ -248,6 +248,13 @@ async fn mount_missing(cdr: &MockServer, id: &str, times: u64) {
 
 /// Mounts the operational template `text` on the read routes of `cdr`.
 async fn mount_adl2(cdr: &MockServer, id: &str, text: &str) -> Result<(), Box<dyn Error>> {
+    mount_served(cdr, id, served(text)?).await;
+    Ok(())
+}
+
+/// Mounts `body`, an operational template as the `adl2` route serves it, on the
+/// read routes of `cdr`.
+pub(crate) async fn mount_served(cdr: &MockServer, id: &str, body: String) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path(format!("/definition/template/adl1.4/{id}")))
         .respond_with(ResponseTemplate::new(404))
@@ -258,11 +265,10 @@ async fn mount_adl2(cdr: &MockServer, id: &str, text: &str) -> Result<(), Box<dy
         .respond_with(
             ResponseTemplate::new(200)
                 .insert_header("Content-Type", "application/json")
-                .set_body_string(served(text)?),
+                .set_body_string(body),
         )
         .mount(cdr)
         .await;
-    Ok(())
 }
 
 #[test]

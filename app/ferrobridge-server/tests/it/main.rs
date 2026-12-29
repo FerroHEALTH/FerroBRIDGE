@@ -75,6 +75,7 @@ mod several_dosages;
 mod several_studies;
 mod shipped_parties;
 mod shipped_sets;
+mod shipped_signature;
 mod shutdown;
 mod sources;
 mod store;

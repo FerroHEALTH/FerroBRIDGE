@@ -470,7 +470,10 @@ async fn a_range_in_words_reads_as_a_range_beside_the_limits_and_the_note()
         serde_json::json!([{ "text": "Synthetic remark" }]),
         read["note"]
     );
-    assert!(lost(group.context, group.resource).await?.is_empty());
+    assert_eq!(
+        Vec::<String>::new(),
+        lost(group.context, group.resource).await?
+    );
     Ok(())
 }
 

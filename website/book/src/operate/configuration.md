@@ -778,9 +778,10 @@ not end in such a version, such as `KDS_Laborbericht`, is read as it stands. So 
 each other OPT 1.4 template, except that `ferrobridge_laboratory_report.v1.1.0` reads and finds
 the records under its `v1.0.0`.
 
-A template the CDR already holds is never replaced. While one is missing,
-differs from the shipped one or is refused by the CDR, the mappings that need it
-wait and everything else runs:
+A template the CDR already holds is never replaced. One with the same definition, rules and
+code meanings as the shipped one is used as it is, whatever its terminology bindings,
+translations, annotations and descriptions. While one is missing, differs from the shipped one
+or is refused by the CDR, the mappings that need it wait and everything else runs:
 
 - A FHIR request that needs it gets `503`, and an HL7 v2 message the answer `AR`,
   so the sender sends it again. Nothing of it is stored.
@@ -934,12 +935,12 @@ and nothing is written under them.
 
 FerroEHR names the other EHR too, from 6.0.0-rc17 on. A lookup by subject answers one
 EHR and names each other one the caller may read in a `Link` header with
-`rel="related"`, and `GET {extensions}/ehr/{ehr_id}/subject` lists them in
-`other_ehrs`. After an undone merge that answer holds `under_review_since` until
-somebody decided whose the documents of that time are: show it to who opens the
-record. All three need FerroEHR's `[pix]`, by which it follows the merges of the
-patient index. Without it FerroEHR says nothing of another record. FerroBRIDGE reads
-none of them: it asks the patient index.
+`rel="related"`. After an undone merge `GET /ehr/{ehr_id}` answers with the header
+`ferroehr-notices: undone-merge=<since>`, from 6.0.0-rc19 on, until somebody decided
+whose the documents of that time are: show it to who opens the record. Both need
+FerroEHR's `[pix]`, by which it follows the merges of the patient index. Without it
+FerroEHR says nothing of another record. FerroBRIDGE reads neither: it asks the
+patient index.
 
 Upgrade in this order: FerroEHR to 6.0.0-rc17, then FerroBRIDGE to v0.0.44, and
 FerroPIX to v0.0.74 right after it. FerroBRIDGE up to v0.0.43 does not find a merged

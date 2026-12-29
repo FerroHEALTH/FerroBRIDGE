@@ -130,11 +130,13 @@ pub enum Error {
     },
     /// The CDR holds another template under the identifier of a shipped one.
     #[error(
-        "the CDR holds another template under the id `{template}` than the one this server ships, and a template is never replaced: take the set that maps it out of [mappings] shipped, or give the CDR the shipped template"
+        "the CDR holds another template under the id `{template}` than the one this server ships: {difference}. A template is never replaced: take the set that maps it out of [mappings] shipped, or give the CDR the shipped template"
     )]
     TemplateDiffers {
         /// The template identifier both carry.
         template: String,
+        /// Where the two differ first.
+        difference: shipped::signature::Difference,
     },
     /// The CDR refused to store a shipped template.
     #[error("the CDR did not take the shipped template `{template}`: it answered {upstream}")]
@@ -410,7 +412,7 @@ fn refused(refusal: Refusal, report: &str) -> Error {
         },
     }
 }
-/// Fetches the template `template` names from the CDR and builds its Web
+/// Fetches the template `template` names from the CDR, and returns it with its Web
 /// Template index.
 ///
 /// This is the one CDR template fetch at boot, which the operations lane and
@@ -423,15 +425,16 @@ fn refused(refusal: Refusal, report: &str) -> Error {
 /// template, [`Error::TemplateRefused`] with the upstream answer for a `400`,
 /// [`Error::TemplateFetch`] when the call reaches no documented answer, and
 /// [`Error::CdrTemplate`] when the template does not build a Web Template.
-pub async fn template_index(
+pub async fn held_template(
     client: &crate::cdr::CdrClient,
     template: &str,
-) -> Result<WebTemplateIndex, Error> {
+) -> Result<(TemplateSource, WebTemplateIndex), Error> {
     let source = fetch(client, template).await?;
-    WebTemplateIndex::build(&source).map_err(|error| Error::CdrTemplate {
+    let index = WebTemplateIndex::build(&source).map_err(|error| Error::CdrTemplate {
         template: template.to_owned(),
         source: Box::new(error),
-    })
+    })?;
+    Ok((source, index))
 }
 
 /// Fetches the template `template` names from the CDR.

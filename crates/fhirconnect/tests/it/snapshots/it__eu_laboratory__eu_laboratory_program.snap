@@ -459,6 +459,7 @@ program ferrobridge_eu_laboratory.context
               mapping comment from CLUSTER.laboratory_test_analyte.v1
                 fhir $resource.note.text -> Annotation.text primitive writable
                 openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0003] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt']/items[at0003]/value DV_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt, laborbericht/laborbefund/any_event/pro_laboranalyt/comment]
+                derived string
                 mappingCode noRangeInWords port . [DV_TEXT]
               mapping metaURL from ferrobridge_eu_laboratory_analyte
                 fhir $resource.meta -> Observation.meta complex writable
@@ -1030,6 +1031,7 @@ program ferrobridge_eu_laboratory.context
               mapping comment from CLUSTER.laboratory_test_analyte.v1
                 fhir $resource.note.text -> Annotation.text primitive writable
                 openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0003] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt']/items[at0003]/value DV_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt, laborbericht/laborbefund/any_event/pro_laboranalyt/comment]
+                derived string
                 unidirectional fhir->openehr
                 mappingCode noRangeInWords port . [DV_TEXT]
               mapping metaURL from ferrobridge_eu_laboratory_analyte
@@ -1401,6 +1403,7 @@ program ferrobridge_eu_laboratory.context
                   mapping comment from CLUSTER.laboratory_test_analyte.v1
                     fhir $resource.note.text -> Annotation.text primitive writable
                     openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0003] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt']/items[at0003]/value DV_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt, laborbericht/laborbefund/any_event/pro_laboranalyt/comment]
+                    derived string
                     unidirectional fhir->openehr
                     mappingCode noRangeInWords port . [DV_TEXT]
                   mapping metaURL from ferrobridge_eu_laboratory_analyte
@@ -1761,6 +1764,7 @@ program ferrobridge_eu_laboratory.context
               mapping comment from CLUSTER.laboratory_test_analyte.v1
                 fhir $resource.note.text -> Annotation.text primitive writable
                 openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0003] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt']/items[at0003]/value DV_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt, laborbericht/laborbefund/any_event/pro_laboranalyt/comment]
+                derived string
                 unidirectional openehr->fhir
                 mappingCode noRangeInWords port . [DV_TEXT]
               mapping metaURL from ferrobridge_eu_laboratory_analyte
@@ -2159,6 +2163,7 @@ program ferrobridge_eu_laboratory.context
                   mapping comment from CLUSTER.laboratory_test_analyte.v1
                     fhir $resource.note.text -> Annotation.text primitive writable
                     openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0003] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt']/items[at0003]/value DV_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt, laborbericht/laborbefund/any_event/pro_laboranalyt/comment]
+                    derived string
                     unidirectional openehr->fhir
                     mappingCode noRangeInWords port . [DV_TEXT]
                   mapping metaURL from ferrobridge_eu_laboratory_analyte

@@ -297,8 +297,8 @@ pub async fn cdr_templates(
             templates.serve_shipped(shipped);
             continue;
         }
-        let cause = match crate::mappings::template_index(client, &template).await {
-            Ok(index) => {
+        let cause = match crate::mappings::held_template(client, &template).await {
+            Ok((_, index)) => {
                 templates.entries.push(TemplateEntry {
                     id: template.clone(),
                     origin: TemplateOrigin::Cdr,
