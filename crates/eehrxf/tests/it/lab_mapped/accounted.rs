@@ -14,7 +14,6 @@
 use std::error::Error;
 
 use eehrxf::receive::ReceivedDocument;
-use eehrxf::receive::openehr::COMMENT_LEAD;
 use eehrxf::receive::openehr::DECLARATION;
 use openehr_mapping_core::composition::audit::FILLED_VALUE;
 use openehr_mapping_core::index::WebTemplateIndex;
@@ -29,6 +28,25 @@ use super::{
     settings,
 };
 
+/// What the template holds of no laboratory document: its header, and what repeats elsewhere.
+const HEADER: [&str; 15] = [
+    "Composition.author[0]",
+    "Composition.author[1]",
+    "Composition.date",
+    "Composition.extension[0]",
+    "Composition.identifier",
+    "Composition.status",
+    "Composition.title",
+    "Composition.type",
+    "DiagnosticReport.basedOn[0].type",
+    "DiagnosticReport.extension[0]",
+    "DiagnosticReport.identifier[0].system",
+    "DiagnosticReport.identifier[1]",
+    "Observation.category[0]",
+    "Bundle.identifier",
+    "Bundle.timestamp",
+];
+
 /// The element paths the run's outcome declares not carried into the
 /// composition, mapping the report `report` of the result `result`.
 #[expect(
@@ -42,7 +60,7 @@ fn not_carried(result: &Value, report: &Value) -> Result<Vec<String>, Box<dyn Er
         return Ok(Vec::new());
     };
     let outcome = serde_json::to_value(outcome)?;
-    Ok(outcome["issue"]
+    let paths = outcome["issue"]
         .as_array()
         .ok_or("the outcome's issues")?
         .iter()
@@ -53,8 +71,9 @@ fn not_carried(result: &Value, report: &Value) -> Result<Vec<String>, Box<dyn Er
                     text.starts_with("the element is carried into no structured element")
                 })
         })
-        .filter_map(|issue| issue["expression"][0].as_str().map(String::from))
-        .collect())
+        .filter_map(|issue| issue["expression"][0].as_str());
+    let left = crate::support::beside_the_header(paths, &HEADER)?;
+    Ok(left.into_iter().map(String::from).collect())
 }
 
 /// Returns the `DV_QUANTITY` of the canonical composition `value` whose
@@ -373,7 +392,8 @@ fn elements(
         .map(|(place, _)| format!("Bundle.entry[{place}]"))
         .collect();
     assert_eq!(entries, authors, "the authors, and no other entry");
-    Ok(elements)
+    let left = crate::support::beside_the_header(elements, &HEADER)?;
+    Ok(left)
 }
 
 // NOTE: RM Release 1.1.0, Common IM, FEEDER_AUDIT_DETAILS.other_details carries "any custom
@@ -464,14 +484,29 @@ fn a_reference_range_text_is_named_in_the_comment_the_reader_sees_and_the_compos
     };
     assert_eq!(comment["value"]["_type"], "DV_TEXT", "{comment}");
     let said = comment["value"]["value"].as_str().ok_or("the comment")?;
-    let said: Vec<&str> = (said.strip_prefix(COMMENT_LEAD).ok_or("the lead")?)
-        .split("; ")
+    crate::support::beside_the_header(crate::support::named_in(said)?, &HEADER)?;
+    let said: Vec<&str> = (said.lines())
+        .filter(|line| {
+            ["referenceRange", "a device: ", "a hospital, "]
+                .iter()
+                .any(|one| line.contains(one))
+        })
         .collect();
     let [range, device, organisation] = said.as_slice() else {
         return Err(format!("the range and the two authors: {said:?}").into());
     };
-    assert_eq!(*range, "Observation.referenceRange[0].text");
-    assert!(device.ends_with(" (Device: Synthetic gateway)"), "{device}");
+    assert!(
+        range.starts_with("referenceRange.text of a result or observation: "),
+        "{range}"
+    );
+    assert!(
+        range.ends_with(" [Observation.referenceRange[0].text]"),
+        "{range}"
+    );
+    assert!(
+        device.starts_with("a device: Synthetic gateway ["),
+        "{device}"
+    );
     assert!(
         organisation.ends_with(" (Organization: Synthetic operator)"),
         "{organisation}"

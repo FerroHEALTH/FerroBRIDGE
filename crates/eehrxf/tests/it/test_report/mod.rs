@@ -440,6 +440,36 @@ fn received(
     Ok(mapping.to_openehr(&document, &receive_settings())?)
 }
 
+/// What the template holds of no document about a test: its header, its other entries and the
+/// words of the laboratory guide that repeat the test.
+const HEADER: [&str; 16] = [
+    "Composition.author[0]",
+    "Composition.author[1]",
+    "Composition.category[0]",
+    "Composition.date",
+    "Composition.event[0]",
+    "Composition.extension[0]",
+    "Composition.extension[1]",
+    "Composition.identifier",
+    "Composition.section[0]",
+    "Composition.status",
+    "Composition.title",
+    "Composition.type",
+    "DiagnosticReport.category[0]",
+    "DiagnosticReport.extension[0]",
+    "DiagnosticReport.identifier[0]",
+    "Bundle.timestamp",
+];
+
+/// What `kept` does not carry beside the header of its document and the entries of its authors.
+fn left(kept: &ReceivedComposition) -> Result<Vec<&str>, Box<dyn Error>> {
+    let paths = kept.not_carried().iter().map(String::as_str);
+    let paths = crate::support::beside_the_header(paths, &HEADER)?;
+    Ok((paths.into_iter())
+        .filter(|path| !path.starts_with("Bundle.entry[") && *path != "Bundle.identifier")
+        .collect())
+}
+
 #[test]
 #[expect(
     clippy::disallowed_types,
@@ -521,20 +551,18 @@ fn the_received_report_carries_the_result_it_was_sent_with() -> Result<(), Box<d
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn a_fully_carried_report_has_no_comment_on_what_it_does_not_carry() -> Result<(), Box<dyn Error>> {
+fn a_fully_carried_report_names_the_header_of_its_document_alone() -> Result<(), Box<dyn Error>> {
     let composition = received(
         &mapping(SPIROMETRY_CONTEXT)?,
         SPIROMETRY_CONTEXT,
         &spirometry(),
         "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e204",
     )?;
-    assert!(
-        composition.not_carried().is_empty(),
-        "{:?}",
-        composition.not_carried()
-    );
+    assert_eq!(left(&composition)?, ["DiagnosticReport.code"]);
     let canonical: Value = serde_json::from_str(composition.composition())?;
-    assert!(comment(&canonical).is_none(), "{canonical}");
+    let comment = comment(&canonical).ok_or("the comment")?;
+    let named = crate::support::named_in(comment["value"]["value"].as_str().ok_or("words")?)?;
+    assert_eq!(named, composition.not_carried(), "{comment}");
     Ok(())
 }
 

@@ -168,34 +168,28 @@ fn an_element_the_composition_does_not_carry_is_named_in_its_comment() -> Result
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn a_report_that_loses_nothing_has_no_comment() -> Result<(), Box<dyn Error>> {
-    let document = ReceivedDocument::read(&noted()?)?;
-    let composition = mapping()?.to_openehr(&document, &settings())?;
-    assert!(
-        composition.not_carried().is_empty(),
-        "{:?}",
-        composition.not_carried()
-    );
+fn the_comment_and_the_audit_name_nothing_that_is_stored() -> Result<(), Box<dyn Error>> {
+    let composition = received(&noted()?)?;
+    for stored in [
+        "Condition.code",
+        "Condition.onset",
+        "Condition.note[0]",
+        "Encounter.period",
+    ] {
+        assert!(
+            !composition.not_carried().iter().any(|path| path == stored),
+            "{stored}: {:?}",
+            composition.not_carried()
+        );
+    }
     let canonical: Value = serde_json::from_str(composition.composition())?;
-    let comments = canonical["context"]["other_context"]["items"]
-        .as_array()
-        .map_or(0, |items| {
-            items
-                .iter()
-                .filter(|item| item["archetype_node_id"] == "at0.1")
-                .count()
-        });
-    assert_eq!(comments, 0, "{canonical}");
     let details = &canonical["feeder_audit"]["feeder_system_audit"]["other_details"];
-    assert_ne!(details["name"]["value"], DECLARATION, "{canonical}");
-    assert!(
-        details["items"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .all(|item| item["archetype_node_id"] == FILLED_VALUE),
-        "nothing is declared as not carried: {canonical}"
-    );
+    assert_eq!(details["name"]["value"], DECLARATION, "{canonical}");
+    let named: Vec<&str> = (details["items"].as_array().into_iter().flatten())
+        .filter(|item| item["archetype_node_id"] != FILLED_VALUE)
+        .filter_map(|item| item["name"]["value"].as_str())
+        .collect();
+    assert_eq!(named, composition.not_carried(), "{details}");
     Ok(())
 }
 

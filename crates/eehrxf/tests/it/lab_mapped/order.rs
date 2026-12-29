@@ -133,7 +133,7 @@ fn a_report_that_answers_two_orders_is_stored_and_each_order_is_told() -> Result
         .iter()
         .enumerate()
     {
-        let reference = format!("DiagnosticReport.basedOn[{place}].reference");
+        let reference = format!("DiagnosticReport.basedOn[{place}]");
         assert!(told.contains(&reference), "{number}: {told:?}");
     }
     Ok(())
@@ -150,7 +150,7 @@ fn a_report_that_names_an_order_outside_its_document_is_stored_and_the_order_tol
     assert_eq!(numbers(&canonical["content"]), Vec::<&str>::new());
     let told = told(&received)?;
     assert!(
-        told.contains(&String::from("DiagnosticReport.basedOn[0].reference")),
+        told.contains(&String::from("DiagnosticReport.basedOn[0]")),
         "{told:?}"
     );
     Ok(())

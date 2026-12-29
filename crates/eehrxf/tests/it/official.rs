@@ -159,6 +159,8 @@ fn told(received: &ReceivedComposition) -> Vec<Told> {
             let whole = text.is_some_and(|text| {
                 [
                     "carried into no structured element",
+                    "taken into no element of the composition",
+                    "the record does not hold this element",
                     "left out of the composition",
                     "holds no resource",
                 ]

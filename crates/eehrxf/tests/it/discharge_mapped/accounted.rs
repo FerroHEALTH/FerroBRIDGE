@@ -21,6 +21,21 @@ use serde_json::Value;
 
 use super::{composition, diagnosis, full_report, mapping, sent, settings};
 
+/// What the template holds of no discharge report: the header of the document and of its stay.
+pub(super) const HEADER: [&str; 11] = [
+    "Composition.category[0]",
+    "Composition.date",
+    "Composition.extension[0]",
+    "Composition.identifier",
+    "Composition.status",
+    "Composition.title",
+    "Composition.type",
+    "Encounter.class",
+    "Encounter.status",
+    "Bundle.identifier",
+    "Bundle.timestamp",
+];
+
 /// The issues of the run over the received `text`, each as its FHIRPath and
 /// its text.
 fn issues(text: &str) -> Result<Vec<(String, String)>, Box<dyn Error>> {
@@ -46,12 +61,21 @@ fn issues(text: &str) -> Result<Vec<(String, String)>, Box<dyn Error>> {
 }
 
 /// The element paths the issues of `issues` declare not carried.
-fn not_carried(issues: &[(String, String)]) -> Vec<&str> {
-    issues
+fn not_carried(issues: &[(String, String)]) -> Result<Vec<&str>, Box<dyn Error>> {
+    let paths = issues
         .iter()
         .filter(|(_, text)| text.starts_with("the element is carried into no structured element"))
-        .map(|(path, _)| path.as_str())
-        .collect()
+        .map(|(path, _)| path.as_str());
+    let mut left = crate::support::beside_the_header(paths, &HEADER)?;
+    left.sort_unstable();
+    Ok(left)
+}
+
+/// `paths` in order.
+fn sorted<'p>(paths: impl Iterator<Item = &'p str>) -> Vec<&'p str> {
+    let mut paths: Vec<&str> = paths.collect();
+    paths.sort_unstable();
+    paths
 }
 
 /// The index of the section of the sent document coded `code`.
@@ -127,18 +151,16 @@ fn a_hospital_course_and_a_severity_are_declared_not_carried() -> Result<(), Box
     expected.push(String::from("Composition.author[0]"));
     let issues = issues(&serde_json::to_string(&document)?)?;
     assert_eq!(
-        not_carried(&issues),
-        (expected.iter().map(String::as_str))
-            .chain([
-                "Condition.verificationStatus",
-                "Condition.severity",
-                "Condition.recordedDate",
-                "MedicationRequest.status",
-                "MedicationRequest.intent",
-                "MedicationRequest.authoredOn",
-                "MedicationRequest.requester",
-            ])
-            .collect::<Vec<_>>(),
+        not_carried(&issues)?,
+        sorted((expected.iter().map(String::as_str)).chain([
+            "Condition.verificationStatus",
+            "Condition.severity",
+            "Condition.recordedDate",
+            "MedicationRequest.status",
+            "MedicationRequest.intent",
+            "MedicationRequest.authoredOn",
+            "MedicationRequest.requester",
+        ])),
         "the hospital course once, each entry element the project does not read, and nothing \
          the project carries: {issues:?}"
     );
@@ -155,7 +177,7 @@ fn a_hospital_course_and_a_severity_are_declared_not_carried() -> Result<(), Box
     for code in ["11535-2", "10185-7", "75311-1"] {
         let mapped = format!("Composition.section[{}]", section(&document, code)?);
         assert!(
-            !not_carried(&issues).contains(&mapped.as_str()),
+            !not_carried(&issues)?.contains(&mapped.as_str()),
             "{code}: a section whose entries are carried is not declared"
         );
     }
@@ -178,10 +200,11 @@ fn a_section_whose_entries_are_carried_is_not_declared() -> Result<(), Box<dyn E
     expected.push(String::from("Composition.author[0]"));
     let issues = issues(&text)?;
     assert_eq!(
-        not_carried(&issues),
-        (expected.iter().map(String::as_str))
-            .chain(["Condition.recordedDate", "Condition.recordedDate"])
-            .collect::<Vec<_>>(),
+        not_carried(&issues)?,
+        sorted(
+            (expected.iter().map(String::as_str))
+                .chain(["Condition.recordedDate", "Condition.recordedDate"])
+        ),
         "{issues:?}"
     );
     Ok(())

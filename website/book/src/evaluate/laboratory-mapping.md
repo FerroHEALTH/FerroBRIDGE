@@ -292,14 +292,11 @@ request details (`protocol[at0004]/items[at0094]/items[at0063]`), which
 `KDS_Laborbericht` annotates with `DiagnosticReport.basedOn`, and comes
 back as a `Reference` to a `ServiceRequest`.
 
-The laboratory project accounts for `DiagnosticReport.basedOn`,
-`Observation.basedOn` and `Observation.referenceRange`
-(`LABORATORY.accounted()`). Each received instance of one that the run
-carries into no structured element is a `warning` issue in the
-composition's `OperationOutcome`, its `expression` the element's path: a
-range's `text`, the order a result answers, or an
+Each received element that the run carries into no structured element is a
+`warning` issue in the composition's `OperationOutcome`, its `expression`
+the element's path: the PDF of the report, a range's `text`, the order a result answers, or an
 order named by `reference` alone. The original document still holds them.
 The composition names the same elements twice: in its feeder audit, and in
 its Comment, which opens with `receive::openehr::COMMENT_LEAD` and lists
-each element by its FHIRPath, so a clinician reading the record sees what
+each element on a line of its own, in words and by its FHIRPath, so a clinician reading the record sees what
 the composition does not carry.

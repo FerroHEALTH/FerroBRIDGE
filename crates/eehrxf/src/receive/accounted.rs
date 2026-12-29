@@ -63,6 +63,9 @@ const OF_THE_PATIENT: &str = "the record is about the patient of its EHR, so wha
                               and does not change the patient index; the composition's original \
                               content keeps it";
 
+/// The extension that says why an element has no value.
+const ABSENT: &str = "http://hl7.org/fhir/StructureDefinition/data-absent-reason";
+
 /// The `IssueType` code of what is told and is no loss of the record.
 const INFORMATIONAL: &str = "informational";
 
@@ -195,7 +198,7 @@ impl Resolved<'_> {
             return;
         }
         let is_party = self.parties.contains(&index);
-        let order = order_of(kind, is_party);
+        let order = order_of(kind, is_party || self.is_a_tool(index));
         if !is_party && kind != "Composition" && self.read_in(index).is_empty() {
             let sections = listed.get(&index).map_or(&[][..], Vec::as_slice);
             let said = listed::to_the_sender(sections, resource)
@@ -283,6 +286,8 @@ impl Resolved<'_> {
                     narrative(member, path, read, &mut own);
                 }
                 "subject" | "patient" if self.is_of_the_patient(holder, member) => {}
+                "effective"
+                    if kind == "Observation" && self.is_the_time_of_a_report(key, member) => {}
                 // The stay of the document, which the context of the composition is about.
                 "encounter" | "context" if self.reaches_read(holder, member) => {}
                 _ if is_party && OF_A_PARTY.contains(&name) => {
@@ -297,6 +302,33 @@ impl Resolved<'_> {
                 left.push(path);
             }
         }
+    }
+
+    /// Whether the Device at `index` made something of the document, such as its author or the
+    /// analyser of a result, and is no implant of the patient.
+    fn is_a_tool(&self, index: usize) -> bool {
+        self.entries.iter().enumerate().any(|(holder, entry)| {
+            let Some(resource) = entry.resource else {
+                return false;
+            };
+            let kind = entry.resource_type();
+            ["author", "custodian", "performer", "device"]
+                .iter()
+                .filter(|name| **name != "device" || kind == Some("Observation"))
+                .filter_map(|name| resource.get(*name))
+                .flat_map(|held| held.as_array().unwrap_or(core::slice::from_ref(held)))
+                .any(|held| matches!(self.target(holder, held), Some(Target::Entry(at)) if at == index))
+        })
+    }
+
+    /// Whether `time`, the member `key` of a result, is the time of a report the run read, which
+    /// the event of the report holds for each of its results.
+    fn is_the_time_of_a_report(&self, key: &str, time: &Value) -> bool {
+        self.entries.iter().enumerate().any(|(index, entry)| {
+            entry.resource_type() == Some("DiagnosticReport")
+                && (entry.resource).is_some_and(|report| report.get(key) == Some(time))
+                && self.read_in(index).contains(&"DiagnosticReport.effective")
+        })
     }
 
     /// Whether `value`, the subject of the resource of the entry at `holder`, is the patient of
@@ -436,7 +468,7 @@ fn used(held: &Value, at: &str) -> Vec<String> {
 fn is_the_function(path: &str, resource: &Object) -> bool {
     let types = path
         .strip_prefix("Encounter.participant[")
-        .and_then(|rest| rest.strip_suffix("].type")?.parse::<usize>().ok())
+        .and_then(|rest| rest.strip_suffix("].type[0]")?.parse::<usize>().ok())
         .and_then(|place| {
             let doctor = resource.get("participant")?.as_array()?.get(place)?;
             doctor.get("type")?.as_array()
@@ -522,6 +554,44 @@ pub(super) fn of_the_patient(
     Some(declared)
 }
 
+/// Appends the path of each extension inside `value`, the element at `path` that a mapping read
+/// whole: a value of the record has no place for one, so none is carried unless it was read itself.
+fn extensions(
+    path: &str,
+    value: &Value,
+    held: Option<&'static TypeSchema>,
+    read: &[&str],
+    left: &mut Vec<String>,
+) {
+    match value {
+        Value::Object(members) => {
+            for (key, member) in members {
+                let (name, inner) = element_of(held, key);
+                let at = format!("{path}.{name}");
+                if !["extension", "modifierExtension"].contains(&name) {
+                    extensions(&at, member, inner, read, left);
+                    continue;
+                }
+                for (index, one) in member.as_array().unwrap_or_default().iter().enumerate() {
+                    let at = format!("{at}[{index}]");
+                    let is_read = read.iter().any(|reached| within(reached, &at));
+                    // The engine writes this one as the null flavour of the element.
+                    let is_absence = one.get("url").and_then(Value::as_str) == Some(ABSENT);
+                    if !is_read && !is_absence {
+                        left.push(at);
+                    }
+                }
+            }
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                extensions(&format!("{path}[{index}]"), item, held, read, left);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+    }
+}
+
 /// Appends the paths of the instance `value` at `path`, of the type `held`,
 /// that `read` leaves unreached.
 fn report(
@@ -532,6 +602,7 @@ fn report(
     left: &mut Vec<String>,
 ) {
     if read.iter().any(|reached| within(path, reached)) {
+        extensions(path, value, held, read, left);
         return;
     }
     if !read.iter().any(|reached| within(reached, path)) {

@@ -483,3 +483,27 @@ pub(crate) fn named_in(text: &str) -> Result<Vec<&str>, Box<dyn Error>> {
         })
         .collect()
 }
+
+/// `paths` without what a composition holds of no document: the elements of `header`, the title
+/// and the code of each section and the language of each resource.
+///
+/// An element of `header` that is not among `paths` fails, so each list asserted with it is exact.
+#[cfg(feature = "openehr")]
+pub(crate) fn beside_the_header<'p>(
+    paths: impl IntoIterator<Item = &'p str>,
+    header: &[&str],
+) -> Result<Vec<&'p str>, Box<dyn Error>> {
+    let paths: Vec<&str> = paths.into_iter().collect();
+    if let Some(missing) = header.iter().find(|one| !paths.contains(one)) {
+        return Err(format!("{missing} is not told: {paths:#?}").into());
+    }
+    let is_of_a_section = |path: &str| {
+        path.strip_prefix("Composition.section[")
+            .is_some_and(|rest| rest.ends_with("].title") || rest.ends_with("].code"))
+    };
+    Ok((paths.into_iter())
+        .filter(|path| {
+            !header.contains(path) && !is_of_a_section(path) && !path.ends_with(".language")
+        })
+        .collect())
+}

@@ -111,6 +111,14 @@ The `outcome` names the entry left out, and a canonical composition names it in 
 `FEEDER_AUDIT` beside the original Bundle. Nothing in the record then says that the
 patient has none. A patient summary is not taken in at all, whatever it holds.
 
+For a Bundle of the type `document`, the `outcome` names everything the composition
+does not carry, and the composition names it in its `FEEDER_AUDIT` and in its comment
+([what is not in the record](../evaluate/receiving-documents.md#what-is-not-in-the-record)).
+For any other Bundle it names the losses of the run alone.
+
+This operation stores nothing: you commit the composition it answers. `POST /fhir` takes a
+`transaction` or a `batch` and refuses a document.
+
 ## Query parameters
 
 `templateId`, `format` and `ehr_id` may travel in the query instead of the
@@ -150,8 +158,9 @@ answers the composition itself, with `Content-Type:
 application/openehr+json`. The media type is the one the chapter defines for
 openEHR canonical JSON, with the suffix ordering of RFC 6839 §4.
 
-The direct form has no `outcome`. When an entry has to be left out, a canonical
-composition names it itself; `format=flat` has no place for that and answers `422`.
+The direct form has no `outcome`. When something is not stored, a canonical
+composition names it itself. `format=flat` has no place for that and answers `422`, with
+everything it would lose: ask for `format=canonical`, or use `$toopenehr`.
 
 ## Discovering the operations
 

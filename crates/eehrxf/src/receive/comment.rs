@@ -137,9 +137,19 @@ fn words(one: &NotCarried, entries: &[Entry<'_>], listed: &Listed) -> String {
         return described(entry, entries, place, listed);
     }
     if entry.resource_type() == Some("Composition") {
-        let title = title(&one.path, entries);
-        let section = title.map_or_else(String::new, |title| format!(" \"{title}\""));
-        return format!("{}{section} of the document", element(&one.path));
+        let element = element(&one.path);
+        let Some(title) = title(&one.path, entries) else {
+            return format!("{element} of the document");
+        };
+        let inner: Vec<&str> = element
+            .split('.')
+            .filter(|step| *step != "section")
+            .collect();
+        return if inner.is_empty() {
+            format!("the section \"{title}\"")
+        } else {
+            format!("{} of the section \"{title}\"", inner.join("."))
+        };
     }
     format!(
         "{} of {}",

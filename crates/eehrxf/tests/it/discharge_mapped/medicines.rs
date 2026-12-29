@@ -93,7 +93,7 @@ fn a_medicine_not_to_be_given_is_left_out_and_named() -> Result<(), Box<dyn Erro
     let comment = composition["context"]["other_context"].to_string();
     assert!(
         comment.contains(&format!(
-            "{place} (left out whole for its MedicationRequest.doNotPerform)"
+            "left out whole for its MedicationRequest.doNotPerform [{place}]"
         )),
         "{comment}"
     );
@@ -618,7 +618,7 @@ fn a_letter_that_is_not_finished_says_so_and_a_withdrawn_one_is_refused()
         let named = received
             .not_carried()
             .contains(&String::from("Composition.status"));
-        assert_eq!(is_named, named, "{status}: {:?}", received.not_carried());
+        assert!(named, "{status}: {:?}", received.not_carried());
         let (comment, _) = read(&received)?;
         assert_eq!(
             is_named,

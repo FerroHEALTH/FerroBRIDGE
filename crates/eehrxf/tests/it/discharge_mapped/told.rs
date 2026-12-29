@@ -41,8 +41,14 @@ fn told(change: impl FnOnce(&mut Value), resources: Vec<Value>) -> Result<Said, 
     )?;
     let mut document: Value = serde_json::from_str(&text)?;
     change(&mut document);
+    let subject = patient(&document);
     let entries = document["entry"].as_array_mut().ok_or("the entries")?;
-    for (place, resource) in resources.into_iter().enumerate() {
+    for (place, mut resource) in resources.into_iter().enumerate() {
+        for name in ["patient", "subject"] {
+            if resource.get(name).is_some() {
+                resource[name] = subject.clone();
+            }
+        }
         entries.push(json!({"fullUrl": url(place), "resource": resource}));
     }
     let received =
@@ -75,16 +81,11 @@ fn line<'l>(lines: &'l [String], words: &str) -> Result<&'l str, Box<dyn Error>>
 }
 
 /// The resource of the type `kind` about the patient of the letter, with `members`.
-fn about(kind: &str, subject: &str, mut members: Value) -> Result<Value, Box<dyn Error>> {
-    let mapping = mapping()?;
-    let text = sent(
-        &mapping,
-        &composition(&[diagnosis()]),
-        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d1f0",
-    )?;
+fn about(kind: &str, subject: &str, mut members: Value) -> Value {
     members["resourceType"] = json!(kind);
-    members[subject] = patient(&serde_json::from_str(&text)?);
-    Ok(members)
+    // `told` writes the reference of the letter.
+    members[subject] = json!({});
+    members
 }
 
 #[test]
@@ -99,7 +100,7 @@ fn a_vaccination_that_was_not_given_is_never_named_without_that() -> Result<(), 
             "vaccineCode": {"text": "Synthetic MMR"},
             "occurrenceDateTime": "2026-10-01"
         }),
-    )?;
+    );
     let (lines, _) = told(|_| {}, vec![vaccination])?;
     let line = line(&lines, "Synthetic MMR")?;
     if line
@@ -123,7 +124,7 @@ fn a_refuted_allergy_is_named_as_refuted_and_a_bare_code_as_one() -> Result<(), 
             }]},
             "code": {"coding": [{"system": "http://snomed.info/sct", "code": "102261002"}]}
         }),
-    )?;
+    );
     let (lines, _) = told(|_| {}, vec![allergy])?;
     let line = line(&lines, "102261002")?;
     if line.starts_with(
@@ -141,12 +142,12 @@ fn an_allergy_stands_before_the_rest_and_a_doctor_behind_it() -> Result<(), Box<
         "AllergyIntolerance",
         "patient",
         json!({"id": "synthetic-allergy", "code": {"text": "Synthetic penicillin"}}),
-    )?;
+    );
     let result = about(
         "Observation",
         "subject",
         json!({"id": "synthetic-result", "status": "final", "code": {"text": "Synthetic result"}}),
-    )?;
+    );
     let doctor = json!({
         "resourceType": "Practitioner",
         "id": "synthetic-doctor",
@@ -218,7 +219,7 @@ fn a_medicine_inside_an_order_loses_no_element_in_silence() -> Result<(), Box<dy
             "intent": "order",
             "medicationReference": {"reference": "#inside"}
         }),
-    )?;
+    );
     let (_, issues) = told(
         |document| {
             if let Some(sections) = document["entry"][0]["resource"]["section"].as_array_mut() {
@@ -249,12 +250,22 @@ fn a_medicine_inside_an_order_loses_no_element_in_silence() -> Result<(), Box<dy
 fn a_diagnosis_without_an_id_is_not_told_as_missing() -> Result<(), Box<dyn Error>> {
     let (_, issues) = told(
         |document| {
+            let mut addresses = Vec::new();
             for entry in document["entry"].as_array_mut().into_iter().flatten() {
                 if entry["resource"]["resourceType"] == "Condition"
                     && let Some(resource) = entry["resource"].as_object_mut()
                 {
                     resource.remove("id");
+                    addresses.extend(entry["fullUrl"].as_str().map(str::to_owned));
                 }
+            }
+            // An address that ends in a type and an id names a resource with that id.
+            for address in addresses {
+                *document = document
+                    .to_string()
+                    .replace(&address, &url(8))
+                    .parse()
+                    .unwrap_or_default();
             }
         },
         Vec::new(),

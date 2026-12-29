@@ -59,14 +59,24 @@ fn a_doubt_comes_back_with_each_value_and_stays_the_same() -> Result<(), Box<dyn
             reversed()?,
             &["QTc interval global", "QRS axis", "Finding"][..],
             &["Synthetic limb leads reversed", "Synthetic repeat."][..],
-            &[][..],
+            &[
+                "DiagnosticReport.code",
+                "DiagnosticReport.text",
+                "Observation.category[0]",
+                "Observation.code",
+                "Observation.status",
+            ][..],
         ),
         (
             SPIROMETRY_CONTEXT,
             after_a_drug()?,
             &["FEV1", "FVC"],
             &["Post bronchodilator"],
-            &["DiagnosticReport.status"],
+            &[
+                "DiagnosticReport.status",
+                "Observation.category[0]",
+                "Observation.status",
+            ],
         ),
     ] {
         let notes: Vec<Value> = said
@@ -79,7 +89,7 @@ fn a_doubt_comes_back_with_each_value_and_stays_the_same() -> Result<(), Box<dyn
             "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e230",
         )?;
         let kept = taken(context, &first)?;
-        assert_eq!(kept.not_carried(), told, "{context}");
+        assert_eq!(super::left(&kept)?, told, "{context}");
         let second = document_of(
             context,
             &committed(kept.composition())?,
