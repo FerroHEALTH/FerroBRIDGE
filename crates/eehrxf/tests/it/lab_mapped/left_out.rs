@@ -309,3 +309,37 @@ fn of_two_specimens_the_unsatisfactory_one_alone_says_so() -> Result<(), Box<dyn
     }
     Ok(())
 }
+
+// R4 binds `Specimen.condition` to HL7 v2 table 0493 as extensible, so words alone are allowed,
+// and KDS_Laborbericht items[at0097] takes a coded text (#3732).
+#[test]
+fn a_condition_of_a_specimen_in_words_is_named_and_the_report_is_stored()
+-> Result<(), Box<dyn Error>> {
+    let words = json!({"text": "Synthetic words"});
+    let coded = condition("Synthetic haemolysis");
+    for (conditions, is_coded) in [
+        (json!([words]), false),
+        (json!([words, coded]), true),
+        (json!([coded, words]), true),
+    ] {
+        let mut bundle = with_a_specimen("available", false)?;
+        let place = specimen_at(&bundle)?;
+        bundle["entry"][place]["resource"]["condition"] = conditions.clone();
+        let (kept, content) =
+            stored(&bundle).map_err(|error| format!("{conditions}: {error:?}"))?;
+        assert!(content.contains(r#""magnitude":182"#), "{content}");
+        assert_eq!(
+            is_coded,
+            content.contains("Synthetic haemolysis"),
+            "a coded one is stored: {content}"
+        );
+        let at = format!("Bundle.entry[{place}]");
+        let is_named = |path: &String| path.starts_with(&at) && path.contains("condition");
+        assert!(
+            kept.not_carried().iter().any(is_named),
+            "{conditions}: {:?}",
+            kept.not_carried()
+        );
+    }
+    Ok(())
+}

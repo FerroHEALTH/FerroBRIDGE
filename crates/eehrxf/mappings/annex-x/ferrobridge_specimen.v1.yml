@@ -69,10 +69,16 @@ mappings:
       openehr: "$archetype/items[at0045]"
     mappingCode: "joinedTexts"
 
+  # NOTE: DV_CODED_TEXT.adoc, the node takes a code, so a condition in words alone is told as not
+  # stored (#3732).
   - name: "descriptionOfSpecimen"
     with:
       fhir: "$resource.condition"
       openehr: "$archetype/items[at0097]"
+    fhirCondition:
+      targetRoot: "$resource.condition"
+      targetAttribute: "coding.code"
+      operator: "not empty"
 
   - name: "identifierOfSpecimen"
     with:

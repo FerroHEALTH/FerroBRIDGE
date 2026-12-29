@@ -392,3 +392,40 @@ fn a_discharge_letter_that_is_not_finished_is_told_and_a_withdrawn_one_refused()
         "entered-in-error",
     )
 }
+
+/// The node of the template takes a code, and R4 lets the condition of a specimen be words
+/// (#3732).
+#[test]
+fn a_specimen_condition_in_words_is_told_and_the_report_is_mapped() -> Result<(), Box<dyn Error>> {
+    let with = |condition: Value| -> Result<Value, Box<dyn Error>> {
+        let mut bundle = example("Bundle-SimpleChemistryResultReport.json")?;
+        for entry in bundle["entry"].as_array_mut().ok_or("the entries")? {
+            if entry["resource"]["resourceType"] == "Specimen" {
+                entry["resource"]["condition"] = json!([condition]);
+            }
+        }
+        Ok(bundle)
+    };
+    let coded = json!({"coding": [{
+        "system": "http://terminology.hl7.org/CodeSystem/v2-0493",
+        "code": "HEM",
+        "display": "Hemolyzed"
+    }]});
+    for (condition, is_stored) in [(json!({"text": "Synthetic words"}), false), (coded, true)] {
+        for (way, run) in each_way(&with(condition)?)? {
+            let mapped =
+                run.map_err(|error| format!("{way}: {}", ferrohealth_server::run::chain(&error)))?;
+            assert_eq!(
+                is_stored,
+                mapped.composition.to_string().contains("Hemolyzed"),
+                "{way}"
+            );
+            let is_told = (mapped.warnings.iter()).any(|warning| {
+                let at = warning.location().fhir();
+                at.is_some_and(|at| at.starts_with("Specimen.condition"))
+            });
+            assert_eq!(!is_stored, is_told, "{way}: {:?}", mapped.warnings);
+        }
+    }
+    Ok(())
+}

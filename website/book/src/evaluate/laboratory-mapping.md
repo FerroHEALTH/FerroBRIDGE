@@ -155,7 +155,8 @@ of its report. The answer and the comment of the record name `Observation.effect
 original content keeps the period.
 
 The status of a specimen is stored beside its type (`items[at0041]`), so a reader sees that a
-result was measured in an `unsatisfactory` one, with its `condition` and its `note`. A specimen
+result was measured in an `unsatisfactory` one, with its `condition` and its `note`. The place of
+the condition takes a code, so one in words alone is named as not stored. A specimen
 `entered-in-error` is left out and named, and the results stay.
 
 Of several `identifier`s the first one that is not `old` or `temp` is stored,
