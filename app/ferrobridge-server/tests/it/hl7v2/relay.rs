@@ -58,6 +58,9 @@ const FACILITIES: &str = "urn:oid:2.999.1";
 /// The issuer of the device identifiers a device sender's results name.
 const DEVICES: &str = "urn:oid:2.999.9";
 
+/// The profile of the shipped allergy set.
+const ALLERGY: &str = "http://hl7.eu/fhir/base/StructureDefinition/allergyIntolerance-eu-core";
+
 /// The scopes the bridge's token carries: every composition, the templates
 /// and every query (SMART on openEHR, `system/` resource scopes).
 const SCOPES: &str = "system/composition-*.cruds system/template-*.cr system/aql-*.s";
@@ -271,7 +274,11 @@ async fn served(
         );
         let mut source = serde_json::json!({
             "routes": routes,
-            "profiles": { "Observation": super::PROFILE, "Encounter": stored::PROFILE },
+            "profiles": {
+                "Observation": super::PROFILE,
+                "Encounter": stored::PROFILE,
+                "AllergyIntolerance": ALLERGY,
+            },
             "patient_domains": [super::PATIENTS],
             "facility_identifier_issuer": FACILITIES,
         });
