@@ -189,6 +189,128 @@ async fn a_new_remark_of_the_laboratory_stands_beside_the_note_of_a_client()
     Ok(())
 }
 
+/// The result of the laboratory with its first value, analysed again under another observer
+/// (OBX-16, OBX-19), is no other result.
+#[tokio::test]
+async fn a_final_result_of_another_observer_leaves_what_a_client_wrote()
+-> Result<(), Box<dyn Error>> {
+    let change = |result: &mut Value| result["valueQuantity"]["value"] = json!(4.5);
+    let Some(laboratory) = Laboratory::open_edited(OBSERVED, change).await? else {
+        return Ok(());
+    };
+    let (code, ack) = laboratory
+        .send(Oru {
+            observer: "OBS-2^Observer^Otto^^^^^^NORTHLAB",
+            ..next(&[(POTASSIUM, "5.4", "F")], "F")
+        })
+        .await?;
+    assert_eq!("AA", code, "{ack}");
+    let stands = laboratory.as_stored().await?;
+    assert!(
+        stands.contains("\"magnitude\":4.5") && !stands.contains("\"magnitude\":5.4"),
+        "{ack} {stands}"
+    );
+    assert!(ack.contains(CHANGED), "the sender is told: {ack}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_final_result_that_confirms_a_changed_value_leaves_the_note_beside_it()
+-> Result<(), Box<dyn Error>> {
+    let edit = |result: &mut Value| {
+        result["valueQuantity"]["value"] = json!(4.5);
+        annotate(result);
+    };
+    let Some(laboratory) = Laboratory::open_edited(OBSERVED, edit).await? else {
+        return Ok(());
+    };
+    let (code, ack) = laboratory
+        .send(next(&[(POTASSIUM, "4.5", "F")], "F"))
+        .await?;
+    assert_eq!("AA", code, "{ack}");
+    let stands = laboratory.as_stored().await?;
+    assert!(stands.contains("4.5"), "{stands}");
+    assert!(stands.contains(NOTE), "{ack} {stands}");
+    Ok(())
+}
+
+/// HL7 v2.5.1 §2.5.3: an empty field says nothing of what stands.
+#[tokio::test]
+async fn a_new_remark_leaves_the_flag_and_the_range_that_the_message_leaves_empty()
+-> Result<(), Box<dyn Error>> {
+    let edit = |result: &mut Value| {
+        flag(result);
+        let limit = |value: f64| {
+            json!({"value": value, "unit": "mmol/L", "system": "http://unitsofmeasure.org",
+                "code": "mmol/L"})
+        };
+        result["referenceRange"] = json!([{"low": limit(3.25), "high": limit(5.25)}]);
+    };
+    let Some(laboratory) = Laboratory::open_edited(OBSERVED, edit).await? else {
+        return Ok(());
+    };
+    let before = laboratory.as_stored().await?;
+    for theirs in ["Critical high", "3.25", "5.25"] {
+        assert!(before.contains(theirs), "{theirs}: {before}");
+    }
+    let (code, ack) = laboratory
+        .send(Oru {
+            comment: REMARK,
+            ..next(&[(POTASSIUM, "5.4", "F")], "F")
+        })
+        .await?;
+    assert_eq!("AA", code, "{ack}");
+    let stands = laboratory.as_stored().await?;
+    for kept in ["Critical high", "3.25", "5.25", REMARK] {
+        assert!(stands.contains(kept), "{kept}: {ack} {stands}");
+    }
+    assert!(ack.contains(CHANGED), "the sender is told: {ack}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_flag_of_the_laboratory_takes_the_place_of_that_of_a_client() -> Result<(), Box<dyn Error>>
+{
+    let edit = |result: &mut Value| {
+        flag(result);
+        annotate(result);
+    };
+    let Some(laboratory) = Laboratory::open_edited(OBSERVED, edit).await? else {
+        return Ok(());
+    };
+    let message = next(&[(POTASSIUM, "5.4", "F")], "F").message();
+    let flagged = message.replace("|mmol/L|||||F|", "|mmol/L||H|||F|");
+    assert_ne!(message, flagged, "the message has a flag");
+    let ack = laboratory.answered(&flagged).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    let stands = laboratory.as_stored().await?;
+    assert!(!stands.contains("Critical high"), "{ack} {stands}");
+    assert!(stands.contains(NOTE), "{stands}");
+    assert!(ack.contains(CHANGED), "the sender is told: {ack}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_correction_of_the_range_alone_takes_the_place_of_a_change() -> Result<(), Box<dyn Error>>
+{
+    let change = |result: &mut Value| result["valueQuantity"]["value"] = json!(4.5);
+    let Some(laboratory) = Laboratory::open_edited(OBSERVED, change).await? else {
+        return Ok(());
+    };
+    let message = next(&[(POTASSIUM, "5.4", "C")], "C").message();
+    let ranged = message.replace("|mmol/L|||||C|", "|mmol/L|3.25-5.25||||C|");
+    assert_ne!(message, ranged, "the message has a range");
+    let ack = laboratory.answered(&ranged).await?;
+    assert!(ack.contains("MSA|AA|"), "{ack}");
+    let stands = laboratory.as_stored().await?;
+    assert!(
+        stands.contains("5.25") && !stands.contains("\"magnitude\":4.5"),
+        "{stands}"
+    );
+    assert!(ack.contains(CHANGED), "the sender is told: {ack}");
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_correction_of_the_only_result_of_a_report_takes_the_place_of_a_change()
 -> Result<(), Box<dyn Error>> {

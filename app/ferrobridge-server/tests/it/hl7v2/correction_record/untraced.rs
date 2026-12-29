@@ -16,7 +16,7 @@ use super::observers::OBSERVED;
 use super::{CHLORIDE, Laboratory, Oru, POTASSIUM, SODIUM};
 
 /// What the sender is told of a result the bridge cannot follow.
-const UNTRACED: &str = "cannot tell whether somebody else changed this result";
+pub(super) const UNTRACED: &str = "cannot tell whether somebody else changed this result";
 
 /// The whole panel as the laboratory first reported it.
 const PANEL_AGAIN: [(&str, &str, &str); 2] = [(POTASSIUM, "5.4", "C"), (SODIUM, "140", "C")];
@@ -33,7 +33,7 @@ const fn next<'a>(results: &'a [(&'a str, &'a str, &'a str)], status: &'a str) -
 }
 
 /// Changes the number 5.4 below `value` to 4.5.
-fn change(value: &mut Value) {
+pub(super) fn change(value: &mut Value) {
     match value {
         Value::Array(items) => items.iter_mut().for_each(change),
         Value::Object(members) => {
