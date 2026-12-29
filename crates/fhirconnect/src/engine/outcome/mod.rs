@@ -579,6 +579,18 @@ pub enum Loss {
         /// What went out of the record: the name a note calls the value by, or the element.
         about: String,
     },
+    /// What the record held of the thing the entry was about, which a read shows, when the update
+    /// makes the entry about another thing and does not send the element the loss is located at.
+    LeftBehind {
+        /// What went out of the record.
+        about: String,
+    },
+    /// What belonged to the thing the entry was about, which the update sends back for another
+    /// one.
+    OfAnother {
+        /// What is stored again.
+        about: String,
+    },
     /// What the record held and no read shows, which an update took the place of or took out
     /// with what it belonged to.
     Unseen {
@@ -627,6 +639,16 @@ impl Loss {
         match *self {
             Self::Unseen { ref about } => Some(about),
             _ => None,
+        }
+    }
+
+    /// Returns the name of what an update took out of the record, whether a read showed it or not,
+    /// `None` for any other loss.
+    #[must_use]
+    pub fn no_longer_held(&self) -> Option<&str> {
+        match *self {
+            Self::LeftOut { ref about } | Self::LeftBehind { ref about } => Some(about),
+            _ => self.taken_out(),
         }
     }
 }

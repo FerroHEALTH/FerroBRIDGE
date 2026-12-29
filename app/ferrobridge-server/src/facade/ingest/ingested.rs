@@ -101,10 +101,14 @@ impl Committed {
     }
 }
 
+/// Whether `loss` is of the day the entry was last updated.
+pub(crate) fn is_day_of_update(loss: &Warning) -> bool {
+    loss.location().openehr().is_some_and(is_last_updated)
+}
+
 /// Returns the names in `losses` that [`Committed::taken_out`] gives.
 fn names_taken_out(losses: &[Warning]) -> BTreeSet<&str> {
-    let is_told = |one: &&Warning| !one.location().openehr().is_some_and(is_last_updated);
-    let told = losses.iter().filter(is_told);
+    let told = losses.iter().filter(|one| !is_day_of_update(one));
     told.filter_map(|one| one.loss().taken_out()).collect()
 }
 

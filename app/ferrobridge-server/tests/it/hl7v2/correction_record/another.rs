@@ -11,7 +11,7 @@ use std::error::Error;
 use openehr_mapping_core::composition::filled::Stated;
 use serde_json::{Value, json};
 
-use super::{CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, analyte, segments};
+use super::{CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, analyte};
 
 impl Laboratory {
     /// Stores the one report again as the application `other.system` would,
@@ -69,14 +69,15 @@ async fn a_final_result_replaces_the_preliminary_one_another_application_stored(
 }
 
 #[tokio::test]
-async fn who_ordered_a_final_result_takes_no_stated_author_away() -> Result<(), Box<dyn Error>> {
+async fn a_stated_author_does_not_stand_for_a_final_value_they_did_not_report()
+-> Result<(), Box<dyn Error>> {
     replaced("").await
 }
 
 /// Stores a preliminary result of `observer` (OBX-16), has another application
 /// store it again and sends the final one, whose author is `observer` when it
-/// names one. The ordering provider (OBR-16), whom both messages name, states no
-/// author.
+/// names one. Without one it is the ordering provider (OBR-16), whom both messages name and
+/// who states no author.
 async fn replaced(observer: &str) -> Result<(), Box<dyn Error>> {
     let Some(laboratory) = Laboratory::open().await? else {
         return Ok(());
@@ -108,30 +109,16 @@ async fn replaced(observer: &str) -> Result<(), Box<dyn Error>> {
         .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
         .await?;
     let report = &rows[0][0];
-    if observer.is_empty() {
-        assert_eq!(
-            Some("Invented Author"),
-            report["composer"]["name"].as_str(),
-            "the message states no author, so the stated one stays: {report}"
-        );
-        assert!(
-            segments(&ack, "ERR").iter().any(|error| {
-                error.contains("|W|")
-                    && error.contains("not stored from this one")
-                    && error.contains("composer")
-            }),
-            "the sender is told that who ordered it is not the author: {ack}"
-        );
-    } else {
-        assert_eq!(
-            author, report["composer"],
-            "the author is the one the message names"
-        );
-    }
-    assert!(
-        Stated::of(report).value().get("composer").is_some(),
-        "the author is a stated one: {report}"
+    assert_eq!(
+        author, report["composer"],
+        "the final value has the author its own message gives it"
     );
+    assert_eq!(
+        !observer.is_empty(),
+        Stated::of(report).value().get("composer").is_some(),
+        "who ordered it is no stated author, and an observer is: {report}"
+    );
+    assert!(!ack.contains("composer"), "nobody is left out: {ack}");
     assert_eq!(
         Some("NORTHLAB"),
         place["name"].as_str(),

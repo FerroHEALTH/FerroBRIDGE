@@ -16,6 +16,7 @@ use fhirconnect::engine::kept::settled::alike;
 use fhirconnect::engine::kept::settled::member;
 use http::StatusCode;
 use openehr_mapping_core::index::matching::node_id_matches;
+use openehr_rm::v1_2::paths::RmPath;
 use serde_json::Value as Json;
 
 use super::super::mapped::own_element;
@@ -39,6 +40,9 @@ use crate::facade::outcome::IssueType;
 
 /// The class of an order, which an `INSTRUCTION` is about (openEHR RM EHR IM).
 const ACTIVITY: &str = "ACTIVITY";
+
+/// The element of a result that holds its values where it has several (R4 `Observation.component`).
+const COMPONENT: &str = ".component";
 
 /// The terminology of the codes an archetype defines itself.
 const LOCAL: &str = "local";
@@ -354,6 +358,36 @@ impl<'a> Merge<'a> {
         elements.all(|other| other == Some(first)).then_some(first)
     }
 
+    /// Whether `one`, one of `sent`, stands for `stood`, the node at `at`: it is of the same node of
+    /// the template, or says the same element where the update sends none of that node, as when one
+    /// value becomes several.
+    pub(super) fn is_place_of(
+        &self,
+        sent: &[Json],
+        (one, stood): (&Json, &Json),
+        at: &str,
+    ) -> bool {
+        self.is_alike(one, stood, at)
+            || (!sent.iter().any(|sent| self.is_alike(sent, stood, at))
+                && self.is_of_one_element(one, stood, at))
+    }
+
+    /// Whether `one` says the same element of the resource as `stood`, the node at `at`. A template
+    /// can name one value and one of several differently, and give one id to siblings that say
+    /// different things, such as the range and the comment of a result, so the rows that write them
+    /// decide.
+    pub(super) fn is_of_one_element(&self, one: &Json, stood: &Json, at: &str) -> bool {
+        if self.is_alike(one, stood, at) {
+            return true;
+        }
+        let from = |node: &Json| {
+            let name = node.pointer("/name/value").and_then(Json::as_str);
+            written_from(&self.mapped.named, at, name)
+        };
+        let is_at = node_id_matches(node_id(stood), node_id(one));
+        is_at && !from(stood).is_disjoint(&from(one))
+    }
+
     /// Returns the path, from the node at `at` on, of the first text its definition requires:
     /// the name of the thing, such as the diagnosis, the substance or the device. `None` for a
     /// node that requires none. The time tells one event from another, and an entry of orders
@@ -384,6 +418,22 @@ impl<'a> Merge<'a> {
             is_required.then(|| below.to_owned())
         })
     }
+}
+
+/// Returns the elements of the resource that `rows` write the node `name` at `at` from. An element
+/// of a component of a result is that of the result, which has either.
+fn written_from(rows: &[(RmPath, String)], at: &str, name: Option<&str>) -> BTreeSet<String> {
+    let Some(last) = at.split('/').skip(1).count().checked_sub(1) else {
+        return BTreeSet::new();
+    };
+    let rows = rows.iter().filter(|(path, _)| {
+        let named = path.segments.get(last);
+        let named = named.map(|step| step.predicate.name_value.as_deref());
+        named.is_some_and(|named| named.is_none() || named == name)
+            && rest_of(&unnamed(&path.to_string()), at).is_some()
+    });
+    let elements = rows.map(|(_, element)| element.replacen(COMPONENT, "", 1));
+    elements.filter(|element| element.contains('.')).collect()
 }
 
 /// Returns the items of the list `element` of `resource`, none for one that is not there, and
@@ -428,7 +478,73 @@ fn given<'v>(parts: &mut [Part<'v>], items: Option<&'v [Value]>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::plain;
+    use openehr_rm::v1_2::paths::RmPath;
+    use serde_json::{Value as Json, json};
+
+    use super::super::nodes::Lists;
+    use super::{plain, written_from};
+
+    /// The node of an analyte that holds its elements.
+    const ANALYTE: &str = "/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]";
+
+    /// The rows of a result: its value, one of several, its range and its comment.
+    fn rows() -> Vec<(RmPath, String)> {
+        let rows = [
+            ("at0001", "Analyte result", "Observation.value"),
+            ("at0001", "One of several", "Observation.component"),
+            ("at0001", "One of several", "Observation.component.value"),
+            (
+                "at0003",
+                "Reference range",
+                "Observation.referenceRange.text",
+            ),
+            ("at0003", "Comment", "Observation.note.text"),
+        ];
+        let rows = rows.map(|(id, name, element)| {
+            let path = format!("{ANALYTE}/items[{id} and name/value='{name}']");
+            (path.parse().expect("the path reads"), element.to_owned())
+        });
+        rows.to_vec()
+    }
+
+    /// Returns the element `id` with the name `name`, and a value when `is_valued`.
+    fn element((id, name): (&str, &str), is_valued: bool) -> Json {
+        let value = is_valued.then(|| json!({ "_type": "DV_TEXT", "value": "Invented" }));
+        json!({ "_type": "ELEMENT", "archetype_node_id": id,
+            "name": { "_type": "DV_TEXT", "value": name }, "value": value })
+    }
+
+    #[test]
+    fn one_value_and_one_of_several_are_one_element_and_a_range_and_a_comment_are_two() {
+        let of = |id: &str, name: &str| {
+            written_from(&rows(), &format!("{ANALYTE}/items[{id}]"), Some(name))
+        };
+        let (one, several) = (
+            of("at0001", "Analyte result"),
+            of("at0001", "One of several"),
+        );
+        assert!(!one.is_disjoint(&several), "{one:?} and {several:?}");
+        let (range, comment) = (of("at0003", "Reference range"), of("at0003", "Comment"));
+        assert!(!range.is_empty() && !comment.is_empty());
+        assert!(range.is_disjoint(&comment), "{range:?} and {comment:?}");
+    }
+
+    #[test]
+    fn filling_a_sibling_of_another_meaning_takes_no_value_out() {
+        let (range, comment) = (("at0003", "Reference range"), ("at0003", "Comment"));
+        let at = format!("{ANALYTE}/items[at0003]");
+        let stands = [element(range, true), element(comment, false)];
+        let of = |node: &Json| written_from(&rows(), &at, node["name"]["value"].as_str());
+        let is_range = |node: &Json| !of(node).is_disjoint(&of(&stands[0]));
+        for (sent, is_filled) in [(comment, false), (range, true)] {
+            let sent = [element(sent, true)];
+            let lists = Lists {
+                stands: &stands,
+                sent: &sent,
+            };
+            assert_eq!(is_filled, lists.is_filled(is_range), "{sent:?}");
+        }
+    }
 
     #[test]
     fn capitals_spaces_and_punctuation_tell_no_two_things_apart() {

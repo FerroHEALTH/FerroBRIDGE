@@ -67,6 +67,9 @@ pub struct Compared {
     pub same: bool,
     /// What becomes of the remarks on the report that stand.
     pub remarked: Option<Remarked>,
+    /// Whether the stated author of what stands is not the one of the composition, since who
+    /// ordered the test fills in (`authored`).
+    pub gives_way: bool,
     /// What the message leaves apart between the files of the report and its results.
     pub files: Option<Told>,
     /// What the composition that stands keeps as it was sent.
@@ -99,11 +102,15 @@ pub(super) fn compared(
         !apart(&stood, &told) && !apart(&told, &stood)
     };
     let remarked = became(standing, merged, said);
+    let is_stated = |one: &Stated<'_>| one.value().get(COMPOSER).is_some();
+    let gives_way = is_stated(&stood) && !is_stated(&Stated::of(merged)) && !is_by_its_system(said);
+    let names_nobody = told.value().get(COMPOSER).is_none() && is_by_its_system(said);
     let said = leaves(said);
     let beside = |held: &Value| -> BTreeSet<String> {
         let held = leaves(held);
         said.iter()
             .filter(|(leaf, _)| leaf.1 != instant && !held.contains_key(*leaf))
+            .filter(|(_, name)| !names_nobody || *name != COMPOSER)
             .map(|(_, name)| name.clone())
             .collect()
     };
@@ -115,9 +122,18 @@ pub(super) fn compared(
         new,
         same,
         remarked,
+        gives_way,
         files: None,
         original: original(standing),
     }
+}
+
+/// Whether the composer of `said` is the system the message came from, which fills in for one
+/// that the message does not name, so it is nothing the message says.
+pub(super) fn is_by_its_system(said: &Value) -> bool {
+    let composer = said.pointer("/composer/name").and_then(Value::as_str);
+    let system = said.pointer("/feeder_audit/originating_system_audit/system_id");
+    composer.is_some() && composer == system.and_then(Value::as_str)
 }
 
 /// Returns what `composition` keeps as it was sent, the `DV_PARSABLE` of its
@@ -454,6 +470,31 @@ mod tests {
             });
         }
         assert_eq!(Vec::<String>::new(), unkept(&stands, &said));
+    }
+
+    #[test]
+    fn the_system_that_fills_in_for_a_clinician_is_never_told_as_left_out() {
+        let by = |number: &str, composer: &str, is_stated: bool| {
+            let mut one = composition(number, "WARD-1", &[element("at0005", "5.4")]);
+            one["composer"] = json!({"_type": "PARTY_IDENTIFIED", "name": composer});
+            one["feeder_audit"]["originating_system_audit"] = json!({"system_id": "LAB"});
+            if !is_stated {
+                one["feeder_audit"]["feeder_system_item_ids"] =
+                    json!([{"id": "/composer", "type": "defaulted"}]);
+            }
+            one
+        };
+        let stands = by("ORU-1", "Dana Doctor", false);
+        assert_eq!(
+            Vec::<String>::new(),
+            unkept(&stands, &by("ORU-2", "LAB", false)),
+            "the message names nobody"
+        );
+        assert_eq!(
+            vec!["composer"],
+            unkept(&stands, &by("ORU-2", "Eva Doctor", false)),
+            "the message names another person"
+        );
     }
 
     #[test]

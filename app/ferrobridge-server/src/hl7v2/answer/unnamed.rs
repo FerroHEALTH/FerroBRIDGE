@@ -1,0 +1,135 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What the sender is told of results that name no clinician, and of a message the CDR
+//! refuses while it names none.
+
+use ferrobridge_hl7v2::ack::{Error, Severity};
+use ferrobridge_hl7v2::parse::ErrorCode;
+use http::StatusCode;
+
+use super::tally::Tally;
+use super::{Settled, left_aside};
+
+/// What the sender is told of results that are stored and name no clinician.
+pub(in crate::hl7v2) const UNNAMED: &str = "no clinician is named for these results (OBR-32, OBX-16, ORC-12, OBR-16 or EVN-5). A new report, and one that gets a new value from them, has the system that sent it (MSH-3) in the place of its author and shows no author. The version before keeps its author";
+
+/// What the sender is told of a report whose stated author gives way to who ordered the test.
+pub(super) const GIVES_WAY: &str = "this message brings a new value and names who ordered the test, and no interpreter (OBR-32) or observer (OBX-16). So who ordered it fills the place of the earlier author in the new version of this report, and is no stated author. The version before keeps its author";
+
+/// What the sender of such results is told when the CDR refuses them, before [`REMEDY`].
+const REFUSED: &str = "no clinician is named for these results, and the clinical data repository did not take the message. It can ask for one: send the responsible observer (OBX-16) or the ordering provider (OBR-16) with a number and the authority that gave it";
+
+/// What a site does so that the CDR takes a message that names no clinician.
+pub(super) const REMEDY: &str = "or let the sending system stand as the author. That needs two settings together: the right to store what a system registers in the repository (in FerroEHR a `commit_composition` grant with the origin `device`), and after it `device_identifier_issuer` in the source of this sender, with the issuer of that grant. Until then the same message is refused again. What the repository answered follows";
+
+/// Whether the CDR refused the message of `settled` as one that names no clinician can be: for
+/// its content, or since the bridge may not store it (`403`).
+// NOTE: no specification governs this: our own design; FerroEHR answers `403` to a composition
+// that is no act of a device when the client has no grant to relay the acts of persons.
+pub(super) fn can_lack_an_author(settled: &Settled) -> bool {
+    let Settled::Refused(refused) = settled else {
+        return false;
+    };
+    let lacking = [
+        StatusCode::BAD_REQUEST,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        StatusCode::FORBIDDEN,
+    ];
+    (refused.upstream()).is_some_and(|status| lacking.contains(&status))
+}
+
+/// Returns the reason a message that names no clinician and was refused for it enters the
+/// failures queue with, `None` for any other.
+pub(in crate::hl7v2) fn reason(
+    settled: &Settled,
+    tally: &Tally,
+) -> Option<(&'static str, &'static str)> {
+    let names_nobody = tally.is_unattended || !tally.unnamed.is_empty();
+    (names_nobody && can_lack_an_author(settled)).then_some((
+        "clinician-not-named",
+        "the message names no clinician and the clinical data repository did not take it: let the sender name one, or let the sending system stand as the author, with the grant for it in the repository and `device_identifier_issuer` in the source. Then send the message again",
+    ))
+}
+
+/// Returns the warning beside an `AA` for the results in `tally` that name no clinician, once
+/// for the message.
+pub(in crate::hl7v2) fn warned(tally: &Tally) -> Option<Error> {
+    let places = &tally.unnamed;
+    (!places.is_empty()).then(|| left_aside(places.clone(), UNNAMED))
+}
+
+/// Returns the error of a message with such results that the CDR refused
+/// ([`can_lack_an_author`]), `None` for any other.
+pub(in crate::hl7v2) fn refused(settled: &Settled, tally: &Tally) -> Option<Error> {
+    (!tally.unnamed.is_empty() && can_lack_an_author(settled)).then(|| Error {
+        severity: Severity::Error,
+        locations: tally.unnamed.clone(),
+        code: ErrorCode::RequiredFieldMissing,
+        text: format!("{REFUSED}, {REMEDY}"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrobridge_hl7v2::ack::Severity;
+    use ferrobridge_hl7v2::parse::Location;
+    use http::StatusCode;
+
+    use super::{reason, warned};
+    use crate::facade::ingest::Refused;
+    use crate::facade::outcome::{Issue, IssueType};
+    use crate::hl7v2::answer::Settled;
+    use crate::hl7v2::answer::tally::Tally;
+
+    /// A message the CDR refused with `status`.
+    fn answered(status: StatusCode) -> Settled {
+        let issues = vec![Issue::error(IssueType::Invalid)];
+        Settled::Refused(Refused::of(status, issues).with_upstream(Some(status)))
+    }
+
+    /// The tally of a message whose second order names nobody.
+    fn unnamed() -> Tally {
+        Tally {
+            unnamed: vec![Location::segment("OBR", 2).with_field(16)],
+            ..Tally::default()
+        }
+    }
+
+    #[test]
+    fn results_the_cdr_refuses_name_the_clinician_they_lack_and_both_settings() {
+        for status in [
+            StatusCode::BAD_REQUEST,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            StatusCode::FORBIDDEN,
+        ] {
+            let settled = answered(status);
+            let error = super::refused(&settled, &unnamed()).expect("an error");
+            assert_eq!(Severity::Error, error.severity);
+            let places: Vec<String> = error.locations.iter().map(|at| at.erl('^')).collect();
+            assert_eq!(vec!["OBR^2^16"], places);
+            for named in ["`device_identifier_issuer`", "`commit_composition`"] {
+                assert!(error.text.contains(named), "{status}: {}", error.text);
+            }
+            let (code, _) = reason(&settled, &unnamed()).expect("a reason");
+            assert_eq!("clinician-not-named", code);
+        }
+    }
+
+    #[test]
+    fn a_cdr_that_is_down_asks_for_no_clinician() {
+        for status in [StatusCode::SERVICE_UNAVAILABLE, StatusCode::UNAUTHORIZED] {
+            let settled = answered(status);
+            assert!(super::refused(&settled, &unnamed()).is_none(), "{status}");
+            assert!(reason(&settled, &unnamed()).is_none(), "{status}");
+        }
+    }
+
+    #[test]
+    fn results_that_all_name_somebody_are_told_nothing() {
+        assert!(warned(&Tally::default()).is_none());
+        let settled = answered(StatusCode::FORBIDDEN);
+        assert!(super::refused(&settled, &Tally::default()).is_none());
+        assert!(reason(&settled, &Tally::default()).is_none());
+    }
+}

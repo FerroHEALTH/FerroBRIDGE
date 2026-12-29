@@ -206,11 +206,7 @@ async fn a_status_stated_of_a_refuted_illness_is_the_one_once_it_is_confirmed()
         .await?;
         let read = searched(&answered.committed().await?).await?;
         let status = &read["clinicalStatus"]["coding"][0]["code"];
-        assert!(
-            status.is_null() || status == "active",
-            "{}: the old status is not back: {read}",
-            part.2
-        );
+        assert_eq!("active", status, "{}: {read}", part.2);
     }
     Ok(())
 }

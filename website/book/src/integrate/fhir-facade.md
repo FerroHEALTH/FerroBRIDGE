@@ -330,8 +330,9 @@ one number, so compare `system` and `value`.
 Coming in, a `MedicationStatement.basedOn` gives the order its number only when its `type` is
 `MedicationRequest`. One that names a care plan, or does not say what it names, is not stored, and the
 answer says so. An update that leaves `basedOn` out takes the number out of the record, and the answer names
-it with `Prefer: return=OperationOutcome`: send `basedOn` back as you read it. A `uid` that comes back is
-not stored as a number.
+it ([What an update tells](#what-an-update-tells)): send `basedOn` back as you read it. When the update names another medicine, send
+the number of the order that one is of, or none. The old number with another medicine is stored, and the
+answer asks to check it. A `uid` that comes back is not stored as a number.
 
 A client that keeps medicines by id finds what became of one as follows. Search for the medicines of
 the patient again, and compare by `id`:
@@ -562,6 +563,26 @@ date goes with it: alone it would read as an illness that is over. The answer na
 `abatementDateTime` replaces the date. FHIR has no element for the occurrence, so
 correct that one in the CDR.
 
+### What an update tells
+
+An update can take something out of the record that you did not mean to remove, or leave something in
+it that you could not see. The answer names what no read shows, the number in `basedOn` and a status with
+its date, and never a value. It does not name every other element that you leave out, such as a reason or
+a route: an update replaces the resource, so send back what has to stay. The names stand here:
+
+| You ask for | Where the names stand |
+|---|---|
+| nothing, or `Prefer: return=representation` | in a `note` of the resource in the answer: "FerroBRIDGE: this update took out of the record: number of the order. The version before it still holds what went." |
+| `Prefer: return=OperationOutcome`, or an entry of a `transaction` | an issue for each, with the element in `expression` |
+| `Prefer: return=minimal` | nowhere, since the answer has no body |
+
+A second note says what the record still holds and a read does not show, or shows in words alone, so that
+a person can check it. A third one says that the update names another medicine and brings back the number
+of the order of the one before: it is stored as you sent it. Each has the time of the update. These
+notes stand in the answer to the update alone: no read gives them, and one that you send back is not
+stored as a comment. A resource without a `note`, such as a `DiagnosticReport`, tells it with
+`Prefer: return=OperationOutcome` alone, so ask for that when you update a report.
+
 ### When FHIR has no form for a value
 
 A record can hold a value that the element of FHIR cannot say. It can be of another kind, such as a
@@ -587,8 +608,9 @@ resource that comes back, so it is never stored as a comment.
 An update never takes such a value out of the record by what it leaves out. When it sends the
 `dataAbsentReason` back, another reason or none, the value stays. When it sends another value, that
 one takes its place. Of a result with several values, one that no read shows goes once the update sends
-as many values as the result had. With fewer it stays, since nobody can tell which one was meant. The
-answer names what went and what stays when the client asks for it with `Prefer: return=OperationOutcome`.
+as many values as the result had. With fewer it stays, since nobody can tell which one was meant. Only the
+values count: a new comment or a new range takes no value out. The answer names what went and what stays
+([What an update tells](#what-an-update-tells)).
 Update a report that came in over HL7 v2 with its results contained in it: a transaction that has them as
 entries of their own is answered `422`, and nothing changes. The same answer comes where the template
 requires a value for each result, as KDS_Laborbericht does: FerroBRIDGE checks what you send before it puts the old value back
@@ -944,9 +966,11 @@ resource has to name them. A create without a requester is stored and not refuse
 has an element for the author, the outcome of the write and of `$validate` holds an informational
 issue that names it, says that nobody stated it and that the resource can name it.
 
-The responsible observer an HL7 v2 message names (OBX-16) is stated, and is answered, and so is the
+The interpreter (OBR-32) or else the responsible observer (OBX-16) of a report that an HL7 v2 message
+names is stated, and is answered, and so is the
 ordering provider (ORC-12, OBR-16) of a message without results. The ordering provider of a result,
-the operator who keyed in the event (EVN-5) and a device that sends its own results are not
+the operator who keyed in the event (EVN-5), a device that sends its own results and the system that
+stands in when a result or a visit names nobody are not
 ([HL7 v2](../operate/hl7v2-face.md)).
 
 A received laboratory report is stored with the author it names as its composer. Of a person and
@@ -1051,17 +1075,18 @@ of the caller never replaces the place of care; a mapping or an HL7 v2 message
 that names one does. Who made the update is in the commit audit.
 
 What the entry itself holds and no read shows stays where it stood while it is still true, such as
-the cause of a diagnosis that another application stored. Each element that goes is named in the
-answer with `Prefer: return=OperationOutcome`, and by name and version in the log at `warn`. The
-version before still holds it. A resource that is sent back as it was read changes none of it, and the
-answer then says nothing of it.
+the cause of a diagnosis that another application stored, or the structured directions it recorded in
+a slot that the template keeps open. Each element that goes is named in the answer
+([What an update tells](#what-an-update-tells)), and by name, place and version in the log at `warn`.
+The version before still holds it. A resource that is sent back as it was read changes none of it, and
+the answer then says nothing of it.
 
 | The update | What happens to what a read does not show |
 |---|---|
 | changes something else in the entry | it stays, and one line of the answer names all of it, so that a person can check that it is still true |
 | takes a part out, such as a reaction | it goes with that part |
-| makes the entry about something else, such as another diagnosis or another medicine | it goes: what was said of the one is not said of the other |
-| gives a new dosage | the old amount of a day, the directions for a machine, the specific directions and the reason for the dose go |
+| makes the entry about something else, such as another diagnosis or another medicine | it goes, its links to other entries and its number in another system too: what was said of the one is not said of the other |
+| gives a new dosage | the old amount of a day, the directions for a machine, the specific directions, the structured dose and timing (`therapeutic_direction.v1` and what specialises it), the timing of the activity and the reason for the dose go |
 | gives another status, or leaves it out | every part of the status that stood goes with it, such as "active" beside a recurrence |
 | changes anything | the day the entry was last updated goes. The day of its next review stays |
 

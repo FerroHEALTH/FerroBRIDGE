@@ -16,7 +16,7 @@ use super::Unread;
 use crate::facade::engine::entry::same;
 
 /// The members of a node that say nothing a read shows of what the node is about.
-const APART: [&str; 5] = ["uid", "links", "feeder_audit", "archetype_details", "name"];
+pub(super) const APART: [&str; 5] = ["uid", "links", "feeder_audit", "archetype_details", "name"];
 
 /// The class `node` states, empty for one that states none.
 pub(super) fn class(node: &Json) -> &str {
@@ -200,6 +200,32 @@ pub(super) fn rest_of<'p>(path: &'p str, at: &str) -> Option<&'p str> {
     Some(rest)
 }
 
+/// Returns `path` with each archetype in it named by its concept alone, without what a
+/// specialisation adds behind a `-` (AM Release-2.x, Identification, §Archetype identifiers).
+pub(super) fn general(path: &str) -> String {
+    let steps = path.split('[').map(|step| {
+        let (id, below) = step.split_once(']').unwrap_or((step, ""));
+        let parts = id.strip_prefix("openEHR-").and_then(|_| {
+            let (class, rest) = id.split_once('.')?;
+            let (concept, version) = rest.split_once('.')?;
+            let concept = concept.split('-').next().unwrap_or_default();
+            Some(format!("{class}.{concept}.{version}]{below}"))
+        });
+        parts.unwrap_or_else(|| step.to_owned())
+    });
+    steps.collect::<Vec<_>>().join("[")
+}
+
+/// Returns `stood` under the name of `there`, whose place it takes: the name says whether the
+/// value is the only one or one of several.
+pub(super) fn under_name_of(there: &Json, stood: &Json) -> Json {
+    let mut node = stood.clone();
+    if let (Some(members), Some(name)) = (node.as_object_mut(), there.get("name")) {
+        members.insert(String::from("name"), name.clone());
+    }
+    node
+}
+
 /// Whether `node` is an element that holds a value.
 fn has_value(node: &Json) -> bool {
     class(node) == "ELEMENT" && node.get("value").is_some_and(|value| !value.is_null())
@@ -248,16 +274,12 @@ impl Lists<'_> {
         })
     }
 
-    /// Whether as many elements with a value are in `sent` at the node of `stood` as in `stands`,
-    /// so the update has filled every place there. A template can name one value and one of several
-    /// differently, so the names say nothing here.
-    pub(super) fn is_filled(self, stood: &Json) -> bool {
+    /// Whether as many of the elements `is_counted` holds of have a value in `sent` as in `stands`,
+    /// so the update has filled every place there.
+    pub(super) fn is_filled(self, is_counted: impl Fn(&Json) -> bool) -> bool {
         let valued = |list: &[Json]| {
-            let at_node = |one: &&Json| node_id_matches(node_id(stood), node_id(one));
-            list.iter()
-                .filter(at_node)
-                .filter(|one| has_value(one))
-                .count()
+            let counted = list.iter().filter(|one| is_counted(one));
+            counted.filter(|one| has_value(one)).count()
         };
         valued(self.sent) >= valued(self.stands)
     }
@@ -265,5 +287,22 @@ impl Lists<'_> {
     /// Whether `one` says something none of those that stand says.
     fn is_new(self, one: &Json) -> bool {
         !self.stands.iter().any(|held| same(held, one))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::general;
+
+    #[test]
+    fn a_specialised_archetype_is_named_by_its_concept() {
+        let path = "/content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items";
+        assert_eq!(
+            format!("{path}[openEHR-EHR-CLUSTER.therapeutic_direction.v1]/items[at0067]"),
+            general(&format!(
+                "{path}[openEHR-EHR-CLUSTER.therapeutic_direction-one-two.v1]/items[at0067]"
+            ))
+        );
+        assert_eq!("/protocol[at0005.1]", general("/protocol[at0005.1]"));
     }
 }

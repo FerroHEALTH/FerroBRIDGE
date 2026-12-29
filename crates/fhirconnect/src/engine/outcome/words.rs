@@ -9,6 +9,9 @@ use super::Loss;
 use super::SkipReason;
 use super::Warning;
 
+/// What [`Loss::NotStored`] says.
+const NOT_STORED: &str = "the record does not hold this element, and it is stored without it";
+
 /// What [`Loss::Contradicted`] says.
 const CONTRADICTED: &str = "the status of the document and the one of its report contradict each other: the record holds the one that claims less or says that the report was changed, and does not hold this one";
 
@@ -80,9 +83,7 @@ impl fmt::Display for Loss {
                 "the record holds more than this resource says: {}",
                 standing.beside_words()
             ),
-            Self::NotStored => {
-                f.write_str("the record does not hold this element, and it is stored without it")
-            }
+            Self::NotStored => f.write_str(NOT_STORED),
             Self::Unlinked(ref entry) => fmt::Display::fmt(entry, f),
             Self::Contradicted => f.write_str(CONTRADICTED),
             Self::Corrected => f.write_str(CORRECTED),
@@ -100,6 +101,14 @@ impl fmt::Display for Loss {
             Self::LeftOut { ref about } => write!(
                 f,
                 "the update leaves this element out, so the {about} is no longer in the record: send the element to keep it"
+            ),
+            Self::LeftBehind { ref about } => write!(
+                f,
+                "the update is about something else than the entry was, so the {about} that belonged to it is no longer in the record: the version before still holds it"
+            ),
+            Self::OfAnother { ref about } => write!(
+                f,
+                "the update is about something else than the entry was, and sends the {about} that belonged to it: it is stored as sent, so check that it belongs to what is named now"
             ),
             Self::Unseen { ref about } => write!(
                 f,

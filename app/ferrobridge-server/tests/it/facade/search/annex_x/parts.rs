@@ -430,7 +430,7 @@ async fn two_reactions_that_may_each_be_the_changed_one_are_refused() -> Result<
 
 /// Returns a stored diagnosis that holds `items` beside its own, and `Last updated` when
 /// `is_dated`.
-async fn diagnosis(
+pub(super) async fn diagnosis(
     items: &[Value],
     is_dated: bool,
 ) -> Result<(Harness, Value, Group), Box<dyn Error>> {

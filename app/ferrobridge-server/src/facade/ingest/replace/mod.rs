@@ -268,6 +268,37 @@ fn next(
     Ok(Next::Shared(replaced))
 }
 
+/// Returns the entry of `standing` that `revision` names.
+///
+/// # Errors
+///
+/// Returns a `404` when `standing` no longer holds it, or when it is about somebody else than
+/// the patient or is no resource of the mapping.
+fn target_of(
+    program: &Loaded,
+    standing: &CanonicalComposition,
+    revision: &Revision<'_>,
+) -> Result<Entry, Refused> {
+    let path = revision.entry_path;
+    let target = engine::entry::entry_named(program.program(), program.index(), standing, path)?
+        .ok_or_else(|| {
+            Refused::new(
+                StatusCode::NOT_FOUND,
+                Issue::error(IssueType::NotFound).diagnosing(format!(
+                    "the composition version {} no longer holds the entry the resource names",
+                    revision.preceding.value()
+                )),
+            )
+        })?;
+    if !target.is_about_patient() {
+        return Err(about_another("the resource to update"));
+    }
+    if !target.is_admitted() {
+        return Err(unadmitted(&target, standing, revision));
+    }
+    Ok(target)
+}
+
 /// Returns the refusal of an update of `target`, an entry of the version `standing` of
 /// `revision` that the program does not map: a result of a report names where it is read.
 fn unadmitted(target: &Entry, standing: &CanonicalComposition, revision: &Revision<'_>) -> Refused {
@@ -315,27 +346,7 @@ impl Ingest<'_> {
         sent: Sent<'_>,
     ) -> Result<Replaced, Refused> {
         let standing = canonical_of(revision.standing, sent.built)?;
-        let target = engine::entry::entry_named(
-            program.program(),
-            program.index(),
-            &standing,
-            revision.entry_path,
-        )?
-        .ok_or_else(|| {
-            Refused::new(
-                StatusCode::NOT_FOUND,
-                Issue::error(IssueType::NotFound).diagnosing(format!(
-                    "the composition version {} no longer holds the entry the resource names",
-                    revision.preceding.value()
-                )),
-            )
-        })?;
-        if !target.is_about_patient() {
-            return Err(about_another("the resource to update"));
-        }
-        if !target.is_admitted() {
-            return Err(unadmitted(&target, &standing, revision));
-        }
+        let target = target_of(program, &standing, revision)?;
         super::several::refuse(program, &target, &standing)?;
         super::several::refuse_left_out(
             program,
@@ -362,7 +373,14 @@ impl Ingest<'_> {
             None => None,
         };
         let mut told = replaced.unwrap_or_default();
-        told.extend(named::left_out(program, (&standing, &target), read, sent));
+        let is_another = whole.as_ref().is_some_and(|whole| whole.is_another);
+        let left_out = (sent, is_another);
+        told.extend(named::left_out(
+            program,
+            (&standing, &target),
+            read,
+            left_out,
+        ));
         let (whole, stands) = whole.map_or_default(|whole| {
             told.extend(whole.told);
             (Some(whole.built), whole.stands)
@@ -465,8 +483,9 @@ impl Ingest<'_> {
     /// row of `mapped` writes the author, it is not sent. Where none does, an
     /// HL7 v2 message can state the author itself, which is then none of the values
     /// filled in. Who sends a write over FHIR, and who a message names for another
-    /// reason, such as who ordered a test, take the place only of an author nobody
-    /// stated ([`unauthored`]), and the commit audit names who sent it. The place of care is the one an HL7 v2 message names;
+    /// reason, such as who ordered a test, take the place only of the bridge itself
+    /// ([`unauthored`]), and the commit audit names who sent it. A message that changes a
+    /// result is another matter ([`super::authored`]). The place of care is the one an HL7 v2 message names;
     /// who registers a write over FHIR is no place of care. Nor is
     /// the sender of a message, so where `place_filled` says that nothing else named
     /// one, the place the record states stays.
@@ -492,11 +511,9 @@ impl Ingest<'_> {
 }
 
 /// Logs what of `told` the next version of the composition `revision` names does not hold any
-/// more, by name and never by value: the answer says it only to a client that asks for it.
+/// more, by name and place and never by value.
 fn logged(revision: &Revision<'_>, told: &[Warning]) {
-    let gone: Vec<&str> = (told.iter())
-        .filter_map(|warning| warning.loss().taken_out())
-        .collect();
+    let gone = no_longer_held(told);
     if !gone.is_empty() {
         tracing::warn!(
             version = revision.preceding.value(),
@@ -504,6 +521,17 @@ fn logged(revision: &Revision<'_>, told: &[Warning]) {
             "an update replaced this version, which holds more than the one after it"
         );
     }
+}
+
+/// Returns the name of each value in `told` that is no longer in the record, with the element of
+/// the resource it belonged to.
+fn no_longer_held(told: &[Warning]) -> Vec<String> {
+    let names = told.iter().filter_map(|warning| {
+        let about = warning.loss().no_longer_held()?;
+        let at = warning.location().fhir();
+        Some(at.map_or_else(|| about.to_owned(), |at| format!("{about} ({at})")))
+    });
+    names.collect()
 }
 
 /// Refuses an update that makes the analyte or the specimen named `path` another
@@ -619,8 +647,9 @@ fn part(target: &Entry, standing: &CanonicalComposition) -> bool {
 
 /// Whether nobody stated the author of `composition`: the bridge filled it in
 /// and named itself.
-// NOTE: no specification governs this: our own design; a caller and who ordered a test are
-// filled in too, and each stays until somebody states an author, so the name counts too.
+// NOTE: no specification governs this: our own design; a caller, who ordered a test and the
+// system that sent a result are filled in too, and each stays until somebody states an author, so
+// the name counts too.
 fn unauthored(composition: &CanonicalComposition) -> bool {
     names_bridge(composition) && defaulted(composition).contains(COMPOSER)
 }
@@ -652,4 +681,36 @@ fn without_uid(composition: &CanonicalComposition) -> CanonicalComposition {
         members.remove("uid");
     }
     CanonicalComposition::new(value, composition.template_id(), composition.generation())
+}
+
+#[cfg(test)]
+mod tests {
+    use fhirconnect::engine::outcome::{Location, Loss, Warning};
+
+    use super::no_longer_held;
+
+    #[test]
+    fn the_log_names_what_went_by_its_place() {
+        let about = String::from("number of the order");
+        let at = || Location::default().with_fhir("MedicationStatement.basedOn");
+        let went = [
+            Loss::LeftOut {
+                about: about.clone(),
+            },
+            Loss::LeftBehind {
+                about: about.clone(),
+            },
+            Loss::Unseen {
+                about: about.clone(),
+            },
+        ];
+        for loss in went {
+            assert_eq!(
+                vec!["number of the order (MedicationStatement.basedOn)"],
+                no_longer_held(&[Warning::new(loss, at())])
+            );
+        }
+        let stays = Warning::new(Loss::StillHeld { about }, at());
+        assert!(no_longer_held(&[stays]).is_empty(), "it is still there");
+    }
 }
