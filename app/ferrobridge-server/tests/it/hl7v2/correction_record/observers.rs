@@ -25,7 +25,7 @@ use super::culture::{CIPRO, ORGANISM, OXA};
 use super::{CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, TEMPLATE};
 
 /// [`PANEL`] with its observer.
-const OBSERVED: Oru<'static> = Oru {
+pub(super) const OBSERVED: Oru<'static> = Oru {
     observer: "OBS-1^Observer^Olga^^^^^^NORTHLAB",
     ..PANEL
 };
@@ -103,7 +103,7 @@ impl Laboratory {
 
     /// Has a client read the one report, change its potassium to 4.5 and send it back without any
     /// performer, and returns what it is told.
-    async fn potassium_changed(&self) -> Result<String, Box<dyn Error>> {
+    pub(super) async fn potassium_changed(&self) -> Result<String, Box<dyn Error>> {
         let found = self
             .read(&format!(
                 "DiagnosticReport?patient=Patient/{}",
@@ -157,7 +157,7 @@ impl Laboratory {
     }
 
     /// Returns the composer of the one report, and who each of its results names.
-    async fn observers(&self) -> Result<(String, Vec<Option<String>>), Box<dyn Error>> {
+    pub(super) async fn observers(&self) -> Result<(String, Vec<Option<String>>), Box<dyn Error>> {
         let report = self.one().await?;
         let mut found = BTreeMap::new();
         gather(&report, &mut found);
