@@ -264,12 +264,17 @@ fn unnamed(resource: &Object) -> &'static str {
 }
 
 /// Returns the name of what `resource`, the one of the entry at `holder`, is
-/// about: a medicine, a vaccine, a diagnosis, a request, a specimen, a plan, a person or a place.
+/// about: a medicine, a vaccine, a diagnosis, a request, a specimen, a plan, a device, a person or
+/// a place.
 pub(super) fn name(resource: &Object, entries: &[Entry<'_>], holder: usize) -> Option<String> {
     let own = ["medicationCodeableConcept", "vaccineCode", "code", "type"]
         .into_iter()
         .find_map(|member| concept(resource.get(member)?))
         .or_else(|| Some(resource.get("title")?.as_str()?.to_owned()))
+        .or_else(|| {
+            let named = resource.get("deviceName")?.as_array()?.first()?;
+            Some(named.get("name")?.as_str()?.to_owned())
+        })
         .or_else(|| {
             let held = resource.get("name")?;
             let whole = held.as_str().map(str::to_owned);

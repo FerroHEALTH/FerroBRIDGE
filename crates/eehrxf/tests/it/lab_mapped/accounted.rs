@@ -463,10 +463,18 @@ fn a_reference_range_text_is_named_in_the_comment_the_reader_sees_and_the_compos
         return Err(format!("one comment: {}", canonical["context"]).into());
     };
     assert_eq!(comment["value"]["_type"], "DV_TEXT", "{comment}");
-    let named = format!("{COMMENT_LEAD}Observation.referenceRange[0].text");
+    let said = comment["value"]["value"].as_str().ok_or("the comment")?;
+    let said: Vec<&str> = (said.strip_prefix(COMMENT_LEAD).ok_or("the lead")?)
+        .split("; ")
+        .collect();
+    let [range, device, organisation] = said.as_slice() else {
+        return Err(format!("the range and the two authors: {said:?}").into());
+    };
+    assert_eq!(*range, "Observation.referenceRange[0].text");
+    assert!(device.ends_with(" (Device: Synthetic gateway)"), "{device}");
     assert!(
-        (comment["value"]["value"].as_str()).is_some_and(|text| text.starts_with(&named)),
-        "{comment}"
+        organisation.ends_with(" (Organization: Synthetic operator)"),
+        "{organisation}"
     );
     WebTemplateIndex::build(&TemplateSource::opt14(LAB_TEMPLATE)?)?.accept(canonical)?;
     Ok(())
