@@ -33,7 +33,7 @@ use super::{
     mount_rows,
 };
 use crate::facade::outbound::{put, sent};
-use crate::facade::stub::mount_read;
+use crate::facade::stub::{mount_read, mount_version_read};
 use crate::facade::{Harness, VERSION_ONE, app_over, call};
 use crate::support::PATIENT_SYSTEM;
 
@@ -294,7 +294,18 @@ async fn standing_under(version: &str) -> Result<(Harness, String), Box<dyn Erro
     let path = format!("Condition/{}", id.ok_or("one is found")?);
     let other: Value = serde_json::from_str(&under(&composition.to_string(), version))?;
     mount_read(&harness.cdr, VERSION_ONE, &other).await;
+    mount_version_read(&harness.cdr, VERSION_ONE, &other).await;
     Ok((harness, path))
+}
+
+/// The diagnosis of the group with the id and the profile an update of `path` sends.
+fn diagnosis_at(path: &str) -> Result<Value, Box<dyn Error>> {
+    let group = group_named("EHDSCondition")?;
+    let (_, id) = path.split_once('/').ok_or("an id")?;
+    let mut sent = group.resource;
+    sent["id"] = serde_json::json!(id);
+    sent["meta"] = serde_json::json!({ "profile": [group.profile] });
+    Ok(sent)
 }
 
 /// Holds the update of the diagnosis at `path`, under `version`, to a `422` that names both
@@ -303,9 +314,7 @@ async fn never_written(
     harness: &Harness,
     (path, version): (&str, &str),
 ) -> Result<(), Box<dyn Error>> {
-    let mut sent = group_named("EHDSCondition")?.resource;
-    let (_, id) = path.split_once('/').ok_or("an id")?;
-    sent["id"] = serde_json::json!(id);
+    let sent = diagnosis_at(path)?;
     let request = Request::put(format!("/fhir/{path}"))
         .header(header::CONTENT_TYPE, "application/fhir+json")
         .body(Body::from(sent.to_string()))?;
@@ -363,9 +372,7 @@ async fn an_update_the_earlier_template_has_no_place_for_says_so() -> Result<(),
         .expect(1)
         .mount(&harness.cdr)
         .await;
-    let mut sent = group_named("EHDSCondition")?.resource;
-    let (_, id) = path.split_once('/').ok_or("an id")?;
-    sent["id"] = serde_json::json!(id);
+    let sent = diagnosis_at(&path)?;
     let request = Request::put(format!("/fhir/{path}"))
         .header(header::CONTENT_TYPE, "application/fhir+json")
         .body(Body::from(sent.to_string()))?;

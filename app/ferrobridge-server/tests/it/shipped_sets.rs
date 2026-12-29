@@ -99,11 +99,17 @@ pub(crate) fn indexes_under(
                 template,
                 prohibited_attributes,
                 ..
-            } if id != shipped.id() => Arc::new(WebTemplateIndex::build(&TemplateSource::Opt2 {
-                template: template.clone(),
-                prohibited_attributes: prohibited_attributes.clone(),
-                resolved_id: id.clone(),
-            })?),
+            } if id != shipped.id() => {
+                let mut template = template.clone();
+                let (_, version) = id.rsplit_once(".v").ok_or("the id has a version")?;
+                template.archetype_id.release_version = version.to_owned();
+                let source = TemplateSource::Opt2 {
+                    template,
+                    prohibited_attributes: prohibited_attributes.clone(),
+                    resolved_id: id.clone(),
+                };
+                Arc::new(WebTemplateIndex::build(&source)?)
+            }
             _ => Arc::clone(shipped.index()),
         };
         assert_eq!(id, index.template_id(), "the index names the version");
