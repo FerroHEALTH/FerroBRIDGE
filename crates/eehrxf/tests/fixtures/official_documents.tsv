@@ -658,7 +658,7 @@ Bundle-BundleHepatitisPanel.json	Patient.identifier.type.coding.system	2	told
 Bundle-BundleHepatitisPanel.json	Patient.identifier.value	3	told
 Bundle-BundleHepatitisPanel.json	Patient.name.family	1	told
 Bundle-BundleHepatitisPanel.json	Patient.name.given	1	told
-Bundle-BundleLabResultMicroCultureSusc.json	-	refused	the mapping run was refused: the mapping did not run to completion: the resource at urn:uuid:b864303b-91ab-4e29-ad74-31a7d6566875 is refused: the resource at urn:uuid:40278a69-87aa-470f-a38f-bff1e8aee175 is refused: panels.panelEvent.panelName could not convert $resource.code: DV_CODED_TEXT against CodeableConcept going fhir->openehr needs DV_CODED_TEXT.defining_code, which the source does not carry: send the element with it
+Bundle-BundleLabResultMicroCultureSusc.json	-	refused	the mapping run was refused: the mapping did not run to completion: the resource at urn:uuid:b864303b-91ab-4e29-ad74-31a7d6566875 is refused: the resource at urn:uuid:40278a69-87aa-470f-a38f-bff1e8aee175 is refused: panels.panelEvent.panelName could not convert $resource.code: DV_CODED_TEXT against CodeableConcept going fhir->openehr needs DV_CODED_TEXT.defining_code, which the source does not carry: the record takes a code here and words alone are not enough, so send the element with a `coding` that has a code and its system
 Bundle-BundleLabResultReportPOC.json	-	stored	-
 Bundle-BundleLabResultReportPOC.json	Composition.attester.mode	1	told
 Bundle-BundleLabResultReportPOC.json	Composition.attester.time	1	told

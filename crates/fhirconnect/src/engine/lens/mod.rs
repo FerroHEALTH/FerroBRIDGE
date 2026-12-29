@@ -176,6 +176,16 @@ impl fmt::Display for Fallback {
     }
 }
 
+/// Returns what a sender does about an element without `attribute`.
+fn to_send(attribute: &str) -> &'static str {
+    if attribute == "DV_CODED_TEXT.defining_code" {
+        "the record takes a code here and words alone are not enough, so send the element with a \
+         `coding` that has a code and its system"
+    } else {
+        "send the element with it"
+    }
+}
+
 /// Why a data-type cell refused a value.
 ///
 /// Every variant names the cell and the attribute, so a diagnostic points at
@@ -184,7 +194,8 @@ impl fmt::Display for Fallback {
 pub enum LensError {
     /// The source carries nothing for an attribute the target requires.
     #[error(
-        "{cell} going {direction} needs {attribute}, which the source does not carry: send the element with it"
+        "{cell} going {direction} needs {attribute}, which the source does not carry: {}",
+        to_send(attribute)
     )]
     Missing {
         /// The cell that refused.
