@@ -183,8 +183,8 @@ pub struct Due {
     /// The `Encounter` the bridge knows the visit by.
     known: Option<String>,
     /// What an earlier delivery of the message stored the visit as, beside the one the
-    /// bridge knows it by.
-    beside: Option<ObjectVersionId>,
+    /// bridge knows it by, with the container of that one when the bridge has it.
+    beside: Option<(ObjectVersionId, Option<String>)>,
 }
 
 impl Due {
@@ -225,11 +225,11 @@ impl Due {
                 composition: None,
             });
         }
-        if let Some(version) = &self.beside {
+        if let Some((version, followed)) = &self.beside {
             let at = Location::segment("MSH", 1).with_field(10);
             let why = answer::text(Note::Unacknowledged);
             tally.notices.push((at.clone(), why));
-            let told = Beside::Unacknowledged("visit").told(at, "", version);
+            let told = Beside::Visit(followed.clone()).told(at, "", version);
             tally.open.push(told.open);
         }
         self.death.tell(Some(&key), tally);
@@ -259,13 +259,19 @@ impl Due {
             return Ok(());
         }
         let (ehr_id, container) = (first.ehr()?, first.container()?);
-        self.beside = match ingest.finished_version(&ehr_id, &container).await {
+        let standing = match ingest.finished_version(&ehr_id, &container).await {
             Ok(standing) => standing,
             Err(refused) => match gone(refused) {
                 Fault::Gone => None,
                 fault => return Err(fault),
             },
         };
+        let followed = match bound(facade, self.known.as_deref()).await {
+            Ok((_, binding)) => Some(binding.versioned_object_uid),
+            Err(Fault::Gone) => None,
+            Err(fault) => return Err(fault),
+        };
+        self.beside = standing.map(|version| (version, followed));
         Ok(())
     }
 

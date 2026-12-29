@@ -1126,16 +1126,17 @@ sent it (MSH-3) stands in the place of the author, as it does for
 says that nobody stated the author, and a read over FHIR shows none. The attending doctor (PV1-7)
 is not taken for the author.
 
-The message is answered `AA`, with one warning (`W`) at EVN-5 when it stores a new allergy. A list that
-only repeats the allergies the record holds gets none. An allergy that a later message changes
-keeps the author it has, and one that stood under FerroBRIDGE gets the system.
+The message is answered `AA`, with one warning (`W`) at EVN-5 when it stores a new allergy or changes
+one. A list that only repeats the allergies the record holds gets none. When a later message changes an
+allergy, the new version has the operator of that message, or its sending system, in the place of the
+author. The version before keeps the author it has, since that person did not say what it says now.
 
 A CDR that asks for a professional needs the same two settings as for a visit: the
 `commit_composition` grant with the origin `device` in FerroEHR first, and then
 `device_identifier_issuer` in the source with the issuer of that grant. When such a CDR refuses the
 allergy for its content (400 or 422), the visit is stored and the queue lists the allergy as
 `allergy-refused`. When the grant is missing (403), the message is answered `AE` and listed as
-`clinician-not-named`.
+`clinician-not-named`. That holds for a changed allergy too: the old one then still stands.
 
 ## Devices without TLS
 
@@ -1927,7 +1928,10 @@ rows, the message is not acknowledged. Its sender sends it again:
 - A composition of it that stands beside what the other message stored gets a warning at
   MSH-10, and the failures queue lists it as `may-stand-twice` with its kind (visit, allergy,
   vaccination or letter): look in the record of the patient whether it stands twice, or still
-  says what a later message changed or took away, and delete it by hand then.
+  says what a later message changed or took away, and delete it by hand then. For a visit the
+  entry names the composition the bridge follows. Keep that one, since a later transfer or
+  discharge changes it alone: take over in it first what only the listed one says, such as the
+  ward, and then delete the listed one.
 - What the first delivery did not store so is told at its field, and nothing more is done for
   it. The queue lists it as `left-out-at-first-delivery` for a part the message was stored
   without, such as an allergy the CDR refused, as `differs-from-first-delivery` for a part that

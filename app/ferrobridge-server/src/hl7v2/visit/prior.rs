@@ -46,7 +46,7 @@ const NOT_HELD: &str = "the patient is stored under the visit of PV1-19, and thi
 const OF_ANOTHER: &str = "visit-before-of-another-patient";
 
 /// What the sender is told of one that stands open under another patient.
-const ANOTHERS: &str = "the patient is stored under the visit of PV1-19, and this receiver holds no visit of this patient under the number before (MRG-5): the visit open under it is of another patient, so it is not ended. When the two are one person, send the merge of the two patient numbers (A40); else correct the patient number (PID-3) or MRG-5";
+const ANOTHERS: &str = "the patient is stored under the visit of PV1-19, and this receiver holds no visit of this patient under the number before (MRG-5): the visit open under it is of another patient, so it is not ended. When the two are one person, send the merge of the two patient numbers (A40), and then an A03 for that visit; else correct the patient number (PID-3) or MRG-5";
 
 /// What the sender of an A06 is told that names the account before alone.
 const OF_ACCOUNT: &str = "this receiver did not know the visit of PV1-19, so the admission opens it. A visit is not found by its account (MRG-3): when the patient was here under another visit number, send an A03 for that visit, with the time it ended";

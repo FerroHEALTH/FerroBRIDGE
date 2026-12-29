@@ -35,6 +35,9 @@ pub(in crate::hl7v2) enum Beside {
     /// An earlier delivery of the message stored it, which is of this kind, and nobody
     /// knew when later messages were stored.
     Unacknowledged(&'static str),
+    /// An earlier delivery of the message stored this visit, and the bridge follows the one in
+    /// this container, `None` when it does not say which.
+    Visit(Option<String>),
 }
 
 /// Something that is stored and that a person has to look at.
@@ -112,6 +115,13 @@ impl Beside {
             Self::Unacknowledged(kind) => format!(
                 "the first delivery of this message stored this {kind} and was not acknowledged, and later messages were stored meanwhile without it: look in the record of the patient whether it stands twice, or still says what a later message changed or took away, and delete it by hand then",
             ),
+            Self::Visit(followed) => {
+                let named = (followed.as_ref())
+                    .map_or_else(String::new, |uid| format!(", the composition {uid}"));
+                format!(
+                    "the first delivery of this message stored this visit and was not acknowledged, and the bridge follows another one of the same number{named}: a transfer, a discharge or a cancellation changes that one alone. Look in the record of the patient whether the visit stands twice. When it does, keep the one the bridge follows: take over in it by hand what only this one says, such as the ward or the class, and then delete this one"
+                )
+            }
         }
     }
 
@@ -143,8 +153,23 @@ mod tests {
 
     use fhir_types::codec::Value;
 
-    use super::is_later;
+    use super::{Beside, is_later};
     use crate::hl7v2::known::underway::Holder;
+
+    #[test]
+    fn a_visit_that_may_stand_twice_names_the_one_the_bridge_follows() {
+        let named = Beside::Visit(Some(String::from("visit-2"))).reason();
+        assert!(named.contains("the composition visit-2"), "{named}");
+        let unnamed = Beside::Visit(None).reason();
+        assert!(!unnamed.contains("the composition"), "{unnamed}");
+        for reason in [named, unnamed] {
+            assert!(
+                reason.contains("keep the one the bridge follows"),
+                "{reason}"
+            );
+            assert!(reason.contains("what only this one says"), "{reason}");
+        }
+    }
 
     #[test]
     fn what_happened_after_the_earlier_message_came_is_not_what_it_brought() {
