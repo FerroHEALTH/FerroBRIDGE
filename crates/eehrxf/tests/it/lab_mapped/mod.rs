@@ -52,6 +52,12 @@ use super::support::{annex_iii, emit, lab};
 
 mod accounted;
 mod left_out;
+#[cfg(all(
+    feature = "fhir-r4",
+    feature = "patient-summary",
+    feature = "discharge",
+    feature = "imaging"
+))]
 mod order;
 mod parent;
 mod status;

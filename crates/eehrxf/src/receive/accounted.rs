@@ -37,6 +37,7 @@ use fhir_types::r4::primitives;
 use fhir_types::r4::schema::SCHEMAS;
 use fhir_types::schema::Kind;
 use fhir_types::schema::TypeSchema;
+use fhirconnect::engine::member;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::operations::issues::INFORMATION;
 use fhirconnect::operations::issues::WARNING;
@@ -360,8 +361,9 @@ impl<'d> Resolved<'d> {
             let mut left = Vec::new();
             for (key, member) in resource {
                 let (name, held) = element_of(SCHEMAS.type_named(kind), key);
-                let is_said = is_party && OF_A_PARTY.contains(&name);
-                if !is_said && !UNSAID.contains(&name) {
+                if is_party && OF_A_PARTY.contains(&name) {
+                    beside_the_name(resource, (kind, name), member, &mut left);
+                } else if !UNSAID.contains(&name) {
                     report(&format!("{kind}.{name}"), member, held, &read, &mut left);
                 }
             }
@@ -380,6 +382,44 @@ impl<'d> Resolved<'d> {
             issues.push(declared);
         }
     }
+}
+
+/// Appends what the record does not hold of `held`, the element `name` of `resource`, a party of
+/// the type `kind` that it keeps by one name and an identifier: each other name, and the use and the
+/// period of one it keeps.
+fn beside_the_name(
+    resource: &Object,
+    (kind, name): (&str, &str),
+    held: &Value,
+    left: &mut Vec<OperationOutcomeIssue>,
+) {
+    let kept = member::name_of(&Value::Object(resource.clone()));
+    let mut is_kept = false;
+    for (place, one) in held.as_array().unwrap_or_default().iter().enumerate() {
+        let at = format!("{kind}.{name}[{place}]");
+        let paths = if ["name", "deviceName"].contains(&name) {
+            let mut alone = Object::new();
+            alone.insert(String::from(name), Value::Array(vec![one.clone()]));
+            let is_this = !is_kept && member::name_of(&Value::Object(alone)) == kept;
+            is_kept |= is_this;
+            if is_this { used(one, &at) } else { vec![at] }
+        } else {
+            used(one, &at)
+        };
+        for path in paths {
+            let mut declared = issue(WARNING, INCOMPLETE, NOT_CARRIED);
+            declared.expression = vec![primitives::String::from(path)];
+            left.push(declared);
+        }
+    }
+}
+
+/// Returns the path of the use and of the period that `held`, a name or an identifier at `at`, has.
+fn used(held: &Value, at: &str) -> Vec<String> {
+    (["use", "period"].iter())
+        .filter(|member| held.get(member).is_some())
+        .map(|member| format!("{at}.{member}"))
+        .collect()
 }
 
 /// Whether `left` is about the one role of a doctor of the stay `resource` whom the record holds:

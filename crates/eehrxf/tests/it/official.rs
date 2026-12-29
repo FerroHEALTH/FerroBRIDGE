@@ -150,11 +150,14 @@ fn told(received: &ReceivedComposition) -> Vec<(Option<String>, String)> {
         .flat_map(|outcome| &outcome.issue)
         .flat_map(|issue| {
             let place = issue.diagnostics.as_ref().and_then(|at| at.value.clone());
-            let paths = issue
-                .expression
-                .iter()
-                .filter_map(|path| path.value.clone());
-            paths.map(move |path| (place.clone(), path))
+            // The engine names in words what more a person states: "and does not hold PractitionerRole.code".
+            let words = (issue.details.iter())
+                .filter_map(|details| details.text.as_ref()?.value.as_deref())
+                .filter_map(|text| Some(text.split_once(" of this party, and does not hold ")?.1))
+                .flat_map(|parts| parts.split(", ").map(|part| (None, String::from(part))));
+            let paths = (issue.expression.iter()).filter_map(|path| path.value.clone());
+            let paths = paths.map(move |path| (place.clone(), path));
+            words.chain(paths).collect::<Vec<_>>()
         })
         .collect()
 }
@@ -179,12 +182,13 @@ fn is_held_elsewhere(path: &str) -> bool {
         "ServiceRequest",
         "Location",
     ];
-    path.split_once('.').is_some_and(|(kind, element)| {
-        HOLDERS.contains(&kind)
-            && ["name", "deviceName", "identifier"]
-                .iter()
-                .any(|one| element == *one || element.starts_with(&format!("{one}.")))
-    })
+    path == "PractitionerRole.practitioner.display"
+        || path.split_once('.').is_some_and(|(kind, element)| {
+            HOLDERS.contains(&kind)
+                && ["name", "deviceName", "identifier"]
+                    .iter()
+                    .any(|one| element == *one || element.starts_with(&format!("{one}.")))
+        })
 }
 
 /// Whether `path` is the role of the doctors of the stay `resource`, and `composition` holds each

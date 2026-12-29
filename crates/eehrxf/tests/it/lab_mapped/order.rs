@@ -14,7 +14,7 @@ use eehrxf::receive::ReceivedDocument;
 use eehrxf::receive::openehr::ReceivedComposition;
 use serde_json::{Value, json};
 
-use super::{mapping, received_text_of, report, result, settings};
+use super::{document_mapping, received_text_of, report, result, settings};
 
 /// The composition of the synthetic document whose report names `orders` by their `fullUrl`, each
 /// an entry of the document with the numbers given for it.
@@ -50,7 +50,7 @@ fn ordered(orders: &[&[&str]]) -> Result<(Value, ReceivedComposition), Box<dyn E
         .ok_or("the report")?;
     report["resource"]["basedOn"] = Value::from(named);
     let received = ReceivedDocument::read(&document.to_string())?;
-    let composition = mapping()?.to_openehr(&received, &settings())?;
+    let composition = document_mapping()?.to_openehr(&received, &settings())?;
     Ok((
         serde_json::from_str(composition.composition())?,
         composition,
@@ -140,7 +140,7 @@ fn a_report_that_names_an_order_outside_its_document_is_stored_and_the_order_tol
     let mut elsewhere = report();
     elsewhere["basedOn"] = json!([{"reference": "ServiceRequest/synthetic-order"}]);
     let document = ReceivedDocument::read(&received_text_of(&result(), &elsewhere)?)?;
-    let received = mapping()?.to_openehr(&document, &settings())?;
+    let received = document_mapping()?.to_openehr(&document, &settings())?;
     let canonical: Value = serde_json::from_str(received.composition())?;
     assert_eq!(numbers(&canonical["content"]), Vec::<&str>::new());
     let told = told(&received)?;
