@@ -177,7 +177,8 @@ impl<R> Transformed<R> {
         &self.displaced
     }
 
-    /// Returns the name of the context mapping that ran.
+    /// Returns the name of the context mapping that ran, and of each where several did, separated
+    /// by a comma.
     #[must_use]
     pub fn context(&self) -> &str {
         &self.context
@@ -300,6 +301,10 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
         &source,
         request.context(),
     );
+    let mut ran: Vec<&str> = (occurrences.iter())
+        .map(|one| one.program.context().as_str())
+        .collect();
+    ran.dedup();
     let mut entry: Vec<BundleEntry> = resources.into_iter().map(entry_of).collect();
     entry.push(entry_of(Resource::Provenance(Box::new(provenance))));
     if let Some(reported) = issues::of_warnings(&warnings) {
@@ -314,7 +319,7 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
         warnings,
         reads: Vec::new(),
         displaced: Vec::new(),
-        context: String::from(program.context().as_str()),
+        context: ran.join(", "),
     })
 }
 
