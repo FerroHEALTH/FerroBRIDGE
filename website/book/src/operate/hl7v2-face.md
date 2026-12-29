@@ -960,6 +960,9 @@ node of each result holds its first responsible observer (OBX-16), with the numb
 `feeder_audit/originating_system_audit/provider`. A read over FHIR gives that person as
 `Observation.performer`. That the observer stands there is our own design.
 
+A viewer that knows openEHR alone shows the composer of the report, and need not show the audit of a
+result. In such a viewer the author of the report stands beside a value that somebody else reported.
+
 - A corrected result has the observer of the correction. The other results keep theirs.
 - A result that comes again with the same value and no OBX-16 keeps the observer it has. One with
   another value and no OBX-16 has none.
