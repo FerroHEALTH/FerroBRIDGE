@@ -388,3 +388,44 @@ fn a_susceptibility_of_a_panel_without_a_value_is_told_beside_the_report()
     }
     Ok(())
 }
+
+/// The words of the ranges and the notes of the result `one`.
+fn said(one: &Value) -> Value {
+    let words = |element: &str| -> Vec<Value> {
+        let entries = one[element].as_array().into_iter().flatten();
+        entries.map(|entry| entry["text"].clone()).collect()
+    };
+    serde_json::json!({ "range": words("referenceRange"), "note": words("note") })
+}
+
+#[test]
+fn a_range_in_words_comes_back_as_the_range_and_never_as_a_note() -> Result<(), Box<dyn Error>> {
+    // R4 Observation.referenceRange.text: 'An example would be a reference value of "Negative"'.
+    let mut bundle = example("Bundle-BundleHepatitisPanel.json")?;
+    let positive = "10828004";
+    let code = |one: &Value| one["valueCodeableConcept"]["coding"][0]["code"].clone();
+    bundle["entry"]
+        .as_array_mut()
+        .ok_or("the entries")?
+        .iter_mut()
+        .map(|entry| &mut entry["resource"])
+        .find(|one| code(one) == positive)
+        .ok_or("the positive result")?["note"] =
+        serde_json::json!([{ "text": "Synthetic remark" }]);
+    let mut each = read_back(&bundle)?;
+    each.push(("document", document_read_back(bundle)?));
+    for (set, read) in each {
+        let found = |wanted: &str| -> Vec<Value> {
+            let results = read.iter().filter(|one| code(one) == wanted);
+            results.map(said).collect()
+        };
+        assert_eq!(
+            vec![serde_json::json!({ "range": ["Negative"], "note": ["Synthetic remark"] })],
+            found(positive),
+            "{set}"
+        );
+        let negative = serde_json::json!({ "range": ["Negative"], "note": [] });
+        assert_eq!(vec![negative; 3], found("260385009"), "{set}");
+    }
+    Ok(())
+}

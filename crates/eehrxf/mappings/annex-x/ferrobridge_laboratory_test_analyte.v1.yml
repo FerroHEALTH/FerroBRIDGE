@@ -15,7 +15,8 @@
 # analyte goes out under the status whose R4 definition is its own (#3143).
 # The `specimen`
 # method, whose identifier and link branches the strict loader refuses, is
-# left out. Every other method is the published one.
+# left out. A range in words alone and the comment say which of the two
+# at0003 holds (#3744). Every other method is the published one.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -230,42 +231,20 @@ mappings:
       openehr: "$archetype/items[at0004]"
     mappingCode: "joinedConcepts"
 
-  # A range in words alone has no bounds a quantity could hold, so it stays the text the sender
-  # wrote. at0004 occurs once and holds the flags.
-  - name: "rangeWithoutLow"
+  # NOTE: R4 Observation.referenceRange.text is a range in words, such as "Negative". No element of the
+  # archetype holds one and a comment without a name reads as the result, so its words say what it is:
+  # "Reference range: Negative".
+  - name: "rangeInWords"
     with:
       fhir: "$resource.referenceRange"
-      openehr: "$archetype"
-      type: "NONE"
+      openehr: "$archetype/items[at0003]"
     fhirCondition:
       targetRoot: "$resource.referenceRange"
-      targetAttribute: "low"
+      targetAttributes:
+        - "low"
+        - "high"
       operator: "empty"
-    # Closed on the way out, where "comment" writes the words of at0003: at0000 is the code of the
-    # analyte and no status, so this never holds. A `unidirectional` marker would be told as a loss
-    # on every read.
-    openehrCondition:
-      targetRoot: "$archetype"
-      targetAttribute: "items[at0005]/defining_code/code_string"
-      operator: "one of"
-      criteria: "at0000"
-    followedBy:
-      mappings:
-        - name: "withoutHigh"
-          with:
-            fhir: "$fhirRoot"
-            openehr: "$openehrRoot"
-            type: "NONE"
-          fhirCondition:
-            targetRoot: "$fhirRoot"
-            targetAttribute: "high"
-            operator: "empty"
-          followedBy:
-            mappings:
-              - name: "words"
-                with:
-                  fhir: "text"
-                  openehr: "items[at0003]"
+    mappingCode: "rangeInWords"
 
   - name: "testmethod"
     with:
@@ -276,3 +255,4 @@ mappings:
     with:
       fhir: "$resource.note.text"
       openehr: "$archetype/items[at0003]"
+    mappingCode: "noRangeInWords"

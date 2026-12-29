@@ -28,6 +28,7 @@ mod location;
 mod onset;
 mod quoted;
 mod range;
+mod range_in_words;
 mod ratio;
 mod request;
 mod steps;
@@ -153,6 +154,7 @@ fn the_library_registers_each_function_with_its_ports() {
             "leadAuthor",
             "leftOut",
             "noNestedResults",
+            "noRangeInWords",
             "oneIncludedStructure",
             "oneOfSeveral",
             "orderDirections",
@@ -169,6 +171,7 @@ fn the_library_registers_each_function_with_its_ports() {
             "quotedResolutionDate",
             "quotedResolutionPhase",
             "quotedVerificationStatus",
+            "rangeInWords",
             "rangeToText",
             "ratio_to_dosage",
             "ratio_to_dosage_action",
