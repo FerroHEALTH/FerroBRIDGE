@@ -16,8 +16,6 @@ use std::error::Error;
 use std::io::Read;
 use std::path::Path;
 
-use ferrobridge_server::config::MappingSettings;
-use ferrobridge_server::mappings;
 use fhir_types::codec::Json as _;
 use fhir_types::r4::bundle::Bundle;
 use fhir_types::r4::reference::Reference;
@@ -31,6 +29,8 @@ use fhirconnect::operations::contract::ToOpenehrRequest;
 use fhirconnect::operations::error::OperationError;
 use fhirconnect::operations::run;
 use serde_json::Value;
+
+use super::shipped_set;
 
 /// The vendored HL7 Europe Laboratory Report package.
 const PACKAGE: &str = concat!(
@@ -81,10 +81,7 @@ pub(super) fn map_in(
     templates: &str,
     (bundle, focus): (&Value, &str),
 ) -> Result<Result<Mapped, OperationError>, Box<dyn Error>> {
-    let programs = mappings::load(&MappingSettings {
-        directory: Path::new(directory).to_path_buf(),
-        templates: Path::new(templates).to_path_buf(),
-    })?;
+    let programs = shipped_set(directory, templates)?;
     let report = bundle["entry"]
         .as_array()
         .ok_or("the document has entries")?
@@ -388,10 +385,7 @@ pub(super) fn to_fhir_in(
     composition: &Value,
 ) -> Result<Result<fhirconnect::operations::contract::ToFhirResponse, OperationError>, Box<dyn Error>>
 {
-    let loaded = mappings::load(&MappingSettings {
-        directory: Path::new(project).to_path_buf(),
-        templates: Path::new(templates).to_path_buf(),
-    })?;
+    let loaded = shipped_set(project, templates)?;
     // The report's context alone, since the document's Composition context
     // answers the same template.
     let mut programs = fhirconnect::operations::programs::ProgramSet::new();

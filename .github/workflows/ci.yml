@@ -1289,7 +1289,7 @@ jobs:
           retention-days: 30
 
   # The test binaries of the container lane and of the conformance gate, built
-  # once into one nextest archive (#3487), which the three e2e shards and the
+  # once into one nextest archive (#3487), which the e2e shards and the
   # conformance job run and compile nothing
   # (https://nexte.st/docs/ci-features/archiving/). The features the packages
   # unify to are the ones each of those jobs built before: the two sets differ
@@ -1425,14 +1425,16 @@ jobs:
   # The images are public, so no registry credential is needed. The packages
   # are the ones of omop-cdm, ferrobridge-server, ferrobridge-term
   # and ferrobridge-testkit that the change reaches (affected.sh names them).
-  # Three shards split the tests with nextest's count partition, so every
-  # test runs in exactly one shard and each shard runs well inside its
-  # budget (#2893); each runs its part of the archive build-tests wrote and
+  # The shards split the tests with nextest's count partition, which deals the
+  # cases of a suite out one by one, so the slow families are spread evenly and
+  # each shard runs well inside its budget (#2893, #3742). The number of parts
+  # is the number of jobs of the matrix, and e2e-parts holds that every case is
+  # in one of them. Each runs its part of the archive build-tests wrote and
   # compiles nothing. This is the one job that runs the suites of
   # ferrobridge-server in a pull request, with and without containers (#3372);
   # the conformance job runs its conformance_ cases.
   e2e:
-    name: e2e (containers ${{ matrix.shard }}/3)
+    name: e2e (containers ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: [detect, profile-packages, build-tests]
     # Without a build this fails on the missing archive and is never skipped.
     if: "!cancelled() && github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.e2e == 'true'"
@@ -1443,10 +1445,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     env:
       FERROBRIDGE_E2E: "1"
-      PARTITION: count:${{ matrix.shard }}/3
+      PARTITION: count:${{ matrix.shard }}/${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1514,22 +1516,44 @@ jobs:
             echo "::error::ferrobridge-server compiles code only with a feature on: run its suites with that feature too"
             exit 1
           fi
-      # The Patient/$summary and SMART Health Link suites and the Yellow Button
-      # journey write what they serve under EEHRXF_EMIT_DIR for the
-      # fhir-validator job (#2243), which judges each document once (#2318).
       # The conformance job runs the left out cases by the same expression.
-      - env:
+      - name: List every case of the lane and those of this shard
+        id: cases
+        env:
           PACKAGES: ${{ needs.detect.outputs.e2e-packages }}
-          EEHRXF_EMIT_DIR: ${{ runner.temp }}/eehrxf-documents
         run: |
           set -euo pipefail
           read -ra packages <<<"$PACKAGES"
           held=""
           for package in "${packages[@]}"; do held+="${held:+ | }package(=$package)"; done
+          filter="($held) & not (package(ferrobridge-server) & test(/conformance_/))"
+          echo "filter=$filter" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/e2e-cases"
+          list=(cargo nextest list --archive-file "$RUNNER_TEMP/tests.tar.zst"
+            --workspace-remap "$GITHUB_WORKSPACE" --extract-to "$GITHUB_WORKSPACE" --extract-overwrite
+            --message-format json -E "$filter")
+          "${list[@]}" > "$RUNNER_TEMP/e2e-cases/all.json"
+          "${list[@]}" --partition "$PARTITION" > "$RUNNER_TEMP/e2e-cases/part.json"
+      - name: Upload the list of cases
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-cases-${{ matrix.shard }}
+          path: ${{ runner.temp }}/e2e-cases/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+      # The Patient/$summary and SMART Health Link suites and the Yellow Button
+      # journey write what they serve under EEHRXF_EMIT_DIR for the
+      # fhir-validator job (#2243), which judges each document once (#2318).
+      - name: Run the cases of this shard
+        env:
+          FILTER: ${{ steps.cases.outputs.filter }}
+          EEHRXF_EMIT_DIR: ${{ runner.temp }}/eehrxf-documents
+        run: |
+          set -euo pipefail
           cargo nextest run --archive-file "$RUNNER_TEMP/tests.tar.zst" \
             --workspace-remap "$GITHUB_WORKSPACE" --extract-to "$GITHUB_WORKSPACE" --extract-overwrite \
-            --partition "$PARTITION" --no-tests=pass \
-            -E "($held) & not (package(ferrobridge-server) & test(/conformance_/))"
+            --partition "$PARTITION" --no-tests=pass -E "$FILTER"
       # A shard whose partition holds none of those suites writes no document;
       # fhir-validator requires the shards together to have written one.
       - name: Upload the documents the summary and link suites and the journey opened
@@ -1540,6 +1564,29 @@ jobs:
           path: ${{ runner.temp }}/eehrxf-documents/
           if-no-files-found: ignore
           retention-days: 7
+
+  # Every case of the container lane is in one shard, by the lists the shards
+  # wrote (#3742; no specification governs the guard: our own design).
+  e2e-parts:
+    name: e2e (every case in one shard)
+    needs: e2e
+    if: "!cancelled() && needs.e2e.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The guard refuses a case that is in no shard or in two
+        run: bash scripts/checks/e2e-parts.sh --self-test
+      - name: Download the lists of cases
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-cases-*
+          path: ${{ runner.temp }}/e2e-cases
+      - run: bash scripts/checks/e2e-parts.sh "$RUNNER_TEMP/e2e-cases"
 
   # The sqlx query metadata of omop-cdm (#89). The crate's queries compile
   # offline from crates/omop-cdm/.sqlx/; this job builds the CDM schema from
@@ -2306,6 +2353,7 @@ jobs:
       - build-tests
       - conformance
       - e2e
+      - e2e-parts
       - sqlx-offline
       - doc
       - public-surface

@@ -288,7 +288,7 @@ classify() {
     website/book/src/operate/operator-console.md) echo "only ferrobridge-console" ;;
     # Run by the console job, which starts the quickstart behind Caddy.
     compose.caddy.yaml | Caddyfile | scripts/quickstart/caddy.sh) echo "only ferrobridge-console" ;;
-    scripts/checks/affected.sh | scripts/checks/fast.sh | scripts/checks/featured.sh) echo ci ;;
+    scripts/checks/affected.sh | scripts/checks/fast.sh | scripts/checks/featured.sh | scripts/checks/e2e-parts.sh) echo ci ;;
     # Run by sonar.yml on main alone, and self-tested in tier 1 on every change.
     scripts/ci/prune-target.sh | scripts/ci/cache-size.sh) echo inert ;;
     .github/*) echo inert ;;
