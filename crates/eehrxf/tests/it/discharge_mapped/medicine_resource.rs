@@ -16,8 +16,14 @@ use std::error::Error;
 
 use eehrxf::receive::ReceivedDocument;
 use eehrxf::receive::openehr::ReceivedComposition;
+use ferrobridge_testkit::fixtures::{
+    CKM_DISCHARGE_ARCHETYPES, CKM_LIBRARY_ARCHETYPES, CKM_MEDICATION_ARCHETYPES,
+    FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE,
+};
 use serde_json::Value;
 use serde_json::json;
+
+use crate::conforms::conforms;
 
 use super::{full_report, mapping, sent, settings};
 
@@ -55,7 +61,15 @@ fn ordered(
     }
     let received =
         mapping.to_openehr(&ReceivedDocument::read(&document.to_string())?, &settings())?;
-    Ok((serde_json::from_str(received.composition())?, received, at))
+    let composition = serde_json::from_str(received.composition())?;
+    conforms(
+        &composition,
+        FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE,
+        (CKM_DISCHARGE_ARCHETYPES.iter())
+            .chain(&CKM_MEDICATION_ARCHETYPES)
+            .chain(&CKM_LIBRARY_ARCHETYPES),
+    )?;
+    Ok((composition, received, at))
 }
 
 /// A `Medication` with the members `named`, and a batch.

@@ -11,6 +11,7 @@
 
 use fhir_types::codec::Value;
 
+use crate::engine::kept::worded::is_named;
 use crate::engine::outcome::Loss;
 use crate::engine::traverse::functions::MappingCodeError;
 use crate::engine::traverse::functions::Ports;
@@ -53,6 +54,9 @@ pub const STAYED_WARD: &str = "stayedWard";
 /// its own or is not there to ask.
 pub const NAMED_IN_WORDS: &str = "namedInWords";
 
+/// The function that takes a concept that names something, by a code or by words.
+pub const NAMED_CONCEPT: &str = "namedConcept";
+
 /// The functions that take the doctors with one part in a stay: who attended the patient,
 /// admitted, discharged or referred them.
 const PARTS: [&str; 4] = ["attenders", "admitters", "dischargers", "referrers"];
@@ -92,6 +96,9 @@ pub const CHOICES: &[(&str, Choice)] = &[
         places(entries, |entry| {
             text(entry, "display").is_some_and(|words| !words.trim().is_empty())
         })
+    }),
+    (NAMED_CONCEPT, |entries, _resource| {
+        places(entries, is_named)
     }),
     ("attenders", |entries, _resource| with_part(entries, "ATND")),
     ("admitters", |entries, _resource| with_part(entries, "ADM")),

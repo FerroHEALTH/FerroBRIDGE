@@ -14,6 +14,16 @@ mod category;
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
 mod claimed;
 #[cfg(test)]
+#[cfg(any(
+    all(feature = "openehr", feature = "discharge"),
+    all(
+        feature = "openehr",
+        feature = "prescription",
+        feature = "dispensation"
+    )
+))]
+mod conforms;
+#[cfg(test)]
 #[cfg(feature = "patient-summary")]
 mod crosswalk;
 #[cfg(test)]

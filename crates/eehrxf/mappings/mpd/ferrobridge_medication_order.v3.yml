@@ -123,6 +123,7 @@ mappings:
                 with:
                   fhir: "$fhirRoot.code"
                   openehr: "description[at0002]/items[at0070]"
+                mappingCode: "namedConcept"
 
               - name: "medicationDetails"
                 with:

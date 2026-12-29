@@ -348,7 +348,11 @@ fn a_ward_that_was_not_sent_with_its_name_has_the_words_of_its_reference()
             for entry in entries.iter_mut() {
                 let resource = &mut entry["resource"];
                 if resource["resourceType"] == "Encounter" {
-                    resource["location"][0]["location"]["display"] = json!("Synthetic words");
+                    let ward = &mut resource["location"][0]["location"];
+                    ward["display"] = json!("Synthetic words");
+                    if own.is_none() {
+                        ward["reference"] = json!("Location/elsewhere");
+                    }
                 }
             }
             entries
