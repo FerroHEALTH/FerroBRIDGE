@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Who is the author of a report once a message that states no author changes a result of it.
+//! Who is the author of a report or an allergy once a message that states no author changes it.
 //!
 //! The composer is "the person primarily responsible for the content of the Composition"
 //! (openEHR RM EHR IM, `COMPOSITION.composer`), and each version has its own. So nobody stays
@@ -43,17 +43,24 @@ pub(super) fn authored(
     if !brings_a_value(before.value(), read.value()) {
         return Ok(next);
     }
+    Ok(by_who_says_it(next, said))
+}
+
+/// Returns `next`, the version a message makes of an allergy that says something else, with the
+/// composer of `said`, what the message alone says.
+///
+/// Whoever recorded the allergy before did not say what it says now.
+pub(super) fn by_who_says_it(
+    next: CanonicalComposition,
+    said: &CanonicalComposition,
+) -> CanonicalComposition {
     let Some(composer) = said.value().get(COMPOSER) else {
-        return Ok(next);
+        return next;
     };
     let mut value = next.value().clone();
     if let Some(members) = value.as_object_mut() {
         members.insert(String::from(COMPOSER), composer.clone());
     }
     keep_composer(said.value(), said.value(), &mut value);
-    Ok(CanonicalComposition::new(
-        value,
-        next.template_id(),
-        next.generation(),
-    ))
+    CanonicalComposition::new(value, next.template_id(), next.generation())
 }

@@ -72,8 +72,8 @@ pub struct Tally {
     /// The orders whose results name no clinician, each by its OBR-16, or by the OBX-16 of a
     /// result that stands in no order.
     pub unnamed: Vec<Location>,
-    /// Whether the message brings an allergy the record did not hold and names no clinician, so
-    /// that the system which sent it is its composer.
+    /// Whether the message brings a new allergy or changes one and names no clinician, so that
+    /// the system which sent it is its composer.
     pub are_allergies_unnamed: bool,
     /// Each OBX-19 that holds something and is no time.
     pub unread_analyses: Vec<Location>,
@@ -160,7 +160,7 @@ impl Tally {
         self.beside.retain(|(rxa, _)| !known.unkept().contains(rxa));
         self.notes = known.notes().to_vec();
         self.is_unattended |= self.are_allergies_unnamed && known.stores_an_allergy();
-        self.are_allergies_unnamed &= known.adds_an_allergy();
+        self.are_allergies_unnamed &= known.stores_an_allergy();
         // The value of a result that is taken back is not one that is lost.
         let taken = results.dropped_results().iter();
         let taken = taken.map(|sequence| (String::from("OBX"), *sequence));

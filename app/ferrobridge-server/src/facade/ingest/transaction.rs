@@ -51,7 +51,7 @@ use super::Revision;
 use super::Scope;
 use super::UnmappedEntries;
 use super::Update;
-use super::authored::authored;
+use super::authored::{authored, by_who_says_it};
 use super::binding::canonical_of;
 use super::binding::resource_source;
 use super::binding::strict_read;
@@ -74,6 +74,9 @@ use super::replace::Sent;
 use super::single::writing_under;
 use super::whose::in_another_ehr;
 use super::withdrawal::{aggregate, written_since};
+
+/// The resource an allergy is.
+const ALLERGY: &str = "AllergyIntolerance";
 
 /// Returns the change the version of `entry` that follows `preceding` makes: a
 /// creation when it follows nothing, an amendment when it corrects a final
@@ -643,7 +646,11 @@ impl Ingest<'_> {
             };
             let spliced = match before {
                 Some(before) => {
-                    let spliced = authored(&before, spliced, &entry.built)?;
+                    let spliced = if entry.inbound.resource_type() == ALLERGY {
+                        by_who_says_it(spliced, &entry.built)
+                    } else {
+                        authored(&before, spliced, &entry.built)?
+                    };
                     files::settled(&before, spliced, entry)?
                 }
                 None => spliced,

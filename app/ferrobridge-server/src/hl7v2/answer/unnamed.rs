@@ -14,8 +14,8 @@ use super::tally::Tally;
 /// What the sender is told of results that are stored and name no clinician.
 const UNNAMED: &str = "no clinician is named for these results (OBR-32, OBX-16, ORC-12, OBR-16 or EVN-5). A new report, and one that gets a new value from them, has the system that sent it (MSH-3) in the place of its author and shows no author. The version before keeps its author";
 
-/// What the sender is told of new allergies that are stored and name no clinician.
-const UNNAMED_ALLERGY: &str = "nobody is named who recorded the allergies of this message (EVN-5). Each new one has the system that sent it (MSH-3) in the place of its author and shows no author";
+/// What the sender is told of new and changed allergies that are stored and name no clinician.
+const UNNAMED_ALLERGY: &str = "nobody is named who recorded the allergies of this message (EVN-5). Each new one, and each that this message changes, has the system that sent it (MSH-3) in the place of its author and shows no author. The version before a change keeps its author";
 
 /// What the sender is told of a report whose stated author gives way to who ordered the test.
 pub(super) const GIVES_WAY: &str = "this message brings a new value and names who ordered the test, and no interpreter (OBR-32) or observer (OBX-16). So who ordered it fills the place of the earlier author in the new version of this report, and is no stated author. The version before keeps its author";

@@ -93,6 +93,59 @@ async fn a_list_that_repeats_an_allergy_is_not_warned_of_it() -> Result<(), Box<
     running.stop().await
 }
 
+/// `message` as the operator `who` keyed it in (EVN-5).
+fn by(message: &str, who: &str) -> String {
+    let said = message.replacen("0000+0100\r", &format!("0000+0100|||{who}\r"), 1);
+    assert_ne!(message, said, "an EVN");
+    said
+}
+
+// openEHR RM EHR IM, `COMPOSITION.composer`: each version has the one "primarily responsible for
+// the content" of it.
+#[tokio::test]
+async fn a_changed_allergy_has_the_author_of_the_message_that_changes_it()
+-> Result<(), Box<dyn Error>> {
+    const OLGA: &str = "OP-1^Synthetic^Olga^^^^^^NORTH";
+    const EVA: &str = "OP-2^Synthetic^Eva^^^^^^NORTH";
+    for (first, then, expected) in [
+        (Some(OLGA), None, "\"LAB\""),
+        (Some(OLGA), Some(EVA), "OP-2"),
+        (None, Some(EVA), "OP-2"),
+    ] {
+        let (running, _names) = start(None).await?;
+        let itch = PENICILLIN.replace("Rash", "Itch");
+        let mut errors = Vec::new();
+        for (control, hour, allergy, who) in [
+            ("M-1", 10, PENICILLIN, first),
+            ("M-2", 11, itch.as_str(), then),
+        ] {
+            let list = adt((control, hour, PATIENT), &[allergy]);
+            let list = who.map_or_else(|| list.clone(), |who| by(&list, who));
+            let (code, told) = send(&running, &list).await?;
+            assert_eq!("AA", code, "{control}: {told:?}");
+            errors = told;
+        }
+        assert_eq!(
+            then.is_none(),
+            errors.iter().any(|one| one.contains(TOLD)),
+            "{errors:?}"
+        );
+        let contribution = last(&running).await?;
+        let [allergy] = compositions(&contribution)[..] else {
+            return Err(format!("one allergy: {contribution}").into());
+        };
+        assert!(allergy.to_string().contains("Itch"), "{allergy}");
+        let composer = allergy["composer"].to_string();
+        assert!(composer.contains(expected), "{expected}: {composer}");
+        assert!(
+            Stated::of(allergy).value().get("composer").is_none(),
+            "nobody is shown as its author: {allergy}"
+        );
+        running.stop().await?;
+    }
+    Ok(())
+}
+
 /// A CDR without a grant for what a system registers answers `403`.
 #[tokio::test]
 async fn allergies_alone_that_the_cdr_may_not_take_are_an_ae_with_the_settings()
