@@ -18,6 +18,12 @@ use super::{CHLORIDE, Laboratory, Oru, POTASSIUM, SODIUM};
 /// What the sender is told of a result the bridge cannot follow.
 pub(super) const UNTRACED: &str = "cannot tell whether somebody else changed this result";
 
+/// The page that gives the query for the reports whose results are not found again.
+const BOOK: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../website/book/src/operate/hl7v2-face.md"
+));
+
 /// The whole panel as the laboratory first reported it.
 const PANEL_AGAIN: [(&str, &str, &str); 2] = [(POTASSIUM, "5.4", "C"), (SODIUM, "140", "C")];
 
@@ -145,6 +151,33 @@ async fn a_correction_of_a_result_that_is_not_found_again_is_refused_whatever_it
         assert_eq!("AE", code, "{value}: {ack}");
         assert_eq!(changed(), laboratory.all_numbers().await?, "{value}: {ack}");
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_query_of_the_book_finds_a_report_whose_results_are_not_found_again()
+-> Result<(), Box<dyn Error>> {
+    let mut queries = BOOK.split("```sql\n").skip(1);
+    let query = queries.find_map(|rest| {
+        let (query, _) = rest.split_once("```")?;
+        query.contains("NOT EXISTS r/uid/value").then_some(query)
+    });
+    let query = query.ok_or("the book gives the query")?;
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(OBSERVED).await?;
+    let found = laboratory.rows(query).await?;
+    assert!(found.is_empty(), "each result has its uid: {found:?}");
+    laboratory
+        .stored_as(|report| unname(&mut report["content"]))
+        .await?;
+    let found = laboratory.rows(query).await?;
+    let [row] = found.as_slice() else {
+        return Err(format!("one row for a report of two results: {found:?}").into());
+    };
+    let version = row[1].as_str().ok_or("a version")?;
+    assert!(version.ends_with("::2"), "{version}");
     Ok(())
 }
 

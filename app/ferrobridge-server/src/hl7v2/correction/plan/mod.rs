@@ -99,7 +99,8 @@ pub enum Plan {
     /// Somebody else changed what stands since, and the message only says again what was reported
     /// before that.
     Overwritten,
-    /// It takes its place, and the texts that somebody else wrote beside the value stay.
+    /// It takes its place, and what somebody else wrote beside the value and it says nothing of
+    /// stays.
     Beside,
     /// A newer message set what stands.
     Older,

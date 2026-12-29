@@ -18,7 +18,7 @@ use super::refusal::{Unsettled, Why};
 use super::sent::Sent;
 use super::standing::{gives_none, is_outranked};
 use crate::facade::ingest::blocks::Place;
-use crate::facade::ingest::nodes::{Change, Part};
+use crate::facade::ingest::nodes::{Change, Keeps, Part};
 use crate::identity::block::Tie;
 use crate::identity::placed::Digest;
 use crate::identity::result::{Finality, Frame, Report, Stored};
@@ -239,9 +239,13 @@ fn part_of(
             .map(|(planned @ (one, stood, _), place)| Change {
                 standing: stood.map_or_default(|stored| stored.nodes.clone()),
                 sent: one.urls(),
-                keeps_beside: gives_none(planned)
-                    || !alters(planned)
-                    || planned.2 == Some(Plan::Beside),
+                keeps: if planned.2 == Some(Plan::Beside) {
+                    Keeps::All
+                } else if gives_none(planned) || !alters(planned) {
+                    Keeps::Texts
+                } else {
+                    Keeps::Nothing
+                },
                 number: (one.unit.kin.id.clone())
                     .filter(|_| stood.is_none() && one.unit.kin.is_name),
                 place,

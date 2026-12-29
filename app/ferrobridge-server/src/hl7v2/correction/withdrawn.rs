@@ -28,7 +28,7 @@ use super::stored::{REPORT, Settling};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::blocks::Place;
-use crate::facade::ingest::nodes::{Change, Correction, Part};
+use crate::facade::ingest::nodes::{Change, Correction, Keeps, Part};
 use crate::facade::ingest::whose::Touch;
 use crate::facade::ingest::{Ingest, Refused, Update};
 use crate::hl7v2::known::open::Open;
@@ -204,7 +204,7 @@ fn taken_out(leaves: &[&Stored]) -> Result<Vec<Change>, Fault> {
         (!standing.is_empty()).then_some(Change {
             standing,
             sent: Vec::new(),
-            keeps_beside: false,
+            keeps: Keeps::Nothing,
             place: Place::Stays,
             number: None,
         })

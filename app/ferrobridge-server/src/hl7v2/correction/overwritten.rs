@@ -38,6 +38,7 @@ use crate::identity::placed::Digest;
 use crate::identity::record::CompositionBinding;
 use crate::identity::result::{Finality, Report, Stored};
 use crate::identity::store::Store;
+use crate::identity::wording::Likeness;
 
 /// What the sender is told of a result that is stored while nobody can tell who wrote the one before.
 const UNSURE_REPLACED: &str = "the bridge cannot tell whether somebody else changed this result in the record after the laboratory reported it, and what this message says takes the place of what stood: the version before this one still shows it, and a person is asked to look at it";
@@ -47,6 +48,9 @@ const UNSURE_LEFT: &str = "the bridge cannot tell whether somebody else changed 
 
 /// What the sender is told of a result that takes the place of what somebody else wrote.
 const REPLACED: &str = "somebody else changed this result in the record after the laboratory reported it, and what this message says takes the place of that: the version before this one still shows it, and a person is asked to look at it";
+
+/// What the sender is told of a result that stands with what somebody else wrote beside its value.
+const JOINED: &str = "somebody else changed this result in the record after the laboratory reported it, and it is stored with what they wrote beside the value: a flag, a range or a method that this message gives takes the place of theirs, the version before this one still shows it, and a person is asked to look at it";
 
 /// What the sender is told of a result that comes again as it was before somebody else changed it.
 const LEFT: &str = "somebody else changed this result in the record after the laboratory reported it, and this message says again what was reported before, so the changed result still stands and a person is asked to look at it: when the result of the laboratory holds, let it send that as a correction (OBX-11 C)";
@@ -62,6 +66,8 @@ enum Since {
         /// The digests its number can have in a message when the number or its unit is what
         /// changed, empty otherwise.
         numbers: Vec<Digest>,
+        /// Whether the value itself changed, whatever its type.
+        is_value: bool,
         /// Whether nothing but the number and its unit changed.
         is_all: bool,
     },
@@ -111,15 +117,22 @@ impl Overwritten {
         if !matches!(said.status, Status::Final | Status::FinalOpen) || said.value.is_none() {
             return plan;
         }
+        let is_final = stood.finality == Finality::Final;
         if self.is_confirmed_by(said) {
-            return Ok(Plan::Replace { corrects: false });
+            // What the other one wrote beside the value they gave is no word of the laboratory.
+            return Ok(match since {
+                Since::Changed { is_all: false, .. } if is_final => Plan::Beside,
+                _ => Plan::Replace { corrects: false },
+            });
         }
         // A final result is still to come after one that is not, and takes its place.
-        if stood.finality != Finality::Final {
+        if !is_final {
             return plan;
         }
         match (plan, since) {
-            (Ok(Plan::Replace { .. }), Since::Changed { numbers, .. }) if !numbers.is_empty() => {
+            (Ok(Plan::Replace { .. }), _) if !judges_anew(stood, said) => Ok(Plan::Overwritten),
+            // What the other one wrote beside their own value is not about that of the laboratory.
+            (Ok(Plan::Replace { .. }), Since::Changed { is_value: true, .. }) => {
                 Ok(Plan::Replace { corrects: false })
             }
             (Ok(Plan::Replace { .. }), _) => Ok(Plan::Beside),
@@ -138,6 +151,13 @@ impl Overwritten {
                 if numbers.contains(&quantities.value)
         )
     }
+}
+
+/// Whether `said` has a comment, a flag, a range, a method or a unit that `stood`, the result as
+/// the laboratory reported it, had not. Who reported it and when it was analysed are none.
+fn judges_anew(stood: &Stored, said: &Said) -> bool {
+    !said.mark.read.is_subset(&stood.mark.read)
+        || said.wording().likeness(stood.wording()) == Likeness::Completes
 }
 
 /// Returns the node of `value` with the `uid`.
@@ -206,6 +226,31 @@ fn quantities(value: &Value, found: &mut Vec<(String, String)>) {
     }
 }
 
+/// Adds the value of each result below `node` to `found`, without its flag and its range.
+// NOTE: openEHR CLUSTER.laboratory_test_analyte.v1, at0001 "Analyte result".
+fn values(node: &Value, found: &mut Vec<Value>) {
+    match node {
+        Value::Array(items) => items.iter().for_each(|item| values(item, found)),
+        Value::Object(members)
+            if members.get("_type").is_some_and(|kind| kind == "ELEMENT")
+                && members
+                    .get("archetype_node_id")
+                    .is_some_and(|id| id == "at0001") =>
+        {
+            let mut value = members.get("value").cloned();
+            if let Some(Value::Object(value)) = &mut value {
+                value.retain(|name, _| {
+                    !["normal_status", "normal_range", "other_reference_ranges"]
+                        .contains(&name.as_str())
+                });
+            }
+            found.extend(value);
+        }
+        Value::Object(members) => members.values().for_each(|member| values(member, found)),
+        _ => {}
+    }
+}
+
 /// Returns what `value` says beside the number and the unit of each quantity.
 fn beside(value: &Value) -> Value {
     match value {
@@ -230,13 +275,22 @@ fn changed(store: &dyn Store, before: &[Value], now: &[Value]) -> Since {
         }
         numbers
     };
+    let valued = |nodes: &[Value]| {
+        let mut found = Vec::new();
+        for node in nodes {
+            values(node, &mut found);
+        }
+        found
+    };
     let own = numbers(now);
+    let is_value = own != numbers(before) || valued(now) != valued(before);
     let digests = match own.as_slice() {
         [(number, unit)] if own != numbers(before) => quantity::of_record(store, number, unit),
         _ => Vec::new(),
     };
     Since::Changed {
         numbers: digests,
+        is_value,
         is_all: before.iter().map(beside).eq(now.iter().map(beside)),
     }
 }
@@ -349,7 +403,7 @@ impl Settling<'_> {
         overwritten: &Overwritten,
         (planned, is_whole): (&[Planned<'_, '_>], bool),
     ) {
-        for one @ (sent, _, _) in planned {
+        for one @ (sent, _, plan) in planned {
             let said = &sent.unit.said;
             let Some(since) = overwritten.results.get(&said.what) else {
                 continue;
@@ -363,6 +417,9 @@ impl Settling<'_> {
             }
             let is_replaced = is_whole || alters(one);
             let (code, told) = match (is_unsure, is_replaced) {
+                (false, true) if !is_whole && *plan == Some(Plan::Beside) => {
+                    ("changed-result-replaced", JOINED)
+                }
                 (false, true) => ("changed-result-replaced", REPLACED),
                 (false, false) => ("changed-result-stands", LEFT),
                 (true, true) => (UNCLEAR, UNSURE_REPLACED),
@@ -392,7 +449,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{Overwritten, Since, beside, content, quantities};
+    use super::{Overwritten, Since, beside, content, quantities, values};
     use crate::hl7v2::correction::plan::tests::{CORRECTS, REPLACES, said, stored};
     use crate::hl7v2::correction::plan::{Plan, Refusal, decide};
     use crate::identity::placed::Digest;
@@ -403,6 +460,7 @@ mod tests {
         let theirs = Digest::of(b"4.5");
         let since = Since::Changed {
             numbers: vec![theirs],
+            is_value: true,
             is_all: true,
         };
         done_since(since, (status, value, minute))
@@ -472,6 +530,7 @@ mod tests {
     fn a_number_that_nobody_changed_is_not_confirmed() {
         let noted = || Since::Changed {
             numbers: Vec::new(),
+            is_value: false,
             is_all: false,
         };
         assert_eq!(
@@ -480,6 +539,65 @@ mod tests {
             "the note stays"
         );
         assert_eq!(CORRECTS, done_since(noted(), ("C", "5.4", 20)));
+    }
+
+    /// What a final 5.4 that says `content` more does to one that somebody else made 4.5.
+    fn done_with(content: &str, is_judged_by: bool) -> Result<Plan, Refusal> {
+        let stood = stored(&said("F", "5.4", 10));
+        let mut said = said("F", "5.4", 20);
+        let content = Digest::of(content.as_bytes());
+        said.content.insert(content.clone());
+        if is_judged_by {
+            said.mark.read.insert(content);
+        }
+        let since = Since::Changed {
+            numbers: vec![Digest::of(b"4.5")],
+            is_value: true,
+            is_all: true,
+        };
+        let overwritten = Overwritten {
+            results: BTreeMap::from([(stood.what.clone(), since)]),
+            ..Overwritten::default()
+        };
+        overwritten.plan((&stood, &said), decide(&stood, &said))
+    }
+
+    #[test]
+    fn another_observer_is_no_reason_to_replace_what_somebody_else_wrote() {
+        assert_eq!(Ok(Plan::Overwritten), done_with("observer 2", false));
+        assert_eq!(REPLACES, done_with("haemolytic", true));
+    }
+
+    #[test]
+    fn a_confirmed_number_leaves_what_stands_beside_it() {
+        let since = |is_all| Since::Changed {
+            numbers: vec![Digest::of(b"4.5")],
+            is_value: true,
+            is_all,
+        };
+        let message = ("F", "4.5", 20);
+        assert_eq!(REPLACES, done_since(since(true), message));
+        assert_eq!(Ok(Plan::Beside), done_since(since(false), message));
+    }
+
+    #[test]
+    fn a_flag_and_a_range_are_no_part_of_a_value_and_a_text_is_one() {
+        let value = |value: serde_json::Value| {
+            let node = json!({"items": [
+                {"_type": "ELEMENT", "archetype_node_id": "at0001", "value": value},
+                {"_type": "ELEMENT", "archetype_node_id": "at0003", "value": "a note"}
+            ]});
+            let mut found = Vec::new();
+            values(&node, &mut found);
+            found
+        };
+        let plain = json!({"magnitude": 5.4, "units": "mmol/L"});
+        let mut flagged = plain.clone();
+        flagged["normal_status"] = json!({"code_string": "HH"});
+        flagged["normal_range"] = json!({"upper": {"magnitude": 5.0}});
+        assert_eq!(value(plain), value(flagged));
+        let text = |words: &str| json!({"_type": "DV_TEXT", "value": words});
+        assert_ne!(value(text("clear")), value(text("cloudy")));
     }
 
     #[test]

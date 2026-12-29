@@ -27,6 +27,7 @@ use serde_json::Value;
 
 use super::binding::strict_read;
 use super::blocks::{self, Added, Place, Shell};
+use super::judged;
 use super::observers;
 use super::plan::Mapped;
 use super::remarks::{archetype_of, is_remark, stands};
@@ -87,14 +88,24 @@ pub struct Change {
     pub standing: Vec<String>,
     /// The `fullUrl` of each `Observation` of the message.
     pub sent: Vec<String>,
-    /// Whether it keeps the texts that stand beside the value of that result, such
-    /// as a comment.
-    pub keeps_beside: bool,
+    /// What it keeps of what stands beside the value of that result.
+    pub keeps: Keeps,
     /// Where it goes.
     pub place: Place,
     /// Its sub-ID when it is a new code or name, which it says when the report has another
     /// result of its test.
     pub number: Option<String>,
+}
+
+/// What a new result keeps of what stands beside the value of the one it takes the place of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keeps {
+    /// Nothing.
+    Nothing,
+    /// The texts, such as a comment.
+    Texts,
+    /// The texts, and the flag and the reference range it has none of itself.
+    All,
 }
 
 /// Gives the node of each result in each of `mapped` a `uid` ([`mark`]).
@@ -330,8 +341,13 @@ impl<'p> Goes<'p> {
             let mut taken = taken?;
             if let Some((_, node)) = taken.first_mut() {
                 for old in change.standing.iter().filter_map(|uid| stood.get(uid)) {
-                    if change.keeps_beside {
-                        keep_texts(node, old);
+                    match change.keeps {
+                        Keeps::Nothing => {}
+                        Keeps::Texts => keep_texts(node, old),
+                        Keeps::All => {
+                            let left = judged::keep(node, old);
+                            keep_texts(node, &left);
+                        }
                     }
                     if change.place == Place::Stays {
                         blocks::keep_words(node, old);

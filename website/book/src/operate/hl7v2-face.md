@@ -2635,10 +2635,10 @@ result, and nothing that the other one wrote goes without a word:
 
 | The laboratory then sends | What happens |
 |---|---|
-| `F` or `C` with the number and unit that stand now, when that is what the other one changed | It is stored as the result of the laboratory, with its observer, and the answer is `AA` |
+| `F` or `C` with the number and unit that stand now, when that is what the other one changed | It is stored as the result of the laboratory, with its observer, and the answer is `AA`. When the other one also wrote something beside the value, such as a note, that stays as in the row of a new comment below, with its warning |
 | `C` or `A`, whatever it says | It takes the place of the changed one, in a new version. The `AA` says so at the OBX with a warning, and the failures queue lists `changed-result-replaced` with the version that held the change |
-| `F` as it was first reported | It says nothing new, so the changed result stays, also when only a comment, a flag, a range or a status was changed. The `AA` says so at the OBX with a warning, and the failures queue lists `changed-result-stands` once. When the result of the laboratory holds, it has to send it with `C` |
-| `F` with the first value and a new comment, flag or range | It is stored. When the other one changed the value, that of the laboratory takes its place; otherwise the comment of the other one stays beside it. The `AA` says so, and the queue lists `changed-result-replaced` |
+| `F` as it was first reported, also by another observer (OBX-16) or with another time of analysis (OBX-19) | It says nothing new, so the changed result stays, also when only a comment, a flag, a range or a status was changed. The `AA` says so at the OBX with a warning, and the failures queue lists `changed-result-stands` once. When the result of the laboratory holds, it has to send it with `C` |
+| `F` with the first value and a new comment, flag, range or method, or the unit it had left out | It is stored. When the other one changed the value, that of the laboratory takes its place with all that stood beside it. Otherwise the comment of the other one stays, and so do their flag and range where the message leaves these empty; what the message fills takes their place. The `AA` says so, and the queue lists `changed-result-replaced` |
 | `F` with a third value | `AE`, as for any final result |
 
 An `AA` ends the matter for the sending system: nobody there sees a warning unless the interface engine
@@ -2659,16 +2659,20 @@ record of a merged patient moved after the laboratory reported it. What it does 
 
 This is so in a report of several results that a client updated over FHIR through release 0.0.48, since such an
 update took the `uid` by which the bridge finds each result. To find these reports before a correction comes, look
-in the CDR for the compositions of the bridge with a result (`CLUSTER.laboratory_test_analyte`) that has no `uid`:
+in the CDR for the compositions with a result (`CLUSTER.laboratory_test_analyte`) that has no `uid`:
 
 ```sql
-SELECT e/ehr_id/value, c/uid/value
+SELECT DISTINCT e/ehr_id/value, c/uid/value
 FROM EHR e CONTAINS COMPOSITION c CONTAINS CLUSTER r[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]
 WHERE NOT EXISTS r/uid/value
 ```
 
-Let the laboratory send such a report again as a whole with `C`; from then on the bridge finds its results.
-Correct it by hand only when it cannot.
+The list also has reports that never came from the laboratory, such as those a client or another application
+created: leave these out. It does not have a report a client took a result out of, nor one that moved with
+a merged patient.
+
+Let the laboratory send such a report again as a whole, with `C` for every result; from then on the bridge
+finds its results. Many laboratories cannot send an unchanged result as `C`. Then correct the report by hand.
 
 When the bridge stored the same result before and could not find it again, that earlier copy
 still stands. The `AA` then says so at the OBX, and the failures queue lists its composition as
