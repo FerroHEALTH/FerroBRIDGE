@@ -430,6 +430,8 @@ pub const LABORATORY: Project = Project {
     // NOTE: no specification governs this: our own design; a result read without its
     // reference range, its value or the order it answers is misread, and a signature is no authorship.
     accounted: &[
+        // Every other entry, such as the order, the stay and what a person's own resource says (#3693).
+        "Bundle.entry",
         "Composition.attester",
         "DiagnosticReport.basedOn.reference",
         "DiagnosticReport.basedOn.identifier",
@@ -572,6 +574,10 @@ pub const HDR: Project = Project {
     // NOTE: no specification governs this: our own design; every section and every element of an entry
     // but its identity, subject and encounter (the stay the context carries) is accounted.
     accounted: medication_request![
+        // Every other entry, such as a medicine, a device or a result (#3632), and the author, which
+        // the composition has no place for beside its medicines (#3374).
+        "Bundle.entry",
+        "Composition.author",
         "Composition.attester",
         "Composition.section",
         "Condition.extension",

@@ -17,10 +17,12 @@ use openehr_rm::v1_2::data_structures::representation::item::Item;
 
 use crate::mappings::Note;
 use crate::receive::left_out::LeftOut;
+use crate::receive::left_out::name;
 use crate::receive::openehr::COMMENT_LEAD;
 use crate::receive::openehr::DOCUMENT_STATUS;
 use crate::receive::openehr::ReceiveMappingError;
 use crate::receive::reference;
+use crate::receive::reference::Entry;
 
 /// Returns the comment of a composition: what a clinician reads of each
 /// resource of `received` that was left out, the status of a document that is not finished, and
@@ -44,24 +46,31 @@ pub(super) fn commented(left_out: &[LeftOut], lost: &[String], received: &Value)
             left_out
                 .iter()
                 .find(|one| one.at() == *path)
-                .map_or_else(|| typed(path, received), LeftOut::words)
+                .map_or_else(|| typed(path, &entries), LeftOut::words)
         })
         .collect();
     lines.push(format!("{COMMENT_LEAD}{}", paths.join("; ")));
     lines.join("\n")
 }
 
-/// Returns `path`, that of an entry of `received` with the type of its resource:
-/// `Bundle.entry[7] (DocumentReference)`.
-fn typed(path: &str, received: &Value) -> String {
-    let kind = path
+/// Returns `path`, that of an entry of `entries` with the type of its resource and the name a
+/// clinician knows it by: `Bundle.entry[7] (Medication: Methotrexate)`.
+///
+/// It holds a clinical value, so it belongs in the record alone.
+fn typed(path: &str, entries: &[Entry<'_>]) -> String {
+    let found = path
         .strip_prefix("Bundle.entry[")
         .and_then(|rest| rest.strip_suffix(']')?.parse::<usize>().ok())
         .and_then(|place| {
-            let entry = received.get("entry")?.as_array()?.get(place)?;
-            entry.get("resource")?.get("resourceType")?.as_str()
+            let entry = entries.get(place)?;
+            let called = name(entry.resource?, entries, place);
+            Some((entry.resource_type()?, called))
         });
-    kind.map_or_else(|| path.to_owned(), |kind| format!("{path} ({kind})"))
+    match found {
+        Some((kind, Some(called))) => format!("{path} ({kind}: {called})"),
+        Some((kind, None)) => format!("{path} ({kind})"),
+        None => path.to_owned(),
+    }
 }
 
 /// Writes the comment `note` declares into `composition`'s

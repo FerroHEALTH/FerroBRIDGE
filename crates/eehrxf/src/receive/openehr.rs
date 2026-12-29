@@ -249,12 +249,17 @@ impl Mapping {
         whole(transformed.displaced())?;
         let received: Value = serde_json::from_str(original)
             .map_err(|source| ReceiveMappingError::Original { source })?;
+        let named: Vec<String> = (left_out.iter().map(LeftOut::at))
+            .chain(self::left_out(transformed.warnings()))
+            .collect();
         let mut not_carried = accounted::not_carried(
             &received,
             self.accounted(),
             self.followed(),
             transformed.reads(),
+            &named,
         );
+        let of_the_patient = accounted::of_the_patient(&received, transformed.reads());
         let overruled = overruled(transformed.warnings());
         if overruled.iter().any(|path| path == REPORT_STATUS) {
             // The record holds the status of the document, and not the one of its report.
@@ -274,11 +279,12 @@ impl Mapping {
         }
         let response = transformed.into_response();
         let mut outcome = response.outcome().cloned();
-        if !not_carried.is_empty() {
+        let told: Vec<_> = not_carried.into_iter().chain(of_the_patient).collect();
+        if !told.is_empty() {
             outcome
                 .get_or_insert_with(OperationOutcome::default)
                 .issue
-                .extend(not_carried);
+                .extend(told);
         }
         let mut composition: Composition = serde_json::from_str(response.composition())
             .map_err(|source| ReceiveMappingError::Composition { source })?;

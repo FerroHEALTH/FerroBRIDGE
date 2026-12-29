@@ -148,11 +148,14 @@ fn an_element_the_composition_does_not_carry_is_named_in_its_comment() -> Result
         return Err(format!("one comment, not {}: {tree}", comments.len()).into());
     };
     assert_eq!(comment["name"]["value"], "Comment", "{comment}");
-    assert_eq!(
-        comment["value"]["value"],
-        format!("{COMMENT_LEAD}{}", composition.not_carried().join("; ")),
-        "{comment}"
-    );
+    let text = comment["value"]["value"].as_str().ok_or("the comment")?;
+    let named: Vec<&str> = (text
+        .strip_prefix(COMMENT_LEAD)
+        .ok_or("the lead")?
+        .split("; "))
+    .map(|one| one.split_once(" (").map_or(one, |(path, _)| path))
+    .collect();
+    assert_eq!(named, composition.not_carried(), "{comment}");
     assert!(
         comment["value"]["value"]
             .as_str()

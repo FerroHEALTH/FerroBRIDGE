@@ -35,9 +35,9 @@ fn not_carried(text: &str) -> Result<Vec<String>, Box<dyn Error>> {
 /// The expressions of [`not_carried`], the run made by `mapping`.
 fn not_carried_by(mapping: &Mapping, text: &str) -> Result<Vec<String>, Box<dyn Error>> {
     expressions_by(mapping, text, |issue| {
-        issue["details"]["text"]
-            .as_str()
-            .is_some_and(|text| text.contains("no structured element"))
+        issue["details"]["text"].as_str().is_some_and(|text| {
+            text.starts_with("the element is carried into no structured element")
+        })
     })
 }
 
@@ -269,11 +269,14 @@ fn the_composition_names_what_it_does_not_carry_in_its_comment_and_validates()
         .iter()
         .find(|item| item["archetype_node_id"] == "at0007")
         .ok_or("the comment")?;
-    assert_eq!(
-        comment["value"]["value"],
-        format!("{COMMENT_LEAD}{}", composition.not_carried().join("; ")),
-        "{comment}"
-    );
+    let text = comment["value"]["value"].as_str().ok_or("the comment")?;
+    let named: Vec<&str> = (text
+        .strip_prefix(COMMENT_LEAD)
+        .ok_or("the lead")?
+        .split("; "))
+    .map(|one| one.split_once(" (").map_or(one, |(path, _)| path))
+    .collect();
+    assert_eq!(named, composition.not_carried(), "{comment}");
     WebTemplateIndex::build(&template()?)?.accept(canonical)?;
     Ok(())
 }

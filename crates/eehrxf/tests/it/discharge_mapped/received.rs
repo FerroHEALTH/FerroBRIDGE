@@ -52,8 +52,11 @@ fn a_received_discharge_report_maps_into_one_composition_that_keeps_it()
         .iter()
         .filter_map(|issue| issue["details"]["text"].as_str())
         .collect();
+    let elements = (declared.iter())
+        .position(|text| text.contains(": the") || text.starts_with("the record"))
+        .ok_or("what is told beside the elements")?;
     assert_eq!(
-        declared,
+        declared.get(..elements).ok_or("the elements")?,
         [
             "the mapping metaURL did not run: its unidirectional marker names the other direction",
             "the mapping status did not run: its unidirectional marker names the other direction",
@@ -73,10 +76,28 @@ fn a_received_discharge_report_maps_into_one_composition_that_keeps_it()
             "the engine filled /context/setting",
             "the engine filled /language",
             "the engine filled /territory",
+            // The hospital course, the narrative of the diagnoses, the author and the recorded date.
+            "the element is carried into no structured element of the composition; the composition's original content keeps it",
+            "the element is carried into no structured element of the composition; the composition's original content keeps it",
             "the element is carried into no structured element of the composition; the composition's original content keeps it",
             "the element is carried into no structured element of the composition; the composition's original content keeps it",
         ],
         "every element the composition does not carry is declared, and nothing else"
+    );
+    let mut others: Vec<&str> = (declared.iter().skip(elements).copied())
+        .map(|text| text.split_once(": ").map_or(text, |(called, _)| called))
+        .collect();
+    others.sort_unstable();
+    assert_eq!(
+        others,
+        [
+            "a hospital, department or other organisation",
+            "a visit or stay",
+            "the record is about the patient of its EHR, so what the document states of the \
+             patient is taken into no element of the composition and does not change the patient \
+             index; the composition's original content keeps it",
+        ],
+        "the author's organisation, what else the stay states, and the patient once"
     );
     let canonical: Value = serde_json::from_str(received.composition())?;
     assert_eq!(

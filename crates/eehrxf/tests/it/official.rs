@@ -130,28 +130,6 @@ fn resources(bundle: &Value) -> Vec<(&str, &Value)> {
         .collect()
 }
 
-/// Adds to `named` every reference in a section below `holder`, which stands at
-/// `path`, that `told` names whole.
-fn told_entries(holder: &Value, path: &str, told: &[String], named: &mut BTreeSet<String>) {
-    for (place, section) in holder["section"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .enumerate()
-    {
-        let path = format!("{path}.section[{place}]");
-        let whole = told
-            .iter()
-            .any(|one| path == *one || path.starts_with(&format!("{one}.")));
-        for entry in section["entry"].as_array().into_iter().flatten() {
-            if whole && let Some(reference) = entry["reference"].as_str() {
-                named.insert(String::from(reference));
-            }
-        }
-        told_entries(section, &path, told, named);
-    }
-}
-
 /// Why `failed`, with each cause.
 fn reason(failed: &dyn Error) -> String {
     let mut reason = failed.to_string();
@@ -163,18 +141,43 @@ fn reason(failed: &dyn Error) -> String {
     reason
 }
 
-/// Every path the answer names: what the record says it does not hold, and each element
-/// an issue of the outcome is about.
-fn told(received: &ReceivedComposition) -> Vec<String> {
-    let issues = received
+/// Every element an issue of the answer is about, with the place of the entry that holds it
+/// when the issue names one: such an issue says nothing of another entry.
+fn told(received: &ReceivedComposition) -> Vec<(Option<String>, String)> {
+    received
         .outcome()
         .into_iter()
         .flat_map(|outcome| &outcome.issue)
-        .flat_map(|issue| &issue.expression)
-        .filter_map(|path| path.value.clone());
-    let mut told: Vec<String> = received.not_carried().to_vec();
-    told.extend(issues);
-    told
+        .flat_map(|issue| {
+            let place = issue.diagnostics.as_ref().and_then(|at| at.value.clone());
+            let paths = issue
+                .expression
+                .iter()
+                .filter_map(|path| path.value.clone());
+            paths.map(move |path| (place.clone(), path))
+        })
+        .collect()
+}
+
+/// The text of `composition` without what it says of the document: the original content, the
+/// names of what is not stored, and the comment.
+fn structured(composition: &Value) -> String {
+    let mut held = composition.clone();
+    held["feeder_audit"] = Value::Null;
+    held["context"]["other_context"] = Value::Null;
+    held.to_string()
+}
+
+/// Whether `path` is the name or an identifier of a party or an order, which the record holds
+/// under another element than it came in: an author, or the number of an order.
+fn is_held_elsewhere(path: &str) -> bool {
+    const HOLDERS: [&str; 4] = ["Organization", "Practitioner", "Device", "ServiceRequest"];
+    path.split_once('.').is_some_and(|(kind, element)| {
+        HOLDERS.contains(&kind)
+            && ["name", "deviceName", "identifier"]
+                .iter()
+                .any(|one| element == *one || element.starts_with(&format!("{one}.")))
+    })
 }
 
 /// Whether `path`, as the JSON writes it, is one type of the choice element `named`:
@@ -233,34 +236,30 @@ fn lines(name: &str, text: &str, mapping: &Mapping) -> Result<Vec<String>, Box<d
         leaves(resource, kind, &mut held);
     }
     let told = told(&received);
-    let plainly: Vec<String> = told.iter().map(|path| plain(path)).collect();
-    let mut named = BTreeSet::new();
-    // An entry that is told of at its place is told of whole.
-    for (place, entry) in sent["entry"].as_array().into_iter().flatten().enumerate() {
-        if told.contains(&format!("Bundle.entry[{place}]"))
-            && let Some(url) = entry["fullUrl"].as_str()
-        {
-            named.insert(String::from(url));
-        }
-    }
-    for (_, resource) in resources(&sent) {
-        if resource["resourceType"] == "Composition" {
-            told_entries(resource, "Composition", &told, &mut named);
-        }
-    }
+    let stored = structured(&composition);
     let mut lost: BTreeMap<(String, bool), usize> = BTreeMap::new();
-    for (full_url, resource) in resources(&sent) {
+    for (place, entry) in sent["entry"].as_array().into_iter().flatten().enumerate() {
+        let resource = &entry["resource"];
+        let place = format!("Bundle.entry[{place}]");
         let kind = resource["resourceType"].as_str().unwrap_or_default();
-        let whole = named
+        if ADDED.contains(&kind) {
+            continue;
+        }
+        let whole = told.iter().any(|(_, path)| *path == place);
+        let plainly: Vec<String> = told
             .iter()
-            .any(|one| full_url == one || full_url.ends_with(&format!("/{one}")));
+            .filter(|(at, _)| at.as_ref().is_none_or(|at| *at == place))
+            .map(|(_, path)| plain(path))
+            .collect();
         let mut found = BTreeMap::new();
         leaves(resource, kind, &mut found);
         for ((path, value), count) in found {
-            let kept = held.entry((path.clone(), value)).or_default();
+            let kept = held.entry((path.clone(), value.clone())).or_default();
             let missing = count.saturating_sub(*kept);
             *kept = kept.saturating_sub(count);
-            if missing > 0 {
+            let word = value.trim_matches('"');
+            let is_stored = !whole && is_held_elsewhere(&path) && stored.contains(word);
+            if missing > 0 && !is_stored {
                 let is_told = whole
                     || plainly.iter().any(|one| {
                         path == *one
@@ -376,4 +375,87 @@ fn a_procedure_in_a_section_inside_another_one_is_stored_with_its_period()
         }
     }
     Ok(())
+}
+
+/// The answer and the composition for the official discharge report with medicines in a
+/// `Medication` of their own, an implant and results that belong to another one.
+fn novak() -> Result<(Value, ReceivedComposition), Box<dyn Error>> {
+    let (_, text) = documents(hdr_package())?
+        .into_iter()
+        .find(|(file, _)| file == "Bundle-DischargeBundle-Novak-Petr-Subsections.json")
+        .ok_or("the package carries the document")?;
+    let settings = Settings::new("Device/ferrobridge-test", NOW)
+        .with_defaults(Defaults::at(NOW).with_language("en").with_territory("NL"));
+    let mapping = crate::discharge_mapped::mapping()?;
+    let received = mapping.to_openehr(&ReceivedDocument::read(&text)?, &settings)?;
+    Ok((serde_json::from_str(&text)?, received))
+}
+
+// HDR 1.0.0 sectionPharmacotherapy (LOINC 87232-5) is "Drug treatment discontinued before
+// discharge", so its medicines are named and never stored as orders for after it (#3632).
+#[test]
+fn each_medicine_device_and_result_that_is_not_stored_is_named() -> Result<(), Box<dyn Error>> {
+    let (document, received) = novak()?;
+    let told = told(&received);
+    let composition: Value = serde_json::from_str(received.composition())?;
+    let comment = composition["context"]["other_context"].to_string();
+    let mut medicines = 0;
+    for (place, entry) in (document["entry"].as_array().ok_or("the entries")?.iter()).enumerate() {
+        let kind = entry["resource"]["resourceType"].as_str().ok_or("a type")?;
+        if ["Medication", "Device", "Observation", "MedicationStatement"].contains(&kind) {
+            let at = format!("Bundle.entry[{place}]");
+            if !told.iter().any(|(_, path)| *path == at) {
+                return Err(format!("{at} ({kind}) is not named: {told:?}").into());
+            }
+        }
+        if kind == "Medication" {
+            medicines += 1;
+            let name = entry["resource"]["code"]["text"].as_str().ok_or("a name")?;
+            if !comment.contains(&format!("(Medication: {name})")) {
+                return Err(format!("the comment does not name {name}: {comment}").into());
+            }
+        }
+    }
+    if medicines != 3
+        || composition["content"]
+            .to_string()
+            .contains("medication_order")
+    {
+        return Err(format!("{medicines} medicines: {}", composition["content"]).into());
+    }
+    Ok(())
+}
+
+#[test]
+fn what_a_document_states_of_its_patient_is_told_once_without_a_value() -> Result<(), Box<dyn Error>>
+{
+    let (_, received) = novak()?;
+    let issues = &received.outcome().ok_or("the outcome")?.issue;
+    let about: Vec<_> = (issues.iter())
+        .filter(|issue| {
+            (issue.expression.iter())
+                .filter_map(|path| path.value.as_deref())
+                .any(|path| path.starts_with("Patient."))
+        })
+        .collect();
+    let [one] = about.as_slice() else {
+        return Err(format!("{} issues are about the patient", about.len()).into());
+    };
+    let said = serde_json::to_string(one)?;
+    if !said.contains("\"Patient.contact\"") || said.contains("Nov") {
+        return Err(said.into());
+    }
+    Ok(())
+}
+
+// The section of the hospital course refers to the stay, whose times are stored; its words are not.
+#[test]
+fn the_words_of_the_hospital_course_are_told_when_its_stay_is_stored() -> Result<(), Box<dyn Error>>
+{
+    let (_, received) = novak()?;
+    let text = String::from("Composition.section[6].text");
+    if received.not_carried().contains(&text) {
+        return Ok(());
+    }
+    Err(format!("{:?}", received.not_carried()).into())
 }

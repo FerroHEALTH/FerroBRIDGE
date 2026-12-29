@@ -264,12 +264,17 @@ fn unnamed(resource: &Object) -> &'static str {
 }
 
 /// Returns the name of what `resource`, the one of the entry at `holder`, is
-/// about: a medicine, a vaccine, a diagnosis, a request, a specimen or a plan.
-fn name(resource: &Object, entries: &[Entry<'_>], holder: usize) -> Option<String> {
+/// about: a medicine, a vaccine, a diagnosis, a request, a specimen, a plan, a person or a place.
+pub(super) fn name(resource: &Object, entries: &[Entry<'_>], holder: usize) -> Option<String> {
     let own = ["medicationCodeableConcept", "vaccineCode", "code", "type"]
         .into_iter()
         .find_map(|member| concept(resource.get(member)?))
-        .or_else(|| Some(resource.get("title")?.as_str()?.to_owned()));
+        .or_else(|| Some(resource.get("title")?.as_str()?.to_owned()))
+        .or_else(|| {
+            let held = resource.get("name")?;
+            let whole = held.as_str().map(str::to_owned);
+            whole.or_else(|| person(held.as_array()?.first()?))
+        });
     own.or_else(|| {
         let reference = resource.get("medicationReference")?;
         // NOTE: a reference that resolves to no entry is no error here: its own label is the name.
@@ -289,6 +294,23 @@ fn name(resource: &Object, entries: &[Entry<'_>], holder: usize) -> Option<Strin
             Some(label.to_owned())
         })
     })
+}
+
+/// Returns the text of a `HumanName`, or else its parts.
+fn person(held: &Value) -> Option<String> {
+    if let Some(text) = held.get("text").and_then(Value::as_str) {
+        return Some(text.to_owned());
+    }
+    let list = |member: &str| {
+        let parts = held.get(member).and_then(Value::as_array);
+        parts.unwrap_or_default().iter().filter_map(Value::as_str)
+    };
+    let family = held.get("family").and_then(Value::as_str);
+    let parts: Vec<&str> = (list("prefix").chain(list("given")))
+        .chain(family)
+        .chain(list("suffix"))
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 /// Returns what the element at `path` of `resource` says of it: `status

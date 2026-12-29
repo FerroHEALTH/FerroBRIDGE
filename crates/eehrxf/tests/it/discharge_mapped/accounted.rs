@@ -49,7 +49,7 @@ fn issues(text: &str) -> Result<Vec<(String, String)>, Box<dyn Error>> {
 fn not_carried(issues: &[(String, String)]) -> Vec<&str> {
     issues
         .iter()
-        .filter(|(_, text)| text.contains("no structured element"))
+        .filter(|(_, text)| text.starts_with("the element is carried into no structured element"))
         .map(|(path, _)| path.as_str())
         .collect()
 }
@@ -66,6 +66,27 @@ fn section(document: &Value, code: &str) -> Result<usize, Box<dyn Error>> {
         .iter()
         .position(|section| section["code"]["coding"][0]["code"] == code)
         .ok_or_else(|| format!("the section {code}").into())
+}
+
+/// The path of each section of the sent `document` that is told of: the hospital course whole,
+/// and of each stored one its narrative, which says more than its entries.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn sections_told(document: &Value) -> Result<Vec<String>, Box<dyn Error>> {
+    let course = section(document, "8648-8")?;
+    let sections = document["entry"][0]["resource"]["section"].as_array();
+    Ok((0..sections.ok_or("the sections")?.len())
+        .map(|at| {
+            let path = format!("Composition.section[{at}]");
+            if at == course {
+                path
+            } else {
+                format!("{path}.text")
+            }
+        })
+        .collect())
 }
 
 // NOTE: composition-eu-hdr cmp-hdr-2 has nearly every report carry the hospital course (LOINC
@@ -98,20 +119,22 @@ fn a_hospital_course_and_a_severity_are_declared_not_carried() -> Result<(), Box
         "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
         "code": "confirmed"
     }]});
-    let course = section(&document, "8648-8")?;
+    let mut expected = sections_told(&document)?;
+    expected.push(String::from("Composition.author[0]"));
     let issues = issues(&serde_json::to_string(&document)?)?;
     assert_eq!(
         not_carried(&issues),
-        [
-            format!("Composition.section[{course}]").as_str(),
-            "Condition.verificationStatus",
-            "Condition.severity",
-            "Condition.recordedDate",
-            "MedicationRequest.status",
-            "MedicationRequest.intent",
-            "MedicationRequest.authoredOn",
-            "MedicationRequest.requester",
-        ],
+        (expected.iter().map(String::as_str))
+            .chain([
+                "Condition.verificationStatus",
+                "Condition.severity",
+                "Condition.recordedDate",
+                "MedicationRequest.status",
+                "MedicationRequest.intent",
+                "MedicationRequest.authoredOn",
+                "MedicationRequest.requester",
+            ])
+            .collect::<Vec<_>>(),
         "the hospital course once, each entry element the project does not read, and nothing \
          the project carries: {issues:?}"
     );
@@ -147,15 +170,14 @@ fn a_section_whose_entries_are_carried_is_not_declared() -> Result<(), Box<dyn E
         "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d121",
     )?;
     let document: Value = serde_json::from_str(&text)?;
-    let course = section(&document, "8648-8")?;
+    let mut expected = sections_told(&document)?;
+    expected.push(String::from("Composition.author[0]"));
     let issues = issues(&text)?;
     assert_eq!(
         not_carried(&issues),
-        [
-            format!("Composition.section[{course}]").as_str(),
-            "Condition.recordedDate",
-            "Condition.recordedDate"
-        ],
+        (expected.iter().map(String::as_str))
+            .chain(["Condition.recordedDate", "Condition.recordedDate"])
+            .collect::<Vec<_>>(),
         "{issues:?}"
     );
     Ok(())

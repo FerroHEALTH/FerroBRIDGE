@@ -81,6 +81,18 @@ strength `preferred` only, and is held to `BundleReportEuImaging` and
 `CompositionEuImaging` of HL7 Europe Imaging Report 1.0.0-ballot; both
 document examples of that guide pass the structural check.
 
+## What is not in the record
+
+The record is about the patient of its EHR. What a document states of the
+patient (name, address, contact persons, whether one of a twin) is taken into
+no element of the composition and does not change the patient index. The answer
+says so once and names each of those elements without its value. The original
+content of the composition keeps them.
+
+The answer to a discharge, laboratory or imaging document names every other
+entry that is not stored, by what it is and its place (`Bundle.entry[14]`). The
+comment of the composition names it to the reader of the record.
+
 ## The structural check
 
 `ReceivedDocument::check` walks the `Bundle` profile and the `Composition`

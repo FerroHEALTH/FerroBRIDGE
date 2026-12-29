@@ -49,9 +49,9 @@ fn not_carried(result: &Value, report: &Value) -> Result<Vec<String>, Box<dyn Er
         .filter(|issue| {
             issue["severity"] == "warning"
                 && issue["code"] == "incomplete"
-                && issue["details"]["text"]
-                    .as_str()
-                    .is_some_and(|text| text.contains("no structured element"))
+                && issue["details"]["text"].as_str().is_some_and(|text| {
+                    text.starts_with("the element is carried into no structured element")
+                })
         })
         .filter_map(|issue| issue["expression"][0].as_str().map(String::from))
         .collect())
@@ -349,26 +349,48 @@ fn received(
     Ok(mapping()?.to_openehr(&document, &settings())?)
 }
 
+/// The elements `composition` names as not carried, beside the entries of the two authors of the
+/// document, which the context of the report alone does not store.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn elements(
+    composition: &eehrxf::receive::openehr::ReceivedComposition,
+) -> Result<Vec<&str>, Box<dyn Error>> {
+    let canonical: Value = serde_json::from_str(composition.composition())?;
+    let original = canonical["feeder_audit"]["original_content"]["value"].as_str();
+    let document: Value = serde_json::from_str(original.ok_or("the original content")?)?;
+    let (entries, elements): (Vec<&str>, Vec<&str>) = (composition.not_carried().iter())
+        .map(String::as_str)
+        .partition(|path| path.starts_with("Bundle.entry["));
+    let authors: Vec<String> = (document["entry"].as_array().into_iter().flatten())
+        .enumerate()
+        .filter(|(_, entry)| {
+            let kind = entry["resource"]["resourceType"].as_str();
+            kind.is_some_and(|kind| ["Device", "Organization"].contains(&kind))
+        })
+        .map(|(place, _)| format!("Bundle.entry[{place}]"))
+        .collect();
+    assert_eq!(entries, authors, "the authors, and no other entry");
+    Ok(elements)
+}
+
 // NOTE: RM Release 1.1.0, Common IM, FEEDER_AUDIT_DETAILS.other_details carries "any custom
-// meta-data"; a report the run carries whole is stored with no declaration.
+// meta-data"; of a report the run carries whole nothing but the authors of its document is declared.
 #[test]
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn a_report_carried_whole_names_nothing_in_its_feeder_audit() -> Result<(), Box<dyn Error>> {
+fn a_report_carried_whole_names_the_authors_of_its_document_alone() -> Result<(), Box<dyn Error>> {
     let composition = received(&result(), &report())?;
-    assert!(
-        composition.not_carried().is_empty(),
-        "{:?}",
-        composition.not_carried()
-    );
+    assert_eq!(elements(&composition)?, Vec::<&str>::new());
     let canonical: Value = serde_json::from_str(composition.composition())?;
     let details = &canonical["feeder_audit"]["feeder_system_audit"]["other_details"];
-    assert_ne!(details["name"]["value"], DECLARATION, "{details}");
-    assert!(declared(details).is_empty(), "{details}");
+    assert_eq!(declared(details), composition.not_carried(), "{details}");
     assert!(canonical["feeder_audit"]["original_content"].is_object());
-    assert!(comments(&canonical).is_empty(), "{}", canonical["context"]);
+    assert_eq!(comments(&canonical).len(), 1, "{}", canonical["context"]);
     Ok(())
 }
 
@@ -383,13 +405,13 @@ fn a_reference_range_text_is_named_in_the_feeder_audit_and_the_composition_valid
     described["referenceRange"][0]["text"] = Value::from("Synthetic range text.");
     let composition = received(&described, &report())?;
     assert_eq!(
-        composition.not_carried(),
+        elements(&composition)?,
         ["Observation.referenceRange[0].text"]
     );
     let canonical: Value = serde_json::from_str(composition.composition())?;
     let details = &canonical["feeder_audit"]["feeder_system_audit"]["other_details"];
     assert_eq!(details["name"]["value"], DECLARATION, "{details}");
-    assert_eq!(declared(details), ["Observation.referenceRange[0].text"]);
+    assert_eq!(declared(details), composition.not_carried());
     WebTemplateIndex::build(&TemplateSource::opt14(LAB_TEMPLATE)?)?.accept(canonical)?;
     Ok(())
 }
@@ -441,9 +463,9 @@ fn a_reference_range_text_is_named_in_the_comment_the_reader_sees_and_the_compos
         return Err(format!("one comment: {}", canonical["context"]).into());
     };
     assert_eq!(comment["value"]["_type"], "DV_TEXT", "{comment}");
-    assert_eq!(
-        comment["value"]["value"],
-        format!("{COMMENT_LEAD}Observation.referenceRange[0].text"),
+    let named = format!("{COMMENT_LEAD}Observation.referenceRange[0].text");
+    assert!(
+        (comment["value"]["value"].as_str()).is_some_and(|text| text.starts_with(&named)),
         "{comment}"
     );
     WebTemplateIndex::build(&TemplateSource::opt14(LAB_TEMPLATE)?)?.accept(canonical)?;

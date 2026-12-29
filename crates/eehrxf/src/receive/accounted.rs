@@ -23,6 +23,10 @@
 //! resolves to a resource the run read, at the section, once, and an instance
 //! of an element it follows (`crate::mappings::Project::followed`) that
 //! resolves to a resource the run read is carried.
+//!
+//! A project that accounts for [`ENTRY`] declares each entry the run read nothing of, by what a
+//! clinician calls it and its place, also when a declared section or element refers to it. The
+//! `diagnostics` of an issue about an element name the entry that holds it.
 
 use std::collections::BTreeSet;
 
@@ -34,6 +38,7 @@ use fhir_types::r4::schema::SCHEMAS;
 use fhir_types::schema::Kind;
 use fhir_types::schema::TypeSchema;
 use fhirconnect::engine::outcome::Location;
+use fhirconnect::operations::issues::INFORMATION;
 use fhirconnect::operations::issues::WARNING;
 use fhirconnect::operations::issues::issue;
 
@@ -48,16 +53,60 @@ const INCOMPLETE: &str = "incomplete";
 const NOT_CARRIED: &str = "the element is carried into no structured element of the \
                            composition; the composition's original content keeps it";
 
+/// What the answer says of the patient a document states.
+const OF_THE_PATIENT: &str = "the record is about the patient of its EHR, so what the document \
+                              states of the patient is taken into no element of the composition \
+                              and does not change the patient index; the composition's original \
+                              content keeps it";
+
+/// The `IssueType` code of what is told and is no loss of the record.
+const INFORMATIONAL: &str = "informational";
+
 /// The accounted path of a section of the received `Composition`, carried
 /// when one of its entries is.
 const SECTION: &str = "Composition.section";
 
-/// The accounted path of an entry of the Bundle, whatever its type: one whose resource no
-/// read reached and no declared element or section names is declared at its place.
+/// The accounted path of an entry of the Bundle, whatever its type.
+///
+/// One whose resource the run did not read is declared at its place, and one it read in part, of
+/// a type the project names no element of, by each element it did not read.
 const ENTRY: &str = "Bundle.entry";
 
 /// The types whose entry is declared by its elements, or is the subject the caller resolved.
 const APART: [&str; 2] = ["Composition", "Patient"];
+
+/// The types a party of the record is made of, by its name and an identifier.
+const PARTIES: [&str; 5] = [
+    "Device",
+    "Organization",
+    "Practitioner",
+    ROLE,
+    "RelatedPerson",
+];
+
+/// The type that names a person by a reference.
+const ROLE: &str = "PractitionerRole";
+
+/// What the record holds of a party, or the engine names itself when the record does not.
+const OF_A_PARTY: [&str; 6] = [
+    "code",
+    "deviceName",
+    "identifier",
+    "name",
+    "organization",
+    "practitioner",
+];
+
+/// The members that name a resource or its patient, or repeat it for a reader.
+const UNSAID: [&str; 7] = [
+    "id",
+    "implicitRules",
+    "meta",
+    "patient",
+    "resourceType",
+    "subject",
+    "text",
+];
 
 /// Returns one issue per present instance of an element `accounted` names
 /// that no element of `reads` reached, in the entries of the Bundle `document`;
@@ -67,7 +116,7 @@ const APART: [&str; 2] = ["Composition", "Patient"];
 /// Each `accounted` entry is a FHIRPath of element names rooted at a resource
 /// type (`Observation.referenceRange`), a choice element by its name without a type
 /// (`Condition.onset`), one type of it as the JSON writes it (`Observation.effectivePeriod`),
-/// or [`ENTRY`]. An
+/// or [`ENTRY`]. An entry `told` names was declared before. An
 /// instance is reported at the shallowest path below which no read lies, so
 /// a range no mapping read is one issue and a range whose bounds were read
 /// reports only what of it was not.
@@ -76,9 +125,9 @@ pub(super) fn not_carried(
     accounted: &[&str],
     followed: &[&str],
     reads: &[Location],
+    told: &[String],
 ) -> Vec<OperationOutcomeIssue> {
     let mut issues = Vec::new();
-    let mut named: Vec<(usize, &Value)> = Vec::new();
     let Some(Value::Array(entries)) = document.get("entry") else {
         return issues;
     };
@@ -95,13 +144,17 @@ pub(super) fn not_carried(
             .get("id")
             .and_then(Value::as_str)
             .map(|id| format!("{kind}/{id}"));
-        let read: Vec<&str> = reads
-            .iter()
-            .filter(|location| location.resource() == reference.as_deref())
-            .filter_map(Location::fhir)
-            .collect();
+        let read = read_of(reads, reference.as_deref());
         if kind == "Composition" && accounted.contains(&SECTION) {
-            named.extend(sections(&resolved, holder, &mut issues));
+            let held = resource.get("section").and_then(Value::as_array);
+            let place = (holder, SECTION);
+            sections(
+                &resolved,
+                place,
+                held.unwrap_or_default(),
+                &read,
+                &mut issues,
+            );
         }
         for path in (accounted.iter()).filter(|path| ![SECTION, ENTRY].contains(path)) {
             let Some((root, steps)) = path.split_once('.') else {
@@ -121,14 +174,14 @@ pub(super) fn not_carried(
                 }
                 let before = issues.len();
                 report(&at, value, held, &read, &mut issues);
-                if issues.len() > before {
-                    named.push((holder, value));
+                for declared in issues.iter_mut().skip(before) {
+                    declared.diagnostics = Some(primitives::String::from(at_entry(holder)));
                 }
             }
         }
     }
     if accounted.contains(&ENTRY) {
-        resolved.unread_entries(named, &mut issues);
+        resolved.entries_left(accounted, reads, told, &mut issues);
     }
     issues
 }
@@ -186,53 +239,221 @@ impl<'d> Resolved<'d> {
             .is_some_and(|named| self.read.contains(named.as_str()))
     }
 
-    /// Appends one issue per entry whose resource the run did not read and that nothing of
-    /// `named` names, each an element that was declared, with the entry that holds it.
-    ///
-    /// A resource that a declared one names is said to be missing with it.
-    fn unread_entries(
-        &self,
-        named: Vec<(usize, &'d Value)>,
-        issues: &mut Vec<OperationOutcomeIssue>,
-    ) {
-        let mut covered = BTreeSet::new();
-        let mut left = named;
-        while let Some((holder, value)) = left.pop() {
-            match value {
-                Value::Object(members) => {
-                    if let Ok(Target::Entry(index)) =
-                        reference::resolve_in(&self.entries, holder, members)
-                        && !self.is_read(index)
-                        && covered.insert(index)
-                        && let Some(resource) = self.resource(index)
-                    {
-                        left.extend(resource.values().map(|member| (index, member)));
-                    }
-                    left.extend(members.values().map(|member| (holder, member)));
-                }
-                Value::Array(items) => left.extend(items.iter().map(|item| (holder, item))),
-                Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
-            }
-        }
-        for index in 0..self.entries.len() {
-            let Some(kind) = self
-                .resource(index)
-                .and_then(|resource| resource.get("resourceType")?.as_str())
-            else {
+    /// Returns the place of each entry whose resource is a party of the record: one that an
+    /// element the run read refers to, and the person of such a [`ROLE`].
+    fn parties(&self, reads: &[Location]) -> BTreeSet<usize> {
+        let mut found = BTreeSet::new();
+        for (holder, entry) in self.entries.iter().enumerate() {
+            let Some(resource) = entry.resource else {
                 continue;
             };
-            if APART.contains(&kind) || covered.contains(&index) || self.is_read(index) {
+            let named = name_of(resource);
+            let read = read_of(reads, named.as_deref());
+            let Some(kind) = entry.resource_type().filter(|_| !read.is_empty()) else {
+                continue;
+            };
+            let mut left: Vec<(String, &Value, Option<&'static TypeSchema>)> = Vec::new();
+            let held = SCHEMAS.type_named(kind);
+            for (key, member) in resource {
+                let (name, inner) = element_of(held, key);
+                left.push((format!("{kind}.{name}"), member, inner));
+            }
+            while let Some((path, value, held)) = left.pop() {
+                match value {
+                    Value::Object(members) => {
+                        if read.iter().any(|reached| within(&path, reached)) {
+                            self.party(holder, members, &mut found);
+                        }
+                        for (key, member) in members {
+                            let (name, inner) = element_of(held, key);
+                            left.push((format!("{path}.{name}"), member, inner));
+                        }
+                    }
+                    Value::Array(items) => {
+                        for (index, item) in items.iter().enumerate() {
+                            left.push((format!("{path}[{index}]"), item, held));
+                        }
+                    }
+                    Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+                }
+            }
+        }
+        found
+    }
+
+    /// Adds to `found` the entry of the party `reference` names, and of the person of a [`ROLE`].
+    fn party(&self, holder: usize, reference: &Object, found: &mut BTreeSet<usize>) {
+        // NOTE: a reference that names no single entry names no party of the document.
+        let Ok(Target::Entry(index)) = reference::resolve_in(&self.entries, holder, reference)
+        else {
+            return;
+        };
+        let kind = self
+            .entries
+            .get(index)
+            .and_then(reference::Entry::resource_type);
+        if !kind.is_some_and(|kind| PARTIES.contains(&kind)) || !found.insert(index) {
+            return;
+        }
+        let person = self
+            .resource(index)
+            .filter(|_| kind == Some(ROLE))
+            .and_then(|role| role.get("practitioner")?.as_object());
+        if let Some(person) = person {
+            self.party(index, person, found);
+        }
+    }
+
+    /// Appends one issue per entry the run did not carry whole: at its place when it read nothing
+    /// of its resource, or else with each element it did not read.
+    ///
+    /// An entry `told` names, and one of a type `accounted` names elements of that the run read,
+    /// is declared already.
+    fn entries_left(
+        &self,
+        accounted: &[&str],
+        reads: &[Location],
+        told: &[String],
+        issues: &mut Vec<OperationOutcomeIssue>,
+    ) {
+        let parties = self.parties(reads);
+        for (index, entry) in self.entries.iter().enumerate() {
+            let place = at_entry(index);
+            let Some((resource, kind)) = entry.resource.zip(entry.resource_type()) else {
+                continue;
+            };
+            if APART.contains(&kind) || told.contains(&place) {
+                continue;
+            }
+            let is_party = parties.contains(&index);
+            if !is_party && !self.is_read(index) {
+                let text = format!(
+                    "{}: the {kind} of this entry is carried into no structured element of the \
+                     composition; the composition's original content keeps it",
+                    called(kind)
+                );
+                let mut declared = issue(WARNING, INCOMPLETE, &text);
+                declared.expression = vec![primitives::String::from(place)];
+                issues.push(declared);
+                continue;
+            }
+            let is_listed = accounted
+                .iter()
+                .filter_map(|path| path.split_once('.'))
+                .any(|(root, _)| root == kind);
+            if is_listed {
+                continue;
+            }
+            let named = name_of(resource);
+            let read = read_of(reads, named.as_deref());
+            let mut left = Vec::new();
+            for (key, member) in resource {
+                let (name, held) = element_of(SCHEMAS.type_named(kind), key);
+                let is_said = is_party && OF_A_PARTY.contains(&name);
+                if !is_said && !UNSAID.contains(&name) {
+                    report(&format!("{kind}.{name}"), member, held, &read, &mut left);
+                }
+            }
+            if left.is_empty() {
                 continue;
             }
             let text = format!(
-                "the {kind} of this entry is carried into no structured element of the \
-                 composition; the composition's original content keeps it"
+                "{}: these elements of the {kind} are carried into no structured element of the \
+                 composition; the composition's original content keeps them",
+                called(kind)
             );
             let mut declared = issue(WARNING, INCOMPLETE, &text);
-            declared.expression = vec![primitives::String::from(format!("{ENTRY}[{index}]"))];
+            declared.expression = left.into_iter().flat_map(|one| one.expression).collect();
+            declared.diagnostics = Some(primitives::String::from(place));
             issues.push(declared);
         }
     }
+}
+
+/// Returns the FHIRPath of the entry at `index` of the Bundle.
+fn at_entry(index: usize) -> String {
+    format!("{ENTRY}[{index}]")
+}
+
+/// Returns the paths of `reads` in the resource `named`, its type and id.
+fn read_of<'d>(reads: &'d [Location], named: Option<&str>) -> Vec<&'d str> {
+    reads
+        .iter()
+        .filter(|location| location.resource() == named)
+        .filter_map(Location::fhir)
+        .collect()
+}
+
+/// Returns what a clinician calls a resource of the type `kind`, or the type itself.
+fn called(kind: &str) -> &str {
+    match kind {
+        "AllergyIntolerance" => "an allergy or intolerance",
+        "CarePlan" => "a care plan",
+        "Condition" => "a diagnosis or problem",
+        "Device" => "a device",
+        "DeviceUseStatement" => "a device or implant the patient has",
+        "DiagnosticReport" => "a report of results",
+        "Encounter" => "a visit or stay",
+        "FamilyMemberHistory" => "an illness in the family",
+        "Flag" => "an alert",
+        "Immunization" => "a vaccination",
+        "Location" => "a ward or place",
+        "Medication" => "a medicine",
+        "MedicationAdministration" => "a medicine that was given",
+        "MedicationDispense" => "a medicine that was dispensed",
+        "MedicationRequest" => "a medicine that was prescribed",
+        "MedicationStatement" => "a medicine the patient takes or took",
+        "Observation" => "a result or observation",
+        "Organization" => "a hospital, department or other organisation",
+        "Practitioner" => "a doctor or other professional",
+        ROLE => "a professional in a role",
+        "Procedure" => "an operation or procedure",
+        "ServiceRequest" => "an order",
+        "Specimen" => "a specimen",
+        other => other,
+    }
+}
+
+/// Returns the issue that says once that a received document's statements about its patient are
+/// not taken into the composition, naming each element the `Patient` holds and no value.
+///
+/// A contact person and `multipleBirth[x]` are named like every other element. There is none for
+/// a Bundle that is no document, or whose patient the run read.
+// NOTE: openEHR RM 1.1.0, Common IM, §Referring to Demographic Entities: a composition is about the
+// subject of its EHR, whose identity a demographic service holds.
+pub(super) fn of_the_patient(
+    document: &Value,
+    reads: &[Location],
+) -> Option<OperationOutcomeIssue> {
+    if document.get("type").and_then(Value::as_str) != Some("document") {
+        return None;
+    }
+    let resolved = Resolved::new(document, reads);
+    let (index, patient) = resolved
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.resource_type() == Some("Patient"))
+        .find_map(|(index, entry)| Some((index, entry.resource?)))?;
+    if resolved.is_read(index) {
+        return None;
+    }
+    let held = SCHEMAS.type_named("Patient");
+    let stated: BTreeSet<&str> = patient
+        .keys()
+        .map(|key| element_of(held, key).0)
+        .filter(|name| !UNSAID.contains(name))
+        .collect();
+    if stated.is_empty() {
+        return None;
+    }
+    let mut declared = issue(INFORMATION, INFORMATIONAL, OF_THE_PATIENT);
+    declared.expression = stated
+        .into_iter()
+        .map(|name| primitives::String::from(format!("Patient.{name}")))
+        .collect();
+    declared.diagnostics = Some(primitives::String::from(at_entry(index)));
+    Some(declared)
 }
 
 /// Returns the type and the id of `resource`, as a read names it.
@@ -241,38 +462,57 @@ fn name_of(resource: &Object) -> Option<String> {
     Some(format!("{}/{}", text("resourceType")?, text("id")?))
 }
 
-/// Appends one issue per section of the `Composition` of the entry at
-/// `holder` none of whose entries resolves to a resource the run read, and returns
-/// each such section with `holder`.
-fn sections<'d>(
-    resolved: &Resolved<'d>,
-    holder: usize,
+/// Appends one issue per section of `held`, the sections at `path` of the `Composition` of the
+/// entry at `holder`, of which the run read no entry, in it or in a section inside it.
+///
+/// Of a section it did carry, each inner one is looked at by itself, and a narrative that says
+/// more than the entries is declared.
+fn sections(
+    resolved: &Resolved<'_>,
+    (holder, path): (usize, &str),
+    held: &[Value],
+    read: &[&str],
     issues: &mut Vec<OperationOutcomeIssue>,
-) -> Vec<(usize, &'d Value)> {
-    let mut named = Vec::new();
-    let Some(Value::Array(held)) = resolved
-        .entries
-        .get(holder)
-        .and_then(|entry| entry.resource)
-        .and_then(|composition| composition.get("section"))
-    else {
-        return named;
-    };
+) {
     for (index, section) in held.iter().enumerate() {
-        let carried = section
-            .get("entry")
-            .and_then(Value::as_array)
-            .unwrap_or_default()
-            .iter()
-            .any(|entry| resolved.reaches_read(holder, entry));
-        if !carried {
+        let at = format!("{path}[{index}]");
+        if !is_carried(resolved, holder, section) {
             let mut declared = issue(WARNING, INCOMPLETE, NOT_CARRIED);
-            declared.expression = vec![primitives::String::from(format!("{SECTION}[{index}]"))];
+            declared.expression = vec![primitives::String::from(at)];
             issues.push(declared);
-            named.push((holder, section));
+            continue;
         }
+        // NOTE: R4 NarrativeStatus: an `additional` narrative "may contain additional information not
+        // found in the structured data", and that of `extensions` holds what stands in extensions.
+        let says_more = section
+            .get("text")
+            .and_then(|text| text.get("status")?.as_str())
+            .is_some_and(|status| ["additional", "extensions"].contains(&status));
+        let text = format!("{at}.text");
+        if says_more
+            && !read
+                .iter()
+                .any(|one| within(one, &text) || within(&text, one))
+        {
+            let mut declared = issue(WARNING, INCOMPLETE, NOT_CARRIED);
+            declared.expression = vec![primitives::String::from(text)];
+            issues.push(declared);
+        }
+        let inner = section.get("section").and_then(Value::as_array);
+        let place = format!("{at}.section");
+        let inner = inner.unwrap_or_default();
+        sections(resolved, (holder, &place), inner, read, issues);
     }
-    named
+}
+
+/// Whether the run read an entry of `section`, or of a section inside it.
+fn is_carried(resolved: &Resolved<'_>, holder: usize, section: &Value) -> bool {
+    let list = |name: &str| {
+        let held = section.get(name).and_then(Value::as_array);
+        held.unwrap_or_default().iter()
+    };
+    list("entry").any(|entry| resolved.reaches_read(holder, entry))
+        || list("section").any(|inner| is_carried(resolved, holder, inner))
 }
 
 /// Appends every instance of the element `steps` names below `value`, which is of the type

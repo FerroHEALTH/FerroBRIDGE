@@ -285,6 +285,36 @@ mappings:
                 - path: "type"
                   value: "ServiceRequest"
 
+  # An order the report names by a reference alone gives its own number, when it has one: at0063 holds one,
+  # so several are told instead (#3693).
+  - name: "basedOnOrder"
+    extension: "add"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.basedOn"
+      openehr: "$archetype/protocol[at0004]/items[at0094]"
+    fhirCondition:
+      targetRoot: "$resource.basedOn"
+      targetAttribute: "identifier"
+      operator: "empty"
+    followedBy:
+      mappings:
+        - name: "order"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$reference"
+          reference:
+            resourceType: "ServiceRequest"
+            mappings:
+              - name: "orderNumber"
+                with:
+                  fhir: "$fhirRoot.identifier"
+                  openehr: "$openehrRoot/items[at0063]"
+                fhirCondition:
+                  targetRoot: "$fhirRoot"
+                  targetAttribute: "identifier[1]"
+                  operator: "empty"
+
   # NOTE: HL7 Europe Laboratory Report 2.1.0 gives DiagnosticReport-eu-lab effective[x] 0..1 and
   # Observation-resultslab-eu-lab effective[x] 1..1, so a report stating no time takes its results';
   # the event has one, so the engine refuses a report with a result that states none beside one that
