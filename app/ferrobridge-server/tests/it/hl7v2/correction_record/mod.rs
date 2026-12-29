@@ -34,6 +34,7 @@ pub(super) mod moved;
 mod none;
 mod observers;
 mod overruled;
+mod overruled_beside;
 mod partly;
 mod pending;
 mod remarked;
@@ -46,6 +47,7 @@ mod tried;
 mod unitless;
 mod unnamed;
 mod untold;
+mod untraced;
 mod withdrawn;
 
 use std::error::Error;

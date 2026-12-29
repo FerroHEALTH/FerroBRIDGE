@@ -104,6 +104,16 @@ impl Laboratory {
     /// Has a client read the one report, change its potassium to 4.5 and send it back without any
     /// performer, and returns what it is told.
     pub(super) async fn potassium_changed(&self) -> Result<String, Box<dyn Error>> {
+        self.potassium_edited(|result| result["valueQuantity"]["value"] = json!(4.5))
+            .await
+    }
+
+    /// Has a client read the one report, `edit` each potassium of it and send it back without any
+    /// performer, and returns what it is told.
+    pub(super) async fn potassium_edited(
+        &self,
+        mut edit: impl FnMut(&mut Value),
+    ) -> Result<String, Box<dyn Error>> {
         let found = self
             .read(&format!(
                 "DiagnosticReport?patient=Patient/{}",
@@ -124,7 +134,7 @@ impl Laboratory {
                 "{result}"
             );
             if result["code"].to_string().contains(POTASSIUM) {
-                result["valueQuantity"]["value"] = json!(4.5);
+                edit(&mut result);
             }
             let members = result.as_object_mut().ok_or("a resource")?;
             members.remove("performer");
