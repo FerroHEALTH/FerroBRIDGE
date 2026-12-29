@@ -421,8 +421,8 @@ fn a_specimen_condition_in_words_is_told_and_the_report_is_mapped() -> Result<()
                 "{way}"
             );
             let is_told = (mapped.warnings.iter()).any(|warning| {
-                let at = warning.location().fhir();
-                at.is_some_and(|at| at.starts_with("Specimen.condition"))
+                *warning.loss() == Loss::NotStored
+                    && warning.location().fhir() == Some("Specimen.condition[0]")
             });
             assert_eq!(!is_stored, is_told, "{way}: {:?}", mapped.warnings);
         }
