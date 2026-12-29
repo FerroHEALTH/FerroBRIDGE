@@ -11,13 +11,14 @@
 use std::collections::BTreeSet;
 
 use super::matching::why;
+use super::overwritten::Overwritten;
 use super::placing::{Placed, is_told_apart};
 use super::plan::{Plan, decide};
 use super::refusal::{Unsettled, Why};
 use super::sent::Sent;
 use super::standing::{gives_none, is_outranked};
 use crate::facade::ingest::blocks::Place;
-use crate::facade::ingest::nodes::{Change, Part};
+use crate::facade::ingest::nodes::{Change, Keeps, Part};
 use crate::identity::block::Tie;
 use crate::identity::placed::Digest;
 use crate::identity::result::{Finality, Frame, Report, Stored};
@@ -124,7 +125,8 @@ pub(super) fn taken(
 /// it; a result that is new to its report has neither.
 pub(super) type Planned<'p, 'b> = (&'p Sent<'b>, Option<&'p Stored>, Option<Plan>);
 
-/// Returns what each of `sent` does to the results of `report`.
+/// Returns what each of `sent` does to the results of `report`, of which somebody else changed
+/// the `overwritten`.
 ///
 /// # Errors
 ///
@@ -132,6 +134,7 @@ pub(super) type Planned<'p, 'b> = (&'p Sent<'b>, Option<&'p Stored>, Option<Plan
 pub(super) fn planned<'p, 'b>(
     report: &'p Report,
     sent: &'p [Sent<'b>],
+    overwritten: &Overwritten,
 ) -> Result<Vec<Planned<'p, 'b>>, Unsettled> {
     let planned = sent
         .iter()
@@ -141,7 +144,10 @@ pub(super) fn planned<'p, 'b>(
                 .iter()
                 .find(|stored| stored.what == one.unit.said.what);
             let plan = stood
-                .map(|stored| decide(stored, &one.unit.said))
+                .map(|stored| {
+                    let said = &one.unit.said;
+                    overwritten.plan((stored, said), decide(stored, said))
+                })
                 .transpose()
                 .map_err(|refusal| one.refused(why(refusal)))?;
             Ok((one, stood, plan))
@@ -153,7 +159,10 @@ pub(super) fn planned<'p, 'b>(
 
 /// Whether a result changes the one that stands, or is new to its report.
 pub(super) const fn alters(&(_, _, plan): &Planned<'_, '_>) -> bool {
-    !matches!(plan, Some(Plan::Same | Plan::Kept | Plan::Older))
+    !matches!(
+        plan,
+        Some(Plan::Same | Plan::Kept | Plan::Overwritten | Plan::Older)
+    )
 }
 
 /// Whether a result makes the message speak for the report as well: it
@@ -163,7 +172,7 @@ pub(super) fn restates(&(_, stood, plan): &Planned<'_, '_>) -> bool {
         Some(Plan::Replace { corrects }) => {
             corrects || stood.is_none_or(|stored| stored.finality != Finality::Final)
         }
-        Some(Plan::Same | Plan::Kept | Plan::Older) => false,
+        Some(Plan::Same | Plan::Kept | Plan::Overwritten | Plan::Beside | Plan::Older) => false,
         None => true,
     }
 }
@@ -173,7 +182,9 @@ pub(super) fn restates(&(_, stood, plan): &Planned<'_, '_>) -> bool {
 pub(super) fn leaves_open(report: &Report, planned: &[Planned<'_, '_>]) -> bool {
     let is_open = |stored: &Stored| stored.finality.is_open();
     let changed = planned.iter().any(|one| match one {
-        (sent, _, None | Some(Plan::Replace { .. })) => sent.unit.said.status.finality().is_open(),
+        (sent, _, None | Some(Plan::Replace { .. } | Plan::Beside)) => {
+            sent.unit.said.status.finality().is_open()
+        }
         (_, stood, _) => stood.is_some_and(is_open),
     });
     let mut untouched = report.results.iter().filter(|stored| {
@@ -185,11 +196,12 @@ pub(super) fn leaves_open(report: &Report, planned: &[Planned<'_, '_>]) -> bool 
 }
 
 /// Whether a result says less than the one that stands, which stays as it is or
-/// leaves it what stands beside its value.
+/// leaves it what stands beside its value. What somebody else changed stays too.
 fn says_less(planned: &Planned<'_, '_>) -> bool {
     let (one, stood, plan) = planned;
-    (matches!(plan, Some(Plan::Same | Plan::Kept)) || gives_none(planned))
-        && stood.is_some_and(|stored| stored.wording().adds_to(one.unit.said.wording()))
+    let adds = stood.is_some_and(|stored| stored.wording().adds_to(one.unit.said.wording()));
+    matches!(plan, Some(Plan::Overwritten | Plan::Beside))
+        || ((matches!(plan, Some(Plan::Same | Plan::Kept)) || gives_none(planned)) && adds)
 }
 
 /// Returns the name of each result that says something and is not taken in: the
@@ -227,7 +239,13 @@ fn part_of(
             .map(|(planned @ (one, stood, _), place)| Change {
                 standing: stood.map_or_default(|stored| stored.nodes.clone()),
                 sent: one.urls(),
-                keeps_beside: gives_none(planned) || !alters(planned),
+                keeps: if planned.2 == Some(Plan::Beside) {
+                    Keeps::All
+                } else if gives_none(planned) || !alters(planned) {
+                    Keeps::Texts
+                } else {
+                    Keeps::Nothing
+                },
                 number: (one.unit.kin.id.clone())
                     .filter(|_| stood.is_none() && one.unit.kin.is_name),
                 place,
@@ -249,6 +267,7 @@ mod tests {
 
     use super::{Taken, planned, taken};
     use crate::hl7v2::correction::kin::Kin;
+    use crate::hl7v2::correction::overwritten::Overwritten;
     use crate::hl7v2::correction::plan::Said;
     use crate::hl7v2::correction::plan::status::Status;
     use crate::hl7v2::correction::read::{Unit, Written};
@@ -313,6 +332,7 @@ mod tests {
             of_one_device: true,
             block: None,
             own_time: None,
+            set_in: None,
             nodes: Vec::new(),
         };
         Report {
@@ -332,7 +352,8 @@ mod tests {
     fn a_report_that_comes_again_with_a_new_result_takes_the_place_of_the_old_one() {
         let report = standing([sent("E. coli", "F"), sent("ciprofloxacin", "F")]);
         let again = ["E. coli", "ciprofloxacin", "S. aureus"].map(|test| sent(test, "F"));
-        let planned = planned(&report, &again).expect("no result is refused alone");
+        let planned =
+            planned(&report, &again, &Overwritten::default()).expect("no result is refused alone");
         let done = taken((&report, &[]), &Frame::default(), true, (&planned, &[]));
         assert!(matches!(done, Ok(Taken::Whole)));
     }
@@ -342,7 +363,8 @@ mod tests {
         let report = standing([sent("K", "F"), sent("Na", "R")]);
         let judged = |potassium: &str| {
             let message = [sent("K", potassium), sent("Na", "F")];
-            let planned = planned(&report, &message).expect("no result is refused alone");
+            let planned = planned(&report, &message, &Overwritten::default())
+                .expect("no result is refused alone");
             taken((&report, &[]), &Frame::default(), true, (&planned, &[]))
         };
         assert!(matches!(judged("R"), Err(Why::StillFinal)));

@@ -27,7 +27,7 @@ use super::plan::Mapped;
 use super::standing::compared;
 
 /// The archetype of one result of a report.
-const RESULT: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1";
+pub(super) const RESULT: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1";
 
 /// The archetype of the file a result can be.
 const FILE: &str = "openEHR-EHR-CLUSTER.media_file.v1";

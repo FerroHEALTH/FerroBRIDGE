@@ -17,6 +17,9 @@ pub enum Why {
     /// A final result is sent again with another value, and does not say that
     /// it corrects the first.
     AlreadyFinal,
+    /// Somebody else changed the final result since, and it is sent again otherwise than it was
+    /// first and does not say that it corrects one.
+    ChangedSince,
     /// A final result says that its value is deleted, and does not say that it corrects
     /// the first.
     TakenAway,
@@ -139,6 +142,7 @@ impl Why {
         matches!(
             self,
             Self::AlreadyFinal
+                | Self::ChangedSince
                 | Self::TakenAway
                 | Self::ReadsOtherwise
                 | Self::OtherDevice

@@ -163,14 +163,14 @@ pub(crate) async fn followed_version(
     client: &CdrClient,
     ehr_id: &EhrId,
     version: &ObjectVersionId,
-) -> Result<Composition, Refusal> {
+) -> Result<Stored, Refusal> {
     match client
         .composition_version(ehr_id, &version.versioned_object_id(), Some(version))
         .await
         .map_err(|error| write::refuse(&status::of_client_error(&error)))?
     {
         Held::Extant(stored) if is_draft(stored.state) => Err(draft::being_written().into()),
-        Held::Extant(stored) => Ok(stored.composition),
+        Held::Extant(stored) => Ok(*stored),
         Held::Deleted => Err(reported_deleted()),
         Held::Unknown(body) => Err(write::refuse(&status::Answer::new(
             status::PRECONDITION_FAILED,

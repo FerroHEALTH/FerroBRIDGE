@@ -75,7 +75,7 @@ use super::refusal::stored_identifier;
 use super::replace::Sent;
 use super::single::writing_under;
 use super::whose::in_another_ehr;
-use super::withdrawal::{aggregate, written_since};
+use super::withdrawal::aggregate;
 
 /// The resource an allergy is.
 const ALLERGY: &str = "AllergyIntolerance";
@@ -616,13 +616,8 @@ impl Ingest<'_> {
                         .at(entry.full_url.clone()),
                 ));
             }
-            let (latest, standing) = self.latest(ehr_id, &container).await?;
+            let (latest, standing) = self.followed((ehr_id, &container), update).await?;
             let correction = self.corrections.get(&entry.position);
-            if let Some(at) = correction.and_then(|correction| correction.at.as_ref())
-                && at != latest.value()
-            {
-                return Err(written_since().at(&entry.full_url));
-            }
             let revision = Revision {
                 ehr_id,
                 container: &container,
@@ -723,6 +718,16 @@ impl Ingest<'_> {
             Err(CdrError::CommittedBody {
                 contribution_uid, ..
             }) => return Ok((contribution_uid, Returned::Minimal)),
+            Err(error) if error.upstream_status() == Some(StatusCode::PRECONDITION_FAILED) => {
+                // NOTE: ITS-REST 1.1.0, contribution_create, lists no 412; the reference CDR answers
+                // it for a version that is no longer the latest, as composition_update does.
+                let cause = if preceding.iter().any(Option::is_some) {
+                    Cause::ChangedSince
+                } else {
+                    Cause::WrittenSince
+                };
+                return Err(cdr_refusal(&error).with_cause(cause));
+            }
             Err(error) => {
                 let refused = error
                     .upstream_status()

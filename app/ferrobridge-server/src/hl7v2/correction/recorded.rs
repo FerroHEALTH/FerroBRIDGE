@@ -123,6 +123,7 @@ fn remembered(
         of_one_device: true,
         block: kin.block,
         own_time: kin.own_time,
+        set_in: None,
         nodes: Vec::new(),
     }
 }
@@ -315,6 +316,7 @@ impl Settling<'_> {
                 continue;
             };
             result.nodes = nodes;
+            result.set_in = Some(entry.version.value().to_owned());
             if self.is_repeated && !is_unnoted(&row.record, entry, &result) {
                 continue;
             }

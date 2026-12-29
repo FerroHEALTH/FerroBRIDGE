@@ -386,6 +386,7 @@ mod tests {
                 of_one_device: true,
                 block: None,
                 own_time: None,
+                set_in: None,
                 nodes: Vec::new(),
             }],
         }

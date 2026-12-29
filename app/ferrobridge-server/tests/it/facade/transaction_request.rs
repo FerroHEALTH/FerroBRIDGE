@@ -206,6 +206,33 @@ async fn a_put_entry_updates_the_resource_its_url_names_in_one_contribution()
     Ok(())
 }
 
+/// R4 http.html, §3.1.0.5: an update that names another version than the latest is a `412`, and
+/// `Bundle.entry.request.ifMatch` is that condition for an entry.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_put_entry_that_follows_another_version_refuses_the_bundle() -> Result<(), Box<dyn Error>>
+{
+    let (harness, id) = created().await?;
+    let following = |version: &str| {
+        let url = format!("Condition/{id}");
+        let request = serde_json::json!({ "method": "PUT", "url": url, "ifMatch": version });
+        bundle_of(&[(request, Some(named(revised_condition(), &id)))])
+    };
+    let before = contributions(&harness).await;
+    let whole = super::VERSION_TWO;
+    for version in ["W/\"2\"", whole] {
+        let (status, body) = post_transaction(&harness, &following(version)).await?;
+        assert_eq!(StatusCode::PRECONDITION_FAILED, status, "{version}: {body}");
+        assert_eq!(before, contributions(&harness).await, "{version}");
+    }
+    let (status, body) = post_transaction(&harness, &following("W/\"1\"")).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    Ok(())
+}
+
 #[tokio::test]
 #[expect(
     clippy::disallowed_types,

@@ -11,6 +11,7 @@
 //! not bring it back. No specification governs that: our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
@@ -28,7 +29,7 @@ use super::stored::{REPORT, Settling};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::blocks::Place;
-use crate::facade::ingest::nodes::{Change, Correction, Part};
+use crate::facade::ingest::nodes::{Change, Correction, Keeps, Part};
 use crate::facade::ingest::whose::Touch;
 use crate::facade::ingest::{Ingest, Refused, Update};
 use crate::hl7v2::known::open::Open;
@@ -204,7 +205,7 @@ fn taken_out(leaves: &[&Stored]) -> Result<Vec<Change>, Fault> {
         (!standing.is_empty()).then_some(Change {
             standing,
             sent: Vec::new(),
-            keeps_beside: false,
+            keeps: Keeps::Nothing,
             place: Place::Stays,
             number: None,
         })
@@ -569,8 +570,9 @@ impl Settling<'_> {
         };
         let judged = is_its_own((ingest, bundle), (&container, what)).await;
         judged.map_err(Unsettled::Upstream)?;
-        let latest = ingest.finished_version(&ehr_id, &container).await;
-        let latest = latest.map_err(Unsettled::Upstream)?;
+        let standing = ingest.finished(&ehr_id, &container).await;
+        let standing = standing.map_err(Unsettled::Upstream)?;
+        let latest = standing.as_ref().map(|standing| standing.uid.clone());
         for unit in &units {
             self.tell_taken(unit);
         }
@@ -626,16 +628,13 @@ impl Settling<'_> {
         }
         self.tell_gone(report, &units, &closing);
         let is_open = stays.iter().any(|stored| stored.finality.is_open());
-        let at = latest.value().to_owned();
         let place = if let Some(place) = changed {
-            self.leave_changed(place, (&leaves, closing), at)
+            self.leave_changed(place, (&leaves, closing))
         } else {
+            let standing = standing.map(Arc::new);
+            let update = Update::new(id, binding, standing);
             let own = (place, reports);
-            self.leave_alone(
-                own,
-                (report, &leaves, closing),
-                (Update { id, binding }, at),
-            )
+            self.leave_alone(own, (report, &leaves, closing), update)
         };
         let place = place.map_err(|fault| fault.of(first))?;
         if changed.is_none() && said.time.is_none() {
@@ -683,20 +682,19 @@ impl Settling<'_> {
     }
 
     /// Takes the results `leaves` out of the report that the message changes with its
-    /// entry at `place`, whose composition was checked `at` a version.
+    /// entry at `place`. It still follows the version that change was judged on.
     fn leave_changed(
         &mut self,
         place: usize,
         (leaves, closing): (&[&Stored], Vec<String>),
-        at: String,
     ) -> Result<usize, Fault> {
         let addition = self.additions.remove(&place);
         if addition.is_some_and(|addition| addition.superseded) {
             return Err(Fault::Older);
         }
         let out = taken_out(leaves)?;
-        let correction = self.corrected.get_mut(&place).map(|(_, one)| one);
-        let correction = correction.ok_or(Fault::Unclear)?;
+        let changed = self.corrected.get_mut(&place);
+        let (_, correction) = changed.ok_or(Fault::Unclear)?;
         let part = correction.part.as_mut().ok_or(Fault::Unclear)?;
         let nodes = leaves.iter().map(|stored| stored.nodes.clone());
         part.nodes.extend(nodes);
@@ -704,7 +702,6 @@ impl Settling<'_> {
         part.changes.extend(out);
         part.restates = true;
         correction.corrects = true;
-        correction.at = Some(at);
         Ok(place)
     }
 
@@ -715,7 +712,7 @@ impl Settling<'_> {
         &mut self,
         (place, reports): (Option<usize>, &[Entry<'_>]),
         (report, leaves, closing): (&Report, &[&Stored], Vec<String>),
-        (update, at): (Update, String),
+        update: Update,
     ) -> Result<usize, Fault> {
         let place = place
             .filter(|place| !self.corrected.contains_key(place))
@@ -732,7 +729,6 @@ impl Settling<'_> {
         let correction = Correction {
             corrects: true,
             part: Some(part),
-            at: Some(at),
         };
         self.corrected.insert(place, (update, correction));
         self.carriers.insert(place);

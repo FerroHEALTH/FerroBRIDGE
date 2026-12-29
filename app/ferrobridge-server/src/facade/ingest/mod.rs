@@ -27,6 +27,8 @@ pub mod files;
 pub(crate) mod finish;
 mod held;
 pub(crate) mod ingested;
+mod judged;
+mod known;
 pub(crate) mod linked;
 pub(crate) mod meaning;
 pub mod nodes;
@@ -71,6 +73,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::cdr::CdrClient;
+use crate::cdr::held::Stored;
 use crate::cdr::ids::ContributionUid;
 use crate::cdr::ids::EhrId;
 use crate::facade::Settings;
@@ -175,10 +178,12 @@ pub enum Cause {
     ResultUnclear,
     /// An antibiotic that stands beside one organism would read as one of another as well.
     OrganismUnclear,
-    /// Somebody else wrote a version of the composition since it was checked.
+    /// Somebody else wrote a version of the composition to withdraw since it was checked.
     WrittenSince,
     /// The same, after another part of the message was withdrawn already.
     WrittenSinceInPart,
+    /// Somebody else wrote a version of the composition to change since the change was judged.
+    ChangedSince,
     /// A person has to decide first in whose record the composition belongs.
     AwaitsDecision,
     /// The patient was merged, has a record under the old number alone, and
@@ -281,7 +286,7 @@ impl Refused {
     /// Returns this refusal as one that comes after a part of the message was withdrawn.
     #[must_use]
     pub fn after_a_part(mut self) -> Self {
-        if self.cause == Some(Cause::WrittenSince) {
+        if matches!(self.cause, Some(Cause::WrittenSince | Cause::ChangedSince)) {
             self.cause = Some(Cause::WrittenSinceInPart);
         }
         self
@@ -398,6 +403,9 @@ pub struct Update {
     pub id: FhirResourceId,
     /// Where the identity map binds that id.
     pub binding: CompositionBinding,
+    /// The version of the composition the change was judged on, which it follows. One without
+    /// follows the latest when it is stored.
+    pub standing: Option<Arc<Stored>>,
 }
 
 /// The composition version one update follows, and the entry of it the

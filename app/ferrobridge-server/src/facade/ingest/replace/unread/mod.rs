@@ -77,6 +77,7 @@ use crate::facade::engine::entry::nodes_at;
 use crate::facade::engine::entry::same;
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::arrived::OBSERVER;
+use crate::facade::ingest::known::keep_uids;
 use crate::facade::ingest::observers;
 use crate::facade::programs::Loaded;
 
@@ -257,6 +258,7 @@ pub(super) fn kept(
             let at = Location::default().with_fhir(OBSERVER);
             Warning::new(loss, at)
         }));
+        keep_uids(stood, &mut item);
     }
     if !is_whole {
         let gone = members(mapped, (stood, &mut item), (&at, is_another));
