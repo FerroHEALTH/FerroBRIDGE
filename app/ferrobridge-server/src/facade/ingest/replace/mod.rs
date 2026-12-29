@@ -55,6 +55,7 @@ use super::Revision;
 use super::binding::canonical_as;
 use super::binding::canonical_of;
 use super::binding::strict_read;
+use super::binding::under_its_template;
 use super::order::identified;
 use super::providers::{explicit, implied};
 use super::refusal::about_another;
@@ -434,7 +435,7 @@ impl Ingest<'_> {
         }
         logged(revision, &told);
         Ok(Replaced {
-            composition: without_uid(&next),
+            composition: under_its_template(without_uid(&next)),
             told,
             stands,
         })

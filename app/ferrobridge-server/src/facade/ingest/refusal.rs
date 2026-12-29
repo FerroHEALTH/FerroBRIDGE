@@ -169,6 +169,20 @@ pub(super) fn of_another_template(held: &str, mapped: &str) -> Refused {
     )
 }
 
+/// Returns the refusal of an update of a record under `held`, a later version of the template
+/// `mapped` that this server writes.
+///
+/// It is a `422`: the same request succeeds at a release that ships `held` (no specification
+/// governs this: our own design).
+pub(super) fn of_a_later_version(held: &str, mapped: &str) -> Refused {
+    Refused::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Issue::error(IssueType::NotSupported).diagnosing(format!(
+            "the record stands under the template {held}, which is later than {mapped}, the one this server writes, so an update from here could lose what the later one added; nothing is changed; send the update to a server of the newer release"
+        )),
+    )
+}
+
 /// Returns the refusal of a resource whose entry is about somebody else than
 /// the patient: `named` is no resource of the patient, so it is a `404` that
 /// says why (no specification governs this: our own design).

@@ -27,6 +27,7 @@ use crate::facade::handlers::render;
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::binding::EntrySite;
 use crate::facade::orders::Orders;
+use crate::facade::programs::Loaded;
 
 /// One resource a composition version maps to.
 #[derive(Debug, Clone)]
@@ -88,11 +89,16 @@ pub(crate) async fn resources_of(
     let subject = render::subject_of(facade, ehr_id).await?;
     let programs = facade.programs();
     let session = facade.translator().session();
+    // A program over the very version of the record takes it alone, so no record goes out twice.
+    let is_own = |loaded: &Loaded| loaded.index().template_id() == template_id;
+    let has_own = programs.loaded().iter().any(is_own);
     let mut resources = Vec::new();
     for loaded in programs
         .loaded()
         .iter()
-        .filter(|loaded| reads(loaded.index().template_id(), &template_id))
+        .filter(|loaded| {
+            is_own(loaded) || (!has_own && reads(loaded.index().template_id(), &template_id))
+        })
         .filter(|part| {
             !programs
                 .loaded()

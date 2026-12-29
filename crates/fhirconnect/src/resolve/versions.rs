@@ -10,8 +10,8 @@
 //! that "prevents data created by the previous release of the artefact
 //! validating against the new version" is breaking and gets a major one
 //! (§4.4.2). So a mapping over one minor version reads the records of every
-//! other with the same major version. It names what it does not know in a
-//! record under a later one, as it does for any element no mapping reads.
+//! other with the same major version. What only a later version holds, a
+//! mapping over an earlier one reads past without a word, so nothing is written over such a record.
 
 /// The earlier versions of each shipped OPT 1.4 template, after the present one.
 ///
@@ -61,9 +61,21 @@ pub fn reads(mapped: &str, stored: &str) -> bool {
         || EARLIER.contains(&(mapped, stored))
 }
 
+/// Whether the template `one` has a later minor version than the template `other` with the same
+/// major version, so it can hold what `other` has no place for (openEHR AM Identification
+/// §4.4.3).
+#[must_use]
+pub fn is_later(one: &str, other: &str) -> bool {
+    let minor = |id: &str| {
+        let (minor, _patch) = id.strip_prefix(line(id)?)?.split_once('.')?;
+        minor.parse::<u64>().ok()
+    };
+    line(one).is_some_and(|major| line(other) == Some(major)) && minor(one) > minor(other)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{line, reads};
+    use super::{is_later, line, reads};
 
     const SUMMARY: &str = "openEHR-EHR-COMPOSITION.summary.v1.1.0";
 
@@ -95,6 +107,18 @@ mod tests {
         assert!(reads(present, earlier));
         assert!(!reads(earlier, present));
         assert!(!reads(present, "ferrobridge_laboratory_report.v2.0.0"));
+    }
+
+    #[test]
+    fn a_later_minor_version_is_later_by_its_number_and_only_of_its_own_line() {
+        let of = |version: &str| format!("openEHR-EHR-COMPOSITION.summary.v{version}");
+        for (one, other) in [("1.2.0", "1.1.0"), ("1.10.0", "1.9.0")] {
+            assert!(is_later(&of(one), &of(other)), "{one} {other}");
+            assert!(!is_later(&of(other), &of(one)), "{other} {one}");
+        }
+        assert!(!is_later(&of("1.1.1"), SUMMARY), "a patch adds nothing");
+        assert!(!is_later(&of("2.0.0"), SUMMARY), "another line");
+        assert!(!is_later("ferrobridge_laboratory_report.v1.1.0", SUMMARY));
     }
 
     #[test]

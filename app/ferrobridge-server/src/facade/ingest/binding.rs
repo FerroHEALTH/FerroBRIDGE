@@ -23,7 +23,7 @@ use fhirconnect::engine::subject::SubjectIdentifier;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::occurrence::split_into;
 use fhirconnect::operations::alone::at_the_time_of_its_results;
-use fhirconnect::resolve::versions::reads;
+use fhirconnect::resolve::versions::{is_later, reads};
 use http::StatusCode;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -119,6 +119,20 @@ pub(super) fn strict_read(composition: &CanonicalComposition) -> Result<Composit
     })
 }
 
+/// Returns `next`, a version that follows one of an earlier version of its template, naming the
+/// template its program is over.
+///
+/// The next version can hold what the earlier template has no place for, so it is validated as
+/// the present one (no specification governs this: our own design).
+pub(super) fn under_its_template(next: CanonicalComposition) -> CanonicalComposition {
+    let (template_id, generation) = (next.template_id().to_owned(), next.generation());
+    let mut value = next.into_value();
+    if let Some(named) = value.pointer_mut("/archetype_details/template_id/value") {
+        *named = serde_json::Value::String(template_id.clone());
+    }
+    CanonicalComposition::new(value, template_id, generation)
+}
+
 /// Returns the composition the CDR stored, or the built one.
 ///
 /// The CDR is the authority on what it stored, so its representation wins when
@@ -138,6 +152,24 @@ pub(super) fn representation(
     match returned {
         Returned::Representation(stored) => canonical_of(stored.as_ref(), built),
         Returned::Minimal | Returned::Identifier(_) => Ok(built.clone()),
+    }
+}
+
+/// Refuses an update of `stored`, which stands under a later version of the template `mapped`.
+///
+/// A mapping over the earlier version knows nothing of what the later one added, so its next
+/// version would lose that (openEHR AM Identification §4.4.3).
+///
+/// # Errors
+///
+/// The refusal of a record that a newer release stored, naming both templates.
+pub(super) fn refuse_newer(stored: &Composition, mapped: &str) -> Result<(), Refused> {
+    let details = stored.archetype_details.as_ref();
+    match details.and_then(|details| details.template_id.as_ref()) {
+        Some(held) if is_later(&held.value, mapped) => {
+            Err(refusal::of_a_later_version(&held.value, mapped))
+        }
+        _ => Ok(()),
     }
 }
 

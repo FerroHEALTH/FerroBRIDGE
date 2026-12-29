@@ -90,6 +90,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+- [Records under an earlier template](#records-under-an-earlier-template-0049): 0.0.49 reads them by their
+  id again, and needs FerroEHR 6.0.0-rc19 to update them.
 - [Templates that forbid a provider](#templates-that-forbid-a-provider-0049): 0.0.49 names who provides the
   results of a report. A CDR with a template of your own that forbids it refuses the report.
 - [Stop every older replica](#stop-every-older-replica-0048): every step to 0.0.48 in order, from 0.0.47 and
@@ -132,6 +134,20 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   answers `404`.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
+
+### Records under an earlier template (0.0.49)
+
+A record stays under the version of the template it was stored with. 0.0.48 answered `500` to a read by
+id of each laboratory report that 0.0.44 to 0.0.47 stored from HL7 v2, and of its results. 0.0.44 to
+0.0.48 do the same for the records that 0.0.43 and earlier stored over `mpd` and `annex-x`. 0.0.49 reads
+them. Nothing in the record was changed, and you have nothing to repair.
+
+An update of such a record, over FHIR or by an HL7 v2 correction, is stored under the present template.
+FerroEHR takes that from 6.0.0-rc19 on. An earlier FerroEHR refuses the update, so upgrade it first.
+
+Go back to an earlier release only when you have to. A release that ships an earlier version of a
+template reads the records of the later one without what only that version holds, and from 0.0.49 on
+it refuses to update them with `422`.
 
 ### Templates that forbid a provider (0.0.49)
 
