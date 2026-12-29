@@ -28,10 +28,13 @@ use serde_json::Value;
 
 use super::groups::groups;
 use super::written::{about, shipped_facade};
-use super::{ANNEX_X, Group, annex_x, composition_of, entry_row, group_named, matches};
+use super::{
+    ANNEX_X, Group, SUBJECT, annex_x, beside, composition_of, entry_row, get, group_named, matches,
+    mount_rows,
+};
 use crate::facade::outbound::{put, sent};
 use crate::facade::stub::mount_read;
-use crate::facade::{VERSION_ONE, app_over, call};
+use crate::facade::{Harness, VERSION_ONE, app_over, call};
 use crate::support::PATIENT_SYSTEM;
 
 /// The templates of the set with an earlier version, which releases up to 0.0.43 shipped as
@@ -67,7 +70,8 @@ async fn of_an_earlier_release(
     let set = Shipped::named("annex-x")
         .ok_or("the set is shipped")?
         .with_parties(false);
-    for template in shipped::library(&[set])?.iter() {
+    let library = shipped::library(&[set])?;
+    for template in library.iter() {
         let TemplateForm::Adl2(text) = template.form() else {
             continue;
         };
@@ -89,7 +93,7 @@ async fn of_an_earlier_release(
         }
     }
     let sets = [programs::read_set(mapping.path())?];
-    let templates = programs::fetch_templates(&sets, &client, None).await?;
+    let templates = crate::shipped_sets::indexes_under(&library, |id| under(id, "v1.0.0"))?;
     let compiled = programs::compile_sets(&sets, &templates)?;
     let catalog = search::load(mapping.path(), &compiled)?;
     let settings = present.settings().clone();
@@ -239,29 +243,106 @@ async fn a_record_of_an_earlier_release_goes_out_when_it_changes() -> Result<(),
 }
 
 #[tokio::test]
-async fn a_record_under_another_major_version_is_refused_by_its_template()
+async fn an_update_of_one_entry_moves_the_whole_record_to_the_present_template()
 -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let (_pix, now) = shipped_facade(&cdr).await?;
+    let old = of_an_earlier_release(&cdr, &now).await?;
+    let address = beside::stored(&old).await?;
+    let stood = beside::composition(&address).await?;
+    let named = |held: &Value| held["archetype_details"]["template_id"]["value"].clone();
+    assert_eq!(format!("{}.v1.0.0", TEMPLATES[0]), named(&stood));
+    let medicines = beside::read(&old, "MedicationStatement", &address).await?;
+    assert_eq!(2, medicines.len(), "the medicines beside the diagnosis");
+    let diagnoses = beside::read(&old, "Condition", &address).await?;
+    let id = diagnoses.first().and_then(|one| one["id"].as_str());
+    let id = id.ok_or("the diagnosis has an id")?;
+
+    let mut corrected = beside::resource(&group_named("EHDSCondition")?);
+    corrected["id"] = serde_json::json!(id);
+    corrected["onsetDateTime"] = serde_json::json!("2026-01-12");
+    let path = format!("/Condition/{id}");
+    let (status, body) = beside::send(&now, "PUT", &path, &corrected).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!("2026-01-12", body["onsetDateTime"], "{body}");
+    let stands = beside::composition(&address).await?;
+    assert_eq!(format!("{}.v1.1.0", TEMPLATES[0]), named(&stands));
+    beside::kept(&stood, &stands);
+    let after = beside::read(&now, "MedicationStatement", &address).await?;
+    assert_eq!(medicines, after, "the medicines stand as they stood");
+    Ok(())
+}
+
+/// Finds the diagnosis of a harness, then has its record stand under `version` of its template,
+/// and returns the harness with the path of the diagnosis.
+async fn standing_under(version: &str) -> Result<(Harness, String), Box<dyn Error>> {
     let group = group_named("EHDSCondition")?;
     let harness = annex_x().await?;
     let composition = composition_of(&harness, &group);
-    super::mount_rows(&harness.cdr, &[entry_row(&composition, group.archetype)?]).await;
-    let search = format!("{}?patient={}", group.resource_type, super::SUBJECT);
-    let (status, body) = super::get(&harness, &search).await?;
+    mount_rows(&harness.cdr, &[entry_row(&composition, group.archetype)?]).await;
+    let search = format!("Condition?patient={SUBJECT}");
+    let (status, body) = get(&harness, &search).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
-    let id = matches(&body)
-        .first()
-        .and_then(|one| one["resource"]["id"].as_str().map(str::to_owned))
-        .ok_or("one is found")?;
-    let other: Value = serde_json::from_str(&under(&composition.to_string(), "v2.0.0"))?;
+    let found = matches(&body);
+    let id = found.first().and_then(|one| one["resource"]["id"].as_str());
+    let path = format!("Condition/{}", id.ok_or("one is found")?);
+    let other: Value = serde_json::from_str(&under(&composition.to_string(), version))?;
     mount_read(&harness.cdr, VERSION_ONE, &other).await;
-    let (status, body) = super::get(&harness, &format!("{}/{id}", group.resource_type)).await?;
+    Ok((harness, path))
+}
+
+/// Holds the update of the diagnosis at `path`, under `version`, to a `422` that names both
+/// templates and to no write.
+async fn never_written(
+    harness: &Harness,
+    (path, version): (&str, &str),
+) -> Result<(), Box<dyn Error>> {
+    let mut sent = group_named("EHDSCondition")?.resource;
+    let (_, id) = path.split_once('/').ok_or("an id")?;
+    sent["id"] = serde_json::json!(id);
+    let request = Request::put(format!("/fhir/{path}"))
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(sent.to_string()))?;
+    let (status, body) = call(app_over(&harness.facade), request).await?;
+    named_as_refused(status, &body, version)?;
+    let asked = harness.cdr.received_requests().await.ok_or("requests")?;
+    let written = asked.iter().any(|one| one.method == http::Method::PUT);
+    assert!(!written, "nothing is written");
+    Ok(())
+}
+
+/// Holds an answer to a `422` that names the template of the record, of `version`, and the
+/// present one.
+fn named_as_refused(status: StatusCode, body: &Value, version: &str) -> Result<(), Box<dyn Error>> {
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
     let issue = &body["issue"][0];
     assert_eq!("not-supported", issue["code"], "{body}");
     let said = issue["diagnostics"].as_str().ok_or("a text")?;
-    for version in ["v2.0.0", "v1.1.0"] {
+    for version in [version, "v1.1.0"] {
         let template = format!("{}.{version}", TEMPLATES[0]);
         assert!(said.contains(&template), "{template}: {said}");
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn a_record_under_another_major_version_is_refused_by_its_template()
+-> Result<(), Box<dyn Error>> {
+    let (harness, path) = standing_under("v2.0.0").await?;
+    for path in [path.clone(), format!("{path}/_history/1")] {
+        let (status, body) = get(&harness, &path).await?;
+        named_as_refused(status, &body, "v2.0.0")?;
+    }
+    never_written(&harness, (&path, "v2.0.0")).await
+}
+
+#[tokio::test]
+async fn a_record_of_a_newer_release_is_read_and_never_written() -> Result<(), Box<dyn Error>> {
+    let (harness, path) = standing_under("v1.2.0").await?;
+    let (status, body) = get(&harness, &path).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    never_written(&harness, (&path, "v1.2.0")).await
 }

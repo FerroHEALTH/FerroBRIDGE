@@ -24,7 +24,7 @@ use super::shared_template::{
     MEDICATION, facade_over, medicine, of_type, prescription, read_back, request_resource,
 };
 use crate::facade_e2e::{app, call};
-use crate::shipped_sets::{client, library};
+use crate::shipped_sets::{client, indexes_under, library};
 
 /// The present set.
 const PRESENT: &str = concat!(
@@ -61,7 +61,7 @@ async fn a_prescription_of_an_earlier_release_is_read_and_updated() -> Result<()
     let (_pix, link) = crate::support::per_identifier(&[]).await;
     let now = facade_over(base, link).await?;
     let sets = [programs::read_set(mapping.path())?];
-    let templates = programs::fetch_templates(&sets, &client, None).await?;
+    let templates = indexes_under(&ships, |id| id.replace(MEDICATION, EARLIER))?;
     let old = Arc::new(Facade::new(
         programs::compile_sets(&sets, &templates)?,
         now.store_handle(),

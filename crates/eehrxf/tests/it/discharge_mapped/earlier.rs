@@ -13,8 +13,9 @@
 use std::error::Error;
 
 use ferrobridge_testkit::fixtures::FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE_ID;
+use fhirconnect::engine::context::CallContext;
 
-use super::{full_report, mapping, of_type, settings};
+use super::{full_report, mapping, of_type, reference, settings};
 
 /// The template without its version.
 const TEMPLATE: &str = "openEHR-EHR-COMPOSITION.ferrobridge_discharge_report";
@@ -29,14 +30,18 @@ fn a_report_of_an_earlier_release_is_mapped_as_the_present_one() -> Result<(), B
         assert_ne!(present, text, "the report names its template");
         text
     };
-    let now = mapping.to_fhir(&present, &settings())?;
-    let earlier = mapping.to_fhir(&under("v1.1.0"), &settings())?;
+    let run = |text: &str| {
+        let context = CallContext::new().with_patient(reference("Patient/synthetic-patient"));
+        mapping.to_fhir_with(text, &settings(), context)
+    };
+    let now = run(&present)?;
+    let earlier = run(&under("v1.1.0"))?;
     for kind in ["Composition", "Condition", "Procedure", "MedicationRequest"] {
         let expected = of_type(now.bundle(), kind)?;
         assert!(!expected.is_empty(), "{kind}");
         assert_eq!(expected, of_type(earlier.bundle(), kind)?, "{kind}");
     }
-    let refused = mapping.to_fhir(&under("v2.0.0"), &settings());
+    let refused = run(&under("v2.0.0"));
     let refused = refused.err().ok_or("another major version is refused")?;
     let mut said = refused.to_string();
     let mut cause = refused.source();
