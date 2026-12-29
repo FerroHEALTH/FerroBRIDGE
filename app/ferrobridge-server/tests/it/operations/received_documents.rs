@@ -19,7 +19,7 @@ use ferrobridge_server::operations::lane::OperationsLane;
 use http::Request;
 use http::StatusCode;
 use http::header;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::FHIR_JSON;
 use super::call;
@@ -164,6 +164,76 @@ async fn a_flat_composition_that_can_tell_nobody_is_refused_with_what_to_do()
         && body.contains("format=canonical")
         && body.contains("Bundle.entry[")
     {
+        return Ok(());
+    }
+    Err(format!("{status}: {body}").into())
+}
+
+/// The letter with an order of a medicine at its end, which has a reference to it alone, and the
+/// place of the order.
+fn with_an_order(reference: &Value) -> Result<(Value, usize), Box<dyn Error>> {
+    let mut letter = letter()?;
+    let patient = (letter["entry"].as_array().into_iter().flatten())
+        .find(|entry| entry["resource"]["resourceType"] == "Patient")
+        .ok_or("the patient")?["fullUrl"]
+        .clone();
+    let url = "urn:uuid:5b0c3f7e-0000-4000-8000-000000003753";
+    let sections = letter["entry"][0]["resource"]["section"]
+        .as_array_mut()
+        .ok_or("the sections")?;
+    sections.push(json!({
+        "title": "Synthetic medicines",
+        "code": {"coding": [{"system": "http://loinc.org", "code": "75311-1"}]},
+        "entry": [{"reference": url}]
+    }));
+    let entries = letter["entry"].as_array_mut().ok_or("the entries")?;
+    entries.push(json!({"fullUrl": url, "resource": {
+        "resourceType": "MedicationRequest",
+        "status": "active",
+        "intent": "order",
+        "medicationReference": reference,
+        "dosageInstruction": [{"text": "One synthetic tablet"}],
+        "subject": {"reference": patient}
+    }}));
+    let place = entries.len() - 1;
+    Ok((letter, place))
+}
+
+/// An order is stored under the name of its medicine, so the sender has to learn that the name
+/// is what is missing, and in which order (#3753).
+#[tokio::test]
+async fn a_letter_with_an_order_without_a_name_is_refused_by_the_place_of_the_order()
+-> Result<(), Box<dyn Error>> {
+    let (letter, place) = with_an_order(&json!({"reference": "Medication/123"}))?;
+    let (status, body) = post("/fhir/$toopenehr", &letter).await?;
+    if status != StatusCode::UNPROCESSABLE_ENTITY {
+        return Err(format!("{status}: {body}").into());
+    }
+    let answer: Value = serde_json::from_str(&body)?;
+    let said = answer["issue"][0]["details"]["text"].to_string();
+    for words in [
+        "the name of the medicine is missing",
+        "nothing is stored",
+        "medicationReference.display",
+        &format!("Bundle.entry[{place}]"),
+    ] {
+        if !said.contains(words) {
+            return Err(format!("the refusal does not say {words}: {body}").into());
+        }
+    }
+    if said.contains("One synthetic tablet") {
+        return Err(format!("a value is told: {body}").into());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_letter_with_an_order_named_by_its_reference_is_stored() -> Result<(), Box<dyn Error>> {
+    let (letter, _) = with_an_order(
+        &json!({"reference": "Medication/123", "display": "Synthetic metformin 500 mg"}),
+    )?;
+    let (status, body) = post("/fhir/$toopenehr", &letter).await?;
+    if status == StatusCode::OK && body.contains("Synthetic metformin 500 mg") {
         return Ok(());
     }
     Err(format!("{status}: {body}").into())

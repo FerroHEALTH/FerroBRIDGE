@@ -49,6 +49,10 @@ pub const ONE_ORDER_NUMBER: &str = "oneOrderNumber";
 /// The function that takes the one ward of a stay the patient was on.
 pub const STAYED_WARD: &str = "stayedWard";
 
+/// The function that takes a reference by its words, where the resource it names has no name of
+/// its own or is not there to ask.
+pub const NAMED_IN_WORDS: &str = "namedInWords";
+
 /// The functions that take the doctors with one part in a stay: who attended the patient,
 /// admitted, discharged or referred them.
 const PARTS: [&str; 4] = ["attenders", "admitters", "dischargers", "referrers"];
@@ -80,6 +84,13 @@ pub const CHOICES: &[(&str, Choice)] = &[
     (STAYED_WARD, |entries, _resource| {
         only(entries, |entry| {
             text(entry, "status").is_none_or(|status| !NOT_STAYED.contains(&status))
+        })
+    }),
+    // NOTE: R4 Reference.display is "Plain text narrative that identifies the resource in addition to
+    // the resource reference", so the name the resource states itself stands above it.
+    (NAMED_IN_WORDS, |entries, _resource| {
+        places(entries, |entry| {
+            text(entry, "display").is_some_and(|words| !words.trim().is_empty())
         })
     }),
     ("attenders", |entries, _resource| with_part(entries, "ATND")),
@@ -387,7 +398,8 @@ fn further_authors(entries: &[Value], document: &Value) -> Vec<usize> {
 /// where the row of another function takes it or tells of it.
 pub(super) fn aside(code: &str, entry: &Value) -> Option<Loss> {
     match code {
-        FURTHER_AUTHORS => None,
+        // The row that follows a reference takes the name of its resource, or tells of it.
+        FURTHER_AUTHORS | NAMED_IN_WORDS => None,
         // The row of another part takes a doctor this one does not.
         _ if PARTS.contains(&code) => None,
         LEAD_AUTHOR if is_given_back(entry) => Some(Loss::FurtherAuthor),

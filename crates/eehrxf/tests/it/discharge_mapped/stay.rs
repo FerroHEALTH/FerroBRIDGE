@@ -331,3 +331,44 @@ fn a_name_that_is_another_than_the_one_in_the_record_is_told() -> Result<(), Box
     }
     Ok(())
 }
+
+// NOTE: R4 Reference.display: "Plain text narrative that identifies the resource".
+#[test]
+fn a_ward_that_was_not_sent_with_its_name_has_the_words_of_its_reference()
+-> Result<(), Box<dyn Error>> {
+    for (own, stored) in [
+        (None, "Synthetic words"),
+        (Some(json!({})), "Synthetic words"),
+        (
+            Some(json!({"name": "Synthetic Ward A3"})),
+            "Synthetic Ward A3",
+        ),
+    ] {
+        let (canonical, received) = stay_with(&["Synthetic"], &|entries| {
+            for entry in entries.iter_mut() {
+                let resource = &mut entry["resource"];
+                if resource["resourceType"] == "Encounter" {
+                    resource["location"][0]["location"]["display"] = json!("Synthetic words");
+                }
+            }
+            entries
+                .retain(|entry| own.is_some() || entry["resource"]["resourceType"] != "Location");
+            let ward =
+                (entries.iter_mut()).find(|entry| entry["resource"]["resourceType"] == "Location");
+            if let (Some(ward), Some(own)) = (ward, &own) {
+                ward["resource"]["name"] = own["name"].clone();
+                if own.get("name").is_none() {
+                    ward["resource"] =
+                        json!({"resourceType": "Location", "id": "w", "mode": "instance"});
+                }
+            }
+        })?;
+        assert_eq!(
+            canonical["context"]["location"],
+            stored,
+            "{own:?}: {:?}",
+            received.outcome()
+        );
+    }
+    Ok(())
+}

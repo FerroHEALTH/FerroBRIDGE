@@ -6,7 +6,7 @@
 //! CKM `INSTRUCTION.medication_order.v3` requires the medication item (`at0070`), and an
 //! order of nothing would stand in the list of what a patient takes. The name is a
 //! `CodeableConcept`, the code of the `Medication` the order references, or the words of
-//! that reference. No specification says what to do with an order that has none: our own
+//! that reference where the `Medication` has no code or is not there. No specification says what to do with an order that has none: our own
 //! design, which stores no such order and tells its sender.
 
 use fhir_types::codec::Value;
@@ -40,7 +40,7 @@ pub fn orders<'a>(
     let of = |literal: &str| entry(literal).map(|(_, resource)| resource);
     (taken(document, entry, arrived).iter())
         .filter(|one| is_an_order(one.resource) && !has_a_name(one, &of, arrived))
-        .map(|one| Turned::new(one.entry, String::from(MEDICINE)))
+        .map(|one| Turned::nameless(one.entry, String::from(MEDICINE)))
         .collect()
 }
 
@@ -60,11 +60,12 @@ fn has_a_name<'a>(
         held.iter().any(|path| covers(outer, path))
     };
     let own = one.reference.as_deref();
-    match about(one.resource, entry) {
+    let by_its_code = match about(one.resource, entry) {
         Some((_, _, concept, Some(literal))) => {
             is_named(concept) && holds(Some(literal), "Medication.code")
         }
         Some((_, _, concept, None)) => is_named(concept) && holds(own, MEDICINE),
-        None => holds(own, IN_WORDS),
-    }
+        None => false,
+    };
+    by_its_code || holds(own, IN_WORDS)
 }

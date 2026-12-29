@@ -53,6 +53,7 @@ pub struct Turned {
     entry: Option<usize>,
     path: String,
     is_withdrawn: bool,
+    is_nameless: bool,
 }
 
 impl Turned {
@@ -62,7 +63,25 @@ impl Turned {
             entry,
             path,
             is_withdrawn: false,
+            is_nameless: false,
         }
+    }
+
+    /// Creates the element at `path` that should name what the resource at the place `entry` of
+    /// the Bundle is about, and names nothing.
+    pub(super) const fn nameless(entry: Option<usize>, path: String) -> Self {
+        Self {
+            entry,
+            path,
+            is_withdrawn: false,
+            is_nameless: true,
+        }
+    }
+
+    /// Whether it is there for want of a name, and says nothing else of the resource.
+    #[must_use]
+    pub const fn is_nameless(&self) -> bool {
+        self.is_nameless
     }
 
     /// Whether it says that the resource was entered in error, so that an earlier version of
@@ -72,7 +91,7 @@ impl Turned {
         self.is_withdrawn
     }
 
-    /// Returns the place in the Bundle of the resource the element is of,
+    /// Returns the place in `Bundle.entry` of the resource the element is of,
     /// `None` for the resource the run mapped and for one that it or an entry
     /// contains.
     #[must_use]
@@ -111,6 +130,7 @@ pub fn turned<'a>(
             let is_in_error = status_of(one.resource) == Some("entered-in-error");
             paths.into_iter().map(move |path| Turned {
                 is_withdrawn: is_in_error && path.ends_with(".status"),
+                is_nameless: false,
                 entry: one.entry,
                 path,
             })

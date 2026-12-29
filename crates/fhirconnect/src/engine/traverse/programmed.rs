@@ -303,6 +303,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 }
             }
         }
+        if functions.asks_the_target(code) {
+            for entry in &mut entries {
+                self.leave_the_name_to_the_target(mapping, entry)?;
+            }
+        }
         let Some(places) = functions.chosen(code, &entries, self.document_for(target)) else {
             return Ok(None);
         };

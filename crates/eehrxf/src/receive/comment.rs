@@ -71,7 +71,9 @@ pub(super) fn commented(
         lines.extend(others.unwrap_or_default().iter().map(related));
     }
     lines.extend(left_out.iter().map(|one| one.told(&entries)));
-    if not_carried.iter().any(NotCarried::is_treatment) {
+    if not_carried.iter().any(NotCarried::is_treatment)
+        || left_out.iter().any(|one| one.is_treatment(&entries))
+    {
         lines.push(String::from(TREATMENT_LEAD));
     }
     if not_carried.iter().any(NotCarried::is_of_treatment) {

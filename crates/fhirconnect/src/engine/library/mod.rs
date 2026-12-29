@@ -579,6 +579,10 @@ impl MappingFunctions for Library {
             .map(|(_, choose)| choose(entries, resource))
     }
 
+    fn asks_the_target(&self, code: &str) -> bool {
+        code == choice::NAMED_IN_WORDS
+    }
+
     fn aside(&self, code: &str, entry: &Value) -> Option<Loss> {
         choice::aside(code, entry)
     }

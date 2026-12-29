@@ -171,3 +171,98 @@ fn an_order_whose_medicine_has_no_name_is_told_and_never_stored() -> Result<(), 
     }
     Ok(())
 }
+
+/// A code for the medicine, with a name.
+fn paracetamol() -> Value {
+    json!({"code": {
+        "coding": [{"system": "http://www.whocc.no/atc", "code": "N02BE01"}],
+        "text": "Synthetic paracetamol 500 mg"
+    }})
+}
+
+// NOTE: R4 Reference.display: "Plain text narrative that identifies the resource in addition to the
+// resource reference" (#3753).
+#[test]
+fn a_medicine_outside_the_document_has_the_name_its_reference_gives() -> Result<(), Box<dyn Error>>
+{
+    for reference in ["Medication/123", "http://example.org/fhir/Medication/123"] {
+        let sent = json!({"reference": reference, "display": "Synthetic metformin 500 mg"});
+        let (canonical, received, at) = ordered(&sent, None, None)?;
+        let named = items(&canonical["content"]);
+        let [item] = named.as_slice() else {
+            return Err(format!("{reference}: {named:?}, {:?}", received.outcome()).into());
+        };
+        assert_eq!(item["value"], "Synthetic metformin 500 mg", "{reference}");
+        let place = format!("Bundle.entry[{at}]");
+        let told = received.not_carried();
+        assert!(!told.contains(&place), "the order is stored: {told:?}");
+        assert!(
+            !received.composition().contains("are NOT in this record"),
+            "{reference}: the medicine is in the record"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_medicine_without_a_code_has_the_name_its_reference_gives() -> Result<(), Box<dyn Error>> {
+    for named in [json!({}), json!({"code": {"text": " "}})] {
+        for (reference, contained, beside) in [
+            ("#inside", Some(medicine(&named)), None),
+            (MEDICINE, None, Some(medicine(&named))),
+        ] {
+            let sent = json!({"reference": reference, "display": "Synthetic metformin 500 mg"});
+            let (canonical, received, _) = ordered(&sent, contained, beside)?;
+            let found = items(&canonical["content"]);
+            let [item] = found.as_slice() else {
+                return Err(format!("{named}: {found:?}, {:?}", received.outcome()).into());
+            };
+            assert_eq!(item["value"], "Synthetic metformin 500 mg", "{named}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_name_a_medicine_has_itself_stands_above_the_words_of_the_reference()
+-> Result<(), Box<dyn Error>> {
+    let sent = json!({"reference": MEDICINE, "display": "Synthetic other words"});
+    let (canonical, _, _) = ordered(&sent, None, Some(medicine(&paracetamol())))?;
+    let named = items(&canonical["content"]);
+    let [item] = named.as_slice() else {
+        return Err(format!("{named:?}").into());
+    };
+    assert_eq!(item["value"], "Synthetic paracetamol 500 mg", "{item}");
+    assert!(item.to_string().contains("N02BE01"), "{item}");
+    Ok(())
+}
+
+/// SNOMED CT 787481004 is "No known medication", whatever words stand beside the reference.
+#[test]
+fn a_code_that_says_there_is_no_medicine_takes_no_name_from_the_reference()
+-> Result<(), Box<dyn Error>> {
+    let none =
+        json!({"code": {"coding": [{"system": "http://snomed.info/sct", "code": "787481004"}]}});
+    let sent = json!({"reference": MEDICINE, "display": "No known synthetic medication"});
+    let (canonical, _, _) = ordered(&sent, None, Some(medicine(&none)))?;
+    assert_eq!(orders(&canonical), 0, "{}", canonical["content"]);
+    Ok(())
+}
+
+#[test]
+fn the_reader_learns_the_directions_of_an_order_without_a_name() -> Result<(), Box<dyn Error>> {
+    let (_, received, _) = ordered(
+        &json!({"reference": MEDICINE}),
+        None,
+        Some(medicine(&json!({}))),
+    )?;
+    let comment = received.composition();
+    for said in [
+        "Not in the list: an order for a medicine without a name: One synthetic tablet each morning, \
+         status ",
+        "Allergies, medicines or implants of the received document are NOT in this record",
+    ] {
+        assert!(comment.contains(said), "{said}: {comment}");
+    }
+    Ok(())
+}

@@ -151,6 +151,20 @@ mappings:
                         fhir: "$fhirRoot.name"
                         openehr: "$composition/context/location"
 
+              # NOTE: R4 Reference.display: "Plain text narrative that identifies the resource".
+              - name: "wardInWords"
+                with:
+                  fhir: "location"
+                  openehr: "$composition/context"
+                  type: "NONE"
+                mappingCode: "namedInWords"
+                followedBy:
+                  mappings:
+                    - name: "wordsOfTheWard"
+                      with:
+                        fhir: "display"
+                        openehr: "$composition/context/location"
+
         - name: "attending"
           unidirectional: "fhir->openEHR"
           with:

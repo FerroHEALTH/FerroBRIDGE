@@ -30,6 +30,7 @@ use fhirconnect::operations::error::OperationError;
 use fhirconnect::operations::issues::WARNING;
 use fhirconnect::operations::issues::issue;
 
+use crate::receive::accounted::is_treatment;
 use crate::receive::reference::Entry;
 use crate::receive::reference::Target;
 use crate::receive::reference::resolve_in;
@@ -78,7 +79,8 @@ impl LeftOut {
         let why = if self.elements.iter().any(|element| element == MEDICINE) {
             format!(
                 "for its {elements}: an order is stored under the name of its medicine, and none \
-                 was found; send the name in `Medication.code` or `medicationCodeableConcept`"
+                 was found; send the name in `Medication.code`, `medicationCodeableConcept` or \
+                 `medicationReference.display`"
             )
         } else {
             format!("which has no place for its {elements} and would say something else without it")
@@ -93,6 +95,12 @@ impl LeftOut {
         );
         declared.expression = vec![primitives::String::from(self.at())];
         declared
+    }
+
+    /// Whether the entry, one of `entries`, is an allergy, a medicine or an implant.
+    pub(super) fn is_treatment(&self, entries: &[Entry<'_>]) -> bool {
+        (entries.get(self.place).and_then(Entry::resource_type))
+            .is_some_and(|kind| is_treatment(kind) && kind != "Device")
     }
 
     /// Returns what the comment of the composition tells its reader:
@@ -114,11 +122,20 @@ impl LeftOut {
         let Some(resource) = entries.get(self.place).and_then(|entry| entry.resource) else {
             return format!("Not in the list: {}", self.words());
         };
-        let name = name(resource, entries, self.place, concept)
-            .unwrap_or_else(|| String::from(unnamed(resource)));
+        let name = name(resource, entries, self.place, concept);
+        let is_named = name.is_some();
+        let name = name.unwrap_or_else(|| unnamed(resource));
         let mut said = vec![format!("Not in the list: {name}")];
         for element in &self.elements {
-            let state = state(element, resource);
+            let state = if element != MEDICINE {
+                state(element, resource)
+            } else if is_named {
+                String::from("its medicine has no name the record can take")
+            } else if let Some(status) = resource.get("status").and_then(Value::as_str) {
+                format!("status {status}")
+            } else {
+                continue;
+            };
             if !said.contains(&state) {
                 said.push(state);
             }
@@ -179,18 +196,9 @@ impl Standing {
         let OperationError::Turned { ref turned, .. } = refused else {
             return Err(refused);
         };
-        // The run counts the entries that hold a resource.
-        let holding: Vec<usize> = (0..self.bundle.entry.len())
-            .filter(|&at| {
-                self.bundle
-                    .entry
-                    .get(at)
-                    .is_some_and(|entry| entry.resource.is_some())
-            })
-            .collect();
         let mut found: BTreeMap<usize, Vec<String>> = BTreeMap::new();
         for one in turned {
-            let Some(&at) = one.entry().and_then(|place| holding.get(place)) else {
+            let Some(at) = one.entry() else {
                 return Err(refused);
             };
             found.entry(at).or_default().push(one.path().to_owned());
@@ -263,14 +271,27 @@ impl Standing {
     }
 }
 
-/// Returns what is said of `resource`, which its sender gave no name.
-fn unnamed(resource: &Object) -> &'static str {
-    match resource.get("resourceType").and_then(Value::as_str) {
+/// Returns what is said of `resource`, which its sender gave no name: of an order the directions,
+/// which often tell a doctor which medicine it was.
+fn unnamed(resource: &Object) -> String {
+    let said = match resource.get("resourceType").and_then(Value::as_str) {
+        Some("MedicationRequest") => {
+            let steps = resource.get("dosageInstruction").and_then(Value::as_array);
+            let directions: Vec<&str> = (steps.unwrap_or_default().iter())
+                .filter_map(|step| step.get("text")?.as_str())
+                .collect();
+            let order = "an order for a medicine without a name";
+            if directions.is_empty() {
+                return String::from(order);
+            }
+            return format!("{order}: {}", directions.join("; "));
+        }
         Some("Encounter") => "a visit or stay",
         Some("CarePlan") => "a care plan the sender gave no name",
         Some("Specimen") => "a specimen the sender gave no name",
         _ => "an entry the sender gave no name",
-    }
+    };
+    String::from(said)
 }
 
 /// Returns the name of what `resource`, the one of the entry at `holder`, is
@@ -362,7 +383,6 @@ fn state(path: &str, resource: &Object) -> String {
         ("status", _) if path == "DiagnosticReport.status" && !is_report => {
             String::from("its report was taken back")
         }
-        _ if path == MEDICINE => String::from("its medicine has no name the record can take"),
         ("effective", _) => String::from("of another time than its report"),
         ("note", Some(_)) => String::from("with a note the record has no place for"),
         ("note", None) => String::from("another result of its code has a note, and it has none"),

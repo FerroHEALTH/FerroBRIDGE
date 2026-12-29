@@ -217,6 +217,12 @@ The same holds for these, where the mapping has no place for the status:
 - a document that is `entered-in-error`;
 - any of these resources with a modifier extension.
 
+An order of a medicine (`MedicationRequest`) without a name refuses the document as well. The name is the
+code or the text of `medicationCodeableConcept` or of the `Medication` the order references, or else
+`medicationReference.display`. The answer says that the name is missing and names the place of each such
+order, `Bundle.entry[7]`. Send the name, or send the document without that order; nothing is stored until
+then.
+
 A refusal takes nothing back. When you withdraw a resource, an earlier version of it that is in the
 record still stands, so take it back there.
 

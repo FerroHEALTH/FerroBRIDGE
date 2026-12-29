@@ -181,6 +181,22 @@ mappings:
                     - "no-medication-info"
                     - "no-known-medications"
 
+        # NOTE: R4 Reference.display is "Plain text narrative that identifies the resource", so it names a
+        # medicine that was not sent with it, or that has no code.
+        - name: "medicationInWords"
+          unidirectional: "fhir->openEHR"
+          with:
+            fhir: "medication.as(Reference)"
+            openehr: "description[at0002]"
+            type: "NONE"
+          mappingCode: "namedInWords"
+          followedBy:
+            mappings:
+              - name: "wordsOfTheReference"
+                with:
+                  fhir: "display"
+                  openehr: "items[at0070]"
+
         - name: "effectiveStart"
           with:
             fhir: "effective.as(Period).start"

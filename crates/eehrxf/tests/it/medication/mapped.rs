@@ -856,3 +856,58 @@ fn what_a_received_prescription_loses_is_named() -> Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
+
+/// The value of each node `code` of `composition`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn nodes(composition: &serde_json::Value, code: &str) -> Vec<serde_json::Value> {
+    match composition {
+        serde_json::Value::Array(held) => held.iter().flat_map(|one| nodes(one, code)).collect(),
+        serde_json::Value::Object(held) if composition["archetype_node_id"] == code => {
+            vec![held.get("value").cloned().unwrap_or_default()]
+        }
+        serde_json::Value::Object(held) => held.values().flat_map(|one| nodes(one, code)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `INSTRUCTION.medication_order.v3` has the medication item `at0070` in each order (#3755).
+#[test]
+fn a_prescribed_medicine_of_its_own_is_the_medication_item() -> Result<(), Box<dyn Error>> {
+    let (composition, sent_back) = round_trip(REQUEST, &request())?;
+    let items = nodes(&serde_json::from_str(&composition)?, "at0070");
+    let [item] = items.as_slice() else {
+        return Err(format!("one medication item: {items:?}").into());
+    };
+    assert_eq!(item["value"], "paracetamol", "{item}");
+    assert_eq!(item["defining_code"]["code_string"], "N02BE01", "{item}");
+    let sent_back = format!("{sent_back:?}");
+    assert!(
+        sent_back.contains("medicationReference") && !sent_back.contains("medicationCodeable"),
+        "{sent_back}"
+    );
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_prescribed_medicine_that_was_not_sent_has_the_words_of_its_reference()
+-> Result<(), Box<dyn Error>> {
+    let mut prescription = request();
+    prescription["medicationReference"] = serde_json::json!({
+        "reference": "Medication/elsewhere", "display": "Synthetic metformin 500 mg"
+    });
+    let received = ReceivedResources::read(&collection(&prescription))?;
+    let composition = mapping(REQUEST)?.resources_to_openehr(&received, &settings())?;
+    let items = nodes(&serde_json::from_str(composition.composition())?, "at0070");
+    let [item] = items.as_slice() else {
+        return Err(format!("one medication item: {items:?}").into());
+    };
+    assert_eq!(item["value"], "Synthetic metformin 500 mg", "{item}");
+    Ok(())
+}

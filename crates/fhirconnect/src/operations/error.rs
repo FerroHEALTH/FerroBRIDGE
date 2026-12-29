@@ -24,6 +24,47 @@ use crate::resolve::select::SelectError;
 const STILL_STANDS: &str = "; an earlier version that is in the record still stands, so take it \
                             back there";
 
+/// What the sender of an order without the name of its medicine has to do.
+const SEND_THE_NAME: &str = "send the name in `Medication.code`, `medicationCodeableConcept` or \
+                             `medicationReference.display`";
+
+/// Returns why a composition that would hold `turned` is refused: each order whose medicine has no
+/// name by its place in the Bundle, and each other element by its path.
+fn refused_for(turned: &[Turned]) -> String {
+    let (nameless, others): (Vec<&Turned>, Vec<&Turned>) =
+        turned.iter().partition(|one| one.is_nameless());
+    let mut said = Vec::new();
+    if !others.is_empty() {
+        let paths: Vec<String> = (others.iter())
+            .map(|one| format!("`{}`", one.path()))
+            .collect();
+        said.push(format!(
+            "the composition has no place for {}, and without it would say something else than \
+             what was sent, so nothing is stored{}",
+            paths.join(", "),
+            if others.iter().any(|one| one.is_withdrawn()) {
+                STILL_STANDS
+            } else {
+                ""
+            }
+        ));
+    }
+    if !nameless.is_empty() {
+        let orders: Vec<String> = (nameless.iter())
+            .map(|one| match one.entry() {
+                Some(place) => format!("the order in Bundle.entry[{place}]"),
+                None => String::from("an order that has no entry of its own"),
+            })
+            .collect();
+        said.push(format!(
+            "the name of the medicine is missing in {}, and an order is stored under that name, so \
+             nothing is stored; {SEND_THE_NAME}",
+            orders.join(", ")
+        ));
+    }
+    said.join("; ")
+}
+
 /// Why an operation did not answer.
 #[derive(Debug, thiserror::Error)]
 pub enum OperationError {
@@ -122,13 +163,8 @@ pub enum OperationError {
     },
     /// The composition would hold a resource under another meaning, such as an
     /// order to give a medicine that is not to be given, or a diagnosis that was
-    /// refuted or is only considered.
-    #[error(
-        "the composition has no place for {}, and without it would say something else than \
-         what was sent, so nothing is stored{}",
-        turned.iter().map(|one| format!("`{}`", one.path())).collect::<Vec<_>>().join(", "),
-        if turned.iter().any(Turned::is_withdrawn) { STILL_STANDS } else { "" }
-    )]
+    /// refuted or is only considered. An order of a medicine without a name is one too.
+    #[error("{}", refused_for(turned))]
     Turned {
         /// Each element that says so.
         turned: Vec<Turned>,

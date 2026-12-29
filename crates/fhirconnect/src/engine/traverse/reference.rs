@@ -14,6 +14,8 @@ use fhir_types::codec::Value;
 
 use crate::engine::arrival::Entered;
 use crate::engine::fhir::FhirKind;
+use crate::engine::kept::worded::is_named;
+use crate::engine::member::name_of;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::SkipReason;
 use crate::engine::outcome::Warning;
@@ -361,6 +363,28 @@ impl<T: Table + ?Sized> Run<'_, T> {
         };
         if let Some(kind) = kind {
             held.insert(String::from("type"), Value::String(kind));
+        }
+        Ok(())
+    }
+
+    /// Takes the `display` out of `entry`, a `Reference`, when the resource it names has a name
+    /// or a code of its own.
+    pub(super) fn leave_the_name_to_the_target(
+        &self,
+        mapping: &Mapping,
+        entry: &mut Value,
+    ) -> Result<(), EngineError> {
+        let Value::Object(ref mut held) = *entry else {
+            return Ok(());
+        };
+        let Some(literal) = held.get("reference").and_then(Value::as_str) else {
+            return Ok(());
+        };
+        let found = self.target_of(mapping, literal, &ResourceType::new("Resource"))?;
+        if found.is_some_and(|found| {
+            name_of(&found).is_some() || found.get("code").is_some_and(is_named)
+        }) {
+            held.retain(|name, _| name != "display");
         }
         Ok(())
     }

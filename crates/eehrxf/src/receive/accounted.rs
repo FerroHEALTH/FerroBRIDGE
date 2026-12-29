@@ -477,12 +477,17 @@ fn narrative(text: &Value, path: String, read: &[&str], left: &mut Vec<String>) 
     }
 }
 
+/// Whether a resource of the type `kind` is an allergy, a medicine or an implant.
+pub(super) fn is_treatment(kind: &str) -> bool {
+    ["AllergyIntolerance", "Device", "DeviceUseStatement"].contains(&kind)
+        || kind.starts_with("Medication")
+}
+
 /// Returns when a doctor reads of a resource of the type `kind` that is not stored.
 fn order_of(kind: &str, is_party: bool) -> Order {
     match kind {
-        "Device" if !is_party => Order::Treatment,
-        "AllergyIntolerance" | "DeviceUseStatement" => Order::Treatment,
-        _ if kind.starts_with("Medication") => Order::Treatment,
+        "Device" if is_party => Order::Administration,
+        _ if is_treatment(kind) => Order::Treatment,
         "Composition" | "Endpoint" | "Location" | "Provenance" => Order::Administration,
         _ if PARTIES.contains(&kind) => Order::Administration,
         _ => Order::Care,

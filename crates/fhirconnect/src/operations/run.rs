@@ -420,7 +420,8 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         references = references.with_referrer(full_url);
     }
     let seams = seams.with_references(&references);
-    let entry = |literal: &str| references.entry(literal);
+    let places = holding(request.bundle());
+    let entry = |literal: &str| placed(&references, &places, literal);
     let mut noted = Outcome::clean(());
     let outcome = traverse::inward::to_openehr_noting(
         program,
@@ -789,6 +790,26 @@ fn bundle_entries(bundle: &Bundle) -> Result<Vec<(Option<String>, Value)>, Opera
         entries.push((full_url, Value::Object(object)));
     }
     Ok(entries)
+}
+
+/// Returns the entry `literal` names and its place in `Bundle.entry`, `places` being those of the
+/// entries `references` counts.
+fn placed<'a>(
+    references: &'a BundleReferences<'_>,
+    places: &[usize],
+    literal: &str,
+) -> Option<(usize, &'a Value)> {
+    let (at, resource) = references.entry(literal)?;
+    Some((*places.get(at)?, resource))
+}
+
+/// Returns the place in `Bundle.entry` of each entry of `bundle` that holds a resource.
+fn holding(bundle: &Bundle) -> Vec<usize> {
+    (0..)
+        .zip(&bundle.entry)
+        .filter(|(_, entry)| entry.resource.is_some())
+        .map(|(place, _)| place)
+        .collect()
 }
 
 /// Returns every entry resource of `bundle` as a JSON object.

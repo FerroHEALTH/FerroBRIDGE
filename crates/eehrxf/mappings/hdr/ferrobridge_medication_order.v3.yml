@@ -148,16 +148,21 @@ mappings:
                     - "no-medication-info"
                     - "no-known-medications"
 
-        # NOTE: R4 Reference.display is "Plain text narrative that identifies the resource".
+        # NOTE: R4 Reference.display is "Plain text narrative that identifies the resource", so it names a
+        # medicine that is not in the document, or that has no code there.
         - name: "medicationInWords"
           unidirectional: "fhir->openEHR"
           with:
-            fhir: "medication.as(Reference).display"
-            openehr: "description[at0002]/items[at0070]"
-          fhirCondition:
-            targetRoot: "$fhirRoot"
-            targetAttribute: "medication.as(Reference).reference"
-            operator: "empty"
+            fhir: "medication.as(Reference)"
+            openehr: "description[at0002]"
+            type: "NONE"
+          mappingCode: "namedInWords"
+          followedBy:
+            mappings:
+              - name: "wordsOfTheReference"
+                with:
+                  fhir: "display"
+                  openehr: "items[at0070]"
 
         # NOTE: CKM INSTRUCTION.medication_order.v3 at0009 is the "Complete narrative description
         # about how the ordered item is to be used", so it holds the text of every step in order.

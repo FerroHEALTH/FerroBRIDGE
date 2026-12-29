@@ -64,6 +64,10 @@ macro_rules! nothing_special {
             false
         }
 
+        fn asks_the_target(&self, _code: &str) -> bool {
+            false
+        }
+
         fn chosen(
             &self,
             _code: &str,

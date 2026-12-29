@@ -429,3 +429,26 @@ fn a_specimen_condition_in_words_is_told_and_the_report_is_mapped() -> Result<()
     }
     Ok(())
 }
+
+/// R4 `Reference.display` identifies a medicine that was not sent beside its statement (#3753).
+#[test]
+fn a_statement_of_a_medicine_that_was_not_sent_holds_the_words_of_its_reference()
+-> Result<(), Box<dyn Error>> {
+    let mut statement = medicine(&json!({}));
+    if let Some(members) = statement.as_object_mut() {
+        members.remove("contained");
+    }
+    for reference in [
+        json!({"display": "Synthetic metformin"}),
+        json!({"reference": "Medication/123", "display": "Synthetic metformin"}),
+    ] {
+        statement["medicationReference"] = reference.clone();
+        let stored = run(&statement)?.map_err(|error| ferrohealth_server::run::chain(&error))?;
+        let content = stored.composition["content"].to_string();
+        assert!(
+            content.contains("Synthetic metformin"),
+            "{reference}: {content}"
+        );
+    }
+    Ok(())
+}
