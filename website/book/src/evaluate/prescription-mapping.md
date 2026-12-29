@@ -128,10 +128,33 @@ against `hl7.fhir.eu.mpd` 1.0.0 and the remaining-dispensations extension
 
 ## Prescriptions of several medicines
 
-A prescription of several medicines, a `RequestGroup` with one `MedicationRequest` of the intent `option` for
-each, as the examples 100A and 300A of MPD 1.0.0, is not taken in yet, and nothing of it is stored
-([#3765](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3765)). Do not change the intent to `order` to get
-it through: alternatives, or parts of one plan, would then stand as orders of their own.
+A prescription of several medicines is stored as one order entry with one order (`ACTIVITY`) for each
+medicine, as the archetype has it: "Multiple orders can be represented as separate activities within this
+single archetype instance". Send its `MedicationRequest` resources in one `collection` Bundle, in one of
+the two ways MPD 1.0.0 shows:
+
+- **With a `RequestGroup`** that lists each request, as the examples 100A and 300A. The requests have the
+  intent `option`, which R4 gives to a part of a group. They are stored as orders when the group is one:
+  its `intent` is `order` or `original-order` and its `status` is `active` or `unknown`.
+- **Without one**, as the example 200A. The requests have the intent `order` and the same `groupIdentifier`.
+
+The number of the prescription (`groupIdentifier`) stands on the entry and comes back on each
+`MedicationRequest`. The record has no place for the number of one line, such as `100-1/3`, and none for the
+group itself. The answer names each, and the original content of the composition keeps them. How a
+prescription becomes a composition is our own design.
+
+Nothing of the prescription is stored, and the answer names the element or the request, when:
+
+- the group says how its requests depend on each other: a condition, a time, a relation or a choice between
+  them. The record would show each as an order to be carried out as it stands;
+- the group lists a request that the Bundle does not hold;
+- a request has the intent `option` and no group lists it. Do not change the intent to `order` to get it
+  through: alternatives, or parts of one plan, would then stand as orders of their own;
+- one request is refused, for example because it is cancelled;
+- the requests differ in the prescriber, the date, the language or the number of the prescription, which
+  the composition holds once;
+- the requests have neither a group that lists them all nor one `groupIdentifier`. Send each prescription in
+  a Bundle of its own.
 
 ## Receiving a dispensation
 

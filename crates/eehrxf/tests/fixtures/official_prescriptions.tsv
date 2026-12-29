@@ -3,8 +3,8 @@
 # What the bridge does with each prescription and dispense HL7 Europe MPD 1.0.0 publishes (tests/it/medication/official.rs):
 # example, stored or refused, the medicines or the reason, the paths told.
 # Refused with a ground in R4: 400E, a dispense with the status `declined`, which nobody was given.
-# Refused with none in the guide, which is #3765: the prescriptions of several medicines (Bundles 100A and 300A) and
-# their requests with the intent `option` (100C, 300C).
+# Refused with a ground in R4 as well: 100C and 300C, requests with the intent `option`, sent without the RequestGroup
+# that orders them. With it they are the Bundles 100A and 300A (#3765).
 Bundle-100A-multiitem-prescription-with-orchestration.json	refused	the mapping run was refused: the bundle carries 3 MedicationRequest resources, and a composition is made of one, so nothing is stored; send each in a bundle of its own when it is a prescription by itself; requests that a RequestGroup holds together, with the intent `option`, are not taken in yet, so do not change their intent to get them through
 Bundle-200A-multiitem-prescription-without-orchestration.json	stored	Amoxicillin 875 mg oral tablet	MedicationRequest.intent MedicationRequest.status
 Bundle-300A-multiitem-prescription-with-orchestration.json	refused	the mapping run was refused: the bundle carries 2 MedicationRequest resources, and a composition is made of one, so nothing is stored; send each in a bundle of its own when it is a prescription by itself; requests that a RequestGroup holds together, with the intent `option`, are not taken in yet, so do not change their intent to get them through

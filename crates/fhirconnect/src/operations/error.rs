@@ -24,6 +24,14 @@ use crate::resolve::select::SelectError;
 const STILL_STANDS: &str = "; an earlier version that is in the record still stands, so take it \
                             back there";
 
+/// The element that says whether a request is an order.
+const INTENT: &str = "MedicationRequest.intent";
+
+/// What the sender of a request that is a part of a group has to do.
+const SEND_THE_GROUP: &str = "; a request with the intent `option` is a part of a `RequestGroup` and \
+                              no order by itself, so send it in one bundle with the group, and do \
+                              not change its intent";
+
 /// What the sender of an order without the name of its medicine has to do.
 const SEND_THE_NAME: &str = "send the name in `medicationCodeableConcept`, in \
                              `Medication.code`, as the product name of the `Medication`, or in \
@@ -45,6 +53,8 @@ fn refused_for(turned: &[Turned]) -> String {
             paths.join(", "),
             if others.iter().any(|one| one.is_withdrawn()) {
                 STILL_STANDS
+            } else if others.iter().any(|one| one.path() == INTENT) {
+                SEND_THE_GROUP
             } else {
                 ""
             }
@@ -76,12 +86,61 @@ fn several_of(resource: &str, count: usize) -> String {
     );
     if resource == "MedicationRequest" {
         said.push_str(
-            " when it is a prescription by itself; requests that a RequestGroup holds together, with \
-             the intent `option`, are not taken in yet, so do not change their intent to get them \
-             through",
+            " when it is a prescription by itself, or give the requests of one prescription the \
+             same `groupIdentifier`",
         );
     }
     said
+}
+
+/// Why a prescription of several medicines is not stored.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum PrescriptionError {
+    /// A group names a request that is no entry of the bundle.
+    #[error(
+        "`{path}` names a request that the bundle does not hold, so a medicine would be missing \
+         without a word; send every request of the prescription in one bundle"
+    )]
+    NotHeld {
+        /// The element that names it.
+        path: String,
+    },
+    /// Nothing tells a request from another one.
+    #[error(
+        "the MedicationRequest in Bundle.entry[{place}] has no `fullUrl` and no `id`, so what is \
+         not stored of it could not be told from the others; send a `fullUrl`"
+    )]
+    Unnamed {
+        /// Its place in `Bundle.entry`.
+        place: usize,
+    },
+    /// The requests state another value for what the composition holds once.
+    #[error(
+        "its requests differ in {}, which a composition holds once for all of them; send the \
+         requests that agree in a bundle of their own",
+        differing.join(" and ")
+    )]
+    Differ {
+        /// Each element they differ in.
+        differing: Vec<String>,
+    },
+    /// One request is refused, and the prescription is not stored without it.
+    #[error("the MedicationRequest in Bundle.entry[{place}] is refused")]
+    Refused {
+        /// Its place in `Bundle.entry`.
+        place: usize,
+        /// Why it is refused.
+        #[source]
+        source: Box<OperationError>,
+    },
+    /// The composition of one request does not read back.
+    #[error("the composition of one of its requests does not read back")]
+    Unreadable {
+        /// The read failure.
+        #[source]
+        source: serde_json::Error,
+    },
 }
 
 /// Why an operation did not answer.
@@ -197,6 +256,13 @@ pub enum OperationError {
         resource: String,
         /// How many the bundle carries.
         count: usize,
+    },
+    /// A prescription of several medicines is not stored.
+    #[error("nothing of the prescription is stored")]
+    Prescription {
+        /// Why it is not.
+        #[from]
+        source: PrescriptionError,
     },
     /// No report belongs to the `Composition` of a laboratory document.
     #[error(
@@ -335,6 +401,14 @@ impl OperationError {
     pub fn issue_type(&self) -> &'static str {
         match *self {
             Self::Parameters { ref source, .. } => parameters_issue_type(source),
+            Self::Prescription { ref source } => match *source {
+                PrescriptionError::Refused { ref source, .. } => source.issue_type(),
+                PrescriptionError::NotHeld { .. } => "not-found",
+                PrescriptionError::Unreadable { .. } => "processing",
+                PrescriptionError::Unnamed { .. } | PrescriptionError::Differ { .. } => {
+                    "business-rule"
+                }
+            },
             Self::Body { .. }
             | Self::Payload { .. }
             | Self::NotAnObject { .. }
@@ -391,6 +465,9 @@ impl OperationError {
     pub fn warnings(&self) -> &[Warning] {
         match self {
             Self::Mapping { warnings, .. } | Self::Turned { warnings, .. } => warnings,
+            Self::Prescription {
+                source: PrescriptionError::Refused { source, .. },
+            } => source.warnings(),
             _ => &[],
         }
     }

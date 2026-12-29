@@ -41,6 +41,8 @@ pub mod issues;
 
 mod occurrences;
 
+mod prescription;
+
 pub mod programs;
 
 pub mod provenance;
@@ -48,6 +50,8 @@ pub mod provenance;
 mod reports;
 
 pub mod run;
+
+mod selected;
 
 mod subjects;
 

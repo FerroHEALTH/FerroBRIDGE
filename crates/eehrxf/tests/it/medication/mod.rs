@@ -26,4 +26,10 @@ mod prescription;
     feature = "prescription",
     feature = "dispensation"
 ))]
+mod several;
+#[cfg(all(
+    feature = "openehr",
+    feature = "prescription",
+    feature = "dispensation"
+))]
 mod substitution;
