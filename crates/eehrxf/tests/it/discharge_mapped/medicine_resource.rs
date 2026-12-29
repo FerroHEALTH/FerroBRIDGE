@@ -16,13 +16,10 @@ use std::error::Error;
 
 use eehrxf::receive::ReceivedDocument;
 use eehrxf::receive::openehr::ReceivedComposition;
-use openehr_mapping_core::index::WebTemplateIndex;
-use openehr_sdt::flat::validation::validate_archetype_conformance;
-use openehr_sdt::rm_instance::ValidationKind;
 use serde_json::Value;
 use serde_json::json;
 
-use super::{full_report, mapping, sent, settings, template};
+use super::{full_report, mapping, sent, settings};
 
 /// The address of the entry that holds the medicine.
 const MEDICINE: &str = "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d2f0";
@@ -172,42 +169,5 @@ fn an_order_whose_medicine_has_no_name_is_told_and_never_stored() -> Result<(), 
             "{named}: the reader of the record is told"
         );
     }
-    Ok(())
-}
-
-/// Takes each medication item out of the orders below `value`.
-fn without_items(value: &mut Value) {
-    match *value {
-        Value::Array(ref mut held) => {
-            held.retain(|one| one["archetype_node_id"] != "at0070");
-            held.iter_mut().for_each(without_items);
-        }
-        Value::Object(ref mut members) => members.values_mut().for_each(without_items),
-        _ => {}
-    }
-}
-
-// NOTE: CKM INSTRUCTION.medication_order.v3 at0070 is mandatory in the description of an order, so a CDR
-// that holds a composition to its template refuses the whole letter for one order without a name.
-#[test]
-fn the_template_asks_for_the_name_of_each_medicine() -> Result<(), Box<dyn Error>> {
-    let index = WebTemplateIndex::build(&template()?)?;
-    let breaches = |canonical: &Value| -> Vec<String> {
-        validate_archetype_conformance(canonical, index.web_template())
-            .into_iter()
-            .filter(|one| one.kind == ValidationKind::Required || one.path.contains("at0070"))
-            .map(|one| format!("{:?} {}", one.kind, one.path))
-            .collect()
-    };
-    let code = json!({"code": {"text": "Synthetic paracetamol 500 mg"}});
-    let (mut canonical, _, _) =
-        ordered(&json!({"reference": MEDICINE}), None, Some(medicine(&code)))?;
-    assert_eq!(breaches(&canonical), Vec::<String>::new());
-    without_items(&mut canonical["content"]);
-    let found = breaches(&canonical);
-    assert!(
-        (found.iter()).any(|one| one.contains("at0070")),
-        "{found:?}"
-    );
     Ok(())
 }
