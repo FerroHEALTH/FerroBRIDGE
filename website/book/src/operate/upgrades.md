@@ -275,6 +275,18 @@ each request that names a stored `Patient/<id>`, when `annex-x` is in `[mappings
 is not concerned, and neither is HL7 v2. 0.0.48 takes the patient definition of
 6.0.0-rc17 and 6.0.0-rc18 as well.
 
+### A reference range in words (0.0.48)
+
+Between 0.0.44 and 0.0.47 a result over FHIR whose reference range is only a text was stored with that text
+as a bare comment. "Positive" with the comment "Negative" reads as a correction, and "Negative" was the
+normal range. 0.0.48 writes "Reference range: Negative". What is stored is not changed, and results
+over HL7 v2 are not concerned.
+
+To find them, look in the compositions of `KDS_Laborbericht` and `ferrobridge_laborbericht.v1.0.0` for a
+comment of a result (`at0003` of `openEHR-EHR-CLUSTER.laboratory_test_analyte.v1`) that holds only a
+value, such as "Negative" or "< 5". Compare it with the report that the laboratory sent, and send
+that report again to correct the record.
+
 ### More warnings and entries from HL7 v2 (0.0.48)
 
 The answer names each filled-in field of a stored segment that the record does not hold, unless
