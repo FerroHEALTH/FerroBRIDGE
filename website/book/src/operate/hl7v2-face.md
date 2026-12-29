@@ -2644,6 +2644,8 @@ The bridge sees a change by holding the version that the laboratory last set aga
 It knows a confirmed value by its number and unit alone: a final text or code that says what a client
 wrote is answered `AE`, and goes in with `C`. After the record of a merged patient moved, a change made
 before the move is not seen.
+In a report of several results that a client updated through release 0.0.48 or earlier, the bridge no longer
+finds the results, and a correction of them is answered `AE`: correct that report by hand.
 
 When the bridge stored the same result before and could not find it again, that earlier copy
 still stands. The `AA` then says so at the OBX, and the failures queue lists its composition as
