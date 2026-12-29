@@ -37,20 +37,21 @@ fn named(words: &str, codes: &[(&str, &str)]) -> Value {
     json!({"coding": codings, "text": words})
 }
 
-/// Gives the first text with a code below `node` the words and the codes of a medicine.
+/// Gives the medicine of the order `node` its words and its codes. CKM medication_order.v3 at0070
+/// is "Medication item".
 fn rename(node: &mut Value, words: &str, codes: &[(&str, &str)]) -> bool {
     let phrase = |(system, code): &(&str, &str)| {
         json!({"_type": "CODE_PHRASE", "code_string": code,
             "terminology_id": {"_type": "TERMINOLOGY_ID", "value": system}})
     };
-    if node["_type"] == "DV_CODED_TEXT" {
+    if node["archetype_node_id"] == "at0070" {
         let mappings: Vec<Value> = (codes.iter().skip(1))
             .map(|code| json!({"_type": "TERM_MAPPING", "match": "=", "target": phrase(code)}))
             .collect();
-        *node = json!({"_type": "DV_CODED_TEXT", "value": words,
+        node["value"] = json!({"_type": "DV_CODED_TEXT", "value": words,
             "defining_code": codes.first().map(phrase)});
         if !mappings.is_empty() {
-            node["mappings"] = Value::Array(mappings);
+            node["value"]["mappings"] = Value::Array(mappings);
         }
         return true;
     }

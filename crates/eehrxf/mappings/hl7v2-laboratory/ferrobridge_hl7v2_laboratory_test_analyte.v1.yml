@@ -370,22 +370,29 @@ mappings:
         # one without words stand with the value they are of.
         - name: "furtherLimits"
           with:
-            fhir: "referenceRange"
+            fhir: "value.as(Quantity)"
             openehr: "$openehrRoot"
-          openehrCondition:
-            targetRoot: "$archetype"
-            targetAttribute: "items[at0003 and name/value='Reference range']"
-            operator: "empty"
+            type: "NONE"
           followedBy:
             mappings:
-              - name: "low"
+              - name: "limits"
                 with:
-                  fhir: "low"
-                  openehr: "value/normal_range/lower"
-              - name: "high"
-                with:
-                  fhir: "high"
-                  openehr: "value/normal_range/upper"
+                  fhir: "$resource.component.referenceRange"
+                  openehr: "$openehrRoot"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "items[at0003 and name/value='Reference range']"
+                  operator: "empty"
+                followedBy:
+                  mappings:
+                    - name: "low"
+                      with:
+                        fhir: "low"
+                        openehr: "value/normal_range/lower"
+                    - name: "high"
+                      with:
+                        fhir: "high"
+                        openehr: "value/normal_range/upper"
         - name: "furtherRange"
           unidirectional: "fhir->openehr"
           with:
