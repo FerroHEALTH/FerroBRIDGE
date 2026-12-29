@@ -21,6 +21,7 @@ use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::Warning;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::results::is_one_time;
 use crate::operations::error::OperationError;
 use crate::operations::subjects::name_of;
 
@@ -42,7 +43,7 @@ const TIME: &str = "effectiveDateTime";
 pub(super) fn time(entries: &mut [Entry], report: usize, results: &[usize]) -> Option<Warning> {
     let stated = text(entries, report, TIME)?;
     let times: Vec<Option<&str>> = results.iter().map(|&at| text(entries, at, TIME)).collect();
-    if times.iter().flatten().all(|time| *time == stated) {
+    if times.iter().flatten().all(|time| is_one_time(time, stated)) {
         return None;
     }
     let shared = shared(&times).map(str::to_owned);
@@ -83,7 +84,8 @@ pub(super) fn panel(
 ) -> Result<Option<Warning>, EngineError> {
     let stated = text(entries, panel, TIME);
     let times: Vec<Option<&str>> = members.iter().map(|&at| text(entries, at, TIME)).collect();
-    let is_another = |time: Option<&str>| time.is_some() && time != stated;
+    let is_the_same = |time: &str| stated.is_some_and(|stated| is_one_time(time, stated));
+    let is_another = |time: Option<&str>| time.is_some_and(|time| !is_the_same(time));
     let Some(other) = times.iter().copied().position(is_another) else {
         return Ok(None);
     };
@@ -119,7 +121,7 @@ fn shared<'a>(times: &[Option<&'a str>]) -> Option<&'a str> {
     let first = times.first().copied().flatten()?;
     times
         .iter()
-        .all(|time| *time == Some(first))
+        .all(|time| time.is_some_and(|time| is_one_time(time, first)))
         .then_some(first)
 }
 

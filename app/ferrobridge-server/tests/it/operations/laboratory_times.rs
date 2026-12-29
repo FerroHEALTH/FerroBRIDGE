@@ -279,3 +279,31 @@ fn a_result_of_a_period_is_told_when_it_has_the_time_of_its_report() -> Result<(
     }
     Ok(())
 }
+
+/// One moment written with two offsets, as two devices of one laboratory can.
+#[test]
+fn one_moment_with_two_offsets_is_one_time() -> Result<(), Box<dyn Error>> {
+    const IN_UTC: &str = "2023-03-27T10:24:26Z";
+    for stated in [None, Some(ANOTHER), Some(IN_UTC)] {
+        for place in 0..2 {
+            let (mut bundle, results) = untimed("Bundle-SimpleChemistryResultReport.json")?;
+            at(report_of(&mut bundle)?, stated)?;
+            let result = results.get(place).ok_or("two results")?;
+            at(held(&mut bundle, result)?, Some(IN_UTC))?;
+            for (lane, mapped) in each_way(&bundle)? {
+                let mapped = mapped.map_err(|error| ferrohealth_server::run::chain(&error))?;
+                let times: Vec<jiff::Timestamp> = (times_of(&mapped).into_iter())
+                    .map(str::parse)
+                    .collect::<Result<_, _>>()?;
+                assert_eq!(vec![IN_UTC.parse()?], times, "{lane}: {stated:?}");
+                let told: &[&str] = if stated == Some(ANOTHER) {
+                    &["DiagnosticReport.effective"]
+                } else {
+                    &[]
+                };
+                assert_eq!(told, times_told(&mapped), "{lane}: {stated:?}");
+            }
+        }
+    }
+    Ok(())
+}

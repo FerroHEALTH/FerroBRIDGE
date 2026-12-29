@@ -52,7 +52,7 @@ pub mod party;
 pub mod place;
 pub mod programmed;
 pub mod reference;
-mod results;
+pub(crate) mod results;
 pub mod split;
 pub mod tail;
 mod times;

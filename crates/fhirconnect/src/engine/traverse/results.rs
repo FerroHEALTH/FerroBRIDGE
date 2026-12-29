@@ -20,6 +20,7 @@
 use std::collections::BTreeMap;
 
 use fhir_types::codec::Value;
+use jiff::Timestamp;
 
 use crate::engine::arrival::Arrival;
 use crate::engine::traverse::error::EngineError;
@@ -187,12 +188,20 @@ fn at_the_time<'a>(
             result: path.to_owned(),
         })?;
     match other {
-        Some((other, held)) if *held != time => Err(EngineError::TimesDiffer {
+        Some((other, held)) if !is_one_time(held, time) => Err(EngineError::TimesDiffer {
             result: path.to_owned(),
             other: other.clone(),
         }),
         _ => Ok(time),
     }
+}
+
+/// Whether two values of a FHIR `dateTime` are one moment, also when they name it with two offsets.
+///
+/// A date alone is no moment, so it is only the same date.
+pub(crate) fn is_one_time(one: &str, other: &str) -> bool {
+    let instant = |value: &str| value.parse::<Timestamp>().ok();
+    one == other || instant(one).is_some_and(|moment| instant(other) == Some(moment))
 }
 
 /// Returns the string `resource` holds under `name`.

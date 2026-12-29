@@ -140,7 +140,8 @@ range in words alone is a comment of the analyte.
 
 The results of a report stand in one event, which has one time: that of the results. When the
 report states another one, the answer names `DiagnosticReport.effective`, which is not stored.
-Results of different times need a report for each time. A report is refused when two of its
+Two offsets that name one moment (`08:00Z`, `10:00+02:00`) are one time. Results of different times need
+a report for each time. A report is refused when two of its
 results state different times, or when one states a time that the report does not and another
 states none: the record would show a result at the time of another. The refusal names the result.
 The same holds for the members of a panel, whose event has a time of its own. A result that states
