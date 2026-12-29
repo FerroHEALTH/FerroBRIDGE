@@ -43,6 +43,16 @@ const fn next<'a>(results: &'a [(&'a str, &'a str, &'a str)], status: &'a str) -
     }
 }
 
+/// Clears each time below `value`.
+fn clear_times(value: &mut Value) {
+    match value {
+        Value::String(text) if text.parse::<jiff::Timestamp>().is_ok() => text.clear(),
+        Value::Array(items) => items.iter_mut().for_each(clear_times),
+        Value::Object(members) => members.values_mut().for_each(clear_times),
+        _ => {}
+    }
+}
+
 /// Writes the note of the client into the `result`.
 fn annotate(result: &mut Value) {
     result["note"] = json!([{ "text": NOTE }]);
@@ -71,7 +81,8 @@ impl Laboratory {
         Ok(Some(laboratory))
     }
 
-    /// Returns the one report as the CDR has it.
+    /// Returns the one report as the CDR has it, without its times: a fraction of a second can
+    /// read as the value a case looks for.
     async fn as_stored(&self) -> Result<String, Box<dyn Error>> {
         let rows = self
             .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
@@ -79,7 +90,9 @@ impl Laboratory {
         let [row] = rows.as_slice() else {
             return Err(format!("{} reports, not one", rows.len()).into());
         };
-        Ok(row[0].to_string())
+        let mut report = row[0].clone();
+        clear_times(&mut report);
+        Ok(report.to_string())
     }
 
     /// Sends `message` as it is and returns the answer.
