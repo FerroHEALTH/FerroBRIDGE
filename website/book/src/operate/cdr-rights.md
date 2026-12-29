@@ -28,10 +28,14 @@ write a record or query every record.
 | A visit, which later messages change or cancel | `system/template-*.r system/composition-*.crud` | `commit_composition` |
 | FHIR out: read and search | `system/template-*.r system/composition-*.r system/aql-*.s` | `query_system_wide` |
 | The patient summary | `system/template-*.r system/composition-*.r system/aql-*.s` | `query_system_wide`; by a `Patient` id also `access_demographic` |
-| Moving a composition [after an undone merge](undone-merge.md) | `system/template-*.r system/composition-*.crd system/aql-*.s` | `commit_composition`, `query_system_wide` |
+| Moving a composition [after an undone merge](undone-merge.md), which can change the copy as well | `system/template-*.r system/composition-*.crud system/aql-*.s` | `commit_composition`, `query_system_wide` |
+| [Consent](../integrate/facade-consent.md) (`[facade.consent]`), with the token exchanged for the person who asks | `composition-*.cru` of that person: `patient/` for the patient, `user/` for a gate-keeper | none |
 
 - **Patients.** In SMART on openEHR an EHR has no scope of its own. FerroEHR
   counts it under `composition-*`, and opening one is a write.
+- **A change is `u` and a deletion is `d`,** also inside a CONTRIBUTION. FerroEHR asks both
+  from 6.0.0-rc19 on, and answers `403` without them: give the bridge the rights of this
+  table before you upgrade the CDR.
 - **Every read of a composition** asks
   `GET /ehr/{ehr_id}/versioned_composition/{versioned_object_uid}/version` of
   ITS-REST 1.1.0, which says whether the version is finished. It falls under the `r`

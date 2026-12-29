@@ -28,6 +28,9 @@ the CDR's demographic store does not hold is refused with `422`. The catalogue
 of the controller's `ACCESS_POLICY` is read under the bridge's own token with
 `GET /admin/access_policy` under `extensions_url`.
 
+The token of that person needs `composition-*.cru`, since a new version of the settings is a
+change: FerroEHR refuses it without the `u` from 6.0.0-rc19 on.
+
 | Interaction | Route | Answer |
 |---|---|---|
 | create | `POST [base]/Consent` | `201` with the `Location` of the first directive created |
