@@ -13,12 +13,12 @@
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
+use fhirconnect::resolve::versions::reads;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
-use crate::cdr::versions::reads;
 use crate::facade::Facade;
 use crate::facade::engine;
 use crate::facade::handlers::complete;
@@ -84,7 +84,6 @@ pub(crate) async fn resources_of(
     else {
         return Ok(Vec::new());
     };
-    let canonical = read::version::canonical(facade, ehr_id, composition, &template_id)?;
     let source = render::composition_url(client.base_url(), ehr_id, version)?;
     let subject = render::subject_of(facade, ehr_id).await?;
     let programs = facade.programs();
@@ -103,6 +102,7 @@ pub(crate) async fn resources_of(
     {
         let program = loaded.program();
         let resource_type = program.resource().as_str();
+        let canonical = read::version::canonical(ehr_id, composition, loaded.index())?;
         let entries = engine::entry::entries_of(program, loaded.index(), &canonical)
             .map_err(Refused::from)?;
         let orders = Orders::of(

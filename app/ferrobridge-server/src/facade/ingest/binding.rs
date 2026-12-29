@@ -23,6 +23,7 @@ use fhirconnect::engine::subject::SubjectIdentifier;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::occurrence::split_into;
 use fhirconnect::operations::alone::at_the_time_of_its_results;
+use fhirconnect::resolve::versions::reads;
 use http::StatusCode;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -60,6 +61,7 @@ use super::RepresentationError;
 use super::Update;
 use super::Written;
 use super::order::just_written;
+use super::refusal;
 use super::refusal::engine_refusal;
 use super::refusal::store_refusal;
 use super::replace::Part;
@@ -155,16 +157,22 @@ pub(super) fn canonical_of(
 }
 
 /// Returns the canonical form of a composition the CDR served, under
-/// `template_id` and `generation`.
+/// `template_id` and `generation`, whichever version of that template it names.
 ///
 /// # Errors
 ///
-/// The refusal of [`canonical_of`].
-pub(super) fn canonical_as(
+/// The refusal of [`canonical_of`], and [`refusal::of_another_template`] for a record that a
+/// mapping over `template_id` does not read ([`reads`]).
+pub(crate) fn canonical_as(
     stored: &Composition,
     template_id: &str,
     generation: Generation,
 ) -> Result<CanonicalComposition, Refused> {
+    let details = stored.archetype_details.as_ref();
+    let held = details.and_then(|details| details.template_id.as_ref());
+    if let Some(held) = held.filter(|held| !reads(template_id, &held.value)) {
+        return Err(refusal::of_another_template(&held.value, template_id));
+    }
     let value = openehr_its::json::to_canonical_json(stored)
         .parse::<serde_json::Value>()
         .map_err(|source| {
@@ -353,7 +361,7 @@ impl Ingest<'_> {
             traffic.record_run(program.program().context().as_str(), built.is_ok());
         }
         if let (Err(error), Some(queue)) = (&built, self.failures) {
-            super::refusal::queued(queue, program, inbound, error).await;
+            refusal::queued(queue, program, inbound, error).await;
         }
         let built = built.inspect_err(|_| {
             if let Some(usage) = self.usage {

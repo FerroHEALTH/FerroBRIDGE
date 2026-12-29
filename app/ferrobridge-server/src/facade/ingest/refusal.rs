@@ -155,6 +155,20 @@ impl From<engine::entry::EntryError> for Refused {
     }
 }
 
+/// Returns the refusal of a record under the template `held` that the mapping over `mapped` does
+/// not read, so nothing of it is given and nothing is written over it.
+///
+/// It is a `422`: the address is right and the record stands, and an operator answers it by
+/// loading a mapping over `held` (no specification governs this: our own design).
+pub(super) fn of_another_template(held: &str, mapped: &str) -> Refused {
+    Refused::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Issue::error(IssueType::NotSupported).diagnosing(format!(
+            "the record stands under the template {held}, and the mapping of this server reads the template {mapped}, which is no version of it that reads its records; load a mapping over {held} as well, or read the record from the CDR"
+        )),
+    )
+}
+
 /// Returns the refusal of a resource whose entry is about somebody else than
 /// the patient: `named` is no resource of the patient, so it is a `404` that
 /// says why (no specification governs this: our own design).
