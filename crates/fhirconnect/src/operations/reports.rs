@@ -28,6 +28,7 @@ use crate::engine::kept::settled::member;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::Warning;
+use crate::engine::traverse::error::EngineError;
 use crate::engine::unlinked::Unlinked;
 use crate::operations::consistent;
 use crate::operations::error::OperationError;
@@ -316,6 +317,26 @@ pub(super) fn times(
     added: &[usize],
 ) -> Result<Vec<Warning>, OperationError> {
     let mut told = Vec::new();
+    match each_time(entries, reports, added, &mut told) {
+        Ok(()) => Ok(told),
+        Err(source) => Err(OperationError::Mapping {
+            source: Box::new(source),
+            warnings: told,
+        }),
+    }
+}
+
+/// Does what [`times`] does, and adds what is told to `told`.
+///
+/// # Errors
+///
+/// Returns the errors of [`consistent::panel`].
+pub(super) fn each_time(
+    entries: &mut [Entry],
+    reports: &[usize],
+    added: &[usize],
+    told: &mut Vec<Warning>,
+) -> Result<(), EngineError> {
     for &report in reports {
         let (panels, in_its_event): (Vec<usize>, Vec<usize>) = listed_in(entries, report, "result")
             .into_iter()
@@ -329,17 +350,11 @@ pub(super) fn times(
             .is_some_and(|(_, report)| member(report, "effective").is_some());
         for panel in panels.into_iter().filter(|_| states_a_time) {
             let members = listed_in(entries, panel, "hasMember");
-            let lost = consistent::panel(entries, panel, &members).map_err(|source| {
-                OperationError::Mapping {
-                    source: Box::new(source),
-                    warnings: told.clone(),
-                }
-            })?;
-            told.extend(lost);
+            told.extend(consistent::panel(entries, panel, &members)?);
             told.extend(consistent::periods(entries, panel, &members));
         }
     }
-    Ok(told)
+    Ok(())
 }
 
 /// Returns `results` with the members of each, at any depth.

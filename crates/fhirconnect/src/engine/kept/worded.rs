@@ -19,6 +19,7 @@ use super::paths_of;
 use super::turned::Taken;
 use super::turned::taken;
 use crate::engine::arrival::Arrival;
+use crate::engine::medicine;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::Warning;
@@ -45,22 +46,67 @@ pub fn of_a_run<'a>(
     arrived: &[Arrival],
 ) -> Vec<Warning> {
     let taken = taken(document, entry, arrived);
+    let of = |literal: &str| entry(literal).map(|(_, resource)| resource);
     let mut told: Vec<Warning> = (taken.iter())
         .filter_map(|one| {
-            let of = |literal: &str| entry(literal).map(|(_, resource)| resource);
-            let (path, loss, concept, through) = about(one.resource, &of)?;
-            let (held, below) = match through {
-                Some(literal) => (paths_of(arrived, Some(literal)), "Medication.code"),
-                None => (paths_of(arrived, one.reference.as_deref()), path),
-            };
-            if !is_in_words(concept) || !held.iter().any(|held| covers(below, held)) {
-                return None;
-            }
-            Some(Warning::new(loss, place(one.resource, path)))
+            by_its_concept(one, &of, arrived).or_else(|| by_another_name(one, &of, arrived))
         })
         .collect();
     told.extend(taken.iter().flat_map(|one| conditions(one, arrived)));
     told
+}
+
+/// Returns the warning for what `one` is about, when its concept has words and no code and
+/// `arrived` says that the composition holds them.
+fn by_its_concept<'a>(
+    one: &Taken<'a>,
+    entry: &dyn Fn(&str) -> Option<&'a Value>,
+    arrived: &[Arrival],
+) -> Option<Warning> {
+    let (path, loss, concept, through) = about(one.resource, entry)?;
+    let (held, below) = match through {
+        Some(literal) => (paths_of(arrived, Some(literal)), "Medication.code"),
+        None => (paths_of(arrived, one.reference.as_deref()), path),
+    };
+    let is_held = held.iter().any(|held| covers(below, held));
+    (is_in_words(concept) && is_held).then(|| Warning::new(loss, place(one.resource, path)))
+}
+
+/// Returns the warning for the medicine of `one` that has no code, when `arrived` says that the
+/// composition holds the name another element gives it: the product name, the words of the
+/// reference or the ingredients ([`medicine`]).
+fn by_another_name<'a>(
+    one: &Taken<'a>,
+    entry: &dyn Fn(&str) -> Option<&'a Value>,
+    arrived: &[Arrival],
+) -> Option<Warning> {
+    let path = medication(one.resource.get("resourceType")?.as_str()?)?;
+    let label = medicine::label_of(one.resource.get("medicationReference")?.as_object()?);
+    let found = medicine_of(one.resource, entry);
+    if found.is_some_and(|(_, medicine)| medicine.get("code").is_some_and(is_coded)) {
+        return None;
+    }
+    let holds = |reference: Option<&str>, outer: &str| {
+        let held = paths_of(arrived, reference);
+        held.iter().any(|path| covers(outer, path))
+    };
+    let by_its_resource = found.is_some_and(|(literal, medicine)| {
+        medicine::named(medicine, label).is_some() && holds(Some(literal), "Medication.code")
+    });
+    let by_its_reference = holds(one.reference.as_deref(), &format!("{path}.display"));
+    let loss = Loss::StatedInWords {
+        about: String::from("medicine"),
+    };
+    (by_its_resource || by_its_reference).then(|| Warning::new(loss, place(one.resource, path)))
+}
+
+/// Returns the element of a resource of the type `kind` that names its medicine.
+fn medication(kind: &str) -> Option<&'static str> {
+    match kind {
+        "MedicationRequest" => Some("MedicationRequest.medication"),
+        "MedicationStatement" => Some("MedicationStatement.medication"),
+        _ => None,
+    }
 }
 
 /// Returns `path`, an element of `resource`, as a place of it.
@@ -90,7 +136,7 @@ fn conditions(one: &Taken<'_>, arrived: &[Arrival]) -> Vec<Warning> {
 
 /// Returns the element that says what `document` is about, what is told of it in words, its
 /// concept, and the literal reference to the resource that holds the concept.
-fn about<'a>(
+pub(super) fn about<'a>(
     document: &'a Value,
     entry: &dyn Fn(&str) -> Option<&'a Value>,
 ) -> Option<(&'static str, Loss, &'a Value, Option<&'a str>)> {
@@ -110,23 +156,12 @@ fn about<'a>(
             document.get("code")?,
             None,
         )),
-        kind @ ("MedicationRequest" | "MedicationStatement") => {
-            let path = if kind == "MedicationRequest" {
-                "MedicationRequest.medication"
-            } else {
-                "MedicationStatement.medication"
-            };
+        kind => {
+            let path = medication(kind)?;
             if let Some(concept) = document.get("medicationCodeableConcept") {
                 return Some((path, worded("medicine"), concept, None));
             }
-            let literal = document
-                .get("medicationReference")?
-                .get("reference")?
-                .as_str()?;
-            let medicine = contained(document)
-                .iter()
-                .find(|one| local(one).as_deref() == Some(literal))
-                .or_else(|| entry(literal))?;
+            let (literal, medicine) = medicine_of(document, entry)?;
             Some((
                 path,
                 worded("medicine"),
@@ -134,19 +169,49 @@ fn about<'a>(
                 Some(literal),
             ))
         }
-        _ => None,
     }
+}
+
+/// Returns the literal reference of `document` to its medicine, and the resource it names.
+pub(super) fn medicine_of<'a>(
+    document: &'a Value,
+    entry: &dyn Fn(&str) -> Option<&'a Value>,
+) -> Option<(&'a str, &'a Value)> {
+    let literal = document
+        .get("medicationReference")?
+        .get("reference")?
+        .as_str()?;
+    let medicine = contained(document)
+        .iter()
+        .find(|one| local(one).as_deref() == Some(literal))
+        .or_else(|| entry(literal))?;
+    Some((literal, medicine))
+}
+
+/// Whether `concept` names something: by a text, or by the code or the display of a coding.
+pub(crate) fn is_named(concept: &Value) -> bool {
+    let codings = concept.get("coding").and_then(Value::as_array);
+    let codings = codings.unwrap_or_default().iter();
+    (codings.flat_map(|coding| [coding.get("code"), coding.get("display")]))
+        .chain([concept.get("text")])
+        .filter_map(|words| words.and_then(Value::as_str))
+        .any(|words| !words.trim().is_empty())
+}
+
+/// Whether a coding of `concept` has a code.
+fn is_coded(concept: &Value) -> bool {
+    let codings = concept.get("coding").and_then(Value::as_array);
+    (codings.unwrap_or_default().iter()).any(|coding| coding.get("code").is_some())
 }
 
 /// Whether `concept` has words, a text or the display of a coding, and no code.
 fn is_in_words(concept: &Value) -> bool {
     let codings = concept.get("coding").and_then(Value::as_array);
     let codings = codings.unwrap_or_default();
-    let is_coded = codings.iter().any(|coding| coding.get("code").is_some());
     let mut words = std::iter::once(concept.get("text"))
         .chain(codings.iter().map(|coding| coding.get("display")))
         .filter_map(|words| words.and_then(Value::as_str));
-    !is_coded && words.any(|words| !words.trim().is_empty())
+    !is_coded(concept) && words.any(|words| !words.trim().is_empty())
 }
 
 #[cfg(test)]

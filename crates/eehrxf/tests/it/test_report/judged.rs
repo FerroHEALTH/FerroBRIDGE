@@ -319,7 +319,14 @@ fn a_final_report_and_a_device_interpretation_come_back_as_sent() -> Result<(), 
         "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e207",
         |_report| (),
     )?;
-    assert!(kept.not_carried().is_empty(), "{:?}", kept.not_carried());
+    assert_eq!(
+        super::left(&kept)?,
+        [
+            "DiagnosticReport.code",
+            "Observation.category[0]",
+            "Observation.code"
+        ]
+    );
     let again = document_of(
         ECG_CONTEXT,
         &committed(kept.composition())?,

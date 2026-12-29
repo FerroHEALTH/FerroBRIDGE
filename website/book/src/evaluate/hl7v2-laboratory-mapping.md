@@ -166,8 +166,9 @@ both ends in, so the words say that `<5` leaves 5 out.
 
 ## What it does not carry
 
-- The performer of a result (OBX-15, OBX-16, OBX-23 and OBX-25) is not stored. The
-  run declares it as a loss.
+- The mapping writes no performer of a result (OBX-15, OBX-16, OBX-23 and OBX-25), and the run
+  declares it as a loss. The HL7 v2 face stores the responsible observer (OBX-16) in the
+  `feeder_audit` of the result, and a read gives them as `Observation.performer`.
 - A result of samples over time, such as a waveform, has no class in the template.
 
 ## A mapping of your own

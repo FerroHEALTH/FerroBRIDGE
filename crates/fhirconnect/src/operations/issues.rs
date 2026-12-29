@@ -99,6 +99,7 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         | Loss::PartyParts { .. }
         | Loss::InWords
         | Loss::StatedInWords { .. }
+        | Loss::OtherWords
         | Loss::FurtherAuthor
         | Loss::Replaced { .. }
         | Loss::LeftOut { .. }
@@ -106,6 +107,7 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         | Loss::OfAnother { .. }
         | Loss::Unseen { .. }
         | Loss::StillHeld { .. }
+        | Loss::ChangedResult { .. }
         | Loss::DayKept
         | Loss::QuoteChanged { .. } => (WARNING, "incomplete"),
         // NOTE: R4 IssueType `suppressed`: "Some information was not or might not have been

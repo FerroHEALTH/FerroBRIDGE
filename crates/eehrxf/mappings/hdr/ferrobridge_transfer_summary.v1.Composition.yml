@@ -119,6 +119,112 @@ mappings:
                   fhir: "end"
                   openehr: "end_time"
 
+        # NOTE: openEHR RM 1.1.0, EHR IM, EVENT_CONTEXT: `health_care_facility` is the organisation "under whose
+        # care the event took place", `location` one text such as "ward A3", and `participations` the "parties
+        # involved in the healthcare event" (#3634).
+        - name: "hospital"
+          unidirectional: "fhir->openEHR"
+          with:
+            fhir: "$fhirRoot.serviceProvider"
+            openehr: "$composition/context/health_care_facility"
+
+        # The context holds one ward, so the wards of a patient who moved are told and none is picked.
+        # NOTE: R4 encounter-location-status: the patient has not been on a `planned` or `reserved` one (#3747).
+        - name: "ward"
+          unidirectional: "fhir->openEHR"
+          with:
+            fhir: "$fhirRoot.location"
+            openehr: "$composition/context"
+            type: "NONE"
+          mappingCode: "stayedWard"
+          followedBy:
+            mappings:
+              - name: "wardPlace"
+                with:
+                  fhir: "location"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Location"
+                  mappings:
+                    - name: "wardName"
+                      with:
+                        fhir: "$fhirRoot.name"
+                        openehr: "$composition/context/location"
+
+              # NOTE: R4 Reference.display: "Plain text narrative that identifies the resource".
+              - name: "wardInWords"
+                with:
+                  fhir: "location"
+                  openehr: "$composition/context"
+                  type: "NONE"
+                mappingCode: "namedInWords"
+                followedBy:
+                  mappings:
+                    - name: "wordsOfTheWard"
+                      with:
+                        fhir: "display"
+                        openehr: "$composition/context/location"
+
+        - name: "attending"
+          unidirectional: "fhir->openEHR"
+          with:
+            fhir: "$fhirRoot.participant"
+            openehr: "$composition/context"
+            type: "NONE"
+          mappingCode: "attenders"
+          followedBy:
+            mappings:
+              - name: "attendingDoctor"
+                with:
+                  fhir: "individual"
+                  openehr: "participations"
+                participationsFunction: "attender"
+
+        - name: "admitting"
+          unidirectional: "fhir->openEHR"
+          with:
+            fhir: "$fhirRoot.participant"
+            openehr: "$composition/context"
+            type: "NONE"
+          mappingCode: "admitters"
+          followedBy:
+            mappings:
+              - name: "admittingDoctor"
+                with:
+                  fhir: "individual"
+                  openehr: "participations"
+                participationsFunction: "admitter"
+
+        - name: "discharging"
+          unidirectional: "fhir->openEHR"
+          with:
+            fhir: "$fhirRoot.participant"
+            openehr: "$composition/context"
+            type: "NONE"
+          mappingCode: "dischargers"
+          followedBy:
+            mappings:
+              - name: "dischargingDoctor"
+                with:
+                  fhir: "individual"
+                  openehr: "participations"
+                participationsFunction: "discharger"
+
+        - name: "referring"
+          unidirectional: "fhir->openEHR"
+          with:
+            fhir: "$fhirRoot.participant"
+            openehr: "$composition/context"
+            type: "NONE"
+          mappingCode: "referrers"
+          followedBy:
+            mappings:
+              - name: "referringDoctor"
+                with:
+                  fhir: "individual"
+                  openehr: "participations"
+                participationsFunction: "referrer"
+
         # NOTE: encounter-eu-hdr binds Encounter.status (required) and Encounter.class
         # (extensible) and the template records neither, so a reported stay is finished and inpatient.
         - name: "finished"

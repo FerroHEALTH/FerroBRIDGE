@@ -132,7 +132,8 @@ fn of_entry(composition: serde_json::Value) -> serde_json::Value {
 }
 
 /// Returns `composition` as canonical JSON without its `uid`, without that of an
-/// order in it and without what its audit says of the handling alone.
+/// order in it, without what its audit says of the handling alone and without the provider of its
+/// results that follows from them.
 fn canonical(composition: &Composition) -> Option<serde_json::Value> {
     let mut composition = composition.clone();
     composition.uid = None;
@@ -144,6 +145,7 @@ fn canonical(composition: &Composition) -> Option<serde_json::Value> {
         .map(unhandled)
         .map(|mut composition| {
             unnamed(&mut composition);
+            super::providers::take_implied(&mut composition);
             composition
         })
 }

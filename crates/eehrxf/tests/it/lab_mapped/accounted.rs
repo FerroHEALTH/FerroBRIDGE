@@ -14,7 +14,6 @@
 use std::error::Error;
 
 use eehrxf::receive::ReceivedDocument;
-use eehrxf::receive::openehr::COMMENT_LEAD;
 use eehrxf::receive::openehr::DECLARATION;
 use openehr_mapping_core::composition::audit::FILLED_VALUE;
 use openehr_mapping_core::index::WebTemplateIndex;
@@ -29,6 +28,24 @@ use super::{
     settings,
 };
 
+/// What the template holds of no laboratory document: its header, and what repeats elsewhere.
+const HEADER: [&str; 14] = [
+    "Composition.author[0]",
+    "Composition.author[1]",
+    "Composition.date",
+    "Composition.extension[0]",
+    "Composition.identifier",
+    "Composition.status",
+    "Composition.title",
+    "Composition.type",
+    "DiagnosticReport.extension[0]",
+    "DiagnosticReport.identifier[0].system",
+    "DiagnosticReport.identifier[1]",
+    "Observation.category[0]",
+    "Bundle.identifier",
+    "Bundle.timestamp",
+];
+
 /// The element paths the run's outcome declares not carried into the
 /// composition, mapping the report `report` of the result `result`.
 #[expect(
@@ -42,19 +59,24 @@ fn not_carried(result: &Value, report: &Value) -> Result<Vec<String>, Box<dyn Er
         return Ok(Vec::new());
     };
     let outcome = serde_json::to_value(outcome)?;
-    Ok(outcome["issue"]
+    let paths = outcome["issue"]
         .as_array()
         .ok_or("the outcome's issues")?
         .iter()
         .filter(|issue| {
             issue["severity"] == "warning"
                 && issue["code"] == "incomplete"
-                && issue["details"]["text"]
-                    .as_str()
-                    .is_some_and(|text| text.contains("no structured element"))
+                && issue["details"]["text"].as_str().is_some_and(|text| {
+                    text.starts_with("the element is carried into no structured element")
+                })
         })
-        .filter_map(|issue| issue["expression"][0].as_str().map(String::from))
-        .collect())
+        .filter_map(|issue| issue["expression"][0].as_str());
+    let left = crate::support::beside_the_header(paths, &HEADER)?;
+    // The type of an order whose number is stored.
+    let left = left
+        .into_iter()
+        .filter(|path| *path != "DiagnosticReport.basedOn[0].type");
+    Ok(left.map(String::from).collect())
 }
 
 /// Returns the `DV_QUANTITY` of the canonical composition `value` whose
@@ -269,7 +291,7 @@ fn an_order_named_by_reference_alone_is_declared_not_carried() -> Result<(), Box
     referenced["basedOn"] = serde_json::json!([{"reference": "ServiceRequest/synthetic-order"}]);
     assert_eq!(
         not_carried(&result(), &referenced)?,
-        ["DiagnosticReport.basedOn[0].reference"]
+        ["DiagnosticReport.basedOn[0]"]
     );
     Ok(())
 }
@@ -349,26 +371,53 @@ fn received(
     Ok(mapping()?.to_openehr(&document, &settings())?)
 }
 
+/// The elements `composition` names as not carried, beside the entries of the two authors of the
+/// document, which the context of the report alone does not store.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn elements(
+    composition: &eehrxf::receive::openehr::ReceivedComposition,
+) -> Result<Vec<&str>, Box<dyn Error>> {
+    let canonical: Value = serde_json::from_str(composition.composition())?;
+    let original = canonical["feeder_audit"]["original_content"]["value"].as_str();
+    let document: Value = serde_json::from_str(original.ok_or("the original content")?)?;
+    let (entries, elements): (Vec<&str>, Vec<&str>) = (composition.not_carried().iter())
+        .map(String::as_str)
+        .partition(|path| path.starts_with("Bundle.entry["));
+    let authors: Vec<String> = (document["entry"].as_array().into_iter().flatten())
+        .enumerate()
+        .filter(|(_, entry)| {
+            let kind = entry["resource"]["resourceType"].as_str();
+            kind.is_some_and(|kind| ["Device", "Organization"].contains(&kind))
+        })
+        .map(|(place, _)| format!("Bundle.entry[{place}]"))
+        .collect();
+    assert_eq!(entries, authors, "the authors, and no other entry");
+    let left = crate::support::beside_the_header(elements, &HEADER)?;
+    // The type of an order whose number is stored.
+    let left = left
+        .into_iter()
+        .filter(|path| *path != "DiagnosticReport.basedOn[0].type");
+    Ok(left.collect())
+}
+
 // NOTE: RM Release 1.1.0, Common IM, FEEDER_AUDIT_DETAILS.other_details carries "any custom
-// meta-data"; a report the run carries whole is stored with no declaration.
+// meta-data"; of a report the run carries whole nothing but the authors of its document is declared.
 #[test]
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn a_report_carried_whole_names_nothing_in_its_feeder_audit() -> Result<(), Box<dyn Error>> {
+fn a_report_carried_whole_names_the_authors_of_its_document_alone() -> Result<(), Box<dyn Error>> {
     let composition = received(&result(), &report())?;
-    assert!(
-        composition.not_carried().is_empty(),
-        "{:?}",
-        composition.not_carried()
-    );
+    assert_eq!(elements(&composition)?, Vec::<&str>::new());
     let canonical: Value = serde_json::from_str(composition.composition())?;
     let details = &canonical["feeder_audit"]["feeder_system_audit"]["other_details"];
-    assert_ne!(details["name"]["value"], DECLARATION, "{details}");
-    assert!(declared(details).is_empty(), "{details}");
+    assert_eq!(declared(details), composition.not_carried(), "{details}");
     assert!(canonical["feeder_audit"]["original_content"].is_object());
-    assert!(comments(&canonical).is_empty(), "{}", canonical["context"]);
+    assert_eq!(comments(&canonical).len(), 1, "{}", canonical["context"]);
     Ok(())
 }
 
@@ -383,13 +432,13 @@ fn a_reference_range_text_is_named_in_the_feeder_audit_and_the_composition_valid
     described["referenceRange"][0]["text"] = Value::from("Synthetic range text.");
     let composition = received(&described, &report())?;
     assert_eq!(
-        composition.not_carried(),
+        elements(&composition)?,
         ["Observation.referenceRange[0].text"]
     );
     let canonical: Value = serde_json::from_str(composition.composition())?;
     let details = &canonical["feeder_audit"]["feeder_system_audit"]["other_details"];
     assert_eq!(details["name"]["value"], DECLARATION, "{details}");
-    assert_eq!(declared(details), ["Observation.referenceRange[0].text"]);
+    assert_eq!(declared(details), composition.not_carried());
     WebTemplateIndex::build(&TemplateSource::opt14(LAB_TEMPLATE)?)?.accept(canonical)?;
     Ok(())
 }
@@ -441,10 +490,34 @@ fn a_reference_range_text_is_named_in_the_comment_the_reader_sees_and_the_compos
         return Err(format!("one comment: {}", canonical["context"]).into());
     };
     assert_eq!(comment["value"]["_type"], "DV_TEXT", "{comment}");
-    assert_eq!(
-        comment["value"]["value"],
-        format!("{COMMENT_LEAD}Observation.referenceRange[0].text"),
-        "{comment}"
+    let said = comment["value"]["value"].as_str().ok_or("the comment")?;
+    crate::support::beside_the_header(crate::support::named_in(said)?, &HEADER)?;
+    let said: Vec<&str> = (said.lines())
+        .filter(|line| {
+            ["referenceRange", "a device: ", "a hospital, "]
+                .iter()
+                .any(|one| line.contains(one))
+        })
+        .collect();
+    let [range, device, organisation] = said.as_slice() else {
+        return Err(format!("the range and the two authors: {said:?}").into());
+    };
+    assert!(
+        range.starts_with("referenceRange.text of a result or observation: "),
+        "{range}"
+    );
+    assert!(
+        range.ends_with(" [Observation.referenceRange[0].text]"),
+        "{range}"
+    );
+    assert!(
+        device.starts_with("a device: Synthetic gateway ["),
+        "{device}"
+    );
+    assert!(
+        organisation
+            .starts_with("a hospital, department or other organisation: Synthetic operator ["),
+        "{organisation}"
     );
     WebTemplateIndex::build(&TemplateSource::opt14(LAB_TEMPLATE)?)?.accept(canonical)?;
     Ok(())

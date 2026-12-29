@@ -281,7 +281,7 @@ async fn a_result_that_adds_nothing_beside_a_new_one_of_another_order_is_not_los
     let second = "OBR|2|PLACED-2|FILLED-2|OTHER^Synthetic other^L|||20260925120000+0200|||||||||DR-1^Doctor^Dana^^^^^^NORTHLAB|||||||||F";
     let observed = format!(
         "{}{second}\rOBX|1|NM|{SODIUM}^Synthetic sodium^LN||140|mmol/L|||||F|||\r",
-        ending("||OBS-2^Synthetic^Olive")
+        ending("|LAB-2^Synthetic producer^L")
     );
     let again = Oru {
         control: "ORU-2",

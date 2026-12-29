@@ -63,6 +63,7 @@ use super::files;
 use super::finish::{Leftover, is_refused_for_good};
 use super::nodes;
 use super::order::identified;
+use super::providers::{explicit, implied};
 use super::reconcile::one_contribution;
 use super::reconcile::unbound_of;
 use super::refusal::cdr_refusal;
@@ -193,6 +194,23 @@ pub(super) fn committable<P>(
     let sources = sources_of(&partition.mapped, provenance);
     distinct(&partition.mapped, &sources)?;
     Ok((subject, sources))
+}
+
+/// Makes `entry`, which creates a composition, the first version of it: an order gets its `uid`
+/// ([`identified`]), and an entry of results says who provides it ([`explicit`]).
+///
+/// # Errors
+///
+/// Returns the refusal of a composition that does not read back.
+fn first_version(entry: &mut Mapped) -> Result<(), Refused> {
+    let named = identified(&entry.program, &entry.built, None)?;
+    let next = explicit(named.as_ref().unwrap_or(&entry.built));
+    if *next != entry.built {
+        let next = next.into_owned();
+        *entry.composition = strict_read(&next)?;
+        entry.built = next;
+    }
+    Ok(())
 }
 
 /// What a Bundle changes in an EHR, in the order of its mapped entries.
@@ -348,7 +366,12 @@ impl Ingest<'_> {
             .map_entries(entries, unmapped, provenance, &Minted)
             .await;
         let (subject, sources) = committable(&mut partition, provenance, (entries, &self.matched))?;
-        nodes::mark_each(self.store, provenance, entries, &mut partition.mapped)?;
+        nodes::mark_each(
+            self.store,
+            provenance,
+            (entries, &self.attributions),
+            &mut partition.mapped,
+        )?;
         let subject = &subject;
         let _claim = self
             .claims
@@ -570,10 +593,7 @@ impl Ingest<'_> {
         let mut preceding = Vec::with_capacity(targets.len());
         for (entry, target) in mapped.iter_mut().zip(targets) {
             let Some(update) = target else {
-                if let Some(named) = identified(&entry.program, &entry.built, None)? {
-                    *entry.composition = strict_read(&named)?;
-                    entry.built = named;
-                }
+                first_version(entry)?;
                 preceding.push(None);
                 continue;
             };
@@ -624,6 +644,7 @@ impl Ingest<'_> {
             entry.corrects = correction.is_some_and(|correction| correction.corrects);
             let before = correction.map(|_| canonical_of(&standing, &entry.built));
             let before = before.transpose()?;
+            let before = before.as_ref().map(implied);
             let part = correction.and_then(|correction| correction.part.as_ref());
             let spliced = if let Some((part, before)) = part.zip(before.as_ref()) {
                 nodes::corrected(before, entry, part)?
@@ -655,6 +676,7 @@ impl Ingest<'_> {
                 }
                 None => spliced,
             };
+            let spliced = explicit(&spliced).into_owned();
             *entry.composition = strict_read(&spliced)?;
             entry.built = spliced;
             preceding.push(Some(latest));

@@ -29,7 +29,7 @@ use super::super::{
 use super::entry_update::{EchoUpdate, updated};
 use super::{PSEUDONYM, SUBJECT, get, matches, mount_rows, row};
 use crate::operations::hl7v2_laboratory::{PROJECT, bundle, nodes, quantity, result, stored};
-use crate::operations::hl7v2_laboratory_out::revalued;
+use crate::operations::hl7v2_laboratory_out::{observations_of, revalued};
 
 /// The code system of the reasons a value is missing.
 const REASONS: &str = "http://terminology.hl7.org/CodeSystem/data-absent-reason";
@@ -317,6 +317,239 @@ async fn a_value_no_read_shows_stays_whatever_a_client_sends_in_its_place()
     Ok(())
 }
 
+/// Puts the invented observer Olga beside each result below `node`.
+fn observe(node: &mut Value) {
+    if node["_type"] == "CLUSTER"
+        && node["archetype_node_id"] == "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1"
+    {
+        node["feeder_audit"] = json!({"_type": "FEEDER_AUDIT", "originating_system_audit": {
+            "_type": "FEEDER_AUDIT_DETAILS", "system_id": "LAB",
+            "provider": {"_type": "PARTY_IDENTIFIED", "name": "Olga Observer"}
+        }});
+        return;
+    }
+    match node {
+        Value::Object(members) => members.values_mut().for_each(observe),
+        Value::Array(items) => items.iter_mut().for_each(observe),
+        _ => {}
+    }
+}
+
+/// HL7 v2.5.1 §7.4.2.16 has the observer responsible for the one observation, so a value nobody
+/// changed keeps them. That an update without a performer takes nobody out is our own design
+/// (#3722). A new value has the performer the client states for it, and else nobody.
+#[tokio::test]
+async fn a_result_an_update_does_not_touch_keeps_its_observer() -> Result<(), Box<dyn Error>> {
+    let measured = |code: &str, value: f64| {
+        result(
+            code,
+            "Synthetic analyte",
+            json!({"valueQuantity": quantity(value, "mmol/L")}),
+        )
+    };
+    let results = [measured("2823-3", 4.2), measured("2951-2", 140.0)];
+    let mut composition = stored(&bundle(&results, json!({}), &[]))?;
+    observe(&mut composition);
+    let read = observations_of(&composition)?;
+    let performer = read.first().ok_or("a result")?["performer"].clone();
+    assert_eq!("Olga Observer", performer[0]["display"], "{read:?}");
+    for is_sent in [true, false] {
+        let mut now = [measured("2823-3", 4.5), measured("2951-2", 140.0)];
+        for one in now.iter_mut().filter(|_| is_sent) {
+            one["performer"] = performer.clone();
+        }
+        let (committed, told) = updated_with(&composition, &now).await?;
+        let told = told.to_string();
+        for (words, is_said) in [
+            ("sends the performer who stood with it before", is_sent),
+            ("names nobody as its performer", !is_sent),
+        ] {
+            let count = told.matches(words).count();
+            assert_eq!(usize::from(is_said), count, "{words}: {told}");
+        }
+        assert!(!told.contains("Olga"), "no person is named: {told}");
+        assert!(
+            committed.to_string().contains("\"system_id\":\"LAB\""),
+            "the sodium still comes from there: {committed}"
+        );
+        let mut held = Vec::new();
+        for one in observations_of(&committed)? {
+            let name = one["performer"][0]["display"].as_str().map(str::to_owned);
+            held.push((one["valueQuantity"]["value"].clone(), name));
+        }
+        // openEHR RM EHR IM, ENTRY.provider: the composer is assumed where it names nobody.
+        let expected = if is_sent {
+            (Some("Olga Observer"), vec![])
+        } else {
+            (Some("LAB"), vec!["Olga Observer"])
+        };
+        assert_eq!(expected, provided(&committed), "{committed}");
+        let olga = || Some(String::from("Olga Observer"));
+        assert_eq!(
+            vec![
+                (json!(4.5), is_sent.then(olga).flatten()),
+                (json!(140.0), olga())
+            ],
+            held,
+            "the new potassium has who the client names for it alone: {committed}"
+        );
+    }
+    Ok(())
+}
+
+/// Returns who provides the entry of results in `composition`, and who else took part in it.
+fn provided(composition: &Value) -> (Option<&str>, Vec<&str>) {
+    let mut entries = Vec::new();
+    nodes(
+        composition,
+        "openEHR-EHR-OBSERVATION.laboratory_test_result.v1",
+        &mut entries,
+    );
+    let entry = entries.first().map_or(&Value::Null, |entry| *entry);
+    let others = entry["other_participations"].as_array();
+    let others = others.into_iter().flatten();
+    (
+        entry["provider"]["name"].as_str(),
+        others
+            .filter_map(|one| one["performer"]["name"].as_str())
+            .collect(),
+    )
+}
+
+/// openEHR RM EHR IM, `ENTRY.provider`: "Otherwise, Composition composer and other participants are
+/// assumed". The composer can be the observer of the value before, who did not see the new one, so
+/// the system that brought it provides it, also after the next update (#3722).
+#[tokio::test]
+async fn a_new_value_of_the_only_result_is_not_taken_for_that_of_the_observer_before()
+-> Result<(), Box<dyn Error>> {
+    let measured = |value: f64| {
+        let value = json!({"valueQuantity": quantity(value, "mmol/L")});
+        [result("2823-3", "Synthetic analyte", value)]
+    };
+    let mut composition = stored(&bundle(&measured(4.2), json!({}), &[]))?;
+    observe(&mut composition);
+    composition["composer"] = json!({"_type": "PARTY_IDENTIFIED", "name": "Olga Observer"});
+    let (unchanged, _) = updated_with(&composition, &measured(4.2)).await?;
+    assert_eq!((None, vec![]), provided(&unchanged), "she is the composer");
+    let (changed, told) = updated_with(&composition, &measured(4.5)).await?;
+    let told = told.to_string();
+    assert!(told.contains("names nobody as its performer"), "{told}");
+    let (again, _) = updated_with(&changed, &measured(4.5)).await?;
+    for committed in [changed, again] {
+        let system = (Some("ferrobridge.test"), vec![]);
+        assert_eq!(system, provided(&committed), "{committed}");
+        let read = observations_of(&committed)?;
+        assert_eq!(Value::Null, read[0]["performer"], "{read:?}");
+    }
+    Ok(())
+}
+
+/// Another application can leave out of the audit of a result who handled it. That says nothing of
+/// an observer, so an update writes nobody into its entry (#3722).
+#[tokio::test]
+async fn a_result_of_another_application_with_an_audit_gets_no_provider()
+-> Result<(), Box<dyn Error>> {
+    let value = json!({"valueQuantity": quantity(4.2, "mmol/L")});
+    let results = [result("2823-3", "Synthetic analyte", value)];
+    let mut composition = stored(&bundle(&results, json!({}), &[]))?;
+    observe(&mut composition);
+    let provider = r#""provider":{"_type":"PARTY_IDENTIFIED","name":"Olga Observer"},"#;
+    let text = composition.to_string();
+    assert!(text.contains(provider), "{text}");
+    let composition: Value = serde_json::from_str(&text.replace(provider, ""))?;
+    let (committed, _) = updated_with(&composition, &results).await?;
+    assert_eq!((None, vec![]), provided(&committed), "{committed}");
+    Ok(())
+}
+
+/// Two isolates can say the same and have been read by two people. Which is whose follows from
+/// their order alone, and where one is added nobody can tell any more (#3722).
+#[tokio::test]
+async fn results_that_say_the_same_keep_each_their_own_observer() -> Result<(), Box<dyn Error>> {
+    let of = |count: usize| {
+        let value = json!({"valueString": "E. coli"});
+        vec![result("600-7", "Synthetic isolate", value); count]
+    };
+    let mut composition = stored(&bundle(&of(2), json!({}), &[]))?;
+    observe(&mut composition);
+    let text = composition.to_string();
+    let second = text.rfind("Olga Observer").ok_or("the second observer")?;
+    let (before, after) = text.split_at(second);
+    let composition: Value =
+        serde_json::from_str(&format!("{before}{}", after.replacen("Olga", "Omar", 1)))?;
+    for (count, names, is_told) in [
+        (2, vec![Some("Olga Observer"), Some("Omar Observer")], false),
+        (3, vec![None; 3], true),
+    ] {
+        let (committed, told) = updated_with(&composition, &of(count)).await?;
+        let read = observations_of(&committed)?;
+        let named = read
+            .iter()
+            .map(|one| one["performer"][0]["display"].as_str());
+        assert_eq!(names, named.collect::<Vec<_>>(), "{committed}");
+        let told = told.to_string();
+        assert_eq!(
+            is_told,
+            told.contains("names nobody as its performer"),
+            "{told}"
+        );
+    }
+    Ok(())
+}
+
+/// R4 `Observation.performer` is "Who was responsible for asserting the observed value", so the one
+/// an update states stands with its result, also when the value is the same (#3722). The record has
+/// room for one, and a reference alone names nobody: both are told.
+#[tokio::test]
+async fn a_performer_an_update_states_stands_with_its_result() -> Result<(), Box<dyn Error>> {
+    let potassium = json!({"valueQuantity": quantity(4.2, "mmol/L")});
+    let sodium = json!({"valueQuantity": quantity(140.0, "mmol/L")});
+    let of = |performers: [&Value; 2]| {
+        let named = [("2823-3", &potassium), ("2951-2", &sodium)].into_iter();
+        let named = named.zip(performers).map(|((code, value), performer)| {
+            let mut one = result(code, "Synthetic analyte", value.clone());
+            if !performer.is_null() {
+                one["performer"] = performer.clone();
+            }
+            one
+        });
+        named.collect::<Vec<Value>>()
+    };
+    let mut composition = stored(&bundle(&of([&Value::Null; 2]), json!({}), &[]))?;
+    observe(&mut composition);
+    let omar = json!({"display": "Omar Observer", "identifier": {
+        "system": "http://example.org/staff", "value": "OBS-2"
+    }});
+    let stated = json!([{"reference": "Practitioner/p1"}, omar, {"display": "Third Observer"}]);
+    let results = of([&stated, &Value::Null]);
+    let (committed, told) = updated_with(&composition, &results).await?;
+    let in_a_transaction = updated_in_a_transaction(&composition, &results).await?;
+    for committed in [committed, in_a_transaction] {
+        // Omar's result comes from the system of the client, and Olga's from the laboratory.
+        let (provider, others) = provided(&committed);
+        assert_eq!(Some("ferrobridge.test"), provider, "{committed}");
+        assert_eq!(
+            vec!["Omar Observer", "Olga Observer"],
+            others,
+            "{committed}"
+        );
+        let read = observations_of(&committed)?;
+        let performers: Vec<&Value> = read.iter().map(|one| &one["performer"]).collect();
+        assert_eq!(1, performers[0].as_array().map_or(0, Vec::len), "{read:?}");
+        assert_eq!(omar["display"], performers[0][0]["display"], "{read:?}");
+        let number = &performers[0][0]["identifier"];
+        assert_eq!(omar["identifier"]["system"], number["system"], "{read:?}");
+        assert_eq!(omar["identifier"]["value"], number["value"], "{read:?}");
+        assert_eq!("Olga Observer", performers[1][0]["display"], "{read:?}");
+    }
+    let told = told.to_string();
+    for lost in ["performer[0]", "performer[2]"] {
+        assert!(told.contains(lost), "the client is told of {lost}: {told}");
+    }
+    assert!(!told.contains("performer[1]"), "Omar is stored: {told}");
+    Ok(())
+}
+
 /// The bleeding times of one test: a component for each of `answers`, or the value of the result
 /// when it is one.
 fn times(answers: &[Value]) -> Value {
@@ -485,6 +718,103 @@ async fn one_value_for_several_that_stood_there_leaves_the_unshown_one_and_tells
         is_held_told: true,
     })
     .await
+}
+
+/// Returns the one result a read of `composition` gives, once it holds R4 `Observation` obs-7:
+/// "If Observation.code is the same as an Observation.component.code then the value element
+/// associated with the code SHALL NOT be present".
+fn read_of(composition: &Value) -> Result<Value, Box<dyn Error>> {
+    let mut read = observations_of(composition)?;
+    let one = read.pop().ok_or("a result")?;
+    assert!(read.is_empty(), "one result: {read:?}");
+    let components = one["component"].as_array().into_iter().flatten();
+    let is_named_alike = components.clone().any(|part| part["code"] == one["code"]);
+    let members = one.as_object().ok_or("an object")?;
+    let has_value = members.keys().any(|name| name.starts_with("value"));
+    assert!(!(is_named_alike && has_value), "obs-7: {one}");
+    Ok(one)
+}
+
+#[tokio::test]
+async fn one_value_beside_one_no_read_shows_is_read_as_a_component_and_so_is_that_one()
+-> Result<(), Box<dyn Error>> {
+    let placeholder = json!({"valueQuantity": quantity(1.0, "s")});
+    let measured = times(&[placeholder.clone(), placeholder]);
+    let mut composition = stored(&bundle(&[measured], json!({}), &[]))?;
+    fill(&mut composition, &mut [clotted(), minutes()].iter());
+    let ranged = json!({"valueQuantity": quantity(270.0, "s"),
+        "referenceRange": [{"low": quantity(60.0, "s"), "high": quantity(300.0, "s")}]});
+    let (committed, _) = updated_with(&composition, &[times(&[ranged])]).await?;
+    let read = read_of(&committed)?;
+    let components = read["component"].as_array().ok_or("the components")?;
+    let [sent, kept] = components.as_slice() else {
+        return Err(format!("two values: {read}").into());
+    };
+    assert_eq!(json!(270.0), sent["valueQuantity"]["value"], "{read}");
+    let range = &sent["referenceRange"][0];
+    let limits = [&range["low"]["value"], &range["high"]["value"]];
+    assert_eq!([&json!(60.0), &json!(300.0)], limits, "{read}");
+    let words = kept["dataAbsentReason"]["text"].as_str();
+    assert!(
+        words.is_some_and(|words| words.contains("4 minutes 30 seconds")),
+        "{read}"
+    );
+
+    // The same resource sent back changes nothing.
+    let mut back = times(&[seconds()]);
+    let result = back.as_object_mut().ok_or("a result")?;
+    result.retain(|name, _| !name.starts_with("value"));
+    for name in ["component", "referenceRange"] {
+        if let Some(member) = read.get(name) {
+            result.insert(name.to_owned(), member.clone());
+        }
+    }
+    let (again, told) = updated_with(&committed, &[back]).await?;
+    assert_eq!(values(&committed), values(&again), "{again}");
+    assert!(
+        !told.to_string().contains("it is no longer in the record"),
+        "{told}"
+    );
+    Ok(())
+}
+
+/// RM Data Types IM, `DV_ORDERED.normal_range` is one interval, so a second range of one of several
+/// values has no place: the client hears of it, and never finds one of the two gone (#3730).
+#[tokio::test]
+async fn a_second_range_of_one_of_several_values_is_refused_or_told() -> Result<(), Box<dyn Error>>
+{
+    let placeholder = json!({"valueQuantity": quantity(1.0, "s")});
+    let mut composition = stored(&bundle(
+        &[times(&[placeholder.clone(), placeholder])],
+        json!({}),
+        &[],
+    ))?;
+    fill(&mut composition, &mut [clotted(), minutes()].iter());
+    let range =
+        |low: f64, high: f64| json!({"low": quantity(low, "s"), "high": quantity(high, "s")});
+    let mut one = times(&[seconds(), seconds()]);
+    one["component"][0]["referenceRange"] = json!([range(60.0, 300.0), range(30.0, 200.0)]);
+    let (harness, id) = standing(&composition).await?;
+    let path = format!("/ehr/{EHR_ID}/composition/{CONTAINER}");
+    wiremock::Mock::given(wiremock::matchers::method("PUT"))
+        .and(wiremock::matchers::path(path))
+        .respond_with(EchoUpdate)
+        .mount(&harness.cdr)
+        .await;
+    let request = Request::put(format!("/fhir/DiagnosticReport/{id}"))
+        .header("prefer", "return=OperationOutcome")
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(containing(&[one], &id)?.to_string()))?;
+    let (status, body) = call(harness.app(), request).await?;
+    assert!(
+        status == StatusCode::OK || status == StatusCode::UNPROCESSABLE_ENTITY,
+        "{status}: {body}"
+    );
+    assert!(
+        body.to_string().contains("referenceRange"),
+        "{status}: {body}"
+    );
+    Ok(())
 }
 
 #[tokio::test]

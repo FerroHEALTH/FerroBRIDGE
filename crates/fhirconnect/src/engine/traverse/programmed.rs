@@ -85,7 +85,12 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
         if let Some((taken, aside)) = self.chosen(mapping, code, inputs)? {
             for (input, loss) in aside {
-                let location = self.locate(mapping, &input);
+                let mut location = self.locate(mapping, &input);
+                if matches!(loss, Loss::OtherWords)
+                    && let Some(path) = location.fhir().map(|path| format!("{path}.display"))
+                {
+                    location = location.with_fhir(path);
+                }
                 self.warnings.push(Warning::new(loss, location));
             }
             return self.values(mapping, parent, &taken);
@@ -303,10 +308,18 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 }
             }
         }
+        let mut otherwise = Vec::new();
+        if functions.asks_the_target(code) {
+            for (entry, input) in entries.iter_mut().zip(&held) {
+                if self.leave_the_name_to_the_target(mapping, entry)? {
+                    otherwise.push(((*input).clone(), Loss::OtherWords));
+                }
+            }
+        }
         let Some(places) = functions.chosen(code, &entries, self.document_for(target)) else {
             return Ok(None);
         };
-        let (mut taken, mut aside) = (Vec::new(), Vec::new());
+        let (mut taken, mut aside) = (Vec::new(), otherwise);
         for (place, (input, entry)) in held.into_iter().zip(&entries).enumerate() {
             if places.contains(&place) {
                 taken.push(input.clone());

@@ -81,6 +81,38 @@ strength `preferred` only, and is held to `BundleReportEuImaging` and
 `CompositionEuImaging` of HL7 Europe Imaging Report 1.0.0-ballot; both
 document examples of that guide pass the structural check.
 
+## What is not in the record
+
+The record is about the patient of its EHR. What a document states of the
+patient (name, address, contact persons, whether one of a twin) is taken into
+no element of the composition and does not change the patient index. The answer
+says so once and names each of those elements without its value. The original
+content of the composition keeps them.
+
+The answer names every other entry that is not stored, by what it is and its
+place (`Bundle.entry[14]`), and every element of a stored one that is not. No
+list of types or elements decides this. Allergies, medicines and implants come
+first, then the rest of the care, then persons and organisations. The answer
+holds no value of the document.
+
+Where the template has a comment, the comment of the composition names the same
+things to the reader of the record, one on each line, in words: the text or the
+name of the code, the code itself, and the status its sender gave. A
+vaccination that was not given and an allergy that was refuted are named as
+such. A document that replaces an earlier one says so on the first line; the
+earlier one stays in the record until you take it back.
+
+A medicine that is not stored is named with the section that lists it and its
+own status. A discharge report has a section for treatment that ended before
+discharge (LOINC 87232-5), and letters list medicines there that go on. When
+the two contradict each other, the answer and the comment say so and decide
+nothing. When every medicine is stored and only an element of one is not, the
+comment says that the medicines are in the record. Send a medicine the patient takes after the stay as a
+`MedicationRequest` in the section of LOINC 75311-1.
+
+`$toopenehr` of the server gives the same answer and the same composition for a
+Bundle of the type `document` ([the operations](../integrate/operations.md)).
+
 ## The structural check
 
 `ReceivedDocument::check` walks the `Bundle` profile and the `Composition`

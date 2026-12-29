@@ -21,11 +21,20 @@ const CORRECTED: &str = "this result was changed after it was final, and the rec
 /// What [`Loss::InWords`] says.
 const IN_WORDS: &str = "the allergen is stored in words alone: a program that counts allergies cannot tell an allergy from the statement that there is none, and a check of a prescription against allergies does not recognise it, so send its code";
 
+/// What [`Loss::OtherWords`] says.
+const OTHER_WORDS: &str = "the resource has a name of its own, which is stored, and the words of the reference to it say something else: these words, such as a strength, are carried into no structured element of the composition";
+
 /// What [`Loss::FurtherAuthor`] says.
 const FURTHER_AUTHOR: &str = "the composition has one composer, the author who attests the document or else the first person among the authors, and holds this author as a participation with the function `author`";
 
 /// What [`Loss::DayKept`] says.
 const DAY_KEPT: &str = "the date of resolution that the record holds stays: when this illness ended on another day, send that day in abatementDateTime";
+
+/// What [`Loss::ChangedResult`] says of a performer the update leaves out.
+const WITHOUT_OBSERVER: &str = "the update changes this result and names nobody as its performer, so who reported the result before no longer stands with it: send who reported it as it is now, when you know";
+
+/// What [`Loss::ChangedResult`] says of one it sends back.
+const OBSERVER_OF_BEFORE: &str = "the update changes this result and sends the performer who stood with it before: they are stored as sent, so check who reported the result as it is now";
 
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -97,6 +106,7 @@ impl fmt::Display for Loss {
                 f,
                 "the {about} is stored in words alone: a program that lists what the record holds cannot tell a {about} from the statement that there is none, so send its code"
             ),
+            Self::OtherWords => f.write_str(OTHER_WORDS),
             Self::FurtherAuthor => f.write_str(FURTHER_AUTHOR),
             Self::Replaced { ref about } => write!(
                 f,
@@ -114,14 +124,13 @@ impl fmt::Display for Loss {
                 f,
                 "the update is about something else than the entry was, and sends the {about} that belonged to it: it is stored as sent, so check that it belongs to what is named now"
             ),
-            Self::Unseen { ref about } => write!(
-                f,
-                "the record held {about}, which a read does not show, with what this update replaces or takes out: it is no longer in the record, and the version before still holds it. Record it again if it is still true"
-            ),
+            Self::Unseen { ref about } => unseen(f, about),
             Self::StillHeld { ref about } => write!(
                 f,
                 "the record still holds {about}, which a read does not show, beside what this update changes: check in the application that wrote this that it is still true"
             ),
+            Self::ChangedResult { is_sent: true } => f.write_str(OBSERVER_OF_BEFORE),
+            Self::ChangedResult { is_sent: false } => f.write_str(WITHOUT_OBSERVER),
             Self::DayKept => f.write_str(DAY_KEPT),
             Self::QuoteChanged { ref about } => write!(
                 f,
@@ -135,6 +144,14 @@ impl fmt::Display for Loss {
             } => display_warned(f, (mapping, system, code), &warnings.join("; ")),
         }
     }
+}
+
+/// Writes what [`Loss::Unseen`] says of `about`.
+fn unseen(f: &mut fmt::Formatter<'_>, about: &str) -> fmt::Result {
+    write!(
+        f,
+        "the record held {about}, which a read does not show, with what this update replaces or takes out: it is no longer in the record, and the version before still holds it. Record it again if it is still true"
+    )
 }
 
 /// Writes what [`Loss::DisplayWarned`] says of the `code` in `system` that `mapping` took.

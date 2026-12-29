@@ -66,8 +66,8 @@ pub struct Tally {
     pub specimen_unkept: Option<(Location, &'static str)>,
     /// Whether a report has results whose time nobody states.
     pub untimed: bool,
-    /// Each responsible observer who is another person than the author of a report,
-    /// by the places of OBX-16 that name them in it.
+    /// Each responsible observer whose name is not stored, by the places of OBX-16 that name them
+    /// in a report.
     pub other_observers: Vec<Vec<Location>>,
     /// The orders whose results name no clinician, each by its OBR-16, or by the OBX-16 of a
     /// result that stands in no order.
@@ -75,6 +75,8 @@ pub struct Tally {
     /// Whether the message brings a new allergy or changes one and names no clinician, so that
     /// the system which sent it is its composer.
     pub are_allergies_unnamed: bool,
+    /// The vaccinations that name no clinician, each by its RXA-10.
+    pub unnamed_vaccinations: Vec<Location>,
     /// Each OBX-19 that holds something and is no time.
     pub unread_analyses: Vec<Location>,
     /// What the sender is told of fields that are read otherwise than they were sent, or
@@ -158,6 +160,8 @@ impl Tally {
         self.about.told.extend(told);
         self.about.told.extend(known.handled().iter().cloned());
         self.beside.retain(|(rxa, _)| !known.unkept().contains(rxa));
+        self.unnamed_vaccinations
+            .retain(|at| !known.unkept().contains(&at.sequence));
         self.notes = known.notes().to_vec();
         self.is_unattended |= self.are_allergies_unnamed && known.stores_an_allergy();
         self.are_allergies_unnamed &= known.stores_an_allergy();

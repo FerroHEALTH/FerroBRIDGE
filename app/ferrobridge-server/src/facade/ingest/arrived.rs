@@ -8,11 +8,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fhir_types::codec::Value;
 
+use super::nodes::holds_node;
 use super::plan::Mapped;
 use super::results::without_indexes;
 use super::standing::Asked;
 use super::{Ingest, Provenance, Refused, UnmappedEntries};
 use crate::facade::status;
+
+/// Who is responsible for a result, whom the node of it names (`observers`).
+pub(crate) const OBSERVER: &str = "Observation.performer";
 
 /// The elements of a Bundle that are in the record.
 #[derive(Debug, Clone, Default)]
@@ -50,6 +54,16 @@ impl Arrived {
                         .or_default()
                         .insert(extension.to_owned());
                 }
+            }
+        }
+        for entry in mapped {
+            for reached in entry
+                .reached
+                .iter()
+                .filter(|reached| holds_node(entry, reached))
+            {
+                let paths = elements.entry(reached.reference().to_owned()).or_default();
+                paths.insert(String::from(OBSERVER));
             }
         }
         let settled = settled

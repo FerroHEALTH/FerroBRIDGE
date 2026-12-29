@@ -1086,6 +1086,7 @@ the answer then says nothing of it.
 | changes something else in the entry | it stays, and one line of the answer names all of it, so that a person can check that it is still true |
 | takes a part out, such as a reaction | it goes with that part |
 | makes the entry about something else, such as another diagnosis or another medicine | it goes, its links to other entries and its number in another system too: what was said of the one is not said of the other |
+| gives the medicine another strength in its name | the same as for another medicine, also under one code. A strength is a number with its unit in UCUM, so `1 g` is `1000 mg`, and `500 mg` is not `500 ug`. What cannot be judged counts as another one, such as `1.000 mg` beside `1 mg`, or a unit that is no UCUM code beside another way to write it. A name without a number makes no other medicine |
 | gives a new dosage | the old amount of a day, the directions for a machine, the specific directions, the structured dose and timing (`therapeutic_direction.v1` and what specialises it), the timing of the activity and the reason for the dose go |
 | gives another status, or leaves it out | every part of the status that stood goes with it, such as "active" beside a recurrence |
 | changes anything | the day the entry was last updated goes. The day of its next review stays |

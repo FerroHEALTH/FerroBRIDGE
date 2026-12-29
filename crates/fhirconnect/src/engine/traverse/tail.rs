@@ -189,6 +189,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let segments = tail_segments(openehr);
         let (class, carried) = rm::carried::carried(openehr.tail_class(), &segments)
             .ok_or_else(|| unsupported_tail(mapping, openehr))?;
+        if rm::HANDLERS.contains(&(class, segments.join("/").as_str())) {
+            return Err(unsupported_tail(mapping, openehr));
+        }
         let refuse_rm = EngineError::rm(mapping, node);
         if carried == Carried::EntryTime {
             let attribute = segments.join("/");

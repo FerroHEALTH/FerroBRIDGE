@@ -461,6 +461,26 @@ pub(super) fn person(xcn: &Repetition) -> Option<Composer> {
     party([part(1, 1), part(2, 1), part(3, 1)], authority, part(13, 1))
 }
 
+/// Returns the responsible observer an `XCN` names, with the number also when the field does not say
+/// who gave it (`DV_IDENTIFIER.issuer` is optional).
+pub(super) fn observer(xcn: &Repetition) -> Option<Party> {
+    let named = person(xcn)?;
+    let without_an_issuer = |id: ComposerId| ItemId {
+        id: id.id,
+        kind: String::from(XCN),
+        issuer: None,
+    };
+    let identifiers = if named.identifiers.is_empty() {
+        named.id.map(without_an_issuer).into_iter().collect()
+    } else {
+        named.identifiers
+    };
+    Some(Party {
+        name: Some(named.name),
+        identifiers,
+    })
+}
+
 /// Returns the clinician the first component of an `NDL` names, stated as nothing.
 // NOTE: HL7 v2.5.1 §7.4.1.32: the parts of the name are subcomponents, the number first and the
 // authority from the ninth on, and every version from 2.3 to 2.8.2 has them in the same places.

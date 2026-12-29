@@ -38,9 +38,15 @@ fn reading_kds() -> Result<Mapping, Box<dyn Error>> {
 fn compositions() -> Result<(String, String), Box<dyn Error>> {
     let document = ReceivedDocument::read(&received_text()?)?;
     let own = committed(mapping()?.to_openehr(&document, &settings())?.composition())?;
-    let mut kds: Value = serde_json::from_str(&own)?;
+    let mut own: Value = serde_json::from_str(&own)?;
+    // The comment is the one node the project's template adds to the published one.
+    own["context"]["other_context"]["items"]
+        .as_array_mut()
+        .ok_or("the other context")?
+        .retain(|item| item["archetype_node_id"] != "at0007");
+    let mut kds = own.clone();
     kds["archetype_details"]["template_id"]["value"] = Value::from("KDS_Laborbericht");
-    Ok((own, kds.to_string()))
+    Ok((own.to_string(), kds.to_string()))
 }
 
 #[test]

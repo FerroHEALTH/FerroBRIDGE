@@ -293,6 +293,8 @@ mappings:
       targetRoot: "$resource.basedOn"
       targetAttribute: "identifier"
       operator: "not empty"
+    # at0063 is the number of the filler, so one of the placer is told, and so is each of several (#3746).
+    mappingCode: "oneOrderNumber"
     followedBy:
       mappings:
         - name: "orderIdentifier"
