@@ -403,7 +403,7 @@ const PUBLISHED: [(&str, &str); 10] = [
     ("Medication-04A-FirmagonBranded.json", "FIRMAGON"),
     (
         "Medication-05A-Tilidin-Branded.json",
-        "Tilidin HEXAL{ae} comp L{f6}sung, 50/4 mg je 0,72 ml Tropfen zum Einnehmen, L{f6}sung",
+        "Tilidin HEXAL® comp Lösung, 50/4 mg je 0,72 ml Tropfen zum Einnehmen, Lösung",
     ),
 ];
 
