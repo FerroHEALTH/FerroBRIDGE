@@ -102,7 +102,7 @@ pub(crate) fn indexes_under(
             } if id != shipped.id() => {
                 let mut template = template.clone();
                 let (_, version) = id.rsplit_once(".v").ok_or("the id has a version")?;
-                template.archetype_id.release_version = version.to_owned();
+                version.clone_into(&mut template.archetype_id.release_version);
                 let source = TemplateSource::Opt2 {
                     template,
                     prohibited_attributes: prohibited_attributes.clone(),
