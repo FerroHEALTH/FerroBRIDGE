@@ -289,6 +289,9 @@ impl Settling<'_> {
         self.set = std::mem::take(&mut settled.set);
         self.rows = std::mem::take(&mut settled.rows);
         self.open = std::mem::take(&mut settled.open);
+        if self.is_repeated {
+            self.forget_unclear();
+        }
         self.claim = settled.claim.take();
     }
 

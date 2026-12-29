@@ -51,6 +51,9 @@ const REPLACED: &str = "somebody else changed this result in the record after th
 /// What the sender is told of a result that comes again as it was before somebody else changed it.
 const LEFT: &str = "somebody else changed this result in the record after the laboratory reported it, and this message says again what was reported before, so the changed result still stands and a person is asked to look at it: when the result of the laboratory holds, let it send that as a correction (OBX-11 C)";
 
+/// What the queue lists a result under of which nobody can tell who wrote what stands.
+const UNCLEAR: &str = "changed-result-unclear";
+
 /// What became of a result since the laboratory last set it.
 #[derive(Debug, PartialEq, Eq)]
 enum Since {
@@ -332,6 +335,13 @@ impl Settling<'_> {
             .map(|held| held.composition))
     }
 
+    /// Leaves out what is told of results nobody can follow, for a message that is stored already:
+    /// what it set stands under a `uid` that no row knows yet, and it was told of the first time.
+    pub(super) fn forget_unclear(&mut self) {
+        (self.again).retain(|(_, told)| ![UNSURE_REPLACED, UNSURE_LEFT].contains(told));
+        self.open.retain(|open| open.code != UNCLEAR);
+    }
+
     /// Notes for the sender and for a person what `planned` does to the results that somebody
     /// else changed. `is_whole` says that the report of the message takes the place of all of it.
     pub(super) fn tell_overwritten(
@@ -355,8 +365,8 @@ impl Settling<'_> {
             let (code, told) = match (is_unsure, is_replaced) {
                 (false, true) => ("changed-result-replaced", REPLACED),
                 (false, false) => ("changed-result-stands", LEFT),
-                (true, true) => ("changed-result-unclear", UNSURE_REPLACED),
-                (true, false) => ("changed-result-unclear", UNSURE_LEFT),
+                (true, true) => (UNCLEAR, UNSURE_REPLACED),
+                (true, false) => (UNCLEAR, UNSURE_LEFT),
             };
             // A disagreement that goes on is one, and each version that goes is another.
             let about = if is_replaced {
