@@ -606,7 +606,10 @@ and the facade never picks one unseen, so it gives no resource for such an entry
 | read, vread, `$document` | `422` with the issue code `processing`, in the same words, less the total |
 
 The words name the resource, the composition version with its day, the path of the entry and the
-path of the values, and never a value: **read that entry in the CDR**.
+path of the values, and never a value: **read that entry in the CDR**. For a laboratory report with
+several groups of results that have no names, they say when you can send the report again instead. Of
+a report under the template of `hl7v2-laboratory` they never say so: no release stored one without the
+names, so it is of another application or holds more than one report.
 
 **With a mapping of your own, one such entry can hide several resources.** Say your mapping makes a
 `Condition` of each body site of a problem, and gives the qualifier of the problem to every one of

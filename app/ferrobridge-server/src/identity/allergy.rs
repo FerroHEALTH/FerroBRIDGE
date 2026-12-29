@@ -10,6 +10,7 @@
 //! The record holds digests, and no number, patient or allergen. No
 //! specification governs how a receiver finds an allergy again: our own design.
 
+use ferrobridge_operator_api::failures::Says;
 use serde::{Deserialize, Serialize};
 
 use crate::identity::placed::{Digest, Record};
@@ -46,9 +47,38 @@ pub struct Allergy {
     /// can say that there is no allergy. An earlier release kept none, which reads as no.
     #[serde(default)]
     pub is_known: bool,
+    /// What a person said of its words, for this patient alone: `None` is an open question of
+    /// the failures queue. One that says that there is none was gone from the record then, and
+    /// is no other allergy of the patient.
+    #[serde(default)]
+    pub answered: Option<Says>,
 }
 
 impl Allergy {
+    /// Whether nothing tells whether its words name an allergen, and nobody said it.
+    #[must_use]
+    pub const fn is_doubted(&self) -> bool {
+        !self.is_known && self.answered.is_none()
+    }
+
+    /// Whether a person said that its words say that there is no allergy.
+    #[must_use]
+    pub const fn is_said_to_be_none(&self) -> bool {
+        matches!(self.answered, Some(Says::SaysThereIsNone))
+    }
+
+    /// Whether its sender uses the number of `words` again for this one: a person said that
+    /// those say that there is no allergy, and this names another allergen.
+    #[must_use]
+    pub fn reuses(&self, words: &Self) -> bool {
+        words.is_said_to_be_none()
+            && self.sender == words.sender
+            && self.number.is_some()
+            && self.number == words.number
+            && self.allergen.is_some()
+            && self.allergen != words.allergen
+    }
+
     /// Whether `other` says all that this states in the fields both segments have.
     #[must_use]
     pub fn adds_nothing_to(&self, other: &Self) -> bool {
@@ -111,6 +141,7 @@ mod tests {
             listed: true,
             by_change: false,
             is_known: true,
+            answered: None,
         };
         let first = stated("2026-12-04T10:00:00Z/2026-12-04T10:00:05Z");
         let last = stated("2026-12-04T10:00:00Z/2026-12-04T10:00:40Z");

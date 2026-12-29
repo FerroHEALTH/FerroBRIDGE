@@ -101,8 +101,11 @@ impl Settling<'_> {
             let found = find(&held, stated);
             let is_new = |index: &usize| {
                 found.get(*index) == Some(&Found::New)
-                    && (stated.get(*index))
-                        .is_some_and(|one| matches!(one.act, Ok(Act::State | Act::Same)))
+                    && (stated.get(*index)).is_some_and(|one| match one.act {
+                        Ok(Act::State | Act::Same) => true,
+                        Ok(Act::Update) => held.iter().any(|held| one.allergy.reuses(held)),
+                        _ => false,
+                    })
             };
             let new: BTreeSet<usize> = (0..stated.len())
                 .filter(|index| is_new(index) && !asked.contains(index))

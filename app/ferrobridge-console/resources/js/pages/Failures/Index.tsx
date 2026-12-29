@@ -19,7 +19,7 @@ import { useState } from 'react';
 
 import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
-import { AssignDialog, SettleDialog, assigneeName, failureLabel, stateTones } from '@/lib/failures';
+import { AssignDialog, SettleDialog, assigneeName, failureLabel, isMessageGone, stateTones } from '@/lib/failures';
 import { runState } from '@/lib/runs';
 import type { FailureState, FailureSummary, FailuresPage, Lane, Tab } from '@/types/failures';
 
@@ -201,7 +201,8 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
                         {row.original.reason}
                     </AppLink>
                     <span className="font-mono text-xs text-muted-foreground">
-                        {failureLabel(row.original.id)} · <Names text={row.original.record} />
+                        {failureLabel(row.original.id)} ·{' '}
+                        {isMessageGone(row.original) ? t.messageGone : <Names text={row.original.record} />}
                     </span>
                     {row.original.not_seen ? <span className="text-xs text-muted-foreground">{t.notSeen}</span> : null}
                 </div>

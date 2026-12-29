@@ -33,7 +33,6 @@ use fhirconnect::engine::identity::ROOT_PATH;
 use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::traverse::error::EngineError;
-use fhirconnect::engine::traverse::groups::unnamed_events;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -276,7 +275,7 @@ fn unadmitted(target: &Entry, standing: &CanonicalComposition, revision: &Revisi
         return not_admitted("the resource to update");
     }
     let report = String::from("the DiagnosticReport of the same composition");
-    let place = match unnamed_events(standing.value()) {
+    let place = match engine::entry::unnamed_in(standing, "") {
         Some(unnamed) => Place::Unread {
             report,
             composition: revision.preceding.value().to_owned(),

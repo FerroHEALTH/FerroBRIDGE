@@ -23,6 +23,7 @@ async fn a_bridge_without_state_keeps_no_failures_queue() -> Result<(), Box<dyn 
         "/operator/failures/dismiss",
         "/operator/failures/assign",
         "/operator/failures/1/notes",
+        "/operator/failures/1/answer",
     ] {
         let response = case.post(path, OPERATOR).await?;
         assert_eq!(StatusCode::NOT_FOUND, response.status(), "{path}");

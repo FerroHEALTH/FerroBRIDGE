@@ -100,6 +100,10 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   field the record does not hold, so expect new entries in the failures queue.
 - [Admissions under a new visit number](#admissions-under-a-new-visit-number-0048): 0.0.48 takes them,
   and lists the visit that has to be ended.
+- [Cultures that are still running](#cultures-that-are-still-running-0048): 0.0.48 refuses some later
+  results of a culture that an earlier release stored, until the laboratory sends it again.
+- [Allergies in words](#allergies-in-words-0048): 0.0.48 asks for an answer to each allergy whose allergen
+  came in words, in the console.
 - [Stop every older replica](#stop-every-older-replica-0047): every step to 0.0.47 in order, from the days
   before to the days after. Begin here. The other sections explain one change each.
 - [An authority with a name and an OID](#an-authority-with-a-name-and-an-oid-0047): 0.0.47 reads the
@@ -124,6 +128,22 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
 
+### Allergies in words (0.0.48)
+
+This concerns every bridge that takes allergies over HL7 v2.
+
+1. [Stop every older replica](#stop-every-older-replica-0048) before you start the first one of 0.0.48. The
+   bridge keeps two more facts with each allergy, and an older replica cannot read a row that holds them.
+2. Upgrade the operator console with the bridge. The entries `allergy-stored-in-words` are now closed by
+   an answer in the console. A dismissal, which their older text asks for, leaves them open and answers
+   `needs-decision` over the operator API.
+3. Open each entry `allergy-stored-in-words` after the upgrade. An open one lists every patient who
+   has these words, also those from before. Answer for each one:
+   [allergies in words](hl7v2-face.md) says how. An entry nobody has the words of any more is closed.
+   One that stays open and lists nobody says what to look at before you dismiss it.
+4. Look at the dismissed ones too. When somebody dismissed "no known allergies" by mistake, the allergy
+   still stands in the record of each patient the entry lists, and you can answer there.
+
 ### Stop every older replica (0.0.48)
 
 This holds for all of 0.0.48, with one replica or several. In this order:
@@ -132,11 +152,14 @@ This holds for all of 0.0.48, with one replica or several. In this order:
    blanks](#patient-numbers-with-blanks-behind-them-0048) and the [laboratory
    template](#a-new-laboratory-template-0048), its steps 1 and 2.
 2. **Stop every older replica, and only then start the first new one.** Back up the state store in
-   between. An older replica cannot read what 0.0.48 keeps of the allergies of a patient, so it answers
-   that patient's next allergy message with `AR`. It does not find a laboratory report 0.0.48 stored.
+   between. An older replica cannot read what 0.0.48 keeps of the allergies of a patient and of the
+   results of an order, so it answers the next message about them with `AR`. It does not find a
+   laboratory report 0.0.48 stored.
    And it does not start again, since the store holds a migration it does not know. Senders keep their
    messages until a replica answers.
-3. Start 0.0.48. Its migration adds one column to the list of tests without a unit and takes no time.
+3. Start 0.0.48. Its migrations add one column to the list of tests without a unit, and an index on what the
+   bridge keeps of allergies, and rewrite the entries on [allergies in words](#allergies-in-words-0048). The
+   index takes longer the more patients with allergies the store has.
 
 To go back, stop every replica of 0.0.48 and restore the backup: 0.0.47 refuses the store. What 0.0.48
 stored in the CDR stays there ([what that means for reports](#a-new-laboratory-template-0048)).
@@ -262,6 +285,30 @@ than before: you hear of what was left out all along. So in the first days:
   before stays open until its A03. With MRG-5 the failures queue lists it as `visit-to-be-ended`: say
   who looks at those entries ([how](hl7v2-face.md#an-admission-under-a-new-visit-number)).
 - **An A07 back to the visit before is taken** when that visit is open.
+
+### Cultures that are still running (0.0.48)
+
+From 0.0.48 each organism of a culture has its own antibiotics
+([results that belong together](hl7v2-face.md#results-that-belong-together)). A culture that 0.0.47
+or an earlier release stored has no such groups, also when the laboratory sent sub-IDs (OBX-4).
+
+When such a culture is not finished at the upgrade, the bridge refuses a later message with two or
+more antibiotics, or with another organism: `AE`, listed as `organism-unclear`. The old results stay
+as they were, so a preliminary one still stands in the record. This is so with one organism too.
+
+What to do depends on the sub-IDs (OBX-4) of the results that stand:
+
+- **They had sub-IDs:** ask the laboratory to send the whole culture again in one message, under the
+  same sub-IDs, with every result that stands and the new ones. Each result then moves into the
+  group of its organism. An antibiotic that came with a time of its own (OBX-14) can stand in a
+  report of its own, and whether it moves was not tried: look for an antibiotic that still stands
+  alone, and correct the record by hand.
+- **They had none:** ask the laboratory to take them back (OBX-11 `D`) and to send the whole culture
+  again, each organism and its antibiotics with a sub-ID of their own. Both can be in one message.
+- **The laboratory can do neither:** correct the record by hand.
+
+Look at the failures queue for `organism-unclear` in the days after the upgrade, and read
+those cultures at the laboratory until then.
 
 ### Stop every older replica (0.0.47)
 

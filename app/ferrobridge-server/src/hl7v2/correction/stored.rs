@@ -29,10 +29,13 @@ use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, res
 use super::disputed::InDispute;
 use super::fault::Fault;
 use super::held::HeldBack;
+use super::kin::Kin;
 use super::listed::Replaced;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::meant::{late, stands_beside_lost};
+use super::moment;
 use super::patient::{Patient, is_its_own, of_nobody_else};
+use super::placing::{Doubt, places, renew};
 use super::plan::Plan;
 use super::read::Order;
 use super::recorded::{Row, Set};
@@ -51,8 +54,10 @@ use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, UnmappedEntries,
 use crate::hl7v2::collection;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::local_values::Types;
+use crate::hl7v2::panels::Panels;
 use crate::hl7v2::pending::Listing;
 use crate::identity::FhirResourceId;
+use crate::identity::block::Block;
 use crate::identity::claims::Claim;
 use crate::identity::placed::{self, Digest, Key};
 use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord, Stored};
@@ -121,6 +126,9 @@ pub struct Settling<'f> {
     /// What became of the results that stood without a time and come again with one,
     /// with the places of them.
     pub(super) again: Vec<Aside>,
+    /// The place of each OBX whose own time (OBX-14) the record does not hold, since it stands
+    /// at the time of its organism.
+    pub(super) unstored_times: BTreeSet<usize>,
     /// What the message does to the remarks on a report that stand, by the entry of the report.
     pub(super) remarked: BTreeMap<usize, Remarked>,
     /// What the message leaves apart between the files of a report that stands and its
@@ -140,6 +148,10 @@ pub struct Settling<'f> {
     pub(super) message: Option<Digest>,
     /// The types of the specimens of the message as the maps wrote them.
     pub(super) types: Types,
+    /// The results of the message that stand together, and what a reader is told of them.
+    pub(in crate::hl7v2) panels: Panels,
+    /// The block each result stands in once a part of a report is changed, by its first OBX.
+    pub(super) blocks: BTreeMap<usize, Option<Block>>,
     /// The containers an earlier delivery of the same message changed.
     pub(super) changed_before: BTreeSet<String>,
     /// The entries of the reports that only carry a version without a result that is
@@ -273,6 +285,7 @@ impl<'f> Settling<'f> {
             }
             Err(_) => return first,
         };
+        first.panels = std::mem::take(&mut settled.panels);
         first.disputing = settled.in_dispute();
         first.finish_rows(&mut settled);
         first.outranked = settled.outranked;
@@ -285,6 +298,7 @@ impl<'f> Settling<'f> {
         first.dropped_urls = settled.dropped_urls;
         first.dropped_results = settled.dropped_results;
         first.held = settled.held;
+        first.unstored_times = settled.unstored_times;
         // A report that stays corrected is told as one.
         first.kept = settled.kept;
         let carriers = settled.carriers;
@@ -350,6 +364,9 @@ impl<'f> Settling<'f> {
             .filter_map(|one| one.unit.measured.clone())
             .collect();
         for (place, sent) in told {
+            if let Some(one) = moment::of_another_report(&self.standing(row), &order.test, &sent) {
+                return Err(one.refused(Why::Organism(Doubt::TwoReports)));
+            }
             // One that is of its report leaves none of these.
             let segments: Vec<usize> = (sent.iter())
                 .flat_map(|one| one.unit.segments.clone())
@@ -411,6 +428,11 @@ impl<'f> Settling<'f> {
             let is = |time: &Measured| report.frame.time.as_ref().is_some_and(|mine| mine.is(time));
             !measured.as_ref().is_some_and(is) && times.iter().any(is)
         };
+        if let Some(row) = self.rows.get_mut(row) {
+            let kin: Vec<&Kin> = sent.iter().map(|one| &one.unit.kin).collect();
+            let reports = &mut row.record.reports;
+            renew(facade.store(), (reports, &order.test), &kin);
+        }
         let mut known = self.standing(row);
         known.retain(|report| !of_another(report));
         let mut others = patient.others(facade, (ingest, bundle), &mut known).await?;
@@ -491,6 +513,9 @@ impl<'f> Settling<'f> {
         sent: Vec<Sent<'_>>,
     ) {
         for mut one in sent {
+            if let Some(block) = self.blocks.remove(&one.sequence()) {
+                one.unit.kin.block = block;
+            }
             if let Some((_, key)) = &one.unit.pending {
                 for place in &one.unit.segments {
                     let known = self.listing.known.entry(*place);
@@ -581,20 +606,31 @@ impl<'f> Settling<'f> {
         }
         let judged = is_its_own(asked, (&binding.container(&id)?, Touch::Change)).await;
         judged.map_err(Unsettled::Upstream)?;
+        // One entry changes a report, and the maps made one for each time.
+        if changed && !self.unstored_times.is_empty() {
+            let refused = first.refused(Why::Organism(Doubt::TwoTimes));
+            return Err(refused.of_report());
+        }
         let Some(place) = entry_of(report, reports, sent) else {
             return Err(correction.unwrap_or(first).refused(Why::Unpaired));
         };
         // Without the refused one the rest would be results of another time or specimen.
         let planned = planned(report, sent).map_err(|one| one.of_frame(takes))?;
+        let placed = places(report, &planned);
         self.left_out.extend(left_out(&planned));
         self.outranked.extend(outranked(&planned));
         self.keep((place, report), said, &planned);
         let entries = sent.iter().flat_map(Sent::places).collect();
         self.unkept |= takes && adds;
-        let done = taken((report, self.leaving_of(report)), said, takes, &planned)
-            .map_err(|why| shown_at(&planned, why, correction.unwrap_or(first)).refused(why))?;
+        let done = taken(
+            (report, self.leaving_of(report)),
+            said,
+            takes,
+            (&planned, placed.as_deref().unwrap_or_default()),
+        )
+        .map_err(|why| shown_at(&planned, why, correction.unwrap_or(first)).refused(why))?;
         let mut superseded = false;
-        let (part, recorded) = match done {
+        let (mut part, recorded) = match done {
             Taken::Nothing(part) => {
                 superseded = true;
                 (Some(part), (Vec::new(), false))
@@ -603,15 +639,11 @@ impl<'f> Settling<'f> {
             Taken::Whole => (None, all()),
             Taken::Part(part, recorded) => (Some(part), (recorded, false)),
         };
+        self.place(report, &planned, (placed, part.as_mut()))?;
         self.lists(report, &planned);
         self.take_over(&planned, part.is_some());
         self.finish(place, reports, leaves_open(report, &planned));
-        if said.time.is_none() {
-            self.untimed.insert(place);
-            if part.is_some() && report.frame.time.is_some() {
-                self.stands_in.insert(place);
-            }
-        }
+        self.keep_time((place, report), said, (sent, part.is_some()));
         // A correction of the time or the specimen alone changes no result, and is one.
         let moved = !takes && correction.is_some();
         let corrects = moved
@@ -653,6 +685,24 @@ impl<'f> Settling<'f> {
         }
     }
 
+    /// Notes that `report`, the entry at `place`, keeps its time when the message `said` none, or
+    /// one of its results `sent` stands at that time and not at its own. `is_part` says whether
+    /// a part of the report is changed.
+    fn keep_time(
+        &mut self,
+        (place, report): (usize, &Report),
+        said: &Frame,
+        (sent, is_part): (&[Sent<'_>], bool),
+    ) {
+        let is_unstored = |one: &Sent<'_>| self.unstored_times.contains(&one.sequence());
+        if said.time.is_none() || sent.iter().any(is_unstored) {
+            self.untimed.insert(place);
+        }
+        if said.time.is_none() && is_part && report.frame.time.is_some() {
+            self.stands_in.insert(place);
+        }
+    }
+
     /// Keeps the status of each corrected result that `planned` does not
     /// correct, and of `report`, the entry at `place`, when it was corrected and
     /// the message `said` nothing of a correction. One that gives no result says that
@@ -686,7 +736,11 @@ impl<'f> Settling<'f> {
         let mut kept = with_partial(bundle, &self.kept, &self.unfinished);
         let absent = self.absent.iter();
         kept.extend(absent.map(|place| (*place, String::from(CANCELLED))));
-        if kept.is_empty() && self.stands_in.is_empty() && self.dropped_urls.is_empty() {
+        if kept.is_empty()
+            && self.stands_in.is_empty()
+            && self.dropped_urls.is_empty()
+            && self.panels.is_empty()
+        {
             return Cow::Borrowed(bundle);
         }
         let mut stated = restated(bundle, &kept);
@@ -696,6 +750,7 @@ impl<'f> Settling<'f> {
         for place in &self.stands_in {
             collection::stand_in(&mut stated, *place);
         }
+        self.panels.state(&mut stated);
         Cow::Owned(stated)
     }
 

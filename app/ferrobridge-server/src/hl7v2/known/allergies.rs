@@ -269,6 +269,7 @@ pub(super) fn said(
         listed: !is_change,
         by_change: is_change,
         is_known: place.is_known,
+        answered: None,
     };
     let is_nothing = |field: Option<&Field>| field.is_some_and(|field| field.written() == "\"\"");
     let act = if !is_change && is_nothing(segment.field(3)) {
@@ -425,7 +426,7 @@ type Rule<'r> = &'r dyn Fn(&Allergy, &Allergy) -> bool;
 ///
 /// | It is the one of the record that | when |
 /// |---|---|
-/// | has its number | always |
+/// | has its number | unless that was of words a person said to be none, and it names another allergen |
 /// | has its allergen and says the same | no two numbers tell them apart |
 /// | has its allergen, was stated by an IAM and an AL1 adds nothing to it | no two numbers tell them apart |
 /// | has its allergen | the record and the message have no second one left |
@@ -442,7 +443,7 @@ pub(super) fn find(held: &[Allergy], said: &[&Said]) -> Vec<Found> {
         is_mine(one, held) && one.allergen.is_some() && one.allergen == held.allergen
     };
     let by_number = |one: &Allergy, held: &Allergy| {
-        is_mine(one, held) && one.number.is_some() && one.number == held.number
+        is_mine(one, held) && one.number.is_some() && one.number == held.number && !one.reuses(held)
     };
     let by_content = |one: &Allergy, held: &Allergy| {
         is_of_it(one, held) && says_the_same(one, held) && !is_apart(one, held)
@@ -534,6 +535,7 @@ pub(super) fn deleted(held: &[Allergy], one: &Allergy) -> Option<usize> {
 mod tests {
     use ferrobridge_hl7v2::decode::Charset;
     use ferrobridge_hl7v2::parse::lex::lex;
+    use ferrobridge_operator_api::failures::Says;
 
     use super::{Act, Allergy, Found, Place, Said, Word, deleted, find, said};
     use crate::identity::store::MemoryStore;
@@ -640,6 +642,23 @@ mod tests {
         let mut foreign = stands(PENICILLIN);
         foreign.sender = foreign.content.clone();
         assert_eq!(vec![Found::New], found(&[foreign], &[PENICILLIN]));
+    }
+
+    /// Words that a person said to be none no longer hold their number against an allergen.
+    #[test]
+    fn the_number_of_words_that_were_none_names_the_next_allergen() {
+        let real = "IAM|1|DA|7980^Penicillin^RXNORM|SV|Rash|U|77^NORTH";
+        let words = real.replace("7980^Penicillin^RXNORM", "NKDA^^L");
+        let open = stands(&words);
+        let none = Allergy {
+            answered: Some(Says::SaysThereIsNone),
+            ..open.clone()
+        };
+        assert_eq!(vec![Found::Other(0)], found(&[open], &[real]));
+        let held = [none, stands(PENICILLIN)];
+        assert_eq!(vec![Found::New], found(&held[..1], &[real]));
+        assert_eq!(vec![Found::Other(1)], found(&held, &[real]));
+        assert_eq!(vec![Found::Held(0)], found(&held, &[&words]));
     }
 
     #[test]

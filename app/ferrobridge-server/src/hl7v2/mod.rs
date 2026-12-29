@@ -27,11 +27,12 @@
 //! counts. The usage report's window takes each message's latency and its
 //! acknowledgment code, nothing of its content.
 
-mod absent;
+pub(crate) mod absent;
 mod administered;
 pub mod answer;
 pub mod author;
 pub mod beside;
+pub(crate) mod blocks;
 mod checked;
 mod collection;
 pub mod control;
@@ -58,6 +59,7 @@ mod measured;
 pub mod messages;
 pub mod number;
 pub mod origin;
+mod panels;
 mod parted;
 mod parties;
 mod patient;

@@ -44,7 +44,7 @@ pub(in crate::hl7v2) fn of_kind<'b>(bundle: &'b Value, kind: &str) -> Vec<Entry<
 }
 
 /// Whether `resource`, an `Observation`, is of the test `code`.
-fn is_of(resource: &Value, code: &str) -> bool {
+pub(in crate::hl7v2) fn is_of(resource: &Value, code: &str) -> bool {
     let Some(concept) = resource.get("code") else {
         return code.is_empty();
     };

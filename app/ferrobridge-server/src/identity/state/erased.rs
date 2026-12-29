@@ -16,6 +16,7 @@ use sqlx::PgConnection;
 use super::rows::checked;
 use super::{StateStore, numbers};
 use crate::cdr::ids::EhrId;
+use crate::failures::words::{IN_WORDS, close_unasked, of_sender};
 use crate::identity::allergy::Allergies;
 use crate::identity::death::DeathRecord;
 use crate::identity::erased::{Erased, Forgets, left};
@@ -24,6 +25,15 @@ use crate::identity::store::{NumbersOf, StoreError};
 use crate::identity::vaccination::Vaccinations;
 use crate::shl::store::{Gone as EndedLink, LinkStore};
 use crate::store::listen::IDENTITY;
+
+/// The sender and the allergen of each allergy in a row of `placed`, by digest, none for a row of
+/// another kind.
+macro_rules! words {
+    () => {
+        "ARRAY(SELECT concat(one ->> 'sender', '/', one ->> 'allergen') \
+         FROM jsonb_path_query(state, '$.allergies[*]') AS one)"
+    };
+}
 
 /// What the rows that went leave to be found by.
 #[derive(Debug, Default)]
@@ -34,6 +44,17 @@ struct Gone {
     resources: BTreeSet<String>,
     /// What the failures queue knows each row and each message by.
     entries: Vec<String>,
+    /// The sender and the allergen of each allergy of the rows, by digest.
+    words: BTreeSet<(String, String)>,
+}
+
+impl Gone {
+    /// Adds `words`, each the sender and the allergen of an allergy.
+    fn told(&mut self, words: &[String]) {
+        let words = words.iter().filter_map(|one| one.split_once('/'));
+        let words = words.map(|(sender, allergen)| (sender.to_owned(), allergen.to_owned()));
+        self.words.extend(words);
+    }
 }
 
 #[async_trait::async_trait]
@@ -184,15 +205,18 @@ async fn resources(
 /// row with nothing left.
 async fn placed(connection: &mut PgConnection, gone: &mut Gone) -> Result<(), StoreError> {
     let named: Vec<&str> = gone.resources.iter().map(String::as_str).collect();
-    let rows: Vec<(String, Vec<u8>, String)> = sqlx::query_as(
-        "SELECT kind, number_hmac, state::text FROM placed \
+    let rows: Vec<(String, Vec<u8>, String, Vec<String>)> = sqlx::query_as(concat!(
+        "SELECT kind, number_hmac, state::text, ",
+        words!(),
+        " FROM placed \
          WHERE placed_names(kind, state) && $1::text[] AND kind <> 'underway' \
          ORDER BY kind, number_hmac FOR UPDATE",
-    )
+    ))
     .bind(&named)
     .fetch_all(&mut *connection)
     .await?;
-    for (kind, digest, state) in rows {
+    for (kind, digest, state, words) in rows {
+        gone.told(&words);
         let stays = left(&kind, &state, &gone.resources).map_err(|source| StoreError::Record {
             key: format!("placed {kind}"),
             source: Box::new(source),
@@ -220,11 +244,15 @@ async fn remove(
     (kind, digest): (&str, &[u8]),
     gone: &mut Gone,
 ) -> Result<(), StoreError> {
-    sqlx::query("DELETE FROM placed WHERE kind = $1 AND number_hmac = $2")
-        .bind(kind)
-        .bind(digest)
-        .execute(&mut *connection)
-        .await?;
+    let words: Option<Vec<String>> = sqlx::query_scalar(concat!(
+        "DELETE FROM placed WHERE kind = $1 AND number_hmac = $2 RETURNING ",
+        words!()
+    ))
+    .bind(kind)
+    .bind(digest)
+    .fetch_optional(&mut *connection)
+    .await?;
+    gone.told(&words.unwrap_or_default());
     gone.entries
         .push(format!("placed.{kind}/{}", Digest::of(digest)));
     Ok(())
@@ -245,6 +273,34 @@ async fn failures(connection: &mut PgConnection, gone: &Gone) -> Result<(), Stor
     .bind(&gone.entries)
     .execute(&mut *connection)
     .await?;
+    // An entry on the words of a sender is of several patients, and stays for the others.
+    sqlx::query(
+        "UPDATE failure_history SET detail = replace(detail, gone.one, 'erased') \
+         FROM failure, UNNEST($1::text[]) AS gone(one) \
+         WHERE failure_id = failure.id AND failure.reason_code = $2 \
+           AND strpos(detail, gone.one) > 0",
+    )
+    .bind(&gone.containers)
+    .bind(IN_WORDS)
+    .execute(&mut *connection)
+    .await?;
+    // Nothing says whose message such an entry names last, so it names none until the next one.
+    let senders: Vec<&str> = (gone.words.iter())
+        .map(|(sender, _)| sender.as_str())
+        .collect();
+    sqlx::query(
+        "UPDATE failure SET record = 'erased' \
+         WHERE lane = 'hl7v2' AND reason_code = $2 AND split_part(record_key, '/', 2) = ANY($1)",
+    )
+    .bind(&senders)
+    .bind(IN_WORDS)
+    .execute(&mut *connection)
+    .await?;
+    let words = gone.words.iter();
+    let words: Vec<String> = words
+        .map(|(sender, allergen)| of_sender(sender, allergen))
+        .collect();
+    close_unasked(connection, &words, "no patient has these words any more").await?;
     Ok(())
 }
 

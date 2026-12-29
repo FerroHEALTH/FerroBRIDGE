@@ -164,6 +164,21 @@ impl Rows {
         }
     }
 
+    /// Takes its number from each of the words that a person said to be none where another
+    /// allergy has it now, so that a later change under it is one of that allergy.
+    fn hand_over_numbers(&mut self) {
+        let held = self.ehrs.iter().flat_map(|row| &row.held.allergies);
+        let stands: Vec<Allergy> = held.filter(|one| one.resource.is_some()).cloned().collect();
+        for row in &mut self.ehrs {
+            for words in &mut row.held.allergies {
+                if stands.iter().any(|one| one.reuses(words)) {
+                    words.number = None;
+                    row.changed = true;
+                }
+            }
+        }
+    }
+
     /// Writes the rows as the message leaves them, `ingested` being what it stored, and
     /// tells in `look_at` what a person has to look at of those.
     ///
@@ -192,7 +207,7 @@ impl Rows {
             written.push(Written {
                 resource: committed.id.as_str().to_owned(),
                 at: Location::segment(id, sequence).with_field(3),
-                asked: pending.asked_of(&committed.version),
+                asked: pending.asked_of(),
             });
             let allergy = Allergy {
                 resource: Some(committed.id.as_str().to_owned()),
@@ -244,6 +259,7 @@ impl Rows {
                 row.changed = true;
             }
         }
+        self.hand_over_numbers();
         let held = self.ehrs.iter().flat_map(|row| &row.held.allergies);
         let before = self.ehrs.iter().flat_map(|row| &row.before);
         words::ask(
@@ -282,7 +298,8 @@ fn decide(
         Err(word) => return Ok(Fate::Told(word)),
     };
     let known = step.known.as_ref().map(|(known, _)| known);
-    let is_late = known.is_some_and(|known| is_late(&step.allergy, known));
+    let is_late =
+        (known.into_iter().chain(&step.replaced)).any(|known| is_late(&step.allergy, known));
     let is_same = matches!(found, Found::Held(_));
     let latest = match (found, latest) {
         (Found::Twice, _) => return Ok(Fate::Nothing),
@@ -290,11 +307,11 @@ fn decide(
         (Found::Several, _) => return Ok(Fate::Told(Word::Unclear)),
         (Found::New, _) | (_, None) => {
             return Ok(match act {
-                Act::State | Act::Same if is_late => Fate::Told(Word::Late),
-                Act::State | Act::Same => Fate::Stored(None),
-                Act::Update => Fate::Told(Word::UnknownUpdate),
-                Act::Delete if known.is_some() => Fate::Nothing,
+                Act::Delete if known.is_some() || step.replaced.is_some() => Fate::Nothing,
                 Act::Delete => Fate::Told(Word::UnknownDelete),
+                Act::Update if step.replaced.is_none() => Fate::Told(Word::UnknownUpdate),
+                _ if is_late => Fate::Told(Word::Late),
+                _ => Fate::Stored(None),
             });
         }
         (Found::Held(_) | Found::Other(_), Some(latest)) => latest,
@@ -368,6 +385,13 @@ impl<'f> Settling<'f> {
                 let (code, reason) = word.told();
                 self.notes
                     .push((at.with_field(word.field()), Note::Allergy(word)));
+                // A person deleted it as words that say that there is none, and it says no more now.
+                let is_answered = step.known.as_ref().is_some_and(|(known, _)| {
+                    known.is_said_to_be_none() && known.content == step.allergy.content
+                });
+                if word == Word::Touched && is_answered {
+                    return;
+                }
                 self.open.push(Open {
                     key: step.listed_by(word),
                     code,
@@ -569,6 +593,7 @@ impl<'f> Settling<'f> {
             let composition = latest.as_ref().and_then(Latest::composition);
             let said_of = (sender, &patient);
             let mut step = Step::of((place, one), said_of, (known, composition));
+            step.replaced = held.iter().find(|held| one.allergy.reuses(held)).cloned();
             let fate = decide(&step, (one.act, *found), latest)?;
             let is_away = *found == Found::New && *away != Found::New;
             let fate = allergy_apart::unless_undecided(asked, &step, (fate, is_away)).await?;
@@ -637,7 +662,11 @@ impl<'f> Settling<'f> {
                 .any(|one| matches!(one, Found::Held(at) | Found::Other(at) if *at == index));
             let is_later = !is_late(&one.allergy, known);
             if let Some(resource) = known.resource.as_ref().filter(|_| {
-                known.listed && known.sender == one.allergy.sender && !is_named && is_later
+                known.listed
+                    && known.sender == one.allergy.sender
+                    && !is_named
+                    && is_later
+                    && !known.is_said_to_be_none()
             }) {
                 let composition = match stands(facade, (ALLERGY, resource), ehrs).await? {
                     Stands::Here(update) => Some(update.binding.versioned_object_uid),

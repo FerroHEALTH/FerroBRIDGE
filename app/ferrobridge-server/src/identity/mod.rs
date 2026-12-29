@@ -21,6 +21,7 @@
 //! three this side owns.
 
 pub mod allergy;
+pub mod block;
 pub mod cache;
 pub mod claims;
 pub mod created;
