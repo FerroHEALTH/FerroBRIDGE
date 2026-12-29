@@ -69,8 +69,6 @@ use crate::operations::subjects;
 use crate::resolve::program::Program;
 use crate::resolve::program::binding::TemplateId;
 use crate::resolve::select::every_by_template;
-use crate::resolve::select::select_by_profile;
-use crate::resolve::select::select_by_template;
 use crate::tree::element::Table;
 
 /// The Bundle type `$tofhir` answers with.
