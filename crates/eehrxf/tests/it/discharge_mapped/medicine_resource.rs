@@ -319,6 +319,15 @@ fn a_code_without_words_has_the_name_its_sender_gives() -> Result<(), Box<dyn Er
 // NOTE: HDR 1.0.0 medication-obl-eu-hdr and MPD 1.0.0 Medication-eu-mpd have `Medication.code` 0..1,
 // and ihe-ext-medication-productname is the "Name of the medicinal product".
 #[test]
+#[cfg(all(
+    feature = "fhir-r4",
+    feature = "patient-summary",
+    feature = "discharge",
+    feature = "laboratory",
+    feature = "imaging",
+    feature = "prescription",
+    feature = "dispensation"
+))]
 fn every_medicine_the_guides_publish_has_its_name_in_the_order() -> Result<(), Box<dyn Error>> {
     let mut seen = Vec::new();
     for (package, is_hdr) in [
@@ -370,6 +379,15 @@ fn every_medicine_the_guides_publish_has_its_name_in_the_order() -> Result<(), B
 }
 
 /// Each `Medication` the HL7 Europe guides HDR 1.0.0 and MPD 1.0.0 publish, and its name.
+#[cfg(all(
+    feature = "fhir-r4",
+    feature = "patient-summary",
+    feature = "discharge",
+    feature = "laboratory",
+    feature = "imaging",
+    feature = "prescription",
+    feature = "dispensation"
+))]
 const PUBLISHED: [(&str, &str); 10] = [
     (
         "Medication-01A-Cefuroxime1500GenericExplicit.json",

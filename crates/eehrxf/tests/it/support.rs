@@ -467,7 +467,10 @@ fn priority(code: &str) -> Option<eehrxf::category::Category> {
 
 /// The FHIRPath of each line below the lead of the comment `text` of a composition, which says
 /// first what the element is in words: `a medicine: Euthyrox [Bundle.entry[7]]`.
-#[cfg(feature = "openehr")]
+#[cfg(all(
+    feature = "openehr",
+    any(feature = "laboratory", feature = "imaging", feature = "discharge")
+))]
 pub(crate) fn named_in(text: &str) -> Result<Vec<&str>, Box<dyn Error>> {
     let (_, list) = text
         .split_once(eehrxf::receive::openehr::COMMENT_LEAD)
@@ -488,7 +491,10 @@ pub(crate) fn named_in(text: &str) -> Result<Vec<&str>, Box<dyn Error>> {
 /// and the code of each section and the language of each resource.
 ///
 /// An element of `header` that is not among `paths` fails, so each list asserted with it is exact.
-#[cfg(feature = "openehr")]
+#[cfg(all(
+    feature = "openehr",
+    any(feature = "laboratory", feature = "imaging", feature = "discharge")
+))]
 pub(crate) fn beside_the_header<'p>(
     paths: impl IntoIterator<Item = &'p str>,
     header: &[&str],
