@@ -25,6 +25,7 @@ use crate::hl7v2::beside::{FORMALISM, written};
 use crate::hl7v2::disposition::Disposition;
 use crate::hl7v2::labels;
 use crate::hl7v2::layout::Layout;
+use crate::hl7v2::origin::INTERPRETER;
 use crate::hl7v2::said;
 use crate::hl7v2::status::Absence;
 use crate::hl7v2::times;
@@ -74,6 +75,8 @@ pub struct About {
     /// Each result without a value whose flag or range the answer names already, by its
     /// OBX from one.
     pub judged: BTreeSet<usize>,
+    /// Each order whose interpreter is the author of its report, by its OBR from one.
+    pub interpreted: BTreeSet<usize>,
 }
 
 impl About {
@@ -298,15 +301,28 @@ impl<'a> Asked<'a> {
             Why::Field
         };
         // The specimen source has parts that are asked for one by one.
+        let is_author =
+            |field| (id, field) == INTERPRETER && self.about.interpreted.contains(&self.sequence);
         let is_asked = |field: usize| {
             (id, field) != ("OBR", SOURCE)
+                && !is_author(field)
                 && !is_passed_over(id, field)
                 && !is_ordinary(self.segment, field)
                 && (field != FLAG || !self.is_judged())
         };
+        // The first name is that of the author, and a report has one.
+        let beside_the_author = valued(self.segment)
+            .filter(|field| is_author(*field))
+            .flat_map(|field| {
+                further(self.segment, field).map(move |place| Location {
+                    repetition: Some(place),
+                    ..self.at(field)
+                })
+            });
         valued(self.segment)
             .filter(|field| is_asked(*field) && !self.holds(*field))
             .map(|field| (why, self.at(field)))
+            .chain(beside_the_author.map(|at| (why, at)))
             .chain(self.of_the_source())
             .collect()
     }
@@ -816,6 +832,31 @@ mod tests {
                 found.contains(&(vec![place], Why::Field)),
                 "OBR-{field}: {found:?}"
             );
+        }
+    }
+
+    #[test]
+    fn an_interpreter_is_told_unless_they_are_the_author_of_the_report() {
+        let one = "INT-1&Interpreter&Ines";
+        let two = "INT-1&Interpreter&Ines~INT-2&Interpreter&Omar";
+        for (value, interpreted, expected) in [
+            (one, BTreeSet::new(), at(&["OBR^1^32"])),
+            (one, BTreeSet::from([1]), Vec::new()),
+            (one, BTreeSet::from([2]), at(&["OBR^1^32"])),
+            (two, BTreeSet::from([1]), at(&["OBR^1^32^2"])),
+        ] {
+            let order = with("OBR", 32, value);
+            let message = format!(
+                "PID|1||1^^^NORTHLAB^MR||Synthetic^Sam\r{order}\rOBX|1|NM|T^Test^L||5.4||||||F"
+            );
+            let about = About {
+                interpreted,
+                ..About::default()
+            };
+            let found = told("ORU^R01^ORU_R01", &message, &about);
+            let places = found.into_iter().flat_map(|(places, _)| places);
+            let interpreter = places.filter(|place| place.starts_with("OBR^1^32"));
+            assert_eq!(expected, interpreter.collect::<Vec<_>>(), "{value}");
         }
     }
 

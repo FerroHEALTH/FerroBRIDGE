@@ -1256,7 +1256,8 @@ accepts again; it never stops the bridge.
    OBR-32 names a person in the subcomponents of its first component
    (`INT-1&Interpreter&Ines&&&&&&NORTHLAB`), and it is read in a report alone: HL7 calls who stands
    there responsible for the report content (v2.5.1 §7.4.1.32), and an observer responsible for one
-   observation (§7.4.2.16).
+   observation (§7.4.2.16). When the interpreter is not the author, as for a device, the answer names OBR-32
+   as a field the record does not hold.
    A letter (`MDM`) reads TXA-5 before OBX-16, and neither states its author: who observed
    a part of a letter did not write it.
    The ordering provider of a result, a letter or a vaccination asked for it,
