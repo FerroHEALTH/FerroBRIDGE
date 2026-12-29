@@ -119,7 +119,7 @@ impl Beside {
                 let named = (followed.as_ref())
                     .map_or_else(String::new, |uid| format!(", the composition {uid}"));
                 format!(
-                    "the first delivery of this message stored this visit and was not acknowledged, and the bridge follows another one of the same number{named}: a transfer, a discharge or a cancellation changes that one alone. Look in the record of the patient whether the visit stands twice. When it does, keep the one the bridge follows: take over in it by hand what only this one says, such as the ward or the class, and then delete this one"
+                    "the first delivery of this message stored this visit and was not acknowledged, and the bridge follows another one of the same number{named}: a transfer, a discharge or a cancellation changes that one alone. Look in the record of the patient whether the visit stands twice. When it does, keep the one the bridge follows: take over in it by hand what only this one says, such as the ward or the class, and then delete this one. When the visit the bridge follows was cancelled meanwhile, this one stands alone and does not hold: then delete this one"
                 )
             }
         }
@@ -168,6 +168,7 @@ mod tests {
                 "{reason}"
             );
             assert!(reason.contains("what only this one says"), "{reason}");
+            assert!(reason.contains("was cancelled meanwhile"), "{reason}");
         }
     }
 
