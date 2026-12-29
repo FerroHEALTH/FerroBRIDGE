@@ -1,1 +1,0 @@
-- The refusal of an element that has words and no code, where the record takes a code, says what to send: a `coding` with a code and its system. Such an element is the name of a laboratory panel, as in the culture example of HL7 Europe (#3695).

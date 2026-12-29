@@ -1,1 +1,0 @@
-- **A transaction checks `request.ifMatch` of a `PUT` entry.** The facade ignored it, so an entry that named an older version replaced a newer one. It is answered `412` now, and nothing of the Bundle is stored (#3772).
