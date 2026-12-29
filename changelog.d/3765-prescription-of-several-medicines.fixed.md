@@ -3,3 +3,5 @@
   the prescription is stored and comes back on each medicine. The number of one line and the group itself have no place in
   the record and are named in the answer. A group that says how its medicines depend on each other, such as a choice or an
   order in time, is refused with the name of that element, and nothing is stored (#3765).
+- **An order with refills that does not say how many are left can be read over FHIR again.** The extension for the
+  remaining dispensations was written without a value, which R4 forbids (`ext-1`), so the read was refused (#3765).

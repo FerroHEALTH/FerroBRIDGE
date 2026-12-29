@@ -229,11 +229,18 @@ fn each_medicine_of_a_prescription_is_an_order_of_its_own() -> Result<(), Box<dy
             assert!(!text.contains(other), "{name} holds {other}: {text}");
         }
     }
-    conforms(
-        &composition,
-        FERROBRIDGE_MEDICATION_TEMPLATE,
-        &CKM_MEDICATION_ARCHETYPES,
-    )
+    // NOTE: FerroHEALTH/FerroEHR#8406: `openehr-sdt` 0.19.0 reads the orders of the archetype, `{0..*}`,
+    // as one at most, so each order is held to the template by itself.
+    for order in orders {
+        let mut alone = composition.clone();
+        alone["content"][0]["activities"] = json!([order]);
+        conforms(
+            &alone,
+            FERROBRIDGE_MEDICATION_TEMPLATE,
+            &CKM_MEDICATION_ARCHETYPES,
+        )?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -305,5 +312,26 @@ fn one_request_with_its_group_keeps_its_own_number() -> Result<(), Box<dyn Error
     let composition: Value = serde_json::from_str(received.composition())?;
     assert_eq!(1, orders(&composition)?.len());
     assert!(composition["content"].to_string().contains("100-1/3"));
+    Ok(())
+}
+
+// NOTE: R4 ext-1: an extension has a value or extensions of its own. The published request states
+// its refills and not how many are left.
+#[test]
+fn an_order_with_refills_and_no_number_left_goes_out_without_one() -> Result<(), Box<dyn Error>> {
+    let received = received(&published()?)?;
+    let back = read_back(&mapping(REQUEST)?, &committed(received.composition())?)?;
+    let mut refills = Vec::new();
+    for resource in back {
+        let resource = Read::Object(resource).to_serde_json(&mut Path::root("Resource"))?;
+        if resource["resourceType"] == "MedicationRequest" {
+            assert!(
+                resource["dispenseRequest"]["extension"].is_null(),
+                "{resource}"
+            );
+            refills.push(resource["dispenseRequest"]["numberOfRepeatsAllowed"].clone());
+        }
+    }
+    assert_eq!(vec![json!(1), json!(1), json!(1)], refills);
     Ok(())
 }
