@@ -631,3 +631,49 @@ async fn a_device_composer_carries_its_id_issued_in_the_device_namespace()
     }
     running.stop().await
 }
+
+#[tokio::test]
+async fn an_interpreter_is_told_when_a_device_is_the_author() -> Result<(), Box<dyn Error>> {
+    for is_device in [true, false] {
+        let mut lane = face_settings(true);
+        if is_device {
+            lane.source()["origin"] = serde_json::json!("device");
+            lane.source()["device_identifier_issuer"] = serde_json::json!("urn:example:devices");
+        }
+        let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
+        let running = Running::start_with(lane, lookup).await?;
+        let message = edited("MSG-CLIN-INTERPRETER", |text| {
+            let with_interpreter = |line: &str| {
+                let mut fields: Vec<&str> = line.split('|').collect();
+                fields.resize(fields.len().max(33), "");
+                fields[32] = "INT-1&Interpreter&Ines&&&&&&NORTHLAB";
+                fields.join("|")
+            };
+            let lines = text.split('\r').map(|line| {
+                if line.starts_with("OBR|") {
+                    with_interpreter(line)
+                } else {
+                    line.to_owned()
+                }
+            });
+            lines.collect::<Vec<_>>().join("\r")
+        })?;
+        let ack = running.send(&message).await?;
+        assert!(ack.contains("MSA|AA|"), "{ack}");
+        assert_eq!(
+            is_device,
+            ack.contains("OBR^1^32"),
+            "told only when Ines is not the author: {ack}"
+        );
+        for composition in compositions(&running).await? {
+            let name = composition["composer"]["name"].as_str();
+            assert_eq!(
+                !is_device,
+                name == Some("Ines Interpreter"),
+                "{composition}"
+            );
+        }
+        running.stop().await?;
+    }
+    Ok(())
+}

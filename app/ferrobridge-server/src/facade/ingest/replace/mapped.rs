@@ -39,6 +39,9 @@ pub(super) struct Mapped {
     /// The paths of the nodes it writes, with the attributes below them, each
     /// with the element of the resource it is written from, when one is named.
     pub(super) paths: BTreeMap<String, Option<String>>,
+    /// The path of each node it writes, with the names the template tells two of one id apart by,
+    /// and the element of the resource it is written from.
+    pub(super) named: Vec<(RmPath, String)>,
     /// The functions of the participations it writes.
     pub(super) functions: BTreeSet<String>,
     /// The nodes a row only reads, by their path with the name the template tells two sections
@@ -149,7 +152,11 @@ impl Mapped {
             Method::Programmed { code, .. } if code == overall::ORDER_DIRECTIONS => {
                 let again = overall::SAID_AGAIN.iter();
                 let path = path_of(target);
-                let again = again.map(|port| (format!("{path}/{port}"), element.to_owned()));
+                let again = again.map(|port| format!("{path}/{port}"));
+                let activity = path.rsplit_once("/description[");
+                let timing =
+                    activity.map(|(activity, _)| format!("{activity}/{}", overall::TIMING));
+                let again = again.chain(timing).map(|path| (path, element.to_owned()));
                 self.said_again.extend(again);
             }
             _ => {}
@@ -169,6 +176,10 @@ impl Mapped {
         );
         if !written {
             return;
+        }
+        if let Some(element) = element {
+            let node = target.node().rm_path().clone();
+            self.named.push((node, element.clone()));
         }
         for segment in &target.tail().segments {
             path.push('/');

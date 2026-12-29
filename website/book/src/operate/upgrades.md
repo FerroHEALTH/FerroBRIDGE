@@ -102,6 +102,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   and lists the visit that has to be ended.
 - [Cultures that are still running](#cultures-that-are-still-running-0048): 0.0.48 refuses some later
   results of a culture that an earlier release stored, until the laboratory sends it again.
+- [Results that name no clinician](#results-that-name-no-clinician-0048): 0.0.48 stores them. With a CDR that
+  asks for a professional, such as FerroEHR, make a grant before the upgrade.
 - [Allergies in words](#allergies-in-words-0048): 0.0.48 asks for an answer to each allergy whose allergen
   came in words, in the console.
 - [Stop every older replica](#stop-every-older-replica-0047): every step to 0.0.47 in order, from the days
@@ -149,8 +151,9 @@ This concerns every bridge that takes allergies over HL7 v2.
 This holds for all of 0.0.48, with one replica or several. In this order:
 
 1. While the old release runs, do what has to be done before: the [patient numbers with
-   blanks](#patient-numbers-with-blanks-behind-them-0048) and the [laboratory
-   template](#a-new-laboratory-template-0048), its steps 1 and 2.
+   blanks](#patient-numbers-with-blanks-behind-them-0048), the [laboratory
+   template](#a-new-laboratory-template-0048), its steps 1 and 2, and the grant for [results that name no
+   clinician](#results-that-name-no-clinician-0048).
 2. **Stop every older replica, and only then start the first new one.** Back up the state store in
    between. An older replica cannot read what 0.0.48 keeps of the allergies of a patient and of the
    results of an order, so it answers the next message about them with `AR`. It does not find a
@@ -277,6 +280,23 @@ than before: you hear of what was left out all along. So in the first days:
   with a reaction, and who has another allergy, gets an entry of their own. Allergies that an earlier
   release stored count as not known until the sender states them again. Load the codes your senders
   use for allergens on the terminology server, and fewer entries open.
+
+### Results that name no clinician (0.0.48)
+
+A laboratory result that names no clinician was refused with `AE`. From 0.0.48 it is stored under the
+system that sent it, with a warning ([how](hl7v2-face.md#a-result-that-names-no-clinician)). A CDR that asks
+for a professional does not take it without two settings. For FerroEHR, in this order:
+
+1. **Before the upgrade**, give FerroBRIDGE's client in FerroEHR a `commit_composition` grant with the
+   origin `device` and an issuer for your systems.
+2. Then, still before the upgrade, set `device_identifier_issuer` with that issuer in the source of each laboratory. With the
+   setting and a grant with the origin `relay` alone, FerroEHR takes the system for a health professional.
+3. **After the upgrade**, look at the failures queue for `clinician-not-named`: a grant or a setting is
+   missing for that sender. Ask the laboratory to send again what was refused, also before the upgrade.
+
+The same two settings hold for the senders of allergies. An allergy that is new or changed, in a message
+that names no operator (EVN-5), stands under the system that sent it. Without the grant the CDR refuses
+it: a changed allergy then keeps standing as it was, so make the grant first.
 
 ### Admissions under a new visit number (0.0.48)
 

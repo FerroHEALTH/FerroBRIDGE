@@ -20,7 +20,8 @@ use serde_json::{Value, json};
 
 use super::Refused;
 use super::binding::{canonical_of, strict_read};
-use super::nodes::node_id;
+use super::blocks::{COMMENT, organism_of, sent_comments};
+use super::nodes::{node_id, uid};
 use super::plan::Mapped;
 use super::standing::compared;
 
@@ -115,10 +116,10 @@ fn overtaken(
     let stood: BTreeSet<&str> = before.files.iter().map(|(data, _)| *data).collect();
     let stands: BTreeSet<&str> = after.files.iter().map(|(data, _)| *data).collect();
     let kept: BTreeSet<&str> = stood.intersection(&stands).copied().collect();
-    let changed = after.values.iter().filter(|one| !before.has(one));
-    let changed: BTreeSet<String> = changed.filter_map(|one| uid(one)).collect();
-    let is_changed = after.values.iter().any(|one| !before.has(one))
-        || before.values.iter().any(|one| !after.has(one));
+    let brought = after.beyond(&before);
+    let uids = brought.iter().filter_map(|one| uid(one.node));
+    let changed: BTreeSet<String> = uids.map(str::to_owned).collect();
+    let is_changed = !brought.is_empty() || !before.beyond(&after).is_empty();
     if is_changed {
         let told = (!kept.is_empty()).then_some((Apart::File, changed));
         return (kept.into_iter().map(str::to_owned).collect(), told);
@@ -128,7 +129,8 @@ fn overtaken(
     let marked = marked.filter(|(data, _)| kept.contains(data));
     let marked = marked.map(|(data, _)| (*data).to_owned()).collect();
     let new = after.files.iter().filter(|(data, _)| !stood.contains(data));
-    let new: BTreeSet<String> = new.filter_map(|(_, node)| uid(node)).collect();
+    let new = new.filter_map(|(_, node)| uid(node));
+    let new: BTreeSet<String> = new.map(str::to_owned).collect();
     let is_replaced = stood.iter().any(|data| !stands.contains(data));
     let is_alone = said.values.is_empty() && !after.values.is_empty();
     let told = (is_replaced && is_alone && !new.is_empty()).then_some((Apart::Results, new));
@@ -140,8 +142,23 @@ fn overtaken(
 pub(super) fn brings_a_value(before: &Value, after: &Value) -> bool {
     let [before, after] = [before, after].map(Results::of);
     let stood: BTreeSet<&str> = before.files.iter().map(|(data, _)| *data).collect();
-    after.values.iter().any(|one| !before.has(one))
-        || after.files.iter().any(|(data, _)| !stood.contains(data))
+    !after.beyond(&before).is_empty() || after.files.iter().any(|(data, _)| !stood.contains(data))
+}
+
+/// A result that is no file, where it stands.
+struct Held<'v> {
+    /// The node of it.
+    node: &'v Value,
+    /// The organism in whose event it stands, `None` for a result of no known one.
+    organism: Option<&'v Value>,
+}
+
+impl Held<'_> {
+    /// Whether it says what `other` does, its status aside, and of no other organism.
+    fn says(&self, other: &Self) -> bool {
+        let is_apart = (self.organism.zip(other.organism)).is_some_and(|(one, two)| one != two);
+        !is_apart && content(self.node) == content(other.node)
+    }
 }
 
 /// The results of a composition.
@@ -150,51 +167,73 @@ struct Results<'v> {
     /// Each that is a file, with its data.
     files: Vec<(&'v str, &'v Value)>,
     /// Every other one.
-    values: Vec<&'v Value>,
+    values: Vec<Held<'v>>,
 }
 
 impl<'v> Results<'v> {
     /// Returns the results of `composition`.
     fn of(composition: &'v Value) -> Self {
         let mut found = Self::default();
-        found.gather(composition);
+        found.gather(composition, None);
         found
     }
 
-    /// Adds each result below `value`.
-    fn gather(&mut self, value: &'v Value) {
+    /// Adds each result below `value`, which stands in the event of `organism`.
+    fn gather(&mut self, value: &'v Value, organism: Option<&'v Value>) {
         if node_id(value) == Some(RESULT) {
             match data(value) {
                 Some(data) => self.files.push((data, value)),
-                None => self.values.push(value),
+                None => self.values.push(Held {
+                    node: value,
+                    organism,
+                }),
             }
             return;
         }
+        let organism = organism.or_else(|| organism_of(value));
         match value {
-            Value::Array(items) => items.iter().for_each(|item| self.gather(item)),
-            Value::Object(members) => members.values().for_each(|member| self.gather(member)),
+            Value::Array(items) => items.iter().for_each(|item| self.gather(item, organism)),
+            Value::Object(members) => members
+                .values()
+                .for_each(|member| self.gather(member, organism)),
             _ => {}
         }
     }
 
-    /// Whether one of the results that are no file says what `result` does, its status aside.
-    fn has(&self, result: &Value) -> bool {
-        let result = content(result);
-        self.values.iter().any(|one| content(one) == result)
+    /// Returns each of its results that `other` does not hold.
+    ///
+    /// Two organisms can have one answer to one antibiotic, so a result of `other` that stands
+    /// here too is no earlier form of another one, and each is the earlier form of one alone.
+    fn beyond(&self, other: &Self) -> Vec<&Held<'v>> {
+        let stands: BTreeSet<&str> = self.values.iter().filter_map(|one| uid(one.node)).collect();
+        let mut left: Vec<&Held<'_>> = other.values.iter().collect();
+        let is_new = |one: &&Held<'v>| {
+            let is_earlier = |before: &&Held<'_>| {
+                let name = uid(before.node);
+                let is_free = name.is_none_or(|name| !stands.contains(name));
+                (is_free || name == uid(one.node)) && one.says(before)
+            };
+            let of_the_same = |before: &&Held<'_>| before.organism == one.organism;
+            let mut places = left.iter();
+            let place = places
+                .position(|before| of_the_same(before) && is_earlier(before))
+                .or_else(|| left.iter().position(is_earlier));
+            place.map(|place| left.remove(place)).is_none()
+        };
+        self.values.iter().filter(is_new).collect()
     }
 }
 
-/// Returns what the node `result` holds but for its status.
-fn content(result: &Value) -> Vec<&Value> {
+/// Returns what the node `result` holds but for its status, and the lines of its comment that
+/// the bridge did not write about its organism.
+fn content(result: &Value) -> (Vec<&Value>, Vec<&str>) {
     let items = result.get("items").and_then(Value::as_array);
-    let is_status = |item: &&Value| node_id(item).is_some_and(|id| OF_THE_STATUS.contains(&id));
+    let is_apart = |item: &&Value| {
+        node_id(item).is_some_and(|id| id == COMMENT || OF_THE_STATUS.contains(&id))
+    };
     let items = items.into_iter().flatten();
-    items.filter(|item| !is_status(item)).collect()
-}
-
-/// Returns the `uid` of `node`.
-fn uid(node: &Value) -> Option<String> {
-    Some(node.pointer("/uid/value")?.as_str()?.to_owned())
+    let items = items.filter(|item| !is_apart(item)).collect();
+    (items, sent_comments(result).collect())
 }
 
 /// Returns the items of the file the node `result` holds, `None` for any other result.
@@ -276,7 +315,7 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{Apart, EARLIER, FILE, RESULT, TITLE, mark, overtaken, title};
+    use super::{Apart, EARLIER, FILE, RESULT, TITLE, brings_a_value, mark, overtaken, title};
 
     /// A result named `uid` with the value and the status given.
     fn result(uid: &str, value: &str, status: &str) -> Value {
@@ -302,6 +341,57 @@ mod tests {
         let (files, told) = overtaken(&json!(before), &json!(after), &json!(said));
         let told = told.map(|(apart, uids)| (apart, uids.into_iter().collect()));
         (files.into_iter().collect(), told)
+    }
+
+    /// The event of the organism `name` with `answers`, each a `uid` and its answer.
+    fn culture(name: &str, answers: &[(&str, &str)]) -> Value {
+        let mut items = vec![result(name, name, "Final")];
+        items.extend(
+            answers
+                .iter()
+                .map(|(uid, answer)| result(uid, answer, "Final")),
+        );
+        json!({"name": {"value": "Result with results of its own"}, "data": {"items": items}})
+    }
+
+    #[test]
+    fn an_answer_that_another_organism_has_already_is_a_new_value() {
+        let before = json!([culture("A", &[("a", "S")]), culture("B", &[("b", "R")])]);
+        let after = json!([culture("A", &[("a", "S")]), culture("B", &[("c", "S")])]);
+        assert!(brings_a_value(&before, &after), "corrected");
+        let swapped = json!([culture("A", &[("c", "R")]), culture("B", &[("d", "S")])]);
+        assert!(brings_a_value(&before, &swapped), "both corrected");
+        let again = json!([culture("A", &[("c", "S")]), culture("B", &[("d", "R")])]);
+        assert!(!brings_a_value(&before, &again), "sent again");
+    }
+
+    #[test]
+    fn an_answer_that_a_second_isolate_of_one_name_gets_is_a_new_value() {
+        let of =
+            |[one, two]: [(&str, &str); 2]| json!([culture("A", &[one]), culture("A", &[two])]);
+        let before = of([("a", "S"), ("b", "R")]);
+        let both = of([("c", "S"), ("d", "S")]);
+        assert!(brings_a_value(&before, &both), "one of them had it");
+        let again = of([("c", "S"), ("d", "R")]);
+        assert!(!brings_a_value(&before, &again), "sent again");
+    }
+
+    #[test]
+    fn what_the_bridge_says_of_an_organism_is_no_new_value() {
+        let stood = result("b", "S", "Final");
+        let mut after = stood.clone();
+        let words = |text: &str| json!({"archetype_node_id": "at0003", "value": {"value": text}});
+        if let Some(items) = after["items"].as_array_mut() {
+            items.push(words("FerroBRIDGE: sent with the sub-ID 2."));
+        }
+        assert!(!brings_a_value(&json!([stood]), &json!([after])));
+        if let Some(items) = after["items"].as_array_mut() {
+            items.push(words("haemolytic"));
+        }
+        assert!(
+            brings_a_value(&json!([stood]), &json!([after])),
+            "the laboratory's own"
+        );
     }
 
     #[test]

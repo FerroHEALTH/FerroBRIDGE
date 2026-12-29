@@ -83,22 +83,35 @@ fn numbers(resource: &Value) -> impl Iterator<Item = &Value> {
 
 /// Returns what is said when `sent`, an update by `program` of the entry `target` of
 /// `standing`, names no order and `read`, what that entry alone reads as, gives the number of one.
+/// When the update `is_another` medicine, that number is not one to send with it, and one that is
+/// sent all the same is stored and told ([`Loss::OfAnother`]).
 pub(super) fn left_out(
     program: &Loaded,
     (standing, target): (&CanonicalComposition, &Entry),
     read: Option<&Value>,
-    sent: Sent<'_>,
+    (sent, is_another): (Sent<'_>, bool),
 ) -> Option<Warning> {
     let read = read?;
     let own = Own::of(standing.value(), target.item(standing)?);
-    let is_lost =
-        numbers(read).any(|number| !own.has(number)) && numbers(sent.document).next().is_none();
-    is_lost.then(|| {
-        let about = String::from("number of the order");
-        let kind = program.program().resource().as_str();
-        let at = Location::default().with_fhir(format!("{kind}.{BASED_ON}"));
-        Warning::new(Loss::LeftOut { about }, at)
-    })
+    let value = |number: &Value| {
+        let member = |name: &str| number.get(name)?.as_str().map(str::to_owned);
+        (member("system"), member("value"))
+    };
+    let before = numbers(read).filter(|number| !own.has(number)).map(value);
+    let before: Vec<_> = before.collect();
+    let is_sent = numbers(sent.document).next().is_some();
+    let is_old = numbers(sent.document).any(|number| before.contains(&value(number)));
+    let about = String::from("number of the order");
+    let loss = match (before.is_empty(), is_sent, is_another) {
+        (true, _, _) | (_, true, false) => return None,
+        (_, true, true) if is_old => Loss::OfAnother { about },
+        (_, true, true) => return None,
+        (_, false, true) => Loss::LeftBehind { about },
+        (_, false, false) => Loss::LeftOut { about },
+    };
+    let kind = program.program().resource().as_str();
+    let at = Location::default().with_fhir(format!("{kind}.{BASED_ON}"));
+    Some(Warning::new(loss, at))
 }
 
 /// Takes each identifier out of `body` that is the `uid` of the composition

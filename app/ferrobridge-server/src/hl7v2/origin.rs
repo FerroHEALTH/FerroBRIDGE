@@ -343,7 +343,7 @@ const CLINICIANS: [(&str, usize); 8] = [
 
 /// The principal result interpreter of a report (OBR-32), an `NDL` whose first component
 /// names them. An order asks for a report and holds none, so nobody reads it there.
-const INTERPRETER: (&str, usize) = ("OBR", 32);
+pub(super) const INTERPRETER: (&str, usize) = ("OBR", 32);
 
 /// The fields a document message names its composer in, in the order they are read.
 ///
@@ -469,6 +469,16 @@ fn interpreter(ndl: &Repetition) -> Option<Composer> {
     let part = |sub: usize| named.subcomponent(sub);
     let authority = authority(|sub| part(sub.checked_add(8)?));
     party([part(1), part(2), part(3)], authority, None)
+}
+
+/// Whether `composer` is who `segment` names as the interpreter of its report ([`INTERPRETER`]).
+pub(super) fn is_interpreted_by(segment: &Segment, composer: &Composer) -> bool {
+    let (id, position) = INTERPRETER;
+    let field = segment.field(position).filter(|_| segment.id() == id);
+    let named = field.and_then(|field| interpreter(field.repetitions().first()?));
+    named.is_some_and(|named| {
+        named.name == composer.name && named.identifiers == composer.identifiers
+    })
 }
 
 /// Returns the clinician with the number, the family name and the given name of `parts`,

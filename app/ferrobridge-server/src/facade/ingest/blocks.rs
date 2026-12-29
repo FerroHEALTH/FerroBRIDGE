@@ -48,7 +48,7 @@ const VALUE: &str = "at0001";
 const JUDGED: &str = "at0004";
 
 /// The comment of a result.
-const COMMENT: &str = "at0003";
+pub(super) const COMMENT: &str = "at0003";
 
 /// What stands in the event of an organism whose name changed.
 pub(crate) const RENAMED: &str = "FerroBRIDGE: the laboratory changed the name of this organism after these results and did not send them again. Ask the laboratory whether they hold for the organism that is named now.";
@@ -303,6 +303,19 @@ fn comments(node: &Value) -> impl Iterator<Item = &str> {
     let comments = items.into_iter().flatten();
     let comments = comments.filter(|item| node_id(item) == Some(COMMENT));
     comments.filter_map(text).flat_map(str::lines)
+}
+
+/// Returns each line of the comments of the result `node` that the laboratory sent, without
+/// what the bridge says of its organism.
+pub(super) fn sent_comments(node: &Value) -> impl Iterator<Item = &str> {
+    comments(node).filter(|line| !is_of_no_organism(line) && !is_number(line))
+}
+
+/// Returns the organism that `event` is of, the value of its first result, `None` for any other
+/// node.
+pub(super) fn organism_of(event: &Value) -> Option<&Value> {
+    let is_of_one = name(event) == Some(OF_ONE);
+    is_of_one.then(|| value_of(results(event).next()?, VALUE))?
 }
 
 /// Has `node`, which takes the place of `stood` and says nothing of its organism or not its

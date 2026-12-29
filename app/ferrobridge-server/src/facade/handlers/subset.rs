@@ -32,6 +32,7 @@ use fhirconnect::engine::traverse::groups::HAS_MEMBER;
 
 use super::laboratory_group::Place;
 use super::laboratory_group::read_in;
+use super::updated;
 use crate::hl7v2::correction::sentence::is_said;
 
 /// The code system of the tag.
@@ -89,7 +90,7 @@ pub(super) fn tell_left(body: &mut Object, resource_type: &str, losses: &[Warnin
 }
 
 /// Returns the name of an element as words: `body site` for `bodySite`.
-fn in_words(element: &str) -> String {
+pub(super) fn in_words(element: &str) -> String {
     let mut words = String::new();
     for letter in element.chars() {
         if letter.is_ascii_uppercase() {
@@ -173,9 +174,10 @@ pub(super) fn mark_beside(body: &mut Object, uncarried: &str, place: Option<&Pla
     }
 }
 
-/// Returns `document` without the notes of [`tell_left`], of [`mark_beside`] and of a value in
-/// dispute in it, in a resource it contains or in one of its entries, `None` when it has none:
-/// they are nobody's comment, and what they speak of may be gone when they come back.
+/// Returns `document` without the notes of [`tell_left`], of [`mark_beside`], of an update
+/// ([`updated::tell`]) and of a value in dispute in it, in a resource it contains or in one of its
+/// entries, `None` when it has none: they are nobody's comment, and what they speak of may be gone
+/// when they come back.
 pub(crate) fn without_belonging(document: &Value) -> Option<Value> {
     let body = document.as_object()?;
     let is_result = body.get("resourceType").and_then(Value::as_str) == Some("Observation");
@@ -228,15 +230,17 @@ fn each(list: Option<&Value>, change: fn(&Value) -> Option<Value>) -> Option<Vec
     })
 }
 
-/// Returns `notes` without the lines of [`tell_left`] and, where they are those of a result, the
-/// lines that begin with [`BELONGING`] or say that a value is in dispute ([`is_said`]), `None`
-/// when it has none.
+/// Returns `notes` without the lines of [`tell_left`] and of an update ([`updated::is_own`]) and,
+/// where they are those of a result, the lines that begin with [`BELONGING`] or say that a value is
+/// in dispute ([`is_said`]), `None` when it has none.
 fn own_notes(notes: &Value, is_result: bool) -> Option<Vec<Value>> {
     let notes = notes.as_array()?;
     let text_of = |note: &Value| note.get("text").and_then(Value::as_str).map(str::to_owned);
     let own = |text: &str| -> Vec<String> {
         let is_ours = |line: &&str| {
-            tells_left(line) || (is_result && (line.starts_with(BELONGING) || is_said(line)))
+            tells_left(line)
+                || updated::is_own(line)
+                || (is_result && (line.starts_with(BELONGING) || is_said(line)))
         };
         let lines = text.lines().filter(|line| !is_ours(line));
         lines.map(str::to_owned).collect()
@@ -296,14 +300,18 @@ pub(super) fn is_marked(body: &Object) -> bool {
         .any(is_subsetted)
 }
 
+/// Whether a resource of the type `resource_type` has a `note`.
+pub(super) fn has_note(resource_type: &str) -> bool {
+    SCHEMAS
+        .type_named(resource_type)
+        .and_then(|schema| schema.member("note"))
+        .is_some_and(|member| matches!(member.kind, Kind::Complex("Annotation")))
+}
+
 /// Quotes in the `note` of `body` each value of the record that stands in the
 /// extension [`RECORDED`] of one of its elements, once.
 pub(crate) fn quote(body: &mut Object, resource_type: &str) {
-    let has_note = SCHEMAS
-        .type_named(resource_type)
-        .and_then(|schema| schema.member("note"))
-        .is_some_and(|member| matches!(member.kind, Kind::Complex("Annotation")));
-    if !has_note {
+    if !has_note(resource_type) {
         return;
     }
     let lines: Vec<String> = body
@@ -429,7 +437,7 @@ fn extension(url: &str, member: &str, value: Value) -> Value {
 }
 
 /// Returns the object of `members`.
-fn object<const N: usize>(members: [(&str, Value); N]) -> Object {
+pub(super) fn object<const N: usize>(members: [(&str, Value); N]) -> Object {
     members
         .into_iter()
         .map(|(name, value)| (name.to_owned(), value))

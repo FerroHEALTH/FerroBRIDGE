@@ -194,6 +194,7 @@ mod requester;
 mod several;
 mod shared;
 mod sides;
+mod slots;
 mod status_parts;
 mod stay;
 mod structures;

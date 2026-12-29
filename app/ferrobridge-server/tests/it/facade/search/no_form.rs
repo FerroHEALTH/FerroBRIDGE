@@ -475,6 +475,32 @@ async fn as_many_values_as_stood_there_take_the_place_of_one_no_read_shows()
 }
 
 #[tokio::test]
+async fn one_value_for_several_that_stood_there_leaves_the_unshown_one_and_tells_it()
+-> Result<(), Box<dyn Error>> {
+    corrects(&Correction {
+        stood: vec![clotted(), minutes()],
+        sent: vec![seconds()],
+        held: json!([270.0, "PT4M30S"]),
+        is_gone_told: false,
+        is_held_told: true,
+    })
+    .await
+}
+
+#[tokio::test]
+async fn one_value_that_becomes_several_stays_in_the_place_of_its_reason()
+-> Result<(), Box<dyn Error>> {
+    corrects(&Correction {
+        stood: vec![minutes()],
+        sent: vec![said_clotted(), absent("unsupported", None)],
+        held: json!(["Clotted", "PT4M30S"]),
+        is_gone_told: false,
+        is_held_told: true,
+    })
+    .await
+}
+
+#[tokio::test]
 async fn of_two_values_no_read_shows_the_corrected_one_goes() -> Result<(), Box<dyn Error>> {
     corrects(&Correction {
         stood: vec![clotted(), minutes(), five_minutes()],

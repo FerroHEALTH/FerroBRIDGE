@@ -43,6 +43,8 @@ pub(super) struct Responsible {
     /// Whether the allergies of the message name no clinician, so that the system which sent it
     /// is their composer.
     pub(super) are_allergies_unnamed: bool,
+    /// The place of each OBR, from one, whose interpreter is the author of its report.
+    pub(super) interpreted: BTreeSet<usize>,
 }
 
 impl Responsible {
@@ -52,6 +54,7 @@ impl Responsible {
         tally.other_laboratories.clone_from(&self.laboratories);
         tally.unnamed.clone_from(&self.unnamed);
         tally.are_allergies_unnamed = self.are_allergies_unnamed;
+        tally.about.interpreted.clone_from(&self.interpreted);
     }
 }
 
@@ -120,6 +123,7 @@ pub(super) fn responsible(
     };
     let mut unnamed = BTreeSet::new();
     let mut are_allergies_unnamed = false;
+    let mut interpreted = BTreeSet::new();
     let by_entry = entries
         .iter()
         .map(|one| {
@@ -140,6 +144,14 @@ pub(super) fn responsible(
                 composer.clone_from(&registering);
                 are_allergies_unnamed |= composer.is_some() && is_of(one.resource, ALLERGY);
             }
+            if let Some(composer) = &composer {
+                let has_them = |place: &usize| {
+                    let segment = message.segments().get(*place);
+                    segment.is_some_and(|segment| origin::is_interpreted_by(segment, composer))
+                };
+                let places = one.places.iter().copied().filter(has_them);
+                interpreted.extend(places.map(|place| parsed.location(place).sequence));
+            }
             let attribution = Attribution {
                 place_filled: facility.as_ref().is_some_and(Facility::only_sent),
                 facility: facility.map(|facility| facility.party),
@@ -154,6 +166,7 @@ pub(super) fn responsible(
         by_entry,
         others,
         laboratories: other_laboratories(parsed, &entries),
+        interpreted,
         unnamed: unnamed
             .into_iter()
             .map(|place| parsed.location(place).with_field(16))
