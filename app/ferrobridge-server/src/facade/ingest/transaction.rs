@@ -205,7 +205,8 @@ pub(super) fn committable<P>(
 fn first_version(entry: &mut Mapped) -> Result<(), Refused> {
     let named = identified(&entry.program, &entry.built, None)?;
     let next = explicit(named.as_ref().unwrap_or(&entry.built));
-    if next != entry.built {
+    if *next != entry.built {
+        let next = next.into_owned();
         *entry.composition = strict_read(&next)?;
         entry.built = next;
     }
@@ -642,7 +643,8 @@ impl Ingest<'_> {
             }
             entry.corrects = correction.is_some_and(|correction| correction.corrects);
             let before = correction.map(|_| canonical_of(&standing, &entry.built));
-            let before = before.transpose()?.as_ref().map(implied);
+            let before = before.transpose()?;
+            let before = before.as_ref().map(implied);
             let part = correction.and_then(|correction| correction.part.as_ref());
             let spliced = if let Some((part, before)) = part.zip(before.as_ref()) {
                 nodes::corrected(before, entry, part)?
@@ -674,7 +676,7 @@ impl Ingest<'_> {
                 }
                 None => spliced,
             };
-            let spliced = explicit(&spliced);
+            let spliced = explicit(&spliced).into_owned();
             *entry.composition = strict_read(&spliced)?;
             entry.built = spliced;
             preceding.push(Some(latest));

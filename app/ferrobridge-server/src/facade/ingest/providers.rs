@@ -30,6 +30,8 @@
     reason = "a composition is edited as the canonical JSON it is committed in"
 )]
 
+use std::borrow::Cow;
+
 use openehr_mapping_core::composition::CanonicalComposition;
 use serde_json::{Map, Value, json};
 
@@ -64,7 +66,10 @@ struct Providers {
 
 /// Returns `next`, a version that is about to be committed, in which each entry of results says who
 /// provides it when its composer does not.
-pub(super) fn explicit(next: &CanonicalComposition) -> CanonicalComposition {
+pub(super) fn explicit(next: &CanonicalComposition) -> Cow<'_, CanonicalComposition> {
+    if !is_told_in(next.value()) {
+        return Cow::Borrowed(next);
+    }
     let mut value = next.value().clone();
     each_entry(&mut value, |entry, found| {
         if entry.get(PROVIDER).is_some_and(|stated| !stated.is_null()) {
@@ -78,18 +83,46 @@ pub(super) fn explicit(next: &CanonicalComposition) -> CanonicalComposition {
             }
         }
     });
-    CanonicalComposition::new(value, next.template_id(), next.generation())
+    Cow::Owned(CanonicalComposition::new(
+        value,
+        next.template_id(),
+        next.generation(),
+    ))
 }
 
 /// Returns `standing`, a version that was read, without what `explicit` put into it.
-pub(super) fn implied(standing: &CanonicalComposition) -> CanonicalComposition {
+pub(super) fn implied(standing: &CanonicalComposition) -> Cow<'_, CanonicalComposition> {
+    if !is_told_in(standing.value()) {
+        return Cow::Borrowed(standing);
+    }
     let mut value = standing.value().clone();
     take_implied(&mut value);
-    CanonicalComposition::new(value, standing.template_id(), standing.generation())
+    Cow::Owned(CanonicalComposition::new(
+        value,
+        standing.template_id(),
+        standing.generation(),
+    ))
+}
+
+/// Whether a node below `value` names an observer or was left without one. Most compositions have
+/// none, and nothing is copied for those.
+fn is_told_in(value: &Value) -> bool {
+    match value {
+        Value::Object(members) => {
+            observer_of(members).is_some()
+                || is_unobserved(value)
+                || members.values().any(is_told_in)
+        }
+        Value::Array(items) => items.iter().any(is_told_in),
+        _ => false,
+    }
 }
 
 /// Takes out of `composition` what `explicit` put into it.
 pub(super) fn take_implied(composition: &mut Value) {
+    if !is_told_in(composition) {
+        return;
+    }
     each_entry(composition, |entry, found| {
         if entry.get(PROVIDER) != Some(&found.provider) {
             return;

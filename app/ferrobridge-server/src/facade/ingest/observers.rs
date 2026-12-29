@@ -15,6 +15,7 @@
     reason = "a composition is edited as the canonical JSON it is committed in"
 )]
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use fhir_types::codec::{Json, Path, Value as FhirValue};
@@ -165,13 +166,14 @@ fn performer_of(
         let id = one.get("id").and_then(FhirValue::as_str);
         id.is_some_and(|id| reference.strip_prefix('#') == Some(id))
     };
-    let held = contained
-        .and_then(|held| held.iter().find(is_named))
-        .cloned();
+    let held = contained.and_then(|held| held.iter().find(is_named));
     // NOTE: no specification governs this: our own design; the run read this result from the same
     // source, so one it does not answer now is no result.
     let fetched = || references.fetch(reference, &ResourceType::new(RESULT)).ok();
-    let result = held.or_else(|| fetched().flatten())?;
+    let result = match held {
+        Some(held) => Cow::Borrowed(held),
+        None => Cow::Owned(fetched().flatten()?),
+    };
     let is_result = result.get("resourceType").and_then(FhirValue::as_str) == Some(RESULT);
     let performers = result.get("performer").and_then(FhirValue::as_array);
     let mut performers = performers.filter(|_| is_result)?.iter().enumerate();

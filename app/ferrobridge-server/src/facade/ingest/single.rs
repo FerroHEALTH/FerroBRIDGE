@@ -385,7 +385,7 @@ impl Ingest<'_> {
                     headers.etag.as_deref(),
                 )
                 .map_err(|error| cdr_refusal(&error))?;
-                (version, composition.clone())
+                (version, composition.into_owned())
             }
             CompositionCreateOutcome::UnprocessableEntity { body } => {
                 return Err(upstream_refusal(
@@ -487,7 +487,7 @@ impl Ingest<'_> {
             quoted: inbound.quoted(),
         };
         let replaced = Box::pin(self.replaced(program, revision, sent)).await?;
-        let composition = &explicit(&replaced.composition);
+        let composition = &*explicit(&replaced.composition);
         let rm = strict_read(composition)?;
         Box::pin(self.write_subject(ehr_id, offered)).await?;
         let context = self.commit_context(commit::Change::Modification, composition)?;

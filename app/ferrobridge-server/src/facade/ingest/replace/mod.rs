@@ -352,7 +352,8 @@ impl Ingest<'_> {
         revision: &Revision<'_>,
         sent: Sent<'_>,
     ) -> Result<Replaced, Refused> {
-        let standing = implied(&canonical_of(revision.standing, sent.built)?);
+        let standing = canonical_of(revision.standing, sent.built)?;
+        let standing = implied(&standing).into_owned();
         let target = target_of(program, &standing, revision)?;
         super::several::refuse(program, &target, &standing)?;
         super::several::refuse_left_out(
@@ -455,7 +456,7 @@ impl Ingest<'_> {
         (standing, target): (&CanonicalComposition, &Entry),
         sent: Sent<'_>,
     ) -> Result<Option<Composition>, Refused> {
-        let standing = &implied(standing);
+        let standing = &*implied(standing);
         let mapped = Mapped::of(program.program());
         let named = identified(program, sent.built, target.item(standing))?;
         let sent = Sent {
