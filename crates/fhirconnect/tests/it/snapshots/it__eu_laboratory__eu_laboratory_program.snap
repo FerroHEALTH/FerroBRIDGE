@@ -101,6 +101,8 @@ program ferrobridge_eu_laboratory.context
                 fhir $resource.condition -> Specimen.condition complex writable
                 openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1]/items[at0097] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1,'Probenmaterial']/items[at0097]/value DV_CODED_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/probenmaterial]
                 derived CodeableConcept
+                fhirCondition not empty [] on fhir $resource.condition -> Specimen.condition complex writable (element)
+                  attribute fhir $resource.condition.coding.code -> Coding.code primitive writable
               mapping identifierOfSpecimen from CLUSTER.specimen.v1
                 fhir $resource.accessionIdentifier -> Specimen.accessionIdentifier complex writable
                 openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1]/items[at0001] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1,'Probenmaterial']/items[at0001]/value DV_IDENTIFIER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/probenmaterial]
@@ -2312,6 +2314,8 @@ program ferrobridge_eu_laboratory.context
                 openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1]/items[at0097] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1,'Probenmaterial']/items[at0097]/value DV_CODED_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/probenmaterial]
                 derived CodeableConcept
                 unidirectional openehr->fhir
+                fhirCondition not empty [] on fhir $resource.condition -> Specimen.condition complex writable (element)
+                  attribute fhir $resource.condition.coding.code -> Coding.code primitive writable
               mapping identifierOfSpecimen from CLUSTER.specimen.v1
                 fhir $resource.accessionIdentifier -> Specimen.accessionIdentifier complex writable
                 openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1]/items[at0001] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1,'Probenmaterial']/items[at0001]/value DV_IDENTIFIER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/probenmaterial]

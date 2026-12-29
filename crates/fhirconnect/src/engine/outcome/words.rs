@@ -132,13 +132,21 @@ impl fmt::Display for Loss {
                 ref system,
                 ref code,
                 ref warnings,
-            } => write!(
-                f,
-                "the mapping {mapping} took the display of {code} in {system} from an answer the terminology server sent with a warning: {}",
-                warnings.join("; ")
-            ),
+            } => display_warned(f, (mapping, system, code), &warnings.join("; ")),
         }
     }
+}
+
+/// Writes what [`Loss::DisplayWarned`] says of the `code` in `system` that `mapping` took.
+fn display_warned(
+    f: &mut fmt::Formatter<'_>,
+    (mapping, system, code): (&str, &str, &str),
+    warnings: &str,
+) -> fmt::Result {
+    write!(
+        f,
+        "the mapping {mapping} took the display of {code} in {system} from an answer the terminology server sent with a warning: {warnings}"
+    )
 }
 
 impl fmt::Display for SkipReason {

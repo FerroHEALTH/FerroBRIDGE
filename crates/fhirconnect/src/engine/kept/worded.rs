@@ -16,6 +16,7 @@ use super::contained;
 use super::covers;
 use super::local;
 use super::paths_of;
+use super::turned::Taken;
 use super::turned::taken;
 use crate::engine::arrival::Arrival;
 use crate::engine::outcome::Location;
@@ -36,15 +37,15 @@ pub fn in_words<'a>(
 }
 
 /// Returns the warning of [`in_words`] for each resource a run took whose words `arrived`
-/// says the composition holds.
+/// says the composition holds, and for each condition of a specimen in words that it does not hold.
 #[must_use]
 pub fn of_a_run<'a>(
     document: &'a Value,
     entry: &dyn Fn(&str) -> Option<(usize, &'a Value)>,
     arrived: &[Arrival],
 ) -> Vec<Warning> {
-    taken(document, entry, arrived)
-        .into_iter()
+    let taken = taken(document, entry, arrived);
+    let mut told: Vec<Warning> = (taken.iter())
         .filter_map(|one| {
             let of = |literal: &str| entry(literal).map(|(_, resource)| resource);
             let (path, loss, concept, through) = about(one.resource, &of)?;
@@ -55,17 +56,35 @@ pub fn of_a_run<'a>(
             if !is_in_words(concept) || !held.iter().any(|held| covers(below, held)) {
                 return None;
             }
-            let at = Location::default().with_fhir(path);
-            let kind = one.resource.get("resourceType").and_then(Value::as_str);
-            let id = one.resource.get("id").and_then(Value::as_str);
-            Some(Warning::new(
-                loss,
-                match kind.zip(id) {
-                    Some((kind, id)) => at.with_resource(format!("{kind}/{id}")),
-                    None => at,
-                },
-            ))
+            Some(Warning::new(loss, place(one.resource, path)))
         })
+        .collect();
+    told.extend(taken.iter().flat_map(|one| conditions(one, arrived)));
+    told
+}
+
+/// Returns `path`, an element of `resource`, as a place of it.
+fn place(resource: &Value, path: &str) -> Location {
+    let member = |name: &str| resource.get(name).and_then(Value::as_str);
+    let at = Location::default().with_fhir(path);
+    match member("resourceType").zip(member("id")) {
+        Some((kind, id)) => at.with_resource(format!("{kind}/{id}")),
+        None => at,
+    }
+}
+
+/// Returns the warning for each condition of the specimen `one` that is in words alone and of which
+/// `arrived` says nothing: the place of a condition can take a code alone.
+fn conditions(one: &Taken<'_>, arrived: &[Arrival]) -> Vec<Warning> {
+    let is_specimen = one.resource.get("resourceType").and_then(Value::as_str) == Some("Specimen");
+    let conditions = one.resource.get("condition").and_then(Value::as_array);
+    let conditions = conditions.filter(|_| is_specimen).unwrap_or_default();
+    let held = paths_of(arrived, one.reference.as_deref());
+    let paths = (0_usize..).map(|index| format!("Specimen.condition[{index}]"));
+    let lost = paths.zip(conditions).filter(|(path, condition)| {
+        is_in_words(condition) && !held.iter().any(|held| covers(path, held))
+    });
+    lost.map(|(path, _)| Warning::new(Loss::NotStored, place(one.resource, &path)))
         .collect()
 }
 
@@ -192,6 +211,25 @@ mod tests {
                     assert!(said.contains("stored in words alone"), "{said}");
                     assert!(!said.contains("synthetic"), "a value is told: {said}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_condition_of_a_specimen_in_words_is_told_when_the_run_left_it() {
+        let sent = read(
+            r#"{"resourceType":"Specimen","id":"s","condition":[{"text":"Synthetic"},
+                {"coding":[{"system":"urn:local","code":"1"}]}]}"#,
+        );
+        for (stored, count) in [
+            ("Specimen.condition[1]", 1),
+            ("Specimen.condition[0].text", 0),
+        ] {
+            let told = of_a_run(&sent, &|_| None, &[Arrival::of_own(stored)]);
+            assert_eq!(count, told.len(), "{stored}: {told:?}");
+            for warning in told {
+                assert_eq!(Some("Specimen.condition[0]"), warning.location().fhir());
+                assert_eq!(Some("Specimen/s"), warning.location().resource());
             }
         }
     }

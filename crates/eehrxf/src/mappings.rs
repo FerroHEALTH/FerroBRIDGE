@@ -443,6 +443,8 @@ pub const LABORATORY: Project = Project {
         "Observation.effectiveInstant",
         "Observation.value",
         "Observation.referenceRange",
+        // The place of a condition takes a code, so one in words alone is not stored (#3732).
+        "Specimen.condition",
     ],
     followed: &[],
     left_out: &[],
