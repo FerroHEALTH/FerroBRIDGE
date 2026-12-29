@@ -17,12 +17,16 @@ use crate::receive::reference::Entry;
 use crate::receive::reference::Target;
 use crate::receive::reference::resolve_in;
 
-/// The words of the reference of an order to its medicine.
-const OF_A_MEDICINE: &str = "MedicationRequest.medication.display";
+/// The words of the reference of an order or a dispense to its medicine.
+const OF_A_MEDICINE: [&str; 2] = [
+    "MedicationRequest.medication.display",
+    "MedicationDispense.medication.display",
+];
 
 /// Whether `path` is the words of a reference that the comment shows with their value.
 pub(super) fn is_shown(path: &str) -> bool {
-    path == OF_A_MEDICINE || (path.starts_with("Encounter.location") && path.ends_with(".display"))
+    OF_A_MEDICINE.contains(&path)
+        || (path.starts_with("Encounter.location") && path.ends_with(".display"))
 }
 
 /// Returns a line for each medicine and each ward of `entries` that its sender has other words
@@ -31,7 +35,7 @@ pub(super) fn shown(entries: &[Entry<'_>], is_stored: &dyn Fn(usize) -> bool) ->
     let mut lines = Vec::new();
     for (holder, entry) in entries.iter().enumerate().filter(|(at, _)| is_stored(*at)) {
         match entry.resource.zip(entry.resource_type()) {
-            Some((order, "MedicationRequest")) => {
+            Some((order, "MedicationRequest" | "MedicationDispense")) => {
                 lines.extend(of_the_medicine(order, entries, holder));
             }
             Some((stay, "Encounter")) => lines.extend(of_the_wards(stay, entries, holder)),

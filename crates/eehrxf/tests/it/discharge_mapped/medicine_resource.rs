@@ -314,12 +314,21 @@ fn a_code_without_words_has_the_name_its_sender_gives() -> Result<(), Box<dyn Er
 #[test]
 fn every_medicine_the_guides_publish_has_its_name_in_the_order() -> Result<(), Box<dyn Error>> {
     let mut seen = Vec::new();
-    for package in [crate::support::hdr_package(), crate::support::mpd_package()] {
+    for (package, is_hdr) in [
+        (crate::support::hdr_package(), true),
+        (crate::support::mpd_package(), false),
+    ] {
         for (file, text) in crate::official::examples(package, "Medication-")? {
             let mut published: Value = serde_json::from_str(&text)?;
             let (_, name) = (PUBLISHED.iter())
                 .find(|(one, _)| *one == file)
                 .ok_or_else(|| format!("{file} is not listed"))?;
+            // HDR publishes the branded one with its Estonian product name.
+            let name = if is_hdr && file == "Medication-01C-Cefuroxime1500Branded.json" {
+                &"Cefuroxime MIP 1500 mg, s\u{fc}ste-/infusioonilahuse pulber"
+            } else {
+                name
+            };
             for is_contained in [false, true] {
                 published["id"] = json!("inside");
                 let (reference, contained, beside) = if is_contained {
