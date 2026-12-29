@@ -126,7 +126,8 @@ maps it. Each lane then reads one output:
 | `family demo` | `ferrobridge-server` is built anew, or a file of the demo, of the HL7 v2 quickstart or of the image recipe changed |
 | `perf base` | a push to `main` that reaches `ferrobridge-server`: names the gate's base, the newest commit of `main` whose own push run passed the gate (`scripts/perf/last-measured.sh`, #2313). GitHub keeps one pending run per concurrency group and cancels the run it replaces, so many commits on `main` get no run of their own; measured from the last commit that passed, every change on `main` falls inside some push run's measurement, and a breach fails every later push until it is fixed. With no such run among the 50 newest the gate takes the previous release, and a failure to read the API fails `conclusion` |
 | `conformance` | a package `conformance.sh` runs is reached |
-| `e2e (containers N/3)` | one of `omop-cdm`, `ferrobridge-server`, `ferrobridge-term`, `ferrobridge-testkit` is reached; three shards run those of them that are |
+| `e2e (containers N/4)` | one of `omop-cdm`, `ferrobridge-server`, `ferrobridge-term`, `ferrobridge-testkit` is reached; four shards run those of them that are |
+| `e2e (every case in one shard)` | the e2e shards passed: `scripts/checks/e2e-parts.sh` holds the lists of cases they wrote to the whole of the lane, so none is left out and none runs twice (#3742) |
 | `rustfmt`, `cargo-deny`, `dependency-review` and every tier-1 job | always (`cargo-deny` because the advisory database moves without a change) |
 
 **The lanes that read the built server.** The performance gate, the callgrind
@@ -177,7 +178,7 @@ downloads it, and fails when it is not there.
 
 | Build | Built by | Run by |
 |---|---|---|
-| The test binaries of the container packages and of the corpus packages, one nextest archive | `build tests` | `e2e (containers N/3)`, `conformance` |
+| The test binaries of the container packages and of the corpus packages, one nextest archive | `build tests` | `e2e (containers N/4)`, `conformance` |
 | The release binary of the head | `perf / perf build (head)` | every attempt of the gate; on `main`, for seven days, also the base of a later run |
 | The callgrind binary | `perf / perf build (head)`, linked from the crates it just built | `perf / hot path instructions (callgrind)` |
 | The release binary of the base | the push run of `main` for that commit, or `perf / perf build (base)` when no such run holds it | every attempt of the gate |
@@ -315,11 +316,23 @@ tests, `omop-cdm`, `ferrobridge-server`, `ferrobridge-term`,
 (on a pull request, those of them the change reaches). For
 `ferrobridge-server` it is the only job that runs the suites, those that need
 no container included. The server's lanes
-cover the CDR client, the facade and the ETL. `build tests` archives the test binaries, and three
-shards, `e2e (containers 1/3)` to `3/3`, each run one part of that archive
-through nextest's `--partition count:N/3`, so every test runs in
-exactly one shard and each shard stays well inside its 30-minute budget. A
-shard uploads the patient summaries its summary and link suites served as
+cover the CDR client, the facade and the ETL. `build tests` archives the test binaries, and four
+shards, `e2e (containers 1/4)` to `4/4`, each run one part of that archive
+through nextest's `--partition count:N/4`. The partition deals the cases of a
+suite out one by one, so the families of slow cases are spread evenly over the
+shards. Each shard lists the cases of the lane and its own before it runs them,
+and `e2e (every case in one shard)` holds the parts to the whole. A part is to
+take less than 20 of the job's 30 minutes: one runner takes nearly twice as
+long as another for the same cases. The number of parts is the length of the
+matrix, so one more shard is one more number there.
+
+Most of a case is what it starts from: a CDR with a database of its own, and a
+shipped mapping set compiled against its templates. The crates that read and
+compile a set are therefore optimised in the `dev` profile (the root manifest),
+with their debug assertions and overflow checks, and a case that maps many
+documents through one set loads it once.
+
+A shard uploads the patient summaries its summary and link suites served as
 `eehrxf-documents-e2e-N`, and `fhir-validator` fails when no shard wrote one of
 the link suites. `build tests` runs the server's doctests and
 saves the shared `dev` build cache on `main`.

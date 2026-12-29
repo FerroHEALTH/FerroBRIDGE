@@ -66,8 +66,8 @@ pub(super) const PASSED_OVER: [(&str, &[usize], &str); 29] = [
     ),
     (
         "OBX",
-        &[16, 18, 23],
-        "Who and what made the result: one that differs from the one the report names is told by a check of its own",
+        &[18, 23],
+        "What made the result, and where: one that differs from the one the report names is told by a check of its own",
     ),
     (
         "OBX",
@@ -344,6 +344,33 @@ mod tests {
             // The set id numbers the segment.
             reasoned.extend(is_numbered(id).then_some(1));
             assert_eq!(reasoned, silent, "{id}");
+        }
+    }
+
+    /// Who is responsible for a result that got no node of its own is lost, unless they are the
+    /// author of the report.
+    #[test]
+    fn the_observer_of_a_result_is_told_unless_they_are_its_author() {
+        let message = "MSH|^~\\&|LAB|NORTHLAB|||20260925||ORU^R01|M-1|P|2.5.1\rOBX|1|NM|K^Potassium^L||5||||||F|||||OBS-1^Observer^Olga\r";
+        let lexed = lex(message, Charset::Ascii).expect("the message lexes");
+        let mut segments = lexed.message.segments().iter();
+        let segment = segments.find(|one| one.id() == "OBX").expect("the result");
+        for (observed, expected) in [(None, vec![Some(16)]), (Some(1), vec![])] {
+            let about = About {
+                observed: observed.into_iter().collect(),
+                ..About::default()
+            };
+            let asked = Asked {
+                segment,
+                sequence: 1,
+                about: &about,
+                arrived: &Arrived::default(),
+                is_dead: false,
+                absence: None,
+                specimens: Vec::new(),
+            };
+            let told: Vec<Option<usize>> = asked.missing().iter().map(|(_, at)| at.field).collect();
+            assert_eq!(expected, told);
         }
     }
 

@@ -473,7 +473,7 @@ pub(super) const CASES: &[Case] = &[
     // old booklet has no lot.
     Case {
         name: "vaccination-history",
-        answer: "AA",
+        answer: "AA W@RXA-10 W@RXA[2]-10",
         record: &[
             "2020-03-16 Dose administered: DTaP, Historical information - source unspecified",
             "2020-05-18 Dose administered: DTaP, Historical information - source unspecified",
@@ -484,7 +484,7 @@ pub(super) const CASES: &[Case] = &[
     // NOTE: HL7 v2.3.1 §4.8.1: ORC is optional in a VXU^V04, and nobody signs an old booklet.
     Case {
         name: "vaccination-history-alone",
-        answer: "AA",
+        answer: "AA W@RXA-10",
         record: &["2011-03-16 Dose administered: MMR, Historical information"],
         person: "",
     },

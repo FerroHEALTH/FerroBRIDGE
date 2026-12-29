@@ -273,7 +273,12 @@ impl Ingest<'_> {
             Err(refused) if refused.cause() == Some(Cause::NothingMapped) => Vec::new(),
             Err(refused) => return Err(refused),
         };
-        nodes::mark_each(self.store, provenance, entries, &mut partition.mapped)?;
+        nodes::mark_each(
+            self.store,
+            provenance,
+            (entries, &self.attributions),
+            &mut partition.mapped,
+        )?;
         let _claim = self
             .claims
             .claim(claim_keys(&sources))

@@ -183,7 +183,7 @@ pub(super) fn step_id(node: &Json) -> &str {
 /// Returns what of `path` stands below the node `at`, both by node id, `None` for a path that
 /// does not lead there. An archetype can stand with its release in one and without it in the
 /// other.
-pub(super) fn rest_of<'p>(path: &'p str, at: &str) -> Option<&'p str> {
+pub(in crate::facade::ingest::replace) fn rest_of<'p>(path: &'p str, at: &str) -> Option<&'p str> {
     let mut rest = path;
     for wanted in at.split('/').skip(1) {
         let step = rest.strip_prefix('/')?;

@@ -463,6 +463,18 @@ pub const IDENTITIES: &[(&str, &str)] = &[
 /// governs reading it: our own design.
 pub const VALIDITIES: &[(&str, &str)] = &[("CONTACT", "time_validity")];
 
+/// The party that handled a node in the system it came from, which a mapping reads out of openEHR
+/// although no template node holds it.
+///
+/// `FEEDER_AUDIT_DETAILS.provider` names "Optional provider(s) who created, committed, forwarded
+/// or otherwise handled the item" (RM Common IM), and any `LOCATABLE` can have the audit, so one
+/// result of a report can say who reported it. A run writes no such audit: whoever hands the
+/// content over does. No specification governs reading it: our own design.
+pub const HANDLERS: &[(&str, &str)] = &[(
+    "LOCATABLE",
+    "feeder_audit/originating_system_audit/provider",
+)];
+
 /// Returns the FLAT family a tail of [`carried::Carried::Family`] below an
 /// `owner` node is written under, `None` when no FLAT key names the attribute.
 #[must_use]

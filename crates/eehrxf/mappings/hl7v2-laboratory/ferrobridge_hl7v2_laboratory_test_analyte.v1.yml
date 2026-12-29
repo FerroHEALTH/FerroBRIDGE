@@ -366,6 +366,33 @@ mappings:
                     fhir:
                       - path: "system"
                         value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+        # The words of a range are those of the whole result (the row `rangeOfSeveral`). The limits of
+        # one without words stand with the value they are of.
+        - name: "furtherLimits"
+          with:
+            fhir: "value.as(Quantity)"
+            openehr: "$openehrRoot"
+            type: "NONE"
+          followedBy:
+            mappings:
+              - name: "limits"
+                with:
+                  fhir: "$resource.component.referenceRange"
+                  openehr: "$openehrRoot"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "items[at0003 and name/value='Reference range']"
+                  operator: "empty"
+                followedBy:
+                  mappings:
+                    - name: "low"
+                      with:
+                        fhir: "low"
+                        openehr: "value/normal_range/lower"
+                    - name: "high"
+                      with:
+                        fhir: "high"
+                        openehr: "value/normal_range/upper"
         - name: "furtherRange"
           unidirectional: "fhir->openehr"
           with:
@@ -687,6 +714,15 @@ mappings:
                   fhir: "$fhirRoot"
                   openehr: "$openehrRoot"
                 slotArchetype: "CLUSTER.device.v1"
+
+  # NOTE: v2-to-FHIR maps OBX-16 to `Observation.performer`. RM Common §FEEDER_AUDIT_DETAILS:
+  # `provider` is who "created, committed, forwarded or otherwise handled the item". The HL7 v2 face
+  # writes it, since a composition has one composer and its results can have an observer each.
+  - name: "performer"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.performer"
+      openehr: "$archetype/feeder_audit/originating_system_audit/provider"
 
   # NOTE: the archetype on at0005: "The values have been specifically chosen to match those in the
   # HL7 FHIR Diagnostic report". R4 observation-status `preliminary` is "an initial or interim

@@ -123,6 +123,22 @@ impl<T> Outcome<T> {
         self
     }
 
+    /// Returns this outcome with `value`, in which a caller stored the element `path` of the
+    /// resource behind `reference` for each of `elements`: something of a resource no mapping
+    /// writes. No specification governs this: our own design.
+    #[must_use]
+    pub fn completed(
+        mut self,
+        value: T,
+        elements: impl IntoIterator<Item = (String, String)>,
+    ) -> Self {
+        self.value = value;
+        let elements = elements.into_iter();
+        self.arrived
+            .extend(elements.map(|(reference, path)| Arrival::of_another(&reference, &path)));
+        self
+    }
+
     /// Returns the FHIR elements a value of the composition came from, in the
     /// order the run read them.
     ///
@@ -612,6 +628,12 @@ pub enum Loss {
         /// The names of the elements.
         about: String,
     },
+    /// The performer of a result that an update changes, who stood with it before.
+    ChangedResult {
+        /// Whether the update sends that performer back, so they stand with the result as it is
+        /// now. The record names nobody for it otherwise.
+        is_sent: bool,
+    },
     /// The day an illness ended, which the record holds beside words, stays beside a new status
     /// that ends it, the element the loss is located at. The words can say that it came back.
     DayKept,
@@ -669,6 +691,7 @@ impl Loss {
     pub fn no_longer_held(&self) -> Option<&str> {
         match *self {
             Self::LeftOut { ref about } | Self::LeftBehind { ref about } => Some(about),
+            Self::ChangedResult { is_sent: false } => Some("observer of a changed result"),
             _ => self.taken_out(),
         }
     }

@@ -64,7 +64,6 @@ pub struct Arrival {
 
 impl Arrival {
     /// Returns the arrival of the element at `path` of the mapped resource.
-    #[cfg(test)]
     pub(crate) fn of_own(path: &str) -> Self {
         Self {
             reference: None,
@@ -75,7 +74,6 @@ impl Arrival {
 
     /// Returns the arrival of the element at `path` of the resource the run reached through
     /// `reference`.
-    #[cfg(test)]
     pub(crate) fn of_another(reference: &str, path: &str) -> Self {
         Self {
             reference: Some(reference.to_owned()),

@@ -32,6 +32,7 @@ mod local_values;
 mod merged;
 pub(super) mod moved;
 mod none;
+mod observers;
 mod partly;
 mod pending;
 mod remarked;
@@ -51,7 +52,7 @@ use std::sync::Arc;
 
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
-use ferrobridge_server::facade::{Facade, Settings, programs};
+use ferrobridge_server::facade::{Facade, Settings, programs, search};
 use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::store::{MemoryStore, Store};
@@ -268,16 +269,28 @@ impl Laboratory {
         map: Arc<dyn Store>,
         failures: Option<Arc<Queue>>,
     ) -> Result<Option<Self>, Box<dyn Error>> {
+        Self::open_on(TEMPLATE, ehr_policy, map, failures).await
+    }
+
+    /// Starts what [`Laboratory::open_with`] starts, over a CDR that holds `template` in the
+    /// place of the shipped one.
+    async fn open_on(
+        template: &str,
+        ehr_policy: Policy,
+        map: Arc<dyn Store>,
+        failures: Option<Arc<Queue>>,
+    ) -> Result<Option<Self>, Box<dyn Error>> {
         if !containers::e2e_enabled() {
             return Ok(None);
         }
         let cdr = containers::cdr().await?;
-        crate::facade_e2e::upload_published(cdr.base_url(), TEMPLATE).await?;
+        crate::facade_e2e::upload_published(cdr.base_url(), template).await?;
         let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
         let set = programs::read_set(std::path::Path::new(MAPPING))?;
         let templates =
             programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
         let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
+        let catalog = search::load(std::path::Path::new(MAPPING), &compiled)?;
         let (pix, subject) = crate::support::per_identifier(&[]).await;
         let (names, term) = super::terminology_stub().await;
         let facade = Facade::new(
@@ -295,7 +308,11 @@ impl Laboratory {
                 custodian: crate::facade::custodian(),
             },
         );
-        let facade = Arc::new(facade.with_translator(Translator::new(Some(term))));
+        let facade = Arc::new(
+            facade
+                .with_translator(Translator::new(Some(term)))
+                .with_search(catalog, search::Limits::default()),
+        );
         let (serving, source) = Self::serve(Arc::clone(&facade), failures).await?;
         Ok(Some(Self {
             cdr,

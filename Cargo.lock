@@ -2043,6 +2043,7 @@ dependencies = [
  "quick-xml",
  "rcgen",
  "reqwest",
+ "rust_decimal",
  "rustls",
  "schemars 1.2.3",
  "secrecy",

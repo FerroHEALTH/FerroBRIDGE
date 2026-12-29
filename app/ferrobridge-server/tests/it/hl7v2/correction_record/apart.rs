@@ -292,7 +292,8 @@ async fn what_the_mapping_stores_nowhere_is_told_to_the_sender() -> Result<(), B
     };
     laboratory.accepted(POTASSIUM_ALONE).await?;
     let before = laboratory.report().await?;
-    let observed = ending("||OBS-2^Synthetic^Olive");
+    // HL7 v2.5.1 §7.4.2.15: who produced the result, which the record has no place for.
+    let observed = ending("|LAB-2^Synthetic producer^L");
     let ack = laboratory
         .accepted_edited(AGAIN, &[(END, &observed)])
         .await?;

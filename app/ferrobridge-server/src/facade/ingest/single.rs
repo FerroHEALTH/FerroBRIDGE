@@ -47,6 +47,7 @@ use super::linked::with_committed;
 use super::order::identified;
 use super::order::just_written;
 use super::pairing::same_content;
+use super::providers::explicit;
 use super::reconcile::one_composition;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
@@ -357,6 +358,7 @@ impl Ingest<'_> {
         offered: &[SubjectIdentifier],
     ) -> Result<Written, Refused> {
         let composition = identified(program, &composition, None)?.unwrap_or(composition);
+        let composition = explicit(&composition);
         let rm = strict_read(&composition)?;
         Box::pin(self.write_subject(ehr_id, offered)).await?;
         let context = self.commit_context(commit::Change::Creation, &composition)?;
@@ -383,7 +385,7 @@ impl Ingest<'_> {
                     headers.etag.as_deref(),
                 )
                 .map_err(|error| cdr_refusal(&error))?;
-                (version, composition.clone())
+                (version, composition.into_owned())
             }
             CompositionCreateOutcome::UnprocessableEntity { body } => {
                 return Err(upstream_refusal(
@@ -485,7 +487,7 @@ impl Ingest<'_> {
             quoted: inbound.quoted(),
         };
         let replaced = Box::pin(self.replaced(program, revision, sent)).await?;
-        let composition = &replaced.composition;
+        let composition = &*explicit(&replaced.composition);
         let rm = strict_read(composition)?;
         Box::pin(self.write_subject(ehr_id, offered)).await?;
         let context = self.commit_context(commit::Change::Modification, composition)?;

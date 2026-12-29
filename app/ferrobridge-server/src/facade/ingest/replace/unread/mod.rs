@@ -76,11 +76,14 @@ use crate::facade::engine::entry::name_at;
 use crate::facade::engine::entry::nodes_at;
 use crate::facade::engine::entry::same;
 use crate::facade::ingest::Refused;
+use crate::facade::ingest::arrived::OBSERVER;
+use crate::facade::ingest::observers;
 use crate::facade::programs::Loaded;
 
 mod beyond;
 mod nodes;
 mod pairs;
+mod strengths;
 
 use beyond::beyond;
 use nodes::Lists;
@@ -89,7 +92,7 @@ use nodes::bare;
 use nodes::class;
 use nodes::general;
 use nodes::grouped;
-use nodes::rest_of;
+pub(super) use nodes::rest_of;
 use nodes::says_something;
 use nodes::spelled;
 use nodes::step_id;
@@ -116,6 +119,9 @@ const OF_THE_SUBJECT: [(&str, &str); 4] = [
     ("workflow_id", "workflow"),
     ("guideline_id", "guideline"),
 ];
+
+/// The member that says where an entry or a node came from.
+const AUDIT: &str = "feeder_audit";
 
 /// The member of an entry that lists who else took part.
 const OTHERS: &str = "other_participations";
@@ -243,6 +249,15 @@ pub(super) fn kept(
     merge.leave_out(&mut unread, (&item, &at), is_another);
     let every: Vec<&Unread> = unread.iter().collect();
     merge.node((stood, &mut item), &at, (every.as_slice(), 0))?;
+    if !is_another {
+        let system = sent.built.value().pointer(observers::SYSTEM);
+        observers::untouched(stood, &mut item, system);
+        let told = observers::told(stood, &item).into_iter();
+        merge.told.extend(told.map(|loss| {
+            let at = Location::default().with_fhir(OBSERVER);
+            Warning::new(loss, at)
+        }));
+    }
     if !is_whole {
         let gone = members(mapped, (stood, &mut item), (&at, is_another));
         merge.told.extend(gone.into_iter().map(|(name, about)| {
@@ -656,9 +671,34 @@ impl Merge<'_> {
         }
         added.sort_by_key(|&(place, _)| place);
         for (place, node) in added {
+            self.beside_several(sent, &node, list);
             sent.insert(place.min(sent.len()), node);
         }
         Ok(())
+    }
+
+    /// Gives each of `sent` that says the same element of the resource as `stays`, a node of the
+    /// list at `list`, the name of that one, when the template lets its own stand once and that of
+    /// `stays` repeat: it is one of several values now.
+    // NOTE: R4 `Observation` obs-7: a value may not stand beside a component with the code of the
+    // result, so a read gives both as components. The names are of the template.
+    fn beside_several(&self, sent: &mut [Json], stays: &Json, list: &str) {
+        let at = format!("{list}[{}]", step_id(stays));
+        let stands_once = |node: &Json| {
+            let name = node.pointer("/name/value").and_then(Json::as_str);
+            self.stands_once(&at, name)
+        };
+        if stays.get("value").is_none() || stands_once(stays) {
+            return;
+        }
+        for one in sent {
+            let is_beside = !self.is_alike(one, stays, &at)
+                && self.is_of_one_element(one, stays, &at)
+                && stands_once(one);
+            if is_beside {
+                *one = under_name_of(stays, one);
+            }
+        }
     }
 
     /// Adds `below` to what stays.
@@ -732,6 +772,24 @@ impl Siblings<'_, '_> {
     }
 }
 
+/// Takes out of the audit of `item`, the node at `at`, who is responsible for it, when a read shows
+/// them and the update did not send them back, and returns what is told of it.
+///
+/// They reported what stood there, and nobody stands for a value they did not report.
+fn without_the_handler(
+    mapped: &Mapped,
+    item: &mut serde_json::Map<String, Json>,
+    at: &str,
+    is_sent: bool,
+) -> Option<(&'static str, &'static str)> {
+    if is_sent || !mapped.shows_the_handler(at) {
+        return None;
+    }
+    let audit = item.get_mut(AUDIT)?.get_mut("originating_system_audit")?;
+    let provider = audit.as_object_mut()?.remove("provider");
+    provider.map(|_| (AUDIT, "who reported this result"))
+}
+
 /// Gives the entry `item` at `at` each of [`MEMBERS`] that `stood` has, that was not sent and
 /// that no row writes, and who else took part in a function no row writes.
 ///
@@ -750,6 +808,8 @@ fn members(
     let is_filled = Stated::of(stood).value() != stood;
     let held = is_filled.then(|| unrecorded(stood.clone()));
     let held = held.as_ref().unwrap_or(stood);
+    // What the update sent back as it was read stands there already.
+    let is_sent = item.contains_key(AUDIT);
     for name in MEMBERS {
         let member = held.get(name).filter(|member| !member.is_null());
         if let Some(member) = member
@@ -764,6 +824,7 @@ fn members(
             }
         }
     }
+    gone.extend(without_the_handler(mapped, item, at, is_sent));
     let others = |member: Option<&Json>| -> Vec<Json> {
         member.and_then(Json::as_array).cloned().unwrap_or_default()
     };

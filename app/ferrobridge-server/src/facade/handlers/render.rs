@@ -724,6 +724,8 @@ pub(crate) const fn loss_kind(loss: &Loss) -> &'static str {
         Loss::OfAnother { .. } => "of-another",
         Loss::Unseen { .. } => "unseen",
         Loss::StillHeld { .. } => "still-held",
+        Loss::ChangedResult { is_sent: true } => "observer-of-before",
+        Loss::ChangedResult { is_sent: false } => "without-observer",
         Loss::DayKept => "day-kept",
         Loss::QuoteChanged { .. } => "quote-changed",
         Loss::DisplayWarned { .. } => "display-warned",
