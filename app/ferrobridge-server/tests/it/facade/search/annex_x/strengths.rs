@@ -129,6 +129,21 @@ async fn a_medicine_that_gets_one_more_code_keeps_everything() -> Result<(), Box
     .await
 }
 
+/// A number is compared by what it says, so another way to write it, or a name that leaves it out,
+/// makes no other medicine.
+#[tokio::test]
+async fn a_strength_that_is_written_otherwise_keeps_everything() -> Result<(), Box<dyn Error>> {
+    for (stood, now) in [
+        ("Synthetol 0,5 mg", "Synthetol tablet 0.50 mg"),
+        ("Synthetol 1000 mg", "Synthetol tablet 1.000 mg"),
+        ("Synthetol", "Synthetol 500 mg"),
+    ] {
+        let code: &[(&str, &str)] = &[(OWN, "111000001")];
+        changed((stood, code), (now, code), true).await?;
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_medicine_whose_name_is_written_otherwise_keeps_everything() -> Result<(), Box<dyn Error>>
 {

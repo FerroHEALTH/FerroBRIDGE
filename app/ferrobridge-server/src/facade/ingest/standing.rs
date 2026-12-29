@@ -106,10 +106,11 @@ pub(super) fn compared(
     let is_stated = |one: &Stated<'_>| one.value().get(COMPOSER).is_some();
     let gives_way = is_stated(&stood) && !is_stated(&Stated::of(merged)) && !is_by_its_system(said);
     let names_nobody = told.value().get(COMPOSER).is_none() && is_by_its_system(said);
+    // Who reported a result of the message stands with that one.
     let author = told.value().get(COMPOSER);
+    let author = author.filter(|author| is_named_in(said, author));
     let said = leaves(said);
     let beside = |held: &Value| -> BTreeSet<String> {
-        // Who reported the results of the message stands with those.
         let is_held = author.is_some_and(|author| is_named_in(held, author));
         let held = leaves(held);
         said.iter()

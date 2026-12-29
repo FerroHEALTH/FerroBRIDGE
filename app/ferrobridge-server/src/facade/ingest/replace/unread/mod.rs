@@ -76,6 +76,7 @@ use crate::facade::engine::entry::name_at;
 use crate::facade::engine::entry::nodes_at;
 use crate::facade::engine::entry::same;
 use crate::facade::ingest::Refused;
+use crate::facade::ingest::arrived::OBSERVER;
 use crate::facade::ingest::observers;
 use crate::facade::programs::Loaded;
 
@@ -249,6 +250,11 @@ pub(super) fn kept(
     merge.node((stood, &mut item), &at, (every.as_slice(), 0))?;
     if !is_another {
         observers::untouched(stood, &mut item);
+        let told = observers::told(stood, &item).into_iter();
+        merge.told.extend(told.map(|loss| {
+            let at = Location::default().with_fhir(OBSERVER);
+            Warning::new(loss, at)
+        }));
     }
     if !is_whole {
         let gone = members(mapped, (stood, &mut item), (&at, is_another));

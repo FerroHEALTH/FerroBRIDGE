@@ -358,7 +358,20 @@ async fn a_result_an_update_does_not_touch_keeps_its_observer() -> Result<(), Bo
         for one in now.iter_mut().filter(|_| is_sent) {
             one["performer"] = performer.clone();
         }
-        let (committed, _) = updated_with(&composition, &now).await?;
+        let (committed, told) = updated_with(&composition, &now).await?;
+        let told = told.to_string();
+        for (words, is_said) in [
+            ("sends the performer who stood with it before", is_sent),
+            ("names nobody as its performer", !is_sent),
+        ] {
+            let count = told.matches(words).count();
+            assert_eq!(usize::from(is_said), count, "{words}: {told}");
+        }
+        assert!(!told.contains("Olga"), "no person is named: {told}");
+        assert!(
+            committed.to_string().contains("\"system_id\":\"LAB\""),
+            "the sodium still comes from there: {committed}"
+        );
         let mut held = Vec::new();
         for one in observations_of(&committed)? {
             let name = one["performer"][0]["display"].as_str().map(str::to_owned);
@@ -372,6 +385,60 @@ async fn a_result_an_update_does_not_touch_keeps_its_observer() -> Result<(), Bo
             ],
             held,
             "the new potassium has who the client names for it alone: {committed}"
+        );
+    }
+    Ok(())
+}
+
+/// Returns who provides the entry of results in `composition`, and who else took part in it.
+fn provided(composition: &Value) -> (Option<&str>, Vec<&str>) {
+    let mut entries = Vec::new();
+    nodes(
+        composition,
+        "openEHR-EHR-OBSERVATION.laboratory_test_result.v1",
+        &mut entries,
+    );
+    let entry = entries.first().map_or(&Value::Null, |entry| *entry);
+    let others = entry["other_participations"].as_array();
+    let others = others.into_iter().flatten();
+    (
+        entry["provider"]["name"].as_str(),
+        others
+            .filter_map(|one| one["performer"]["name"].as_str())
+            .collect(),
+    )
+}
+
+/// Two isolates can say the same and have been read by two people. Which is whose follows from
+/// their order alone, and where one is added nobody can tell any more (#3722).
+#[tokio::test]
+async fn results_that_say_the_same_keep_each_their_own_observer() -> Result<(), Box<dyn Error>> {
+    let of = |count: usize| {
+        let value = json!({"valueString": "E. coli"});
+        vec![result("600-7", "Synthetic isolate", value); count]
+    };
+    let mut composition = stored(&bundle(&of(2), json!({}), &[]))?;
+    observe(&mut composition);
+    let text = composition.to_string();
+    let second = text.rfind("Olga Observer").ok_or("the second observer")?;
+    let (before, after) = text.split_at(second);
+    let composition: Value =
+        serde_json::from_str(&format!("{before}{}", after.replacen("Olga", "Omar", 1)))?;
+    for (count, names, is_told) in [
+        (2, vec![Some("Olga Observer"), Some("Omar Observer")], false),
+        (3, vec![None; 3], true),
+    ] {
+        let (committed, told) = updated_with(&composition, &of(count)).await?;
+        let read = observations_of(&committed)?;
+        let named = read
+            .iter()
+            .map(|one| one["performer"][0]["display"].as_str());
+        assert_eq!(names, named.collect::<Vec<_>>(), "{committed}");
+        let told = told.to_string();
+        assert_eq!(
+            is_told,
+            told.contains("names nobody as its performer"),
+            "{told}"
         );
     }
     Ok(())
@@ -405,6 +472,17 @@ async fn a_performer_an_update_states_stands_with_its_result() -> Result<(), Box
     let (committed, told) = updated_with(&composition, &results).await?;
     let in_a_transaction = updated_in_a_transaction(&composition, &results).await?;
     for committed in [committed, in_a_transaction] {
+        // openEHR RM EHR IM, ENTRY.provider: the composer is assumed where it names nobody.
+        let (provider, others) = provided(&committed);
+        assert!(
+            provider.is_some_and(|name| !name.contains("Observer")),
+            "nobody reported both: {committed}"
+        );
+        assert_eq!(
+            vec!["Omar Observer", "Olga Observer"],
+            others,
+            "{committed}"
+        );
         let read = observations_of(&committed)?;
         let performers: Vec<&Value> = read.iter().map(|one| &one["performer"]).collect();
         assert_eq!(1, performers[0].as_array().map_or(0, Vec::len), "{read:?}");

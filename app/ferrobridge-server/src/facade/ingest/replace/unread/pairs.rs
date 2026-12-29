@@ -78,38 +78,83 @@ impl Part<'_> {
     }
 }
 
-/// What tells a thing from another one: its codes, or its words where it has none.
+/// One concept that a thing is told by: its codes and its words.
 #[derive(Debug, Default)]
-struct Named {
+struct Concept {
     /// The codes.
     codes: BTreeSet<String>,
     /// The words.
     words: BTreeSet<String>,
 }
 
-impl Named {
-    /// Whether `other` still names the same thing: one of the two has all the codes of the
-    /// other, or for one with no code, a name of `self` is among its words. `None` when `self`
-    /// names nothing.
+impl Concept {
+    /// Whether `other` can be this one medicine: one of the two has all the codes of the other, and
+    /// two that are named differently have no other numbers.
     ///
-    /// Two that each have a code of their own beside a shared one, such as that of a class of
-    /// medicines, are two things, and so are two of one code whose names differ in a number.
-    fn stands_in(&self, other: &Self) -> Option<bool> {
-        if !self.codes.is_empty() {
-            let (own, theirs) = (&self.codes, &other.codes);
-            let is_within = own.is_subset(theirs) || theirs.is_subset(own);
-            return Some(is_within && !theirs.is_empty() && !self.differs_in_a_number(other));
-        }
-        (!self.words.is_empty()).then(|| !self.words.is_disjoint(&other.words))
+    /// Two that each have a code of their own beside a shared one, such as that of their class, are
+    /// two medicines, and so are two strengths with one code.
+    fn is_one_medicine(&self, other: &Self) -> bool {
+        let is_within = self.codes.is_subset(&other.codes) || other.codes.is_subset(&self.codes);
+        is_within && !self.differs_in_a_number(other)
     }
 
-    /// Whether both have words, none of them the same, and the numbers in them differ, as those of
-    /// two strengths of a medicine do.
+    /// Whether both have words with numbers, none of them the same words, and the numbers differ, as
+    /// those of two strengths do.
     fn differs_in_a_number(&self, other: &Self) -> bool {
-        let is_worded = !self.words.is_empty() && !other.words.is_empty();
-        is_worded
+        let (own, theirs) = (numbers(&self.words), numbers(&other.words));
+        let is_in = |one: &Number, all: &[Number]| all.iter().any(|other| !one.is_disjoint(other));
+        let is_numbered = !own.is_empty() && !theirs.is_empty();
+        is_numbered
             && self.words.is_disjoint(&other.words)
-            && numbers(&self.words) != numbers(&other.words)
+            && !(own.iter().all(|one| is_in(one, &theirs))
+                && theirs.iter().all(|one| is_in(one, &own)))
+    }
+
+    /// Whether it says nothing.
+    fn is_empty(&self) -> bool {
+        self.codes.is_empty() && self.words.is_empty()
+    }
+
+    /// Adds the code of `text`, those of its term mappings, and its words.
+    fn take_text(&mut self, text: &Json) {
+        let mappings = text.get("mappings").and_then(Json::as_array);
+        let targets = mappings.into_iter().flatten();
+        let codes = std::iter::once(text.get("defining_code"))
+            .chain(targets.map(|mapping| mapping.get("target")))
+            .filter_map(|code| code?.get("code_string")?.as_str());
+        self.codes.extend(codes.map(str::to_owned));
+        self.words
+            .extend(text.get("value").and_then(Json::as_str).map(plain));
+    }
+}
+
+/// What tells a thing from another one: its codes, or its words where it has none, each with the
+/// concept that says it.
+#[derive(Debug, Default)]
+struct Named(Vec<Concept>);
+
+impl Named {
+    /// Whether `other` still names the same thing: a code of `self` is among its codes, or
+    /// for one with no code, its words are. `None` when `self` names nothing.
+    ///
+    /// Of a medicine (`is_medicine`), one coded concept has to stand as that medicine too
+    /// (`is_one_medicine`).
+    fn stands_in(&self, other: &Self, is_medicine: bool) -> Option<bool> {
+        let codes = |of: &Self| -> BTreeSet<String> {
+            of.0.iter().flat_map(|one| one.codes.clone()).collect()
+        };
+        let (own, theirs) = (codes(self), codes(other));
+        if own.is_empty() {
+            let has_words = self.0.iter().any(|one| !one.words.is_empty());
+            let is_said =
+                |one: &Concept| other.0.iter().any(|of| !one.words.is_disjoint(&of.words));
+            return has_words.then(|| self.0.iter().any(is_said));
+        }
+        let is_one = |one: &Concept| {
+            let mut others = other.0.iter().filter(|of| !of.codes.is_empty());
+            !one.codes.is_empty() && others.any(|of| one.is_one_medicine(of))
+        };
+        Some(!own.is_disjoint(&theirs) && (!is_medicine || self.0.iter().any(is_one)))
     }
 
     /// Returns what the element `value` of a resource names.
@@ -119,22 +164,33 @@ impl Named {
         named
     }
 
-    /// Adds what `value` names.
+    /// Adds each concept that `value` names. The codings of one `CodeableConcept` are one.
     fn take_element(&mut self, value: &Value) {
         match *value {
             Value::Object(ref members) => {
                 let text = |name: &str| members.get(name).and_then(Value::as_str);
+                let mut own = Concept::default();
                 // The code of a quantity is that of its unit.
                 if let (Some(code), None) = (text("code"), members.get("value")) {
                     let system = text("system").unwrap_or_default();
-                    self.codes.insert(format!("{system}|{code}"));
+                    own.codes.insert(format!("{system}|{code}"));
                 }
                 let words = ["text", "display", "description"];
-                self.words
+                own.words
                     .extend(words.into_iter().filter_map(text).map(plain));
-                for member in members.values() {
-                    self.take_element(member);
+                for (name, member) in members {
+                    let mut below = Self::default();
+                    below.take_element(member);
+                    if name == "coding" {
+                        for one in below.0 {
+                            own.codes.extend(one.codes);
+                            own.words.extend(one.words);
+                        }
+                    } else {
+                        self.0.append(&mut below.0);
+                    }
                 }
+                self.take(own);
             }
             Value::Array(ref items) => items.iter().for_each(|item| self.take_element(item)),
             _ => {}
@@ -153,16 +209,18 @@ impl Named {
         named
     }
 
-    /// Adds the code of `text`, those of its term mappings, and its words.
+    /// Adds the concept that `text` is.
     fn take_text(&mut self, text: &Json) {
-        let mappings = text.get("mappings").and_then(Json::as_array);
-        let targets = mappings.into_iter().flatten();
-        let codes = std::iter::once(text.get("defining_code"))
-            .chain(targets.map(|mapping| mapping.get("target")))
-            .filter_map(|code| code?.get("code_string")?.as_str());
-        self.codes.extend(codes.map(str::to_owned));
-        self.words
-            .extend(text.get("value").and_then(Json::as_str).map(plain));
+        let mut concept = Concept::default();
+        concept.take_text(text);
+        self.take(concept);
+    }
+
+    /// Adds `concept` when it says something.
+    fn take(&mut self, concept: Concept) {
+        if !concept.is_empty() {
+            self.0.push(concept);
+        }
     }
 }
 
@@ -204,11 +262,12 @@ fn take_texts(node: &Json, id: &str, found: &mut Members) {
 
 /// Whether `sent` names the same thing as `stood`: each member that names something in `stood`
 /// and that `sent` still has names it there too, so a route that two reactions share makes them
-/// no one reaction. `None` when there is no such member.
-fn stand_in(stood: &Members, sent: &Members) -> Option<bool> {
+/// no one reaction. `None` when there is no such member. For `is_medicine` see
+/// `Named::stands_in`.
+fn stand_in(stood: &Members, sent: &Members, is_medicine: bool) -> Option<bool> {
     let mut same = stood
         .iter()
-        .filter_map(|(name, one)| one.stands_in(sent.get(name)?))
+        .filter_map(|(name, one)| one.stands_in(sent.get(name)?, is_medicine))
         .peekable();
     same.peek()?;
     Some(same.all(|is_same| is_same))
@@ -222,14 +281,41 @@ fn plain(words: &str) -> String {
     Vec::from_iter(words.filter(|word| !word.is_empty())).join(" ")
 }
 
-/// Returns the numbers in `words`, as they are written.
-fn numbers(words: &BTreeSet<String>) -> BTreeSet<&str> {
+/// What a number that is written can say: the one value, or two where the sign in it can part the
+/// thousands as well as the decimals, such as `1.000`.
+type Number = BTreeSet<String>;
+
+/// Returns the numbers in `words`, by their value, so `0,5` and `0.50` are one.
+fn numbers(words: &BTreeSet<String>) -> Vec<Number> {
     let is_part = |one: char| one.is_ascii_digit() || ['.', ','].contains(&one);
     let parts = words
         .iter()
         .flat_map(|words| words.split(move |one| !is_part(one)));
     let parts = parts.map(|part| part.trim_matches(['.', ',']));
-    parts.filter(|part| !part.is_empty()).collect()
+    parts.filter(|part| !part.is_empty()).map(number).collect()
+}
+
+/// Returns what `written`, digits with a point or a comma between some, can say.
+fn number(written: &str) -> Number {
+    let value = |whole: &str, rest: &str| {
+        let digits = |part: &str| part.replace(['.', ','], "");
+        let whole = digits(whole);
+        let whole = Some(whole.trim_start_matches('0')).filter(|whole| !whole.is_empty());
+        format!("{}.{}", whole.unwrap_or("0"), rest.trim_end_matches('0'))
+    };
+    let mut groups = written.split(['.', ',']);
+    let first = groups.next().unwrap_or_default();
+    let mut groups = groups.peekable();
+    let is_grouped = groups.peek().is_some()
+        && !first.starts_with('0')
+        && first.len() <= 3
+        && groups.all(|group| group.len() == 3);
+    let grouped = is_grouped.then(|| value(written, ""));
+    let read = match written.rsplit_once(['.', ',']) {
+        Some((whole, rest)) => value(whole, rest),
+        None => value(written, ""),
+    };
+    grouped.into_iter().chain([read]).collect()
 }
 
 impl<'a> Merge<'a> {
@@ -337,20 +423,22 @@ impl<'a> Merge<'a> {
         if is_nameless || (is_alone && name.as_deref() == Some(TIME)) {
             return false;
         }
+        let is_medicine = self.is_of_a_medicine();
         let items = stood.item.zip(sent.item);
         let is_same = items
-            .and_then(|(read, sent)| stand_in(&members_of(read), &members_of(sent)))
+            .and_then(|(read, sent)| stand_in(&members_of(read), &members_of(sent), is_medicine))
             .or_else(|| {
                 let (stood, sent) = (&stood.node, &sent.node);
                 if let Some(name) = name.as_deref() {
-                    return Named::of_node(stood, name).stands_in(&Named::of_node(sent, name));
+                    let sent = Named::of_node(sent, name);
+                    return Named::of_node(stood, name).stands_in(&sent, is_medicine);
                 }
                 let [stood, sent] = [stood, sent].map(|node| {
                     let mut found = Members::new();
                     take_texts(&bare(node), "", &mut found);
                     found
                 });
-                stand_in(&stood, &sent)
+                stand_in(&stood, &sent, is_medicine)
             });
         is_same == Some(false)
     }
@@ -361,15 +449,28 @@ impl<'a> Merge<'a> {
         let Some(name) = self.naming(at) else {
             return false;
         };
+        let is_medicine = self.is_of_a_medicine();
         let element = self.element_at(&format!("{at}{name}"));
         let items = element.and_then(|element| {
             let said = |resource: &'a Value| member(resource, element).map(|(_, value)| value);
             said(self.read).zip(said(self.document))
         });
         let is_same = items
-            .and_then(|(read, sent)| Named::of_element(read).stands_in(&Named::of_element(sent)))
-            .or_else(|| Named::of_node(stood, &name).stands_in(&Named::of_node(item, &name)));
+            .and_then(|(read, sent)| {
+                Named::of_element(read).stands_in(&Named::of_element(sent), is_medicine)
+            })
+            .or_else(|| {
+                Named::of_node(stood, &name).stands_in(&Named::of_node(item, &name), is_medicine)
+            });
         is_same == Some(false)
+    }
+
+    /// Whether the resource is about a medicine: an order, a use or a dose of one, or a vaccination.
+    ///
+    /// Its strength makes it another one, and codes of a class name many. A diagnosis or a reaction
+    /// whose code or words are corrected is still that one while a code of it stands.
+    fn is_of_a_medicine(&self) -> bool {
+        self.kind.starts_with("Medication") || self.kind == "Immunization"
     }
 
     /// Returns the element of the resource that alone stands for the node at `at` with all
@@ -507,7 +608,7 @@ mod tests {
     use serde_json::{Value as Json, json};
 
     use super::super::nodes::Lists;
-    use super::{plain, written_from};
+    use super::{Named, plain, written_from};
 
     /// The node of an analyte that holds its elements.
     const ANALYTE: &str = "/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]";
@@ -569,6 +670,52 @@ mod tests {
             };
             assert_eq!(is_filled, lists.is_filled(is_range), "{sent:?}");
         }
+    }
+
+    /// What a medicine with the codes `codes` and the words `words` is named.
+    fn medicine(words: &str, codes: &[&str]) -> Named {
+        let targets: Vec<Json> = codes
+            .iter()
+            .skip(1)
+            .map(|code| json!({"target": {"code_string": code}}))
+            .collect();
+        let mut named = Named::default();
+        named.take_text(&json!({"value": words, "mappings": targets,
+            "defining_code": codes.first().map(|code| json!({"code_string": code}))}));
+        named
+    }
+
+    #[test]
+    fn a_strength_is_told_by_its_number_and_not_by_how_it_is_written() {
+        for (one, other, is_one) in [
+            ("Synthetol 0,5 mg", "Synthetol tablet 0.50 mg", true),
+            ("Synthetol 1000 mg", "Synthetol tablet 1.000 mg", true),
+            ("Synthetol 1,000.5 mg", "Synthetol tablet 1000,5 mg", true),
+            ("Synthetol", "Synthetol 500 mg", true),
+            ("Synthetol type 2", "Synthetol type II", true),
+            ("Synthetol 0.125 mg", "Synthetol 125 mg", false),
+            ("Synthetol 0.5 mg", "Synthetol 5 mg", false),
+            ("Synthetol 50 mg", "Synthetol 100 mg", false),
+        ] {
+            let [first, second] = [one, other].map(|words| medicine(words, &["X01"]));
+            assert_eq!(
+                Some(is_one),
+                first.stands_in(&second, true),
+                "{one}, {other}"
+            );
+            assert_eq!(
+                Some(true),
+                first.stands_in(&second, false),
+                "{one}, {other}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_shared_code_beside_a_code_of_each_makes_two_medicines_alone() {
+        let [first, second] = ["A", "B"].map(|own| medicine("Synthetol", &[own, "X01"]));
+        assert_eq!(Some(false), first.stands_in(&second, true));
+        assert_eq!(Some(true), first.stands_in(&second, false));
     }
 
     #[test]

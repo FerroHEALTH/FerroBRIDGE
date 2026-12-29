@@ -15,7 +15,7 @@
     reason = "a composition is edited as the canonical JSON it is committed in"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fhir_types::codec::{Json, Path, Value as FhirValue};
 use fhir_types::r4::reference::Reference;
@@ -23,7 +23,7 @@ use fhirconnect::engine::family::party_identified;
 use fhirconnect::engine::lens::Lens;
 use fhirconnect::engine::lens::party::PartyLens;
 use fhirconnect::engine::origin::Party;
-use fhirconnect::engine::outcome::Outcome;
+use fhirconnect::engine::outcome::{Loss, Outcome};
 use fhirconnect::engine::seam::ReferenceSource;
 use fhirconnect::resolve::program::binding::ResourceType;
 use openehr_its::json::to_canonical_value;
@@ -34,7 +34,7 @@ use serde_json::{Map, Value, json};
 use super::Refused;
 use super::arrived::OBSERVER;
 use super::binding::{canonical_of, strict_read};
-use super::files::said_before;
+use super::files::{follows, said_before};
 use super::nodes::{RESULT, uid};
 use super::replace::shows_observers;
 use crate::facade::programs::Loaded;
@@ -170,21 +170,33 @@ pub(super) fn observer_of(members: &Map<String, Value>) -> Option<&Value> {
     audit.pointer(PROVIDER).filter(|party| !party.is_null())
 }
 
-/// Whether a node below `value` names `party` as its observer, by the name and the numbers.
-pub(super) fn is_named_in(value: &Value, party: &Value) -> bool {
+/// Returns each observer that a node below `value` names, in their order.
+pub(super) fn named_below(value: &Value) -> Vec<&Value> {
     match value {
         Value::Object(members) => {
-            let is_same = |observer: &Value| {
-                let numbers = |of: &Value| of.get("identifiers").cloned().unwrap_or_default();
-                observer.get("name") == party.get("name")
-                    && (numbers(party).is_null() || numbers(observer) == numbers(party))
-            };
-            observer_of(members).is_some_and(is_same)
-                || members.values().any(|member| is_named_in(member, party))
+            let own = observer_of(members).into_iter();
+            own.chain(members.values().flat_map(named_below)).collect()
         }
-        Value::Array(items) => items.iter().any(|item| is_named_in(item, party)),
-        _ => false,
+        Value::Array(items) => items.iter().flat_map(named_below).collect(),
+        _ => Vec::new(),
     }
+}
+
+/// Whether `one` and `other` are one party, by the name and the numbers.
+pub(super) fn is_party(one: &Value, other: &Value) -> bool {
+    let of = |party: &Value, member: &str| party.get(member).cloned().unwrap_or_default();
+    ["name", "identifiers"]
+        .iter()
+        .all(|member| of(one, member) == of(other, member))
+}
+
+/// Whether a node below `value` names `party` as its observer, by the name and, where `party` has
+/// some, the numbers.
+pub(super) fn is_named_in(value: &Value, party: &Value) -> bool {
+    let has_numbers = party.get("identifiers").is_some_and(|held| !held.is_null());
+    named_below(value).into_iter().any(|observer| {
+        is_party(observer, party) || (!has_numbers && observer.get("name") == party.get("name"))
+    })
 }
 
 /// Returns `next`, the version a message makes after `before`, with the observer of each result
@@ -229,20 +241,18 @@ pub(super) fn kept(
 }
 
 /// Gives each result in `item`, an entry as an update sends it, the observer it has in `stood`, the
-/// same entry as it stands, when it says what it said and names nobody.
+/// same entry as it stands, when it says what it said and names nobody or that same one.
 ///
-/// The client did not touch that result, so who reported it still did.
+/// The client did not touch that result, so who reported it still did, in the system it came from.
 pub(super) fn untouched(stood: &Value, item: &mut Value) {
     let audits: Vec<(String, Value)> = said_before(stood, item)
         .into_iter()
-        .filter(|(node, _)| {
-            node.as_object()
-                .is_some_and(|node| observer_of(node).is_none())
-        })
         .filter_map(|(node, held)| {
-            let held = held
-                .as_object()
-                .filter(|held| observer_of(held).is_some())?;
+            let (held, own) = (held.as_object()?, observer_of(node.as_object()?));
+            let observer = observer_of(held)?;
+            if own.is_some_and(|own| !is_party(own, observer)) {
+                return None;
+            }
             Some((pointer_to(item, node)?, held.get(AUDIT)?.clone()))
         })
         .collect();
@@ -251,6 +261,22 @@ pub(super) fn untouched(stood: &Value, item: &mut Value) {
             node.insert(String::from(AUDIT), audit);
         }
     }
+}
+
+/// Returns what is told of the observers of `item`, an entry as an update leaves it, where `stood`
+/// is the same entry as it stood: once that a changed result names nobody where it had somebody,
+/// and once that it names who stood with the value before.
+pub(super) fn told(stood: &Value, item: &Value) -> BTreeSet<Loss> {
+    let names = |node: &Value| node.as_object().and_then(observer_of).cloned();
+    let of = |(now, before, is_changed): (&Value, &Value, bool)| {
+        let before = names(before)?;
+        match names(now) {
+            None => Some(Loss::ChangedResult { is_sent: false }),
+            Some(now) => (is_changed && is_party(&now, &before))
+                .then_some(Loss::ChangedResult { is_sent: true }),
+        }
+    };
+    follows(stood, item).into_iter().filter_map(of).collect()
 }
 
 /// Returns the JSON pointer of `node`, a value in `within`.

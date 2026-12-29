@@ -9,6 +9,8 @@
 
 use std::error::Error;
 
+use serde_json::Value;
+
 use super::{DANA, EVA, OMAR, observers, request};
 use crate::hl7v2::reports::answered;
 use crate::hl7v2::segments;
@@ -20,15 +22,33 @@ fn line(kind: &str, (code, id, value): (&str, &str, &str), observer: &str) -> St
     )
 }
 
-/// Sends `results` and returns the answer and the name of each observer in the one report.
-async fn named(results: &[String]) -> Result<(String, Vec<String>), Box<dyn Error>> {
+/// Whether a node below `value` that names `observer` says `words`.
+fn says(value: &Value, observer: &str, words: &str) -> bool {
+    let own = value.pointer("/feeder_audit/originating_system_audit/provider/name");
+    if own.and_then(Value::as_str) == Some(observer) {
+        return value.to_string().contains(words);
+    }
+    match value {
+        Value::Object(members) => members.values().any(|one| says(one, observer, words)),
+        Value::Array(items) => items.iter().any(|one| says(one, observer, words)),
+        _ => false,
+    }
+}
+
+/// Sends `results` and returns the answer and the one report.
+async fn reported(results: &[String]) -> Result<(String, Value), Box<dyn Error>> {
     let mut orders = vec![request("FILLED-1", DANA)];
     orders.extend_from_slice(results);
-    let (ack, reports) = answered(&orders).await?;
-    let [report] = reports.as_slice() else {
-        return Err(format!("{} reports, not one", reports.len()).into());
-    };
-    let names = observers(report)
+    let (ack, mut reports) = answered(&orders).await?;
+    let report = reports.pop().ok_or("a report")?;
+    assert!(reports.is_empty(), "one report: {reports:?}");
+    Ok((ack, report))
+}
+
+/// Sends `results` and returns the answer and the name of each observer in the one report.
+async fn named(results: &[String]) -> Result<(String, Vec<String>), Box<dyn Error>> {
+    let (ack, report) = reported(results).await?;
+    let names = observers(&report)
         .iter()
         .filter_map(|one| Some(one["name"].as_str()?.to_owned()))
         .collect();
@@ -62,19 +82,26 @@ async fn each_organism_and_each_antibiotic_names_its_own_observer() -> Result<()
 #[tokio::test]
 async fn a_text_of_two_observers_keeps_both() -> Result<(), Box<dyn Error>> {
     let text = |words, observer| line("TX", ("8251-1", "", words), observer);
-    let (ack, names) = named(&[
+    let (ack, report) = reported(&[
         text("The first line of one text", OMAR),
         text("The second line of one text", OMAR),
         text("The words of somebody else", EVA),
     ])
     .await?;
-    assert!(
-        names.contains(&String::from("Omar Observer")),
-        "{names:?}: {ack}"
-    );
-    assert!(
-        names.contains(&String::from("Eva Observer")),
-        "{names:?}: {ack}"
-    );
+    for (observer, own, other) in [
+        (
+            "Omar Observer",
+            "The second line of one text",
+            "somebody else",
+        ),
+        (
+            "Eva Observer",
+            "The words of somebody else",
+            "line of one text",
+        ),
+    ] {
+        assert!(says(&report, observer, own), "{observer}: {ack}: {report}");
+        assert!(!says(&report, observer, other), "{observer}: {report}");
+    }
     Ok(())
 }

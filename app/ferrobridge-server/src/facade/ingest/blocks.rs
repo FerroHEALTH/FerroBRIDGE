@@ -224,7 +224,7 @@ fn value_of<'v>(node: &'v Value, id: &str) -> Option<&'v Value> {
 
 /// Returns what tells the test of the result `node`: its code with the system of it, whatever the
 /// laboratory calls it, and its words only without one.
-fn test_of(node: &Value) -> Option<[&str; 2]> {
+pub(super) fn test_of(node: &Value) -> Option<[&str; 2]> {
     let test = value_of(node, NAME)?;
     let said = |at: &str| test.pointer(at)?.as_str();
     let code = said("/defining_code/terminology_id/value").zip(said("/defining_code/code_string"));

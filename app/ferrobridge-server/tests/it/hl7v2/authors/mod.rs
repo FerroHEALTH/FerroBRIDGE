@@ -529,8 +529,15 @@ async fn a_report_that_names_nobody_reads_as_having_no_author() -> Result<(), Bo
     );
     let mut shown = Vec::new();
     let first = reports.first().ok_or("the first report")?;
-    performers(&json!(read_back(first)?), &mut shown);
+    let read = json!(read_back(first)?);
+    performers(&read, &mut shown);
     assert_eq!(vec!["Omar Observer"], shown, "the other report has its own");
+    for shown in ["Practitioner", "resultsInterpreter"] {
+        assert!(
+            !read.to_string().contains(shown),
+            "a read shows no {shown}: {read}"
+        );
+    }
     let unnamed = reports.last().ok_or("the second report")?;
     let read = json!(read_back(unnamed)?).to_string();
     for shown in ["Practitioner", "performer", "resultsInterpreter"] {

@@ -34,6 +34,7 @@ mod observers;
 pub(crate) mod order;
 mod pairing;
 mod plan;
+mod providers;
 mod reconcile;
 pub(crate) mod refusal;
 pub mod remarks;

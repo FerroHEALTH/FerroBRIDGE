@@ -535,6 +535,70 @@ async fn a_diagnosis_in_words_is_the_same_one_in_other_capitals_and_punctuation(
     Ok(())
 }
 
+/// A code that is corrected beside one that stands, or another spelling of the name, makes no other
+/// diagnosis: that two of one class are two is a rule for medicines (#3728).
+#[tokio::test]
+async fn a_diagnosis_of_which_the_name_or_one_code_is_corrected_is_the_same_one()
+-> Result<(), Box<dyn Error>> {
+    let cause = [element("at0078", &text("Invented cause"))];
+    let coded = |icd: &str, words: &str| {
+        let icd = json!({ "system": "http://hl7.org/fhir/sid/icd-10", "code": icd });
+        let mut code = concept("44054006");
+        code["coding"][1] = icd;
+        code["text"] = json!(words);
+        code
+    };
+    let stood = coded("E10", "Diabetes type 2");
+    for now in [
+        coded("E10", "Diabetes type II"),
+        coded("E10", "Diabetes mellitus"),
+        coded("E11", "Diabetes type 2"),
+    ] {
+        let mut group = group_named("EHDSCondition")?;
+        group.resource["code"] = stood.clone();
+        let answered = sent(diagnosis_of(group, &cause, false).await?, |condition| {
+            condition["code"] = now.clone();
+        })
+        .await?;
+        let committed = answered.committed().await?.to_string();
+        assert!(committed.contains("Invented cause"), "{now}: {committed}");
+        tells_what_went(&answered, &[], "Condition.code");
+    }
+    Ok(())
+}
+
+/// A reaction is the same one while one of its symptoms stands, so what was said of it stays
+/// (#3728).
+#[tokio::test]
+async fn a_reaction_of_which_one_symptom_is_corrected_stays_certain() -> Result<(), Box<dyn Error>>
+{
+    let [urticaria, anaphylaxis, angioedema] = CODES;
+    let of = |codes: &[&str]| {
+        let symptoms: Vec<Value> = codes.iter().map(|code| concept(code)).collect();
+        json!({ "manifestation": symptoms, "severity": "mild" })
+    };
+    for (now, shown, is_certain) in [
+        (
+            vec![urticaria, anaphylaxis],
+            [urticaria, anaphylaxis].concat(),
+            true,
+        ),
+        (vec![urticaria], urticaria.to_owned(), true),
+        (vec![anaphylaxis], anaphylaxis.to_owned(), false),
+    ] {
+        let stood = allergy(&[(of(&[urticaria, angioedema]), true)]).await?;
+        let answered = sent(stood, |allergy| allergy["reaction"] = json!([of(&now)])).await?;
+        let mut committed = answered.committed().await?;
+        assert_eq!(
+            vec![(shown, is_certain)],
+            reactions(&mut committed, &CODES)?,
+            "{now:?}: {}",
+            answered.body()
+        );
+    }
+    Ok(())
+}
+
 /// Returns the resource a search gives of `stood`, with what it was found by.
 pub(super) async fn as_read(
     (harness, stood, group): (Harness, Value, Group),

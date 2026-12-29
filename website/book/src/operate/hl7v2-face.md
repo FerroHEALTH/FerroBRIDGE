@@ -960,17 +960,38 @@ node of each result holds its first responsible observer (OBX-16), with the numb
 `feeder_audit/originating_system_audit/provider`. A read over FHIR gives that person as
 `Observation.performer`. That the observer stands there is our own design.
 
-A viewer that knows openEHR alone shows the composer of the report, and need not show the audit of a
-result. In such a viewer the author of the report stands beside a value that somebody else reported.
+A viewer that knows openEHR alone need not show the audit of a result. The reference model says what it
+may take from an entry that names no provider: "Otherwise, Composition composer and other participants
+are assumed" (openEHR RM EHR IM, `ENTRY.provider`). So the entry of the results names its `provider`
+wherever the composer did not report all of them:
+
+- When every result names the same observer, and that is somebody else than the composer, that observer is
+  the provider.
+- When the results name several observers, or one of them names nobody, the provider is the laboratory
+  that performed the report (OBX-23), or else the system that sent it (MSH-3), by its name. Each observer
+  stands in `other_participations` with the function `observer`. The audit of each result says whose it
+  is.
+- When every result is the composer's, or no result names an observer, the entry names no provider.
+
+A provider that a mapping or another application wrote stays as it is. The composer does not change by
+this. A template of your own that forbids `provider` or `other_participations` makes the CDR refuse such
+a report, so leave both open. Who is the provider of several observers is our own design.
 
 - A corrected result has the observer of the correction. The other results keep theirs.
-- A result that comes again with the same value and no OBX-16 keeps the observer it has. One with
-  another value and no OBX-16 has none.
+- A result that comes again without OBX-16 keeps the observer it has when it says the same: the value,
+  the unit, the range, the flag and the comment. Another status alone changes nothing. One that says
+  anything else, and has no OBX-16, names nobody.
+- Two results can say the same, such as two isolates of one organism. Each keeps its own observer, in the
+  order of the message. When there are more or fewer of them than before and they had different observers,
+  nobody can tell whose is whose, so those without an OBX-16 name nobody.
 - A result that was stored before release 0.0.49 has no observer of its own, until it is sent again.
 - When a client updates a report over FHIR, each result whose value it does not change keeps its
-  observer when the resource names nobody for it. A changed value then has none.
+  observer when the resource names nobody for it. A changed result then has none, and the answer says so
+  once.
 - A performer that a client states for a result, with a `display` or an `identifier`, is its observer,
-  also when the client sends back the one it read. The record has room for one: the first is stored,
+  also when the client sends back the one it read. When it does so beside a changed result, the answer
+  asks to check who reported the result as it is now. The performer has to stand in a result that the
+  report contains or that the bridge can read by its reference. The record has room for one: the first is stored,
   and the answer names each other one, and one that is only a `reference`. The sets `laboratory` and
   `annex-x` store no performer of a result, and say so.
 

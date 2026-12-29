@@ -20,8 +20,9 @@ use serde_json::{Value, json};
 
 use super::Refused;
 use super::binding::{canonical_of, strict_read};
-use super::blocks::{COMMENT, organism_of, sent_comments};
+use super::blocks::{COMMENT, organism_of, sent_comments, test_of};
 use super::nodes::{node_id, uid};
+use super::observers::observer_of;
 use super::plan::Mapped;
 use super::standing::compared;
 
@@ -145,23 +146,70 @@ pub(super) fn brings_a_value(before: &Value, after: &Value) -> bool {
     !after.beyond(&before).is_empty() || after.files.iter().any(|(data, _)| !stood.contains(data))
 }
 
-/// Returns each result of `after`, and each file, with the one of `before` that says the same: the
-/// one with its `uid`, or else the first. Another status alone makes no other result.
+/// Returns each result of `after`, and each file, with the one of `before` that it is
+/// (`Results::paired`).
+///
+/// Where one says the same as several that name different observers, and there are not as many of
+/// them as before, nobody can tell which of them it is, so it has none, unless its `uid` says so.
 pub(super) fn said_before<'a>(before: &'a Value, after: &'a Value) -> Vec<(&'a Value, &'a Value)> {
     let [before, after] = [before, after].map(Results::of);
-    let earlier = |one: &Held<'a>| {
-        let alike: Vec<&Held<'a>> = before.values.iter().filter(|held| one.says(held)).collect();
-        let own = alike.iter().find(|held| uid(held.node) == uid(one.node));
-        own.or(alike.first()).map(|held| (one.node, held.node))
+    let is_told_apart = |one: &Held<'a>, stood: &Held<'a>| {
+        let alike = |of: &[Held<'a>]| of.iter().filter(|held| one.says(held)).count();
+        let mut observers = (before.values.iter())
+            .filter(|held| one.says(held))
+            .map(Held::observer);
+        let first = observers.next();
+        one.is_own(stood)
+            || alike(&before.values) == alike(&after.values)
+            || observers.all(|observer| Some(observer) == first)
     };
+    let values = (after.values.iter().zip(after.paired(&before)))
+        .filter_map(|(one, stood)| Some((one, stood?)))
+        .filter(|(one, stood)| is_told_apart(one, stood))
+        .map(|(one, stood)| (one.node, stood.node));
+    let mut files = before.files.clone();
     let of_a_file = |(data, node): &(&str, &'a Value)| {
-        let mut files = before.files.iter();
-        let (_, held) = files.find(|(stood, _)| stood == data)?;
-        Some((*node, *held))
+        let place = files.iter().position(|(stood, _)| stood == data)?;
+        Some((*node, files.remove(place).1))
     };
-    let values = after.values.iter().filter_map(earlier);
-    values
-        .chain(after.files.iter().filter_map(of_a_file))
+    let mut said: Vec<_> = values.collect();
+    said.extend(after.files.iter().filter_map(of_a_file));
+    said
+}
+
+/// Returns each result of `after`, no file, that takes the place of one of `before`, with that one
+/// and whether it says something else: the one it is (`Results::paired`), or else the first that
+/// went and is of the same analyte.
+pub(super) fn follows<'a>(
+    before: &'a Value,
+    after: &'a Value,
+) -> Vec<(&'a Value, &'a Value, bool)> {
+    let [before, after] = [before, after].map(Results::of);
+    let mut gone = before.beyond(&after);
+    let of_one_analyte = |one: &Held<'a>, stood: &Held<'a>| {
+        !one.is_apart(stood)
+            && test_of(one.node).is_some_and(|test| test_of(stood.node) == Some(test))
+    };
+    let mut found = Vec::new();
+    for (one, stood) in after.values.iter().zip(after.paired(&before)) {
+        if let Some(stood) = stood {
+            found.push((one.node, stood.node, false));
+        } else if let Some(place) = gone.iter().position(|stood| of_one_analyte(one, stood)) {
+            found.push((one.node, gone.remove(place).node, true));
+        }
+    }
+    found
+}
+
+/// Returns the node of each result below `value`, and of each file.
+pub(super) fn results_in(value: &Value) -> Vec<&Value> {
+    let found = Results::of(value);
+    let files = found.files.iter().map(|(_, node)| *node);
+    found
+        .values
+        .iter()
+        .map(|one| one.node)
+        .chain(files)
         .collect()
 }
 
@@ -174,10 +222,24 @@ struct Held<'v> {
 }
 
 impl Held<'_> {
+    /// Whether the two are of two organisms.
+    fn is_apart(&self, other: &Self) -> bool {
+        (self.organism.zip(other.organism)).is_some_and(|(one, two)| one != two)
+    }
+
     /// Whether it says what `other` does, its status aside, and of no other organism.
     fn says(&self, other: &Self) -> bool {
-        let is_apart = (self.organism.zip(other.organism)).is_some_and(|(one, two)| one != two);
-        !is_apart && content(self.node) == content(other.node)
+        !self.is_apart(other) && content(self.node) == content(other.node)
+    }
+
+    /// Whether it is the node `other` is, by its `uid`.
+    fn is_own(&self, other: &Self) -> bool {
+        uid(self.node).is_some_and(|own| uid(other.node) == Some(own))
+    }
+
+    /// Returns who it names as its observer.
+    fn observer(&self) -> Option<&Value> {
+        observer_of(self.node.as_object()?)
     }
 }
 
@@ -220,27 +282,48 @@ impl<'v> Results<'v> {
         }
     }
 
-    /// Returns each of its results that `other` does not hold.
+    /// Returns the result of `other` that each of its results is, in their order: the one that says
+    /// the same, `None` for a new one.
     ///
     /// Two organisms can have one answer to one antibiotic, so a result of `other` that stands
-    /// here too is no earlier form of another one, and each is the earlier form of one alone.
-    fn beyond(&self, other: &Self) -> Vec<&Held<'v>> {
+    /// here too is no earlier form of another one, and each is the earlier form of one alone. Of
+    /// several it is the one with the same `uid`, or else with the same organism and the observer
+    /// it names, or else with the same organism, or else the first.
+    fn paired<'o, 'w>(&self, other: &'o Results<'w>) -> Vec<Option<&'o Held<'w>>> {
         let stands: BTreeSet<&str> = self.values.iter().filter_map(|one| uid(one.node)).collect();
-        let mut left: Vec<&Held<'_>> = other.values.iter().collect();
-        let is_new = |one: &&Held<'v>| {
-            let is_earlier = |before: &&Held<'_>| {
-                let name = uid(before.node);
-                let is_free = name.is_none_or(|name| !stands.contains(name));
-                (is_free || name == uid(one.node)) && one.says(before)
-            };
-            let of_the_same = |before: &&Held<'_>| before.organism == one.organism;
-            let mut places = left.iter();
-            let place = places
-                .position(|before| of_the_same(before) && is_earlier(before))
-                .or_else(|| left.iter().position(is_earlier));
-            place.map(|place| left.remove(place)).is_none()
+        // From the nearest on: the node itself, one of the organism with the observer it names, one of
+        // the organism, any other. One that stands here too under its own `uid` is nobody else's.
+        let distance = |one: &Held<'v>, stood: &Held<'w>| {
+            let is_free = uid(stood.node).is_none_or(|uid| !stands.contains(uid));
+            let is_named = one.observer().is_some() && one.observer() == stood.observer();
+            match (is_free, one.organism == stood.organism) {
+                _ if one.is_own(stood) => Some(0),
+                (false, _) => None,
+                (true, true) if is_named => Some(1),
+                (true, true) => Some(2),
+                (true, false) => Some(3),
+            }
         };
-        self.values.iter().filter(is_new).collect()
+        let mut left: Vec<&'o Held<'w>> = other.values.iter().collect();
+        let mut found = vec![None; self.values.len()];
+        for reach in 0..=3 {
+            for (one, place) in self.values.iter().zip(&mut found) {
+                if place.is_none() {
+                    let is_it =
+                        |stood: &&Held<'w>| distance(one, stood) == Some(reach) && one.says(stood);
+                    let there = left.iter().position(is_it);
+                    *place = there.map(|there| left.remove(there));
+                }
+            }
+        }
+        found
+    }
+
+    /// Returns each of its results that `other` does not hold (`paired`).
+    fn beyond(&self, other: &Results<'_>) -> Vec<&Held<'v>> {
+        let paired = self.values.iter().zip(self.paired(other));
+        let new = paired.filter(|(_, stood)| stood.is_none());
+        new.map(|(one, _)| one).collect()
     }
 }
 
