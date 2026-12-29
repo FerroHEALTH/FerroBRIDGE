@@ -86,7 +86,7 @@ pub(super) fn orders(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>> 
 }
 
 /// The places the answer to `received` names for `path`.
-pub(super) fn told_at(received: &ReceivedComposition, path: &str) -> Vec<String> {
+fn told_at(received: &ReceivedComposition, path: &str) -> Vec<String> {
     (received.outcome().into_iter())
         .flat_map(|outcome| &outcome.issue)
         .filter(|issue| (issue.expression.iter()).any(|named| named.value.as_deref() == Some(path)))

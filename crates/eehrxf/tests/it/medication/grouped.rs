@@ -21,7 +21,7 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::several::{
-    FIRST, GROUP, changed, comments, orders, received, requests_back, stored_comments, told_at,
+    FIRST, GROUP, changed, comments, orders, received, requests_back, stored_comments,
 };
 
 /// The names of the three medicines, in the order of the actions of the group.
@@ -231,8 +231,13 @@ fn a_remark_of_somebody_else_does_not_read_as_the_prescriber_s() -> Result<(), B
             );
             assert!(comment.contains(&said), "{comment}");
         }
-        let told = told_at(&received, "RequestGroup.note[0].authorReference");
-        assert_eq!(by.contains("not named"), !told.is_empty(), "{by}: {told:?}");
+        let path = "RequestGroup.note[0].authorReference";
+        let told = (received.outcome().into_iter())
+            .flat_map(|outcome| &outcome.issue)
+            .flat_map(|issue| &issue.expression)
+            .filter(|named| named.value.as_deref() == Some(path))
+            .count();
+        assert_eq!(usize::from(by.contains("not named")), told, "{by}");
     }
     Ok(())
 }
