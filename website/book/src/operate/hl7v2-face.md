@@ -968,21 +968,29 @@ wherever the composer did not report all of them:
 - When every result names the same observer, and that is somebody else than the composer, that observer is
   the provider.
 - When the results name several observers, or one of them names nobody, the provider is the laboratory
-  that performed the report (OBX-23), or else the system that sent it (MSH-3), by its name. Each observer
-  stands in `other_participations` with the function `observer`. The audit of each result says whose it
-  is.
-- When every result is the composer's, or no result names an observer, the entry names no provider.
+  that performed the report (OBX-23), or else the system that sent it (MSH-3), by its name. After an
+  update over FHIR it is the system that the results with an observer came from, when that is one
+  system, or else the system of the update. Each observer stands in `other_participations` with the
+  function `observer`. The audit of each result says whose it is.
+- When an update over FHIR changes the last result that named an observer, and names nobody for it, the
+  provider is the system of the update. The composer can be the observer of the value before, who did not
+  see the new one.
+- When every result is the composer's, or no result ever named an observer, the entry names no provider.
 
-A provider that a mapping or another application wrote stays as it is. The composer does not change by
-this. A template of your own that forbids `provider` or `other_participations` makes the CDR refuse such
-a report, so leave both open. Who is the provider of several observers is our own design.
+A provider that a mapping or another application wrote stays as it is. An entry that holds no result, such as
+a diagnosis or a medicine, gets none. The composer does not change by this.
+
+A template of your own that forbids `provider` or `other_participations` makes the CDR refuse such
+a report: the message is answered `AE` with what the CDR says, stands in the failures queue, and nothing
+of it is stored. So leave both open. Who is the provider of several observers is our own design.
 
 - A corrected result has the observer of the correction. The other results keep theirs.
 - A result that comes again without OBX-16 keeps the observer it has when it says the same: the value,
   the unit, the range, the flag and the comment. Another status alone changes nothing. One that says
   anything else, and has no OBX-16, names nobody.
 - Two results can say the same, such as two isolates of one organism. Each keeps its own observer, in the
-  order of the message. When there are more or fewer of them than before and they had different observers,
+  order of the message. The bridge cannot see that a message has them in another order, and their
+  observers then change places. When there are more or fewer of them than before and they had different observers,
   nobody can tell whose is whose, so those without an OBX-16 name nobody.
 - A result that was stored before release 0.0.49 has no observer of its own, until it is sent again.
 - When a client updates a report over FHIR, each result whose value it does not change keeps its

@@ -31,6 +31,9 @@ use super::TIME;
 use super::nodes::bare;
 use super::nodes::class;
 use super::nodes::rest_of;
+use super::strengths::Strength;
+use super::strengths::differ;
+use super::strengths::strengths;
 use crate::facade::engine::entry::name_at;
 use crate::facade::engine::entry::nodes_at;
 use crate::facade::engine::entry::same;
@@ -85,29 +88,25 @@ struct Concept {
     codes: BTreeSet<String>,
     /// The words.
     words: BTreeSet<String>,
+    /// Each strength the words state.
+    strengths: Vec<Strength>,
 }
 
 impl Concept {
     /// Whether `other` can be this one medicine: one of the two has all the codes of the other, and
-    /// two that are named differently have no other numbers.
+    /// both that state a strength state the same one ([`differ`]).
     ///
     /// Two that each have a code of their own beside a shared one, such as that of their class, are
     /// two medicines, and so are two strengths with one code.
     fn is_one_medicine(&self, other: &Self) -> bool {
         let is_within = self.codes.is_subset(&other.codes) || other.codes.is_subset(&self.codes);
-        is_within && !self.differs_in_a_number(other)
+        is_within && !differ(&self.strengths, &other.strengths)
     }
 
-    /// Whether both have words with numbers, none of them the same words, and the numbers differ, as
-    /// those of two strengths do.
-    fn differs_in_a_number(&self, other: &Self) -> bool {
-        let (own, theirs) = (numbers(&self.words), numbers(&other.words));
-        let is_in = |one: &Number, all: &[Number]| all.iter().any(|other| !one.is_disjoint(other));
-        let is_numbered = !own.is_empty() && !theirs.is_empty();
-        is_numbered
-            && self.words.is_disjoint(&other.words)
-            && !(own.iter().all(|one| is_in(one, &theirs))
-                && theirs.iter().all(|one| is_in(one, &own)))
+    /// Adds `words`, as they are written.
+    fn say(&mut self, words: &str) {
+        self.words.insert(plain(words));
+        self.strengths.extend(strengths(words));
     }
 
     /// Whether it says nothing.
@@ -123,8 +122,9 @@ impl Concept {
             .chain(targets.map(|mapping| mapping.get("target")))
             .filter_map(|code| code?.get("code_string")?.as_str());
         self.codes.extend(codes.map(str::to_owned));
-        self.words
-            .extend(text.get("value").and_then(Json::as_str).map(plain));
+        if let Some(words) = text.get("value").and_then(Json::as_str) {
+            self.say(words);
+        }
     }
 }
 
@@ -176,8 +176,10 @@ impl Named {
                     own.codes.insert(format!("{system}|{code}"));
                 }
                 let words = ["text", "display", "description"];
-                own.words
-                    .extend(words.into_iter().filter_map(text).map(plain));
+                words
+                    .into_iter()
+                    .filter_map(text)
+                    .for_each(|words| own.say(words));
                 for (name, member) in members {
                     let mut below = Self::default();
                     below.take_element(member);
@@ -185,6 +187,7 @@ impl Named {
                         for one in below.0 {
                             own.codes.extend(one.codes);
                             own.words.extend(one.words);
+                            own.strengths.extend(one.strengths);
                         }
                     } else {
                         self.0.append(&mut below.0);
@@ -279,43 +282,6 @@ fn plain(words: &str) -> String {
     let words = words.split_whitespace();
     let words = words.map(|word| word.trim_matches([',', '.', ';', ':']));
     Vec::from_iter(words.filter(|word| !word.is_empty())).join(" ")
-}
-
-/// What a number that is written can say: the one value, or two where the sign in it can part the
-/// thousands as well as the decimals, such as `1.000`.
-type Number = BTreeSet<String>;
-
-/// Returns the numbers in `words`, by their value, so `0,5` and `0.50` are one.
-fn numbers(words: &BTreeSet<String>) -> Vec<Number> {
-    let is_part = |one: char| one.is_ascii_digit() || ['.', ','].contains(&one);
-    let parts = words
-        .iter()
-        .flat_map(|words| words.split(move |one| !is_part(one)));
-    let parts = parts.map(|part| part.trim_matches(['.', ',']));
-    parts.filter(|part| !part.is_empty()).map(number).collect()
-}
-
-/// Returns what `written`, digits with a point or a comma between some, can say.
-fn number(written: &str) -> Number {
-    let value = |whole: &str, rest: &str| {
-        let digits = |part: &str| part.replace(['.', ','], "");
-        let whole = digits(whole);
-        let whole = Some(whole.trim_start_matches('0')).filter(|whole| !whole.is_empty());
-        format!("{}.{}", whole.unwrap_or("0"), rest.trim_end_matches('0'))
-    };
-    let mut groups = written.split(['.', ',']);
-    let first = groups.next().unwrap_or_default();
-    let mut groups = groups.peekable();
-    let is_grouped = groups.peek().is_some()
-        && !first.starts_with('0')
-        && first.len() <= 3
-        && groups.all(|group| group.len() == 3);
-    let grouped = is_grouped.then(|| value(written, ""));
-    let read = match written.rsplit_once(['.', ',']) {
-        Some((whole, rest)) => value(whole, rest),
-        None => value(written, ""),
-    };
-    grouped.into_iter().chain([read]).collect()
 }
 
 impl<'a> Merge<'a> {
@@ -686,14 +652,16 @@ mod tests {
     }
 
     #[test]
-    fn a_strength_is_told_by_its_number_and_not_by_how_it_is_written() {
+    fn a_strength_is_told_by_its_amount_and_not_by_how_it_is_written() {
         for (one, other, is_one) in [
             ("Synthetol 0,5 mg", "Synthetol tablet 0.50 mg", true),
-            ("Synthetol 1000 mg", "Synthetol tablet 1.000 mg", true),
+            ("Synthetol 1000 mg", "Synthetol tablet 1 g", true),
             ("Synthetol 1,000.5 mg", "Synthetol tablet 1000,5 mg", true),
             ("Synthetol", "Synthetol 500 mg", true),
             ("Synthetol type 2", "Synthetol type II", true),
             ("Synthetol 0.125 mg", "Synthetol 125 mg", false),
+            ("Synthetol 1000 mg", "Synthetol tablet 1.000 mg", false),
+            ("Synthetol 500 mg", "Synthetol 500 microgram", false),
             ("Synthetol 0.5 mg", "Synthetol 5 mg", false),
             ("Synthetol 50 mg", "Synthetol 100 mg", false),
         ] {

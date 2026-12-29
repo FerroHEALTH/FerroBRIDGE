@@ -34,7 +34,7 @@ use serde_json::{Map, Value, json};
 use super::Refused;
 use super::arrived::OBSERVER;
 use super::binding::{canonical_of, strict_read};
-use super::files::{follows, said_before};
+use super::files::{follows, results_in, said_before};
 use super::nodes::{RESULT, uid};
 use super::replace::shows_observers;
 use crate::facade::programs::Loaded;
@@ -47,6 +47,16 @@ pub(super) const SYSTEM: &str = "/feeder_audit/originating_system_audit/system_i
 
 /// Who handled a node there.
 const PROVIDER: &str = "/originating_system_audit/provider";
+
+/// The system a node came from, in its audit.
+const ORIGIN: &str = "/originating_system_audit/system_id";
+
+/// The type under which the audit of a result lists who handled it ([`PROVIDER`]) when an update
+/// brought the result and named nobody.
+///
+/// Another application can leave the provider out as well, and what its audits mean is not known. No
+/// specification governs the spelling: our own design.
+const UNSTATED: &str = "unstated";
 
 /// Returns the audit of a result that `observer` is responsible for and that came from `system`.
 pub(super) fn audit(observer: &Party, system: &Value) -> Value {
@@ -63,6 +73,31 @@ fn audit_of(observer: &PartyIdentified, system: &Value) -> Value {
             "provider": to_canonical_value(observer),
         },
     })
+}
+
+/// Returns the audit of a result that came from `system`, which named nobody for it.
+fn unobserved(system: &Value) -> Value {
+    json!({
+        "_type": "FEEDER_AUDIT",
+        "originating_system_audit": {"_type": "FEEDER_AUDIT_DETAILS", "system_id": system},
+        "feeder_system_item_ids": [
+            {"_type": "DV_IDENTIFIER", "id": PROVIDER, "type": UNSTATED}
+        ],
+    })
+}
+
+/// Whether an update brought the result `node` and named nobody for it.
+pub(super) fn is_unobserved(node: &Value) -> bool {
+    let items = node
+        .get(AUDIT)
+        .and_then(|audit| audit.get("feeder_system_item_ids"));
+    let mut items = items.and_then(Value::as_array).into_iter().flatten();
+    items.any(|item| item["type"] == UNSTATED && item["id"] == PROVIDER)
+}
+
+/// Returns the system that the audit of the result `node` says it came from.
+pub(super) fn origin_of(node: &Value) -> Option<&Value> {
+    node.get(AUDIT)?.pointer(ORIGIN)
 }
 
 /// Returns `built`, what `program` made of `document`, with the performer that each result in it
@@ -203,8 +238,8 @@ pub(super) fn is_named_in(value: &Value, party: &Value) -> bool {
 /// that says what it said before and that the message names nobody for.
 ///
 /// An empty OBX-16 states nothing (HL7 v2.5.1 §2.5.3), so who reported the value still did. A
-/// result with another value has the observer of its own message, or none. `said` is what the
-/// message alone says.
+/// result with another value has the observer of its own message, or none. One that an
+/// update left without an observer has none still. `said` is what the message alone says.
 ///
 /// # Errors
 ///
@@ -223,7 +258,7 @@ pub(super) fn kept(
     let mut audits: BTreeMap<String, Value> = BTreeMap::new();
     for (node, stood) in said_before(before.value(), read.value()) {
         let audit = stood.as_object().filter(|_| has_none(node));
-        let audit = audit.filter(|stood| observer_of(stood).is_some());
+        let audit = audit.filter(|held| observer_of(held).is_some() || is_unobserved(stood));
         if let Some((uid, audit)) = uid(node).zip(audit.and_then(|stood| stood.get(AUDIT))) {
             audits.insert(uid.to_owned(), audit.clone());
         }
@@ -240,22 +275,35 @@ pub(super) fn kept(
     ))
 }
 
-/// Gives each result in `item`, an entry as an update sends it, the observer it has in `stood`, the
-/// same entry as it stands, when it says what it said and names nobody or that same one.
+/// Gives each result in `item`, an entry as an update from `system` sends it, the observer it has in
+/// `stood`, the same entry as it stands, when it says what it said and names nobody or that same one.
 ///
 /// The client did not touch that result, so who reported it still did, in the system it came from.
-pub(super) fn untouched(stood: &Value, item: &mut Value) {
-    let audits: Vec<(String, Value)> = said_before(stood, item)
-        .into_iter()
-        .filter_map(|(node, held)| {
-            let (held, own) = (held.as_object()?, observer_of(node.as_object()?));
-            let observer = observer_of(held)?;
-            if own.is_some_and(|own| !is_party(own, observer)) {
-                return None;
+/// Any other result that names nobody, in an entry whose results have an observer, says so in its
+/// audit: the composer can be the observer of the value before, and is not taken for that of this one
+/// (`providers`).
+pub(super) fn untouched(stood: &Value, item: &mut Value, system: Option<&Value>) {
+    let observer = |node: &Value| node.as_object().and_then(observer_of).cloned();
+    let is_told = |node: &Value| observer(node).is_some() || is_unobserved(node);
+    let said = said_before(stood, item);
+    let mut audits: Vec<(String, Value)> = Vec::new();
+    for (node, held) in &said {
+        let is_other = observer(node)
+            .is_some_and(|own| observer(held).is_none_or(|held| !is_party(&own, &held)));
+        if is_told(held) && !is_other {
+            audits.extend(pointer_to(item, node).zip(held.get(AUDIT).cloned()));
+        }
+    }
+    let is_said = |node: &Value| said.iter().any(|(known, _)| std::ptr::eq(*known, node));
+    if let Some(system) = system
+        && results_in(stood).into_iter().any(is_told)
+    {
+        for node in results_in(item) {
+            if observer(node).is_none() && !is_said(node) {
+                audits.extend(pointer_to(item, node).map(|at| (at, unobserved(system))));
             }
-            Some((pointer_to(item, node)?, held.get(AUDIT)?.clone()))
-        })
-        .collect();
+        }
+    }
     for (pointer, audit) in audits {
         if let Some(Value::Object(node)) = item.pointer_mut(&pointer) {
             node.insert(String::from(AUDIT), audit);

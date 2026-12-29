@@ -101,6 +101,47 @@ impl Laboratory {
         ))
     }
 
+    /// Has a client read the one report, change its potassium to 4.5 and send it back without any
+    /// performer, and returns what it is told.
+    async fn potassium_changed(&self) -> Result<String, Box<dyn Error>> {
+        let found = self
+            .read(&format!(
+                "DiagnosticReport?patient=Patient/{}",
+                pseudonym_of(SOURCE_DOMAIN, PANEL.patient)
+            ))
+            .await?;
+        let mut report = found["entry"][0]["resource"].clone();
+        let id = (report["id"].as_str())
+            .ok_or_else(|| format!("no report: {found}"))?
+            .to_owned();
+        let mut contained = Vec::new();
+        for (place, result) in (0..).zip(report["result"].as_array().ok_or("results")?) {
+            let reference = result["reference"].as_str().ok_or("a reference")?;
+            let (_, named) = reference.rsplit_once('/').ok_or("a result")?;
+            let mut result = self.read(&format!("Observation/{named}")).await?;
+            assert_eq!(
+                "Olga Observer", result["performer"][0]["display"],
+                "{result}"
+            );
+            if result["code"].to_string().contains(POTASSIUM) {
+                result["valueQuantity"]["value"] = json!(4.5);
+            }
+            let members = result.as_object_mut().ok_or("a resource")?;
+            members.remove("performer");
+            members.insert(String::from("id"), json!(format!("result-{place}")));
+            contained.push(result);
+        }
+        report["result"] = (0..contained.len())
+            .map(|place| json!({"reference": format!("#result-{place}")}))
+            .collect();
+        report["contained"] = Value::Array(contained);
+        let request = Request::put(format!("/fhir/DiagnosticReport/{id}"))
+            .header("prefer", "return=OperationOutcome")
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(report.to_string()))?;
+        Ok(self.fhir(request).await?.to_string())
+    }
+
     /// Calls the facade with `request` and returns what it answers.
     async fn fhir(&self, request: Request<Body>) -> Result<Value, Box<dyn Error>> {
         let app = crate::facade_e2e::app(&self.facade);
@@ -324,49 +365,52 @@ async fn an_update_over_fhir_leaves_the_observer_of_what_it_does_not_change()
         return Ok(());
     };
     laboratory.accepted(OBSERVED).await?;
-    let found = laboratory
-        .read(&format!(
-            "DiagnosticReport?patient=Patient/{}",
-            pseudonym_of(SOURCE_DOMAIN, PANEL.patient)
-        ))
-        .await?;
-    let mut report = found["entry"][0]["resource"].clone();
-    let id = (report["id"].as_str())
-        .ok_or_else(|| format!("no report: {found}"))?
-        .to_owned();
-    let mut contained = Vec::new();
-    for (place, result) in (0..).zip(report["result"].as_array().ok_or("results")?) {
-        let reference = result["reference"].as_str().ok_or("a reference")?;
-        let (_, named) = reference.rsplit_once('/').ok_or("a result")?;
-        let mut result = laboratory.read(&format!("Observation/{named}")).await?;
-        assert_eq!(
-            "Olga Observer", result["performer"][0]["display"],
-            "{result}"
-        );
-        if result["code"].to_string().contains(POTASSIUM) {
-            result["valueQuantity"]["value"] = json!(4.5);
-        }
-        let members = result.as_object_mut().ok_or("a resource")?;
-        members.remove("performer");
-        members.insert(String::from("id"), json!(format!("result-{place}")));
-        contained.push(result);
-    }
-    report["result"] = (0..contained.len())
-        .map(|place| json!({"reference": format!("#result-{place}")}))
-        .collect();
-    report["contained"] = Value::Array(contained);
-    let request = Request::put(format!("/fhir/DiagnosticReport/{id}"))
-        .header("prefer", "return=OperationOutcome")
-        .header(header::CONTENT_TYPE, "application/fhir+json")
-        .body(Body::from(report.to_string()))?;
-    let told = laboratory.fhir(request).await?.to_string();
+    let told = laboratory.potassium_changed().await?;
     assert!(told.contains("names nobody as its performer"), "{told}");
     assert!(!told.contains("Olga"), "no person is named: {told}");
     let (_, observers) = laboratory.observers().await?;
     assert_eq!(vec![None, Some(String::from("Olga Observer"))], observers);
-    let (provider, others) = laboratory.provided().await?;
-    assert!(provider.is_some_and(|name| !name.contains("Olga")));
-    assert_eq!(vec![String::from("Olga Observer")], others);
+    assert_eq!(
+        (
+            Some(String::from("LAB")),
+            vec![String::from("Olga Observer")]
+        ),
+        laboratory.provided().await?,
+        "the sodium comes from the laboratory still"
+    );
+    Ok(())
+}
+
+/// The composer of a report can be its only observer, and is assumed to have reported what its entry
+/// holds (openEHR RM EHR IM, `ENTRY.provider`). A value that a client changed is not hers, also when
+/// the laboratory then sends that value and names nobody.
+#[tokio::test]
+async fn a_value_a_client_changed_never_stands_under_the_observer_before()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let one = |value: &'static [(&'static str, &'static str, &'static str)]| Oru {
+        results: value,
+        ..OBSERVED
+    };
+    laboratory.accepted(one(&[(POTASSIUM, "5.4", "F")])).await?;
+    assert_eq!((None, Vec::new()), laboratory.provided().await?);
+    laboratory.potassium_changed().await?;
+    let is_nobodys = |(provider, others): (Option<String>, Vec<String>)| {
+        assert!(provider.is_some_and(|name| !name.contains("Olga")));
+        assert!(others.is_empty(), "{others:?}");
+    };
+    is_nobodys(laboratory.provided().await?);
+    laboratory
+        .accepted(Oru {
+            control: "ORU-2",
+            minute: 20,
+            observer: "",
+            ..one(&[(POTASSIUM, "4.5", "F")])
+        })
+        .await?;
+    is_nobodys(laboratory.provided().await?);
     Ok(())
 }
 

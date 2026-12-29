@@ -83,6 +83,7 @@ use crate::facade::programs::Loaded;
 mod beyond;
 mod nodes;
 mod pairs;
+mod strengths;
 
 use beyond::beyond;
 use nodes::Lists;
@@ -249,7 +250,8 @@ pub(super) fn kept(
     let every: Vec<&Unread> = unread.iter().collect();
     merge.node((stood, &mut item), &at, (every.as_slice(), 0))?;
     if !is_another {
-        observers::untouched(stood, &mut item);
+        let system = sent.built.value().pointer(observers::SYSTEM);
+        observers::untouched(stood, &mut item, system);
         let told = observers::told(stood, &item).into_iter();
         merge.told.extend(told.map(|loss| {
             let at = Location::default().with_fhir(OBSERVER);

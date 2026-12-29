@@ -129,13 +129,28 @@ async fn a_medicine_that_gets_one_more_code_keeps_everything() -> Result<(), Box
     .await
 }
 
-/// A number is compared by what it says, so another way to write it, or a name that leaves it out,
+/// `500 mg` and `500 microgram` differ in the unit alone, and `1.000` can be one and a thousand: what
+/// cannot be judged is another medicine, and the client is told.
+#[tokio::test]
+async fn a_strength_with_another_unit_or_an_unclear_number_keeps_no_amount()
+-> Result<(), Box<dyn Error>> {
+    for (stood, now) in [
+        ("Synthetol 500 mg", "Synthetol 500 microgram"),
+        ("Synthetol 1000 mg", "Synthetol tablet 1.000 mg"),
+    ] {
+        let code: &[(&str, &str)] = &[(OWN, "111000001")];
+        changed((stood, code), (now, code), false).await?;
+    }
+    Ok(())
+}
+
+/// A strength is compared by what it says, so another way to write it, or a name that leaves it out,
 /// makes no other medicine.
 #[tokio::test]
 async fn a_strength_that_is_written_otherwise_keeps_everything() -> Result<(), Box<dyn Error>> {
     for (stood, now) in [
         ("Synthetol 0,5 mg", "Synthetol tablet 0.50 mg"),
-        ("Synthetol 1000 mg", "Synthetol tablet 1.000 mg"),
+        ("Synthetol 1000 mg", "Synthetol tablet 1 g"),
         ("Synthetol", "Synthetol 500 mg"),
     ] {
         let code: &[(&str, &str)] = &[(OWN, "111000001")];

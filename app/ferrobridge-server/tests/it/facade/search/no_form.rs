@@ -377,6 +377,13 @@ async fn a_result_an_update_does_not_touch_keeps_its_observer() -> Result<(), Bo
             let name = one["performer"][0]["display"].as_str().map(str::to_owned);
             held.push((one["valueQuantity"]["value"].clone(), name));
         }
+        // openEHR RM EHR IM, ENTRY.provider: the composer is assumed where it names nobody.
+        let expected = if is_sent {
+            (Some("Olga Observer"), vec![])
+        } else {
+            (Some("LAB"), vec!["Olga Observer"])
+        };
+        assert_eq!(expected, provided(&committed), "{committed}");
         let olga = || Some(String::from("Olga Observer"));
         assert_eq!(
             vec![
@@ -407,6 +414,52 @@ fn provided(composition: &Value) -> (Option<&str>, Vec<&str>) {
             .filter_map(|one| one["performer"]["name"].as_str())
             .collect(),
     )
+}
+
+/// openEHR RM EHR IM, `ENTRY.provider`: "Otherwise, Composition composer and other participants are
+/// assumed". The composer can be the observer of the value before, who did not see the new one, so
+/// the system that brought it provides it, also after the next update (#3722).
+#[tokio::test]
+async fn a_new_value_of_the_only_result_is_not_taken_for_that_of_the_observer_before()
+-> Result<(), Box<dyn Error>> {
+    let measured = |value: f64| {
+        let value = json!({"valueQuantity": quantity(value, "mmol/L")});
+        [result("2823-3", "Synthetic analyte", value)]
+    };
+    let mut composition = stored(&bundle(&measured(4.2), json!({}), &[]))?;
+    observe(&mut composition);
+    composition["composer"] = json!({"_type": "PARTY_IDENTIFIED", "name": "Olga Observer"});
+    let (unchanged, _) = updated_with(&composition, &measured(4.2)).await?;
+    assert_eq!((None, vec![]), provided(&unchanged), "she is the composer");
+    let (changed, told) = updated_with(&composition, &measured(4.5)).await?;
+    let told = told.to_string();
+    assert!(told.contains("names nobody as its performer"), "{told}");
+    let (again, _) = updated_with(&changed, &measured(4.5)).await?;
+    for committed in [changed, again] {
+        let system = (Some("ferrobridge.test"), vec![]);
+        assert_eq!(system, provided(&committed), "{committed}");
+        let read = observations_of(&committed)?;
+        assert_eq!(Value::Null, read[0]["performer"], "{read:?}");
+    }
+    Ok(())
+}
+
+/// Another application can leave out of the audit of a result who handled it. That says nothing of
+/// an observer, so an update writes nobody into its entry (#3722).
+#[tokio::test]
+async fn a_result_of_another_application_with_an_audit_gets_no_provider()
+-> Result<(), Box<dyn Error>> {
+    let value = json!({"valueQuantity": quantity(4.2, "mmol/L")});
+    let results = [result("2823-3", "Synthetic analyte", value)];
+    let mut composition = stored(&bundle(&results, json!({}), &[]))?;
+    observe(&mut composition);
+    let provider = r#""provider":{"_type":"PARTY_IDENTIFIED","name":"Olga Observer"},"#;
+    let text = composition.to_string();
+    assert!(text.contains(provider), "{text}");
+    let composition: Value = serde_json::from_str(&text.replace(provider, ""))?;
+    let (committed, _) = updated_with(&composition, &results).await?;
+    assert_eq!((None, vec![]), provided(&committed), "{committed}");
+    Ok(())
 }
 
 /// Two isolates can say the same and have been read by two people. Which is whose follows from
@@ -472,12 +525,9 @@ async fn a_performer_an_update_states_stands_with_its_result() -> Result<(), Box
     let (committed, told) = updated_with(&composition, &results).await?;
     let in_a_transaction = updated_in_a_transaction(&composition, &results).await?;
     for committed in [committed, in_a_transaction] {
-        // openEHR RM EHR IM, ENTRY.provider: the composer is assumed where it names nobody.
+        // Omar's result comes from the system of the client, and Olga's from the laboratory.
         let (provider, others) = provided(&committed);
-        assert!(
-            provider.is_some_and(|name| !name.contains("Observer")),
-            "nobody reported both: {committed}"
-        );
+        assert_eq!(Some("ferrobridge.test"), provider, "{committed}");
         assert_eq!(
             vec!["Omar Observer", "Olga Observer"],
             others,

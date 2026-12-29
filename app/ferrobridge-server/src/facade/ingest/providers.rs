@@ -7,13 +7,18 @@
 //! this ENTRY", "Generally only used when the recorder needs to make it explicit. Otherwise,
 //! Composition composer and other participants are assumed." So an entry without one says that the
 //! composer reported each result in it. Where a result names another observer (`observers`), or
-//! nobody beside one that does, the entry says who provides it:
+//! nobody beside one that does, or where an update left a result without one, the entry says who
+//! provides it:
 //!
 //! - the observer, when every result names the same one;
 //! - else who answers for the report as a whole: the laboratory that performed it, or the system
-//!   that sent it. Each observer is one of the `other_participations`, "only required in cases
-//!   where participants other than the subject of the information and the provider of the
-//!   information need to be recorded", and the audit of each result says which one is whose.
+//!   the results with an observer came from, or else the one that sent the version. Each observer is
+//!   one of the `other_participations`, "only required in cases where participants other than the
+//!   subject of the information and the provider of the information need to be recorded", and the
+//!   audit of each result says which one is whose.
+//!
+//! The audit of anything else than a result, such as a diagnosis or a medicine, says who handled
+//! it, which makes nobody its provider.
 //!
 //! Both follow from the results, the composer and the audit of a version alone, so they are taken
 //! out of the version that stands before it is changed or compared (`implied`), and are put into
@@ -29,7 +34,7 @@ use openehr_mapping_core::composition::CanonicalComposition;
 use serde_json::{Map, Value, json};
 
 use super::files::results_in;
-use super::observers::{SYSTEM, is_party, named_below, observer_of};
+use super::observers::{SYSTEM, is_party, is_unobserved, observer_of, origin_of};
 
 /// The attribute of an entry that says who provides what it states.
 const PROVIDER: &str = "provider";
@@ -130,21 +135,26 @@ fn entries<'v>(value: &'v Value, at: &str) -> Vec<(String, &'v Value)> {
     }
 }
 
-/// Returns who provides `entry` of the composition `whole`, `None` when that is its composer or no
-/// result names an observer.
+/// Returns who provides `entry` of the composition `whole`, `None` when that is its composer, and
+/// when none of its results names an observer or was left without one.
 fn providers(whole: &Value, entry: &Value) -> Option<Providers> {
+    let results = results_in(entry);
+    let observed: Vec<(&Value, Option<&Value>)> = results
+        .iter()
+        .filter_map(|result| Some((observer_of(result.as_object()?)?, origin_of(result))))
+        .collect();
+    if observed.is_empty() && !results.iter().any(|result| is_unobserved(result)) {
+        return None;
+    }
     let mut observers: Vec<&Value> = Vec::new();
-    for one in named_below(entry) {
+    for (one, _) in &observed {
         if !observers.iter().any(|known| is_party(known, one)) {
             observers.push(one);
         }
     }
-    let [first, further @ ..] = observers.as_slice() else {
-        return None;
-    };
-    let is_named = |result: &&Value| result.as_object().and_then(observer_of).is_some();
-    let is_of_one = further.is_empty() && results_in(entry).iter().all(is_named);
-    if is_of_one {
+    if let [first] = observers.as_slice()
+        && observed.len() == results.len()
+    {
         let is_composer = (whole.get("composer")).is_some_and(|composer| is_party(composer, first));
         return (!is_composer).then(|| Providers {
             provider: (*first).clone(),
@@ -152,8 +162,13 @@ fn providers(whole: &Value, entry: &Value) -> Option<Providers> {
         });
     }
     let laboratory = whole.pointer(LABORATORY).filter(|party| !party.is_null());
+    // The audit of the composition is that of its last update, wherever the results came from.
+    let origin = || {
+        let first = observed.first()?.1?;
+        (observed.iter().all(|(_, system)| *system == Some(first))).then_some(first)
+    };
     let system = || {
-        let name = whole.pointer(SYSTEM)?.as_str()?;
+        let name = origin().or_else(|| whole.pointer(SYSTEM))?.as_str()?;
         Some(json!({"_type": "PARTY_IDENTIFIED", "name": name}))
     };
     let provider = laboratory.cloned().or_else(system)?;

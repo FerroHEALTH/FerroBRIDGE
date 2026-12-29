@@ -77,6 +77,8 @@ ferrobridge-validator.workspace = true
 # The FHIR R4 search value grammar the facade reads its search values with.
 fhir-search.workspace = true
 ferrobridge-fhirpath.workspace = true
+# The number of a strength, which its units convert.
+rust_decimal.workspace = true
 # The generated FHIR R4 model the facade authors its wire bodies with: every R4
 # resource, and no resource of the releases the terminology client adds.
 # R5 for the `Consent` exchange (`consent::fhir`), beside the R4 the facade speaks.
