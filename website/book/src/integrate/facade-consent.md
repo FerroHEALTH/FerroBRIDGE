@@ -70,6 +70,10 @@ Attributes with no core element are written in extensions under
 `role`, `relationship`, `organisation-type`, `caller-kind`, `archetype`, `origin`, `object-ref`,
 `time-validity`, `base-undecided` and `access-directive`.
 
+A `Consent` whose time has ended is given with the status `inactive`, and the directive stays in the
+`EHR_ACCESS`. A date without a time ends with its day in UTC. Every other one is `active`, also when it
+has not begun yet.
+
 **BPPC** maps an acknowledgement of a policy the domain publishes by OID to
 the catalogue entry with that identifier (ITI TF-3 5.1); an OID the catalogue
 does not hold is refused. An export writes one document per distinct

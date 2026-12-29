@@ -1,0 +1,1 @@
+- **A consent that has ended is given out as `inactive`.** The facade gave every `Consent` as `active`, also one whose time had passed, so another system could take it for a consent that still holds. The CDR stopped the access at the end already (#3785).
