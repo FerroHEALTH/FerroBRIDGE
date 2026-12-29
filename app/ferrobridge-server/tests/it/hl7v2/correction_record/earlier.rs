@@ -29,12 +29,12 @@ const TEMPLATES: [&str; 2] = [
 /// The mapping set v0.0.47 shipped.
 const RELEASED: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/tests/fixtures/released/hl7v2-laboratory-v0.0.47"
+    "/../../crates/fhirconnect/tests/fixtures/released/hl7v2-laboratory-v0.0.47"
 );
 
 /// The template v0.0.47 shipped.
 const RELEASED_TEMPLATE: &str = include_str!(
-    "../../../fixtures/released/hl7v2-laboratory-v0.0.47/ferrobridge_laboratory_report.opt"
+    "../../../../../../crates/fhirconnect/tests/fixtures/released/hl7v2-laboratory-v0.0.47/ferrobridge_laboratory_report.opt"
 );
 
 /// The template each composition of the CDR stands under.
