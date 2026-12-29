@@ -13,12 +13,12 @@
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
+use fhirconnect::resolve::versions::reads;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
-use crate::cdr::versions::reads;
 use crate::facade::Facade;
 use crate::facade::engine;
 use crate::facade::handlers::complete;
@@ -27,6 +27,7 @@ use crate::facade::handlers::render;
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::binding::EntrySite;
 use crate::facade::orders::Orders;
+use crate::facade::programs::Loaded;
 
 /// One resource a composition version maps to.
 #[derive(Debug, Clone)]
@@ -84,16 +85,20 @@ pub(crate) async fn resources_of(
     else {
         return Ok(Vec::new());
     };
-    let canonical = read::version::canonical(facade, ehr_id, composition, &template_id)?;
     let source = render::composition_url(client.base_url(), ehr_id, version)?;
     let subject = render::subject_of(facade, ehr_id).await?;
     let programs = facade.programs();
     let session = facade.translator().session();
+    // A program over the very version of the record takes it alone, so no record goes out twice.
+    let is_own = |loaded: &Loaded| loaded.index().template_id() == template_id;
+    let has_own = programs.loaded().iter().any(is_own);
     let mut resources = Vec::new();
     for loaded in programs
         .loaded()
         .iter()
-        .filter(|loaded| reads(loaded.index().template_id(), &template_id))
+        .filter(|loaded| {
+            is_own(loaded) || (!has_own && reads(loaded.index().template_id(), &template_id))
+        })
         .filter(|part| {
             !programs
                 .loaded()
@@ -103,6 +108,7 @@ pub(crate) async fn resources_of(
     {
         let program = loaded.program();
         let resource_type = program.resource().as_str();
+        let canonical = read::version::canonical(ehr_id, composition, loaded.index())?;
         let entries = engine::entry::entries_of(program, loaded.index(), &canonical)
             .map_err(Refused::from)?;
         let orders = Orders::of(

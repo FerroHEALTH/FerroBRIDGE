@@ -11,12 +11,12 @@
 use std::collections::BTreeSet;
 
 use fhirconnect::engine::traverse::groups::Unnamed;
+use fhirconnect::resolve::versions::reads;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
 
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
-use crate::cdr::versions::reads;
 use crate::facade::Facade;
 use crate::facade::engine::entry::Entry;
 use crate::facade::engine::entry::entries_of;

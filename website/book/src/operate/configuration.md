@@ -771,12 +771,18 @@ template whose content changes gets a new version. openEHR gives a change that
 only adds nodes or widens a constraint a new minor version, and one that makes
 earlier data invalid a new major version (AM Identification §4.4.2 and §4.4.3).
 So a mapping over `….v1.1.0` writes under that version and reads and finds the
-records under every `….v1`, an earlier one and a later one. What a later
-version adds and the mapping does not know is named in the answer. Before a
+records under every `….v1`, an earlier one and a later one. An update of a record
+under an earlier version stays under that one, since openEHR wants one root id in
+every version of a composition, and the CDR refuses what that version has no place
+for. What only a later version holds is not in the answer, and
+nothing says so ([#3790](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3790)).
+An update of such a record is refused with `422` and changes nothing. So do not
+run two releases beside each other for longer than an upgrade takes. Before a
 search the bridge asks the CDR which versions it holds. An identifier that does
 not end in such a version, such as `KDS_Laborbericht`, is read as it stands. So is
 each other OPT 1.4 template, except that `ferrobridge_laboratory_report.v1.1.0` reads and finds
-the records under its `v1.0.0`.
+the records under its `v1.0.0`, and an update moves such a record to `v1.1.0`, which FerroEHR takes
+from 6.0.0-rc19 on.
 
 A template the CDR already holds is never replaced. One with the same definition, rules and
 code meanings as the shipped one is used as it is, whatever its terminology bindings,

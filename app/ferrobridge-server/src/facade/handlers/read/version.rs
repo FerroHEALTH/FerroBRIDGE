@@ -4,11 +4,6 @@
 //! The composition versions a read takes from the CDR: the one given out, the
 //! one an `ETag` or an update names, and the canonical form each is read in.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
-)]
-
 use crate::cdr::CdrClient;
 use crate::cdr::drafts::Given;
 use crate::cdr::drafts::is_draft;
@@ -16,12 +11,11 @@ use crate::cdr::held::Held;
 use crate::cdr::held::Stored;
 use crate::cdr::ids::EhrId;
 use crate::cdr::ids::entity_tag;
-use crate::cdr::versions::reads;
-use crate::facade::Facade;
 use crate::facade::draft;
 use crate::facade::handlers::Refusal;
 use crate::facade::handlers::write;
 use crate::facade::ingest::Refused;
+use crate::facade::ingest::binding::canonical_as;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::reply;
@@ -32,6 +26,7 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 use openehr_base::v1_3::base_types::identification::version_tree_id::VersionTreeId;
 use openehr_its::rest::client::ErrorBody;
 use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_rm::v1_2::composition::composition::Composition;
 
 /// Returns the `410` of a composition the CDR reports deleted.
@@ -84,36 +79,25 @@ pub(super) async fn given(
 }
 
 /// Returns the canonical form of one composition the CDR served from the EHR
-/// `ehr_id`, which the access the request makes reached.
+/// `ehr_id`, which the access the request makes reached, as `index` reads it.
+///
+/// A record keeps the id of the template version it was stored under, and the engine reads
+/// it through the version its program is over ([`fhirconnect::resolve::versions`]), so the form names that one.
+///
+/// # Errors
+///
+/// The refusal of [`canonical_as`].
 pub(crate) fn canonical(
-    facade: &Facade,
     ehr_id: &EhrId,
     composition: &Composition,
-    template_id: &str,
+    index: &WebTemplateIndex,
 ) -> Result<CanonicalComposition, Refused> {
     crate::cdr::reach::touched(
         crate::cdr::reach::Touch::Read,
         Some(ehr_id),
-        crate::cdr::reach::composition(composition, Some(template_id)),
+        crate::cdr::reach::composition(composition, Some(index.template_id())),
     );
-    let text = openehr_its::json::to_canonical_json(composition);
-    let value = text.parse::<serde_json::Value>().map_err(|error| {
-        Refused::new(
-            StatusCode::BAD_GATEWAY,
-            Issue::error(IssueType::Exception).diagnosing(format!(
-                "the composition the CDR served could not be read back: {error}"
-            )),
-        )
-    })?;
-    let generation = facade
-        .programs()
-        .loaded()
-        .iter()
-        .find(|entry| reads(entry.index().template_id(), template_id))
-        .map_or(openehr_mapping_core::template::Generation::Adl14, |entry| {
-            entry.index().generation()
-        });
-    Ok(CanonicalComposition::new(value, template_id, generation))
+    canonical_as(composition, index.template_id(), index.generation())
 }
 
 /// Reads the latest version of the composition `container` holds, which an

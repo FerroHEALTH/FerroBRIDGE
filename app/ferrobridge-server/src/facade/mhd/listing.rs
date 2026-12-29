@@ -291,10 +291,9 @@ impl Lister<'_> {
             .and_then(|value| openehr_its::json::from_canonical_json::<Composition>(&value).ok())
             .ok_or_else(|| malformed(position, "composition"))?;
         let composition = crate::facade::handlers::read::version::canonical(
-            facade,
             &ehr_id,
             &composition,
-            program.index().template_id(),
+            program.index(),
         )?;
         let (id, binding) = facade
             .ingest(client.clone())

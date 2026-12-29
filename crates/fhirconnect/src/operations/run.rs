@@ -233,13 +233,14 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
     request: &ToFhirRequest,
 ) -> Result<Transformed<ToFhirResponse>, OperationError> {
     let template = template_of(request)?;
+    // A mapping over one version of a template reads what was stored under an earlier one.
     let index = programs
-        .template(&template)
+        .reading(&template)
         .ok_or_else(|| OperationError::UnknownTemplate {
             template: String::from(template.as_str()),
         })?;
     let composition = composition_of(request.composition(), index, settings.now())?;
-    let chosen = every_by_template(programs.programs(), &template)
+    let chosen = every_by_template(programs.programs(), &TemplateId::new(index.template_id()))
         .map_err(|source| OperationError::Select { source })?;
     let context = request.context().cloned().unwrap_or_default();
     let (occurrences, mut warnings) =

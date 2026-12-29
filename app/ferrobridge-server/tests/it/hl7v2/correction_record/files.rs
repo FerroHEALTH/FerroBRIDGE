@@ -19,7 +19,7 @@ use crate::operations::hl7v2_laboratory::{nodes, text};
 use crate::operations::hl7v2_laboratory_out::answered;
 
 /// `%PDF-1.7`, a line feed and `%%EOF`, in base64.
-const FIRST: &str = "JVBERi0xLjcKJSVFT0Y=";
+pub(super) const FIRST: &str = "JVBERi0xLjcKJSVFT0Y=";
 
 /// `%PDF-1.4`, a line feed and `%%EOF`, in base64.
 const SECOND: &str = "JVBERi0xLjQKJSVFT0Y=";
@@ -51,7 +51,7 @@ fn with(control: &str, minute: u8, more: &[String]) -> String {
 }
 
 /// The third result: a file of the type and the encoding `written` with `data`.
-fn file(written: &str, data: &str, status: &str) -> String {
+pub(super) fn file(written: &str, data: &str, status: &str) -> String {
     format!("OBX|3|ED|11502-2^Laboratory report^LN||^{written}^{data}||||||{status}")
 }
 
@@ -90,7 +90,9 @@ impl Laboratory {
 
     /// Returns the version of the one report with the number of its results and the
     /// media type and the data of each of its files.
-    async fn with_files(&self) -> Result<(String, usize, Vec<[String; 2]>), Box<dyn Error>> {
+    pub(super) async fn with_files(
+        &self,
+    ) -> Result<(String, usize, Vec<[String; 2]>), Box<dyn Error>> {
         let rows = self
             .rows("SELECT c/uid/value, c FROM EHR e CONTAINS COMPOSITION c")
             .await?;

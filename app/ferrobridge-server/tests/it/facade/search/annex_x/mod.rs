@@ -172,6 +172,7 @@ mod devices;
 mod directive;
 mod dose;
 mod drafts;
+mod earlier;
 mod endpoint;
 mod filled;
 mod forwarded;

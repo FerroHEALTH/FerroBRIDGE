@@ -52,6 +52,7 @@ use super::Scope;
 use super::UnmappedEntries;
 use super::Update;
 use super::authored::{authored, by_who_says_it};
+use super::binding::as_the_record_stands;
 use super::binding::canonical_of;
 use super::binding::resource_source;
 use super::binding::strict_read;
@@ -642,7 +643,7 @@ impl Ingest<'_> {
             let before = before.as_ref().map(implied);
             let part = correction.and_then(|correction| correction.part.as_ref());
             let spliced = if let Some((part, before)) = part.zip(before.as_ref()) {
-                nodes::corrected(before, entry, part)?
+                as_the_record_stands(nodes::corrected(before, entry, part)?, before)
             } else {
                 let sent = Sent {
                     document: entry.inbound.document(),

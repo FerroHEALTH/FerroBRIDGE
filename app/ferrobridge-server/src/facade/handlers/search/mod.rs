@@ -655,20 +655,14 @@ async fn orders_of<'a>(
 }
 
 /// Reads one row, or answers the `502` of a row the bridge cannot read.
-fn read_row(
-    facade: &Facade,
-    plan: &Plan<'_>,
-    row: &ResultSetRow,
-    position: usize,
-) -> Result<Row, Refusal> {
+fn read_row(plan: &Plan<'_>, row: &ResultSetRow, position: usize) -> Result<Row, Refusal> {
     let (ehr_id, version) = named_by(row, position)?;
     let composition = row
         .get(aql::column::COMPOSITION)
         .and_then(|value| serde_json::to_string(value).ok())
         .and_then(|value| openehr_its::json::from_canonical_json::<Composition>(&value).ok())
         .ok_or_else(|| malformed_row(position, "composition"))?;
-    let canonical =
-        read::version::canonical(facade, &ehr_id, &composition, plan.declared.template_id())?;
+    let canonical = read::version::canonical(&ehr_id, &composition, plan.program.index())?;
     Ok(Row {
         ehr_id,
         version,

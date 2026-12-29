@@ -52,6 +52,7 @@ use crate::facade::programs::Loaded;
 use super::Ingest;
 use super::Refused;
 use super::Revision;
+use super::binding::as_the_record_stands;
 use super::binding::canonical_as;
 use super::binding::canonical_of;
 use super::binding::strict_read;
@@ -434,7 +435,7 @@ impl Ingest<'_> {
         }
         logged(revision, &told);
         Ok(Replaced {
-            composition: without_uid(&next),
+            composition: as_the_record_stands(without_uid(&next), &standing),
             told,
             stands,
         })

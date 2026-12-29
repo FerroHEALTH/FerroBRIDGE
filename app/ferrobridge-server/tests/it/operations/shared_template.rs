@@ -53,7 +53,7 @@ pub(super) const TEMPLATES: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/eehrxf/templates");
 
 /// The template both contexts map.
-const MEDICATION: &str = "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.1.0";
+pub(super) const MEDICATION: &str = "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.1.0";
 
 /// What the operation `name` over the whole shipped set in `project` answers for `body`.
 async fn answered(
@@ -82,7 +82,7 @@ async fn answered(
 }
 
 /// The medicine both name.
-fn medicine() -> Value {
+pub(super) fn medicine() -> Value {
     json!({
         "resourceType": "Medication",
         "id": "synthetic-product",
@@ -115,7 +115,7 @@ async fn stored(resource: Value) -> Result<Value, Box<dyn Error>> {
 }
 
 /// A prescription.
-fn request_resource() -> Value {
+pub(super) fn request_resource() -> Value {
     json!({
         "resourceType": "MedicationRequest",
         "meta": {"profile": ["http://hl7.eu/fhir/mpd/StructureDefinition/MedicationRequest-eu-mpd"]},
@@ -134,7 +134,7 @@ fn request_resource() -> Value {
 }
 
 /// A stored prescription.
-async fn prescription() -> Result<Value, Box<dyn Error>> {
+pub(super) async fn prescription() -> Result<Value, Box<dyn Error>> {
     stored(request_resource()).await
 }
 
@@ -187,7 +187,7 @@ fn at_the_step(
 }
 
 /// What `$tofhir` over `mpd` answers for `composition`.
-async fn read_back(composition: &Value) -> Result<(StatusCode, Value), Box<dyn Error>> {
+pub(super) async fn read_back(composition: &Value) -> Result<(StatusCode, Value), Box<dyn Error>> {
     read_back_over(PROJECT, composition).await
 }
 
@@ -332,7 +332,7 @@ async fn the_order_of_the_files_changes_nothing() -> Result<(), Box<dyn Error>> 
 }
 
 /// A facade over the CDR at `base` that runs the shipped set `mpd`, whose templates it holds.
-async fn facade_over(
+pub(super) async fn facade_over(
     base: &str,
     link: ferrobridge_server::identity::subject::SubjectLink,
 ) -> Result<Arc<Facade>, Box<dyn Error>> {

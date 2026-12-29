@@ -180,7 +180,7 @@ async fn page(
             for (position, row) in &rows {
                 let position = *position;
                 let at = offset.saturating_add(i64::try_from(position).unwrap_or(i64::MAX));
-                let read = read_row(facade, plan, row, position)?;
+                let read = read_row(plan, row, position)?;
                 current.follow(read.version.value(), at);
                 for entry in matched(plan, &read, row, position)? {
                     if !held.insert((current.version.clone(), entry.ordinal())) {

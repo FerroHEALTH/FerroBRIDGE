@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
+use openehr_mapping_core::composition::CanonicalComposition;
 
 use crate::cdr::error::CdrError;
 use crate::cdr::ids::ContributionUid;
@@ -25,6 +26,7 @@ use ferrohealth_server::run::chain;
 use super::Cause;
 use super::Mapped;
 use super::Refused;
+use super::binding::stated_template;
 
 /// Returns the refusal a CDR call that reached no usable documented answer
 /// renders as, through the status table.
@@ -153,6 +155,56 @@ impl From<engine::entry::EntryError> for Refused {
             Issue::error(IssueType::Exception).diagnosing(chain(&error)),
         )
     }
+}
+
+/// Returns the refusal of a record under the template `held` that the mapping over `mapped` does
+/// not read, so nothing of it is given and nothing is written over it.
+///
+/// It is a `422`: the address is right and the record stands, and an operator answers it by
+/// loading a mapping over `held` (no specification governs this: our own design).
+pub(super) fn of_another_template(held: &str, mapped: &str) -> Refused {
+    Refused::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Issue::error(IssueType::NotSupported).diagnosing(format!(
+            "the record stands under the template {held}, and the mapping of this server reads the template {mapped}, which is no version of it that reads its records; load a mapping over {held} as well, or read the record from the CDR"
+        )),
+    )
+}
+
+/// Returns the refusal of an update to `next` that the CDR answered with a `422` and `body`.
+///
+/// Beside it stands why, when the record stays under an earlier version of the template
+/// ([`super::binding::as_the_record_stands`]): the CDR judged it by that one.
+pub(super) fn unprocessable(
+    body: &openehr_its::rest::client::ErrorBody,
+    next: &CanonicalComposition,
+) -> Refused {
+    let refused = upstream_refusal(
+        status::UNPROCESSABLE,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        body,
+    );
+    let (held, mapped) = (stated_template(next), next.template_id());
+    if held == mapped {
+        return refused;
+    }
+    refused.with_issue(Issue::error(IssueType::NotSupported).diagnosing(format!(
+        "the record stands under the template {held}, and its next version has to stay under it, so it can hold nothing that only {mapped} has a place for; nothing is changed; leave out what the CDR names above, or store it as a new record, which stands under {mapped}"
+    )))
+}
+
+/// Returns the refusal of an update of a record under `held`, a later version of the template
+/// `mapped` that this server writes.
+///
+/// It is a `422`: the same request succeeds at a release that ships `held` (no specification
+/// governs this: our own design).
+pub(super) fn of_a_later_version(held: &str, mapped: &str) -> Refused {
+    Refused::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Issue::error(IssueType::NotSupported).diagnosing(format!(
+            "the record stands under the template {held}, which is later than {mapped}, the one this server writes, so an update from here could lose what the later one added; nothing is changed; send the update to a server of the newer release"
+        )),
+    )
 }
 
 /// Returns the refusal of a resource whose entry is about somebody else than
@@ -343,4 +395,39 @@ pub(crate) fn store_refusal(error: &StoreError) -> Refused {
         StatusCode::INTERNAL_SERVER_ERROR,
         Issue::error(IssueType::Exception).diagnosing(chain(&error)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use http::StatusCode;
+    use openehr_its::rest::client::ErrorBody;
+    use openehr_mapping_core::composition::CanonicalComposition;
+    use openehr_mapping_core::template::Generation;
+
+    use super::unprocessable;
+
+    /// What is said when the CDR refuses an update of a record under `held`, over `v1.1.0`.
+    fn said(held: &str) -> Vec<String> {
+        let text = format!(r#"{{"archetype_details": {{"template_id": {{"value": "{held}"}}}}}}"#);
+        let value = serde_json::from_str(&text).expect("the composition should be JSON");
+        let next = CanonicalComposition::new(value, "synthetic.v1.1.0", Generation::Adl2);
+        let body = ErrorBody::from_bytes(br#"{"message": "no place for a node"}"#.to_vec());
+        let refused = unprocessable(&body, &next);
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, refused.status());
+        let issues = refused.issues().iter();
+        issues
+            .map(|issue| issue.diagnostics().unwrap_or_default().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_refused_update_of_an_earlier_record_says_which_template_judged_it() {
+        let earlier = said("synthetic.v1.0.0");
+        assert_eq!(2, earlier.len(), "{earlier:?}");
+        assert!(earlier[0].contains("no place for a node"), "{earlier:?}");
+        for version in ["synthetic.v1.0.0", "synthetic.v1.1.0"] {
+            assert!(earlier[1].contains(version), "{version}: {earlier:?}");
+        }
+        assert_eq!(1, said("synthetic.v1.1.0").len(), "the CDR's words alone");
+    }
 }
