@@ -94,14 +94,19 @@ pub(super) const FILE_STAYS: &str = "a file of an earlier message stands in this
 /// beside it stand as they were.
 pub(super) const FILE_REPLACED_ALONE: &str = "this file takes the place of an earlier one, and this message says nothing of the other results of the report, which stand as they were: when the file shows another value, send that result with OBX-11 `C`";
 
+/// What the sender is told of a final result that came again with another value.
+const ALREADY_FINAL: &str = "this change was not made; the old value still stands: a final result came again with another value and does not say that it corrects the first (OBX-11 C): ask the laboratory which value holds, and let it send a correction";
+
+/// What the sender is told of a final result that says something else than what somebody else wrote
+/// and than what it said first.
+const CHANGED_SINCE: &str = "this change was not made: somebody else changed this result in the record after the laboratory reported it, and the changed result still stands. This message says neither what the laboratory reported first nor, as a number with its unit, what stands now, and does not say that it is a correction. When the result of the laboratory holds, let it send that as a correction (OBX-11 C), which is stored";
+
 /// Returns the reason code and the reason of results refused for `why`.
 pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str) {
     match why {
         Why::Withdrawal(fault) => fault.reason(),
-        Why::AlreadyFinal => (
-            "result-already-final",
-            "this change was not made; the old value still stands: a final result came again with another value and does not say that it corrects the first (OBX-11 C): ask the laboratory which value holds, and let it send a correction",
-        ),
+        Why::AlreadyFinal => ("result-already-final", ALREADY_FINAL),
+        Why::ChangedSince => ("result-already-final", CHANGED_SINCE),
         Why::TakenAway => (
             "result-already-final",
             "this change was not made; the old value still stands: a final result says that its value is deleted (`\"\"` in OBX-5) and does not say that it corrects the first (OBX-11 C): ask the laboratory whether the value holds, and let it take the value away with a correction when it does not",

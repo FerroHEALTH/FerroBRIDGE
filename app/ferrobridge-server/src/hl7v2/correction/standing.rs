@@ -378,6 +378,7 @@ mod tests {
             Plan::Same => "same",
             Plan::Kept => "kept",
             Plan::Overwritten => "overwritten",
+            Plan::Beside => "beside",
             Plan::Older => "older",
         };
         (does, told.join(" "))

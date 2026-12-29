@@ -172,7 +172,7 @@ pub(super) fn restates(&(_, stood, plan): &Planned<'_, '_>) -> bool {
         Some(Plan::Replace { corrects }) => {
             corrects || stood.is_none_or(|stored| stored.finality != Finality::Final)
         }
-        Some(Plan::Same | Plan::Kept | Plan::Overwritten | Plan::Older) => false,
+        Some(Plan::Same | Plan::Kept | Plan::Overwritten | Plan::Beside | Plan::Older) => false,
         None => true,
     }
 }
@@ -182,7 +182,9 @@ pub(super) fn restates(&(_, stood, plan): &Planned<'_, '_>) -> bool {
 pub(super) fn leaves_open(report: &Report, planned: &[Planned<'_, '_>]) -> bool {
     let is_open = |stored: &Stored| stored.finality.is_open();
     let changed = planned.iter().any(|one| match one {
-        (sent, _, None | Some(Plan::Replace { .. })) => sent.unit.said.status.finality().is_open(),
+        (sent, _, None | Some(Plan::Replace { .. } | Plan::Beside)) => {
+            sent.unit.said.status.finality().is_open()
+        }
         (_, stood, _) => stood.is_some_and(is_open),
     });
     let mut untouched = report.results.iter().filter(|stored| {
@@ -198,7 +200,7 @@ pub(super) fn leaves_open(report: &Report, planned: &[Planned<'_, '_>]) -> bool 
 fn says_less(planned: &Planned<'_, '_>) -> bool {
     let (one, stood, plan) = planned;
     let adds = stood.is_some_and(|stored| stored.wording().adds_to(one.unit.said.wording()));
-    *plan == Some(Plan::Overwritten)
+    matches!(plan, Some(Plan::Overwritten | Plan::Beside))
         || ((matches!(plan, Some(Plan::Same | Plan::Kept)) || gives_none(planned)) && adds)
 }
 
@@ -237,7 +239,9 @@ fn part_of(
             .map(|(planned @ (one, stood, _), place)| Change {
                 standing: stood.map_or_default(|stored| stored.nodes.clone()),
                 sent: one.urls(),
-                keeps_beside: gives_none(planned) || !alters(planned),
+                keeps_beside: gives_none(planned)
+                    || !alters(planned)
+                    || planned.2 == Some(Plan::Beside),
                 number: (one.unit.kin.id.clone())
                     .filter(|_| stood.is_none() && one.unit.kin.is_name),
                 place,

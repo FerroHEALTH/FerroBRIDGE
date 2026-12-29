@@ -2635,17 +2635,40 @@ result, and nothing that the other one wrote goes without a word:
 
 | The laboratory then sends | What happens |
 |---|---|
-| `F` or `C` with the number and unit that stand now | It is stored as the result of the laboratory, with its observer, and the answer is `AA` |
-| `C` or `A` with another value, also with the one it reported first | It takes the place of the changed one, in a new version. The `AA` says so at the OBX with a warning, and the failures queue lists `changed-result-replaced` with the version that held the change |
-| `F` with the value it reported first | It says nothing new, so the changed result stays. The `AA` says so at the OBX with a warning, and the failures queue lists `changed-result-stands`. When the value of the laboratory holds, it has to send it with `C` |
+| `F` or `C` with the number and unit that stand now, when that is what the other one changed | It is stored as the result of the laboratory, with its observer, and the answer is `AA` |
+| `C` or `A`, whatever it says | It takes the place of the changed one, in a new version. The `AA` says so at the OBX with a warning, and the failures queue lists `changed-result-replaced` with the version that held the change |
+| `F` as it was first reported | It says nothing new, so the changed result stays, also when only a comment, a flag, a range or a status was changed. The `AA` says so at the OBX with a warning, and the failures queue lists `changed-result-stands` once. When the result of the laboratory holds, it has to send it with `C` |
+| `F` with the first value and a new comment, flag or range | It is stored. When the other one changed the value, that of the laboratory takes its place; otherwise the comment of the other one stays beside it. The `AA` says so, and the queue lists `changed-result-replaced` |
 | `F` with a third value | `AE`, as for any final result |
 
+An `AA` ends the matter for the sending system: nobody there sees a warning unless the interface engine
+shows ERR segments of severity `W`. An `AE` stops it or puts it on its list of errors.
+
 The bridge sees a change by holding the version that the laboratory last set against the one that stands.
-It knows a confirmed value by its number and unit alone: a final text or code that says what a client
-wrote is answered `AE`, and goes in with `C`. After the record of a merged patient moved, a change made
-before the move is not seen.
-In a report of several results that a client updated through release 0.0.48 or earlier, the bridge no longer
-finds the results, and a correction of them is answered `AE`: correct that report by hand.
+It knows a confirmed value by its number and unit alone, with the unit written as in the record: a final
+text or code that says what a client wrote is answered `AE`, and goes in with `C`.
+
+Sometimes the bridge cannot tell whether somebody changed a result. It then finds the result no longer, or the
+record of a merged patient moved after the laboratory reported it. What it does then is on the safe side:
+
+| The laboratory then sends | What happens |
+|---|---|
+| `C` or `A` for a result that is not found | `AE` with `correction-unclear`, whatever the value |
+| `C` or `A` for every result of the report | The report is stored in the place of the old one. The `AA` says so with a warning, and the queue lists `changed-result-unclear` |
+| `F` as it was first reported | Nothing is put over what stands. The `AA` says so with a warning, and the queue lists `changed-result-unclear` once |
+
+This is so in a report of several results that a client updated over FHIR through release 0.0.48, since such an
+update took the `uid` by which the bridge finds each result. To find these reports before a correction comes, look
+in the CDR for the compositions of the bridge with a result (`CLUSTER.laboratory_test_analyte`) that has no `uid`:
+
+```sql
+SELECT e/ehr_id/value, c/uid/value
+FROM EHR e CONTAINS COMPOSITION c CONTAINS CLUSTER r[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]
+WHERE NOT EXISTS r/uid/value
+```
+
+Let the laboratory send such a report again as a whole with `C`; from then on the bridge finds its results.
+Correct it by hand only when it cannot.
 
 When the bridge stored the same result before and could not find it again, that earlier copy
 still stands. The `AA` then says so at the OBX, and the failures queue lists its composition as

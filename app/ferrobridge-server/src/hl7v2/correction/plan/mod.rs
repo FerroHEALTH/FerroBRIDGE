@@ -99,6 +99,8 @@ pub enum Plan {
     /// Somebody else changed what stands since, and the message only says again what was reported
     /// before that.
     Overwritten,
+    /// It takes its place, and the texts that somebody else wrote beside the value stay.
+    Beside,
     /// A newer message set what stands.
     Older,
 }
@@ -116,6 +118,9 @@ pub enum Refusal {
     /// reference range, flag or method, and does not say that it corrects the
     /// first.
     ReadsOtherwise,
+    /// Somebody else changed the final result since, and it is sent again otherwise than it was
+    /// first and does not say that it corrects one.
+    ChangedSince,
     /// Another device gives another value for a final result.
     OtherDevice,
     /// A device is said to give no result while the value of another one stands.
