@@ -45,18 +45,17 @@ const MEANINGS: &str = "http://terminology.hl7.org/CodeSystem/referencerange-mea
 /// The class of a comment.
 const DV_TEXT: &str = "DV_TEXT";
 
-/// Stores the words of a range as a comment that says so. The row says which range has
-/// words alone, since limits have a place of their own. One that is another than the
-/// normal range, or is for a group, says so in the comment too.
+/// Returns the words of a range as a comment that says what it is.
 ///
-/// # Errors
-///
-/// It refuses nothing: a range without words is written nowhere, and the run
-/// names it as left out.
-pub fn to_openehr(range: &Value) -> Result<Ports, MappingCodeError> {
+/// The row says which range has words alone, since limits have a place of their own.
+/// One that is another than the normal range, or is for a group, says so in the
+/// comment too. A range without words is written nowhere, and the run names it as
+/// left out.
+#[must_use]
+pub fn to_openehr(range: &Value) -> Ports {
     let words = range.get("text").and_then(Value::as_str);
     let Some(words) = words.filter(|words| !words.trim().is_empty()) else {
-        return Ok(Ports::new());
+        return Ports::new();
     };
     let comment = DvText::DvText(DvTextData {
         value: match said_of(range) {
@@ -69,7 +68,7 @@ pub fn to_openehr(range: &Value) -> Result<Ports, MappingCodeError> {
         language: None,
         encoding: None,
     });
-    Ok(Ports::new().with(SELF_PORT, datum(DV_TEXT, &comment)))
+    Ports::new().with(SELF_PORT, datum(DV_TEXT, &comment))
 }
 
 /// Returns what a range says it is and for whom, in its own words, but for the

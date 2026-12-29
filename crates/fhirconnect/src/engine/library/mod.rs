@@ -233,7 +233,7 @@ const FUNCTIONS: &[Function] = &[
         ports: range_in_words::PORTS,
         repeating: &[],
         to_fhir: range_in_words::to_fhir,
-        to_openehr: range_in_words::to_openehr,
+        to_openehr: |range| Ok(range_in_words::to_openehr(range)),
         subject: None,
         join: None,
         whole_list: false,
