@@ -123,6 +123,22 @@ impl<T> Outcome<T> {
         self
     }
 
+    /// Returns this outcome with `value`, in which a caller stored the element `path` of the
+    /// resource behind `reference` for each of `elements`: something of a resource no mapping
+    /// writes. No specification governs this: our own design.
+    #[must_use]
+    pub fn completed(
+        mut self,
+        value: T,
+        elements: impl IntoIterator<Item = (String, String)>,
+    ) -> Self {
+        self.value = value;
+        let elements = elements.into_iter();
+        self.arrived
+            .extend(elements.map(|(reference, path)| Arrival::of_another(&reference, &path)));
+        self
+    }
+
     /// Returns the FHIR elements a value of the composition came from, in the
     /// order the run read them.
     ///

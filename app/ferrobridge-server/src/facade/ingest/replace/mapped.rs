@@ -210,6 +210,18 @@ impl Mapped {
         self.rows(path).next().is_some()
     }
 
+    /// Whether a row reads who handled a node of the archetype `id` in the system it came from.
+    pub(super) fn shows_the_handler_of(&self, id: &str) -> bool {
+        self.read.keys().any(|read| {
+            let of = |(_, handler): &(&str, &str)| {
+                let node = read.strip_suffix(handler)?.strip_suffix("]/")?;
+                node.rsplit_once('[')
+            };
+            let mut nodes = HANDLERS.iter().filter_map(of);
+            nodes.any(|(_, known)| node_id_matches(known, id))
+        })
+    }
+
     /// Whether a row reads who handled the node at `path` in the system it came from, which no
     /// row writes.
     pub(super) fn shows_the_handler(&self, path: &str) -> bool {

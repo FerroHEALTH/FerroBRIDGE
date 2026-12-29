@@ -17,16 +17,27 @@
 
 use std::collections::BTreeMap;
 
+use fhir_types::codec::{Json, Path, Value as FhirValue};
+use fhir_types::r4::reference::Reference;
 use fhirconnect::engine::family::party_identified;
+use fhirconnect::engine::lens::Lens;
+use fhirconnect::engine::lens::party::PartyLens;
 use fhirconnect::engine::origin::Party;
+use fhirconnect::engine::outcome::Outcome;
+use fhirconnect::engine::seam::ReferenceSource;
+use fhirconnect::resolve::program::binding::ResourceType;
 use openehr_its::json::to_canonical_value;
 use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_rm::v1_2::common::generic::party_identified::PartyIdentified;
 use serde_json::{Map, Value, json};
 
 use super::Refused;
+use super::arrived::OBSERVER;
 use super::binding::{canonical_of, strict_read};
 use super::files::said_before;
-use super::nodes::uid;
+use super::nodes::{RESULT, uid};
+use super::replace::shows_observers;
+use crate::facade::programs::Loaded;
 
 /// The member of a node that says where it came from.
 pub(super) const AUDIT: &str = "feeder_audit";
@@ -39,13 +50,115 @@ const PROVIDER: &str = "/originating_system_audit/provider";
 
 /// Returns the audit of a result that `observer` is responsible for and that came from `system`.
 pub(super) fn audit(observer: &Party, system: &Value) -> Value {
+    audit_of(&party_identified(observer), system)
+}
+
+/// Returns the audit of a node that `observer` handled in `system`.
+fn audit_of(observer: &PartyIdentified, system: &Value) -> Value {
     json!({
         "_type": "FEEDER_AUDIT",
         "originating_system_audit": {
             "_type": "FEEDER_AUDIT_DETAILS",
             "system_id": system,
-            "provider": to_canonical_value(&party_identified(observer)),
+            "provider": to_canonical_value(observer),
         },
+    })
+}
+
+/// Returns `built`, what `program` made of `document`, with the performer that each result in it
+/// states: the first one with a name or a number, in the node of that result.
+///
+/// A performer that only refers to another resource says neither, and a program that gives no
+/// observer back stores none, so both stay among what the client is told. `references` answers a
+/// result `document` does not contain.
+// NOTE: R4 Observation.performer: "Who was responsible for asserting the observed value as
+// "true"". `FEEDER_AUDIT_DETAILS.provider` holds one, as for a repeated OBX-16.
+pub(super) fn stated(
+    program: &Loaded,
+    (document, references): (&FhirValue, &dyn ReferenceSource),
+    built: Outcome<CanonicalComposition>,
+) -> Outcome<CanonicalComposition> {
+    let mut named: Vec<(String, String, Performer)> = Vec::new();
+    for reached in built.reached() {
+        if let Some(performer) = performer_of(document, references, reached.reference()) {
+            let place = (reached.reference().to_owned(), reached.pointer().to_owned());
+            named.push((place.0, place.1, performer));
+        }
+    }
+    if named.is_empty() {
+        return built;
+    }
+    let shows = shows_observers(program);
+    let mut value = built.value().value().clone();
+    let Some(system) = value.pointer(SYSTEM).cloned() else {
+        return built;
+    };
+    let mut elements = Vec::new();
+    for (reference, pointer, performer) in named {
+        let node = value.pointer_mut(&pointer).and_then(Value::as_object_mut);
+        let is_shown = |node: &&mut Map<String, Value>| {
+            let id = node.get("archetype_node_id").and_then(Value::as_str);
+            id.is_some_and(&shows)
+        };
+        if let Some(node) = node.filter(is_shown) {
+            node.insert(String::from(AUDIT), audit_of(&performer.party, &system));
+            let paths = performer.paths.into_iter();
+            elements.extend(paths.map(|path| (reference.clone(), path)));
+        }
+    }
+    let whole = built.value();
+    let whole = CanonicalComposition::new(value, whole.template_id(), whole.generation());
+    built.completed(whole, elements)
+}
+
+/// Who a result states as its performer.
+struct Performer {
+    /// The name and the number.
+    party: PartyIdentified,
+    /// The elements of the result that say so.
+    paths: Vec<String>,
+}
+
+/// Returns the first performer with a name or a number of the result behind `reference`.
+fn performer_of(
+    document: &FhirValue,
+    references: &dyn ReferenceSource,
+    reference: &str,
+) -> Option<Performer> {
+    let contained = document.get("contained").and_then(FhirValue::as_array);
+    let is_named = |one: &&FhirValue| {
+        let id = one.get("id").and_then(FhirValue::as_str);
+        id.is_some_and(|id| reference.strip_prefix('#') == Some(id))
+    };
+    let held = contained
+        .and_then(|held| held.iter().find(is_named))
+        .cloned();
+    // NOTE: no specification governs this: our own design; the run read this result from the same
+    // source, so one it does not answer now is no result.
+    let fetched = || references.fetch(reference, &ResourceType::new(RESULT)).ok();
+    let result = held.or_else(|| fetched().flatten())?;
+    let is_result = result.get("resourceType").and_then(FhirValue::as_str) == Some(RESULT);
+    let performers = result.get("performer").and_then(FhirValue::as_array);
+    let mut performers = performers.filter(|_| is_result)?.iter().enumerate();
+    performers.find_map(|(index, one)| {
+        let FhirValue::Object(members) = one else {
+            return None;
+        };
+        // NOTE: no specification governs this: our own design; a performer that does not read, or
+        // whose number has no value, stays among what the client is told is not stored.
+        let one = Reference::from_json(members, &mut Path::root("Reference")).ok()?;
+        let party = PartyLens.put(&one, None).ok()?;
+        let said = [
+            ("display", party.name.is_some()),
+            ("identifier", party.identifiers.is_some()),
+        ];
+        let paths: Vec<String> = (said.into_iter().filter(|(_, is_said)| *is_said))
+            .map(|(member, _)| format!("{OBSERVER}[{index}].{member}"))
+            .collect();
+        (!paths.is_empty()).then_some(Performer {
+            party: PartyIdentified::PartyIdentified(party),
+            paths,
+        })
     })
 }
 

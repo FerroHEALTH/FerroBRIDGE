@@ -41,7 +41,7 @@ use crate::identity::store::Store;
 pub(super) type Attributions = BTreeMap<String, Attribution>;
 
 /// The resource type a result travels as.
-const RESULT: &str = "Observation";
+pub(super) const RESULT: &str = "Observation";
 
 /// What the digest a node's `uid` is made of is taken for.
 const PURPOSE: &str = "result.node";

@@ -337,7 +337,7 @@ fn observe(node: &mut Value) {
 
 /// HL7 v2.5.1 §7.4.2.16 has the observer responsible for the one observation, so a value nobody
 /// changed keeps them. That an update without a performer takes nobody out is our own design
-/// (#3722).
+/// (#3722). A new value has the performer the client states for it, and else nobody.
 #[tokio::test]
 async fn a_result_an_update_does_not_touch_keeps_its_observer() -> Result<(), Box<dyn Error>> {
     let measured = |code: &str, value: f64| {
@@ -364,13 +364,61 @@ async fn a_result_an_update_does_not_touch_keeps_its_observer() -> Result<(), Bo
             let name = one["performer"][0]["display"].as_str().map(str::to_owned);
             held.push((one["valueQuantity"]["value"].clone(), name));
         }
-        let olga = Some(String::from("Olga Observer"));
+        let olga = || Some(String::from("Olga Observer"));
         assert_eq!(
-            vec![(json!(4.5), None), (json!(140.0), olga)],
+            vec![
+                (json!(4.5), is_sent.then(olga).flatten()),
+                (json!(140.0), olga())
+            ],
             held,
-            "nobody reported the new potassium: {committed}"
+            "the new potassium has who the client names for it alone: {committed}"
         );
     }
+    Ok(())
+}
+
+/// R4 `Observation.performer` is "Who was responsible for asserting the observed value", so the one
+/// an update states stands with its result, also when the value is the same (#3722). The record has
+/// room for one, and a reference alone names nobody: both are told.
+#[tokio::test]
+async fn a_performer_an_update_states_stands_with_its_result() -> Result<(), Box<dyn Error>> {
+    let potassium = json!({"valueQuantity": quantity(4.2, "mmol/L")});
+    let sodium = json!({"valueQuantity": quantity(140.0, "mmol/L")});
+    let of = |performers: [&Value; 2]| {
+        let named = [("2823-3", &potassium), ("2951-2", &sodium)].into_iter();
+        let named = named.zip(performers).map(|((code, value), performer)| {
+            let mut one = result(code, "Synthetic analyte", value.clone());
+            if !performer.is_null() {
+                one["performer"] = performer.clone();
+            }
+            one
+        });
+        named.collect::<Vec<Value>>()
+    };
+    let mut composition = stored(&bundle(&of([&Value::Null; 2]), json!({}), &[]))?;
+    observe(&mut composition);
+    let omar = json!({"display": "Omar Observer", "identifier": {
+        "system": "http://example.org/staff", "value": "OBS-2"
+    }});
+    let stated = json!([{"reference": "Practitioner/p1"}, omar, {"display": "Third Observer"}]);
+    let results = of([&stated, &Value::Null]);
+    let (committed, told) = updated_with(&composition, &results).await?;
+    let in_a_transaction = updated_in_a_transaction(&composition, &results).await?;
+    for committed in [committed, in_a_transaction] {
+        let read = observations_of(&committed)?;
+        let performers: Vec<&Value> = read.iter().map(|one| &one["performer"]).collect();
+        assert_eq!(1, performers[0].as_array().map_or(0, Vec::len), "{read:?}");
+        assert_eq!(omar["display"], performers[0][0]["display"], "{read:?}");
+        let number = &performers[0][0]["identifier"];
+        assert_eq!(omar["identifier"]["system"], number["system"], "{read:?}");
+        assert_eq!(omar["identifier"]["value"], number["value"], "{read:?}");
+        assert_eq!("Olga Observer", performers[1][0]["display"], "{read:?}");
+    }
+    let told = told.to_string();
+    for lost in ["performer[0]", "performer[2]"] {
+        assert!(told.contains(lost), "the client is told of {lost}: {told}");
+    }
+    assert!(!told.contains("performer[1]"), "Omar is stored: {told}");
     Ok(())
 }
 

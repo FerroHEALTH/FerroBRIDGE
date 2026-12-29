@@ -207,6 +207,12 @@ pub(super) fn alone(
         && beside(&mapped, standing, target).is_empty())
 }
 
+/// Returns whether a read by `program` gives who is responsible for a node of an archetype.
+pub(super) fn shows_observers(program: &Loaded) -> impl Fn(&str) -> bool + use<> {
+    let mapped = Mapped::of(program.program());
+    move |id| mapped.shows_the_handler_of(id)
+}
+
 /// Returns the version of `standing` in which the entry `target` is the one of
 /// `sent`, for the bridge named `system_id`.
 ///

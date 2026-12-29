@@ -966,10 +966,13 @@ result. In such a viewer the author of the report stands beside a value that som
 - A corrected result has the observer of the correction. The other results keep theirs.
 - A result that comes again with the same value and no OBX-16 keeps the observer it has. One with
   another value and no OBX-16 has none.
-- A result that was stored before release 0.0.48 has no observer of its own, until it is sent again.
+- A result that was stored before release 0.0.49 has no observer of its own, until it is sent again.
 - When a client updates a report over FHIR, each result whose value it does not change keeps its
-  observer, with or without a performer in the resource. A changed value has none: a performer that a
-  client sends is not stored, and the answer says so.
+  observer when the resource names nobody for it. A changed value then has none.
+- A performer that a client states for a result, with a `display` or an `identifier`, is its observer,
+  also when the client sends back the one it read. The record has room for one: the first is stored,
+  and the answer names each other one, and one that is only a `reference`. The sets `laboratory` and
+  `annex-x` store no performer of a result, and say so.
 
 Which settings a CDR that asks for a professional needs is the same as for
 [a visit](#a-visit-that-names-no-clinician): `device_identifier_issuer` in the source, and in

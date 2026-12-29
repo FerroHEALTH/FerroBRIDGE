@@ -333,6 +333,13 @@ impl Ingest<'_> {
                 crate::usage_report::record_mapping_failure(usage);
             }
         })?;
+        let built = match *provenance {
+            // A message names who observed each result beside its resources ([`super::nodes::stamp`]).
+            Provenance::Message { .. } => built,
+            Provenance::EachResource => {
+                super::observers::stated(program, (inbound.document(), self.references), built)
+            }
+        };
         // The results of a message have a check of their own, so what is missing of it only judges
         // its one-way rows.
         let (missing, through, unstored) = if matches!(*provenance, Provenance::Message { .. }) {
