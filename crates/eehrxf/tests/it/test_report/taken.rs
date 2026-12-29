@@ -178,19 +178,14 @@ fn no_measurement_of_a_withdrawn_report_is_stored() -> Result<(), Box<dyn Error>
         picked(&mut bundle, |resource| {
             resource["resourceType"] == "DiagnosticReport"
         })?["status"] = Value::from(status);
-        let kept = taken(ECG_CONTEXT, &bundle)?;
-        let held = event_of(&kept)?;
-        for node in ["at0007", "at0008"] {
-            assert!(!held.contains(node), "{status}, {node}: {held}");
-        }
-        assert_eq!(
-            kept.not_carried()
-                .iter()
-                .filter(|path| path.starts_with("Bundle.entry["))
-                .count(),
-            2,
-            "{status}: {:?}",
-            kept.not_carried()
+        // The report itself does not stand, so nothing of it is stored (#3599).
+        let refused = taken(ECG_CONTEXT, &bundle)
+            .err()
+            .ok_or_else(|| format!("{status}: refused"))?;
+        let told = format!("{refused:?}");
+        assert!(
+            told.contains("Turned") && told.contains("\"DiagnosticReport.status\""),
+            "{status}: {told}"
         );
     }
     Ok(())

@@ -151,6 +151,18 @@ fn a_received_report_declares_each_section_and_element_it_does_not_carry()
             section_at(&document, "55115-0")?,
             section_at(&document, "11329-0")?,
             section_at(&document, "55111-9")?,
+            // The header of the document, which the archetype has no place for (#3630).
+            String::from("Composition.extension[0]"),
+            String::from("Composition.identifier"),
+            String::from("Composition.status"),
+            String::from("Composition.type"),
+            String::from("Composition.category[0]"),
+            String::from("Composition.category[1]"),
+            String::from("Composition.date"),
+            String::from("Composition.author[0]"),
+            String::from("Composition.author[1]"),
+            String::from("Composition.title"),
+            String::from("Composition.custodian"),
             report_member_at(
                 &document,
                 "extension",
@@ -162,7 +174,7 @@ fn a_received_report_declares_each_section_and_element_it_does_not_carry()
             report_member_at(&document, "category", "/coding/0/code", "85430-7")?,
             report_member_at(&document, "category", "/coding/0/code", "Medical-Imaging")?,
         ],
-        "each required section with no entry, the report's link, second identifier and \
+        "each required section with no entry, the header, the report's link, second identifier and \
          categories, and nothing the template carries"
     );
     assert!(

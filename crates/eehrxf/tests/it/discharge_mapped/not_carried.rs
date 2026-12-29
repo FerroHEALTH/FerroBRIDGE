@@ -26,7 +26,7 @@ use openehr_mapping_core::composition::audit::FILLED_VALUE;
 use openehr_mapping_core::index::WebTemplateIndex;
 use serde_json::Value;
 
-use super::{composition, diagnosis, mapping, sent, settings, template, template_of};
+use super::{BASE, composition, diagnosis, mapping, sent, settings, template, template_of};
 
 /// The composition the received report `text` maps into.
 fn received(text: &str) -> Result<ReceivedComposition, Box<dyn Error>> {
@@ -320,7 +320,15 @@ fn a_date_of_an_entry_that_is_not_stored_is_named() -> Result<(), Box<dyn Error>
     let subject = entries
         .iter()
         .find(|entry| entry["resource"]["resourceType"] == "Condition")
-        .map(|entry| entry["resource"]["subject"].clone())
+        .and_then(|entry| entry["resource"]["subject"]["reference"].as_str())
+        // A relative reference has no base in an entry that a urn names.
+        .map(|named| {
+            if named.starts_with("Patient/") {
+                serde_json::json!({ "reference": format!("{BASE}/{named}") })
+            } else {
+                serde_json::json!({ "reference": named })
+            }
+        })
         .ok_or("the subject")?;
     // Neither is in a section, so no mapping reads it.
     entries.push(serde_json::json!({
