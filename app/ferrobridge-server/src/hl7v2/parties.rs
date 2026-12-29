@@ -17,10 +17,10 @@ use fhir_types::codec::Value;
 use fhirconnect::engine::origin::Party;
 
 use crate::config::hl7v2::Sender;
-use crate::facade::engine::Attribution;
+use crate::facade::engine::{Attribution, Composer};
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
-use crate::hl7v2::author::{About, Authors, about, authors, beside_a_device, is_mapped};
+use crate::hl7v2::author::{About, Authors, about, authors, beside_a_device, is_mapped, is_same};
 use crate::hl7v2::known::allergies::ALLERGY;
 use crate::hl7v2::origin::{self, Facility};
 use crate::sources::document::{Mllp, Origin};
@@ -46,6 +46,8 @@ pub(super) struct Responsible {
     pub(super) unnamed_vaccinations: Vec<Location>,
     /// The place of each OBR, from one, whose interpreter is the author of its report.
     pub(super) interpreted: BTreeSet<usize>,
+    /// The place of each OBX, from one, whose first observer is the author of its report.
+    pub(super) observed: BTreeSet<usize>,
 }
 
 impl Responsible {
@@ -59,6 +61,7 @@ impl Responsible {
             .unnamed_vaccinations
             .clone_from(&self.unnamed_vaccinations);
         tally.about.interpreted.clone_from(&self.interpreted);
+        tally.about.observed.clone_from(&self.observed);
     }
 }
 
@@ -128,6 +131,7 @@ pub(super) fn responsible(
     let mut are_allergies_unnamed = false;
     let mut vaccinations = BTreeSet::new();
     let mut interpreted = BTreeSet::new();
+    let mut observed = BTreeSet::new();
     let by_entry = entries
         .iter()
         .map(|one| {
@@ -152,12 +156,8 @@ pub(super) fn responsible(
                 }
             }
             if let Some(composer) = &composer {
-                let has_them = |place: &usize| {
-                    let segment = message.segments().get(*place);
-                    segment.is_some_and(|segment| origin::is_interpreted_by(segment, composer))
-                };
-                let places = one.places.iter().copied().filter(has_them);
-                interpreted.extend(places.map(|place| parsed.location(place).sequence));
+                interpreted.extend(interpreted_by(composer, parsed, one));
+                observed.extend(observed_by(composer, parsed, one));
             }
             let attribution = Attribution {
                 place_filled: facility.as_ref().is_some_and(Facility::only_sent),
@@ -175,6 +175,7 @@ pub(super) fn responsible(
         others,
         laboratories: other_laboratories(parsed, &entries),
         interpreted,
+        observed,
         unnamed: at_field(parsed, &unnamed, 16),
         unnamed_vaccinations: at_field(parsed, &vaccinations, 10),
         are_allergies_unnamed,
@@ -185,6 +186,30 @@ pub(super) fn responsible(
 fn at_field(parsed: &Parsed, places: &BTreeSet<usize>, field: usize) -> Vec<Location> {
     let at = |place: &usize| parsed.location(*place).with_field(field);
     places.iter().map(at).collect()
+}
+
+/// Returns the place of each OBR among the segments of `one`, from one, whose interpreter
+/// (OBR-32) is `author`.
+fn interpreted_by(author: &Composer, parsed: &Parsed, one: &About<'_>) -> BTreeSet<usize> {
+    let has_them = |place: &usize| {
+        let segment = parsed.message().segments().get(*place);
+        segment.is_some_and(|segment| origin::is_interpreted_by(segment, author))
+    };
+    let places = one.places.iter().copied().filter(has_them);
+    places
+        .map(|place| parsed.location(place).sequence)
+        .collect()
+}
+
+/// Returns the place of each OBX among the results of `one`, from one, whose first responsible
+/// observer (OBX-16) is `author`.
+fn observed_by(author: &Composer, parsed: &Parsed, one: &About<'_>) -> BTreeSet<usize> {
+    let is_own = |place: &usize| {
+        let field = parsed.message().segments().get(*place)?.field(16)?;
+        let first = origin::person(field.repetitions().first()?)?;
+        is_same(author, &first).then(|| parsed.location(*place).sequence)
+    };
+    one.results.iter().filter_map(is_own).collect()
 }
 
 /// Returns the first responsible observer (OBX-16) of `one`, an entry that is one result of

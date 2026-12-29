@@ -29,7 +29,7 @@ use super::super::{
 use super::entry_update::{EchoUpdate, updated};
 use super::{PSEUDONYM, SUBJECT, get, matches, mount_rows, row};
 use crate::operations::hl7v2_laboratory::{PROJECT, bundle, nodes, quantity, result, stored};
-use crate::operations::hl7v2_laboratory_out::revalued;
+use crate::operations::hl7v2_laboratory_out::{observations_of, revalued};
 
 /// The code system of the reasons a value is missing.
 const REASONS: &str = "http://terminology.hl7.org/CodeSystem/data-absent-reason";
@@ -317,6 +317,63 @@ async fn a_value_no_read_shows_stays_whatever_a_client_sends_in_its_place()
     Ok(())
 }
 
+/// Puts the invented observer Olga beside each result below `node`.
+fn observe(node: &mut Value) {
+    if node["_type"] == "CLUSTER"
+        && node["archetype_node_id"] == "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1"
+    {
+        node["feeder_audit"] = json!({"_type": "FEEDER_AUDIT", "originating_system_audit": {
+            "_type": "FEEDER_AUDIT_DETAILS", "system_id": "LAB",
+            "provider": {"_type": "PARTY_IDENTIFIED", "name": "Olga Observer"}
+        }});
+        return;
+    }
+    match node {
+        Value::Object(members) => members.values_mut().for_each(observe),
+        Value::Array(items) => items.iter_mut().for_each(observe),
+        _ => {}
+    }
+}
+
+/// HL7 v2.5.1 §7.4.2.16 has the observer responsible for the one observation, so a value nobody
+/// changed keeps them. That an update without a performer takes nobody out is our own design
+/// (#3722).
+#[tokio::test]
+async fn a_result_an_update_does_not_touch_keeps_its_observer() -> Result<(), Box<dyn Error>> {
+    let measured = |code: &str, value: f64| {
+        result(
+            code,
+            "Synthetic analyte",
+            json!({"valueQuantity": quantity(value, "mmol/L")}),
+        )
+    };
+    let results = [measured("2823-3", 4.2), measured("2951-2", 140.0)];
+    let mut composition = stored(&bundle(&results, json!({}), &[]))?;
+    observe(&mut composition);
+    let read = observations_of(&composition)?;
+    let performer = read.first().ok_or("a result")?["performer"].clone();
+    assert_eq!("Olga Observer", performer[0]["display"], "{read:?}");
+    for is_sent in [true, false] {
+        let mut now = [measured("2823-3", 4.5), measured("2951-2", 140.0)];
+        for one in now.iter_mut().filter(|_| is_sent) {
+            one["performer"] = performer.clone();
+        }
+        let (committed, _) = updated_with(&composition, &now).await?;
+        let mut held = Vec::new();
+        for one in observations_of(&committed)? {
+            let name = one["performer"][0]["display"].as_str().map(str::to_owned);
+            held.push((one["valueQuantity"]["value"].clone(), name));
+        }
+        let olga = Some(String::from("Olga Observer"));
+        assert_eq!(
+            vec![(json!(4.5), None), (json!(140.0), olga)],
+            held,
+            "nobody reported the new potassium: {committed}"
+        );
+    }
+    Ok(())
+}
+
 /// The bleeding times of one test: a component for each of `answers`, or the value of the result
 /// when it is one.
 fn times(answers: &[Value]) -> Value {
@@ -485,6 +542,64 @@ async fn one_value_for_several_that_stood_there_leaves_the_unshown_one_and_tells
         is_held_told: true,
     })
     .await
+}
+
+/// Returns the one result a read of `composition` gives, once it holds R4 `Observation` obs-7:
+/// "If Observation.code is the same as an Observation.component.code then the value element
+/// associated with the code SHALL NOT be present".
+fn read_of(composition: &Value) -> Result<Value, Box<dyn Error>> {
+    let mut read = observations_of(composition)?;
+    let one = read.pop().ok_or("a result")?;
+    assert!(read.is_empty(), "one result: {read:?}");
+    let components = one["component"].as_array().into_iter().flatten();
+    let is_named_alike = components.clone().any(|part| part["code"] == one["code"]);
+    let members = one.as_object().ok_or("an object")?;
+    let has_value = members.keys().any(|name| name.starts_with("value"));
+    assert!(!(is_named_alike && has_value), "obs-7: {one}");
+    Ok(one)
+}
+
+#[tokio::test]
+async fn one_value_beside_one_no_read_shows_is_read_as_a_component_and_so_is_that_one()
+-> Result<(), Box<dyn Error>> {
+    let placeholder = json!({"valueQuantity": quantity(1.0, "s")});
+    let measured = times(&[placeholder.clone(), placeholder]);
+    let mut composition = stored(&bundle(&[measured], json!({}), &[]))?;
+    fill(&mut composition, &mut [clotted(), minutes()].iter());
+    let ranged = json!({"valueQuantity": quantity(270.0, "s"),
+        "referenceRange": [{"low": quantity(60.0, "s"), "high": quantity(300.0, "s")}]});
+    let (committed, _) = updated_with(&composition, &[times(&[ranged])]).await?;
+    let read = read_of(&committed)?;
+    let components = read["component"].as_array().ok_or("the components")?;
+    let [sent, kept] = components.as_slice() else {
+        return Err(format!("two values: {read}").into());
+    };
+    assert_eq!(json!(270.0), sent["valueQuantity"]["value"], "{read}");
+    let range = &sent["referenceRange"][0];
+    let limits = [&range["low"]["value"], &range["high"]["value"]];
+    assert_eq!([&json!(60.0), &json!(300.0)], limits, "{read}");
+    let words = kept["dataAbsentReason"]["text"].as_str();
+    assert!(
+        words.is_some_and(|words| words.contains("4 minutes 30 seconds")),
+        "{read}"
+    );
+
+    // The same resource sent back changes nothing.
+    let mut back = times(&[seconds()]);
+    let result = back.as_object_mut().ok_or("a result")?;
+    result.retain(|name, _| !name.starts_with("value"));
+    for name in ["component", "referenceRange"] {
+        if let Some(member) = read.get(name) {
+            result.insert(name.to_owned(), member.clone());
+        }
+    }
+    let (again, told) = updated_with(&committed, &[back]).await?;
+    assert_eq!(values(&committed), values(&again), "{again}");
+    assert!(
+        !told.to_string().contains("it is no longer in the record"),
+        "{told}"
+    );
+    Ok(())
 }
 
 #[tokio::test]

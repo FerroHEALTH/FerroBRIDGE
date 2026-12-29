@@ -197,6 +197,7 @@ mod sides;
 mod slots;
 mod status_parts;
 mod stay;
+mod strengths;
 mod structures;
 mod told;
 mod two_entries;

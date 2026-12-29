@@ -964,8 +964,9 @@ node of each result holds its first responsible observer (OBX-16), with the numb
 - A result that comes again with the same value and no OBX-16 keeps the observer it has. One with
   another value and no OBX-16 has none.
 - A result that was stored before release 0.0.48 has no observer of its own, until it is sent again.
-- When a client changes a result over FHIR, the performer stays when the client sends them back as
-  read. Otherwise the performer goes, the answer says so, and another performer is not stored.
+- When a client updates a report over FHIR, each result whose value it does not change keeps its
+  observer, with or without a performer in the resource. A changed value has none: a performer that a
+  client sends is not stored, and the answer says so.
 
 Which settings a CDR that asks for a professional needs is the same as for
 [a visit](#a-visit-that-names-no-clinician): `device_identifier_issuer` in the source, and in
@@ -1683,7 +1684,7 @@ These are not named, so that a sender does not get a warning for each message:
 | OBX-4 | It ties results together: a message whose groups would be lost is refused |
 | OBX-7 | The reference range is compared by itself |
 | OBX-14, OBX-19 | The times of the result: one that cannot be read is told or refused by a check of its own |
-| OBX-16, OBX-18, OBX-23 | Who and what made the result: one that differs from the one the report names is told by a check of its own |
+| OBX-18, OBX-23 | What made the result, and where: one that differs from the one the report names is told by a check of its own |
 | OBX-24, OBX-25 | The address and the medical director of the laboratory that OBX-23 names |
 | OBX-21 | A number of the result at its sender |
 | OBR-2, OBR-3, OBR-51, OBR-52, OBR-53 | The numbers of the order: the `FEEDER_AUDIT` holds the ones that name it |

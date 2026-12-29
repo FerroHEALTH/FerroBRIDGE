@@ -115,6 +115,47 @@ pub(super) fn kept(
     ))
 }
 
+/// Gives each result in `item`, an entry as an update sends it, the observer it has in `stood`, the
+/// same entry as it stands, when it says what it said and names nobody.
+///
+/// The client did not touch that result, so who reported it still did.
+pub(super) fn untouched(stood: &Value, item: &mut Value) {
+    let audits: Vec<(String, Value)> = said_before(stood, item)
+        .into_iter()
+        .filter(|(node, _)| {
+            node.as_object()
+                .is_some_and(|node| observer_of(node).is_none())
+        })
+        .filter_map(|(node, held)| {
+            let held = held
+                .as_object()
+                .filter(|held| observer_of(held).is_some())?;
+            Some((pointer_to(item, node)?, held.get(AUDIT)?.clone()))
+        })
+        .collect();
+    for (pointer, audit) in audits {
+        if let Some(Value::Object(node)) = item.pointer_mut(&pointer) {
+            node.insert(String::from(AUDIT), audit);
+        }
+    }
+}
+
+/// Returns the JSON pointer of `node`, a value in `within`.
+fn pointer_to(within: &Value, node: &Value) -> Option<String> {
+    if std::ptr::eq(within, node) {
+        return Some(String::new());
+    }
+    let below = |step: &str, member: &Value| Some(format!("/{step}{}", pointer_to(member, node)?));
+    match within {
+        Value::Object(members) => (members.iter()).find_map(|(name, member)| below(name, member)),
+        Value::Array(items) => {
+            let mut items = items.iter().enumerate();
+            items.find_map(|(place, item)| below(&place.to_string(), item))
+        }
+        _ => None,
+    }
+}
+
 /// Gives each node below `value` the one of `audits` that has its `uid`.
 fn put(value: &mut Value, audits: &BTreeMap<String, Value>) {
     let audit = uid(value).and_then(|uid| audits.get(uid)).cloned();

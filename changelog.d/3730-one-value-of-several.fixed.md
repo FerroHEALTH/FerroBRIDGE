@@ -1,0 +1,1 @@
+- **A result that keeps a value FHIR has no form for beside a new one reads as two components.** It read as a `valueQuantity` beside a component of the same code, which R4 forbids (`obs-7`), and a client that sent it back could lose one of them. The limits of such a value that were sent without words stand with its component as well (#3730).

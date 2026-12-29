@@ -88,13 +88,28 @@ struct Named {
 }
 
 impl Named {
-    /// Whether `other` still names the same thing: a code of `self` is among its codes, or
-    /// for one with no code, its words are. `None` when `self` names nothing.
+    /// Whether `other` still names the same thing: one of the two has all the codes of the
+    /// other, or for one with no code, a name of `self` is among its words. `None` when `self`
+    /// names nothing.
+    ///
+    /// Two that each have a code of their own beside a shared one, such as that of a class of
+    /// medicines, are two things, and so are two of one code whose names differ in a number.
     fn stands_in(&self, other: &Self) -> Option<bool> {
         if !self.codes.is_empty() {
-            return Some(!self.codes.is_disjoint(&other.codes));
+            let (own, theirs) = (&self.codes, &other.codes);
+            let is_within = own.is_subset(theirs) || theirs.is_subset(own);
+            return Some(is_within && !theirs.is_empty() && !self.differs_in_a_number(other));
         }
         (!self.words.is_empty()).then(|| !self.words.is_disjoint(&other.words))
+    }
+
+    /// Whether both have words, none of them the same, and the numbers in them differ, as those of
+    /// two strengths of a medicine do.
+    fn differs_in_a_number(&self, other: &Self) -> bool {
+        let is_worded = !self.words.is_empty() && !other.words.is_empty();
+        is_worded
+            && self.words.is_disjoint(&other.words)
+            && numbers(&self.words) != numbers(&other.words)
     }
 
     /// Returns what the element `value` of a resource names.
@@ -205,6 +220,16 @@ fn plain(words: &str) -> String {
     let words = words.split_whitespace();
     let words = words.map(|word| word.trim_matches([',', '.', ';', ':']));
     Vec::from_iter(words.filter(|word| !word.is_empty())).join(" ")
+}
+
+/// Returns the numbers in `words`, as they are written.
+fn numbers(words: &BTreeSet<String>) -> BTreeSet<&str> {
+    let is_part = |one: char| one.is_ascii_digit() || ['.', ','].contains(&one);
+    let parts = words
+        .iter()
+        .flat_map(|words| words.split(move |one| !is_part(one)));
+    let parts = parts.map(|part| part.trim_matches(['.', ',']));
+    parts.filter(|part| !part.is_empty()).collect()
 }
 
 impl<'a> Merge<'a> {

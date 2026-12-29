@@ -18,6 +18,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use fhirconnect::engine::arrival::Reached;
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::audit::keep_composer;
@@ -140,6 +141,14 @@ fn mark(
         })
         .collect();
     stamp(mapped, results, attributions)
+}
+
+/// Whether the resource `reached` names has a node of its own in the composition of `mapped`,
+/// which says who is responsible for it.
+pub(super) fn holds_node(mapped: &Mapped, reached: &Reached) -> bool {
+    let value = mapped.built.value();
+    let node = value.pointer(reached.pointer());
+    node.is_some_and(Value::is_object) && value.pointer(observers::SYSTEM).is_some()
 }
 
 /// Gives the node of each of `results`, the `fullUrl` of a result with its

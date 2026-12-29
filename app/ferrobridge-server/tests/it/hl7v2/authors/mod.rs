@@ -26,6 +26,7 @@ use super::segments;
 use super::trial::tried;
 use crate::operations::hl7v2_laboratory_out::answered as read_back;
 
+mod own_node;
 mod versions;
 
 /// Who ordered a test, as an `XCN` names one.
@@ -526,6 +527,10 @@ async fn a_report_that_names_nobody_reads_as_having_no_author() -> Result<(), Bo
         error.contains("|OBR^2^16|") && error.contains("|W|"),
         "the order that names nobody is told: {ack}"
     );
+    let mut shown = Vec::new();
+    let first = reports.first().ok_or("the first report")?;
+    performers(&json!(read_back(first)?), &mut shown);
+    assert_eq!(vec!["Omar Observer"], shown, "the other report has its own");
     let unnamed = reports.last().ok_or("the second report")?;
     let read = json!(read_back(unnamed)?).to_string();
     for shown in ["Practitioner", "performer", "resultsInterpreter"] {
