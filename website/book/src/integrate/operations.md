@@ -77,8 +77,16 @@ mapping files never does: an order gives its `MedicationRequest`, an action at t
 "Prescription dispensed" its `MedicationDispense`, and a composition that holds both
 answers with both. An action at another step, such as a dose that was given, is no dispense
 and is counted in the `OperationOutcome`. When two contexts map the same entry, the call
-is refused with the issue code `multiple-matches`, which names them: load one of the two.
-No specification says which context runs, so this is FerroBRIDGE's own design.
+is refused with the issue code `multiple-matches`, which names them: of two contexts of your
+own, load one. The shipped set `annex-x` has such a pair, the encounter and its location, so
+`$tofhir` refuses every composition of its health record template; read those over the
+[FHIR facade](fhir-facade.md). No specification says which context runs, so this is
+FerroBRIDGE's own design.
+
+An entry of the composition that no context of the set maps is not in the answer. The
+`OperationOutcome` says so with a `warning` for each archetype, with the number of entries.
+In the patient summary of `annex-x` these are the vaccinations and the medicines recorded
+as an action.
 
 Without an identity seam, and when the mapping writes no `id`, a resource
 takes the deterministic id the FHIRconnect engine chapter recommends: a hash

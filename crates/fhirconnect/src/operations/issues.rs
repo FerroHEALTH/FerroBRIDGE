@@ -91,6 +91,7 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         | Loss::OneWayFallback { .. }
         | Loss::UnmappedOccurrences { .. }
         | Loss::Unread { .. }
+        | Loss::Uncovered { .. }
         | Loss::Beside { .. }
         | Loss::NotStored
         | Loss::Unlinked(_)

@@ -32,6 +32,7 @@ use crate::engine::traverse::occurrence;
 use crate::engine::traverse::occurrence::StartOccurrence;
 use crate::operations::error::OperationError;
 use crate::operations::run::composition_uid;
+use crate::operations::uncovered::uncovered;
 use crate::resolve::program::Program;
 use crate::resolve::select::SelectError;
 use crate::tree::element::Table;
@@ -110,7 +111,8 @@ fn anchored<'a>(container: Option<&'a str>, entry_path: &'a str) -> Option<Ancho
 /// more than once is its own resource, named as [`traverse::to_fhir_each`]
 /// names it. An occurrence no context's condition admits maps no
 /// resource and is counted as [`Loss::InapplicableOccurrences`], and one about
-/// somebody else than the patient as [`Loss::AnotherSubject`]; when
+/// somebody else than the patient as [`Loss::AnotherSubject`]. An entry that no
+/// context starts at or reads is counted as [`Loss::Uncovered`]. When
 /// none maps, the run refuses as [`traverse::to_fhir`] does. A composition
 /// that holds no occurrence gives the run nowhere to begin (FHIRconnect 1.0.0
 /// `types-of-mapping-files/context-mappings.adoc` §Start) and no resource to
@@ -183,6 +185,11 @@ pub(super) fn occurrences<'set, T: Table + ?Sized>(
     for (program, count) in left_out.into_iter().filter(|&(_, count)| count > 0) {
         warnings.push(traverse::left_out_of(program, count));
     }
+    let started: Vec<&str> = (held.iter())
+        .flat_map(|(_, found)| found.iter().map(StartOccurrence::pointer))
+        .collect();
+    let mapping: Vec<&Program> = mapped.iter().map(|one| one.program).collect();
+    warnings.extend(uncovered(composition.value(), &started, &mapping));
     Ok((mapped, warnings))
 }
 
@@ -227,7 +234,7 @@ fn refuse_shared(held: &[Held<'_>]) -> Result<(), OperationError> {
 }
 
 /// Returns whether the place `inner` is `outer` or lies in it (RFC 6901 JSON pointers).
-fn within(inner: &str, outer: &str) -> bool {
+pub(super) fn within(inner: &str, outer: &str) -> bool {
     inner
         .strip_prefix(outer)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))

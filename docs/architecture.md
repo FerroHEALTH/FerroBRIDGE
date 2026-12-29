@@ -1299,7 +1299,8 @@ transformations that change no server state:
   occurrences the condition does not admit counted; no specification governs
   this: our own design. Of several contexts over the template, each one runs whose
   start archetype the composition holds and whose condition admits it, and two that
-  map one entry refuse the call (#3774): our own design. **As built (#1276):** a resource without an id from
+  map one entry refuse the call (#3774), and the entries that none of them starts at or reads are
+  counted by archetype (`Loss::Uncovered`): our own design. **As built (#1276):** a resource without an id from
   the identity seam or the mapping takes the deterministic id
   `engine/id-management.adoc` §Deterministic IDs recommends, "a hash of the
   Composition UID and the Entry Path": `fhirconnect::engine::identity`

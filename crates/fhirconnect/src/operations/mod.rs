@@ -51,6 +51,8 @@ pub mod run;
 
 mod subjects;
 
+mod uncovered;
+
 /// The `$tofhir` operation code, without the `$`.
 ///
 /// `ToFhir.fsh` declares `code = #tofhir` at the system level.

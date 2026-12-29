@@ -49,15 +49,20 @@ const PROJECT: &str = concat!(
 );
 
 /// The templates that ship beside it.
-const TEMPLATES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/eehrxf/templates");
+pub(super) const TEMPLATES: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/eehrxf/templates");
 
 /// The template both contexts map.
 const MEDICATION: &str = "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.1.0";
 
-/// What the operation `name` over the whole shipped set answers for `body`.
-async fn answered(name: &str, body: &Value) -> Result<(StatusCode, Value), Box<dyn Error>> {
+/// What the operation `name` over the whole shipped set in `project` answers for `body`.
+async fn answered(
+    project: &str,
+    name: &str,
+    body: &Value,
+) -> Result<(StatusCode, Value), Box<dyn Error>> {
     let loaded = mappings::load(&MappingSettings {
-        directory: PROJECT.into(),
+        directory: project.into(),
         templates: TEMPLATES.into(),
     })?;
     let lane = OperationsLane::new(loaded, "Device/ferrobridge-test").with_composition_defaults(
@@ -99,7 +104,7 @@ async fn stored(resource: Value) -> Result<Value, Box<dyn Error>> {
             {"fullUrl": "http://example.org/fhir/Medication/synthetic-product", "resource": medicine()}
         ]
     });
-    let (status, answer) = answered("toopenehr", &sent).await?;
+    let (status, answer) = answered(PROJECT, "toopenehr", &sent).await?;
     assert_eq!(StatusCode::OK, status, "{answer}");
     let mut composition: Value = serde_json::from_str(composition_text(&answer)?)?;
     composition["uid"] = json!({
@@ -181,9 +186,18 @@ fn at_the_step(
     Ok(composition)
 }
 
-/// What `$tofhir` answers for `composition`.
+/// What `$tofhir` over `mpd` answers for `composition`.
 async fn read_back(composition: &Value) -> Result<(StatusCode, Value), Box<dyn Error>> {
+    read_back_over(PROJECT, composition).await
+}
+
+/// What `$tofhir` over the shipped set in `project` answers for `composition`.
+pub(super) async fn read_back_over(
+    project: &str,
+    composition: &Value,
+) -> Result<(StatusCode, Value), Box<dyn Error>> {
     answered(
+        project,
         "tofhir",
         &json!({"resourceType": "Parameters", "parameter": [
             {"name": "composition", "valueString": composition.to_string()},
@@ -195,7 +209,7 @@ async fn read_back(composition: &Value) -> Result<(StatusCode, Value), Box<dyn E
 }
 
 /// The resources of the type `kind` in `bundle`.
-fn of_type<'a>(bundle: &'a Value, kind: &str) -> Vec<&'a Value> {
+pub(super) fn of_type<'a>(bundle: &'a Value, kind: &str) -> Vec<&'a Value> {
     let entries = bundle["entry"].as_array().into_iter().flatten();
     (entries.map(|entry| &entry["resource"]))
         .filter(|resource| resource["resourceType"] == kind)
