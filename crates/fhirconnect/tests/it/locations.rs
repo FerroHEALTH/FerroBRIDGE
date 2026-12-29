@@ -333,6 +333,14 @@ fn every_loss_coming_out_to_fhir_names_both_places() -> Result<(), Box<dyn Error
                 Some("Condition.code"),
                 Some(&format!("{DATA}/items[at0002]/value")),
             ),
+            // The row above only runs in, so nothing gives the name of the problem out (#3678).
+            located(
+                Loss::Unread {
+                    node: String::from("at0002"),
+                },
+                None,
+                Some(&format!("{DATA}/items[at0002]/value")),
+            ),
         ]
     );
     assert_rendered(outbound.warnings());

@@ -140,13 +140,26 @@ range in words alone has no place in the archetype. It is a comment of the
 analyte that says what it is, "Reference range: Negative", and comes back as
 `referenceRange.text`. A comment that opens with these words is read as a range.
 
-A report whose results have different times needs an `effective[x]` of its own.
-The event has one time, so a report without one is refused when two of its results state
-different times, or when one states a time and another states none: the record would show a
-result at the time of another. The refusal names the result. The same holds for the members of
-a panel in such a report, whose event has the time of the panel. A report alone and a document
-that holds it are refused alike. So are several flags of one result, because the
+The results of a report stand in one event, which has one time: that of the results. When the
+report states another one, the answer names `DiagnosticReport.effective`, which is not stored.
+Two offsets that name one moment (`08:00Z`, `10:00+02:00`) are one time. Results of different times need
+a report for each time. A report is refused when two of its
+results state different times, or when one states a time that the report does not and another
+states none: the record would show a result at the time of another. The refusal names the result.
+The same holds for the members of a panel, whose event has a time of its own. A result that states
+a period, such as the collection of a day, gets the time the report states, and the answer names
+`Observation.effective`. A report alone and a document that holds it are stored, or refused,
+alike. Refused too are several flags of one result, because the
 template holds one flag code.
+
+A result collected over a time (`effectivePeriod`), such as a 24-hour urine, is stored at the time
+of its report. The answer and the comment of the record name `Observation.effective`, and the
+original content keeps the period.
+
+The status of a specimen is stored beside its type (`items[at0041]`), so a reader sees that a
+result was measured in an `unsatisfactory` one, with its `condition` and its `note`. The place of
+the condition takes a code, so one in words alone is named as not stored. A specimen
+`entered-in-error` is left out and named, and the results stay.
 
 Of several `identifier`s the first one that is not `old` or `temp` is stored,
 and the answer names the others.

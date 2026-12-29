@@ -72,6 +72,9 @@ pub struct Tally {
     /// The orders whose results name no clinician, each by its OBR-16, or by the OBX-16 of a
     /// result that stands in no order.
     pub unnamed: Vec<Location>,
+    /// Whether the message brings a new allergy or changes one and names no clinician, so that
+    /// the system which sent it is its composer.
+    pub are_allergies_unnamed: bool,
     /// Each OBX-19 that holds something and is no time.
     pub unread_analyses: Vec<Location>,
     /// What the sender is told of fields that are read otherwise than they were sent, or
@@ -156,6 +159,8 @@ impl Tally {
         self.about.told.extend(known.handled().iter().cloned());
         self.beside.retain(|(rxa, _)| !known.unkept().contains(rxa));
         self.notes = known.notes().to_vec();
+        self.is_unattended |= self.are_allergies_unnamed && known.stores_an_allergy();
+        self.are_allergies_unnamed &= known.stores_an_allergy();
         // The value of a result that is taken back is not one that is lost.
         let taken = results.dropped_results().iter();
         let taken = taken.map(|sequence| (String::from("OBX"), *sequence));
@@ -219,7 +224,7 @@ impl Tally {
     }
 
     /// Returns the OBR of the report at `url`.
-    fn order_of(&self, url: &str) -> Location {
+    pub(in crate::hl7v2) fn order_of(&self, url: &str) -> Location {
         let mut carried = self.about.carried.iter();
         let order = carried.find(|one| &*one.segment == "OBR" && &*one.full_url == url);
         Location::segment("OBR", order.map_or(1, |one| one.sequence))

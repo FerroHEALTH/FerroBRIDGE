@@ -130,9 +130,9 @@ async fn an_admission_under_a_new_number_opens_a_visit_and_lists_the_one_before(
 }
 
 /// The visit before is not known, or it is one of another patient: nobody is asked to end
-/// that one.
+/// that one, and a person looks at the second, since a merge can be missing (#3699).
 #[tokio::test]
-async fn a_visit_before_that_is_not_the_patients_is_told_and_not_listed()
+async fn a_visit_before_that_is_not_the_patients_is_told_and_nobody_has_to_end_it()
 -> Result<(), Box<dyn Error>> {
     for is_anothers in [false, true] {
         let Some(hospital) = Hospital::open().await? else {
@@ -155,7 +155,10 @@ async fn a_visit_before_that_is_not_the_patients_is_told_and_not_listed()
         };
         assert!(one.contains("holds no visit of this patient"), "{one}");
         assert_eq!(stays, hospital.stays().await?, "of another {is_anothers}");
+        assert!(!one.contains("VISIT-"), "no value is told: {one}");
         assert_eq!(0, hospital.listed(TO_BE_ENDED).await?.len());
+        let listed = hospital.listed("visit-before-of-another-patient").await?;
+        assert_eq!(usize::from(is_anothers), listed.len(), "a person looks");
         hospital.serving.stop().await?;
     }
     Ok(())

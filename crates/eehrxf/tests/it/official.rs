@@ -177,6 +177,25 @@ fn told(received: &ReceivedComposition) -> Vec<String> {
     told
 }
 
+/// Whether `path`, as the JSON writes it, is one type of the choice element `named`:
+/// `Condition.onsetDateTime` is `Condition.onset` (R4 json.html, Choice of data types).
+fn is_a_choice_of(path: &str, named: &str) -> bool {
+    const CHOICES: [&str; 6] = [
+        "abatement",
+        "effective",
+        "medication",
+        "onset",
+        "performed",
+        "value",
+    ];
+    named
+        .split_once('.')
+        .is_some_and(|(_, element)| CHOICES.contains(&element))
+        && path
+            .strip_prefix(named)
+            .is_some_and(|rest| rest.starts_with(|first: char| first.is_ascii_uppercase()))
+}
+
 /// What `document` loses on its way through `mapping`, one line each.
 fn lines(name: &str, text: &str, mapping: &Mapping) -> Result<Vec<String>, Box<dyn Error>> {
     let settings = Settings::new("Device/ferrobridge-test", NOW)
@@ -216,6 +235,14 @@ fn lines(name: &str, text: &str, mapping: &Mapping) -> Result<Vec<String>, Box<d
     let told = told(&received);
     let plainly: Vec<String> = told.iter().map(|path| plain(path)).collect();
     let mut named = BTreeSet::new();
+    // An entry that is told of at its place is told of whole.
+    for (place, entry) in sent["entry"].as_array().into_iter().flatten().enumerate() {
+        if told.contains(&format!("Bundle.entry[{place}]"))
+            && let Some(url) = entry["fullUrl"].as_str()
+        {
+            named.insert(String::from(url));
+        }
+    }
     for (_, resource) in resources(&sent) {
         if resource["resourceType"] == "Composition" {
             told_entries(resource, "Composition", &told, &mut named);
@@ -235,9 +262,11 @@ fn lines(name: &str, text: &str, mapping: &Mapping) -> Result<Vec<String>, Box<d
             *kept = kept.saturating_sub(count);
             if missing > 0 {
                 let is_told = whole
-                    || plainly
-                        .iter()
-                        .any(|one| path == *one || path.starts_with(&format!("{one}.")));
+                    || plainly.iter().any(|one| {
+                        path == *one
+                            || path.starts_with(&format!("{one}."))
+                            || is_a_choice_of(&path, one)
+                    });
                 let total = lost.entry((path, is_told)).or_default();
                 *total = total.saturating_add(missing);
             }

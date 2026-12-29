@@ -244,11 +244,25 @@ async fn an_answer_for_one_patient_stores_nothing_more_for_another() -> Result<(
     assert!(told.contains("look whether it names an allergen"), "{told}");
     let hives = local.replace("Rash", "Hives");
     let told = ward.sent(13, PATIENT, &[&hives]).await?;
-    let fields = "these fields are not in the record as data";
-    assert!(
-        !told.is_empty() && told.lines().all(|one| one.contains(fields)),
-        "{told}"
-    );
+    // Nobody is named who recorded the change (#3575), and two fields are no data.
+    let expected = [
+        (
+            "ERR||EVN^1^5|",
+            "nobody is named who recorded the allergies",
+        ),
+        (
+            "ERR||AL1^1^2~AL1^1^4|",
+            "these fields are not in the record as data",
+        ),
+    ];
+    let warnings: Vec<&str> = told.lines().collect();
+    assert_eq!(expected.len(), warnings.len(), "{told}");
+    for (warning, (place, says)) in warnings.into_iter().zip(expected) {
+        assert!(
+            warning.starts_with(place) && warning.contains("|W|") && warning.contains(says),
+            "{warning}"
+        );
+    }
     assert_eq!(2, held(&ward.record).await?.len());
     assert_eq!(State::Dismissed, ward.entry(WORDS).await?.summary.state);
 

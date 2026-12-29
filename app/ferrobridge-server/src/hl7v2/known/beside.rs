@@ -25,7 +25,7 @@ const CODE: &str = "may-stand-twice";
 
 /// Why something a message stores may stand in the record twice.
 #[derive(Debug, Clone)]
-pub(super) enum Beside {
+pub(in crate::hl7v2) enum Beside {
     /// Nobody knows whether this earlier message is stored.
     Unanswered(Option<Sent>),
     /// A person let go of these earlier messages.
@@ -35,17 +35,20 @@ pub(super) enum Beside {
     /// An earlier delivery of the message stored it, which is of this kind, and nobody
     /// knew when later messages were stored.
     Unacknowledged(&'static str),
+    /// An earlier delivery of the message stored this visit, and the bridge follows the one in
+    /// this container, `None` when it does not say which.
+    Visit(Option<String>),
 }
 
 /// Something that is stored and that a person has to look at.
 #[derive(Debug)]
-pub(super) struct LookAt {
+pub(in crate::hl7v2) struct LookAt {
     /// The field that shows it.
     pub(super) at: Location,
     /// What the sender is told of it.
     pub(super) note: Note,
     /// What the failures queue lists of it.
-    pub(super) open: Open,
+    pub(in crate::hl7v2) open: Open,
 }
 
 /// What the rows of a stored message leave to tell its sender and a person.
@@ -112,12 +115,24 @@ impl Beside {
             Self::Unacknowledged(kind) => format!(
                 "the first delivery of this message stored this {kind} and was not acknowledged, and later messages were stored meanwhile without it: look in the record of the patient whether it stands twice, or still says what a later message changed or took away, and delete it by hand then",
             ),
+            Self::Visit(followed) => {
+                let named = (followed.as_ref())
+                    .map_or_else(String::new, |uid| format!(", the composition {uid}"));
+                format!(
+                    "the first delivery of this message stored this visit and was not acknowledged, and the bridge follows another one of the same number{named}: a transfer, a discharge or a cancellation changes that one alone. Look in the record of the patient whether the visit stands twice. When it does, keep the one the bridge follows: take over in it by hand what only this one says, such as the ward or the class, and then delete this one. When the visit the bridge follows was cancelled meanwhile, this one stands alone and does not hold: then delete this one"
+                )
+            }
         }
     }
 
     /// Returns what is told of the composition of `version`, stored for the field `at`
     /// shows, which a person finds at its sender by `who`.
-    pub(super) fn told(&self, at: Location, who: &str, version: &ObjectVersionId) -> LookAt {
+    pub(in crate::hl7v2) fn told(
+        &self,
+        at: Location,
+        who: &str,
+        version: &ObjectVersionId,
+    ) -> LookAt {
         let composition = version.versioned_object_id().value().to_owned();
         LookAt {
             at,
@@ -138,8 +153,21 @@ mod tests {
 
     use fhir_types::codec::Value;
 
-    use super::is_later;
+    use super::{Beside, is_later};
     use crate::hl7v2::known::underway::Holder;
+
+    #[test]
+    fn a_visit_that_may_stand_twice_names_the_one_the_bridge_follows() {
+        let named = Beside::Visit(Some(String::from("visit-2"))).reason();
+        assert!(named.contains("the composition visit-2"));
+        let unnamed = Beside::Visit(None).reason();
+        assert!(!unnamed.contains("the composition"));
+        for reason in [named, unnamed] {
+            assert!(reason.contains("keep the one the bridge follows"));
+            assert!(reason.contains("what only this one says"));
+            assert!(reason.contains("was cancelled meanwhile"));
+        }
+    }
 
     #[test]
     fn what_happened_after_the_earlier_message_came_is_not_what_it_brought() {

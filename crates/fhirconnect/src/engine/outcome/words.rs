@@ -93,6 +93,10 @@ impl fmt::Display for Loss {
                 parts.join(", ")
             ),
             Self::InWords => f.write_str(IN_WORDS),
+            Self::StatedInWords { ref about } => write!(
+                f,
+                "the {about} is stored in words alone: a program that lists what the record holds cannot tell a {about} from the statement that there is none, so send its code"
+            ),
             Self::FurtherAuthor => f.write_str(FURTHER_AUTHOR),
             Self::Replaced { ref about } => write!(
                 f,
@@ -128,13 +132,21 @@ impl fmt::Display for Loss {
                 ref system,
                 ref code,
                 ref warnings,
-            } => write!(
-                f,
-                "the mapping {mapping} took the display of {code} in {system} from an answer the terminology server sent with a warning: {}",
-                warnings.join("; ")
-            ),
+            } => display_warned(f, (mapping, system, code), &warnings.join("; ")),
         }
     }
+}
+
+/// Writes what [`Loss::DisplayWarned`] says of the `code` in `system` that `mapping` took.
+fn display_warned(
+    f: &mut fmt::Formatter<'_>,
+    (mapping, system, code): (&str, &str, &str),
+    warnings: &str,
+) -> fmt::Result {
+    write!(
+        f,
+        "the mapping {mapping} took the display of {code} in {system} from an answer the terminology server sent with a warning: {warnings}"
+    )
 }
 
 impl fmt::Display for SkipReason {

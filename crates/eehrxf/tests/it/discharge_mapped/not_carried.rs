@@ -26,7 +26,7 @@ use openehr_mapping_core::composition::audit::FILLED_VALUE;
 use openehr_mapping_core::index::WebTemplateIndex;
 use serde_json::Value;
 
-use super::{composition, diagnosis, mapping, sent, settings, template, template_of};
+use super::{BASE, composition, diagnosis, mapping, sent, settings, template, template_of};
 
 /// The composition the received report `text` maps into.
 fn received(text: &str) -> Result<ReceivedComposition, Box<dyn Error>> {
@@ -305,5 +305,101 @@ fn an_entry_that_says_there_is_none_is_left_out_and_named_and_the_rest_is_kept()
         "the diagnosis alone is stored: {content}"
     );
     assert!(!content.contains("no-known-problems"), "{content}");
+    Ok(())
+}
+
+// NOTE: R4 json.html, Choice of data types: `onsetDateTime` is the element `onset` (#3631).
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_date_of_an_entry_that_is_not_stored_is_named() -> Result<(), Box<dyn Error>> {
+    let mut document: Value = serde_json::from_str(&noted()?)?;
+    let entries = document["entry"].as_array_mut().ok_or("the entries")?;
+    let subject = entries
+        .iter()
+        .find(|entry| entry["resource"]["resourceType"] == "Condition")
+        .and_then(|entry| entry["resource"]["subject"]["reference"].as_str())
+        // A relative reference has no base in an entry that a urn names.
+        .map(|named| {
+            if named.starts_with("Patient/") {
+                serde_json::json!({ "reference": format!("{BASE}/{named}") })
+            } else {
+                serde_json::json!({ "reference": named })
+            }
+        })
+        .ok_or("the subject")?;
+    // Neither is in a section, so no mapping reads it.
+    entries.push(serde_json::json!({
+        "fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-000000003631",
+        "resource": {
+            "resourceType": "Condition", "id": "reason", "subject": subject.clone(),
+            "clinicalStatus": {"coding": [{
+                "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+                "code": "resolved"
+            }]},
+            "code": {"text": "Synthetic reason"},
+            "onsetDateTime": "2026-02-01", "abatementString": "Synthetic end"
+        }
+    }));
+    entries.push(serde_json::json!({
+        "fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-000000003632",
+        "resource": {
+            "resourceType": "Procedure", "id": "beside", "subject": subject,
+            "status": "completed", "code": {"text": "Synthetic procedure"},
+            "performedPeriod": {"start": "2026-02-02"}
+        }
+    }));
+    let composition = received(&serde_json::to_string(&document)?)?;
+    for path in [
+        "Condition.onset",
+        "Condition.abatement",
+        "Procedure.performed",
+    ] {
+        assert!(
+            composition.not_carried().iter().any(|held| held == path),
+            "{path}: {:?}",
+            composition.not_carried()
+        );
+    }
+    Ok(())
+}
+
+// NOTE: R4 Condition.code: words do not say whether they are a problem or that there is none (#3641).
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_received_problem_in_words_is_stored_and_told() -> Result<(), Box<dyn Error>> {
+    let coded = noted()?;
+    let mut document: Value = serde_json::from_str(&coded)?;
+    let condition = document["entry"]
+        .as_array_mut()
+        .ok_or("the entries")?
+        .iter_mut()
+        .map(|entry| &mut entry["resource"])
+        .find(|resource| resource["resourceType"] == "Condition")
+        .ok_or("the Condition")?;
+    condition["code"] = serde_json::json!({"text": "No known synthetic problem"});
+    for (text, count) in [(serde_json::to_string(&document)?, 1), (coded, 0)] {
+        let composition = received(&text)?;
+        let canonical: Value = serde_json::from_str(composition.composition())?;
+        let content = canonical["content"].to_string();
+        assert_eq!(
+            count == 1,
+            content.contains("No known synthetic problem"),
+            "it is stored: {content}"
+        );
+        let told = composition
+            .outcome()
+            .into_iter()
+            .flat_map(|outcome| &outcome.issue)
+            .filter_map(|issue| issue.details.as_ref()?.text.as_ref()?.value.as_deref())
+            .filter(|said| said.contains("stored in words alone"))
+            .count();
+        assert_eq!(count, told, "{:?}", composition.outcome());
+    }
     Ok(())
 }

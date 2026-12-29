@@ -180,6 +180,21 @@ for the element that says so. A status in words, or in a code of another system,
 unless a code of FHIR beside it says that the entry stands. A laboratory result with the status `unknown`
 is one too, and refuses the whole report.
 
+The same holds for these, where the mapping has no place for the status:
+
+- a report that is `cancelled` or `entered-in-error`;
+- a visit that is `planned`, `cancelled` or `entered-in-error`;
+- a plan with any status but `active` or `unknown`, or whose `intent` is not `plan` or `order`;
+- a specimen that is `entered-in-error`, while the status of any other specimen is stored;
+- a document that is `entered-in-error`;
+- any of these resources with a modifier extension.
+
+A refusal takes nothing back. When you withdraw a resource, an earlier version of it that is in the
+record still stands, so take it back there.
+
+A problem, a medicine or an allergen sent in words with no code is stored in those words, and a
+warning asks for its code: a program cannot tell "No known medication" from a medicine.
+
 An observation with the status `amended` or `corrected` is a finished result, so it is stored. Where the
 mapping has no place for the status, a warning at `Observation.status` says so: replace the earlier result
 with it, since one that stays beside it still reads as right.

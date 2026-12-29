@@ -8,6 +8,7 @@ use super::fault::Fault;
 use super::held;
 use super::placing::Doubt;
 use crate::facade::ingest::Refused;
+use crate::identity::result::Report;
 use crate::identity::store::StoreError;
 
 /// Why the results of a message are refused.
@@ -92,6 +93,8 @@ pub struct Refusal {
     pub reach: Reach,
     /// The place of each OBX whose result it is about, empty when it is about the message.
     pub results: Vec<usize>,
+    /// The version of the composition it is refused for, when a person has to look at one.
+    pub(super) composition: Option<Box<str>>,
     /// What a message that is refused whole for it disputes of what stands.
     pub(in crate::hl7v2) disputed: Option<Box<Disputed>>,
 }
@@ -163,6 +166,7 @@ impl Refusal {
             at,
             reach: Reach::Message,
             results: Vec::new(),
+            composition: None,
             disputed: None,
         }
     }
@@ -187,6 +191,11 @@ impl Refusal {
     /// Whether the report that stands says that it is in dispute.
     pub(in crate::hl7v2) fn is_shown(&self) -> bool {
         (self.disputed.as_ref()).is_some_and(|disputed| disputed.is_shown)
+    }
+
+    /// Returns the version of the composition it is refused for, `None` for most refusals.
+    pub(in crate::hl7v2) fn composition(&self) -> Option<&str> {
+        self.composition.as_deref()
     }
 
     /// Returns the sentence that says where each device is named that has a value, `None`
@@ -233,6 +242,14 @@ impl Unsettled {
             && refusal.reach == Reach::Result
         {
             refusal.reach = Reach::Report;
+        }
+        self
+    }
+
+    /// Has a refusal name the composition of `report`, which it is refused for.
+    pub(super) fn because_of(mut self, report: &Report) -> Self {
+        if let Self::Refused(refusal) = &mut self {
+            refusal.composition = report.version.as_deref().map(Box::from);
         }
         self
     }

@@ -162,6 +162,27 @@ fn of_known(unsettled: known::Unsettled) -> Settled {
     }
 }
 
+/// Returns what a message does that is `unsettled` for what the record holds: nothing for a
+/// letter that waits for a decision and is `repeated`, since it is stored already.
+///
+/// # Errors
+///
+/// Returns how any other one settles.
+fn stands_known<'f>(
+    unsettled: known::Unsettled,
+    repeated: bool,
+    ready: &Ready,
+) -> Result<known::Settling<'f>, Settled> {
+    match unsettled {
+        known::Unsettled::Refused(refusal)
+            if repeated && refusal.why == known::Why::DocumentWaits =>
+        {
+            Ok(known::Settling::of_stored_letter(&ready.bundle))
+        }
+        unsettled => Err(of_known(unsettled)),
+    }
+}
+
 /// Returns `settled` as its sender is told it, where `is_part` of the message was withdrawn
 /// before.
 fn told_after(is_part: bool, settled: Settled) -> Settled {
@@ -276,7 +297,7 @@ impl Face {
         if !repeated {
             self.visit_waits(&ingest, &ready.bundle, key).await?;
         }
-        let mut known = known.map_err(of_known)?;
+        let mut known = known.or_else(|unsettled| stands_known(unsettled, repeated, ready))?;
         let unmapped = routed.mllp().unmapped_entries.into();
         Box::pin(self.look(&mut known, made, (ready, unmapped, run))).await?;
         if let Ok(settling) = &settled {
@@ -638,13 +659,41 @@ impl Face {
         Ok(false)
     }
 
-    /// Reads what `message` does to its visit, and puts what is stored of it in
+    /// Whether an earlier delivery of the message `key` names, whose maps wrote `bundle`,
+    /// was committed and stopped before every entry of it was bound.
+    pub(super) async fn is_unfinished(
+        &self,
+        bundle: &Value,
+        key: &MessageKey,
+    ) -> Result<bool, Settled> {
+        let entries = bundle.get("entry").and_then(Value::as_array);
+        for position in 0..entries.map_or(0, <[Value]>::len) {
+            let source = key.entry(position);
+            let is_open = async {
+                let store = self.facade.store();
+                let committed = store.committed(&source).await?;
+                let is_open = committed.is_some() && store.consumed(&source).await?.is_none();
+                Ok::<bool, StoreError>(is_open)
+            };
+            match is_open.await {
+                Ok(false) => {}
+                Ok(true) => return Ok(true),
+                Err(error) => {
+                    tracing::warn!(error = %ferrohealth_server::run::chain(&error), "whether a message was finished before could not be read");
+                    return Err(Settled::Unstored);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Reads what `message` does to its visit, named by `key`, and puts what is stored of it in
     /// `bundle`.
     pub(super) async fn visit(
         &self,
         client: &CdrClient,
         message: &Message,
-        (routed, death): (&Routed, Outcome),
+        (routed, death, key): (&Routed, Outcome, &MessageKey),
         bundle: &mut Value,
     ) -> Result<Option<stored::Due>, stored::Fault> {
         let zone = routed.mllp().zone();
@@ -660,6 +709,7 @@ impl Face {
             let settings = self.settings_of(routed.mllp());
             let ingest = self.facade.ingest_under(client.clone(), &settings);
             due.look_at_prior(&self.facade, &ingest, bundle).await?;
+            due.look_beside(&self.facade, &ingest, key).await?;
         }
         Ok(due)
     }

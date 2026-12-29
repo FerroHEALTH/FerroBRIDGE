@@ -24,6 +24,7 @@ use fhir_types::codec::Value;
 
 use crate::engine::bundle::Entry;
 use crate::engine::bundle::resolve;
+use crate::engine::kept::settled::member;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::Warning;
@@ -31,6 +32,10 @@ use crate::engine::unlinked::Unlinked;
 use crate::operations::consistent;
 use crate::operations::error::OperationError;
 use crate::operations::subjects::name_of;
+
+/// The profile of the report of such a document.
+pub(super) const LAB_REPORT: &str =
+    "http://hl7.eu/fhir/laboratory/StructureDefinition/DiagnosticReport-eu-lab";
 
 /// The profile of the `Composition` of such a document.
 pub(super) const COMPOSITION: &str =
@@ -66,7 +71,7 @@ const RESULT: &str = "Observation";
 /// those the sections name, several are and no section names them, or their statuses
 /// differ, and
 /// [`OperationError::ReportNotHeld`] when the extension names one that `entries`
-/// do not hold.
+/// do not hold, and the errors of [`times`].
 pub(super) fn join(entries: &mut [Entry], at: usize) -> Result<Vec<Warning>, OperationError> {
     let Some((address, composition)) = entries.get(at) else {
         return Ok(Vec::new());
@@ -95,7 +100,7 @@ pub(super) fn join(entries: &mut [Entry], at: usize) -> Result<Vec<Warning>, Ope
         let held = with_members(entries, &results_of(entries, &in_a_section));
         let mut told = unlinked(entries, &in_a_section, &held);
         told.extend(consistent::status(entries, &in_a_section, at)?);
-        told.extend(times(entries, &in_a_section, &[]));
+        told.extend(times(entries, &in_a_section, &[])?);
         return Ok(told);
     }
     let mut linked = BTreeSet::new();
@@ -139,7 +144,7 @@ pub(super) fn join(entries: &mut [Entry], at: usize) -> Result<Vec<Warning>, Ope
     held.extend(with_members(entries, &added));
     let mut told = unlinked(entries, &reports, &held);
     told.extend(consistent::status(entries, &reports, at)?);
-    told.extend(times(entries, &reports, &added));
+    told.extend(times(entries, &reports, &added)?);
     let added: Vec<Value> = added
         .iter()
         .filter_map(|&result| listed.iter().find(|one| one.at == Some(result)))
@@ -296,18 +301,45 @@ fn unlinked(entries: &[Entry], reports: &[usize], held: &BTreeSet<usize>) -> Vec
 }
 
 /// Gives each of `reports` the time of the results in its own event, `added` among
-/// them, and tells each time that the record does not hold ([`consistent::time`]).
-fn times(entries: &mut [Entry], reports: &[usize], added: &[usize]) -> Vec<Warning> {
+/// them, and each panel that of its members, and tells each time that the record does
+/// not hold ([`consistent::time`], [`consistent::panel`]).
+///
+/// The run checks the panels of a report that states no time.
+///
+/// # Errors
+///
+/// Returns [`OperationError::Mapping`] for a member of a panel that would get the time
+/// of another result.
+pub(super) fn times(
+    entries: &mut [Entry],
+    reports: &[usize],
+    added: &[usize],
+) -> Result<Vec<Warning>, OperationError> {
     let mut told = Vec::new();
     for &report in reports {
-        let in_its_event: Vec<usize> = listed_in(entries, report, "result")
+        let (panels, in_its_event): (Vec<usize>, Vec<usize>) = listed_in(entries, report, "result")
             .into_iter()
             .chain(added.iter().copied())
-            .filter(|&at| is(entries, at, RESULT) && !is_a_panel(entries, at))
-            .collect();
+            .filter(|&at| is(entries, at, RESULT))
+            .partition(|&at| is_a_panel(entries, at));
         told.extend(consistent::time(entries, report, &in_its_event));
+        told.extend(consistent::periods(entries, report, &in_its_event));
+        let states_a_time = entries
+            .get(report)
+            .is_some_and(|(_, report)| member(report, "effective").is_some());
+        for panel in panels.into_iter().filter(|_| states_a_time) {
+            let members = listed_in(entries, panel, "hasMember");
+            let lost = consistent::panel(entries, panel, &members).map_err(|source| {
+                OperationError::Mapping {
+                    source: Box::new(source),
+                    warnings: told.clone(),
+                }
+            })?;
+            told.extend(lost);
+            told.extend(consistent::periods(entries, panel, &members));
+        }
     }
-    told
+    Ok(told)
 }
 
 /// Returns `results` with the members of each, at any depth.

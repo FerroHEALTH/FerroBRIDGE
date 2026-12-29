@@ -151,6 +151,18 @@ fn a_received_report_declares_each_section_and_element_it_does_not_carry()
             section_at(&document, "55115-0")?,
             section_at(&document, "11329-0")?,
             section_at(&document, "55111-9")?,
+            // The header of the document, which the archetype has no place for (#3630).
+            String::from("Composition.extension[0]"),
+            String::from("Composition.identifier"),
+            String::from("Composition.status"),
+            String::from("Composition.type"),
+            String::from("Composition.category[0]"),
+            String::from("Composition.category[1]"),
+            String::from("Composition.date"),
+            String::from("Composition.author[0]"),
+            String::from("Composition.author[1]"),
+            String::from("Composition.title"),
+            String::from("Composition.custodian"),
             report_member_at(
                 &document,
                 "extension",
@@ -162,7 +174,7 @@ fn a_received_report_declares_each_section_and_element_it_does_not_carry()
             report_member_at(&document, "category", "/coding/0/code", "85430-7")?,
             report_member_at(&document, "category", "/coding/0/code", "Medical-Imaging")?,
         ],
-        "each required section with no entry, the report's link, second identifier and \
+        "each required section with no entry, the header, the report's link, second identifier and \
          categories, and nothing the template carries"
     );
     assert!(
@@ -323,4 +335,107 @@ fn held_uid(value: &Value) -> Option<&str> {
         Value::Array(items) => items.iter().find_map(held_uid),
         _ => None,
     }
+}
+
+/// The received report after `edit` of its Bundle.
+fn edited(edit: impl FnOnce(&mut Value)) -> Result<String, Box<dyn Error>> {
+    let mut document: Value = serde_json::from_str(&received_text()?)?;
+    edit(&mut document);
+    Ok(serde_json::to_string(&document)?)
+}
+
+/// Gives the resource of the type `kind` in `document` the `status`.
+fn with_status(document: &mut Value, kind: &str, status: &str) {
+    for entry in document["entry"].as_array_mut().into_iter().flatten() {
+        if entry["resource"]["resourceType"] == kind {
+            entry["resource"]["status"] = status.into();
+        }
+    }
+}
+
+// NOTE: R4 Composition.status is a modifier element (#3630).
+#[test]
+fn a_document_that_claims_less_than_its_report_gives_the_record_its_status()
+-> Result<(), Box<dyn Error>> {
+    let text = edited(|document| {
+        with_status(document, "Composition", "preliminary");
+        with_status(document, "DiagnosticReport", "final");
+    })?;
+    let received = mapping()?.to_openehr(&ReceivedDocument::read(&text)?, &settings())?;
+    for (path, is_named) in [
+        ("DiagnosticReport.status", true),
+        ("Composition.status", false),
+    ] {
+        let named = received.not_carried().contains(&String::from(path));
+        assert_eq!(is_named, named, "{path}: {:?}", received.not_carried());
+        let context = serde_json::from_str::<Value>(received.composition())?["context"].to_string();
+        assert_eq!(is_named, context.contains(path), "{path}: {context}");
+    }
+    let told = serde_json::to_string(&received.outcome())?;
+    assert!(told.contains("contradict each other"), "{told}");
+    let content = serde_json::from_str::<Value>(received.composition())?["content"].to_string();
+    assert!(content.contains("at0075"), "it is preliminary: {content}");
+    assert!(!content.contains("at0076"), "it is not final: {content}");
+
+    let withdrawn = edited(|document| {
+        with_status(document, "Composition", "entered-in-error");
+        with_status(document, "DiagnosticReport", "final");
+    })?;
+    assert!(
+        mapping()?
+            .to_openehr(&ReceivedDocument::read(&withdrawn)?, &settings())
+            .is_err(),
+        "a withdrawn document is no report"
+    );
+    Ok(())
+}
+
+// NOTE: CKM OBSERVATION.imaging_exam_result.v1 at0080 is "Cancelled".
+#[test]
+fn a_cancelled_report_is_stored_as_a_cancelled_one() -> Result<(), Box<dyn Error>> {
+    let text = edited(|document| with_status(document, "DiagnosticReport", "cancelled"))?;
+    let received = mapping()?.to_openehr(&ReceivedDocument::read(&text)?, &settings())?;
+    let content = serde_json::from_str::<Value>(received.composition())?["content"].to_string();
+    assert!(content.contains("at0080"), "it is cancelled: {content}");
+    assert!(!content.contains("at0076"), "it is not final: {content}");
+    Ok(())
+}
+
+#[test]
+fn the_header_of_a_received_document_is_named() -> Result<(), Box<dyn Error>> {
+    let declared = not_carried(&received_text()?)?;
+    for element in ["status", "type", "date", "title"] {
+        let path = format!("Composition.{element}");
+        assert!(declared.contains(&path), "{path}: {declared:?}");
+    }
+    Ok(())
+}
+
+// NOTE: HL7 Europe Imaging Report 1.0.0-ballot, Bundle-bundle-report-structured: nothing refers to its
+// key images (#3629).
+#[test]
+fn an_image_that_nothing_refers_to_is_named_at_its_place() -> Result<(), Box<dyn Error>> {
+    let mut place = 0;
+    let text = edited(|document| {
+        if let Some(entries) = document["entry"].as_array_mut() {
+            place = entries.len();
+            entries.push(serde_json::json!({
+                "fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-000000003629",
+                "resource": {"resourceType": "Binary", "contentType": "application/pdf"}
+            }));
+        }
+    })?;
+    let received = mapping()?.to_openehr(&ReceivedDocument::read(&text)?, &settings())?;
+    let path = format!("Bundle.entry[{place}]");
+    assert!(
+        received.not_carried().contains(&path),
+        "{:?}",
+        received.not_carried()
+    );
+    let context = serde_json::from_str::<Value>(received.composition())?["context"].to_string();
+    assert!(
+        context.contains(&format!("{path} (Binary)")),
+        "the reader is told: {context}"
+    );
+    Ok(())
 }

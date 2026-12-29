@@ -23,6 +23,7 @@ use fhirconnect::engine::kept::settled::settled;
 use fhirconnect::engine::kept::settled::settled_through;
 use fhirconnect::engine::kept::told;
 use fhirconnect::engine::kept::unfit::unfit_alone;
+use fhirconnect::engine::kept::worded::in_words;
 use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
@@ -33,6 +34,7 @@ use fhirconnect::engine::seam::ReferenceSource;
 use fhirconnect::engine::seam::identity::DerivedIdentity;
 use fhirconnect::engine::terminology::Terminology;
 use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::resolve::program::binding::ResourceType;
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::party::CanonicalParty;
@@ -45,9 +47,6 @@ use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
 use crate::terminology::Direction;
 use crate::terminology::Translator;
-
-/// The resource type whose words may be an allergy or the statement that there is none.
-const ALLERGY: &str = "AllergyIntolerance";
 
 /// Returns each element of `document` that does not come back from `held`, the
 /// composition `program` built of it, or the one it takes a place in, and those
@@ -180,13 +179,14 @@ async fn held_back(
 
 /// Returns what the sender of `document` is told was lost: each loss the run
 /// declared, and each of `missing` that the record only leaves out and
-/// that no declared loss names, and an allergen in words alone.
+/// that no declared loss names, and an allergen, a problem or a medicine in words alone.
 ///
 /// `unstored` names what a skipped one-way row of a message is held against
 /// ([`fhirconnect::engine::kept::told::of`]), whose `missing` is empty; that of
 /// any other resource is held against `missing`.
+/// `references` answers the medicine of a statement that does not contain it.
 pub(crate) fn losses<Built>(
-    document: &Value,
+    (document, references): (&Value, &dyn ReferenceSource),
     built: &Outcome<Built>,
     (missing, unstored): (&[Missing], Option<&[Missing]>),
 ) -> Vec<Warning> {
@@ -208,29 +208,19 @@ pub(crate) fn losses<Built>(
     );
     // An allergy of a message is judged by its lane, and one with no code goes to a person.
     if unstored.is_none() {
-        told.extend(in_words(document));
+        let medicine = medicine_of(document, references);
+        told.extend(in_words(document, &|_| medicine.as_ref()));
     }
     told
 }
 
-/// Returns what is said of an allergen that `document`, an `AllergyIntolerance`, states in
-/// words, a text or the display of a coding, with no code.
-///
-/// It is stored, since a true allergy that was left out would harm. No specification
-/// governs the warning: our own design.
-fn in_words(document: &Value) -> Option<Warning> {
-    let kind = document.get("resourceType").and_then(Value::as_str)?;
-    let allergen = document.get("code").filter(|_| kind == ALLERGY)?;
-    let codings = allergen.get("coding").and_then(Value::as_array);
-    let codings = codings.unwrap_or_default();
-    let is_coded = codings.iter().any(|coding| coding.get("code").is_some());
-    let mut words = std::iter::once(allergen.get("text"))
-        .chain(codings.iter().map(|coding| coding.get("display")))
-        .filter_map(|words| words.and_then(Value::as_str));
-    (!is_coded && words.any(|words| !words.trim().is_empty())).then(|| {
-        let at = Location::default().with_fhir(format!("{ALLERGY}.code"));
-        Warning::new(Loss::InWords, at)
-    })
+/// Returns the medicine that `document`, a `MedicationStatement`, references beyond itself.
+fn medicine_of(document: &Value, references: &dyn ReferenceSource) -> Option<Value> {
+    let reference = document.get("medicationReference")?.get("reference")?;
+    let medicine = ResourceType::new("Medication");
+    // NOTE: no specification governs this: our own design; a medicine that could not be read refused
+    // the run that reads it, so here one is absent.
+    (references.fetch(reference.as_str()?, &medicine).ok()).flatten()
 }
 
 /// Returns the loss of the element `missing` names.
@@ -378,7 +368,7 @@ mod tests {
                 ),
                 ("code", object(&code)),
             ]);
-            assert_eq!(told, in_words(&document).is_some(), "{code:?}");
+            assert_eq!(told, in_words(&document, &|_| None).is_some(), "{code:?}");
         }
     }
 }

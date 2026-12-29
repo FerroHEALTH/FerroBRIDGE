@@ -15,7 +15,7 @@ use crate::hl7v2::visit::stored;
 
 /// What the sender of a visit that names no clinician is told when the CDR refuses it, before
 /// [`REMEDY`].
-const UNATTENDED: &str = "the message names no clinician with a number and the authority that gave it, and the clinical data repository did not take the visit. It can ask for one: send the operator (EVN-5) or a doctor (PV1-7) with both";
+const UNATTENDED: &str = "the message names no clinician with a number and the authority that gave it, and the clinical data repository did not take the message. It can ask for one: send the operator (EVN-5), or for a visit alone a doctor (PV1-7), with both";
 
 /// Returns the error of a message whose visit the CDR refused ([`can_lack_an_author`]) while
 /// the message names no clinician, `None` for any other.

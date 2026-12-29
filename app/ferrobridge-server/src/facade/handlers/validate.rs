@@ -25,6 +25,7 @@ use fhir_types::r4::operation_outcome::OperationOutcome;
 
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::origin::SourceItem;
+use fhirconnect::engine::seam::NoReferenceSource;
 use fhirconnect::operations::issues::of_warning;
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -155,7 +156,7 @@ pub(crate) async fn validate(
             .diagnosing(disposition(facade, person.as_ref().map(Person::current)).await?)
             .detailing(VALIDATOR),
     ];
-    let losses = meaning::losses(inbound.document(), &built, (&missing, None));
+    let losses = meaning::losses((inbound.document(), &resolved), &built, (&missing, None));
     // NOTE: `engine/rest-api.adoc` §Reporting partial results with `OperationOutcome`;
     // each declared loss renders as the operations lane renders it, located by its
     // FHIRPath in `expression` and its openEHR path in a `details.coding`.
@@ -204,7 +205,7 @@ async fn party_of(
     if let Some(refused) = changing(&refused) {
         return Ok(refused);
     }
-    let losses = meaning::losses(document, &built, (&missing, None));
+    let losses = meaning::losses((document, &NoReferenceSource), &built, (&missing, None));
     let template_id = loaded.program().template().id();
     let would = Issue::information(IssueType::Informational)
         .diagnosing(format!(

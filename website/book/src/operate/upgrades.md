@@ -102,8 +102,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   and lists the visit that has to be ended.
 - [Cultures that are still running](#cultures-that-are-still-running-0048): 0.0.48 refuses some later
   results of a culture that an earlier release stored, until the laboratory sends it again.
-- [Results that name no clinician](#results-that-name-no-clinician-0048): 0.0.48 stores them. With a CDR that
-  asks for a professional, such as FerroEHR, make a grant before the upgrade.
+- [Results that name no clinician](#results-that-name-no-clinician-0048): 0.0.48 stores them, and an allergy that
+  names nobody stands under its sending system. With a CDR that asks for a professional, such as FerroEHR, make a grant before the upgrade.
 - [Allergies in words](#allergies-in-words-0048): 0.0.48 asks for an answer to each allergy whose allergen
   came in words, in the console.
 - [Stop every older replica](#stop-every-older-replica-0047): every step to 0.0.47 in order, from the days
@@ -310,10 +310,15 @@ for a professional does not take it without two settings. For FerroEHR, in this 
 
 1. **Before the upgrade**, give FerroBRIDGE's client in FerroEHR a `commit_composition` grant with the
    origin `device` and an issuer for your systems.
-2. Then, still before the upgrade, set `device_identifier_issuer` with that issuer in the source of each laboratory. With the
+2. Then, still before the upgrade, set `device_identifier_issuer` with that issuer in the source of each laboratory
+   and of each sender of allergies. With the
    setting and a grant with the origin `relay` alone, FerroEHR takes the system for a health professional.
 3. **After the upgrade**, look at the failures queue for `clinician-not-named`: a grant or a setting is
    missing for that sender. Ask the laboratory to send again what was refused, also before the upgrade.
+
+The same two settings hold for the senders of allergies. An allergy that is new or changed, in a message
+that names no operator (EVN-5), stands under the system that sent it. Without the grant the CDR refuses
+it: a changed allergy then keeps standing as it was, so make the grant first.
 
 ### Admissions under a new visit number (0.0.48)
 
@@ -340,8 +345,10 @@ What to do depends on the sub-IDs (OBX-4) of the results that stand:
   group of its organism. An antibiotic that came with a time of its own (OBX-14) can stand in a
   report of its own, and whether it moves was not tried: look for an antibiotic that still stands
   alone, and correct the record by hand.
-- **They had none:** ask the laboratory to take them back (OBX-11 `D`) and to send the whole culture
-  again, each organism and its antibiotics with a sub-ID of their own. Both can be in one message.
+- **They had none:** ask the laboratory to send the whole culture again, each organism and its antibiotics
+  with a sub-ID of their own. That is enough when
+  [the old results come again unchanged](hl7v2-face.md#a-culture-that-gets-sub-ids-later). Otherwise
+  ask it to take the old results back (OBX-11 `D`) too, which can be in the same message.
 - **The laboratory can do neither:** correct the record by hand.
 
 Look at the failures queue for `organism-unclear` in the days after the upgrade, and read

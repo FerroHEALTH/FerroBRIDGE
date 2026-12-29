@@ -20,7 +20,7 @@ use fhirconnect::engine::outcome::Loss;
 use fhirconnect::operations::error::OperationError;
 use serde_json::{Value, json};
 
-use super::laboratory::{ANNEX_X, EEHRXF_TEMPLATES, Mapped, map_in};
+use super::laboratory::{ANNEX_X, EEHRXF_TEMPLATES, Mapped, each_way, example, example_of, map_in};
 
 /// A weight.
 fn weight() -> Value {
@@ -184,6 +184,248 @@ fn a_device_statement_that_does_not_stand_is_refused_and_named() -> Result<(), B
             .composition
             .to_string();
         assert!(stored.contains(code), "{status} is stored: {stored}");
+    }
+    Ok(())
+}
+
+/// A visit.
+fn visit() -> Value {
+    json!({
+        "resourceType": "Encounter",
+        "meta": {"profile": ["http://hl7.eu/fhir/hdr/StructureDefinition/encounter-eu-hdr"]},
+        "class": {
+            "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "IMP"
+        },
+        "period": {"start": "2026-09-01T08:00:00Z", "end": "2026-09-03T12:00:00Z"},
+        "subject": {"reference": "Patient/p-1"}
+    })
+}
+
+/// A plan.
+fn plan() -> Value {
+    json!({
+        "resourceType": "CarePlan",
+        "meta": {"profile": ["http://hl7.eu/fhir/hdr/StructureDefinition/carePlan-eu-hdr"]},
+        "intent": "plan",
+        "title": "Synthetic pacemaker plan",
+        "description": "Synthetic exercises",
+        "period": {"start": "2026-07-01T00:00:00Z"},
+        "subject": {"reference": "Patient/p-1"}
+    })
+}
+
+/// R4 encounter-status: a `planned` visit "has not yet started", and a `cancelled` one
+/// "has ended before it has begun".
+#[test]
+fn a_visit_that_did_not_take_place_is_refused_and_named() -> Result<(), Box<dyn Error>> {
+    for status in ["planned", "cancelled", "entered-in-error"] {
+        refused_for(mapped(visit(), status)?, "Encounter.status", status)?;
+    }
+    for status in [
+        "arrived",
+        "triaged",
+        "in-progress",
+        "onleave",
+        "finished",
+        "unknown",
+    ] {
+        let stored = mapped(visit(), status)?
+            .map_err(|error| format!("{status}: {}", ferrohealth_server::run::chain(&error)))?;
+        let composition = stored.composition.to_string();
+        assert!(
+            composition.contains("2026-09-01"),
+            "{status}: {composition}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_plan_that_does_not_stand_is_refused_and_named() -> Result<(), Box<dyn Error>> {
+    for status in [
+        "draft",
+        "on-hold",
+        "revoked",
+        "completed",
+        "entered-in-error",
+    ] {
+        refused_for(mapped(plan(), status)?, "CarePlan.status", status)?;
+    }
+    for status in ["active", "unknown"] {
+        assert!(mapped(plan(), status)?.is_ok(), "{status} is stored");
+    }
+    let mut proposed = plan();
+    proposed["intent"] = json!("proposal");
+    refused_for(mapped(proposed, "active")?, "CarePlan.intent", "proposal")
+}
+
+/// R4 `extensibility.html` §2.4.1.2.
+#[test]
+fn a_visit_and_a_plan_with_a_modifier_extension_are_refused() -> Result<(), Box<dyn Error>> {
+    for (mut resource, status, kind) in [
+        (visit(), "finished", "Encounter"),
+        (plan(), "active", "CarePlan"),
+    ] {
+        resource["modifierExtension"] =
+            json!([{"url": "https://example.org/unless", "valueCode": "synthetic"}]);
+        let element = format!("{kind}.modifierExtension[0]");
+        refused_for(mapped(resource, status)?, &element, kind)?;
+    }
+    Ok(())
+}
+
+/// A problem whose name is `code`.
+fn problem(code: &Value) -> Value {
+    json!({
+        "resourceType": "Condition",
+        "meta": {"profile": ["http://hl7.eu/fhir/base/StructureDefinition/condition-eu-core"]},
+        "code": code,
+        "subject": {"reference": "Patient/p-1"}
+    })
+}
+
+/// A statement of a medicine whose name is `code`.
+fn medicine(code: &Value) -> Value {
+    json!({
+        "resourceType": "MedicationStatement",
+        "meta": {"profile": [
+            "http://hl7.eu/fhir/base/StructureDefinition/medicationStatement-eu-core"
+        ]},
+        "status": "active",
+        "contained": [{"resourceType": "Medication", "id": "medicine", "code": code}],
+        "medicationReference": {"reference": "#medicine"},
+        "subject": {"reference": "Patient/p-1"}
+    })
+}
+
+/// The words "No known medication" are no medicine and stand in the record as one (#3641).
+#[test]
+fn a_problem_and_a_medicine_in_words_are_stored_and_told() -> Result<(), Box<dyn Error>> {
+    let words = json!({"text": "No known synthetic item"});
+    let coded = json!({
+        "coding": [{"system": "http://snomed.info/sct", "code": "73211009"}],
+        "text": "Synthetic item"
+    });
+    for (code, count) in [(&words, 1), (&coded, 0)] {
+        for (resource, path) in [
+            (problem(code), "Condition.code"),
+            (medicine(code), "MedicationStatement.medication"),
+        ] {
+            let stored = run(&resource)?.map_err(|error| ferrohealth_server::run::chain(&error))?;
+            let composition = stored.composition.to_string();
+            assert!(
+                composition.contains("ynthetic item"),
+                "{path}: {composition}"
+            );
+            let told: Vec<_> = (stored.warnings.iter())
+                .filter(|warning| matches!(*warning.loss(), Loss::StatedInWords { .. }))
+                .map(|warning| (warning.location().fhir(), warning.to_string()))
+                .collect();
+            assert_eq!(count, told.len(), "{path}: {told:?}");
+            for (at, said) in told {
+                assert_eq!(Some(path), at);
+                assert!(!said.contains("synthetic"), "a value is told: {said}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// R4 specimen-status: an `unsatisfactory` specimen "cannot be used because of a quality issue",
+/// and the template has a place that says so (#3599).
+#[test]
+fn a_report_of_an_unsatisfactory_specimen_is_stored_with_it() -> Result<(), Box<dyn Error>> {
+    let with = |status: &str| -> Result<Value, Box<dyn Error>> {
+        let mut bundle = example("Bundle-SimpleChemistryResultReport.json")?;
+        for entry in bundle["entry"].as_array_mut().ok_or("the entries")? {
+            if entry["resource"]["resourceType"] == "Specimen" {
+                entry["resource"]["status"] = json!(status);
+            }
+        }
+        Ok(bundle)
+    };
+    for (way, run) in each_way(&with("unsatisfactory")?)? {
+        let composition = run
+            .map_err(|error| format!("{way}: {}", ferrohealth_server::run::chain(&error)))?
+            .composition
+            .to_string();
+        assert!(
+            composition.contains(r#""code_string":"unsatisfactory""#),
+            "{way}: {composition}"
+        );
+    }
+    for (way, run) in each_way(&with("entered-in-error")?)? {
+        refused_for(run, "Specimen.status", way)?;
+    }
+    Ok(())
+}
+
+/// R4 `Composition.status` is a modifier element, and the discharge template has no place for
+/// it (#3725).
+#[test]
+fn a_discharge_letter_that_is_not_finished_is_told_and_a_withdrawn_one_refused()
+-> Result<(), Box<dyn Error>> {
+    const HDR: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/eehrxf/mappings/hdr"
+    );
+    const PACKAGE: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/specs/eu-hl7-hdr/hl7.fhir.eu.hdr-1.0.0.tgz"
+    );
+    let mut letter = example_of(PACKAGE, "Bundle-HDR-Reijer-Wolff-Example.json")?;
+    let mut with = |status: &str| {
+        letter["entry"][0]["resource"]["status"] = json!(status);
+        map_in(HDR, EEHRXF_TEMPLATES, (&letter, "Composition"))
+    };
+    for (status, count) in [("final", 0), ("preliminary", 1), ("amended", 1)] {
+        let stored = with(status)?.map_err(|error| ferrohealth_server::run::chain(&error))?;
+        let told = (stored.warnings.iter())
+            .filter(|warning| *warning.loss() == Loss::NotStored)
+            .filter(|warning| warning.location().fhir() == Some("Composition.status"))
+            .count();
+        assert_eq!(count, told, "{status}: {:?}", stored.warnings);
+    }
+    refused_for(
+        with("entered-in-error")?,
+        "Composition.status",
+        "entered-in-error",
+    )
+}
+
+/// The node of the template takes a code, and R4 lets the condition of a specimen be words
+/// (#3732).
+#[test]
+fn a_specimen_condition_in_words_is_told_and_the_report_is_mapped() -> Result<(), Box<dyn Error>> {
+    let with = |condition: Value| -> Result<Value, Box<dyn Error>> {
+        let mut bundle = example("Bundle-SimpleChemistryResultReport.json")?;
+        for entry in bundle["entry"].as_array_mut().ok_or("the entries")? {
+            if entry["resource"]["resourceType"] == "Specimen" {
+                entry["resource"]["condition"] = json!([condition]);
+            }
+        }
+        Ok(bundle)
+    };
+    let coded = json!({"coding": [{
+        "system": "http://terminology.hl7.org/CodeSystem/v2-0493",
+        "code": "HEM",
+        "display": "Hemolyzed"
+    }]});
+    for (condition, is_stored) in [(json!({"text": "Synthetic words"}), false), (coded, true)] {
+        for (way, run) in each_way(&with(condition)?)? {
+            let mapped =
+                run.map_err(|error| format!("{way}: {}", ferrohealth_server::run::chain(&error)))?;
+            assert_eq!(
+                is_stored,
+                mapped.composition.to_string().contains("Hemolyzed"),
+                "{way}"
+            );
+            let is_told = (mapped.warnings.iter()).any(|warning| {
+                *warning.loss() == Loss::NotStored
+                    && warning.location().fhir() == Some("Specimen.condition[0]")
+            });
+            assert_eq!(!is_stored, is_told, "{way}: {:?}", mapped.warnings);
+        }
     }
     Ok(())
 }

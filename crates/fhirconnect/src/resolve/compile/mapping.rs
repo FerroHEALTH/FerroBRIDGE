@@ -381,6 +381,8 @@ impl<'a> Compiler<'a> {
     /// its own FHIR element converts into, else the one of the enclosing method
     /// while the mapping stays on the same `ELEMENT`. A mapping of type `NONE`
     /// (`anchors`) converts nothing, so it keeps a value an enclosing one chose.
+    /// A path below a value, such as its `defining_code`, reached one alternative, and its
+    /// children stand on that one.
     fn value_of(
         &self,
         (fhir, openehr): (Option<&FhirTarget>, Option<&OpenehrTarget>),
@@ -401,6 +403,10 @@ impl<'a> Compiler<'a> {
             .map(|(node, _code)| node.flat_id().clone())
             .or_else(|| self.proportion_of(fhir?, openehr))
             .or_else(|| held.cloned())
+            .or_else(|| {
+                let below = !openehr.tail().segments.is_empty() && !openehr.on_element();
+                below.then(|| openehr.node().flat_id().clone())
+            })
     }
 
     /// Returns the `DV_PROPORTION` alternative the parts of a `Ratio` stand on.

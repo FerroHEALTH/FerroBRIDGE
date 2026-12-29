@@ -46,9 +46,13 @@ pub(crate) const PROJECT: &str = concat!(
 
 /// Returns the example Bundle `name` of the vendored package.
 pub(super) fn example(name: &str) -> Result<Value, Box<dyn Error>> {
+    example_of(PACKAGE, name)
+}
+
+/// Returns the example Bundle `name` of the vendored package at `file`.
+pub(super) fn example_of(file: &str, name: &str) -> Result<Value, Box<dyn Error>> {
     let wanted = format!("package/examples/{name}");
-    let mut archive =
-        tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(PACKAGE)?));
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(file)?));
     for entry in archive.entries()? {
         let mut entry = entry?;
         if entry.path()?.to_string_lossy() == wanted {
@@ -195,9 +199,9 @@ fn a_report_stating_no_effective_time_takes_its_results() -> Result<(), Box<dyn 
         Value::from("2022-03-29T08:00:00+01:00");
     let composition = map_report(&bundle)??.composition;
     assert_eq!(
-        Some("2022-03-29T08:00:00+01:00"),
+        Some("2022-03-30T11:24:26+01:00"),
         event_time(&composition),
-        "the report's own time wins"
+        "the value is of the time of its result, whatever the report states"
     );
     Ok(())
 }

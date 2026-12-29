@@ -158,6 +158,56 @@ async fn a_second_organism_after_a_report_that_ties_nothing_is_refused()
     Ok(())
 }
 
+// A laboratory that numbers the organisms once a second one grows (#3716).
+#[tokio::test]
+async fn a_culture_without_sub_ids_is_written_anew_when_all_of_it_comes_with_them()
+-> Result<(), Box<dyn Error>> {
+    for status in ["P", "F"] {
+        let first = FLAT.map(|(test, id, value, _)| (test, id, value, status));
+        let Some(laboratory) = Laboratory::with_culture(&first).await? else {
+            return Ok(());
+        };
+        laboratory.took(&culture("ORU-2", 20, &TWO)).await?;
+        assert_eq!(two(), laboratory.one_culture().await?, "none stands twice");
+        // The antibiotic is found by the sub-ID it has now.
+        let corrected = culture("ORU-3", 30, &[(CIPRO, "1", "R", "C")]);
+        laboratory.took(&corrected).await?;
+        assert_eq!(
+            vec![
+                block(OF_ONE, &["600-7 S. aureus #1", "185-9 R"]),
+                block(OF_ONE, &["600-7 E. coli #2", "185-9 R"]),
+            ],
+            laboratory.one_culture().await?
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_culture_without_sub_ids_stands_when_the_new_one_leaves_a_doubt()
+-> Result<(), Box<dyn Error>> {
+    let first = FLAT.map(|(test, id, value, _)| (test, id, value, "P"));
+    let Some(laboratory) = Laboratory::with_culture(&first).await? else {
+        return Ok(());
+    };
+    let why = "could read as one of both";
+    let one = |value| [(ORGANISM, "1", "S. aureus", "F"), (CIPRO, "1", value, "F")];
+    let two = |name, value| [(ORGANISM, "2", name, "F"), (CIPRO, "2", value, "F")];
+    let another = [(ORGANISM, "1", "S. aureus", "F"), (OXA, "1", "S", "F")];
+    for (control, culture_sent) in [
+        ("ORU-2", [one("R"), two("E. coli", "R")].concat()),
+        ("ORU-3", [another, two("E. coli", "S")].concat()),
+        ("ORU-4", [one("S"), two("S. aureus", "S")].concat()),
+        ("ORU-5", two("S. aureus", "S").to_vec()),
+    ] {
+        let message = culture(control, 20, &culture_sent);
+        laboratory.refuses_culture(&message, why).await?;
+        let ack = laboratory.serving.send(message.as_bytes()).await?;
+        assert!(ack.contains("OBR^1"), "{control} names its order: {ack}");
+    }
+    Ok(())
+}
+
 // A culture on the wrong patient.
 #[tokio::test]
 async fn a_culture_of_two_organisms_is_taken_back_whole() -> Result<(), Box<dyn Error>> {
@@ -609,5 +659,109 @@ async fn a_second_isolate_that_comes_alone_has_the_number_its_antibiogram_names(
         record.matches("sent with the sub-ID 2").count(),
         "{record}"
     );
+    Ok(())
+}
+
+// Each result of a culture without sub-IDs has the report of its own time (OBX-14).
+#[tokio::test]
+async fn an_antibiotic_of_another_time_never_stays_beside_the_organism_it_is_of()
+-> Result<(), Box<dyn Error>> {
+    let preliminary = |(test, value): (&'static str, &'static str)| (test, "", value, "P");
+    let organism = (ORGANISM, "S. aureus");
+    let whole = [TWO[0], TWO[1], (OXA, "1", "R", "F"), TWO[2], TWO[3]];
+    let changed = [TWO[0], (CIPRO, "1", "R", "F"), TWO[2], TWO[3]];
+    for (first, hours, later) in [
+        (
+            vec![organism, (CIPRO, "S"), (OXA, "R")],
+            vec!["12", "12", "13"],
+            whole.to_vec(),
+        ),
+        (
+            vec![organism, (CIPRO, "S")],
+            vec!["12", "13"],
+            changed.to_vec(),
+        ),
+    ] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        let first: Vec<_> = first.into_iter().map(preliminary).collect();
+        let first = timed(&culture("ORU-1", 10, &first), &hours);
+        laboratory.took(&first).await?;
+        assert_eq!(2, laboratory.blocks().await?.len(), "a report of each time");
+        let noon = vec!["12"; later.len()];
+        let later = timed(&culture("ORU-2", 20, &later), &noon);
+        let why = "stand beside this one";
+        laboratory.refuses_culture(&later, why).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_culture_that_takes_the_result_of_another_time_back_is_written_anew()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let first = [
+        (ORGANISM, "", "S. aureus", "P"),
+        (CIPRO, "", "S", "P"),
+        (OXA, "", "R", "P"),
+    ];
+    let first = timed(&culture("ORU-1", 10, &first), &["12", "12", "13"]);
+    laboratory.took(&first).await?;
+    let mut later = vec![(OXA, "", "", "D")];
+    later.extend([TWO[0], TWO[1], (OXA, "1", "R", "F"), TWO[2], TWO[3]]);
+    let later = timed(
+        &culture("ORU-2", 20, &later),
+        &["13", "12", "12", "12", "12", "12"],
+    );
+    laboratory.took(&later).await?;
+    let mut expected = two();
+    expected[0].1.push(String::from("6932-8 R"));
+    assert_eq!(expected, laboratory.one_culture().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_culture_that_comes_again_at_the_time_of_reading_says_that_it_stands_twice()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let first = FLAT.map(|(test, id, value, _)| (test, id, value, "P"));
+    let first = timed(&culture("ORU-1", 10, &first), &["12", "12"]);
+    laboratory.took(&first).await?;
+    let later = timed(&culture("ORU-2", 20, &TWO), &["14"; 4]);
+    let ack = laboratory.took(&later).await?;
+    let warned = told(&ack, "in another report of this order")?;
+    assert!(warned.contains("|W|"), "{warned}");
+    assert_eq!(2, laboratory.blocks().await?.len(), "both stand");
+    let ack = laboratory
+        .took(&timed(&culture("ORU-3", 30, &[TWO[3]]), &["14"]))
+        .await?;
+    assert!(!ack.contains("in another report of this order"), "{ack}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_earlier_antibiotic_that_is_not_brought_again_is_told() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let first = [
+        (ORGANISM, "", "S. aureus", "P"),
+        (CIPRO, "", "S", "P"),
+        (OXA, "", "R", "P"),
+    ];
+    let first = timed(&culture("ORU-1", 10, &first), &["12", "12", "13"]);
+    laboratory.took(&first).await?;
+    let later = timed(&culture("ORU-2", 20, &TWO), &["12"; 4]);
+    let ack = laboratory.took(&later).await?;
+    let warned = told(&ack, "that this message does not bring")?;
+    assert!(warned.contains("|W|"), "{warned}");
+    let stored = laboratory.blocks().await?;
+    assert_eq!(2, stored.len(), "the old one still stands: {stored:?}");
+    assert!(stored.contains(&two()), "{stored:?}");
     Ok(())
 }

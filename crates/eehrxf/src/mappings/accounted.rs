@@ -5,8 +5,7 @@
 //! two projects share it.
 
 /// The elements the list names, and after them those of a received
-/// `MedicationRequest`: every one but its identity, subject, encounter and choice
-/// elements.
+/// `MedicationRequest`: every one but its identity, subject and encounter.
 #[cfg(any(
     feature = "discharge",
     feature = "dispensation",
@@ -25,6 +24,8 @@ macro_rules! medication_request {
             "MedicationRequest.category",
             "MedicationRequest.priority",
             "MedicationRequest.doNotPerform",
+            "MedicationRequest.reported",
+            "MedicationRequest.medication",
             "MedicationRequest.supportingInformation",
             "MedicationRequest.authoredOn",
             "MedicationRequest.requester",
@@ -72,7 +73,9 @@ pub(super) const PRESCRIPTION: &[&str] = medication_request![
     "MedicationDispense.identifier",
     "MedicationDispense.partOf",
     "MedicationDispense.status",
+    "MedicationDispense.statusReason",
     "MedicationDispense.category",
+    "MedicationDispense.medication",
     "MedicationDispense.context",
     "MedicationDispense.supportingInformation",
     "MedicationDispense.performer",
@@ -115,4 +118,71 @@ pub(super) const TEST_REPORT: &[&str] = &[
     "DiagnosticReport.conclusionCode",
     "DiagnosticReport.presentedForm",
     "Observation.note",
+];
+
+/// The elements of a received imaging report: every one of the document, the report and its
+/// study but identity, subject and `imagingStudy`, whose studies declare their own, and every
+/// entry of another type.
+///
+/// No specification governs the list: our own design.
+#[cfg(feature = "imaging")]
+pub(super) const IMAGING: &[&str] = &[
+    "Bundle.entry",
+    "Composition.extension",
+    "Composition.modifierExtension",
+    "Composition.language",
+    "Composition.identifier",
+    "Composition.status",
+    "Composition.type",
+    "Composition.category",
+    "Composition.encounter",
+    "Composition.date",
+    "Composition.author",
+    "Composition.title",
+    "Composition.confidentiality",
+    "Composition.attester",
+    "Composition.custodian",
+    "Composition.relatesTo",
+    "Composition.event",
+    "Composition.section",
+    "DiagnosticReport.language",
+    "DiagnosticReport.extension",
+    "DiagnosticReport.modifierExtension",
+    "DiagnosticReport.identifier",
+    "DiagnosticReport.basedOn",
+    "DiagnosticReport.status",
+    "DiagnosticReport.category",
+    "DiagnosticReport.code",
+    "DiagnosticReport.encounter",
+    "DiagnosticReport.effective",
+    "DiagnosticReport.issued",
+    "DiagnosticReport.performer",
+    "DiagnosticReport.resultsInterpreter",
+    "DiagnosticReport.specimen",
+    "DiagnosticReport.result",
+    "DiagnosticReport.media",
+    "DiagnosticReport.conclusion",
+    "DiagnosticReport.conclusionCode",
+    "DiagnosticReport.presentedForm",
+    "ImagingStudy.extension",
+    "ImagingStudy.modifierExtension",
+    "ImagingStudy.identifier",
+    "ImagingStudy.status",
+    "ImagingStudy.modality",
+    "ImagingStudy.encounter",
+    "ImagingStudy.started",
+    "ImagingStudy.basedOn",
+    "ImagingStudy.referrer",
+    "ImagingStudy.interpreter",
+    "ImagingStudy.endpoint",
+    "ImagingStudy.numberOfSeries",
+    "ImagingStudy.numberOfInstances",
+    "ImagingStudy.procedureReference",
+    "ImagingStudy.procedureCode",
+    "ImagingStudy.location",
+    "ImagingStudy.reasonCode",
+    "ImagingStudy.reasonReference",
+    "ImagingStudy.note",
+    "ImagingStudy.description",
+    "ImagingStudy.series",
 ];

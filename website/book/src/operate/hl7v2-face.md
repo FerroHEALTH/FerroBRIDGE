@@ -82,7 +82,7 @@ read and committed. Its document:
 |---|---|---|
 | `routes` | none, at least one | Each sender: `sending_application` (MSH-3) and `sending_facility` (MSH-4), each a namespace id (HD.1) or `^<universal id>^<type>` (HD.2 and HD.3), bound to the `certificate_subject` its client certificate carries in its subject alternative name, to `source_cidrs` (networks in CIDR notation) for a device on the plain listener, or to both, in which case a connection must prove both. Leave `sending_facility` out for a sender that sends MSH-4 empty, as many analysers do: the route then takes the messages with an empty MSH-4 and no other. A sender is routed by one source at a time; a facility a composition names is one of the routes' facilities |
 | `origin` | `clinician` | `device` for an analyser feed with no human, whose results commit as acts of the device |
-| `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`. Required with `origin = "device"`. For another sender it names the sending system as the author of [a visit](#a-visit-that-names-no-clinician) or [a result](#a-result-that-names-no-clinician) that names no clinician |
+| `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`. Required with `origin = "device"`. For another sender it names the sending system as the author of [a visit](#a-visit-that-names-no-clinician), [an allergy](#an-allergy-that-names-no-clinician) or [a result](#a-result-that-names-no-clinician) that names no clinician |
 | `profiles` | `{}` | Each R4 resource type to the profile a resource of that type claims in `meta.profile` when the guide's maps wrote none. Empty, the resources go to the [shipped HL7 v2 sets](#what-a-site-needs-before-a-message-is-stored) this bridge runs |
 | `patient_domains` | none, at least one | The identifier systems the senders' patients are numbered in, each an absolute URI, in the order a patient's identifiers are chosen by. They count for this source alone |
 | `unmapped_entries` | `skip_and_count` | What an entry no program maps does: `skip_and_count` commits the others, `refuse` refuses the message |
@@ -826,7 +826,11 @@ MRG-5 of the A06. The bridge does not join two visits:
   that is over.
 - The bridge cannot end the visit itself. Who reads the queue asks the sender for the A03. A dismissed
   entry leaves the visit open, and nothing tells of it any more.
-- When the bridge holds no visit of this patient under MRG-5, the warning says that. When MRG-5
+- When the bridge holds no visit of this patient under MRG-5, the warning says that. When an open
+  visit of another patient has that number, the failures queue lists it as
+  `visit-before-of-another-patient`: a merge (A40) of the two patient numbers is missing, or PID-3
+  or MRG-5 is wrong. Dismiss the entry once the sender has corrected it.
+- When MRG-5
   names no authority, that of PV1-19 is taken. The same number of two authorities is two visits.
 - HL7 v2.5.1 §3.3.6 names the prior account for this message (MRG-3), and not the prior visit. An A06
   with MRG-3 alone, whose PV1-19 is unknown here, opens the visit too. A visit is not found by its
@@ -1112,6 +1116,27 @@ of them. Two senders that state one allergy give two
 statements, each with its source. HL7 leaves it to the two parties whether a list replaces
 the one before it. That a left-out allergy stays is FerroBRIDGE's own design, since a missing
 allergy is the more dangerous mistake.
+
+### An allergy that names no clinician
+
+An `AL1` and the `IAM` fields that FerroBRIDGE reads name nobody who recorded the allergy. When the
+message names an operator (EVN-5), that person is the author. When it names none, the system that
+sent it (MSH-3) stands in the place of the author, as it does for
+[the visit](#a-visit-that-names-no-clinician) of the same message. No clinician is made up: the record
+says that nobody stated the author, and a read over FHIR shows none. The attending doctor (PV1-7)
+is not taken for the author.
+
+The message is answered `AA`, with one warning (`W`) at EVN-5 when it stores a new allergy or changes
+one. A list that only repeats the allergies the record holds gets none. When a later message changes an
+allergy, the new version has the operator of that message, or its sending system, in the place of the
+author. The version before keeps the author it has, since that person did not say what it says now.
+
+A CDR that asks for a professional needs the same two settings as for a visit: the
+`commit_composition` grant with the origin `device` in FerroEHR first, and then
+`device_identifier_issuer` in the source with the issuer of that grant. When such a CDR refuses the
+allergy for its content (400 or 422), the visit is stored and the queue lists the allergy as
+`allergy-refused`. When the grant is missing (403), the message is answered `AE` and listed as
+`clinician-not-named`. That holds for a changed allergy too: the old one then still stands.
 
 ## Devices without TLS
 
@@ -1897,10 +1922,18 @@ rows, the message is not acknowledged. Its sender sends it again:
 - When another message stored a part of it meanwhile, also its visit alone, the same message is
   answered `AA`. The bridge reads the CONTRIBUTION of the first delivery and stores nothing. A
   part no other message stored is known by its own composition from then on.
+- The same holds when the bridge knew that the message was stored and stopped before every row
+  of it was written, and when two connections opened one visit at the same moment: the visit is
+  known by the composition of one message, and the other message names its own when it comes
+  again.
 - A composition of it that stands beside what the other message stored gets a warning at
   MSH-10, and the failures queue lists it as `may-stand-twice` with its kind (visit, allergy,
   vaccination or letter): look in the record of the patient whether it stands twice, or still
-  says what a later message changed or took away, and delete it by hand then.
+  says what a later message changed or took away, and delete it by hand then. For a visit the
+  entry names the composition the bridge follows. Keep that one, since a later transfer or
+  discharge changes it alone: take over in it first what only the listed one says, such as the
+  ward, and then delete the listed one. When that visit was cancelled meanwhile, delete the listed
+  one too.
 - What the first delivery did not store so is told at its field, and nothing more is done for
   it. The queue lists it as `left-out-at-first-delivery` for a part the message was stored
   without, such as an allergy the CDR refused, as `differs-from-first-delivery` for a part that
@@ -2124,10 +2157,12 @@ Later messages about such a culture:
 | Antibiotics with a sub-ID in one message, with several times of their own (OBX-14) | Each joins its organism, with a warning (`W`) at each OBX-14 that is not stored. When the organisms stand in two reports, since they came with two times, or a number has no `S`, `I` or `R`, the message is stored in part or refused, and what is not stored is listed as `organism-unclear`: the laboratory sends the results of each organism in a message of its own |
 | Another organism, with or without antibiotics | It gets an event of its own |
 | Another organism without antibiotics, after a first one that came alone, without antibiotics too | Both stand in the list of the report, and the second gives its number |
-| Another organism, while an antibiotic stands in the report without a sub-ID, or was stored by a release before 0.0.48 | Refused (`AE`, `organism-unclear`): the antibiotic would read as one of both. The laboratory sends the whole culture again under the same sub-IDs, or takes the old results back (`D`) when they had none and sends the culture with sub-IDs |
+| Another organism, while an antibiotic stands in the report without a sub-ID, or was stored by a release before 0.0.48 | Refused (`AE`, `organism-unclear`): the antibiotic would read as one of both. The answer names the order (OBR), and the queue the composition. The laboratory sends the whole culture again under the same sub-IDs. When the old results had none, see [the culture that gets sub-IDs later](#a-culture-that-gets-sub-ids-later) |
 | A corrected name (`C`) without the antibiotics | The name changes and the antibiotics stay. The event says that they were not sent again, and the queue lists it as `organism-renamed` |
 | An organism taken back (`D`) without its antibiotics | It goes. The antibiotics stay, and each says that nobody knows its organism. The queue lists it as `organism-taken-back`. When the sub-ID comes back, it opens a new event |
 | "No growth" without a sub-ID that was final, and then an organism | Both stand, and the queue lists it as `organism-beside-final`. One that was not final keeps the report partial until the laboratory takes it back |
+| A culture without sub-IDs, and then one with them at another time (OBX-14, OBR-7), of the same tests | Both stand, with a warning (`W`) at each result, and the queue lists it as `organism-beside-earlier` with the earlier composition: the laboratory takes the earlier results back when the two are one: `D`, no sub-ID and the time they were sent with (OBX-14) |
+| A culture that gets sub-IDs, while an earlier result that stands with no organism at another time is not sent again | The culture is stored and the earlier result still stands, with a warning (`W`) and an entry `organism-beside-earlier`: the laboratory says whether it holds |
 | A correction of one result of a test that stands twice without a sub-ID | Not made, and listed as `organism-unclear` or `withdrawal-unclear`. A message that names each of them, or takes the whole culture back, is carried out |
 
 What this does not do yet:
@@ -2152,6 +2187,29 @@ An order that is no antibiogram and names one result of several as its parent is
 `AE` and listed as `result-group-unstored`. So is a radiology report with an
 impression and a description under each number, until such reports are stored as the
 document they are (#3201).
+
+#### A culture that gets sub-IDs later
+
+Some laboratories number the organisms of a culture only once a second one grows. When a culture that
+stands without sub-IDs comes again with them, the bridge writes it anew if the message leaves no doubt
+which organism the old results are of. All of this has to hold:
+
+- Every result of the report that stands comes again, with the same value, flag, reference range,
+  method and comment (NTE).
+- They all come under one sub-ID, and there is no second sub-ID under which they all come.
+- The message says for certain which results belong to each organism, and it has an organism under
+  the sub-ID 1. A message with a later organism alone never takes the place of the first one.
+- No result it brings stands without a sub-ID in another report of the order. A culture without
+  sub-IDs has a report for each time of its results (OBX-14), and an old antibiotic would stay there.
+
+The old results then move into the event of that organism, with the status the message gives them,
+and the other organism gets an event of its own. The version before keeps the culture as it was.
+
+In every other case the message is refused (`AE`, `organism-unclear`) and the record stays as it is, so
+a preliminary result still stands. That is so when one value differs, when a comment is new, when a Gram stain that stands
+comes again without a sub-ID, or when the sub-IDs are letters. The laboratory then takes the old results
+back (OBX-11 `D`, with the OBX-14 they were sent with) and sends the whole culture with sub-IDs, which can be in one message. HL7 v2.5.1
+§7.5.5.1 says nothing of a culture that had no sub-IDs before: this is FerroBRIDGE's own design.
 
 ### Results of several lines
 

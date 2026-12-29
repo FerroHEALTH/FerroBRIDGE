@@ -8,11 +8,13 @@ use std::error::Error;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use ferrobridge_operator_api::failures::State;
+use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::identity::state::StateStore;
-use ferrobridge_server::misfiled::{Misfiled, Scope};
+use ferrobridge_server::misfiled::{MISFILED, Misfiled, Scope};
 use wiremock::{Mock, Request, ResponseTemplate, matchers};
 
-use super::record::{OTHER, Record};
+use super::record::{OTHER, Record, listed};
 use super::{
     DOCUMENTS, INFLUENZA, LETTER, PATIENT, PNEUMOCOCCAL, Running, VACCINATIONS, lane, mdm, send,
     start, stored, vxu,
@@ -173,8 +175,13 @@ async fn a_letter_of_another_person_is_not_changed_before_the_check() -> Result<
         ("M-5", "DI", PATIENT),
     ] {
         let message = letter(control, status).replace(PATIENT, patient);
-        waits(&send(&running, &message).await?, "separated again");
+        let answer = send(&running, &message).await?;
+        waits(&answer, "separated again");
+        waits(&answer, "TXA^1^12");
     }
+    // The sender never got the answer to the first one.
+    let answer = send(&running, &letter("M-1", "DI")).await?;
+    assert_eq!((String::from("AA"), Vec::new()), answer, "it is stored");
     assert_eq!(vec![1], stored(&running).await?, "the letter is unchanged");
     let own = running
         .requests("POST", &format!("/ehr/{OWN_EHR}/contribution"))
@@ -315,5 +322,49 @@ async fn a_letter_waits_for_the_patient_it_can_be_of_and_for_nobody_else()
         assert_eq!("AR", code, "listed {is_listed}: {errors:?}");
         assert_eq!(held, record.held().await?, "listed {is_listed}");
     }
+    Ok(())
+}
+
+/// A person leaves the vaccination of an undone merge where it stands (*Leave it here*), so it
+/// is the one the next list of that patient brings (#3699).
+#[tokio::test]
+async fn the_entry_of_a_dose_that_was_left_closes_with_the_next_list() -> Result<(), Box<dyn Error>>
+{
+    const WAITS: &str = "vaccination-awaits-decision";
+    let Some((_postgres, store)) = crate::store::sealed_store().await? else {
+        return Ok(());
+    };
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let map = Arc::new(StateStore::open(&store).await?);
+    let settings = (lane(), Some(Arc::clone(&queue)));
+    let started = Record::shipping_all(&["hl7v2-vaccination"], settings, map).await?;
+    let record = started.ok_or("the harness is admitted")?;
+    let own = vxu("M-0", &[("V-9", &[PNEUMOCOCCAL])]).replace(PATIENT, OTHER);
+    assert_eq!("AA", record.answered(&own).await?.0);
+    let merge = crate::support::merged(&record.answering.0, (OTHER, PATIENT)).await;
+    let first = vxu("M-1", &[("V-1", &[INFLUENZA])]);
+    assert_eq!("AA", record.answered(&first).await?.0);
+    drop(merge);
+
+    let misfiled = Misfiled::open(Arc::clone(&record.facade), &store).await?;
+    assert_eq!(1, misfiled.check(Scope::Reached(&[])).await?.misfiled);
+    let theirs = |control: &str| first.replace("M-1", control).replace(PATIENT, OTHER);
+    let (code, errors) = record.answered(&theirs("M-2")).await?;
+    assert_eq!("AR", code, "{errors:?}");
+    let states = async || -> Result<Vec<State>, Box<dyn Error>> {
+        let entries = listed(&queue).await?.into_iter();
+        let waiting = entries.filter(|one| one.reason_code == WAITS);
+        Ok(waiting.map(|one| one.state).collect())
+    };
+    assert_eq!(vec![State::NeedsDecision], states().await?);
+
+    sqlx::query("UPDATE failure SET state = 'dismissed' WHERE reason_code = $1")
+        .bind(MISFILED)
+        .execute(store.pool())
+        .await?;
+    let (code, errors) = record.answered(&theirs("M-3")).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(vec![2], record.held().await?, "nothing is stored again");
+    assert_eq!(vec![State::Resolved], states().await?, "it asks no more");
     Ok(())
 }

@@ -37,7 +37,6 @@ const VISIT: &str = "Encounter";
 /// Returns what a person calls what is stored as the R4 type `resource_type`.
 fn kind_of(resource_type: &str) -> &'static str {
     match resource_type {
-        VISIT => "visit",
         "AllergyIntolerance" => "allergy",
         "Immunization" => "vaccination",
         "DocumentReference" => "letter",
@@ -79,6 +78,7 @@ impl Face {
         if refused.cause() != Some(Cause::NothingMapped)
             || !(visited || known.meets())
             || self.stored_before(&ready.bundle, key).await?
+                && !self.is_unfinished(&ready.bundle, key).await?
         {
             return Ok(Ok(None));
         }
@@ -160,7 +160,11 @@ impl Settling<'_> {
         self.notes.push((at.clone(), Note::Unacknowledged));
         self.open
             .extend(versions.into_iter().map(|(kind, version)| {
-                let beside = Beside::Unacknowledged(kind_of(kind));
+                let beside = if kind == VISIT {
+                    Beside::Visit(None)
+                } else {
+                    Beside::Unacknowledged(kind_of(kind))
+                };
                 beside.told(at.clone(), "", version).open
             }));
     }
