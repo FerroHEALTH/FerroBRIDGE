@@ -15,7 +15,7 @@ use eehrxf::receive::ReceivedDocument;
 use serde_json::Value;
 use serde_json::json;
 
-use super::{composition, diagnosis, mapping, sent, settings};
+use super::{composition, diagnosis, full_report, mapping, sent, settings};
 
 /// The address of a made-up entry.
 fn url(place: usize) -> String {
@@ -206,46 +206,43 @@ fn a_letter_that_replaces_another_one_says_so_first() -> Result<(), Box<dyn Erro
 
 #[test]
 fn a_medicine_inside_an_order_loses_no_element_in_silence() -> Result<(), Box<dyn Error>> {
-    let order = about(
-        "MedicationRequest",
-        "subject",
-        json!({
-            "id": "synthetic-order",
-            "contained": [{
-                "resourceType": "Medication",
-                "id": "inside",
-                "code": {"text": "Synthetic medicine"},
-                "batch": {"lotNumber": "B-1"}
-            }],
-            "status": "active",
-            "intent": "order",
-            "medicationReference": {"reference": "#inside"}
-        }),
-    );
-    let (_, issues) = told(
-        |document| {
-            if let Some(sections) = document["entry"][0]["resource"]["section"].as_array_mut() {
-                sections.push(json!({
-                    "title": "Synthetic medicines",
-                    "code": {"coding": [{"system": "http://loinc.org", "code": "75311-1"}]},
-                    "text": {
-                        "status": "generated",
-                        "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">-</div>"
-                    },
-                    "entry": [{"reference": url(0)}]
-                }));
-            }
-        },
-        vec![order],
+    let mapping = mapping()?;
+    let text = sent(
+        &mapping,
+        &full_report(),
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d1f1",
     )?;
-    let paths: Vec<&str> = issues.iter().map(|(path, _)| path.as_str()).collect();
-    if paths.contains(&"MedicationRequest.contained[0].batch")
-        && !paths.contains(&"MedicationRequest.contained[0].code")
-        && !paths.contains(&"MedicationRequest.contained[0]")
+    let mut document: Value = serde_json::from_str(&text)?;
+    let entries = document["entry"].as_array_mut().ok_or("the entries")?;
+    let order = (entries.iter_mut())
+        .map(|entry| &mut entry["resource"])
+        .find(|resource| resource["resourceType"] == "MedicationRequest")
+        .ok_or("the order")?;
+    let name = order["medicationCodeableConcept"].clone();
+    if name.is_null() {
+        return Err(format!("the order names its medicine in words: {order}").into());
+    }
+    order["contained"] = json!([{
+        "resourceType": "Medication",
+        "id": "inside",
+        "code": name,
+        "batch": {"lotNumber": "B-1"}
+    }]);
+    let members = order.as_object_mut().ok_or("the order")?;
+    members.remove("medicationCodeableConcept");
+    members.insert(
+        String::from("medicationReference"),
+        json!({"reference": "#inside"}),
+    );
+    let received =
+        mapping.to_openehr(&ReceivedDocument::read(&document.to_string())?, &settings())?;
+    let named = |path: &str| received.not_carried().iter().any(|one| one == path);
+    if (named("MedicationRequest.contained[0].batch") || named("MedicationRequest.contained[0]"))
+        && !named("MedicationRequest.contained[0].code")
     {
         return Ok(());
     }
-    Err(format!("{paths:#?}").into())
+    Err(format!("{:#?}", received.not_carried()).into())
 }
 
 #[test]

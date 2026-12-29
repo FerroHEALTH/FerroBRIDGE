@@ -291,7 +291,7 @@ fn an_order_named_by_reference_alone_is_declared_not_carried() -> Result<(), Box
     referenced["basedOn"] = serde_json::json!([{"reference": "ServiceRequest/synthetic-order"}]);
     assert_eq!(
         not_carried(&result(), &referenced)?,
-        ["DiagnosticReport.basedOn[0].reference"]
+        ["DiagnosticReport.basedOn[0]"]
     );
     Ok(())
 }
