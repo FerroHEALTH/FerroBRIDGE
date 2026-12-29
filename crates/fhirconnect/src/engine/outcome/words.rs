@@ -78,13 +78,14 @@ impl fmt::Display for Loss {
                 f,
                 "the context's condition does not hold at {count} occurrences of {archetype}, so no resource maps them"
             ),
+            Self::Uncovered {
+                ref archetype,
+                count,
+            } => uncovered(f, archetype, count),
             Self::AnotherSubject {
                 ref archetype,
                 count,
-            } => write!(
-                f,
-                "{count} entries of {archetype} are about somebody else than the patient, so no resource carries them"
-            ),
+            } => another_subject(f, archetype, count),
             Self::Absent { ref reason } => write!(
                 f,
                 "the element is written absent, data-absent-reason `{reason}`"
@@ -133,10 +134,7 @@ impl fmt::Display for Loss {
                 "the update is about something else than the entry was, and sends the {about} that belonged to it: it is stored as sent, so check that it belongs to what is named now"
             ),
             Self::Unseen { ref about } => unseen(f, about),
-            Self::StillHeld { ref about } => write!(
-                f,
-                "the record still holds {about}, which a read does not show, beside what this update changes: check in the application that wrote this that it is still true"
-            ),
+            Self::StillHeld { ref about } => still_held(f, about),
             Self::ChangedResult { is_sent } => f.write_str(observer(is_sent)),
             Self::DayKept => f.write_str(DAY_KEPT),
             Self::QuoteChanged { ref about } => write!(
@@ -160,6 +158,30 @@ const fn observer(is_sent: bool) -> &'static str {
     } else {
         WITHOUT_OBSERVER
     }
+}
+
+/// Writes what [`Loss::StillHeld`] says of `about`.
+fn still_held(f: &mut fmt::Formatter<'_>, about: &str) -> fmt::Result {
+    write!(
+        f,
+        "the record still holds {about}, which a read does not show, beside what this update changes: check in the application that wrote this that it is still true"
+    )
+}
+
+/// Writes what [`Loss::Uncovered`] says of `count` entries of `archetype`.
+fn uncovered(f: &mut fmt::Formatter<'_>, archetype: &str, count: usize) -> fmt::Result {
+    write!(
+        f,
+        "the composition holds {count} entries of {archetype}, which no context of the mapping set maps, so no resource carries them"
+    )
+}
+
+/// Writes what [`Loss::AnotherSubject`] says of `count` entries of `archetype`.
+fn another_subject(f: &mut fmt::Formatter<'_>, archetype: &str, count: usize) -> fmt::Result {
+    write!(
+        f,
+        "{count} entries of {archetype} are about somebody else than the patient, so no resource carries them"
+    )
 }
 
 /// Writes what [`Loss::Unseen`] says of `about`.

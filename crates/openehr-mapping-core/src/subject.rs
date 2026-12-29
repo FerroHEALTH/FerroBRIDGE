@@ -83,18 +83,29 @@ fn is_self(subject: &Value) -> bool {
 /// the items of each `SECTION`, at any depth.
 #[must_use]
 pub fn entries(composition: &Value) -> Vec<&Value> {
-    fn walk<'a>(items: Option<&'a Value>, found: &mut Vec<&'a Value>) {
-        for item in items.and_then(Value::as_array).into_iter().flatten() {
+    (located_entries(composition).into_iter())
+        .map(|(_, entry)| entry)
+        .collect()
+}
+
+/// Returns every entry of `composition` as [`entries`] does, each behind its JSON pointer
+/// (RFC 6901).
+#[must_use]
+pub fn located_entries(composition: &Value) -> Vec<(String, &Value)> {
+    fn walk<'a>(items: Option<&'a Value>, at: &str, found: &mut Vec<(String, &'a Value)>) {
+        let items = items.and_then(Value::as_array).into_iter().flatten();
+        for (place, item) in items.enumerate() {
+            let pointer = format!("{at}/{place}");
             let class = item.get("_type").and_then(Value::as_str);
             if class.is_some_and(|class| model::is_a(class, ENTRY)) {
-                found.push(item);
+                found.push((pointer, item));
             } else {
-                walk(item.get("items"), found);
+                walk(item.get("items"), &format!("{pointer}/items"), found);
             }
         }
     }
     let mut found = Vec::new();
-    walk(composition.get("content"), &mut found);
+    walk(composition.get("content"), "/content", &mut found);
     found
 }
 

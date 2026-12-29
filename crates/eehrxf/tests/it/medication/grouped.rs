@@ -31,13 +31,17 @@ const MEDICINES: [&str; 3] = [
     "Prednisone 50 mg oral tablet",
 ];
 
-/// The sentence that names the prescription and the medicines beside the one at `line`.
+/// The sentence that names the prescription, the number of the medicine at `line` and the others.
 fn intro(line: usize) -> String {
     let others: Vec<&str> = (MEDICINES.iter().enumerate())
         .filter(|(at, _)| *at != line)
         .map(|(_, name)| *name)
         .collect();
-    format!("Prescription 100, with {}.", others.join(" and "))
+    format!(
+        "Prescription 100, medicine {} of 3, with {}.",
+        line + 1,
+        others.join(" and ")
+    )
 }
 
 #[test]
@@ -137,6 +141,32 @@ fn the_first_medicine_and_medicine_a_are_those_of_the_group() -> Result<(), Box<
         ],
         comments(&orders)
     );
+    Ok(())
+}
+
+#[test]
+fn the_medicines_are_counted_in_the_order_of_the_group() -> Result<(), Box<dyn Error>> {
+    let words = "Synthetic: the third medicine only if the second does not help.";
+    let mut sent = changed(GROUP, |group| {
+        // An action in words alone is no medicine, and an action named twice is one.
+        if let Some(actions) = group["action"].as_array_mut() {
+            let first = actions.first().cloned();
+            actions.insert(0, json!({"title": words}));
+            actions.extend(first);
+        }
+    })?;
+    // A Bundle says nothing by the order of its entries.
+    let entries = sent["entry"].as_array_mut().ok_or("the entries")?;
+    entries[FIRST..FIRST + 3].reverse();
+    let expected: Vec<Option<String>> = (0..3)
+        .map(|line| {
+            Some(format!(
+                "{} The sender says of all its medicines: \"{words}\"",
+                intro(line)
+            ))
+        })
+        .collect();
+    assert_eq!(expected, stored_comments(&sent)?);
     Ok(())
 }
 

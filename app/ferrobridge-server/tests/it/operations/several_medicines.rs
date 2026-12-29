@@ -56,20 +56,6 @@ fn published() -> Result<Value, Box<dyn Error>> {
     )
 }
 
-/// The shipped set without its context for dispenses.
-///
-/// Both contexts map the one template, and `$tofhir` answers when one context does (#3774).
-fn for_prescriptions() -> Result<tempfile::TempDir, Box<dyn Error>> {
-    let copy = tempfile::tempdir()?;
-    for file in std::fs::read_dir(PROJECT)? {
-        let file = file?;
-        if file.file_name() != "ferrobridge_eu_mpd_dispense.context.yml" {
-            std::fs::copy(file.path(), copy.path().join(file.file_name()))?;
-        }
-    }
-    Ok(copy)
-}
-
 /// What the operation `name` over the mappings in `project` answers for `body`.
 async fn answered(project: &Path, name: &str, body: &Value) -> Result<Value, Box<dyn Error>> {
     let programs = mappings::load(&MappingSettings {
@@ -127,9 +113,8 @@ async fn a_real_cdr_holds_a_prescription_of_several_medicines_together()
         "_type": "OBJECT_VERSION_ID",
         "value": "d2b3c1a0-0000-4000-8000-000000000001::ferrobridge.example::1",
     });
-    let project = for_prescriptions()?;
     let back = answered(
-        project.path(),
+        Path::new(PROJECT),
         "tofhir",
         &json!({"resourceType": "Parameters", "parameter": [
             {"name": "composition", "valueString": held.to_string()},
@@ -153,8 +138,8 @@ async fn a_real_cdr_holds_a_prescription_of_several_medicines_together()
         })
         .collect();
     let comment = format!(
-        "Prescription 100, with Thalidomide 50 mg oral capsule and Prednisone 50 mg oral tablet. \
-         The sender says of this medicine: \"{words}\""
+        "Prescription 100, medicine 2 of 3, with Thalidomide 50 mg oral capsule and Prednisone \
+         50 mg oral tablet. The sender says of this medicine: \"{words}\""
     );
     let line = |code: &str, note: Value| (json!(code), json!("100"), note);
     let expected = [

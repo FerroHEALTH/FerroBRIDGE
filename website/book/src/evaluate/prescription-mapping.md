@@ -154,13 +154,14 @@ the request itself, and comes back as `MedicationRequest.note`:
   medicine, such as a blood count.
 
 A doctor or a pharmacist often sees one order alone. So the words stand in quotes behind a sentence of
-FerroBRIDGE, which names the prescription, its other medicines and whom the words are of:
+FerroBRIDGE, which names the prescription, the number of this medicine in it, the others in their order and whom
+the words are of:
 
-> Prescription 100, with Thalidomide 50 mg oral capsule and Prednisone 50 mg oral tablet. The sender says of
-> this medicine: "Only if the first medicine does not help."
+> Prescription 100, medicine 2 of 3, with Thalidomide 50 mg oral capsule and Prednisone 50 mg oral tablet.
+> The sender says of this medicine: "Only if the first medicine does not help."
 
-- The `prefix` of an action is named with its medicine: "medicine B, with A: Thalidomide 50 mg oral capsule".
-  When the group says anything in words, each medicine with a prefix has this sentence.
+- The `prefix` of an action is named with its medicine, in place of the number: "medicine B, with A: Thalidomide
+  50 mg oral capsule". When the group says anything in words, each medicine with a prefix has this sentence.
 - The author and the time of a note of the group are named with it: "A note with the prescription by ... of ...
   says of all its medicines". When nothing in the Bundle names the author, the sentence says that too, and the
   answer names `RequestGroup.note[n].authorReference`.

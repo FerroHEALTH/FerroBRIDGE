@@ -224,8 +224,9 @@ fn prefix<'a>(held: &'a Value, group: &Group, line: usize) -> Option<&'a str> {
     text(actions(held).get(group.position(line)?)?, "prefix")
 }
 
-/// Returns the sentence that names the prescription of `held`, the resource of `group`, and its
-/// medicines other than the one at `line`.
+/// Returns the sentence that names the prescription of `held`, the resource of `group`, which of
+/// its medicines the one at `line` is, by its prefix or else by its place when the group lists them
+/// all, and the others in their order.
 fn introduced(
     entries: &[Entry],
     held: &Value,
@@ -238,17 +239,23 @@ fn introduced(
         || String::from("This prescription"),
         |number| format!("Prescription {number}"),
     );
-    if let Some(prefix) = prefix(held, group, line) {
-        said.push_str(", medicine ");
-        said.push_str(prefix);
-    }
-    let mut others: Vec<usize> = Vec::new();
+    let mut medicines: Vec<usize> = Vec::new();
     for named in group.lines.iter().flatten().copied() {
-        if named != line && places.contains(&named) && !others.contains(&named) {
-            others.push(named);
+        if places.contains(&named) && !medicines.contains(&named) {
+            medicines.push(named);
         }
     }
-    let names: Vec<String> = (others.into_iter())
+    // The words of a group may count: "only if the second medicine does not help". A group of a
+    // part of the medicines cannot say which one of the prescription this is.
+    let place = (medicines.iter().position(|named| *named == line))
+        .filter(|_| medicines.len() > 1 && medicines.len() == places.len())
+        .map(|at| format!("{} of {}", at.saturating_add(1), medicines.len()));
+    if let Some(which) = prefix(held, group, line).map(str::to_owned).or(place) {
+        said.push_str(", medicine ");
+        said.push_str(&which);
+    }
+    let names: Vec<String> = (medicines.into_iter())
+        .filter(|named| *named != line)
         .map(|other| {
             let name = medicine_of(entries, other)
                 .unwrap_or_else(|| String::from("another medicine, not named"));

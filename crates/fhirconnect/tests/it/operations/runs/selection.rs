@@ -394,3 +394,29 @@ fn a_bundle_splitting_into_two_compositions_is_refused() -> Result<(), Box<dyn E
     assert_eq!(error.issue_type(), "business-rule");
     Ok(())
 }
+
+#[test]
+fn an_entry_that_two_contexts_map_is_refused_naming_both() -> Result<(), Box<dyn Error>> {
+    // No specification says which of two contexts maps one entry: our own design refuses, since
+    // the caller would get the one diagnosis twice.
+    let set = program_set(&[
+        "ferrobridge_diagnose_minimal",
+        "ferrobridge_diagnose_required",
+    ])?;
+    let request = ToFhirRequest::new(CompositionPayload::parse(
+        &committed_composition()?.to_string(),
+    )?);
+    let error = run::to_fhir(&set, &SCHEMAS, &Seams::default(), &settings(), &request)
+        .err()
+        .ok_or("two contexts begin at the one entry")?;
+    assert_eq!(error.issue_type(), "multiple-matches");
+    let text = Error::source(&error)
+        .map(ToString::to_string)
+        .ok_or("the refusal carries the selection")?;
+    assert!(
+        text.contains("ferrobridge_diagnose_minimal.context")
+            && text.contains("ferrobridge_diagnose_required.context"),
+        "{text}"
+    );
+    Ok(())
+}

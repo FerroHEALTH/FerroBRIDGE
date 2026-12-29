@@ -125,7 +125,19 @@ pub(crate) async fn resources_of(
                 "entries about somebody else than the patient were left out"
             );
         }
-        for entry in own.into_iter().filter(engine::entry::Entry::is_admitted) {
+        let about = own.len();
+        let own: Vec<_> = (own.into_iter())
+            .filter(engine::entry::Entry::is_admitted)
+            .collect();
+        let not_admitted = about.saturating_sub(own.len());
+        if not_admitted > 0 {
+            tracing::warn!(
+                resource_type,
+                not_admitted,
+                "entries the condition of the context does not admit were left out"
+            );
+        }
+        for entry in own {
             let (id, _binding) = facade
                 .ingest(client.clone())
                 .bind_entry(EntrySite {

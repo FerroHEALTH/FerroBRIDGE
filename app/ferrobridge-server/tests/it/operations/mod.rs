@@ -28,6 +28,8 @@ mod received_documents;
 mod refusals;
 mod round_trip;
 mod several_medicines;
+mod shared_sets;
+mod shared_template;
 mod standing;
 mod terminology;
 mod vaccination_facts;
