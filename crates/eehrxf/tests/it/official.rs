@@ -56,6 +56,21 @@ const ADDED: [&str; 2] = ["Provenance", "OperationOutcome"];
 
 /// Every example document of the package at `package`, by its file name.
 pub(crate) fn documents(package: PathBuf) -> Result<Vec<(String, String)>, Box<dyn Error>> {
+    let mut found = Vec::new();
+    for (name, text) in examples(package, "Bundle-")? {
+        let bundle: Value = serde_json::from_str(&text)?;
+        if bundle["type"] == "document" {
+            found.push((name, text));
+        }
+    }
+    Ok(found)
+}
+
+/// Every example of the package at `package` whose file name starts with `prefix`, by that name.
+pub(crate) fn examples(
+    package: PathBuf,
+    prefix: &str,
+) -> Result<Vec<(String, String)>, Box<dyn Error>> {
     let mut archive = tar::Archive::new(GzDecoder::new(std::fs::File::open(package)?));
     let mut found = Vec::new();
     for entry in archive.entries()? {
@@ -64,16 +79,13 @@ pub(crate) fn documents(package: PathBuf) -> Result<Vec<(String, String)>, Box<d
         let name = ["package/example/", "package/examples/"]
             .iter()
             .find_map(|directory| path.strip_prefix(directory))
-            .filter(|name| name.starts_with("Bundle-"));
+            .filter(|name| name.starts_with(prefix));
         let Some(name) = name else {
             continue;
         };
         let mut text = String::new();
         entry.read_to_string(&mut text)?;
-        let bundle: Value = serde_json::from_str(&text)?;
-        if bundle["type"] == "document" {
-            found.push((String::from(name), text));
-        }
+        found.push((String::from(name), text));
     }
     found.sort();
     Ok(found)

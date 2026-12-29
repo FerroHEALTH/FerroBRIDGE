@@ -1,0 +1,4 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# What the bridge does with each prescription and dispense HL7 Europe MPD 1.0.0 publishes (tests/it/medication/official.rs):
+# example, stored or refused, the medicines or the reason, the paths told.

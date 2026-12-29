@@ -26,6 +26,7 @@ use fhir_types::r4::operation_outcome::OperationOutcomeIssue;
 use fhir_types::r4::primitives;
 use fhir_types::r4::reference::Reference;
 use fhir_types::r4::resource::Resource;
+use fhirconnect::engine::medicine;
 use fhirconnect::operations::error::OperationError;
 use fhirconnect::operations::issues::WARNING;
 use fhirconnect::operations::issues::issue;
@@ -319,6 +320,11 @@ pub(super) fn name(
             let whole = held.as_str().map(str::to_owned);
             whole.or_else(|| person(held.as_array()?.first()?))
         })
+        .or_else(|| {
+            let kind = resource.get("resourceType").and_then(Value::as_str);
+            (kind == Some("Medication"))
+                .then(|| medicine::named(&Value::Object(resource.clone()), None))?
+        })
         // The kind of a hospital or a ward says less than its name.
         .or_else(|| {
             let kind = resource.get("type")?;
@@ -328,20 +334,21 @@ pub(super) fn name(
         let reference = resource.get("medicationReference")?;
         // NOTE: a reference that resolves to no entry is no error here: its own label is the name.
         let target = resolve_in(entries, holder, reference.as_object()?).ok();
+        let label = reference.as_object().and_then(medicine::label_of);
         let medicine = match target {
-            Some(Target::Entry(at)) => entries.get(at)?.resource?.get("code"),
+            Some(Target::Entry(at)) => Some(Value::Object(entries.get(at)?.resource?.clone())),
             Some(Target::Contained { ref id, .. }) => resource
                 .get("contained")
                 .and_then(Value::as_array)?
                 .iter()
-                .find(|held| held.get("id").and_then(Value::as_str) == Some(id))?
-                .get("code"),
+                .find(|held| held.get("id").and_then(Value::as_str) == Some(id))
+                .cloned(),
             None => None,
         };
-        medicine.and_then(worded).or_else(|| {
-            let label = reference.get("display")?.as_str()?;
-            Some(label.to_owned())
-        })
+        let Some(medicine) = medicine else {
+            return label.map(str::to_owned);
+        };
+        (medicine.get("code").and_then(worded)).or_else(|| medicine::named(&medicine, label))
     })
 }
 

@@ -129,6 +129,10 @@ impl MappingFunctions for Following<'_> {
         Library.asks_the_target(code)
     }
 
+    fn names_a_medicine(&self, code: &str) -> bool {
+        Library.names_a_medicine(code)
+    }
+
     fn aside(&self, code: &str, entry: &Value) -> Option<Loss> {
         Library.aside(code, entry)
     }

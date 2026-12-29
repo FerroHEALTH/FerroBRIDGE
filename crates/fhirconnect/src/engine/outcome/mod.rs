@@ -570,6 +570,9 @@ pub enum Loss {
         /// What it is: `problem` or `medicine`.
         about: String,
     },
+    /// The words of a reference that say something else than the name the resource gives itself,
+    /// which the composition holds.
+    OtherWords,
     /// An author of a document who is not its composer: the composition holds one, and
     /// this one as a participation of its context.
     FurtherAuthor,

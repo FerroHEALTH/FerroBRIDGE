@@ -48,6 +48,8 @@ mod left_out;
 mod listed;
 #[cfg(feature = "openehr")]
 pub mod openehr;
+#[cfg(feature = "openehr")]
+mod other_words;
 pub mod reference;
 mod references;
 #[cfg(feature = "openehr")]

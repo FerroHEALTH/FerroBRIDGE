@@ -205,7 +205,8 @@ impl Telling {
 }
 
 /// Returns each status that `warnings` say the record does not hold: the one of a document
-/// that is not finished, and one of a document and a report whose two contradict each other.
+/// that is not finished, and one of a document and a report whose two contradict each other. The
+/// words of a reference that say something else than the name of its resource are named too.
 /// The run told its sender of it, and the record has to name it too.
 fn overruled(warnings: &[Warning]) -> Vec<String> {
     warnings
@@ -213,7 +214,7 @@ fn overruled(warnings: &[Warning]) -> Vec<String> {
         .filter_map(|warning| {
             let path = warning.location().fhir()?;
             let is_status = match *warning.loss() {
-                Loss::Contradicted => true,
+                Loss::Contradicted | Loss::OtherWords => true,
                 Loss::NotStored => path == DOCUMENT_STATUS,
                 _ => false,
             };

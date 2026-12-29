@@ -18,6 +18,7 @@ mod fixtures;
     feature = "dispensation"
 ))]
 mod mapped;
+mod official;
 #[cfg(all(feature = "fhir-r4", feature = "prescription"))]
 mod prescription;
 #[cfg(all(

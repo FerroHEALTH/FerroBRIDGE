@@ -5,9 +5,10 @@
 //!
 //! CKM `INSTRUCTION.medication_order.v3` requires the medication item (`at0070`), and an
 //! order of nothing would stand in the list of what a patient takes. The name is a
-//! `CodeableConcept`, the code of the `Medication` the order references, or the words of
-//! that reference where the `Medication` has no code or is not there. No specification says what to do with an order that has none: our own
-//! design, which stores no such order and tells its sender.
+//! `CodeableConcept`, what names the `Medication` the order references
+//! ([`crate::engine::medicine`]), or the words of that reference where the `Medication` is not
+//! there. No specification says what to do with an order that has none: our own design, which
+//! stores no such order and tells its sender.
 
 use fhir_types::codec::Value;
 
@@ -16,9 +17,10 @@ use super::paths_of;
 use super::turned::Taken;
 use super::turned::Turned;
 use super::turned::taken;
-use super::worded::about;
 use super::worded::is_named;
+use super::worded::medicine_of;
 use crate::engine::arrival::Arrival;
+use crate::engine::medicine;
 
 /// The element of an order that names its medicine.
 const MEDICINE: &str = "MedicationRequest.medication";
@@ -60,12 +62,12 @@ fn has_a_name<'a>(
         held.iter().any(|path| covers(outer, path))
     };
     let own = one.reference.as_deref();
-    let by_its_code = match about(one.resource, entry) {
-        Some((_, _, concept, Some(literal))) => {
-            is_named(concept) && holds(Some(literal), "Medication.code")
-        }
-        Some((_, _, concept, None)) => is_named(concept) && holds(own, MEDICINE),
-        None => false,
-    };
-    by_its_code || holds(own, IN_WORDS)
+    let by_its_resource = medicine_of(one.resource, entry).is_some_and(|(literal, medicine)| {
+        let reference = one.resource.get("medicationReference");
+        let label = (reference.and_then(Value::as_object)).and_then(medicine::label_of);
+        medicine::named(medicine, label).is_some() && holds(Some(literal), "Medication.code")
+    });
+    let by_its_code = (one.resource.get("medicationCodeableConcept"))
+        .is_some_and(|concept| is_named(concept) && holds(own, MEDICINE));
+    by_its_resource || by_its_code || holds(own, IN_WORDS)
 }

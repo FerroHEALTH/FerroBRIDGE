@@ -68,6 +68,10 @@ macro_rules! nothing_special {
             false
         }
 
+        fn names_a_medicine(&self, _code: &str) -> bool {
+            false
+        }
+
         fn chosen(
             &self,
             _code: &str,

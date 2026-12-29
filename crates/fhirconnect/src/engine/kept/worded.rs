@@ -119,14 +119,7 @@ pub(super) fn about<'a>(
             if let Some(concept) = document.get("medicationCodeableConcept") {
                 return Some((path, worded("medicine"), concept, None));
             }
-            let literal = document
-                .get("medicationReference")?
-                .get("reference")?
-                .as_str()?;
-            let medicine = contained(document)
-                .iter()
-                .find(|one| local(one).as_deref() == Some(literal))
-                .or_else(|| entry(literal))?;
+            let (literal, medicine) = medicine_of(document, entry)?;
             Some((
                 path,
                 worded("medicine"),
@@ -136,6 +129,22 @@ pub(super) fn about<'a>(
         }
         _ => None,
     }
+}
+
+/// Returns the literal reference of `document` to its medicine, and the resource it names.
+pub(super) fn medicine_of<'a>(
+    document: &'a Value,
+    entry: &dyn Fn(&str) -> Option<&'a Value>,
+) -> Option<(&'a str, &'a Value)> {
+    let literal = document
+        .get("medicationReference")?
+        .get("reference")?
+        .as_str()?;
+    let medicine = contained(document)
+        .iter()
+        .find(|one| local(one).as_deref() == Some(literal))
+        .or_else(|| entry(literal))?;
+    Some((literal, medicine))
 }
 
 /// Whether `concept` names something: by a text, or by the code or the display of a coding.

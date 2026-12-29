@@ -54,8 +54,9 @@ pub const STAYED_WARD: &str = "stayedWard";
 /// its own or is not there to ask.
 pub const NAMED_IN_WORDS: &str = "namedInWords";
 
-/// The function that takes a concept that names something, by a code or by words.
-pub const NAMED_CONCEPT: &str = "namedConcept";
+/// The function that takes the name of a medicine from its code, or from what else names it where
+/// the code has no words ([`crate::engine::medicine`]).
+pub const MEDICINE_NAME: &str = "medicineName";
 
 /// The functions that take the doctors with one part in a stay: who attended the patient,
 /// admitted, discharged or referred them.
@@ -97,7 +98,7 @@ pub const CHOICES: &[(&str, Choice)] = &[
             text(entry, "display").is_some_and(|words| !words.trim().is_empty())
         })
     }),
-    (NAMED_CONCEPT, |entries, _resource| {
+    (MEDICINE_NAME, |entries, _resource| {
         places(entries, is_named)
     }),
     ("attenders", |entries, _resource| with_part(entries, "ATND")),

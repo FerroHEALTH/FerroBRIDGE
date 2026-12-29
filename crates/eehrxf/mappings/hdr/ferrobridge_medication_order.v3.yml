@@ -123,6 +123,8 @@ mappings:
 
         # A medicine that is a resource of its own gives the order its name (#3753). A code that says that
         # there is none, or that nothing is known of one, names no medicine.
+        # NOTE: HDR 1.0.0 medication-obl-eu-hdr has `code` 0..1 and names a medicine by its product name or
+        # its ingredients as well, so `medicineName` takes those where the code has no words.
         - name: "medicationResource"
           unidirectional: "fhir->openEHR"
           with:
@@ -139,7 +141,7 @@ mappings:
                 with:
                   fhir: "$fhirRoot.code"
                   openehr: "description[at0002]/items[at0070]"
-                mappingCode: "namedConcept"
+                mappingCode: "medicineName"
                 fhirCondition:
                   targetRoot: "$fhirRoot.code"
                   targetAttribute: "coding.code"
@@ -150,7 +152,7 @@ mappings:
                     - "no-known-medications"
 
         # NOTE: R4 Reference.display is "Plain text narrative that identifies the resource", so it names a
-        # medicine that is not in the document, or that has no code there.
+        # medicine that is not in the document, or that has no code and no product name there.
         - name: "medicationInWords"
           unidirectional: "fhir->openEHR"
           with:

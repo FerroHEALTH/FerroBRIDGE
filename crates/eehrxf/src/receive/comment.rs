@@ -31,6 +31,7 @@ use crate::receive::listed::Listed;
 use crate::receive::openehr::COMMENT_LEAD;
 use crate::receive::openehr::DOCUMENT_STATUS;
 use crate::receive::openehr::ReceiveMappingError;
+use crate::receive::other_words;
 use crate::receive::reference;
 use crate::receive::reference::Entry;
 
@@ -79,6 +80,9 @@ pub(super) fn commented(
     if not_carried.iter().any(NotCarried::is_of_treatment) {
         lines.push(String::from(OF_TREATMENT_LEAD));
     }
+    lines.extend(other_words::shown(&entries, &|place| {
+        !is_named(&format!("Bundle.entry[{place}]"))
+    }));
     lines.push(String::from(COMMENT_LEAD));
     lines.extend(left_out.iter().map(LeftOut::words));
     let mut told = BTreeSet::new();
@@ -91,6 +95,7 @@ pub(super) fn commented(
     lines.extend(
         (named.iter())
             .filter(|path| !left_out.iter().any(|one| one.at() == **path))
+            .filter(|path| !other_words::is_shown(path))
             .filter(|path| !not_carried.iter().any(|one| one.path == **path))
             .map(
                 |path| match placed(path).and_then(|place| entries.get(place).zip(Some(place))) {

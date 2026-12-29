@@ -373,6 +373,20 @@ fn a_ward_that_was_not_sent_with_its_name_has_the_words_of_its_reference()
             "{own:?}: {:?}",
             received.outcome()
         );
+        let shown = "Other words of the sender for the ward \\\"Synthetic Ward A3\\\": \\\"Synthetic words\\\"";
+        assert_eq!(
+            received.composition().contains(shown),
+            stored == "Synthetic Ward A3",
+            "{own:?}: {}",
+            received.composition()
+        );
+        assert_eq!(
+            (received.not_carried().iter())
+                .any(|path| path.starts_with("Encounter.location") && path.ends_with(".display")),
+            stored == "Synthetic Ward A3",
+            "{own:?}: {:?}",
+            received.not_carried()
+        );
     }
     Ok(())
 }

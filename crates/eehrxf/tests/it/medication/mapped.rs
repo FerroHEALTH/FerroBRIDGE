@@ -104,7 +104,7 @@ pub(super) fn mapping(context: &str) -> Result<Mapping, Box<dyn Error>> {
 
 /// The run settings: a synthetic engine device, a fixed instant and the
 /// composition defaults a received collection does not state.
-fn settings() -> Settings {
+pub(super) fn settings() -> Settings {
     let now = "2026-10-06T10:00:00Z";
     Settings::new("Device/ferrobridge-eehrxf-test", now)
         .with_defaults(Defaults::at(now).with_language("en").with_territory("NL"))

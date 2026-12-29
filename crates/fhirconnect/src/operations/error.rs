@@ -25,7 +25,8 @@ const STILL_STANDS: &str = "; an earlier version that is in the record still sta
                             back there";
 
 /// What the sender of an order without the name of its medicine has to do.
-const SEND_THE_NAME: &str = "send the name in `Medication.code`, `medicationCodeableConcept` or \
+const SEND_THE_NAME: &str = "send the name in `medicationCodeableConcept`, in \
+                             `Medication.code`, as the product name of the `Medication`, or in \
                              `medicationReference.display`";
 
 /// Returns why a composition that would hold `turned` is refused: each order whose medicine has no

@@ -217,11 +217,19 @@ The same holds for these, where the mapping has no place for the status:
 - a document that is `entered-in-error`;
 - any of these resources with a modifier extension.
 
-An order of a medicine (`MedicationRequest`) without a name refuses the document as well. The name is the
-code or the text of `medicationCodeableConcept` or of the `Medication` the order references, or else
-`medicationReference.display`. The answer says that the name is missing and names the place of each such
-order, `Bundle.entry[7]`. Send the name, or send the document without that order; nothing is stored until
-then.
+An order of a medicine (`MedicationRequest`) without a name refuses the document as well. The name is
+`medicationCodeableConcept`, or the first of these that the order has:
+
+1. the words of `Medication.code`;
+2. the product name of the `Medication`, the extension `ihe-ext-medication-productname`;
+3. the words of the reference, `medicationReference.display`;
+4. the ingredients of the `Medication` with their strengths, and its form.
+
+A code without words goes into the record with the name found this way. Where the words of the
+reference say something else than the name that is stored, a warning names them, and the comment of
+the record shows them. The refusal says that the name is missing and names the place of each such
+order, `Bundle.entry[7]`. Send the name; nothing is stored until then. Do not take the order out of
+the document to get it through: nothing in the record would then say that a medicine is missing.
 
 A refusal takes nothing back. When you withdraw a resource, an earlier version of it that is in the
 record still stands, so take it back there.

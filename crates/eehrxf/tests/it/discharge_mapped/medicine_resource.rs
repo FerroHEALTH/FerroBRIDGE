@@ -241,15 +241,148 @@ fn a_medicine_without_a_code_has_the_name_its_reference_gives() -> Result<(), Bo
 fn the_name_a_medicine_has_itself_stands_above_the_words_of_the_reference()
 -> Result<(), Box<dyn Error>> {
     let sent = json!({"reference": MEDICINE, "display": "Synthetic other words"});
-    let (canonical, _, _) = ordered(&sent, None, Some(medicine(&paracetamol())))?;
+    let (canonical, received, _) = ordered(&sent, None, Some(medicine(&paracetamol())))?;
     let named = items(&canonical["content"]);
     let [item] = named.as_slice() else {
         return Err(format!("{named:?}").into());
     };
     assert_eq!(item["value"], "Synthetic paracetamol 500 mg", "{item}");
     assert!(item.to_string().contains("N02BE01"), "{item}");
+    is_told_of_other_words(&received, "Synthetic other words")
+}
+
+/// Holds `received` to an answer that names the words of the reference, without a value, and to a
+/// comment that shows them as `words`.
+fn is_told_of_other_words(
+    received: &ReceivedComposition,
+    words: &str,
+) -> Result<(), Box<dyn Error>> {
+    let path = String::from("MedicationRequest.medication.display");
+    let told = received.not_carried();
+    assert!(told.contains(&path), "{told:?}");
+    let answer = serde_json::to_string(received.outcome().ok_or("the outcome")?)?;
+    assert!(
+        answer.contains(&path) && !answer.contains(words),
+        "{answer}"
+    );
+    let shown = format!("\\\"{words}\\\"");
+    assert!(
+        received
+            .composition()
+            .contains("Other words of the sender for the medicine")
+            && received.composition().contains(&shown),
+        "{}",
+        received.composition()
+    );
     Ok(())
 }
+
+#[test]
+fn a_strength_in_the_words_of_the_reference_alone_is_told_and_shown() -> Result<(), Box<dyn Error>>
+{
+    let coded = json!({"code": {"coding": [{
+        "system": "http://www.whocc.no/atc", "code": "H03AA01", "display": "levothyroxine"
+    }]}});
+    let sent = json!({"reference": MEDICINE, "display": "Levothyroxine 75 mcg"});
+    let (canonical, received, _) = ordered(&sent, None, Some(medicine(&coded)))?;
+    assert_eq!(items(&canonical["content"])[0]["value"], "levothyroxine");
+    is_told_of_other_words(&received, "Levothyroxine 75 mcg")
+}
+
+#[test]
+fn a_code_without_words_has_the_name_its_sender_gives() -> Result<(), Box<dyn Error>> {
+    let bare = json!({"code": {"coding": [
+        {"system": "http://www.whocc.no/atc", "code": "N02BE01"}
+    ]}});
+    let sent = json!({"reference": MEDICINE, "display": "Synthetic paracetamol 500 mg"});
+    let (canonical, received, _) = ordered(&sent, None, Some(medicine(&bare)))?;
+    let named = items(&canonical["content"]);
+    let [item] = named.as_slice() else {
+        return Err(format!("{named:?}").into());
+    };
+    assert_eq!(item["value"], "Synthetic paracetamol 500 mg", "{item}");
+    assert!(item.to_string().contains("N02BE01"), "{item}");
+    assert!(
+        !received.composition().contains("Other words of the sender"),
+        "the words are stored"
+    );
+    Ok(())
+}
+
+// NOTE: HDR 1.0.0 medication-obl-eu-hdr and MPD 1.0.0 Medication-eu-mpd have `Medication.code` 0..1,
+// and ihe-ext-medication-productname is the "Name of the medicinal product".
+#[test]
+fn every_medicine_the_guides_publish_has_its_name_in_the_order() -> Result<(), Box<dyn Error>> {
+    let mut seen = Vec::new();
+    for package in [crate::support::hdr_package(), crate::support::mpd_package()] {
+        for (file, text) in crate::official::examples(package, "Medication-")? {
+            let mut published: Value = serde_json::from_str(&text)?;
+            let (_, name) = (PUBLISHED.iter())
+                .find(|(one, _)| *one == file)
+                .ok_or_else(|| format!("{file} is not listed"))?;
+            for is_contained in [false, true] {
+                published["id"] = json!("inside");
+                let (reference, contained, beside) = if is_contained {
+                    ("#inside", Some(published.clone()), None)
+                } else {
+                    (MEDICINE, None, Some(published.clone()))
+                };
+                let (canonical, received, _) =
+                    ordered(&json!({"reference": reference}), contained, beside)?;
+                let named = items(&canonical["content"]);
+                let [item] = named.as_slice() else {
+                    return Err(format!("{file}: {named:?}, {:?}", received.outcome()).into());
+                };
+                assert_eq!(item["value"], *name, "{file}");
+                assert!(
+                    !item.to_string().contains("372833007"),
+                    "no substance is the product"
+                );
+            }
+            seen.push(file);
+        }
+    }
+    assert!((PUBLISHED.iter()).all(|(file, _)| seen.iter().any(|one| one == file)));
+    Ok(())
+}
+
+/// Each `Medication` the HL7 Europe guides HDR 1.0.0 and MPD 1.0.0 publish, and its name.
+const PUBLISHED: [(&str, &str); 10] = [
+    (
+        "Medication-01A-Cefuroxime1500GenericExplicit.json",
+        "Cefuroxime 1500 milligram / 1 Vial, Powder for solution for injection or infusion",
+    ),
+    (
+        "Medication-01B-Cefuroxime1500GenericConcept.json",
+        "Cefuroxime (as cefuroxime sodium) 1.5 g powder for solution for injection vial",
+    ),
+    (
+        "Medication-01C-Cefuroxime1500Branded.json",
+        "Cefuroxime MIP 1500 mg, powder for solution for injection or infusion",
+    ),
+    (
+        "Medication-01D-Cefuroxime750Branded.json",
+        "Cefuroxime MIP 750 mg, powder for solution for injection",
+    ),
+    (
+        "Medication-02A-ClotrimazoleCanifugCremolum.json",
+        "Canifug Cremolum",
+    ),
+    (
+        "Medication-02A1-CanifugCremolumCreamItem.json",
+        "Clotrimazole 10 milligram / 1 gram, Vaginal cream",
+    ),
+    (
+        "Medication-02A2-CanifugCremolumPessaryItem.json",
+        "Clotrimazole 100 milligram / 1 Pessary, Pessary",
+    ),
+    ("Medication-03B-VitaminBComplexBranded.json", "MILGAMMA N"),
+    ("Medication-04A-FirmagonBranded.json", "FIRMAGON"),
+    (
+        "Medication-05A-Tilidin-Branded.json",
+        "Tilidin HEXAL{ae} comp L{f6}sung, 50/4 mg je 0,72 ml Tropfen zum Einnehmen, L{f6}sung",
+    ),
+];
 
 /// SNOMED CT 787481004 is "No known medication", whatever words stand beside the reference.
 #[test]
