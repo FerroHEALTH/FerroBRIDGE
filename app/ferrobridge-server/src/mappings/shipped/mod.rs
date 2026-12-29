@@ -8,8 +8,9 @@
 //! sets, or a set and the site's own files, may each hold a mapping of the
 //! same name. [`Library`] holds the templates the sets map over, each in the
 //! form a published route of the CDR takes it in, [`provision`] settles them in
-//! the CDR, and [`holds`] says which ones it does not serve yet. No specification governs which mappings a server ships: our
-//! own design.
+//! the CDR, [`signature`] says whether one the CDR holds is the shipped one, and
+//! [`holds`] says which ones it does not serve yet. No specification governs which
+//! mappings a server ships: our own design.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -45,6 +46,7 @@ pub mod messages;
 pub mod omop;
 mod omop_sources;
 pub mod provision;
+pub mod signature;
 mod sources;
 
 /// The directory a file of a shipped set is named under, before the set's name.

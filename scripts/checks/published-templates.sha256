@@ -1,4 +1,4 @@
-# released: v0.0.47
+# released: v0.0.48
 0339360dc87e7aa525773dfdf48280377558451047134626ad2101efaf763c3d  KDS_Laborauftrag
 6c00892f282d192c79010e9e6f0ee7bf07cc2c2923ca78a93f3ef05fd301ca97  KDS_Laborbericht
 e84f71a5acb404e838950546ad0419dc7dc67b26be99da068f794ca048945738  ferrobridge.organisation.v1
@@ -24,3 +24,4 @@ ede0625cce7c59fe492b9b135ba461fa4069233b09a4f90d6368a3a253bb6b11  openEHR-EHR-CO
 8726b5a4a5d5bb5c04ae87d9233e461bfb746485f1f0b3187c895ab06fc3c8da  openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.0.0
 20ae0557f73aa1f01ddebec1c542a9127196438291f82e6b533d779771431e9e  openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0
 6dae7c3e3b24b5d93bca992d899b50d9e74ba1f051810437fc4d9e286cd2967c  openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0
+c8dacbf41b080aa3c0b0e47c99ce2509e2a4bc7fb4f9c7d966513b4d9cef9e79  ferrobridge_laboratory_report.v1.1.0

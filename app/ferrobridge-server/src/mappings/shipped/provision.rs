@@ -5,17 +5,15 @@
 //! API (openEHR ITS-REST 1.1.0, `definition-codegen.openapi.yaml`).
 //!
 //! A template the CDR lacks is stored when the operator allows it; one it
-//! holds is compared with the shipped one and never replaced. The text a former
-//! release of the reference CDR shipped counts as the shipped one. Two templates
-//! are the same when their Web Templates have the same tree, which is what a
-//! mapping is compiled against and a composition is checked by, so a copy
-//! that differs in its description alone is the same template. No
-//! specification governs the comparison: our own design.
+//! holds is compared with the shipped one and never replaced. The two are the same
+//! when their definitions and their rules are ([`signature`]), so a copy that
+//! differs in a terminology binding, an annotation, a translation or its
+//! description is the same template. The text a former release of the reference CDR
+//! shipped counts as the shipped one too. No specification governs which templates
+//! a server takes for its own: our own design.
 
 use std::sync::Arc;
 use std::time::Duration;
-
-use openehr_mapping_core::index::WebTemplateIndex;
 
 use crate::cdr::CdrClient;
 use crate::cdr::template::UploadOutcome;
@@ -25,6 +23,7 @@ use crate::mappings::shipped::Library;
 use crate::mappings::shipped::Template;
 use crate::mappings::shipped::holds::Fault;
 use crate::mappings::shipped::holds::Holds;
+use crate::mappings::shipped::signature;
 
 /// The texts former releases of the reference CDR shipped under the id of a
 /// definition that has gained something since, as `sha256sum` lines of the text
@@ -138,7 +137,8 @@ impl Keeper {
     /// Checks one template in the CDR, storing it when it is missing and the
     /// operator allows it.
     async fn settle_one(&self, template: &Template) -> Result<(), Error> {
-        let held = match crate::mappings::template_index(&self.client, template.id()).await {
+        let (held, index) = match crate::mappings::held_template(&self.client, template.id()).await
+        {
             // No party can stand under a definition the CDR lacks, so nothing waits for one
             // that only reads.
             Err(Error::TemplateNotHeld { .. }) if self.reads_alone(template.id()) => return Ok(()),
@@ -149,15 +149,21 @@ impl Keeper {
             }
             Err(Error::TemplateNotHeld { .. }) => {
                 self.upload(template).await?;
-                crate::mappings::template_index(&self.client, template.id()).await?
+                crate::mappings::held_template(&self.client, template.id()).await?
             }
             held => held?,
         };
-        if same(&held, template.served()) || self.is_former(template.id()).await? {
+        let Some(difference) = signature::difference(&index, template.served())
+            .or_else(|| signature::rules(&held, template.source()))
+        else {
+            return Ok(());
+        };
+        if self.is_former(template.id()).await? {
             return Ok(());
         }
         Err(Error::TemplateDiffers {
             template: template.id().to_owned(),
+            difference,
         })
     }
 
@@ -246,10 +252,4 @@ impl Keeper {
             }
         })
     }
-}
-
-/// Whether `held` and `shipped` have the same Web Template tree.
-fn same(held: &WebTemplateIndex, shipped: &WebTemplateIndex) -> bool {
-    let tree = |index: &WebTemplateIndex| serde_json::to_string(&index.web_template().tree);
-    matches!((tree(held), tree(shipped)), (Ok(held), Ok(shipped)) if held == shipped)
 }

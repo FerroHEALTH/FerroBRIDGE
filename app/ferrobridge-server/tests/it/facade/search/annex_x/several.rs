@@ -430,12 +430,49 @@ async fn the_words_of_a_range_without_limits_are_kept_beside_one_with_limits()
         .filter(|item| item["archetype_node_id"] == "at0003")
         .filter_map(|item| item["value"]["value"].as_str())
         .collect();
-    assert_eq!(vec!["Lower after a meal"], comments, "{analyte}");
+    // R4 Observation.referenceRange.text is a range, so the comment says that it is one (#3744).
+    assert_eq!(
+        vec!["Reference range: Lower after a meal"],
+        comments,
+        "{analyte}"
+    );
     let value = quantity(&group).await?;
     assert_eq!(
         Some(200.0),
         value["normal_range"]["upper"]["magnitude"].as_f64(),
         "{value}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_range_in_words_reads_as_a_range_beside_the_limits_and_the_note()
+-> Result<(), Box<dyn Error>> {
+    let limits = serde_json::json!({ "low": bound(120), "high": bound(200) });
+    let words = serde_json::json!({ "text": "Lower after a meal" });
+    let group = result_with(&[
+        ("referenceRange", serde_json::json!([limits, words])),
+        ("note", serde_json::json!([{ "text": "Synthetic remark" }])),
+    ])?;
+    let read = serve(&group).await?;
+    let ranges = read["referenceRange"].as_array().ok_or("the ranges")?;
+    let [limits, words] = ranges.as_slice() else {
+        return Err(format!("two ranges, not {ranges:?}").into());
+    };
+    assert_eq!(Some(200.0), limits["high"]["value"].as_f64(), "{read}");
+    assert!(limits["text"].is_null(), "{read}");
+    assert_eq!(serde_json::json!({ "text": "Lower after a meal" }), *words);
+    assert_eq!(
+        serde_json::json!([{ "text": "Synthetic remark" }]),
+        read["note"]
+    );
+    assert_eq!(
+        Vec::<String>::new(),
+        lost(group.context, group.resource).await?
     );
     Ok(())
 }

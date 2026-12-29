@@ -655,7 +655,6 @@ Bundle-BundleHepatitisPanel.json	DiagnosticReport.extension.url	1	told
 Bundle-BundleHepatitisPanel.json	DiagnosticReport.identifier.system	1	told
 Bundle-BundleHepatitisPanel.json	DiagnosticReport.performer.display	1	told
 Bundle-BundleHepatitisPanel.json	Observation.performer.display	6	told
-Bundle-BundleHepatitisPanel.json	Observation.referenceRange.text	4	told
 Bundle-BundleHepatitisPanel.json	Observation.referenceRange.type.coding.code	4	told
 Bundle-BundleHepatitisPanel.json	Observation.referenceRange.type.coding.display	4	told
 Bundle-BundleHepatitisPanel.json	Observation.referenceRange.type.coding.system	4	told

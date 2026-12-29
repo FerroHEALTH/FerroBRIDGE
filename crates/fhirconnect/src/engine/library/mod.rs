@@ -33,6 +33,7 @@ pub mod names;
 pub mod onset;
 pub mod quoted;
 pub mod range;
+pub mod range_in_words;
 pub mod ratio;
 pub mod request;
 pub mod steps;
@@ -225,6 +226,18 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: false,
         reads: &[],
+        standing: None,
+    },
+    Function {
+        code: range_in_words::RANGE_IN_WORDS,
+        ports: range_in_words::PORTS,
+        repeating: &[],
+        to_fhir: range_in_words::to_fhir,
+        to_openehr: |range| Ok(range_in_words::to_openehr(range)),
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: range_in_words::READS,
         standing: None,
     },
     Function {
