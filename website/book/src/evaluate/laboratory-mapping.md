@@ -136,7 +136,9 @@ age, as its `meaning`. The reference model has one text there, so going out
 the group comes back as `type`. A write is refused when a range would lose
 for whom it is: a range with a `type` and a group, with a group and an age,
 with two groups, or several ranges that say nothing of whom they are for. A
-range in words alone is a comment of the analyte.
+range in words alone has no place in the archetype. It is a comment of the
+analyte that says what it is, "Reference range: Negative", and comes back as
+`referenceRange.text`. A comment that opens with these words is read as a range.
 
 A report whose results have different times needs an `effective[x]` of its own.
 The event has one time, so a report without one is refused when two of its results state
