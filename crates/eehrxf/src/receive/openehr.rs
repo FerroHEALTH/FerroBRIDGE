@@ -74,6 +74,7 @@ use crate::receive::ReceivedDocument;
 use crate::receive::ReceivedResources;
 use crate::receive::left_out::LeftOut;
 use crate::receive::left_out::Standing;
+use crate::receive::telling::Original;
 use crate::receive::telling::Telling;
 
 /// The media type of FHIR JSON (<https://hl7.org/fhir/R4/json.html>), the
@@ -244,7 +245,12 @@ impl Mapping {
         whole(transformed.displaced())?;
         let received: Value = serde_json::from_str(original)
             .map_err(|source| ReceiveMappingError::Original { source })?;
-        let telling = Telling::beside(&transformed, received, left_out, self.note());
+        let telling = Telling::beside(
+            &transformed,
+            received,
+            left_out,
+            (self.note(), Original::Kept),
+        );
         telling.written(
             transformed.response().composition(),
             original,

@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use axum::response::Response;
 use eehrxf::receive::openehr::ReceiveMappingError;
+use eehrxf::receive::telling::Original;
 use eehrxf::receive::telling::Telling;
 use fhir_types::codec::EncodeError;
 use fhir_types::codec::Json;
@@ -85,7 +86,7 @@ impl Mapped {
         let is_canonical = request.format() == Format::Canonical;
         if is_document(request) {
             let received = received(request)?;
-            let telling = self.telling(received.clone());
+            let telling = self.telling(received.clone(), request.format());
             let composition = self.transformed.response().composition();
             let outcome = telling.outcome().cloned();
             let text = if is_canonical {
@@ -128,7 +129,7 @@ impl Mapped {
     ) -> Result<String, Box<Response>> {
         if request.format() != Format::Canonical {
             let lacking = if is_document(request) {
-                let telling = self.telling(received(request)?);
+                let telling = self.telling(received(request)?, request.format());
                 (!telling.is_whole()).then(|| telling.outcome().cloned())
             } else {
                 (!self.left_out().is_empty())
@@ -156,12 +157,16 @@ impl Mapped {
     }
 
     /// Returns what the run did not take of the document `received`.
-    fn telling(&self, received: Value) -> Telling {
+    fn telling(&self, received: Value, format: Format) -> Telling {
+        let original = match format {
+            Format::Canonical => Original::Kept,
+            Format::Flat => Original::Nowhere,
+        };
         let template = CompositionPayload::parse(self.transformed.response().composition())
             .ok()
             .and_then(|payload| payload.template_id());
         let index = template.and_then(|template| self.programs.template(&template));
-        Telling::of(&self.transformed, received, index)
+        Telling::of(&self.transformed, received, index, original)
     }
 
     /// Returns the FHIRPath of each entry the record has no place for.

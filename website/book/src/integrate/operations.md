@@ -116,8 +116,25 @@ does not carry, and the composition names it in its `FEEDER_AUDIT` and in its co
 ([what is not in the record](../evaluate/receiving-documents.md#what-is-not-in-the-record)).
 For any other Bundle it names the losses of the run alone.
 
-This operation stores nothing: you commit the composition it answers. `POST /fhir` takes a
-`transaction` or a `batch` and refuses a document.
+### From a document to the record
+
+This operation stores nothing, and `POST /fhir` refuses a document
+([#3095](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3095)). You commit the composition
+it answers:
+
+1. Upload the template of the mapping to the CDR once, before the first document. A CDR refuses
+   a composition of a template it does not hold.
+2. Find the patient of the document in your own index, and the `ehr_id` of that patient. The
+   operation does not compare the patient of the document with that EHR, so you do.
+3. Send the document to `$toopenehr` and read the `outcome`.
+4. Commit the `composition` with `POST {cdr}/ehr/{ehr_id}/composition`.
+
+Nothing here remembers what it was sent, so the same document sent twice and committed twice is in
+the record twice. Keep `Bundle.identifier` beside the version id the CDR answers. A new edition
+of a document has a new `Bundle.identifier` and names the earlier one in `Composition.relatesTo`:
+commit it with `PUT` over the version of the earlier one.
+
+With `format=flat` the composition holds no original document, so keep the document yourself.
 
 ## Query parameters
 
@@ -160,7 +177,8 @@ openEHR canonical JSON, with the suffix ordering of RFC 6839 §4.
 
 The direct form has no `outcome`. When something is not stored, a canonical
 composition names it itself. `format=flat` has no place for that and answers `422`, with
-everything it would lose: ask for `format=canonical`, or use `$toopenehr`.
+everything it would lose. That is so for every document, since a composition never holds its title,
+its date and its status: ask for `format=canonical`, or use `$toopenehr`.
 
 ## Discovering the operations
 

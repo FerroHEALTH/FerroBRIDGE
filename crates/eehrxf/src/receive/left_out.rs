@@ -33,6 +33,7 @@ use fhirconnect::operations::issues::issue;
 use crate::receive::reference::Entry;
 use crate::receive::reference::Target;
 use crate::receive::reference::resolve_in;
+use crate::receive::telling::Original;
 
 /// The `IssueType` code of an element the composition does not carry
 /// (<https://hl7.org/fhir/R4/valueset-issue-type.html>).
@@ -61,7 +62,7 @@ impl LeftOut {
     ///
     /// `commented` says whether the composition has a comment that names it to
     /// the reader of the record; the sender is told when it has none.
-    pub(super) fn issue(&self, commented: bool) -> OperationOutcomeIssue {
+    pub(super) fn issue(&self, commented: bool, original: Original) -> OperationOutcomeIssue {
         let seen = if commented {
             "the comment of the composition names it to the reader"
         } else {
@@ -72,13 +73,13 @@ impl LeftOut {
             INCOMPLETE,
             &format!(
                 "the resource is left out of the composition, which has no place for its {} and \
-                 would say something else without it; the composition's original content keeps it, \
-                 and {seen}",
+                 would say something else without it; {}, and {seen}",
                 self.elements
                     .iter()
                     .map(|element| format!("`{element}`"))
                     .collect::<Vec<_>>()
-                    .join(", ")
+                    .join(", "),
+                original.words()
             ),
         );
         declared.expression = vec![primitives::String::from(self.at())];

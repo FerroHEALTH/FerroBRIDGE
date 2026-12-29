@@ -106,7 +106,8 @@ A medicine that is not stored is named with the section that lists it and its
 own status. A discharge report has a section for treatment that ended before
 discharge (LOINC 87232-5), and letters list medicines there that go on. When
 the two contradict each other, the answer and the comment say so and decide
-nothing. Send a medicine the patient takes after the stay as a
+nothing. When every medicine is stored and only an element of one is not, the
+comment says that the medicines are in the record. Send a medicine the patient takes after the stay as a
 `MedicationRequest` in the section of LOINC 75311-1.
 
 `$toopenehr` of the server gives the same answer and the same composition for a

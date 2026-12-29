@@ -144,6 +144,19 @@ async fn the_composition_of_the_direct_form_tells_the_doctor_itself() -> Result<
 }
 
 #[tokio::test]
+async fn the_answer_with_a_flat_composition_never_says_that_it_keeps_the_letter()
+-> Result<(), Box<dyn Error>> {
+    let (status, body) = post("/fhir/$toopenehr?format=flat", &letter()?).await?;
+    if status == StatusCode::OK
+        && body.contains("keep the document yourself")
+        && !body.contains("original content keeps it")
+    {
+        return Ok(());
+    }
+    Err(format!("{status}: {body}").into())
+}
+
+#[tokio::test]
 async fn a_flat_composition_that_can_tell_nobody_is_refused_with_what_to_do()
 -> Result<(), Box<dyn Error>> {
     let (status, body) = post("/fhir/toopenehr?format=flat", &letter()?).await?;

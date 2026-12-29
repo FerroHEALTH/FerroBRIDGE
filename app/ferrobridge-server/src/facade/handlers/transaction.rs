@@ -61,6 +61,9 @@ const TRANSACTION: &str = "transaction";
 /// The `Bundle.type` [`super::batch`] answers.
 const BATCH: &str = "batch";
 
+/// The `Bundle.type` of a document, which this route does not take.
+const DOCUMENT: &str = "document";
+
 /// The `Bundle.type` a committed transaction answers with.
 const RESPONSE: &str = "transaction-response";
 
@@ -89,11 +92,18 @@ pub(crate) async fn transaction(
         .await;
     }
     if kind != TRANSACTION {
+        // No specification governs this: our own design. What the route does not take it names the
+        // way for, since a client expects a document at the base (R4 documents.html).
+        let instead = if kind == DOCUMENT {
+            "; $toopenehr turns a document into a composition, which you commit"
+        } else {
+            ""
+        };
         return Err(reply::refusal(
             StatusCode::UNPROCESSABLE_ENTITY,
             Issue::error(IssueType::NotSupported)
                 .diagnosing(format!(
-                    "Bundle.type is `{kind}`; this route answers a transaction or a batch Bundle"
+                    "Bundle.type is `{kind}`; this route answers a transaction or a batch Bundle{instead}"
                 ))
                 .at("Bundle.type"),
         ));

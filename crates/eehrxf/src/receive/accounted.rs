@@ -39,18 +39,15 @@ use crate::receive::resolved::Resolved;
 use crate::receive::resolved::contained;
 use crate::receive::resolved::element_of;
 use crate::receive::resolved::within;
+use crate::receive::telling::Original;
 
 /// The `IssueType` code of an element the composition does not carry
 /// (<https://hl7.org/fhir/R4/valueset-issue-type.html>), the code the engine
 /// gives its own losses.
 const INCOMPLETE: &str = "incomplete";
 
-/// Where the sender and the reader find what is not stored.
-const KEPT: &str = "the composition's original content keeps it";
-
 /// The sentence every issue about an element carries.
-const NOT_CARRIED: &str = "the element is carried into no structured element of the \
-                           composition; the composition's original content keeps it";
+const NOT_CARRIED: &str = "the element is carried into no structured element of the composition";
 
 /// What the answer adds for a document that is about another one.
 const OF_ANOTHER_DOCUMENT: &str = "the document replaces or belongs to another one and the record \
@@ -60,8 +57,7 @@ const OF_ANOTHER_DOCUMENT: &str = "the document replaces or belongs to another o
 /// What the answer says of the patient a document states.
 const OF_THE_PATIENT: &str = "the record is about the patient of its EHR, so what the document \
                               states of the patient is taken into no element of the composition \
-                              and does not change the patient index; the composition's original \
-                              content keeps it";
+                              and does not change the patient index";
 
 /// The extension that says why an element has no value.
 const ABSENT: &str = "http://hl7.org/fhir/StructureDefinition/data-absent-reason";
@@ -92,8 +88,10 @@ const ITSELF: [&str; 3] = ["id", "meta", "resourceType"];
 enum Order {
     /// That the document replaces another one.
     Document,
-    /// The allergies, the medicines and the implants.
+    /// The allergies, the medicines and the implants that are not stored at all.
     Treatment,
+    /// An element of one that is stored.
+    OfTreatment,
     /// The rest of the care.
     Care,
     /// The persons, the organisations and the papers.
@@ -109,14 +107,21 @@ pub(super) struct NotCarried {
     pub(super) path: String,
     /// What the answer says of it, with no value of the document.
     text: String,
+    /// What the answer adds behind the place where the sender finds it.
+    more: Option<String>,
     order: Order,
 }
 
 impl NotCarried {
     /// Returns the issue that names it to the sender. The `diagnostics` of one about an element
     /// name the entry that holds it.
-    pub(super) fn issue(&self) -> OperationOutcomeIssue {
-        let mut declared = issue(WARNING, INCOMPLETE, &self.text);
+    pub(super) fn issue(&self, original: Original) -> OperationOutcomeIssue {
+        let mut text = format!("{}; {}", self.text, original.words());
+        if let Some(more) = &self.more {
+            text.push_str("; ");
+            text.push_str(more);
+        }
+        let mut declared = issue(WARNING, INCOMPLETE, &text);
         declared.expression = vec![primitives::String::from(self.path.as_str())];
         declared.diagnostics = (self.entry.map(at_entry))
             .filter(|place| *place != self.path)
@@ -129,14 +134,20 @@ impl NotCarried {
         Self {
             entry: None,
             path: path.to_owned(),
-            text: format!("another value of the document took the place of the element; {KEPT}"),
+            text: String::from("another value of the document took the place of the element"),
+            more: None,
             order: Order::Care,
         }
     }
 
-    /// Whether it is an allergy, a medicine or an implant, or an element of one.
+    /// Whether it is an allergy, a medicine or an implant that is not stored at all.
     pub(super) fn is_treatment(&self) -> bool {
         self.order == Order::Treatment
+    }
+
+    /// Whether it is an element of an allergy, a medicine or an implant that is stored.
+    pub(super) fn is_of_treatment(&self) -> bool {
+        self.order == Order::OfTreatment
     }
 }
 
@@ -162,6 +173,7 @@ pub(super) fn not_carried(
             entry: None,
             path: format!("Bundle.{name}"),
             text: String::from(NOT_CARRIED),
+            more: None,
             order: Order::Administration,
         });
     }
@@ -188,7 +200,8 @@ impl Resolved<'_> {
             found.push(NotCarried {
                 entry: Some(index),
                 path: at_entry(index),
-                text: format!("the entry holds no resource, so nothing of it is stored; {KEPT}"),
+                text: String::from("the entry holds no resource, so nothing of it is stored"),
+                more: None,
                 order: Order::Administration,
             });
             return;
@@ -201,16 +214,15 @@ impl Resolved<'_> {
         let order = order_of(kind, is_party || self.is_a_tool(index));
         if !is_party && kind != "Composition" && self.read_in(index).is_empty() {
             let sections = listed.get(&index).map_or(&[][..], Vec::as_slice);
-            let said = listed::to_the_sender(sections, resource)
-                .map_or_else(String::new, |said| format!("; {said}"));
             found.push(NotCarried {
                 entry: Some(index),
                 path: at_entry(index),
                 text: format!(
                     "{}: the {kind} of this entry is carried into no structured element of the \
-                     composition; {KEPT}{said}",
+                     composition",
                     called(kind)
                 ),
+                more: listed::to_the_sender(sections, resource),
                 order,
             });
             return;
@@ -243,15 +255,14 @@ impl Resolved<'_> {
             let is_of_another = path.starts_with(RELATES_TO);
             found.push(NotCarried {
                 entry: Some(index),
-                text: if is_of_another {
-                    format!("{NOT_CARRIED}; {OF_ANOTHER_DOCUMENT}")
-                } else {
-                    String::from(NOT_CARRIED)
-                },
-                order: if is_of_another {
-                    Order::Document
-                } else {
-                    order
+                text: String::from(NOT_CARRIED),
+                more: is_of_another.then(|| String::from(OF_ANOTHER_DOCUMENT)),
+                order: match order {
+                    _ if is_of_another => Order::Document,
+                    // What a section tells is care, and the rest of the document its papers.
+                    _ if path.starts_with("Composition.section[") => Order::Care,
+                    Order::Treatment => Order::OfTreatment,
+                    order => order,
                 },
                 path,
             });
@@ -304,20 +315,37 @@ impl Resolved<'_> {
         }
     }
 
-    /// Whether the Device at `index` made something of the document, such as its author or the
-    /// analyser of a result, and is no implant of the patient.
+    /// Whether the Device at `index` made something of the document, such as its author, one who
+    /// attests it, the scanner of a study or the analyser of a result, and is no implant of the
+    /// patient.
     fn is_a_tool(&self, index: usize) -> bool {
         self.entries.iter().enumerate().any(|(holder, entry)| {
             let Some(resource) = entry.resource else {
                 return false;
             };
-            let kind = entry.resource_type();
-            ["author", "custodian", "performer", "device"]
-                .iter()
-                .filter(|name| **name != "device" || kind == Some("Observation"))
-                .filter_map(|name| resource.get(*name))
-                .flat_map(|held| held.as_array().unwrap_or(core::slice::from_ref(held)))
-                .any(|held| matches!(self.target(holder, held), Some(Target::Entry(at)) if at == index))
+            let makers: &[&[&str]] = match entry.resource_type() {
+                Some("Observation") => &[&["performer"], &["device"]],
+                Some("Provenance") => &[&["agent", "who"]],
+                Some("ImagingStudy") => &[&["series", "performer", "actor"]],
+                Some("Procedure") => &[&["performer", "actor"]],
+                _ => &[
+                    &["author"],
+                    &["custodian"],
+                    &["performer"],
+                    &["attester", "party"],
+                ],
+            };
+            let mut named = Vec::new();
+            for steps in makers {
+                if let Some((first, rest)) = steps.split_first()
+                    && let Some(held) = resource.get(*first)
+                {
+                    held_at(held, rest, &mut named);
+                }
+            }
+            (named.into_iter()).any(
+                |held| matches!(self.target(holder, held), Some(Target::Entry(at)) if at == index),
+            )
         })
     }
 
@@ -401,6 +429,20 @@ impl Resolved<'_> {
     }
 }
 
+/// Appends each value `steps` lead to from `held`, through every entry of a list.
+fn held_at<'v>(held: &'v Value, steps: &[&str], found: &mut Vec<&'v Value>) {
+    for one in held.as_array().unwrap_or(core::slice::from_ref(held)) {
+        match steps.split_first() {
+            None => found.push(one),
+            Some((step, rest)) => {
+                if let Some(inner) = one.get(step) {
+                    held_at(inner, rest, found);
+                }
+            }
+        }
+    }
+}
+
 /// Appends `path`, the one of the narrative `text`, when it says more than the data and was not
 /// read.
 // NOTE: R4 NarrativeStatus: an `additional` narrative "may contain additional information not
@@ -420,7 +462,7 @@ fn order_of(kind: &str, is_party: bool) -> Order {
         "Device" if !is_party => Order::Treatment,
         "AllergyIntolerance" | "DeviceUseStatement" => Order::Treatment,
         _ if kind.starts_with("Medication") => Order::Treatment,
-        "Endpoint" | "Location" | "Provenance" => Order::Administration,
+        "Composition" | "Endpoint" | "Location" | "Provenance" => Order::Administration,
         _ if PARTIES.contains(&kind) => Order::Administration,
         _ => Order::Care,
     }
@@ -522,6 +564,7 @@ pub(super) fn called(kind: &str) -> &str {
 pub(super) fn of_the_patient(
     document: &Value,
     reads: &[Location],
+    original: Original,
 ) -> Option<OperationOutcomeIssue> {
     if document.get("type").and_then(Value::as_str) != Some("document") {
         return None;
@@ -545,7 +588,8 @@ pub(super) fn of_the_patient(
     if stated.is_empty() {
         return None;
     }
-    let mut declared = issue(INFORMATION, INFORMATIONAL, OF_THE_PATIENT);
+    let text = format!("{OF_THE_PATIENT}; {}", original.words());
+    let mut declared = issue(INFORMATION, INFORMATIONAL, &text);
     declared.expression = stated
         .into_iter()
         .map(|name| primitives::String::from(format!("Patient.{name}")))

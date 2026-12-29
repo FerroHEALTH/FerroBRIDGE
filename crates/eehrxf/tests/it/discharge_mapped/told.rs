@@ -166,6 +166,7 @@ fn an_allergy_stands_before_the_rest_and_a_doctor_behind_it() -> Result<(), Box<
         at("NOT in this record")?,
         at("Synthetic penicillin")?,
         at("Synthetic result")?,
+        at("[Composition.title]")?,
         at("Dr Synthetic")?,
     ];
     if !order.is_sorted() {
@@ -237,12 +238,65 @@ fn a_medicine_inside_an_order_loses_no_element_in_silence() -> Result<(), Box<dy
     let received =
         mapping.to_openehr(&ReceivedDocument::read(&document.to_string())?, &settings())?;
     let named = |path: &str| received.not_carried().iter().any(|one| one == path);
-    if (named("MedicationRequest.contained[0].batch") || named("MedicationRequest.contained[0]"))
-        && !named("MedicationRequest.contained[0].code")
-    {
+    // The order holds the name of the medicine, so it is not told as missing.
+    let stored = ["", ".code"].map(|inner| format!("MedicationRequest.contained[0]{inner}"));
+    if named("MedicationRequest.contained[0].batch") && !stored.iter().any(|path| named(path)) {
         return Ok(());
     }
     Err(format!("{:#?}", received.not_carried()).into())
+}
+
+#[test]
+fn a_letter_whose_medicines_are_stored_never_says_that_they_are_not() -> Result<(), Box<dyn Error>>
+{
+    let mapping = mapping()?;
+    let text = sent(
+        &mapping,
+        &full_report(),
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d1f2",
+    )?;
+    let received = mapping.to_openehr(&ReceivedDocument::read(&text)?, &settings())?;
+    let has_an_order = received
+        .composition()
+        .contains("INSTRUCTION.medication_order");
+    let is_told = |path: &str| received.not_carried().iter().any(|one| one == path);
+    if !has_an_order || !is_told("MedicationRequest.intent") {
+        return Err("the order is stored, but for an element".into());
+    }
+    let comment = received.composition();
+    if comment.contains("NOT in this record") || !comment.contains("that ARE in this record") {
+        return Err(comment.into());
+    }
+    Ok(())
+}
+
+// NOTE: R4 Composition.attester.party and ImagingStudy.series.performer.actor admit a Device,
+// which made the document or the images and is in no patient.
+#[test]
+fn a_device_that_signs_or_scans_is_never_called_an_implant() -> Result<(), Box<dyn Error>> {
+    let tool = |id: &str| json!({"resourceType": "Device", "id": id});
+    let study = about(
+        "ImagingStudy",
+        "subject",
+        json!({"id": "synthetic-study", "status": "available", "series": [{
+            "uid": "1.2.3", "modality": {"code": "CT"},
+            "performer": [{"actor": {"reference": url(1)}}]
+        }]}),
+    );
+    let (lines, _) = told(
+        |document| {
+            document["entry"][0]["resource"]["attester"] =
+                json!([{"mode": "professional", "party": {"reference": url(0)}}]);
+        },
+        vec![tool("signer"), tool("scanner"), study],
+    )?;
+    match lines
+        .iter()
+        .find(|line| line.contains("NOT in this record"))
+    {
+        None => Ok(()),
+        Some(_) => Err(format!("{lines:#?}").into()),
+    }
 }
 
 #[test]

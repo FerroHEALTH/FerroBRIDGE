@@ -35,6 +35,27 @@ use crate::receive::openehr::keep;
 /// The status of a report.
 const REPORT_STATUS: &str = "DiagnosticReport.status";
 
+/// Where the sender finds what the composition does not carry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Original {
+    /// The composition holds the whole document as its original content.
+    Kept,
+    /// The answer holds the document nowhere, as a flat composition has no place for it.
+    Nowhere,
+}
+
+impl Original {
+    /// Returns what an issue says of the place.
+    pub(super) const fn words(self) -> &'static str {
+        match self {
+            Self::Kept => "the composition's original content keeps it",
+            Self::Nowhere => {
+                "the composition does not hold the original: keep the document yourself"
+            }
+        }
+    }
+}
+
 /// What a run did not take of a received Bundle, as its sender and the reader of the record are
 /// told: the one owner of both, whoever ran the mapping.
 #[derive(Debug, Clone)]
@@ -53,15 +74,17 @@ impl Telling {
     ///
     /// `index` is the template the composition is of: when the shipped project that has the
     /// context of the run declares a comment and the template holds it, the comment is written
-    /// ([`Telling::written`]). Each element another one took the place of is named too.
+    /// ([`Telling::written`]). Each element another one took the place of is named too. `original`
+    /// says where the sender finds what is not carried.
     #[must_use]
     pub fn of(
         transformed: &Transformed<ToOpenehrResponse>,
         received: Value,
         index: Option<&WebTemplateIndex>,
+        original: Original,
     ) -> Self {
         let note = index.and_then(|index| comment_in(transformed.context(), index));
-        Self::beside(transformed, received, Vec::new(), note)
+        Self::beside(transformed, received, Vec::new(), (note, original))
     }
 
     /// Returns what the run did not take of `received` beside the entries `left_out`, which it
@@ -70,7 +93,7 @@ impl Telling {
         transformed: &Transformed<ToOpenehrResponse>,
         received: Value,
         left_out: Vec<LeftOut>,
-        note: Option<Note>,
+        (note, original): (Option<Note>, Original),
     ) -> Self {
         let warnings = transformed.warnings();
         let no_place = openehr::left_out(warnings);
@@ -83,7 +106,7 @@ impl Telling {
                 .filter_map(Location::fhir)
                 .map(NotCarried::displaced),
         );
-        let of_the_patient = accounted::of_the_patient(&received, transformed.reads());
+        let of_the_patient = accounted::of_the_patient(&received, transformed.reads(), original);
         let overruled = overruled(warnings);
         if overruled.iter().any(|path| path == REPORT_STATUS) {
             // The record holds the status of the document, and not the one of its report.
@@ -106,8 +129,8 @@ impl Telling {
             .cloned()
             .collect();
         let issue: Vec<OperationOutcomeIssue> = (left_out.iter())
-            .map(|one| one.issue(note.is_some()))
-            .chain(not_carried.iter().map(NotCarried::issue))
+            .map(|one| one.issue(note.is_some(), original))
+            .chain(not_carried.iter().map(|one| one.issue(original)))
             .chain(of_the_patient)
             .chain((of_the_run.iter()).map(issues::of_warning))
             .collect();

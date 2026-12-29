@@ -34,9 +34,9 @@ fn not_carried(text: &str) -> Result<Vec<String>, Box<dyn Error>> {
 /// The expressions of [`not_carried`], the run made by `mapping`.
 fn not_carried_by(mapping: &Mapping, text: &str) -> Result<Vec<String>, Box<dyn Error>> {
     expressions_by(mapping, text, |issue| {
-        issue["details"]["text"].as_str().is_some_and(|text| {
-            text.starts_with("the element is carried into no structured element")
-        })
+        issue["details"]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("carried into no structured element"))
     })
 }
 

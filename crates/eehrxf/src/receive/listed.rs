@@ -27,7 +27,7 @@ const ENDED: &str = "87232-5";
 const GOES_ON: [&str; 5] = ["active", "in-progress", "intended", "on-hold", "draft"];
 
 /// The status codes of a treatment that is over.
-const IS_OVER: [&str; 2] = ["completed", "stopped"];
+const IS_OVER: [&str; 3] = ["completed", "stopped", "not-taken"];
 
 /// A section of the document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +92,10 @@ enum Said {
     Over,
     /// The section says that it is over, and the status that it goes on.
     Contradicted(&'static str),
+    /// It is a dose that was given or dispensed, whose status says nothing of the treatment.
+    Dose,
+    /// The status says that the treatment is over, and it is listed in another section too.
+    Elsewhere(&'static str),
     /// The status says nothing of it.
     Open,
 }
@@ -108,18 +112,21 @@ fn said(sections: &[Section], resource: &Object) -> Option<Said> {
         let status = text("status")?;
         codes.iter().copied().find(|code| *code == status)
     };
-    // NOTE: R4 Medication.status is about the product, and the `completed` of a dispense or of a
-    // dose that was given says nothing of the treatment.
+    // NOTE: R4 Medication.status is about the product.
     if text("resourceType") == Some("Medication") {
         return Some(Said::Open);
     }
     if let Some(status) = known(&GOES_ON) {
         return Some(Said::Contradicted(status));
     }
-    let is_over = text("resourceType").is_some_and(|kind| is_the_treatment.contains(&kind))
-        && known(&IS_OVER).is_some()
-        && sections.iter().all(|section| section.is_of_the_ended);
-    Some(if is_over { Said::Over } else { Said::Open })
+    if !text("resourceType").is_some_and(|kind| is_the_treatment.contains(&kind)) {
+        return Some(Said::Dose);
+    }
+    Some(match known(&IS_OVER) {
+        Some(_) if sections.iter().all(|section| section.is_of_the_ended) => Said::Over,
+        Some(status) => Said::Elsewhere(status),
+        None => Said::Open,
+    })
 }
 
 /// Returns what the answer says of the medicine `resource` that `sections` list, which holds no
@@ -131,7 +138,11 @@ pub(super) fn to_the_sender(sections: &[Section], resource: &Object) -> Option<S
     let ask = "send a medicine the patient takes after the stay as a MedicationRequest in the \
                section of LOINC 75311-1";
     Some(match said {
-        Said::Over => places,
+        Said::Over | Said::Dose => places,
+        Said::Elsewhere(status) => format!(
+            "{places}, and its own status is {status}: the record does not say whether the \
+             patient still takes it; {ask}"
+        ),
         Said::Contradicted(status) => format!(
             "{places}, and its own status is {status}: the two contradict each other, and the \
              record does not say which one holds; {ask}"
@@ -153,7 +164,10 @@ pub(super) fn to_the_reader(sections: &[Section], resource: &Object) -> Option<S
     let places: Vec<String> = sections.iter().map(Section::words).collect();
     let places = format!("listed in {}", places.join(" and "));
     Some(match said(sections, resource) {
-        None | Some(Said::Over) => places,
+        None | Some(Said::Over | Said::Dose) => places,
+        Some(Said::Elsewhere(status)) => {
+            format!("{places}, and its own status is {status}: ask whether the patient takes it")
+        }
         Some(Said::Contradicted(status)) => format!(
             "{places}, while its own status is {status}: the two contradict each other, so ask \
              whether the patient takes it"

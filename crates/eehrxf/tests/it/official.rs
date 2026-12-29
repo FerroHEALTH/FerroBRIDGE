@@ -597,8 +597,15 @@ fn a_medicine_whose_status_says_nothing_of_its_use_is_left_to_ask() -> Result<()
     if answer.is_empty() || lines.is_empty() {
         return Err("the letter has medicines in the section".into());
     }
-    match (answer.iter().chain(&lines)).find(|said| said.contains("contradict")) {
-        None => Ok(()),
-        Some(said) => Err(said.as_str().into()),
+    if let Some(said) = (answer.iter().chain(&lines)).find(|said| said.contains("contradict")) {
+        return Err(said.as_str().into());
+    }
+    // A dose before an operation is over by itself, and a question about it teaches nobody.
+    let doses: Vec<&String> = (lines.iter())
+        .filter(|line| line.contains("a medicine that was given"))
+        .collect();
+    match doses.iter().find(|line| line.contains("ask")) {
+        None if !doses.is_empty() => Ok(()),
+        _ => Err(format!("{lines:#?}").into()),
     }
 }

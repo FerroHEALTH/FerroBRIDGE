@@ -38,6 +38,10 @@ use crate::receive::reference::Entry;
 const TREATMENT_LEAD: &str = "Allergies, medicines or implants of the received document are NOT in \
                               this record: they stand first in the list";
 
+/// What stands before the list when an element of a stored allergy, medicine or implant is in it.
+const OF_TREATMENT_LEAD: &str = "Of allergies, medicines or implants that ARE in this record some \
+                                 elements were not taken over: the list names them";
+
 /// Returns the comment of a composition: what a clinician reads of each resource of `received`
 /// that was left out, the status of a document that is not finished, that it replaces another
 /// one, and one line for each of `not_carried` and of the paths `named` beside them.
@@ -69,6 +73,9 @@ pub(super) fn commented(
     lines.extend(left_out.iter().map(|one| one.told(&entries)));
     if not_carried.iter().any(NotCarried::is_treatment) {
         lines.push(String::from(TREATMENT_LEAD));
+    }
+    if not_carried.iter().any(NotCarried::is_of_treatment) {
+        lines.push(String::from(OF_TREATMENT_LEAD));
     }
     lines.push(String::from(COMMENT_LEAD));
     lines.extend(left_out.iter().map(LeftOut::words));
