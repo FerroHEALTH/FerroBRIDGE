@@ -30,6 +30,9 @@ use super::{full_report, mapping, sent, settings};
 /// The address of the entry that holds the medicine.
 const MEDICINE: &str = "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d2f0";
 
+/// The address the guides give the medicines they publish.
+const PUBLISHED_AT: &str = "https://example.com/Medication/";
+
 /// The composition of the full report whose order holds `contained` and names its medicine by
 /// `reference`, beside an entry with the resource `beside`, and the place of the order.
 fn ordered(
@@ -57,7 +60,11 @@ fn ordered(
         order.insert(String::from("contained"), json!([contained]));
     }
     if let Some(beside) = beside {
-        entries.push(json!({"fullUrl": MEDICINE, "resource": beside}));
+        // The entry of a medicine that is published at an address of its own keeps that address.
+        let address = (reference["reference"].as_str())
+            .filter(|literal| literal.starts_with(PUBLISHED_AT))
+            .unwrap_or(MEDICINE);
+        entries.push(json!({"fullUrl": address, "resource": beside}));
     }
     let received =
         mapping.to_openehr(&ReceivedDocument::read(&document.to_string())?, &settings())?;
@@ -330,11 +337,18 @@ fn every_medicine_the_guides_publish_has_its_name_in_the_order() -> Result<(), B
                 name
             };
             for is_contained in [false, true] {
-                published["id"] = json!("inside");
+                // NOTE: R4 bundle.html, Resolving references in Bundles: a relative reference has a base
+                // in an entry with a RESTful `fullUrl` alone, and the order here has a `urn:uuid`.
+                if is_contained && text.contains("\"itemReference\"") {
+                    continue;
+                }
                 let (reference, contained, beside) = if is_contained {
-                    ("#inside", Some(published.clone()), None)
+                    published["id"] = json!("inside");
+                    (String::from("#inside"), Some(published.clone()), None)
                 } else {
-                    (MEDICINE, None, Some(published.clone()))
+                    let id = published["id"].as_str().ok_or("the id")?;
+                    let address = format!("{PUBLISHED_AT}{id}");
+                    (address, None, Some(published.clone()))
                 };
                 let (canonical, received, _) =
                     ordered(&json!({"reference": reference}), contained, beside)?;
