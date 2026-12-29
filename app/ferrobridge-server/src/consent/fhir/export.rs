@@ -26,7 +26,9 @@
 //! and a set of HL7 v3 `Confidentiality` levels that is not every level up to
 //! one, which a `securityLabel` stands for.
 
+use fhir_search::date::SearchDate;
 use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::base_types::identification::party_ref::PartyRef;
@@ -159,7 +161,7 @@ impl Writer<'_> {
             Refused::new(Format::Directive, "effect", Loss::Code(error.to_string()))
         })?;
         let mut document = Document {
-            status: "active".to_owned(),
+            status: self.status(directive)?,
             categories: vec![
                 Concept::of(Code::of(LOINC, "59284-0", "Patient Consent")),
                 Concept::of(code_of(&directive.kind)),
@@ -440,6 +442,28 @@ impl Writer<'_> {
             .transpose()?;
         rule.data = members(scope.objects.as_ref()).iter().map(object).collect();
         Ok(())
+    }
+
+    /// Returns the status of `directive`, `inactive` once its `time_validity` ended. A date alone
+    /// ends with its day in UTC.
+    fn status(&self, directive: &AccessDirective) -> Result<String, Refused> {
+        let now = self.context.now;
+        let validity = directive.time_validity.as_ref();
+        let end = validity
+            .filter(|validity| !validity.upper_unbounded)
+            .and_then(|validity| validity.upper.as_ref());
+        let Some(end) = end.map(|end| end.value.as_str()) else {
+            return Ok("active".to_owned());
+        };
+        let has_ended = if let Ok(end) = end.parse::<Timestamp>() {
+            end < now
+        } else {
+            let day = SearchDate::parse(end).and_then(|day| day.instants(&TimeZone::UTC));
+            let day = day.map_err(|_unreadable| self.refused("time_validity"))?;
+            day.until().is_some_and(|after| after <= now)
+        };
+        let status = if has_ended { "inactive" } else { "active" };
+        Ok(status.to_owned())
     }
 
     fn period(
