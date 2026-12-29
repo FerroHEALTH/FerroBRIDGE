@@ -90,22 +90,23 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
-- [Stop every older replica](#stop-every-older-replica-0048): 0.0.48 is not rolled out one replica at
-  a time either. Begin here.
+- [Stop every older replica](#stop-every-older-replica-0048): every step to 0.0.48 in order, from 0.0.47 and
+  from 0.0.46. Begin here. The other sections explain one change each.
+- [Results that name no clinician](#results-that-name-no-clinician-0048): 0.0.48 stores them, and an allergy that
+  names nobody stands under its sending system. With a CDR that asks for a professional, such as FerroEHR, make a grant before the upgrade.
 - [Patient numbers with blanks behind them](#patient-numbers-with-blanks-behind-them-0048): 0.0.48
   leaves the blanks out. With an index that keeps them, act before the upgrade.
 - [A new laboratory template](#a-new-laboratory-template-0048): 0.0.48 needs it in the CDR before
   it stores a result from HL7 v2 or gives one over FHIR.
+- [Letters sent as text](#letters-sent-as-text-0048): 0.0.44 to 0.0.47 cut some of them, and 0.0.48 refuses them.
+- [Allergies in words](#allergies-in-words-0048): 0.0.48 asks for an answer to each allergy whose allergen
+  came in words, in the console.
 - [More warnings and entries from HL7 v2](#more-warnings-and-entries-from-hl7-v2-0048): 0.0.48 names each
   field the record does not hold, so expect new entries in the failures queue.
 - [Admissions under a new visit number](#admissions-under-a-new-visit-number-0048): 0.0.48 takes them,
   and lists the visit that has to be ended.
 - [Cultures that are still running](#cultures-that-are-still-running-0048): 0.0.48 refuses some later
   results of a culture that an earlier release stored, until the laboratory sends it again.
-- [Results that name no clinician](#results-that-name-no-clinician-0048): 0.0.48 stores them, and an allergy that
-  names nobody stands under its sending system. With a CDR that asks for a professional, such as FerroEHR, make a grant before the upgrade.
-- [Allergies in words](#allergies-in-words-0048): 0.0.48 asks for an answer to each allergy whose allergen
-  came in words, in the console.
 - [Stop every older replica](#stop-every-older-replica-0047): every step to 0.0.47 in order, from the days
   before to the days after. Begin here. The other sections explain one change each.
 - [An authority with a name and an OID](#an-authority-with-a-name-and-an-oid-0047): 0.0.47 reads the
@@ -130,42 +131,95 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
 
-### Allergies in words (0.0.48)
-
-This concerns every bridge that takes allergies over HL7 v2.
-
-1. [Stop every older replica](#stop-every-older-replica-0048) before you start the first one of 0.0.48. The
-   bridge keeps two more facts with each allergy, and an older replica cannot read a row that holds them.
-2. Upgrade the operator console with the bridge. The entries `allergy-stored-in-words` are now closed by
-   an answer in the console. A dismissal, which their older text asks for, leaves them open and answers
-   `needs-decision` over the operator API.
-3. Open each entry `allergy-stored-in-words` after the upgrade. An open one lists every patient who
-   has these words, also those from before. Answer for each one:
-   [allergies in words](hl7v2-face.md) says how. An entry nobody has the words of any more is closed.
-   One that stays open and lists nobody says what to look at before you dismiss it.
-4. Look at the dismissed ones too. When somebody dismissed "no known allergies" by mistake, the allergy
-   still stands in the record of each patient the entry lists, and you can answer there.
-
 ### Stop every older replica (0.0.48)
 
-This holds for all of 0.0.48, with one replica or several. In this order:
+0.0.48 is not rolled out one replica at a time, with one replica or several. This list holds every step,
+in order, from 0.0.47 and from 0.0.46. The sections below say how and why. From 0.0.46 you go to 0.0.48
+in one night, without 0.0.47 between them: its steps are named here where they belong. From an earlier release,
+do first what the notes of each release since then ask.
 
-1. While the old release runs, do what has to be done before: the [patient numbers with
-   blanks](#patient-numbers-with-blanks-behind-them-0048), the [laboratory
-   template](#a-new-laboratory-template-0048), its steps 1 and 2, and the grant for [results that name no
-   clinician](#results-that-name-no-clinician-0048).
-2. **Stop every older replica, and only then start the first new one.** Back up the state store in
-   between. An older replica cannot read what 0.0.48 keeps of the allergies of a patient and of the
-   results of an order, so it answers the next message about them with `AR`. It does not find a
-   laboratory report 0.0.48 stored.
-   And it does not start again, since the store holds a migration it does not know. Senders keep their
-   messages until a replica answers.
-3. Start 0.0.48. Its migrations add one column to the list of tests without a unit, and an index on what the
-   bridge keeps of allergies, and rewrite the entries on [allergies in words](#allergies-in-words-0048). The
-   index takes longer the more patients with allergies the store has.
+**In the days before, while the old release runs:**
 
-To go back, stop every replica of 0.0.48 and restore the backup: 0.0.47 refuses the store. What 0.0.48
-stored in the CDR stays there ([what that means for reports](#a-new-laboratory-template-0048)).
+1. **From 0.0.46 alone:** do steps 1 to 8 of the days before of
+   [0.0.47](#stop-every-older-replica-0047). Two of them cannot be made good later: the OID beside a name,
+   and the new documents of your sources, which you write down and do not send yet.
+2. Give the bridge its [rights in the CDR](cdr-rights.md). FerroEHR asks from 6.0.0-rc19 on for the `u` and
+   the `d` of `composition-*` inside a CONTRIBUTION too, and answers `403` without them: results, visits and
+   allergies that later messages correct or take back need `system/composition-*.crud`.
+3. Make the grant with the origin `device` in the CDR, beside the one with the origin `relay` ([results that name no
+   clinician](#results-that-name-no-clinician-0048)). Without it the CDR
+   also refuses the change of an allergy when the message names nobody. 0.0.47 stored that under the earlier author.
+4. **After the grant,** set `device_identifier_issuer` in the source of each sender that can leave the clinician
+   out. 0.0.46 refuses this key for a sender that is no device: from 0.0.46, put it in the document you
+   wrote down in step 1.
+5. Look for [patient numbers with blanks](#patient-numbers-with-blanks-behind-them-0048) behind them, unless your
+   patient index is FerroPIX.
+6. Get the [new laboratory template](#a-new-laboratory-template-0048) into the CDR.
+7. Run `config check`, `mapping check` and `ferrobridge check` of 0.0.48 with your configuration. The last one
+   reads and asks alone, so it can run beside the old release. No key of the configuration was removed since 0.0.47.
+8. On Kubernetes, give the pod a [`startupProbe`](container.md#the-health-probe) that allows for a long first
+   start, as for 0.0.47: the port opens after the migration.
+9. Tell your laboratories, the makers of your FHIR clients and whoever reads the failures queue
+   [what changes](#more-warnings-and-entries-from-hl7-v2-0048). Look whether each sender keeps its messages while nobody
+   answers.
+
+**In the night:**
+
+1. From 0.0.46: erase nobody in the CDR until every replica runs 0.0.48, and pause each source whose new
+   document you wrote down ([how](#stop-every-older-replica-0047)).
+2. **Stop every older replica, and wait until the last one is gone.** An older replica cannot read what 0.0.48
+   keeps of the allergies of a patient and of the results of an order, so it answers the next message about
+   them with `AR`. It does not find a laboratory report 0.0.48 stored. And it does not start again, since
+   the store holds a migration it does not know.
+3. Back up the database of the state store.
+4. Upgrade FerroEHR to 6.0.0-rc19, by [its own notes](https://github.com/FerroHEALTH/FerroEHR/releases/tag/v6.0.0-rc19),
+   and wait until it is ready. It asks you to stop FerroBRIDGE first, which you did.
+5. Start one replica of 0.0.48, and wait until `GET /health/readiness` answers `200`. `shipped_templates`
+   must not be degraded there. From 0.0.47 its migrations add one column to the list of tests without a unit,
+   build an index on what the bridge keeps of allergies, and rewrite the entries on [allergies in
+   words](#allergies-in-words-0048). The index takes longer the more patients with allergies the store has.
+   From 0.0.46 those of 0.0.47 run first.
+6. Run `ferrobridge check` again, and do what it names.
+7. From 0.0.46: send the new document of each paused source, with `"enabled": true`.
+8. Look at the first messages in the failures queue. `clinician-not-named` says that the grant or the key of step 3
+   or 4 is missing.
+9. Start the other replicas, and the console of the same release.
+
+**In the days after:**
+
+1. Answer the [allergies in words](#allergies-in-words-0048) in the console.
+2. Read each [culture that is still running](#cultures-that-are-still-running-0048) at the laboratory.
+3. Look for [letters that were cut](#letters-sent-as-text-0048).
+4. Ask each laboratory to send again what was refused because it named no clinician.
+5. From 0.0.46 alone: the days after of [0.0.47](#stop-every-older-replica-0047).
+
+**To go back,** stop every replica of 0.0.48, restore the backup of the state store and start the release you
+came from: it refuses the store of 0.0.48. What 0.0.48 stored in the CDR stays there ([what that means for
+reports](#a-new-laboratory-template-0048)). The backup holds everybody who was erased since, so [forget them
+again](patient-numbers.md#after-a-restore).
+
+### Results that name no clinician (0.0.48)
+
+A laboratory result that names no clinician was refused with `AE`. From 0.0.48 it is stored under the
+system that sent it, with a warning ([how](hl7v2-face.md#a-result-that-names-no-clinician)). A CDR that asks
+for a professional does not take it without two settings. For FerroEHR, in this order:
+
+1. **Before the upgrade**, give FerroBRIDGE's client in FerroEHR a `commit_composition` grant with the
+   origin `device` and an issuer for your systems.
+2. Then set `device_identifier_issuer` with that issuer in the source of each laboratory
+   and of each sender of allergies. 0.0.47 takes it, so do it before the upgrade. 0.0.46 refuses it for a
+   sender that is no device: from there, pause the source and send the new document after the start of 0.0.48
+   ([the order](#stop-every-older-replica-0048)). With the
+   setting and a grant with the origin `relay` alone, FerroEHR takes the system for a health professional.
+3. **After the upgrade**, look at the failures queue for `clinician-not-named`: a grant or a setting is
+   missing for that sender. Ask the laboratory to send again what was refused, also before the upgrade.
+
+The same two settings hold for the senders of allergies. An allergy that is new or changed, in a message
+that names no operator (EVN-5), stands under the system that sent it. Without the grant the CDR refuses
+it: a changed allergy then keeps standing as it was, so make the grant first.
+
+A result or a visit that names no clinician and that the CDR may not take (`403`) is answered `AE`, where a visit was
+answered `AR` before. The sender does not send it again by itself: watch the queue in the first days.
 
 ### Patient numbers with blanks behind them (0.0.48)
 
@@ -223,7 +277,7 @@ place for a file. The set `hl7v2-laboratory` waits until the CDR holds that temp
 laboratory message is answered `AR`, so the sender sends it again, and **each FHIR read and
 search of laboratory reports and results answers `503`**, also of the reports you have. An older
 replica neither finds nor reads a report under `v1.1.0`, so old and new never run side by side.
-Do this in order:
+Do this before the night, in this order:
 
 1. **Get the template into the CDR**, while the old release still runs. Write it with the
    program of 0.0.48, since an older one writes `v1.0.0`:
@@ -239,11 +293,10 @@ Do this in order:
 2. **Run `ferrobridge check` of 0.0.48** with your configuration. It says whether the CDR holds the
    template. With `store_templates = true` it is still missing here, and that alone is no reason
    to stop.
-3. **[Stop every older replica](#stop-every-older-replica-0048)** and back up the state store.
-4. **Start 0.0.48.**
-5. **Look at `/health/readiness`.** `shipped_templates` must not be degraded. If it is, the log and
-   `GET /operator/templates` say why. The server looks again every 15 seconds and needs no
-   restart.
+
+The rest is [the night](#stop-every-older-replica-0048). When `shipped_templates` of `/health/readiness` is
+degraded after the start, the log and `GET /operator/templates` say why. The server looks again every
+15 seconds and needs no restart.
 
 Reports under `v1.0.0` stay as they are, and are found and read. A correction of one, or a
 file that joins it, stores its next version under `v1.1.0`. openEHR holds the archetype and the
@@ -262,9 +315,32 @@ A query of your own that names `v1.0.0` has to name both.
 A set you copied from `hl7v2-laboratory` keeps working over `v1.0.0` and stores no file. The
 `AA` names each file it leaves out.
 
-Between 0.0.44 and 0.0.47 a letter sent as text (OBX-2 `ED`, encoding `A`) was cut at its first
-unescaped `&` or `^`, without a warning. If a sender of yours uses that encoding, compare its
-letters with the source, and let it send the ones that end too early again.
+### Letters sent as text (0.0.48)
+
+This concerns you when a sender writes a letter or a file as text in the encoding `A` (OBX-2 `ED`).
+
+From 0.0.44 to 0.0.47 such a text was stored up to its first `&` or `^` that the sender did not escape, and the
+answer was `AA`. 0.0.48 refuses it, and says what the sender has to do: escape its separators (`\T\`,
+`\S\`), or use `Base64`.
+
+Compare the letters of such a sender with the source. Correct each one that was cut in the CDR: the same letter
+sent again under its number (TXA-12) with another text is refused as a number that is used twice.
+
+### Allergies in words (0.0.48)
+
+This concerns every bridge that takes allergies over HL7 v2.
+
+1. [Stop every older replica](#stop-every-older-replica-0048) before you start the first one of 0.0.48. The
+   bridge keeps two more facts with each allergy, and an older replica cannot read a row that holds them.
+2. Upgrade the operator console with the bridge. The entries `allergy-stored-in-words` are now closed by
+   an answer in the console. A dismissal, which their older text asks for, leaves them open and answers
+   `needs-decision` over the operator API.
+3. Open each entry `allergy-stored-in-words` after the upgrade. An open one lists every patient who
+   has these words, also those from before. Answer for each one:
+   [allergies in words](hl7v2-face.md) says how. An entry nobody has the words of any more is closed.
+   One that stays open and lists nobody says what to look at before you dismiss it.
+4. Look at the dismissed ones too. When somebody dismissed "no known allergies" by mistake, the allergy
+   still stands in the record of each patient the entry lists, and you can answer there.
 
 ### FerroEHR 6.0.0-rc19 and an older bridge (0.0.48)
 
@@ -297,28 +373,13 @@ than before: you hear of what was left out all along. So in the first days:
   Dismiss one when nobody at your site needs the field: later messages then only count in it.
 - **Tell your senders** that an `AA` can have more warnings (`ERR` with severity `W`), also for a
   cancelled order (ORC-5) and for a laboratory that OBX-15 names.
+- **Tell the makers of your FHIR clients** that the answer to an update can have a `note` which begins with
+  "FerroBRIDGE:" and names what the update took out
+  ([what an update tells](../integrate/fhir-facade.md#what-an-update-tells)). It is not stored.
 - **Look at each `allergy-in-words-beside-another`.** A patient whose allergy is in words, such as "NKDA"
   with a reaction, and who has another allergy, gets an entry of their own. Allergies that an earlier
   release stored count as not known until the sender states them again. Load the codes your senders
   use for allergens on the terminology server, and fewer entries open.
-
-### Results that name no clinician (0.0.48)
-
-A laboratory result that names no clinician was refused with `AE`. From 0.0.48 it is stored under the
-system that sent it, with a warning ([how](hl7v2-face.md#a-result-that-names-no-clinician)). A CDR that asks
-for a professional does not take it without two settings. For FerroEHR, in this order:
-
-1. **Before the upgrade**, give FerroBRIDGE's client in FerroEHR a `commit_composition` grant with the
-   origin `device` and an issuer for your systems.
-2. Then, still before the upgrade, set `device_identifier_issuer` with that issuer in the source of each laboratory
-   and of each sender of allergies. With the
-   setting and a grant with the origin `relay` alone, FerroEHR takes the system for a health professional.
-3. **After the upgrade**, look at the failures queue for `clinician-not-named`: a grant or a setting is
-   missing for that sender. Ask the laboratory to send again what was refused, also before the upgrade.
-
-The same two settings hold for the senders of allergies. An allergy that is new or changed, in a message
-that names no operator (EVN-5), stands under the system that sent it. Without the grant the CDR refuses
-it: a changed allergy then keeps standing as it was, so make the grant first.
 
 ### Admissions under a new visit number (0.0.48)
 
