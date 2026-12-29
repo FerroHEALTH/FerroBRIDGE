@@ -8,7 +8,7 @@
 
 use std::error::Error;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use eehrxf::record::gather;
@@ -698,6 +698,49 @@ async fn a_change_the_cdr_refuses_leaves_the_rest_stored() -> Result<(), Box<dyn
     assert!(
         (errors.iter())
             .any(|one| one.contains("AL1^1^3") && one.contains("the change was refused")),
+        "{errors:?}"
+    );
+    let stored = last(&running).await?.to_string();
+    assert!(
+        stored.contains("91935009") && !stored.contains("7980"),
+        "{stored}"
+    );
+    running.stop().await
+}
+
+/// Somebody writes the allergy after it was held against the message and before the commit.
+#[tokio::test]
+async fn an_allergy_changed_after_it_was_judged_is_not_replaced() -> Result<(), Box<dyn Error>> {
+    let (running, _names) = start(None).await?;
+    let (code, errors) = send(&running, &admission("M-1", &[PENICILLIN])).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let first = last(&running).await?;
+    let mut versions = first["versions"].as_array().ok_or("versions")?.iter();
+    let is_allergy = |one: &Value| one["data"].to_string().contains(ALLERGY);
+    let place = versions.position(is_allergy).ok_or("the allergy")?;
+    let container = CONTAINERS.get(place).ok_or("a container")?;
+    let version = its_rest::version_body(
+        &format!("{container}::ferrobridge.test::2"),
+        "532",
+        "2026-12-04T10:00:00Z",
+        Some(&first["versions"][place]["data"]),
+    );
+    let reads = Arc::new(AtomicUsize::new(0));
+    // The first read holds the one of the bridge.
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(format!(
+            "/ehr/{EHR_ID}/versioned_composition/{container}/version"
+        )))
+        .and(move |_: &Request| reads.fetch_add(1, Ordering::SeqCst) > 0)
+        .respond_with(its_rest::retrieved(&version))
+        .with_priority(1)
+        .mount(&running.cdr)
+        .await;
+    let hives = PENICILLIN.replace("Rash", "Hives");
+    let (code, errors) = send(&running, &admission("M-2", &[&hives, PEANUT])).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert!(
+        (errors.iter()).any(|one| one.contains("AL1^1^3") && one.contains("somebody else")),
         "{errors:?}"
     );
     let stored = last(&running).await?.to_string();
