@@ -61,7 +61,7 @@ pub(super) fn keep_uids(stood: &Value, item: &mut Value) {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::super::nodes::RESULT;
+    use super::super::files::RESULT;
     use super::keep_uids;
 
     /// The results given by their `uid`, empty for none, their test and their value.
