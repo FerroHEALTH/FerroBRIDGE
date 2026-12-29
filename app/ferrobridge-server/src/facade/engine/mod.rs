@@ -134,7 +134,7 @@ pub struct Composer {
 
 /// What a message names for what one of its resources becomes, beside what the
 /// ingest names for all of them.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Attribution {
     /// The composer.
     pub composer: Option<Composer>,
@@ -147,6 +147,19 @@ pub struct Attribution {
     pub provider: Option<Party>,
     /// The system the content originated in.
     pub originating: Option<String>,
+    /// Who is responsible for the observation, when the resource is one result of a report.
+    pub observer: Option<Party>,
+}
+
+impl std::fmt::Debug for Attribution {
+    /// Shows which parts are named, and no name.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Attribution")
+            .field("has_composer", &self.composer.is_some())
+            .field("has_facility", &self.facility.is_some())
+            .field("has_observer", &self.observer.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 /// Returns the origin of a run under `settings`: the bridge as the system the

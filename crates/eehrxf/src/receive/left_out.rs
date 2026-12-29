@@ -26,13 +26,16 @@ use fhir_types::r4::operation_outcome::OperationOutcomeIssue;
 use fhir_types::r4::primitives;
 use fhir_types::r4::reference::Reference;
 use fhir_types::r4::resource::Resource;
+use fhirconnect::engine::medicine;
 use fhirconnect::operations::error::OperationError;
 use fhirconnect::operations::issues::WARNING;
 use fhirconnect::operations::issues::issue;
 
+use crate::receive::accounted::is_treatment;
 use crate::receive::reference::Entry;
 use crate::receive::reference::Target;
 use crate::receive::reference::resolve_in;
+use crate::receive::telling::Original;
 
 /// The `IssueType` code of an element the composition does not carry
 /// (<https://hl7.org/fhir/R4/valueset-issue-type.html>).
@@ -40,6 +43,9 @@ const INCOMPLETE: &str = "incomplete";
 
 /// The element that lists the results of a panel.
 const MEMBERS: &str = "Observation.hasMember";
+
+/// The element that names the medicine of an order.
+const MEDICINE: &str = "MedicationRequest.medication";
 
 /// An entry of a received Bundle that was left out of the composition.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,37 +67,50 @@ impl LeftOut {
     ///
     /// `commented` says whether the composition has a comment that names it to
     /// the reader of the record; the sender is told when it has none.
-    pub(super) fn issue(&self, commented: bool) -> OperationOutcomeIssue {
+    pub(super) fn issue(&self, commented: bool, original: Original) -> OperationOutcomeIssue {
         let seen = if commented {
             "the comment of the composition names it to the reader"
         } else {
             "the reader of the record is not told, since its template has no comment"
         };
+        let elements = (self.elements.iter())
+            .map(|element| format!("`{element}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let why = if self.elements.iter().any(|element| element == MEDICINE) {
+            format!(
+                "for its {elements}: an order is stored under the name of its medicine, and none \
+                 was found; send the name in `Medication.code`, `medicationCodeableConcept` or \
+                 `medicationReference.display`"
+            )
+        } else {
+            format!("which has no place for its {elements} and would say something else without it")
+        };
         let mut declared = issue(
             WARNING,
             INCOMPLETE,
             &format!(
-                "the resource is left out of the composition, which has no place for its {} and \
-                 would say something else without it; the composition's original content keeps it, \
-                 and {seen}",
-                self.elements
-                    .iter()
-                    .map(|element| format!("`{element}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                "the resource is left out of the composition, {why}; {}, and {seen}",
+                original.words()
             ),
         );
         declared.expression = vec![primitives::String::from(self.at())];
         declared
     }
 
+    /// Whether the entry, one of `entries`, is an allergy, a medicine or an implant.
+    pub(super) fn is_treatment(&self, entries: &[Entry<'_>]) -> bool {
+        (entries.get(self.place).and_then(Entry::resource_type))
+            .is_some_and(|kind| is_treatment(kind) && kind != "Device")
+    }
+
     /// Returns what the comment of the composition tells its reader:
-    /// `Bundle.entry[7] (left out whole for its MedicationRequest.doNotPerform)`.
+    /// `left out whole for its MedicationRequest.doNotPerform [Bundle.entry[7]]`.
     pub(super) fn words(&self) -> String {
         format!(
-            "{} (left out whole for its {})",
-            self.at(),
-            self.elements.join(", ")
+            "left out whole for its {} [{}]",
+            self.elements.join(", "),
+            self.at()
         )
     }
 
@@ -104,11 +123,20 @@ impl LeftOut {
         let Some(resource) = entries.get(self.place).and_then(|entry| entry.resource) else {
             return format!("Not in the list: {}", self.words());
         };
-        let name =
-            name(resource, entries, self.place).unwrap_or_else(|| String::from(unnamed(resource)));
+        let name = name(resource, entries, self.place, concept);
+        let is_named = name.is_some();
+        let name = name.unwrap_or_else(|| unnamed(resource));
         let mut said = vec![format!("Not in the list: {name}")];
         for element in &self.elements {
-            let state = state(element, resource);
+            let state = if element != MEDICINE {
+                state(element, resource)
+            } else if is_named {
+                String::from("its medicine has no name the record can take")
+            } else if let Some(status) = resource.get("status").and_then(Value::as_str) {
+                format!("status {status}")
+            } else {
+                continue;
+            };
             if !said.contains(&state) {
                 said.push(state);
             }
@@ -169,18 +197,9 @@ impl Standing {
         let OperationError::Turned { ref turned, .. } = refused else {
             return Err(refused);
         };
-        // The run counts the entries that hold a resource.
-        let holding: Vec<usize> = (0..self.bundle.entry.len())
-            .filter(|&at| {
-                self.bundle
-                    .entry
-                    .get(at)
-                    .is_some_and(|entry| entry.resource.is_some())
-            })
-            .collect();
         let mut found: BTreeMap<usize, Vec<String>> = BTreeMap::new();
         for one in turned {
-            let Some(&at) = one.entry().and_then(|place| holding.get(place)) else {
+            let Some(at) = one.entry() else {
                 return Err(refused);
             };
             found.entry(at).or_default().push(one.path().to_owned());
@@ -253,42 +272,111 @@ impl Standing {
     }
 }
 
-/// Returns what is said of `resource`, which its sender gave no name.
-fn unnamed(resource: &Object) -> &'static str {
-    match resource.get("resourceType").and_then(Value::as_str) {
+/// Returns what is said of `resource`, which its sender gave no name: of an order the directions,
+/// which often tell a doctor which medicine it was.
+fn unnamed(resource: &Object) -> String {
+    let said = match resource.get("resourceType").and_then(Value::as_str) {
+        Some("MedicationRequest") => {
+            let steps = resource.get("dosageInstruction").and_then(Value::as_array);
+            let directions: Vec<&str> = (steps.unwrap_or_default().iter())
+                .filter_map(|step| step.get("text")?.as_str())
+                .collect();
+            let order = "an order for a medicine without a name";
+            if directions.is_empty() {
+                return String::from(order);
+            }
+            return format!("{order}: {}", directions.join("; "));
+        }
         Some("Encounter") => "a visit or stay",
         Some("CarePlan") => "a care plan the sender gave no name",
         Some("Specimen") => "a specimen the sender gave no name",
         _ => "an entry the sender gave no name",
-    }
+    };
+    String::from(said)
 }
 
 /// Returns the name of what `resource`, the one of the entry at `holder`, is
-/// about: a medicine, a vaccine, a diagnosis, a request, a specimen or a plan.
-fn name(resource: &Object, entries: &[Entry<'_>], holder: usize) -> Option<String> {
-    let own = ["medicationCodeableConcept", "vaccineCode", "code", "type"]
+/// about: a medicine, a vaccine, a diagnosis, a request, a specimen, a plan, a device, a person or
+/// a place.
+pub(super) fn name(
+    resource: &Object,
+    entries: &[Entry<'_>],
+    holder: usize,
+    worded: fn(&Value) -> Option<String>,
+) -> Option<String> {
+    if resource.get("resourceType").and_then(Value::as_str) == Some("FamilyMemberHistory") {
+        return of_a_relative(resource, worded);
+    }
+    let own = ["medicationCodeableConcept", "vaccineCode", "code"]
         .into_iter()
-        .find_map(|member| concept(resource.get(member)?))
-        .or_else(|| Some(resource.get("title")?.as_str()?.to_owned()));
+        .find_map(|member| worded(resource.get(member)?))
+        .or_else(|| Some(resource.get("title")?.as_str()?.to_owned()))
+        .or_else(|| {
+            let named = resource.get("deviceName")?.as_array()?.first()?;
+            Some(named.get("name")?.as_str()?.to_owned())
+        })
+        .or_else(|| {
+            let held = resource.get("name")?;
+            let whole = held.as_str().map(str::to_owned);
+            whole.or_else(|| person(held.as_array()?.first()?))
+        })
+        .or_else(|| {
+            let kind = resource.get("resourceType").and_then(Value::as_str);
+            (kind == Some("Medication"))
+                .then(|| medicine::named(&Value::Object(resource.clone()), None))?
+        })
+        // The kind of a hospital or a ward says less than its name.
+        .or_else(|| {
+            let kind = resource.get("type")?;
+            worded(kind).or_else(|| worded(kind.as_array()?.first()?))
+        });
     own.or_else(|| {
         let reference = resource.get("medicationReference")?;
         // NOTE: a reference that resolves to no entry is no error here: its own label is the name.
         let target = resolve_in(entries, holder, reference.as_object()?).ok();
+        let label = reference.as_object().and_then(medicine::label_of);
         let medicine = match target {
-            Some(Target::Entry(at)) => entries.get(at)?.resource?.get("code"),
+            Some(Target::Entry(at)) => Some(Value::Object(entries.get(at)?.resource?.clone())),
             Some(Target::Contained { ref id, .. }) => resource
                 .get("contained")
                 .and_then(Value::as_array)?
                 .iter()
-                .find(|held| held.get("id").and_then(Value::as_str) == Some(id))?
-                .get("code"),
+                .find(|held| held.get("id").and_then(Value::as_str) == Some(id))
+                .cloned(),
             None => None,
         };
-        medicine.and_then(concept).or_else(|| {
-            let label = reference.get("display")?.as_str()?;
-            Some(label.to_owned())
-        })
+        let Some(medicine) = medicine else {
+            return label.map(str::to_owned);
+        };
+        (medicine.get("code").and_then(worded)).or_else(|| medicine::named(&medicine, label))
     })
+}
+
+/// Returns who of the family `resource` is about and each illness it states.
+fn of_a_relative(resource: &Object, worded: fn(&Value) -> Option<String>) -> Option<String> {
+    let relative = resource.get("relationship").and_then(worded);
+    let illnesses = resource.get("condition").and_then(Value::as_array);
+    let said: Vec<String> = (relative.into_iter())
+        .chain((illnesses.unwrap_or_default().iter()).filter_map(|one| worded(one.get("code")?)))
+        .collect();
+    (!said.is_empty()).then(|| said.join(", "))
+}
+
+/// Returns the text of a `HumanName`, or else its parts.
+fn person(held: &Value) -> Option<String> {
+    if let Some(text) = held.get("text").and_then(Value::as_str) {
+        return Some(text.to_owned());
+    }
+    let list = |member: &str| {
+        let parts = held.get(member).and_then(Value::as_array);
+        parts.unwrap_or_default().iter().filter_map(Value::as_str)
+    };
+    let family = held.get("family").and_then(Value::as_str);
+    let parts: Vec<&str> = (list("prefix").chain(list("given")))
+        .chain(family)
+        .chain(list("suffix"))
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 /// Returns what the element at `path` of `resource` says of it: `status
@@ -327,7 +415,7 @@ fn state(path: &str, resource: &Object) -> String {
 
 /// Returns the text of a `CodeableConcept`, or else the display or the code of
 /// each of its codings, `None` when it holds none.
-fn concept(held: &Value) -> Option<String> {
+pub(super) fn concept(held: &Value) -> Option<String> {
     if let Some(text) = held.get("text").and_then(Value::as_str) {
         return Some(text.to_owned());
     }
@@ -343,6 +431,36 @@ fn concept(held: &Value) -> Option<String> {
         })
         .collect();
     (!codings.is_empty()).then(|| codings.join(", "))
+}
+
+/// Returns the words of a `CodeableConcept` with each of its codes and their system, and says so
+/// when it has a code alone.
+pub(super) fn with_code(held: &Value) -> Option<String> {
+    let codings = held.get("coding").and_then(Value::as_array);
+    let text = |coding: &Value, name: &str| coding.get(name)?.as_str().map(str::to_owned);
+    let codings = codings.unwrap_or_default();
+    let codes: Vec<String> = (codings.iter())
+        .filter_map(|coding| {
+            let code = text(coding, "code")?;
+            let system = text(coding, "system").map_or_else(
+                || String::from("no system"),
+                |system| match system.as_str() {
+                    "http://snomed.info/sct" => String::from("SNOMED CT"),
+                    "http://loinc.org" => String::from("LOINC"),
+                    _ => system,
+                },
+            );
+            Some(format!("{system} {code}"))
+        })
+        .collect();
+    let words =
+        text(held, "text").or_else(|| codings.iter().find_map(|coding| text(coding, "display")));
+    match (words, codes.is_empty()) {
+        (Some(words), true) => Some(words),
+        (Some(words), false) => Some(format!("{words} ({})", codes.join(", "))),
+        (None, false) => Some(format!("the code {}, no name given", codes.join(", "))),
+        (None, true) => None,
+    }
 }
 
 /// Whether `panel` states a result of its own, or why it has none.

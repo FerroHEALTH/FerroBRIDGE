@@ -78,11 +78,35 @@ mappings:
     reference:
       resourceType: "Medication"
       mappings:
+        # NOTE: MPD 1.0.0 Medication-eu-mpd has `code` 0..1 and names a medicine by its product name or its
+        # ingredients as well, so `medicineName` takes those where the code has no words.
+        - name: "medicationName"
+          with:
+            fhir: "$fhirRoot.code"
+            openehr: "$archetype/description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0132]"
+          mappingCode: "medicineName"
+
         - name: "medicationDetails"
           with:
             fhir: "$fhirRoot"
             openehr: "$archetype/description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]"
           slotArchetype: "CLUSTER.medication.v2"
+
+  # NOTE: R4 Reference.display is "Plain text narrative that identifies the resource", so it names a
+  # medicine that was not sent with it, or that has no code and no product name.
+  - name: "medicationInWords"
+    unidirectional: "fhir->openEHR"
+    with:
+      fhir: "$resource.medication.as(Reference)"
+      openehr: "$archetype/description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]"
+      type: "NONE"
+    mappingCode: "namedInWords"
+    followedBy:
+      mappings:
+        - name: "wordsOfTheReference"
+          with:
+            fhir: "display"
+            openehr: "items[at0132]"
 
   - name: "quantity"
     with:

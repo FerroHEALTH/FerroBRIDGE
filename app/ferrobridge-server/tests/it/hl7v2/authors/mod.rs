@@ -26,6 +26,7 @@ use super::segments;
 use super::trial::tried;
 use crate::operations::hl7v2_laboratory_out::answered as read_back;
 
+mod own_node;
 mod versions;
 
 /// Who ordered a test, as an `XCN` names one.
@@ -381,13 +382,9 @@ fn every_observer_that_is_not_taken_is_found_in_every_report() -> Result<(), Box
         ],
     )?;
     assert_eq!(
-        vec![
-            vec!["OBX[1]-16(2)", "OBX[2]-16"],
-            vec!["OBX[5]-16"],
-            vec!["OBX[6]-16(2)"]
-        ],
+        vec![vec!["OBX[1]-16(2)"], vec!["OBX[6]-16(2)"]],
         places(&found),
-        "each person once for a report, with every place that names them"
+        "the first of each result stands with it, so each further one is told"
     );
     let author = |url: &str| found.by_entry.get(url).map(|author| author.name.as_str());
     assert_eq!(
@@ -402,12 +399,14 @@ fn every_observer_that_is_not_taken_is_found_in_every_report() -> Result<(), Box
 }
 
 #[test]
-fn a_second_observer_of_one_report_is_found_and_the_first_is_its_author()
+fn a_second_observer_of_one_result_is_found_and_the_first_is_the_author()
 -> Result<(), Box<dyn Error>> {
     // One number is one person, whatever the name beside it says.
     let again = "OBS-7^Observer^O.^^^^^^NORTHLAB";
+    let second = format!("{again}~{EVA}");
     for (last, others) in [
-        (EVA, vec![vec!["OBX[4]-16"]]),
+        (second.as_str(), vec![vec!["OBX[4]-16(2)"]]),
+        (EVA, vec![]),
         (again, vec![]),
         ("", vec![]),
     ] {
@@ -452,6 +451,32 @@ fn recorded(reports: &[Value]) -> Vec<(Option<&str>, Option<&str>, bool)> {
             )
         })
         .collect()
+}
+
+/// Adds to `shown` the name of each `performer` below `read`.
+fn performers(read: &Value, shown: &mut Vec<String>) {
+    let named = read["performer"].as_array().into_iter().flatten();
+    shown.extend(named.filter_map(|one| Some(one["display"].as_str()?.to_owned())));
+    match read {
+        Value::Object(members) => members.values().for_each(|one| performers(one, shown)),
+        Value::Array(items) => items.iter().for_each(|one| performers(one, shown)),
+        _ => {}
+    }
+}
+
+/// Returns who each result of `report` names as its observer, in the order of the results.
+fn observers(report: &Value) -> Vec<Value> {
+    match report {
+        Value::Object(members) => {
+            let own = "/feeder_audit/originating_system_audit/provider";
+            let is_result = report["_type"] == "CLUSTER";
+            let own = report.pointer(own).filter(|_| is_result).cloned();
+            let below = members.values().flat_map(observers);
+            own.into_iter().chain(below).collect()
+        }
+        Value::Array(items) => items.iter().flat_map(observers).collect(),
+        _ => Vec::new(),
+    }
 }
 
 #[tokio::test]
@@ -502,11 +527,21 @@ async fn a_report_that_names_nobody_reads_as_having_no_author() -> Result<(), Bo
         error.contains("|OBR^2^16|") && error.contains("|W|"),
         "the order that names nobody is told: {ack}"
     );
-    for report in &reports {
-        let read = json!(read_back(report)?).to_string();
-        for shown in ["Practitioner", "performer", "resultsInterpreter"] {
-            assert!(!read.contains(shown), "a read shows no {shown}: {read}");
-        }
+    let mut shown = Vec::new();
+    let first = reports.first().ok_or("the first report")?;
+    let read = json!(read_back(first)?);
+    performers(&read, &mut shown);
+    assert_eq!(vec!["Omar Observer"], shown, "the other report has its own");
+    for shown in ["Practitioner", "resultsInterpreter"] {
+        assert!(
+            !read.to_string().contains(shown),
+            "a read shows no {shown}: {read}"
+        );
+    }
+    let unnamed = reports.last().ok_or("the second report")?;
+    let read = json!(read_back(unnamed)?).to_string();
+    for shown in ["Practitioner", "performer", "resultsInterpreter"] {
+        assert!(!read.contains(shown), "a read shows no {shown}: {read}");
     }
     Ok(())
 }
@@ -534,13 +569,19 @@ async fn who_interpreted_a_report_is_its_author() -> Result<(), Box<dyn Error>> 
             "her number and who gave it"
         );
     }
-    let errors = segments(&ack, "ERR");
-    let [error] = errors.as_slice() else {
-        return Err(format!("one warning: {ack}").into());
-    };
     assert!(
-        error.contains("|OBX^2^16|") && error.contains("|W|"),
-        "the observer of the second report is another person: {ack}"
+        segments(&ack, "ERR").is_empty(),
+        "each observer stands with the result: {ack}"
+    );
+    let held: Vec<Vec<Value>> = reports.iter().map(observers).collect();
+    let names = |of: &Vec<Value>| of.iter().map(|one| one["name"].clone()).collect();
+    assert_eq!(
+        vec![
+            vec![],
+            vec![json!("Omar Observer")],
+            vec![json!("Ines Interpreter")]
+        ],
+        held.iter().map(names).collect::<Vec<Vec<Value>>>()
     );
     Ok(())
 }
@@ -561,7 +602,7 @@ async fn a_trial_names_the_results_that_name_nobody() -> Result<(), Box<dyn Erro
 }
 
 #[tokio::test]
-async fn the_sender_is_told_of_a_second_observer_of_one_report() -> Result<(), Box<dyn Error>> {
+async fn each_result_of_one_report_names_its_own_observer() -> Result<(), Box<dyn Error>> {
     let (ack, reports) = answered(&[
         request("FILLED-1", DANA),
         result("1111-1", "30000", OMAR),
@@ -572,15 +613,35 @@ async fn the_sender_is_told_of_a_second_observer_of_one_report() -> Result<(), B
         vec![(Some("FILLED-1"), Some("Omar Observer"), true)],
         recorded(&reports)
     );
-    let errors = segments(&ack, "ERR");
-    let [error] = errors.as_slice() else {
-        return Err(format!("one warning: {ack}").into());
+    assert!(segments(&ack, "ERR").is_empty(), "both are stored: {ack}");
+    let [report] = reports.as_slice() else {
+        return Err(format!("{} reports, not one", reports.len()).into());
     };
-    assert!(
-        error.contains("OBX^2^16") && error.contains("|W|"),
-        "the warning names the second observer: {ack}"
+    let person = |number: &str, name: &str| {
+        json!({
+            "_type": "PARTY_IDENTIFIED",
+            "name": name,
+            "identifiers": [
+                {"_type": "DV_IDENTIFIER", "issuer": "NORTHLAB", "id": number, "type": "XCN"}
+            ],
+        })
+    };
+    assert_eq!(
+        vec![
+            person("OBS-7", "Omar Observer"),
+            person("OBS-8", "Eva Observer")
+        ],
+        observers(report),
+        "each stands with their own result: {report}"
     );
-    assert!(!error.contains("Eva"), "and not the person: {ack}");
+    let mut shown = Vec::new();
+    performers(&json!(read_back(report)?), &mut shown);
+    shown.sort_unstable();
+    assert_eq!(
+        vec!["Eva Observer", "Omar Observer"],
+        shown,
+        "over FHIR too"
+    );
     Ok(())
 }
 
@@ -607,22 +668,23 @@ async fn two_times_of_one_order_name_the_observer_of_each() -> Result<(), Box<dy
 }
 
 #[tokio::test]
-async fn the_sender_is_told_of_every_observer_that_is_not_taken() -> Result<(), Box<dyn Error>> {
+async fn the_sender_is_told_of_every_further_observer_of_one_result() -> Result<(), Box<dyn Error>>
+{
     let (ack, _) = answered(&[
         request("FILLED-1", DANA),
         result("1111-1", "30000", &format!("{OMAR}~{EVA}")),
         result("2222-2", "30000", EVA),
         request("FILLED-2", DANA),
         result("3333-3", "30000", EVA),
-        result("4444-4", "30000", OMAR),
+        result("4444-4", "30000", &format!("{EVA}~{OMAR}")),
     ])
     .await?;
     let errors = segments(&ack, "ERR");
     let told: Vec<Option<&str>> = errors.iter().map(|error| error.split('|').nth(2)).collect();
     assert_eq!(
-        vec![Some("OBX^1^16^2~OBX^2^16"), Some("OBX^4^16")],
+        vec![Some("OBX^1^16^2"), Some("OBX^4^16^2")],
         told,
-        "one warning for a person and a report, with every place (HL7 v2.5.1, ERR-2 repeats): {ack}"
+        "the first one of each result is stored with it: {ack}"
     );
     for name in ["Omar", "Eva", "OBS-"] {
         assert!(!ack.contains(name), "no person is named: {ack}");
@@ -631,19 +693,18 @@ async fn the_sender_is_told_of_every_observer_that_is_not_taken() -> Result<(), 
 }
 
 #[tokio::test]
-async fn a_trial_names_the_second_observer_of_one_report_as_a_loss() -> Result<(), Box<dyn Error>> {
+async fn a_trial_names_the_second_observer_of_one_result_as_a_loss() -> Result<(), Box<dyn Error>> {
     let (running, source) = started().await?;
     let message = message(
         "2.5.1",
         &[
             request("FILLED-1", DANA),
-            result("1111-1", "30000", OMAR),
-            result("2222-2", "30000", EVA),
+            result("1111-1", "30000", &format!("{OMAR}~{EVA}")),
         ],
     );
     let found = tried(&running, &source, &message).await?;
     assert!(found.refused.is_none(), "{:?}", found.refused);
-    let of_the_observer = found.losses.iter().filter(|loss| loss.at == "OBX[2]-16");
+    let of_the_observer = found.losses.iter().filter(|loss| loss.at == "OBX[1]-16(2)");
     assert!(
         of_the_observer
             .map(|loss| loss.what.as_str())

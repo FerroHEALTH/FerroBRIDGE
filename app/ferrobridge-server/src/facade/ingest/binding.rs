@@ -9,6 +9,7 @@
     reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
 )]
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use fhirconnect::engine::arrival::{Arrival, Reached};
@@ -21,6 +22,7 @@ use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::subject::SubjectIdentifier;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::occurrence::split_into;
+use fhirconnect::operations::alone::at_the_time_of_its_results;
 use http::StatusCode;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -279,6 +281,29 @@ impl Ingest<'_> {
         }
     }
 
+    /// Returns the document of `inbound` as the run maps it, and each time it states that the
+    /// record does not hold ([`at_the_time_of_its_results`]).
+    ///
+    /// Each result of a message brings its own time (OBX-14), and the message is split by it.
+    fn timed<'i>(
+        &self,
+        program: &Loaded,
+        inbound: &'i Inbound,
+        provenance: &Provenance,
+    ) -> Result<(Cow<'i, fhir_types::codec::Value>, Vec<Warning>), EngineError> {
+        let document = inbound.document();
+        let timed = match *provenance {
+            Provenance::Message { .. } => None,
+            Provenance::EachResource => {
+                at_the_time_of_its_results(program.program(), document, self.references)?
+            }
+        };
+        Ok(timed.map_or_else(
+            || (Cow::Borrowed(document), Vec::new()),
+            |(document, told)| (Cow::Owned(document), told),
+        ))
+    }
+
     /// Runs the engine as [`Ingest::run`] does, and also returns the literal
     /// references whose resources a `slotContext` consumed
     /// (`fhirconnect::engine::outcome::Outcome::consumed`), answering each
@@ -298,13 +323,15 @@ impl Ingest<'_> {
         // NOTE: no specification governs this: our own design, one instant serves
         // every defaulted time of one ingest, so each resource reads the clock once.
         let now = jiff::Timestamp::now().to_string();
+        let (document, untimely) = self.timed(program, inbound, provenance)?;
+        let document = document.as_ref();
         let built = self
             .translator
             .run(Direction::ToOpenehr, |terminology| {
                 engine::inbound_from(
                     program.program(),
                     program.index(),
-                    inbound.document(),
+                    document,
                     &now,
                     self.settings,
                     engine::Recorded {
@@ -333,12 +360,19 @@ impl Ingest<'_> {
                 crate::usage_report::record_mapping_failure(usage);
             }
         })?;
+        let built = match *provenance {
+            // A message names who observed each result beside its resources ([`super::nodes::stamp`]).
+            Provenance::Message { .. } => built,
+            Provenance::EachResource => {
+                super::observers::stated(program, (document, self.references), built)
+            }
+        };
         // The results of a message have a check of their own, so what is missing of it only judges
         // its one-way rows.
         let (missing, through, unstored) = if matches!(*provenance, Provenance::Message { .. }) {
             let unstored = fhirconnect::engine::kept::missing(
                 program.program(),
-                (inbound.document(), self.references),
+                (document, self.references),
                 (built.arrived(), built.displaced()),
             );
             (Vec::new(), Vec::new(), Some(unstored))
@@ -352,7 +386,7 @@ impl Ingest<'_> {
             let (missing, through) = super::meaning::not_kept(
                 (self.translator, self.demographics),
                 program,
-                (inbound.document(), self.references, &consumed),
+                (document, self.references, &consumed),
                 &built,
                 placed.as_ref().unwrap_or_else(|| built.value()),
                 order,
@@ -370,11 +404,12 @@ impl Ingest<'_> {
         let subject = built.subject().to_vec();
         let arrived = built.arrived().to_vec();
         let reached = built.reached().to_vec();
-        let losses = super::meaning::losses(
-            (inbound.document(), self.references),
+        let mut losses = super::meaning::losses(
+            (document, self.references),
             &built,
             (&missing, unstored.as_deref()),
         );
+        losses.extend(untimely);
         Ok(Engined {
             composition: built.into_value(),
             instant: now,

@@ -24,7 +24,7 @@ use openehr_mapping_core::composition::filled::Stated;
 use serde_json::{Value, json};
 use wiremock::ResponseTemplate;
 
-use super::{Running, face_settings, route, segments};
+use super::{Running, beside_the_author, face_settings, route, segments};
 use crate::facade::{EHR_ID, ehr_body};
 use crate::operations::hl7v2_laboratory::{element, nodes, text};
 
@@ -218,7 +218,7 @@ async fn an_observation_beside_a_vaccination_is_kept_word_for_word() -> Result<(
         kept["value"].as_str()
     );
     assert_eq!(Some("x-application/hl7-v2+er7"), kept["formalism"].as_str());
-    let told = segments(&ack, "ERR");
+    let told = beside_the_author(&ack);
     assert_eq!(2, told.len(), "{ack}");
     for (information, place) in told.iter().zip(["OBX^1", "OBX^2"]) {
         assert!(
@@ -259,7 +259,7 @@ async fn an_amount_that_is_not_known_is_no_dose() -> Result<(), Box<dyn Error>> 
         for dose in ["at0144", "at0178"] {
             assert!(element(action, dose).is_err(), "{dose}: {action}");
         }
-        let told = segments(&ack, "ERR");
+        let told = beside_the_author(&ack);
         assert_eq!(places.len(), told.len(), "{ack}");
         for (warning, place) in told.iter().zip(places) {
             assert!(
@@ -292,7 +292,7 @@ async fn a_note_beside_the_source_of_a_vaccination_is_kept_word_for_word()
         composition["feeder_audit"]["original_content"]["value"].as_str(),
         "{composition}"
     );
-    let told = segments(&ack, "ERR");
+    let told = beside_the_author(&ack);
     let [information] = told.as_slice() else {
         return Err(format!("{} ERR: {ack}", told.len()).into());
     };
@@ -355,7 +355,7 @@ async fn an_amount_of_999_is_named_only_where_a_dose_is_expected() -> Result<(),
         let (composition, ack) = answered(&[&format!("{given}{rest}")]).await?;
         let action = element(&composition, "openEHR-EHR-ACTION.medication.v1")?;
         assert!(element(action, "at0144").is_err(), "{rest}: {action}");
-        let told = segments(&ack, "ERR");
+        let told = beside_the_author(&ack);
         assert_eq!(places.len(), told.len(), "{rest}: {ack}");
         for (warning, place) in told.iter().zip(places) {
             assert!(warning.contains(place), "{rest}: {warning}");
@@ -463,7 +463,7 @@ async fn a_place_in_the_later_fields_is_one_place_with_its_address() -> Result<(
             .map(|(node, value)| (node.as_str(), value.as_str()))
             .collect();
         assert_eq!(wanted, parts.as_slice(), "{rxa}");
-        assert!(segments(&ack, "ERR").is_empty(), "all is stored: {ack}");
+        assert!(beside_the_author(&ack).is_empty(), "all is stored: {ack}");
     }
     Ok(())
 }
@@ -545,7 +545,7 @@ async fn what_is_not_stored_of_a_place_is_named() -> Result<(), Box<dyn Error>> 
             parts.iter().all(|(_, value)| value != "9 Other Street"),
             "{rxa}: {parts:?}"
         );
-        let told = segments(&ack, "ERR");
+        let told = beside_the_author(&ack);
         assert_eq!(places.len(), told.len(), "{rxa}: {ack}");
         for (warning, place) in told.iter().zip(places) {
             assert!(
@@ -586,7 +586,7 @@ async fn an_earlier_field_that_agrees_completes_the_place() -> Result<(), Box<dy
             .map(|(node, value)| (node.as_str(), value.as_str()))
             .collect();
         assert_eq!(vec![street, city], parts, "{rxa}");
-        assert!(segments(&ack, "ERR").is_empty(), "all is stored: {ack}");
+        assert!(beside_the_author(&ack).is_empty(), "all is stored: {ack}");
     }
     Ok(())
 }
@@ -639,7 +639,7 @@ async fn a_place_keeps_its_description_and_the_number_of_its_facility() -> Resul
             numbers,
             "{rxa}"
         );
-        assert!(segments(&ack, "ERR").is_empty(), "all is stored: {ack}");
+        assert!(beside_the_author(&ack).is_empty(), "all is stored: {ack}");
     }
     Ok(())
 }
@@ -685,6 +685,29 @@ async fn who_gave_a_vaccination_is_its_author_and_who_ordered_it_is_not()
     Ok(())
 }
 
+/// openEHR RM EHR IM has `COMPOSITION.composer` mandatory, and HL7 v2.5.1 §4.14.7.10 leaves RXA-10
+/// optional. That the system stands in is our own design (#3727).
+#[tokio::test]
+async fn a_vaccination_that_names_nobody_has_the_system_that_sent_it() -> Result<(), Box<dyn Error>>
+{
+    let given = given("00^New immunization record^NIP001");
+    let (composition, ack) = answered(&[&given]).await?;
+    assert_eq!(Some("VAX"), composition["composer"]["name"].as_str());
+    assert!(
+        Stated::of(&composition).value().get("composer").is_none(),
+        "the record says that nobody stated the author: {composition}"
+    );
+    let told = segments(&ack, "ERR");
+    let [warning] = told.as_slice() else {
+        return Err(format!("one warning: {ack}").into());
+    };
+    assert!(
+        warning.starts_with("ERR||RXA^1^10|") && warning.contains("|W|"),
+        "{ack}"
+    );
+    Ok(())
+}
+
 /// The observations leave the Bundle, so what each vaccination was written from cannot be told by
 /// its place there.
 #[tokio::test]
@@ -721,11 +744,7 @@ async fn each_vaccination_of_a_list_names_who_gave_it() -> Result<(), Box<dyn Er
         named.push((name, stated));
     }
     assert_eq!(
-        vec![
-            ("Nora Nurse", true),
-            ("Nils Nurse", true),
-            ("FerroBRIDGE", false)
-        ],
+        vec![("Nora Nurse", true), ("Nils Nurse", true), ("VAX", false)],
         named
     );
     Ok(())
@@ -738,7 +757,7 @@ async fn a_vaccination_without_a_time_is_stored_as_one_whose_time_is_not_stated(
 -> Result<(), Box<dyn Error>> {
     let undated = given("00^New immunization record^NIP001").replace("20261204080000+0100", "");
     let (composition, ack) = answered(&[&undated]).await?;
-    let warnings = segments(&ack, "ERR");
+    let warnings = beside_the_author(&ack);
     assert!(
         warnings
             .iter()
@@ -800,7 +819,7 @@ async fn refused(orders: &[&str], place: &str, code: &str) -> Result<(), Box<dyn
         "{ack}"
     );
     assert!(
-        segments(&ack, "ERR")
+        beside_the_author(&ack)
             .iter()
             .any(|error| error.contains(place) && error.contains(&format!("|{code}"))),
         "{ack}"

@@ -46,6 +46,7 @@ use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_mapping_core::template::TemplateSource;
 
 use super::fixtures::profiles;
+use crate::conforms::conforms;
 use crate::support::emit;
 
 /// The request context of FerroBRIDGE's MPD project.
@@ -103,7 +104,7 @@ pub(super) fn mapping(context: &str) -> Result<Mapping, Box<dyn Error>> {
 
 /// The run settings: a synthetic engine device, a fixed instant and the
 /// composition defaults a received collection does not state.
-fn settings() -> Settings {
+pub(super) fn settings() -> Settings {
     let now = "2026-10-06T10:00:00Z";
     Settings::new("Device/ferrobridge-eehrxf-test", now)
         .with_defaults(Defaults::at(now).with_language("en").with_territory("NL"))
@@ -854,5 +855,72 @@ fn what_a_received_prescription_loses_is_named() -> Result<(), Box<dyn Error>> {
             );
         }
     }
+    Ok(())
+}
+
+/// The value of each node `code` of `composition`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn nodes(composition: &serde_json::Value, code: &str) -> Vec<serde_json::Value> {
+    match composition {
+        serde_json::Value::Array(held) => held.iter().flat_map(|one| nodes(one, code)).collect(),
+        serde_json::Value::Object(held) if composition["archetype_node_id"] == code => {
+            vec![held.get("value").cloned().unwrap_or_default()]
+        }
+        serde_json::Value::Object(held) => held.values().flat_map(|one| nodes(one, code)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `INSTRUCTION.medication_order.v3` has the medication item `at0070` in each order (#3755).
+#[test]
+fn a_prescribed_medicine_of_its_own_is_the_medication_item() -> Result<(), Box<dyn Error>> {
+    let (composition, sent_back) = round_trip(REQUEST, &request())?;
+    let composition = serde_json::from_str(&composition)?;
+    conforms(
+        &composition,
+        FERROBRIDGE_MEDICATION_TEMPLATE,
+        &CKM_MEDICATION_ARCHETYPES,
+    )?;
+    let items = nodes(&composition, "at0070");
+    let [item] = items.as_slice() else {
+        return Err(format!("one medication item: {items:?}").into());
+    };
+    assert_eq!(item["value"], "paracetamol", "{item}");
+    assert!(item.to_string().contains("N02BE01"), "{item}");
+    let sent_back = format!("{sent_back:?}");
+    assert!(
+        sent_back.contains("medicationReference") && !sent_back.contains("medicationCodeable"),
+        "{sent_back}"
+    );
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_prescribed_medicine_that_was_not_sent_has_the_words_of_its_reference()
+-> Result<(), Box<dyn Error>> {
+    let mut prescription = request();
+    prescription["medicationReference"] = serde_json::json!({
+        "reference": "Medication/elsewhere", "display": "Synthetic metformin 500 mg"
+    });
+    let received = ReceivedResources::read(&collection(&prescription))?;
+    let composition = mapping(REQUEST)?.resources_to_openehr(&received, &settings())?;
+    let composition = serde_json::from_str(composition.composition())?;
+    conforms(
+        &composition,
+        FERROBRIDGE_MEDICATION_TEMPLATE,
+        &CKM_MEDICATION_ARCHETYPES,
+    )?;
+    let items = nodes(&composition, "at0070");
+    let [item] = items.as_slice() else {
+        return Err(format!("one medication item: {items:?}").into());
+    };
+    assert_eq!(item["value"], "Synthetic metformin 500 mg", "{item}");
     Ok(())
 }

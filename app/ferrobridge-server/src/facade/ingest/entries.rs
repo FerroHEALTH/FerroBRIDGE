@@ -596,7 +596,7 @@ impl Ingest<'_> {
         entry.through = through;
         entry.reached = reached;
         let nodes = std::mem::take(&mut entry.nodes);
-        super::nodes::stamp(entry, nodes)
+        super::nodes::stamp(entry, nodes, &self.attributions)
     }
 }
 

@@ -46,37 +46,62 @@ fn a_received_discharge_report_maps_into_one_composition_that_keeps_it()
         FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE_ID
     );
     let outcome = serde_json::to_value(received.outcome().ok_or("the run declares its losses")?)?;
-    let declared: Vec<&str> = outcome["issue"]
-        .as_array()
-        .ok_or("the issues")?
-        .iter()
-        .filter_map(|issue| issue["details"]["text"].as_str())
-        .collect();
+    let issues = outcome["issue"].as_array().ok_or("the issues")?;
+    let of = |start: &str| -> Vec<&str> {
+        (issues.iter())
+            .filter_map(|issue| issue["details"]["text"].as_str())
+            .filter(|text| text.starts_with(start))
+            .collect()
+    };
     assert_eq!(
-        declared,
+        of("the engine filled"),
         [
-            "the mapping metaURL did not run: its unidirectional marker names the other direction",
-            "the mapping status did not run: its unidirectional marker names the other direction",
-            "the mapping date did not run: its unidirectional marker names the other direction",
-            "the mapping author did not run: its unidirectional marker names the other direction",
-            "the mapping type did not run: its unidirectional marker names the other direction",
-            "the mapping title did not run: its unidirectional marker names the other direction",
-            "the mapping encounter.encounterProfile did not run: its unidirectional marker names the other direction",
-            "the mapping encounter.finished did not run: its unidirectional marker names the other direction",
-            "the mapping encounter.inpatient did not run: its unidirectional marker names the other direction",
-            "the mapping diagnosticSummary.title did not run: its unidirectional marker names the other direction",
-            "the mapping diagnosticSummary.code did not run: its unidirectional marker names the other direction",
-            "the mapping metaURL did not run: its unidirectional marker names the other direction",
-            "the mapping severity did not run: its unidirectional marker names the other direction",
-            "the mapping certainty did not run: its unidirectional marker names the other direction",
             "the engine filled /composer",
             "the engine filled /context/setting",
             "the engine filled /language",
             "the engine filled /territory",
-            "the element is carried into no structured element of the composition; the composition's original content keeps it",
-            "the element is carried into no structured element of the composition; the composition's original content keeps it",
+        ]
+    );
+    assert_eq!(
+        of("the mapping"),
+        Vec::<&str>::new(),
+        "no sender can use one"
+    );
+    assert_eq!(of("the record is about the patient").len(), 1);
+    let named: Vec<(&str, &str)> = (issues.iter())
+        .filter_map(|issue| {
+            let text = issue["details"]["text"].as_str()?;
+            Some((
+                text.split_once(": the ")?.0,
+                issue["expression"][0].as_str()?,
+            ))
+        })
+        .collect();
+    assert_eq!(
+        named,
+        [
+            (
+                "a hospital, department or other organisation",
+                "Bundle.entry[2]"
+            ),
+            ("a statement of who made the document", "Bundle.entry[5]"),
         ],
-        "every element the composition does not carry is declared, and nothing else"
+        "the author's organisation and the provenance"
+    );
+    let elements = (issues.iter())
+        .filter(|issue| {
+            (issue["details"]["text"].as_str())
+                .is_some_and(|text| text.starts_with("the element is carried into no"))
+        })
+        .filter_map(|issue| issue["expression"][0].as_str());
+    assert_eq!(
+        crate::support::beside_the_header(elements, &super::accounted::HEADER)?,
+        [
+            "Composition.section[0]",
+            "Condition.recordedDate",
+            "Composition.author[0]",
+        ],
+        "the hospital course and the recorded date, the author behind them, and nothing else"
     );
     let canonical: Value = serde_json::from_str(received.composition())?;
     assert_eq!(

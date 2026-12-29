@@ -15,6 +15,7 @@ use openehr_mapping_core::composition::audit::keep_composer;
 use super::Refused;
 use super::binding::{canonical_of, strict_read};
 use super::files::brings_a_value;
+use super::observers;
 use super::standing::is_by_its_system;
 
 /// The attribute that says who wrote a composition.
@@ -22,7 +23,8 @@ const COMPOSER: &str = "composer";
 
 /// Returns `next`, the version a message makes after `before`, with the composer of `said`,
 /// what the message alone says, when that message brings a result `before` does not have and
-/// states no author of it.
+/// states no author of it. Each result that says what it said keeps its own observer
+/// ([`observers::kept`]).
 ///
 /// Who only ordered the test takes the place of a stated author, and of nobody else.
 ///
@@ -34,6 +36,7 @@ pub(super) fn authored(
     next: CanonicalComposition,
     said: &CanonicalComposition,
 ) -> Result<CanonicalComposition, Refused> {
+    let next = observers::kept(before, next, said)?;
     let is_replaced = !before.has_no_stated_composer() || is_by_its_system(said.value());
     if !said.has_no_stated_composer() || !is_replaced {
         return Ok(next);

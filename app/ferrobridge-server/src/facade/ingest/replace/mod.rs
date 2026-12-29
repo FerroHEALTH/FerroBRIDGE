@@ -56,6 +56,7 @@ use super::binding::canonical_as;
 use super::binding::canonical_of;
 use super::binding::strict_read;
 use super::order::identified;
+use super::providers::{explicit, implied};
 use super::refusal::about_another;
 use super::refusal::not_admitted;
 use super::refusal::of_another_result;
@@ -207,6 +208,12 @@ pub(super) fn alone(
         && beside(&mapped, standing, target).is_empty())
 }
 
+/// Returns whether a read by `program` gives who is responsible for a node of an archetype.
+pub(super) fn shows_observers(program: &Loaded) -> impl Fn(&str) -> bool + use<> {
+    let mapped = Mapped::of(program.program());
+    move |id| mapped.shows_the_handler_of(id)
+}
+
 /// Returns the version of `standing` in which the entry `target` is the one of
 /// `sent`, for the bridge named `system_id`.
 ///
@@ -346,6 +353,7 @@ impl Ingest<'_> {
         sent: Sent<'_>,
     ) -> Result<Replaced, Refused> {
         let standing = canonical_of(revision.standing, sent.built)?;
+        let standing = implied(&standing).into_owned();
         let target = target_of(program, &standing, revision)?;
         super::several::refuse(program, &target, &standing)?;
         super::several::refuse_left_out(
@@ -448,6 +456,7 @@ impl Ingest<'_> {
         (standing, target): (&CanonicalComposition, &Entry),
         sent: Sent<'_>,
     ) -> Result<Option<Composition>, Refused> {
+        let standing = &*implied(standing);
         let mapped = Mapped::of(program.program());
         let named = identified(program, sent.built, target.item(standing))?;
         let sent = Sent {
@@ -473,7 +482,7 @@ impl Ingest<'_> {
         {
             return Ok(None);
         }
-        strict_read(&next.into_composition()).map(Some)
+        strict_read(&explicit(&next.into_composition())).map(Some)
     }
 
     /// Returns the path of each value of `built` that nobody sent, and that of

@@ -90,6 +90,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+- [Templates that forbid a provider](#templates-that-forbid-a-provider-0049): 0.0.49 names who provides the
+  results of a report. A CDR with a template of your own that forbids it refuses the report.
 - [Stop every older replica](#stop-every-older-replica-0048): every step to 0.0.48 in order, from 0.0.47 and
   from 0.0.46. Begin here. The other sections explain one change each.
 - [Results that name no clinician](#results-that-name-no-clinician-0048): 0.0.48 stores them, and an allergy that
@@ -130,6 +132,20 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   answers `404`.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
+
+### Templates that forbid a provider (0.0.49)
+
+This concerns a site that stores laboratory reports from HL7 v2 under a template of its own.
+
+From 0.0.49 the entry of the results names its `provider`, and each observer in `other_participations`,
+[where the author of the report did not report them all](hl7v2-face.md). When your template forbids one of
+the two (an existence of `0..0`), the CDR refuses the report that 0.0.48 stored. The message is answered
+`AE` with what the CDR says, and nothing of it is stored.
+
+1. Before the upgrade, look in your template for `provider` and `other_participations` in
+   `openEHR-EHR-OBSERVATION.laboratory_test_result.v1`, and leave both open. The shipped template does.
+2. After the upgrade, look in the failures queue for reports the CDR refused with the path of one of the
+   two. Correct the template, and have the laboratory send those reports again.
 
 ### Stop every older replica (0.0.48)
 

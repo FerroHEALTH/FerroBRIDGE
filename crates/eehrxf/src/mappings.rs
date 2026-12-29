@@ -18,15 +18,6 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 
-#[cfg(any(
-    feature = "discharge",
-    feature = "dispensation",
-    feature = "imaging",
-    feature = "laboratory",
-    feature = "prescription"
-))]
-#[macro_use]
-mod accounted;
 #[cfg(any(feature = "imaging", feature = "discharge", feature = "vaccination"))]
 mod left_out;
 
@@ -39,8 +30,6 @@ pub struct Project {
     contexts: &'static [&'static str],
     files: &'static [File],
     searches: &'static [File],
-    accounted: &'static [&'static str],
-    followed: &'static [&'static str],
     left_out: &'static [LeftOut],
     slices: &'static [(&'static str, &'static str)],
     parents: &'static [&'static str],
@@ -203,23 +192,6 @@ impl Project {
         self.searches
     }
 
-    /// Returns the received elements the project accounts for, each a
-    /// FHIRPath of element names rooted at a resource type: a received
-    /// instance of one that the run carries into no structured element is
-    /// declared in the run's `OperationOutcome`
-    /// ([`crate::mapping::Mapping::accounting`]).
-    #[must_use]
-    pub const fn accounted(&self) -> &'static [&'static str] {
-        self.accounted
-    }
-
-    /// Returns the accounted elements whose references the project follows
-    /// into the resource each names: an instance that resolves to a resource
-    /// the run read is carried, and any other is declared.
-    pub(crate) const fn followed(&self) -> &'static [&'static str] {
-        self.followed
-    }
-
     /// Returns each element of an entry the project maps that it carries into
     /// no FHIR element, the elements a run declares when a composition holds
     /// them. A project that lists none still declares each element its run
@@ -332,13 +304,6 @@ pub const MPD: Project = Project {
         shipped!("mpd", "ferrobridge_medication.v1.yml"),
         shipped!("mpd", "ferrobridge_eu_mpd_dispense.yml"),
     ],
-    accounted: accounted::PRESCRIPTION,
-    // NOTE: R4 medicationReference: the project maps the Medication an order or a dispense names, so
-    // a medicine that resolves to one it read is carried.
-    followed: &[
-        "MedicationRequest.medication",
-        "MedicationDispense.medication",
-    ],
     left_out: &[],
     slices: &[],
     parents: &[],
@@ -367,7 +332,7 @@ const REPORT_RESULT_COMMENT: Note = Note {
 /// received report declares each section none of whose entries it carries,
 /// and each element of the report and of its studies it carries into no
 /// structured element, such as a performer that is no `Organization`
-/// ([`Project::accounted`]). Out of openEHR, [`Project::left_out`] lists
+///. Out of openEHR, [`Project::left_out`] lists
 /// every element of the imaging examination result in the template that no
 /// profile element carries, each of which a run declares when the
 /// composition holds it.
@@ -382,10 +347,6 @@ pub const IMAGING: Project = Project {
         shipped!("imaging", "ferrobridge_eu_imaging_report.yml"),
         shipped!("imaging", "ferrobridge_organisation.v1.yml"),
     ],
-    accounted: accounted::IMAGING,
-    // NOTE: HL7 Europe Imaging Report 1.0.0-ballot DiagnosticReportEuImaging.performer:organization; the
-    // project maps the Organization a performer names, so a performer that resolves to one it read is carried.
-    followed: &["DiagnosticReport.performer"],
     left_out: left_out::IMAGING_LEFT_OUT,
     slices: &[],
     parents: &[],
@@ -427,26 +388,6 @@ pub const LABORATORY: Project = Project {
         shipped!("laboratory", "ferrobridge_eu_lab_composition.yml"),
         shipped!("laboratory", "ferrobridge_eu_lab_composition_report.yml"),
     ],
-    // NOTE: no specification governs this: our own design; a result read without its
-    // reference range, its value or the order it answers is misread, and a signature is no authorship.
-    accounted: &[
-        "Composition.attester",
-        "DiagnosticReport.basedOn.reference",
-        "DiagnosticReport.basedOn.identifier",
-        "DiagnosticReport.basedOn.display",
-        "DiagnosticReport.basedOn.extension",
-        "Observation.basedOn",
-        // The event of a report holds one point in time, so the span of a collection is not stored. A
-        // member of a panel with another time than its panel is stored at that of the panel (#3694).
-        "Observation.effectivePeriod",
-        "Observation.effectiveTiming",
-        "Observation.effectiveInstant",
-        "Observation.value",
-        "Observation.referenceRange",
-        // The place of a condition takes a code, so one in words alone is not stored (#3732).
-        "Specimen.condition",
-    ],
-    followed: &[],
     left_out: &[],
     slices: &[],
     // NOTE: no specification governs this: our own design; a CDR keeps a laboratory report other
@@ -531,8 +472,6 @@ pub const EPS: Project = Project {
             "ferrobridge_device_summary.v0.DeviceUseStatement.yml"
         ),
     ],
-    accounted: &[],
-    followed: &[],
     left_out: &[],
     slices: &[],
     parents: &[],
@@ -552,7 +491,7 @@ pub const EPS: Project = Project {
 /// `medicationRequest-eu-core`, each an entry of the section of that name.
 /// A received report declares each section none of whose entries it
 /// carries, the hospital course among them, and each element of an entry it
-/// carries into no structured element ([`Project::accounted`]). Out of
+/// carries into no structured element. Out of
 /// openEHR, [`Project::left_out`] lists every element of the three entries
 /// in the template that no profile element carries, each of which a run
 /// declares when the composition holds it, and [`Project::slice_of`] names
@@ -569,58 +508,6 @@ pub const HDR: Project = Project {
         shipped!("hdr", "ferrobridge_procedure.v1.yml"),
         shipped!("hdr", "ferrobridge_medication_order.v3.yml"),
     ],
-    // NOTE: no specification governs this: our own design; every section and every element of an entry
-    // but its identity, subject and encounter (the stay the context carries) is accounted.
-    accounted: medication_request![
-        "Composition.attester",
-        "Composition.section",
-        "Condition.extension",
-        "Condition.modifierExtension",
-        "Condition.identifier",
-        "Condition.clinicalStatus",
-        "Condition.verificationStatus",
-        "Condition.category",
-        "Condition.severity",
-        "Condition.code",
-        "Condition.bodySite",
-        "Condition.onset",
-        "Condition.abatement",
-        "Condition.recordedDate",
-        "Condition.recorder",
-        "Condition.asserter",
-        "Condition.stage",
-        "Condition.evidence",
-        "Condition.note",
-        "Procedure.extension",
-        "Procedure.modifierExtension",
-        "Procedure.identifier",
-        "Procedure.instantiatesCanonical",
-        "Procedure.instantiatesUri",
-        "Procedure.basedOn",
-        "Procedure.partOf",
-        "Procedure.status",
-        "Procedure.statusReason",
-        "Procedure.category",
-        "Procedure.code",
-        "Procedure.performed",
-        "Procedure.recorder",
-        "Procedure.asserter",
-        "Procedure.performer",
-        "Procedure.location",
-        "Procedure.reasonCode",
-        "Procedure.reasonReference",
-        "Procedure.bodySite",
-        "Procedure.outcome",
-        "Procedure.report",
-        "Procedure.complication",
-        "Procedure.complicationDetail",
-        "Procedure.followUp",
-        "Procedure.note",
-        "Procedure.focalDevice",
-        "Procedure.usedReference",
-        "Procedure.usedCode",
-    ],
-    followed: &["MedicationRequest.medication"],
     left_out: left_out::HDR_LEFT_OUT,
     slices: &[
         (left_out::HDR_DIAGNOSIS, "sectionDiagnosticSummary"),
@@ -659,8 +546,6 @@ pub const TEST_REPORT: Project = Project {
         shipped!("test-report", "ferrobridge_ecg_report.context.yml"),
         shipped!("test-report", "ferrobridge_ecg_result.v1.yml"),
     ],
-    accounted: accounted::TEST_REPORT,
-    followed: &["DiagnosticReport.result"],
     left_out: &[],
     slices: &[],
     parents: &[],
@@ -853,8 +738,6 @@ pub const ANNEX_X: Project = Project {
         shipped!("annex-x", "ferrobridge_ehds_location.context.yml"),
         shipped!("annex-x", "ferrobridge_encounter.v1.Location.yml"),
     ],
-    accounted: &[],
-    followed: &[],
     left_out: &[],
     slices: &[],
     parents: &[],
@@ -899,8 +782,6 @@ pub const EUVAC: Project = Project {
         ),
         shipped!("euvac", "ferrobridge_medication.v1.Vaccination.yml"),
     ],
-    accounted: &[],
-    followed: &[],
     left_out: left_out::EUVAC_LEFT_OUT,
     slices: &[(left_out::VACCINATION_ENTRY, "immunisations")],
     parents: &[],

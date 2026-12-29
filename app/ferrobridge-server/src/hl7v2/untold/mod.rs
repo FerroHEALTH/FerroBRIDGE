@@ -20,7 +20,7 @@ use ferrobridge_hl7v2::map::encapsulated::FILE_OF_RESULT;
 use ferrobridge_hl7v2::parse::{Component, Field, Location, Message, Repetition, Segment};
 use fhirconnect::engine::origin::OriginalContent;
 
-use crate::facade::ingest::arrived::Arrived;
+use crate::facade::ingest::arrived::{Arrived, OBSERVER};
 use crate::hl7v2::beside::{FORMALISM, written};
 use crate::hl7v2::disposition::Disposition;
 use crate::hl7v2::labels;
@@ -77,6 +77,9 @@ pub struct About {
     pub judged: BTreeSet<usize>,
     /// Each order whose interpreter is the author of its report, by its OBR from one.
     pub interpreted: BTreeSet<usize>,
+    /// Each result whose first responsible observer is the author of its report, by its OBX from
+    /// one.
+    pub observed: BTreeSet<usize>,
 }
 
 impl About {
@@ -216,6 +219,13 @@ impl<'a> Asked<'a> {
 
     /// Whether the record holds something of `field`.
     fn holds(&self, field: usize) -> bool {
+        if (self.segment.id(), field) == ("OBX", 16) {
+            // The node of the result names them, or they are the author of the report.
+            return self.about.observed.contains(&self.sequence)
+                || self
+                    .written()
+                    .any(|one| self.arrived.holds_element(&one.full_url, OBSERVER));
+        }
         self.written()
             .any(|one| one.field == field && self.arrived.holds_element(&one.full_url, &one.path))
     }

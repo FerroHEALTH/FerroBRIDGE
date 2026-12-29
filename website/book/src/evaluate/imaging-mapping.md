@@ -106,6 +106,10 @@ as a preliminary report. The answer and the comment of the record name the statu
 held. A document or a report that is `entered-in-error` is refused. A `cancelled` report is stored
 as a cancelled one.
 
+A report about two studies, such as the semi-structured example of the guide, is refused and nothing of it is
+stored, since the archetype has one place for the study. Send one report for each study
+([#3635](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3635)).
+
 The other elements of the document's header, its key images and its PDF stay in the original
 content alone. The answer and the comment name each one.
 

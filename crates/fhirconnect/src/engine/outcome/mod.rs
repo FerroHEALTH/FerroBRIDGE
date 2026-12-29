@@ -123,6 +123,22 @@ impl<T> Outcome<T> {
         self
     }
 
+    /// Returns this outcome with `value`, in which a caller stored the element `path` of the
+    /// resource behind `reference` for each of `elements`: something of a resource no mapping
+    /// writes. No specification governs this: our own design.
+    #[must_use]
+    pub fn completed(
+        mut self,
+        value: T,
+        elements: impl IntoIterator<Item = (String, String)>,
+    ) -> Self {
+        self.value = value;
+        let elements = elements.into_iter();
+        self.arrived
+            .extend(elements.map(|(reference, path)| Arrival::of_another(&reference, &path)));
+        self
+    }
+
     /// Returns the FHIR elements a value of the composition came from, in the
     /// order the run read them.
     ///
@@ -330,7 +346,7 @@ impl Location {
     /// Returns the literal reference to the resource the FHIR element lies in, when
     /// that resource carries no id and the reader of the element named it.
     #[must_use]
-    pub(crate) fn reference(&self) -> Option<&str> {
+    pub fn reference(&self) -> Option<&str> {
         self.reference.as_deref()
     }
 
@@ -570,6 +586,9 @@ pub enum Loss {
         /// What it is: `problem` or `medicine`.
         about: String,
     },
+    /// The words of a reference that say something else than the name the resource gives itself,
+    /// which the composition holds.
+    OtherWords,
     /// An author of a document who is not its composer: the composition holds one, and
     /// this one as a participation of its context.
     FurtherAuthor,
@@ -609,6 +628,12 @@ pub enum Loss {
         /// The names of the elements.
         about: String,
     },
+    /// The performer of a result that an update changes, who stood with it before.
+    ChangedResult {
+        /// Whether the update sends that performer back, so they stand with the result as it is
+        /// now. The record names nobody for it otherwise.
+        is_sent: bool,
+    },
     /// The day an illness ended, which the record holds beside words, stays beside a new status
     /// that ends it, the element the loss is located at. The words can say that it came back.
     DayKept,
@@ -640,7 +665,7 @@ pub enum Loss {
 impl Loss {
     /// Whether it is a mapping the run skipped because its marker names the other direction.
     #[must_use]
-    pub(crate) const fn is_one_way(&self) -> bool {
+    pub const fn is_one_way(&self) -> bool {
         matches!(
             *self,
             Self::Skipped {
@@ -666,6 +691,7 @@ impl Loss {
     pub fn no_longer_held(&self) -> Option<&str> {
         match *self {
             Self::LeftOut { ref about } | Self::LeftBehind { ref about } => Some(about),
+            Self::ChangedResult { is_sent: false } => Some("observer of a changed result"),
             _ => self.taken_out(),
         }
     }

@@ -155,9 +155,9 @@ pub struct Authors {
     /// The composer of what the entry with each `fullUrl` becomes. An entry
     /// whose order names nobody is left out.
     pub by_entry: BTreeMap<String, Composer>,
-    /// Each responsible observer (OBX-16) who is another person than the author
-    /// of a report, in message order: every place that names them in it, the field
-    /// with the repetition when it is not the first.
+    /// Each responsible observer (OBX-16) whose name is not stored, in message order: another
+    /// person than the author of the report and than the first one of the result, by every place
+    /// that names them in it, the field with the repetition.
     pub others: Vec<Vec<Location>>,
 }
 
@@ -372,9 +372,9 @@ pub(super) fn is_mapped(resource: &Value) -> bool {
         .is_some_and(|profiles| !profiles.is_empty())
 }
 
-/// Returns the places of each responsible observer of `results` who is another
-/// person than `author`: the place of the OBX among `segments`, and the
-/// repetition of its OBX-16, from one.
+/// Returns the places of each responsible observer of `results` whose name is not stored: another
+/// person than `author` and than the first one of the result. A place is that of the OBX among
+/// `segments`, and the repetition of its OBX-16, from one.
 fn others_than(
     author: Option<&Composer>,
     segments: &[Segment],
@@ -385,11 +385,16 @@ fn others_than(
         let Some(observers) = segments.get(*place).and_then(|result| result.field(16)) else {
             continue;
         };
+        let first = observers.repetitions().first().and_then(person);
         for (repetition, observer) in (1_usize..).zip(observers.repetitions()) {
             let Some(observer) = person(observer) else {
                 continue;
             };
-            if author.is_some_and(|author| is_same(author, &observer)) {
+            // The first one stands with the result itself.
+            let is_own = first
+                .as_ref()
+                .is_some_and(|first| is_same(first, &observer));
+            if is_own || author.is_some_and(|author| is_same(author, &observer)) {
                 continue;
             }
             match others.iter_mut().find(|(one, _)| is_same(one, &observer)) {

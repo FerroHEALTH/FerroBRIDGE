@@ -126,6 +126,13 @@ named Bundle for HL7's FHIR Validator, which the CI `fhir-validator` job runs ov
 against `hl7.fhir.eu.mpd` 1.0.0 and the remaining-dispensations extension
 ([The profile checks](interoperability-component.md#the-profile-checks)).
 
+## Prescriptions of several medicines
+
+A prescription of several medicines, a `RequestGroup` with one `MedicationRequest` of the intent `option` for
+each, as the examples 100A and 300A of MPD 1.0.0, is not taken in yet, and nothing of it is stored
+([#3765](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3765)). Do not change the intent to `order` to get
+it through: alternatives, or parts of one plan, would then stand as orders of their own.
+
 ## Receiving a dispensation
 
 MPD 1.0.0 defines no document profile, and its examples carry prescriptions

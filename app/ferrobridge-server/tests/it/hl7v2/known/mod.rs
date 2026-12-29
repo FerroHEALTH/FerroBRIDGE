@@ -28,7 +28,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use wiremock::ResponseTemplate;
 
-use super::{Lane, Running, face_settings, segments};
+use super::{Lane, Running, beside_the_author, face_settings, segments};
 use crate::facade::{EHR_ID, ehr_body};
 
 /// The shipped mappings of vaccinations and their template.
@@ -163,7 +163,7 @@ fn told(ack: &str) -> Result<(String, Vec<String>), Box<dyn Error>> {
         .first()
         .and_then(|msa| msa.split('|').nth(1))
         .ok_or_else(|| format!("no answer: {ack}"))?;
-    let errors = segments(ack, "ERR").into_iter().map(str::to_owned);
+    let errors = beside_the_author(ack).into_iter().map(str::to_owned);
     Ok((code.to_owned(), errors.collect()))
 }
 

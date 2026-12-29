@@ -224,7 +224,15 @@ fn every_value_and_finding_comes_back_as_sent() -> Result<(), Box<dyn Error>> {
         "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e209",
         |_report| (),
     )?;
-    assert!(kept.not_carried().is_empty(), "{:?}", kept.not_carried());
+    assert_eq!(
+        super::left(&kept)?,
+        [
+            "DiagnosticReport.code",
+            "Observation.category[0]",
+            "Observation.code",
+            "Observation.status"
+        ]
+    );
     let again = document_of(
         ECG_CONTEXT,
         &committed(kept.composition())?,

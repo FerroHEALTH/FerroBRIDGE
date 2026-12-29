@@ -316,6 +316,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                         ),
                     };
                     self.families.extend(written);
+                    self.reads.push(self.locate(mapping, input));
                     bindings.push(binding);
                 }
                 Ok(bindings)

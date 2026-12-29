@@ -16,7 +16,6 @@ use std::error::Error;
 use eehrxf::mapping::Mapping;
 use eehrxf::mappings::IMAGING;
 use eehrxf::receive::ReceivedDocument;
-use eehrxf::receive::openehr::COMMENT_LEAD;
 use fhir_types::r4::practitioner::Practitioner;
 use openehr_mapping_core::index::WebTemplateIndex;
 use serde_json::Value;
@@ -37,7 +36,7 @@ fn not_carried_by(mapping: &Mapping, text: &str) -> Result<Vec<String>, Box<dyn 
     expressions_by(mapping, text, |issue| {
         issue["details"]["text"]
             .as_str()
-            .is_some_and(|text| text.contains("no structured element"))
+            .is_some_and(|text| text.contains("carried into no structured element"))
     })
 }
 
@@ -112,6 +111,21 @@ fn section_at(document: &Value, code: &str) -> Result<String, Box<dyn Error>> {
     Ok(format!("Composition.section[{index}]"))
 }
 
+/// The path of the entry of the received `document` whose resource has the id `id`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn entry_at(document: &Value, id: &str) -> Result<String, Box<dyn Error>> {
+    let index = document["entry"]
+        .as_array()
+        .ok_or("the entries")?
+        .iter()
+        .position(|entry| entry["resource"]["id"] == id)
+        .ok_or_else(|| format!("the entry {id}"))?;
+    Ok(format!("Bundle.entry[{index}]"))
+}
+
 /// The path of the element of the received report's `member` list whose
 /// `field` is `value`.
 #[expect(
@@ -144,36 +158,47 @@ fn a_received_report_declares_each_section_and_element_it_does_not_carry()
 -> Result<(), Box<dyn Error>> {
     let text = received_text()?;
     let document: Value = serde_json::from_str(&text)?;
-    let declared = not_carried(&text)?;
+    let mut declared = not_carried(&text)?;
+    declared.sort_unstable();
+    let study = section_at(&document, "18726-0")?;
+    let mut expected = [
+        section_at(&document, "55115-0")?,
+        section_at(&document, "11329-0")?,
+        section_at(&document, "55111-9")?,
+        // The header of the document, which the archetype has no place for (#3630).
+        String::from("Composition.extension[0]"),
+        String::from("Composition.identifier"),
+        String::from("Composition.status"),
+        String::from("Composition.type"),
+        String::from("Composition.category[0]"),
+        String::from("Composition.category[1]"),
+        String::from("Composition.date"),
+        String::from("Composition.author[0]"),
+        String::from("Composition.author[1]"),
+        String::from("Composition.title"),
+        String::from("Composition.custodian"),
+        report_member_at(
+            &document,
+            "extension",
+            "/url",
+            "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.composition",
+        )?,
+        // The document's own identifier, which the assembly adds after the report's: at0104 holds one.
+        String::from("DiagnosticReport.identifier[1]"),
+        report_member_at(&document, "category", "/coding/0/code", "85430-7")?,
+        report_member_at(&document, "category", "/coding/0/code", "Medical-Imaging")?,
+        // The words of the section of the study, whose entry is stored, and of the Bundle.
+        format!("{study}.code"),
+        format!("{study}.title"),
+        String::from("Bundle.identifier"),
+        String::from("Bundle.timestamp"),
+        // The authors of the document. The organisation that made the images is stored.
+        entry_at(&document, "gateway")?,
+        entry_at(&document, "operator")?,
+    ];
+    expected.sort_unstable();
     assert_eq!(
-        declared,
-        [
-            section_at(&document, "55115-0")?,
-            section_at(&document, "11329-0")?,
-            section_at(&document, "55111-9")?,
-            // The header of the document, which the archetype has no place for (#3630).
-            String::from("Composition.extension[0]"),
-            String::from("Composition.identifier"),
-            String::from("Composition.status"),
-            String::from("Composition.type"),
-            String::from("Composition.category[0]"),
-            String::from("Composition.category[1]"),
-            String::from("Composition.date"),
-            String::from("Composition.author[0]"),
-            String::from("Composition.author[1]"),
-            String::from("Composition.title"),
-            String::from("Composition.custodian"),
-            report_member_at(
-                &document,
-                "extension",
-                "/url",
-                "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.composition",
-            )?,
-            // The document's own identifier, which the assembly adds after the report's: at0104 holds one.
-            String::from("DiagnosticReport.identifier[1]"),
-            report_member_at(&document, "category", "/coding/0/code", "85430-7")?,
-            report_member_at(&document, "category", "/coding/0/code", "Medical-Imaging")?,
-        ],
+        declared, expected,
         "each required section with no entry, the header, the report's link, second identifier and \
          categories, and nothing the template carries"
     );
@@ -269,9 +294,10 @@ fn the_composition_names_what_it_does_not_carry_in_its_comment_and_validates()
         .iter()
         .find(|item| item["archetype_node_id"] == "at0007")
         .ok_or("the comment")?;
+    let text = comment["value"]["value"].as_str().ok_or("the comment")?;
     assert_eq!(
-        comment["value"]["value"],
-        format!("{COMMENT_LEAD}{}", composition.not_carried().join("; ")),
+        crate::support::named_in(text)?,
+        composition.not_carried(),
         "{comment}"
     );
     WebTemplateIndex::build(&template()?)?.accept(canonical)?;
@@ -434,7 +460,7 @@ fn an_image_that_nothing_refers_to_is_named_at_its_place() -> Result<(), Box<dyn
     );
     let context = serde_json::from_str::<Value>(received.composition())?["context"].to_string();
     assert!(
-        context.contains(&format!("{path} (Binary)")),
+        context.contains(&format!("Binary [{path}]")),
         "the reader is told: {context}"
     );
     Ok(())

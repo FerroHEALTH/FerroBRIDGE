@@ -120,6 +120,32 @@ The `outcome` names the entry left out, and a canonical composition names it in 
 `FEEDER_AUDIT` beside the original Bundle. Nothing in the record then says that the
 patient has none. A patient summary is not taken in at all, whatever it holds.
 
+For a Bundle of the type `document`, the `outcome` names everything the composition
+does not carry, and the composition names it in its `FEEDER_AUDIT` and in its comment
+([what is not in the record](../evaluate/receiving-documents.md#what-is-not-in-the-record)).
+For any other Bundle it names the losses of the run alone.
+
+### From a document to the record
+
+This operation stores nothing, and `POST /fhir` refuses a document
+([#3095](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3095)). You commit the composition
+it answers:
+
+1. Upload the template of the mapping to the CDR once, before the first document. A CDR refuses
+   a composition of a template it does not hold.
+2. Find the patient of the document in your own index, and the `ehr_id` of that patient. The
+   operation does not compare the patient of the document with that EHR, so you do.
+3. Send the document to `$toopenehr` and read the `outcome`.
+4. Commit the `composition` with `POST {cdr}/ehr/{ehr_id}/composition`.
+
+Nothing here remembers what it was sent, so the same document sent twice and committed twice is in
+the record twice. Keep `Bundle.identifier` beside the version id the CDR answers. A new edition
+of a document has a new `Bundle.identifier` and names the earlier one in `Composition.relatesTo`.
+With the code `replaces`, commit it with `PUT` over the version of the earlier one. With any other
+code, such as `appends`, the earlier one still counts: commit the new one as a composition of its own.
+
+With `format=flat` the composition holds no original document, so keep the document yourself.
+
 ## Query parameters
 
 `templateId`, `format` and `ehr_id` may travel in the query instead of the
@@ -159,8 +185,10 @@ answers the composition itself, with `Content-Type:
 application/openehr+json`. The media type is the one the chapter defines for
 openEHR canonical JSON, with the suffix ordering of RFC 6839 §4.
 
-The direct form has no `outcome`. When an entry has to be left out, a canonical
-composition names it itself; `format=flat` has no place for that and answers `422`.
+The direct form has no `outcome`. When something is not stored, a canonical
+composition names it itself. `format=flat` has no place for that and answers `422`, with
+everything it would lose. That is so for every document, since a composition never holds its title,
+its date and its status: ask for `format=canonical`, or use `$toopenehr`.
 
 ## Discovering the operations
 
@@ -197,6 +225,20 @@ The same holds for these, where the mapping has no place for the status:
 - a specimen that is `entered-in-error`, while the status of any other specimen is stored;
 - a document that is `entered-in-error`;
 - any of these resources with a modifier extension.
+
+An order of a medicine (`MedicationRequest`) without a name refuses the document as well. The name is
+`medicationCodeableConcept`, or the first of these that the order has:
+
+1. the words of `Medication.code`;
+2. the product name of the `Medication`, the extension `ihe-ext-medication-productname`;
+3. the words of the reference, `medicationReference.display`;
+4. the ingredients of the `Medication` with their strengths, and its form.
+
+A code without words goes into the record with the name found this way. Where the words of the
+reference say something else than the name that is stored, a warning names them, and the comment of
+the record shows them. The refusal says that the name is missing and names the place of each such
+order, `Bundle.entry[7]`. Send the name; nothing is stored until then. Do not take the order out of
+the document to get it through: nothing in the record would then say that a medicine is missing.
 
 A refusal takes nothing back. When you withdraw a resource, an earlier version of it that is in the
 record still stands, so take it back there.

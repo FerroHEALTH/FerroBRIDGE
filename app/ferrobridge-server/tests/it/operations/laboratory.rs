@@ -466,6 +466,10 @@ fn a_panel_named_by_text_alone_is_refused() -> Result<(), Box<dyn Error>> {
         .ok_or("the report is refused")?;
     let reason = ferrohealth_server::run::chain(&refusal);
     assert!(reason.contains("defining_code"), "{reason}");
+    assert!(
+        reason.contains("send the element with a `coding` that has a code"),
+        "the sender learns what to send: {reason}"
+    );
     Ok(())
 }
 
