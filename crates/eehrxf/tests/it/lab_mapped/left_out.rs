@@ -317,10 +317,10 @@ fn a_condition_of_a_specimen_in_words_is_named_and_the_report_is_stored()
 -> Result<(), Box<dyn Error>> {
     let words = json!({"text": "Synthetic words"});
     let coded = condition("Synthetic haemolysis");
-    for (conditions, is_coded) in [
-        (json!([words]), false),
-        (json!([words, coded]), true),
-        (json!([coded, words]), true),
+    for (conditions, is_coded, lost) in [
+        (json!([words]), false, "Specimen.condition[0]"),
+        (json!([words, coded]), true, "Specimen.condition[0]"),
+        (json!([coded, words]), true, "Specimen.condition[1]"),
     ] {
         let mut bundle = with_a_specimen("available", false)?;
         let place = specimen_at(&bundle)?;
@@ -333,12 +333,12 @@ fn a_condition_of_a_specimen_in_words_is_named_and_the_report_is_stored()
             content.contains("Synthetic haemolysis"),
             "a coded one is stored: {content}"
         );
-        let at = format!("Bundle.entry[{place}]");
-        let is_named = |path: &String| path.starts_with(&at) && path.contains("condition");
-        assert!(
-            kept.not_carried().iter().any(is_named),
-            "{conditions}: {:?}",
-            kept.not_carried()
+        let named = kept.not_carried();
+        let named = named.iter().filter(|path| path.contains("condition"));
+        assert_eq!(
+            vec![lost],
+            named.map(String::as_str).collect::<Vec<_>>(),
+            "{conditions}"
         );
     }
     Ok(())
