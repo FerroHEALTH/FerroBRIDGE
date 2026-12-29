@@ -249,6 +249,9 @@ culture is refused, and nothing of it is stored. The refusal names the `Observat
 The culture example of the HL7 Europe Laboratory Report 2.1.0 guide
 (`BundleLabResultMicroCultureSusc`) has that deeper shape: the culture lists organisms, and an
 organism lists its susceptibility panel. Expect most cultures written after it to be refused.
+It is refused for another reason first: two of its panels have a name in words and no code, and the record
+takes a code there. The refusal then names the panel and asks for a `coding` with a code and its system
+([#3695](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3695)). With those codes the shape is refused as above.
 
 What is stored is this shape:
 

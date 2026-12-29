@@ -66,6 +66,24 @@ fn refused_for(turned: &[Turned]) -> String {
     said.join("; ")
 }
 
+/// Says why a bundle of `count` resources of the type `resource` is refused, and what to do.
+///
+/// No specification governs the advice: our own design.
+fn several_of(resource: &str, count: usize) -> String {
+    let mut said = format!(
+        "the bundle carries {count} {resource} resources, and a composition is made of one, so \
+         nothing is stored; send each in a bundle of its own"
+    );
+    if resource == "MedicationRequest" {
+        said.push_str(
+            " when it is a prescription by itself; requests that a RequestGroup holds together, with \
+             the intent `option`, are not taken in yet, so do not change their intent to get them \
+             through",
+        );
+    }
+    said
+}
+
 /// Why an operation did not answer.
 #[derive(Debug, thiserror::Error)]
 pub enum OperationError {
@@ -173,7 +191,7 @@ pub enum OperationError {
         warnings: Vec<Warning>,
     },
     /// The bundle carries more than one resource of the mapped type.
-    #[error("the bundle carries {count} {resource} resources, and one run maps one")]
+    #[error("{}", several_of(resource, *count))]
     SeveralSubjectResources {
         /// The resource type the program maps.
         resource: String,

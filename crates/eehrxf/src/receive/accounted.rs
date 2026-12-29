@@ -658,8 +658,7 @@ fn extensions(
                     extensions(&at, member, inner, read, left);
                     continue;
                 }
-                for (index, one) in member.as_array().unwrap_or_default().iter().enumerate() {
-                    let at = format!("{at}[{index}]");
+                for (at, one) in placed(&at, member.as_array().unwrap_or_default()) {
                     let is_read = read.iter().any(|reached| within(reached, &at));
                     // The engine writes this one as the null flavour of the element.
                     let is_absence = one.get("url").and_then(Value::as_str) == Some(ABSENT);
@@ -670,12 +669,17 @@ fn extensions(
             }
         }
         Value::Array(items) => {
-            for (index, item) in items.iter().enumerate() {
-                extensions(&format!("{path}[{index}]"), item, held, read, left);
+            for (at, item) in placed(path, items) {
+                extensions(&at, item, held, read, left);
             }
         }
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
     }
+}
+
+/// Returns each of `items`, the repetitions of the element at `path`, with its own path.
+fn placed<'a>(path: &str, items: &'a [Value]) -> impl Iterator<Item = (String, &'a Value)> {
+    (items.iter().enumerate()).map(move |(index, item)| (format!("{path}[{index}]"), item))
 }
 
 /// Appends the paths of the instance `value` at `path`, of the type `held`,
@@ -694,7 +698,7 @@ fn report(
     if !read.iter().any(|reached| within(reached, path)) {
         match value {
             Value::Array(items) => {
-                left.extend((0..items.len()).map(|index| format!("{path}[{index}]")));
+                left.extend(placed(path, items).map(|(at, _)| at));
             }
             _ => left.push(path.to_owned()),
         }
@@ -708,8 +712,8 @@ fn report(
             }
         }
         Value::Array(items) => {
-            for (index, item) in items.iter().enumerate() {
-                report(&format!("{path}[{index}]"), item, held, read, left);
+            for (at, item) in placed(path, items) {
+                report(&at, item, held, read, left);
             }
         }
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}

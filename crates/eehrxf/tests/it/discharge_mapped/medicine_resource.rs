@@ -436,3 +436,44 @@ fn the_reader_learns_the_directions_of_an_order_without_a_name() -> Result<(), B
     }
     Ok(())
 }
+
+// NOTE: no specification governs this: our own design; a check of allergies finds no medicine
+// without a code, whichever element gave the name (#3753).
+#[test]
+fn a_medicine_named_without_a_code_is_told_to_be_in_words_alone() -> Result<(), Box<dyn Error>> {
+    let product = json!([{
+        "url": "https://profiles.ihe.net/PHARM/MPD/StructureDefinition/ihe-ext-medication-productname",
+        "valueString": "Synthabrand"
+    }]);
+    let ingredient = json!([{"itemCodeableConcept": {"text": "Synthazole"}}]);
+    let coded = json!({
+        "code": {"coding": [{"system": "http://www.whocc.no/atc", "code": "N02BE01"}]},
+        "extension": product
+    });
+    for (named, label, count) in [
+        (Some(json!({"extension": product})), None, 1),
+        (Some(json!({"ingredient": ingredient})), None, 1),
+        (Some(json!({})), Some("Synthetic syrup"), 1),
+        (None, Some("Synthetic syrup"), 1),
+        (Some(coded), None, 0),
+    ] {
+        let mut sent = json!({"reference": MEDICINE});
+        if let Some(label) = label {
+            sent["display"] = json!(label);
+        }
+        let beside = named.as_ref().map(medicine);
+        let (_, received, _) = ordered(&sent, None, beside)?;
+        let told = (received.outcome().into_iter())
+            .flat_map(|outcome| &outcome.issue)
+            .filter_map(|issue| issue.details.as_ref()?.text.as_ref()?.value.as_deref())
+            .filter(|said| said.contains("the medicine is stored in words alone"))
+            .count();
+        assert_eq!(
+            count,
+            told,
+            "{named:?}, {label:?}: {:?}",
+            received.outcome()
+        );
+    }
+    Ok(())
+}
