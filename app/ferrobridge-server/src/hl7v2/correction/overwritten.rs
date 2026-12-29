@@ -59,6 +59,9 @@ const LEFT: &str = "somebody else changed this result in the record after the la
 /// What the queue lists a result under that somebody else changed and the laboratory repeats.
 const STANDS: &str = "changed-result-stands";
 
+/// What the queue lists a result under that took the place of what somebody else wrote.
+const GONE: &str = "changed-result-replaced";
+
 /// What the queue lists a result under of which nobody can tell who wrote what stands.
 const UNCLEAR: &str = "changed-result-unclear";
 
@@ -403,11 +406,15 @@ impl Settling<'_> {
             .map(|held| held.composition))
     }
 
-    /// Leaves out what is told of results nobody can follow, for a message that is stored already:
-    /// what it set stands under a `uid` that no row knows yet, and it was told of the first time.
-    pub(super) fn forget_unclear(&mut self) {
-        (self.again).retain(|(_, told)| ![UNSURE_REPLACED, UNSURE_LEFT].contains(told));
-        self.open.retain(|open| open.code != UNCLEAR);
+    /// Leaves out what is told of results that somebody else changed or that nobody can follow, and
+    /// closes no entry about them, for a message that is stored already: it puts nothing in the
+    /// place of what stands now, and all of it was told the first time.
+    pub(super) fn forget_changed(&mut self) {
+        let of_a_change = [UNSURE_REPLACED, UNSURE_LEFT, REPLACED, JOINED];
+        (self.again).retain(|(_, told)| !of_a_change.contains(told));
+        (self.open).retain(|open| ![UNCLEAR, GONE].contains(&open.code));
+        let is_closed = |key: &String| [STANDS, UNCLEAR].iter().any(|code| key.starts_with(code));
+        self.listing.settled.retain(|key| !is_closed(key));
     }
 
     /// Notes for the sender and for a person what `planned` does to the results that somebody
@@ -437,10 +444,8 @@ impl Settling<'_> {
             }
             let is_replaced = is_whole || alters(one);
             let (code, told) = match (is_unsure, is_replaced) {
-                (false, true) if !is_whole && *plan == Some(Plan::Beside) => {
-                    ("changed-result-replaced", JOINED)
-                }
-                (false, true) => ("changed-result-replaced", REPLACED),
+                (false, true) if !is_whole && *plan == Some(Plan::Beside) => (GONE, JOINED),
+                (false, true) => (GONE, REPLACED),
                 (false, false) => (STANDS, LEFT),
                 (true, true) => (UNCLEAR, UNSURE_REPLACED),
                 (true, false) => (UNCLEAR, UNSURE_LEFT),

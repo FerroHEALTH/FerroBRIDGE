@@ -502,7 +502,7 @@ const CHANGED_MEANWHILE: &str = "nothing of the message is stored and nothing is
 const CHANGED_WHILE_STORED: &str = "nothing of the message is stored: somebody else changed what it changes in the record while it was being stored: look at what stands there, and let the sender send the message again";
 
 /// What a person has to know of the same after the message withdrew something else.
-const CHANGED_AFTER_A_PART: &str = "a part of what the message takes back may be withdrawn already, and the rest is not: somebody else changed another composition it withdraws while it was read: look at what stands there, and let the sender send the message again or correct the record by hand";
+const CHANGED_AFTER_A_PART: &str = "a part of what the message takes back may be withdrawn already, and the rest is not stored: somebody else changed another composition of it while it was read: look at what stands there, and let the sender send the message again or correct the record by hand";
 
 /// What a person has to know of a report whose groups would be lost.
 const GROUPED: &str = "the report has one test in two groups, such as an antibiotic for two organisms, and the record cannot say yet which result belongs to which, so nothing of the message is stored: read this report at the sender";

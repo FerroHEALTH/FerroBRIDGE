@@ -286,7 +286,7 @@ impl Refused {
     /// Returns this refusal as one that comes after a part of the message was withdrawn.
     #[must_use]
     pub fn after_a_part(mut self) -> Self {
-        if self.cause == Some(Cause::WrittenSince) {
+        if matches!(self.cause, Some(Cause::WrittenSince | Cause::ChangedSince)) {
             self.cause = Some(Cause::WrittenSinceInPart);
         }
         self
@@ -406,22 +406,6 @@ pub struct Update {
     /// The version of the composition the change was judged on, which it follows. One without
     /// follows the latest when it is stored.
     pub standing: Option<Arc<Stored>>,
-}
-
-impl Update {
-    /// Returns the update of the resource `id`, bound at `binding`, that was judged on `standing`.
-    #[must_use]
-    pub const fn new(
-        id: FhirResourceId,
-        binding: CompositionBinding,
-        standing: Option<Arc<Stored>>,
-    ) -> Self {
-        Self {
-            id,
-            binding,
-            standing,
-        }
-    }
 }
 
 /// The composition version one update follows, and the entry of it the

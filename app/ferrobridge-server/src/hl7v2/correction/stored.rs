@@ -291,6 +291,7 @@ impl<'f> Settling<'f> {
         };
         first.panels = std::mem::take(&mut settled.panels);
         first.disputing = settled.in_dispute();
+        settled.forget_changed();
         first.finish_rows(&mut settled);
         first.outranked = settled.outranked;
         first.outranked.retain(|one| !one.is_older);

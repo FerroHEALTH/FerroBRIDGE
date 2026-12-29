@@ -4,6 +4,8 @@
 //! What a face reads of the record before it changes a composition an earlier
 //! message was stored as.
 
+use std::sync::Arc;
+
 use fhir_types::codec::Value;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -25,7 +27,25 @@ use crate::facade::draft;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::status;
+use crate::identity::FhirResourceId;
+use crate::identity::record::CompositionBinding;
 use crate::identity::subject::Subject;
+
+impl Update {
+    /// Returns the update of the resource `id`, bound at `binding`, that was judged on `standing`.
+    #[must_use]
+    pub const fn new(
+        id: FhirResourceId,
+        binding: CompositionBinding,
+        standing: Option<Arc<Stored>>,
+    ) -> Self {
+        Self {
+            id,
+            binding,
+            standing,
+        }
+    }
+}
 
 impl Ingest<'_> {
     /// Returns the subject `patient`, a FHIR `Patient`, names.

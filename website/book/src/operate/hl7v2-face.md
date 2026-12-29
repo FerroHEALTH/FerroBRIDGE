@@ -2646,7 +2646,8 @@ shows ERR segments of severity `W`. An `AE` stops it or puts it on its list of e
 
 The entries `changed-result-stands` and `changed-result-unclear` close by themselves, once the laboratory
 corrects the result or confirms the value that stands. A comment beside an unchanged value closes none, and an entry
-about another result of the report stays open.
+about another result of the report stays open. It also stays open when the other one puts the value of the laboratory
+back, or when the laboratory withdraws the result: close it by hand then.
 
 Somebody can change the record while a message is being stored. A message changes only the version it was judged
 on. When there is a newer one, the bridge judges it again, up to two times more, and the table above holds for what it then finds.
