@@ -346,7 +346,7 @@ impl Location {
     /// Returns the literal reference to the resource the FHIR element lies in, when
     /// that resource carries no id and the reader of the element named it.
     #[must_use]
-    pub(crate) fn reference(&self) -> Option<&str> {
+    pub fn reference(&self) -> Option<&str> {
         self.reference.as_deref()
     }
 
@@ -586,6 +586,9 @@ pub enum Loss {
         /// What it is: `problem` or `medicine`.
         about: String,
     },
+    /// The words of a reference that say something else than the name the resource gives itself,
+    /// which the composition holds.
+    OtherWords,
     /// An author of a document who is not its composer: the composition holds one, and
     /// this one as a participation of its context.
     FurtherAuthor,
@@ -662,7 +665,7 @@ pub enum Loss {
 impl Loss {
     /// Whether it is a mapping the run skipped because its marker names the other direction.
     #[must_use]
-    pub(crate) const fn is_one_way(&self) -> bool {
+    pub const fn is_one_way(&self) -> bool {
         matches!(
             *self,
             Self::Skipped {

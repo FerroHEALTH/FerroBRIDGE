@@ -20,7 +20,7 @@ use std::error::Error;
 use eehrxf::mapping::{Mapping, MappingError};
 use eehrxf::mappings::HDR;
 use eehrxf::receive::ReceivedDocument;
-use eehrxf::receive::openehr::{COMMENT_LEAD, DECLARATION, NOT_CARRIED, ReceivedComposition};
+use eehrxf::receive::openehr::{DECLARATION, NOT_CARRIED, ReceivedComposition};
 use ferrobridge_testkit::fixtures::FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE;
 use openehr_mapping_core::composition::audit::FILLED_VALUE;
 use openehr_mapping_core::index::WebTemplateIndex;
@@ -148,9 +148,10 @@ fn an_element_the_composition_does_not_carry_is_named_in_its_comment() -> Result
         return Err(format!("one comment, not {}: {tree}", comments.len()).into());
     };
     assert_eq!(comment["name"]["value"], "Comment", "{comment}");
+    let text = comment["value"]["value"].as_str().ok_or("the comment")?;
     assert_eq!(
-        comment["value"]["value"],
-        format!("{COMMENT_LEAD}{}", composition.not_carried().join("; ")),
+        crate::support::named_in(text)?,
+        composition.not_carried(),
         "{comment}"
     );
     assert!(
@@ -167,36 +168,28 @@ fn an_element_the_composition_does_not_carry_is_named_in_its_comment() -> Result
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn a_report_that_loses_nothing_has_no_comment() -> Result<(), Box<dyn Error>> {
-    let document = ReceivedDocument::read(&noted()?)?;
-    let composition = mapping()?
-        .accounting(&[])
-        .to_openehr(&document, &settings())?;
-    assert!(
-        composition.not_carried().is_empty(),
-        "{:?}",
-        composition.not_carried()
-    );
+fn the_comment_and_the_audit_name_nothing_that_is_stored() -> Result<(), Box<dyn Error>> {
+    let composition = received(&noted()?)?;
+    for stored in [
+        "Condition.code",
+        "Condition.onset",
+        "Condition.note[0]",
+        "Encounter.period",
+    ] {
+        assert!(
+            !composition.not_carried().iter().any(|path| path == stored),
+            "{stored}: {:?}",
+            composition.not_carried()
+        );
+    }
     let canonical: Value = serde_json::from_str(composition.composition())?;
-    let comments = canonical["context"]["other_context"]["items"]
-        .as_array()
-        .map_or(0, |items| {
-            items
-                .iter()
-                .filter(|item| item["archetype_node_id"] == "at0.1")
-                .count()
-        });
-    assert_eq!(comments, 0, "{canonical}");
     let details = &canonical["feeder_audit"]["feeder_system_audit"]["other_details"];
-    assert_ne!(details["name"]["value"], DECLARATION, "{canonical}");
-    assert!(
-        details["items"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .all(|item| item["archetype_node_id"] == FILLED_VALUE),
-        "nothing is declared as not carried: {canonical}"
-    );
+    assert_eq!(details["name"]["value"], DECLARATION, "{canonical}");
+    let named: Vec<&str> = (details["items"].as_array().into_iter().flatten())
+        .filter(|item| item["archetype_node_id"] != FILLED_VALUE)
+        .filter_map(|item| item["name"]["value"].as_str())
+        .collect();
+    assert_eq!(named, composition.not_carried(), "{details}");
     Ok(())
 }
 
@@ -331,6 +324,7 @@ fn a_date_of_an_entry_that_is_not_stored_is_named() -> Result<(), Box<dyn Error>
         })
         .ok_or("the subject")?;
     // Neither is in a section, so no mapping reads it.
+    let first = entries.len();
     entries.push(serde_json::json!({
         "fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-000000003631",
         "resource": {
@@ -352,13 +346,10 @@ fn a_date_of_an_entry_that_is_not_stored_is_named() -> Result<(), Box<dyn Error>
         }
     }));
     let composition = received(&serde_json::to_string(&document)?)?;
-    for path in [
-        "Condition.onset",
-        "Condition.abatement",
-        "Procedure.performed",
-    ] {
+    // Each is told whole, its dates with it.
+    for path in [first, first + 1].map(|place| format!("Bundle.entry[{place}]")) {
         assert!(
-            composition.not_carried().iter().any(|held| held == path),
+            composition.not_carried().contains(&path),
             "{path}: {:?}",
             composition.not_carried()
         );

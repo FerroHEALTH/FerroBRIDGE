@@ -21,6 +21,9 @@ const CORRECTED: &str = "this result was changed after it was final, and the rec
 /// What [`Loss::InWords`] says.
 const IN_WORDS: &str = "the allergen is stored in words alone: a program that counts allergies cannot tell an allergy from the statement that there is none, and a check of a prescription against allergies does not recognise it, so send its code";
 
+/// What [`Loss::OtherWords`] says.
+const OTHER_WORDS: &str = "the resource has a name of its own, which is stored, and the words of the reference to it say something else: these words, such as a strength, are carried into no structured element of the composition";
+
 /// What [`Loss::FurtherAuthor`] says.
 const FURTHER_AUTHOR: &str = "the composition has one composer, the author who attests the document or else the first person among the authors, and holds this author as a participation with the function `author`";
 
@@ -103,6 +106,7 @@ impl fmt::Display for Loss {
                 f,
                 "the {about} is stored in words alone: a program that lists what the record holds cannot tell a {about} from the statement that there is none, so send its code"
             ),
+            Self::OtherWords => f.write_str(OTHER_WORDS),
             Self::FurtherAuthor => f.write_str(FURTHER_AUTHOR),
             Self::Replaced { ref about } => write!(
                 f,

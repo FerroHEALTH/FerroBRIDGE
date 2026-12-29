@@ -61,6 +61,8 @@ pub mod library;
 
 pub mod linked;
 
+pub mod medicine;
+
 pub mod member;
 
 pub mod origin;

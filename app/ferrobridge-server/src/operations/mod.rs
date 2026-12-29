@@ -307,17 +307,16 @@ async fn run_to_openehr(
         })
         .await
         .map(|transformed| {
-            let (response, warnings) = transformed.into_parts();
             // NOTE: no specification governs this: our own design; a flat composition names
             // no template inline, so the template the call pinned classifies it instead.
             reached(request.template_id().cloned().or_else(|| {
-                CompositionPayload::parse(response.composition())
+                CompositionPayload::parse(transformed.response().composition())
                     .ok()
                     .and_then(|payload| payload.template_id())
             }));
             Mapped {
-                left_out: eehrxf::receive::openehr::left_out(&warnings),
-                response,
+                transformed,
+                programs: Arc::clone(&programs),
             }
         })
 }
@@ -531,7 +530,7 @@ pub(crate) async fn sample_to_openehr(
 ) -> Result<String, OperationError> {
     let request = toopenehr_request(sample, &pinned(template))?;
     let mapped = run_to_openehr(lane, &lane.settings(), &request).await?;
-    Ok(String::from(mapped.response.composition()))
+    Ok(String::from(mapped.transformed.response().composition()))
 }
 
 /// Returns the query that pins `template` and sets nothing else.

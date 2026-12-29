@@ -464,3 +464,52 @@ fn priority(code: &str) -> Option<eehrxf::category::Category> {
         .copied()
         .find(|category| category.document_category_examples().contains(&code))
 }
+
+/// The FHIRPath of each line below the lead of the comment `text` of a composition, which says
+/// first what the element is in words: `a medicine: Euthyrox [Bundle.entry[7]]`.
+#[cfg(all(
+    feature = "openehr",
+    any(feature = "laboratory", feature = "imaging", feature = "discharge")
+))]
+pub(crate) fn named_in(text: &str) -> Result<Vec<&str>, Box<dyn Error>> {
+    let (_, list) = text
+        .split_once(eehrxf::receive::openehr::COMMENT_LEAD)
+        .ok_or("the lead of the comment")?;
+    list.trim_start_matches('\n')
+        .split('\n')
+        .map(|line| {
+            let (words, path) = line.rsplit_once(" [").ok_or("the path of a line")?;
+            if words.is_empty() {
+                return Err(format!("{path} is named without words").into());
+            }
+            path.strip_suffix(']').ok_or_else(|| line.into())
+        })
+        .collect()
+}
+
+/// `paths` without what a composition holds of no document: the elements of `header`, the title
+/// and the code of each section and the language of each resource.
+///
+/// An element of `header` that is not among `paths` fails, so each list asserted with it is exact.
+#[cfg(all(
+    feature = "openehr",
+    any(feature = "laboratory", feature = "discharge")
+))]
+pub(crate) fn beside_the_header<'p>(
+    paths: impl IntoIterator<Item = &'p str>,
+    header: &[&str],
+) -> Result<Vec<&'p str>, Box<dyn Error>> {
+    let paths: Vec<&str> = paths.into_iter().collect();
+    if let Some(missing) = header.iter().find(|one| !paths.contains(one)) {
+        return Err(format!("{missing} is not told: {paths:#?}").into());
+    }
+    let is_of_a_section = |path: &str| {
+        path.strip_prefix("Composition.section[")
+            .is_some_and(|rest| rest.ends_with("].title") || rest.ends_with("].code"))
+    };
+    Ok((paths.into_iter())
+        .filter(|path| {
+            !header.contains(path) && !is_of_a_section(path) && !path.ends_with(".language")
+        })
+        .collect())
+}

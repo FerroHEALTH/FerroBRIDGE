@@ -101,19 +101,53 @@ mappings:
           with:
             fhir: "medication.as(CodeableConcept)"
             openehr: "description[at0002]/items[at0070]"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.medication.v2]"
+            operator: "empty"
 
         - name: "medication"
           with:
             fhir: "medication.as(Reference)"
             openehr: "$reference"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.medication.v2]"
+            operator: "not empty"
           reference:
             resourceType: "Medication"
             mappings:
+              # NOTE: CKM INSTRUCTION.medication_order.v3 at0070 is the item of the order, which each
+              # order has, and the details beside it name the same medicine (#3755).
+              # NOTE: MPD 1.0.0 Medication-eu-mpd has `code` 0..1 and names a medicine by its product name
+              # or its ingredients as well, so `medicineName` takes those where the code has no words.
+              - name: "medicationItem"
+                with:
+                  fhir: "$fhirRoot.code"
+                  openehr: "description[at0002]/items[at0070]"
+                mappingCode: "medicineName"
+
               - name: "medicationDetails"
                 with:
                   fhir: "$fhirRoot"
                   openehr: "description[at0002]/items[openEHR-EHR-CLUSTER.medication.v2]"
                 slotArchetype: "CLUSTER.medication.v2"
+
+        # NOTE: R4 Reference.display is "Plain text narrative that identifies the resource", so it names a
+        # medicine that was not sent with it, or that has no code and no product name.
+        - name: "medicationInWords"
+          unidirectional: "fhir->openEHR"
+          with:
+            fhir: "medication.as(Reference)"
+            openehr: "description[at0002]"
+            type: "NONE"
+          mappingCode: "namedInWords"
+          followedBy:
+            mappings:
+              - name: "wordsOfTheReference"
+                with:
+                  fhir: "display"
+                  openehr: "items[at0070]"
 
         - name: "reasonCode"
           with:

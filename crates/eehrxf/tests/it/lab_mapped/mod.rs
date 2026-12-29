@@ -52,6 +52,13 @@ use super::support::{annex_iii, emit, lab};
 
 mod accounted;
 mod left_out;
+#[cfg(all(
+    feature = "fhir-r4",
+    feature = "patient-summary",
+    feature = "discharge",
+    feature = "imaging"
+))]
+mod order;
 mod parent;
 mod ranges;
 mod status;
@@ -109,8 +116,7 @@ fn files() -> Vec<PathBuf> {
 /// The laboratory result context of the shipped project, compiled from its
 /// files on disk against its template.
 fn mapping() -> Result<Mapping, Box<dyn Error>> {
-    Ok(Mapping::compile(LAB_TEMPLATE, &files(), &[RESULT_CONTEXT])?
-        .accounting(LABORATORY.accounted()))
+    Ok(Mapping::compile(LAB_TEMPLATE, &files(), &[RESULT_CONTEXT])?)
 }
 
 /// The shipped mapping of a whole laboratory document.

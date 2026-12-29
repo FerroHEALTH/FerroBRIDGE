@@ -14,6 +14,9 @@ use fhir_types::codec::Value;
 
 use crate::engine::arrival::Entered;
 use crate::engine::fhir::FhirKind;
+use crate::engine::kept::worded::is_named;
+use crate::engine::medicine;
+use crate::engine::member::name_of;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::SkipReason;
 use crate::engine::outcome::Warning;
@@ -181,7 +184,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 reference: literal,
             });
         }
-        let fetched = match self.resolve_reference(mapping, &literal, resource)? {
+        let mut fetched = match self.resolve_reference(mapping, &literal, resource)? {
             Target::Found(fetched) => fetched,
             Target::Missing => {
                 let location = self.locate(mapping, input);
@@ -198,6 +201,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             // `resourceType` names the resource the mapping takes, so a target of another type is no input.
             Target::OtherType => return Ok(()),
         };
+        let name = self.named_for(mapping, input, mappings, &mut fetched)?;
         // NOTE: sub-contexts.adoc §Rules: "A resource consumed through `slotContext` is marked as
         // resolved", so the run names it for the caller that splits the Bundle.
         let enters_context = mappings
@@ -209,6 +213,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let of_a_report = [REPORT, RESULT].contains(&resource.as_str());
         let held = of_a_report.then(|| fetched.clone());
         let level = self.enter_frame(fetched, binding);
+        let before = self.reads.len();
         self.references.push(literal.clone());
         if let Some(held) = held {
             self.resolved.insert(self.references.clone(), held);
@@ -217,6 +222,20 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let ran = self.takes_place(mappings, &inner);
         self.references.pop();
         self.leave_frame();
+        // The code was given these words, so the element they are of is read with it.
+        if let Some(name) = name
+            && let Some(code) = (self.reads.get(before..).unwrap_or_default().iter()).find(|read| {
+                read.fhir()
+                    .is_some_and(|path| path.starts_with("Medication.code"))
+            })
+        {
+            let read = code.clone().with_fhir(name);
+            self.reads.push(read);
+        }
+        // The reference itself is in the record once something of its target is.
+        if self.reads.len() > before {
+            self.reads.push(self.locate(mapping, input));
+        }
         if !ran.map_err(|refused| refused.of_referenced(literal))? {
             let location = self.locate(mapping, input);
             self.warnings.push(Warning::new(
@@ -358,6 +377,64 @@ impl<T: Table + ?Sized> Run<'_, T> {
             held.insert(String::from("type"), Value::String(kind));
         }
         Ok(())
+    }
+
+    /// Takes the `display` out of `entry`, a `Reference`, when the resource it names has a name, a
+    /// code or a product name of its own, and returns whether it said something else than the
+    /// name that is stored.
+    pub(super) fn leave_the_name_to_the_target(
+        &self,
+        mapping: &Mapping,
+        entry: &mut Value,
+    ) -> Result<bool, EngineError> {
+        let Value::Object(ref mut held) = *entry else {
+            return Ok(false);
+        };
+        let Some(literal) = held.get("reference").and_then(Value::as_str) else {
+            return Ok(false);
+        };
+        let Some(found) = self.target_of(mapping, literal, &ResourceType::new("Resource"))? else {
+            return Ok(false);
+        };
+        let own = name_of(&found);
+        let is_named = own.is_some()
+            || found.get("code").is_some_and(is_named)
+            || medicine::product(&found).is_some();
+        if !is_named {
+            return Ok(false);
+        }
+        let label = medicine::label_of(held);
+        let stored = own.or_else(|| medicine::named(&found, label));
+        let is_other = (label.zip(stored.as_deref()))
+            .is_some_and(|(label, stored)| medicine::says_otherwise(label, stored));
+        held.retain(|name, _| name != "display");
+        Ok(is_other)
+    }
+
+    /// Gives `fetched`, the medicine the reference at `input` names, the words that name it where
+    /// its code has none and one of `mappings` takes its name, and returns the element they are of.
+    fn named_for(
+        &self,
+        mapping: &Mapping,
+        input: &Occurrence,
+        mappings: &[Mapping],
+        fetched: &mut Value,
+    ) -> Result<Option<String>, EngineError> {
+        let functions = self.seams.functions();
+        let takes_a_name = mappings.iter().any(|inner| {
+            matches!(*inner.method(), Method::Programmed { ref code, .. }
+                if functions.names_a_medicine(code))
+        });
+        if !takes_a_name {
+            return Ok(None);
+        }
+        let reference = self.fhir_value_at(mapping, input)?;
+        let label = (reference.as_ref().and_then(Value::as_object)).and_then(medicine::label_of);
+        let place = medicine::product(fetched).map(|(place, _)| place);
+        if !medicine::complete(fetched, label) {
+            return Ok(None);
+        }
+        Ok(place.map(|place| format!("Medication.extension[{place}]")))
     }
 
     /// Returns the raw FHIR value the mapping's FHIR side holds at one

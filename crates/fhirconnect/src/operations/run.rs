@@ -29,6 +29,7 @@ use crate::engine::identity;
 use crate::engine::kept::corrected::corrected;
 use crate::engine::kept::corrected::unfinished;
 use crate::engine::kept::labels;
+use crate::engine::kept::nameless;
 use crate::engine::kept::told;
 use crate::engine::kept::turned::Turned;
 use crate::engine::kept::turned::turned;
@@ -143,6 +144,7 @@ pub struct Transformed<R> {
     warnings: Vec<Warning>,
     reads: Vec<Location>,
     displaced: Vec<Location>,
+    context: String,
 }
 
 impl<R> Transformed<R> {
@@ -172,6 +174,12 @@ impl<R> Transformed<R> {
     #[must_use]
     pub fn displaced(&self) -> &[Location] {
         &self.displaced
+    }
+
+    /// Returns the name of the context mapping that ran.
+    #[must_use]
+    pub fn context(&self) -> &str {
+        &self.context
     }
 
     /// Returns the operation's answer, consuming the result.
@@ -304,6 +312,7 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
         warnings,
         reads: Vec::new(),
         displaced: Vec::new(),
+        context: String::from(program.context().as_str()),
     })
 }
 
@@ -411,7 +420,8 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         references = references.with_referrer(full_url);
     }
     let seams = seams.with_references(&references);
-    let entry = |literal: &str| references.entry(literal);
+    let places = holding(request.bundle());
+    let entry = |literal: &str| placed(&references, &places, literal);
     let mut noted = Outcome::clean(());
     let outcome = traverse::inward::to_openehr_noting(
         program,
@@ -457,6 +467,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         None => answer,
     };
     Ok(Transformed {
+        context: String::from(program.context().as_str()),
         response,
         warnings,
         reads: outcome.reads().to_vec(),
@@ -506,11 +517,13 @@ fn turned_in<'a, T>(
     run: &Outcome<T>,
     index: &WebTemplateIndex,
 ) -> Vec<Turned> {
-    unfit(document, entry, (run.arrived(), run.reads()), index).settle(turned(
+    let mut found = unfit(document, entry, (run.arrived(), run.reads()), index).settle(turned(
         document,
         entry,
         (run.arrived(), run.displaced()),
-    ))
+    ));
+    found.extend(nameless::orders(document, entry, run.arrived()));
+    found
 }
 
 /// Returns the loss of each security label of `bundle` and of the resources it
@@ -777,6 +790,26 @@ fn bundle_entries(bundle: &Bundle) -> Result<Vec<(Option<String>, Value)>, Opera
         entries.push((full_url, Value::Object(object)));
     }
     Ok(entries)
+}
+
+/// Returns the entry `literal` names and its place in `Bundle.entry`, `places` being those of the
+/// entries `references` counts.
+fn placed<'a>(
+    references: &'a BundleReferences<'_>,
+    places: &[usize],
+    literal: &str,
+) -> Option<(usize, &'a Value)> {
+    let (at, resource) = references.entry(literal)?;
+    Some((*places.get(at)?, resource))
+}
+
+/// Returns the place in `Bundle.entry` of each entry of `bundle` that holds a resource.
+fn holding(bundle: &Bundle) -> Vec<usize> {
+    (0..)
+        .zip(&bundle.entry)
+        .filter(|(_, entry)| entry.resource.is_some())
+        .map(|(place, _)| place)
+        .collect()
 }
 
 /// Returns every entry resource of `bundle` as a JSON object.

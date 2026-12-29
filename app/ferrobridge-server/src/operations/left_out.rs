@@ -1,35 +1,46 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! What `$toopenehr` answers when the record has no place for an entry of the
-//! document.
+//! What `$toopenehr` answers when the composition does not hold everything it was sent.
 //!
-//! The IPS guide asks for a coded entry that says "No known allergies" in the
-//! summary of a patient without any (2.0.1, Empty Sections and Missing Data),
-//! and an archetype of a risk that is there cannot hold it. The rest of the
-//! document is mapped, the outcome names the entry, and a canonical composition
-//! names it as well beside the original document, since the direct form answers
-//! no outcome. A flat composition has no place for either, so the direct form
-//! refuses it. No specification governs this: our own design.
+//! A document is a whole letter, so its sender is told of each thing the composition does not
+//! carry, and the reader of the record finds the same in the comment of the composition, both
+//! through [`eehrxf::receive::telling::Telling`]. Of any other Bundle the answer names the losses
+//! of the run and each entry the record has no place for, such as a coded "No known allergies"
+//! (IPS 2.0.1, Empty Sections and Missing Data), and a canonical composition names that entry
+//! too. The direct form answers no outcome: a canonical composition names what it lacks, and a
+//! flat one has no place for it, so the direct form refuses that one. No specification governs
+//! this: our own design.
+
+use std::sync::Arc;
 
 use axum::response::Response;
+use eehrxf::receive::openehr::ReceiveMappingError;
+use eehrxf::receive::telling::Original;
+use eehrxf::receive::telling::Telling;
 use fhir_types::codec::EncodeError;
 use fhir_types::codec::Json;
 use fhir_types::codec::Value;
 use fhir_types::r4::operation_outcome::OperationOutcome;
+use fhirconnect::operations::contract::CompositionPayload;
 use fhirconnect::operations::contract::Format;
 use fhirconnect::operations::contract::ToOpenehrRequest;
 use fhirconnect::operations::contract::ToOpenehrResponse;
 use fhirconnect::operations::issues;
+use fhirconnect::operations::programs::ProgramSet;
+use fhirconnect::operations::run::Transformed;
 use http::StatusCode;
 
-/// What one run answered, with the entries it left out.
+/// The `Bundle.type` of a document.
+const DOCUMENT: &str = "document";
+
+/// What one run answered, with the programs it ran over.
 #[derive(Debug)]
 pub(super) struct Mapped {
-    /// The composition, with the outcome beside it.
-    pub(super) response: ToOpenehrResponse,
-    /// The FHIRPath of each entry left out.
-    pub(super) left_out: Vec<String>,
+    /// The answer of the engine, with what it read and lost.
+    pub(super) transformed: Transformed<ToOpenehrResponse>,
+    /// The programs and the templates of the run.
+    pub(super) programs: Arc<ProgramSet>,
 }
 
 /// Why a composition could not name what it leaves out.
@@ -42,78 +53,145 @@ enum Undeclared {
     #[error("the document cannot be written as JSON")]
     Text(#[source] serde_json::Error),
     /// The composition cannot take the declaration.
-    #[error("the composition cannot name the entries it leaves out")]
-    Composition(#[source] eehrxf::receive::openehr::ReceiveMappingError),
+    #[error("the composition cannot name what it leaves out")]
+    Composition(#[source] ReceiveMappingError),
+}
+
+impl From<Undeclared> for Box<Response> {
+    fn from(error: Undeclared) -> Self {
+        let reported = OperationOutcome {
+            issue: vec![issues::issue(
+                issues::ERROR,
+                "exception",
+                &ferrohealth_server::run::chain(&error),
+            )],
+            ..OperationOutcome::default()
+        };
+        Self::new(super::outcome(StatusCode::INTERNAL_SERVER_ERROR, &reported))
+    }
 }
 
 impl Mapped {
-    /// Returns the answer, whose composition names each entry left out of the
-    /// document of `request` and keeps that document, as received by `system`.
+    /// Returns the answer, whose composition names what it lacks of the Bundle of `request` and
+    /// keeps that Bundle, as received by `system`.
     ///
     /// # Errors
     ///
-    /// Returns the `500` of a composition that cannot name them.
+    /// Returns the `500` of a composition that cannot name it.
     pub(super) fn declared(
         self,
         request: &ToOpenehrRequest,
         system: &str,
     ) -> Result<ToOpenehrResponse, Box<Response>> {
-        if self.left_out.is_empty() || request.format() != Format::Canonical {
-            return Ok(self.response);
-        }
-        let text = self.composition(request, system).map_err(|error| {
-            let reported = OperationOutcome {
-                issue: vec![issues::issue(
-                    issues::ERROR,
-                    "exception",
-                    &ferrohealth_server::run::chain(&error),
-                )],
-                ..OperationOutcome::default()
+        let is_canonical = request.format() == Format::Canonical;
+        if is_document(request) {
+            let received = received(request)?;
+            let telling = self.telling(received.clone(), request.format());
+            let composition = self.transformed.response().composition();
+            let outcome = telling.outcome().cloned();
+            let text = if is_canonical {
+                let original = serde_json::to_string(&received).map_err(Undeclared::Text)?;
+                let written = telling
+                    .written(composition, &original, system)
+                    .map_err(Undeclared::Composition)?;
+                String::from(written.composition())
+            } else {
+                String::from(composition)
             };
-            Box::new(super::outcome(StatusCode::INTERNAL_SERVER_ERROR, &reported))
-        })?;
-        let answer = ToOpenehrResponse::new(text);
-        Ok(match self.response.outcome() {
-            Some(outcome) => answer.with_outcome(outcome.clone()),
-            None => answer,
-        })
+            return Ok(answered(text, outcome));
+        }
+        let left_out = self.left_out();
+        let response = self.transformed.into_response();
+        if left_out.is_empty() || !is_canonical {
+            return Ok(response);
+        }
+        let original = serde_json::to_string(&received(request)?).map_err(Undeclared::Text)?;
+        let text = eehrxf::receive::openehr::declared(
+            response.composition(),
+            &original,
+            &left_out,
+            system,
+        )
+        .map_err(Undeclared::Composition)?;
+        Ok(answered(text, response.outcome().cloned()))
     }
 
-    /// Returns the composition of `Mapped::declared` alone, the answer of the
-    /// direct form.
+    /// Returns the composition of `Mapped::declared` alone, the answer of the direct form.
     ///
     /// # Errors
     ///
-    /// Returns the `422` of a flat composition that leaves an entry out, and the
-    /// `500` of `Mapped::declared`.
+    /// Returns the `422` of a flat composition that lacks something, which says how to ask for it
+    /// instead, and the `500` of `Mapped::declared`.
     pub(super) fn alone(
         self,
         request: &ToOpenehrRequest,
         system: &str,
     ) -> Result<String, Box<Response>> {
-        if !self.left_out.is_empty()
-            && request.format() != Format::Canonical
-            && let Some(outcome) = self.response.outcome()
-        {
-            return Err(Box::new(super::outcome(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                outcome,
-            )));
+        if request.format() != Format::Canonical {
+            let lacking = if is_document(request) {
+                let telling = self.telling(received(request)?, request.format());
+                (!telling.is_whole()).then(|| telling.outcome().cloned())
+            } else {
+                (!self.left_out().is_empty())
+                    .then(|| self.transformed.response().outcome().cloned())
+            };
+            if let Some(mut outcome) = lacking.flatten() {
+                outcome.issue.insert(
+                    0,
+                    issues::issue(
+                        issues::ERROR,
+                        "not-supported",
+                        "a flat composition has no place to name what it does not carry, and the \
+                         direct form answers nothing beside it: ask for format=canonical, or send \
+                         the Bundle to $toopenehr, which answers an outcome",
+                    ),
+                );
+                return Err(Box::new(super::outcome(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    &outcome,
+                )));
+            }
         }
         self.declared(request, system)
             .map(|answer| String::from(answer.composition()))
     }
 
-    /// Returns the canonical composition with the declaration.
-    fn composition(&self, request: &ToOpenehrRequest, system: &str) -> Result<String, Undeclared> {
-        let document = Json::to_json(request.bundle()).map_err(Undeclared::Original)?;
-        let original = serde_json::to_string(&Value::Object(document)).map_err(Undeclared::Text)?;
-        eehrxf::receive::openehr::declared(
-            self.response.composition(),
-            &original,
-            &self.left_out,
-            system,
-        )
-        .map_err(Undeclared::Composition)
+    /// Returns what the run did not take of the document `received`.
+    fn telling(&self, received: Value, format: Format) -> Telling {
+        let original = match format {
+            Format::Canonical => Original::Kept,
+            Format::Flat => Original::Nowhere,
+        };
+        let template = CompositionPayload::parse(self.transformed.response().composition())
+            .ok()
+            .and_then(|payload| payload.template_id());
+        let index = template.and_then(|template| self.programs.template(&template));
+        Telling::of(&self.transformed, received, index, original)
     }
+
+    /// Returns the FHIRPath of each entry the record has no place for.
+    fn left_out(&self) -> Vec<String> {
+        eehrxf::receive::openehr::left_out(self.transformed.warnings())
+    }
+}
+
+/// Returns the answer of the composition `text`, with `outcome` beside it.
+fn answered(text: String, outcome: Option<OperationOutcome>) -> ToOpenehrResponse {
+    let answer = ToOpenehrResponse::new(text);
+    match outcome {
+        Some(outcome) => answer.with_outcome(outcome),
+        None => answer,
+    }
+}
+
+/// Whether the Bundle of `request` is a document.
+fn is_document(request: &ToOpenehrRequest) -> bool {
+    request.bundle().r#type.value.as_deref() == Some(DOCUMENT)
+}
+
+/// Returns the Bundle of `request` as JSON.
+fn received(request: &ToOpenehrRequest) -> Result<Value, Undeclared> {
+    Json::to_json(request.bundle())
+        .map(Value::Object)
+        .map_err(Undeclared::Original)
 }

@@ -5,7 +5,7 @@
 //! behind its references, and no Bundle around them.
 //!
 //! The results stand in one event of the record, which has one time. So the report gets the time
-//! that its results state, as one of a Bundle does ([`super::consistent`]). No specification
+//! that its results state, as one of a Bundle does (`consistent`). No specification
 //! governs what becomes of two times that contradict each other: our own design.
 
 use std::collections::BTreeSet;

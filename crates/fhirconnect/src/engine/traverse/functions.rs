@@ -277,6 +277,15 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     /// or a related person whom the record keeps by the name alone no `reference`.
     fn chosen(&self, code: &str, entries: &[Value], resource: &Value) -> Option<Vec<usize>>;
 
+    /// Returns whether the function `code` names asks if the resource a reference names has a
+    /// name of its own. Each entry [`Self::chosen`] gets then has no `display` when it has one.
+    fn asks_the_target(&self, code: &str) -> bool;
+
+    /// Returns whether the function `code` names takes the name of a medicine, so that a
+    /// `Medication` whose code has no words is given those that name it before the run enters it
+    /// ([`crate::engine::medicine`]).
+    fn names_a_medicine(&self, code: &str) -> bool;
+
     /// Returns what the run tells of `entry`, which the function `code` names does not
     /// take among the entries [`Self::chosen`] gave it, `None` where another row does.
     fn aside(&self, code: &str, entry: &Value) -> Option<Loss>;
@@ -373,6 +382,14 @@ impl MappingFunctions for NoMappingFunctions {
 
     fn chosen(&self, _code: &str, _entries: &[Value], _resource: &Value) -> Option<Vec<usize>> {
         None
+    }
+
+    fn asks_the_target(&self, _code: &str) -> bool {
+        false
+    }
+
+    fn names_a_medicine(&self, _code: &str) -> bool {
+        false
     }
 
     fn aside(&self, _code: &str, _entry: &Value) -> Option<Loss> {
