@@ -295,7 +295,11 @@ fn one_moment_with_two_offsets_is_one_time() -> Result<(), Box<dyn Error>> {
                 let times: Vec<jiff::Timestamp> = (times_of(&mapped).into_iter())
                     .map(str::parse)
                     .collect::<Result<_, _>>()?;
-                assert_eq!(vec![IN_UTC.parse()?], times, "{lane}: {stated:?}");
+                assert_eq!(
+                    vec![IN_UTC.parse::<jiff::Timestamp>()?],
+                    times,
+                    "{lane}: {stated:?}"
+                );
                 let told: &[&str] = if stated == Some(ANOTHER) {
                     &["DiagnosticReport.effective"]
                 } else {
