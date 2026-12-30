@@ -115,8 +115,9 @@ async fn a_message_that_does_not_name_its_patient_costs_no_question() -> Result<
 #[tokio::test]
 async fn nothing_is_stored_when_the_index_does_not_say_who_has_the_number()
 -> Result<(), Box<dyn Error>> {
-    // A right that is missing is refused, and one that may answer later is asked again.
-    for status in [403, 503] {
+    // A right that is missing is refused, one that may answer later is asked again, and an answer
+    // that the index knows no such question is no word that it can be left out.
+    for status in [401, 403, 404, 405, 501, 503] {
         let running = Running::start(true, Duration::ZERO).await?;
         Mock::given(matchers::method("POST"))
             .and(matchers::path(PDQ_PATH))
@@ -130,6 +131,35 @@ async fn nothing_is_stored_when_the_index_does_not_say_who_has_the_number()
         running.stop().await?;
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn a_number_of_a_domain_the_index_does_not_know_is_told_as_that() -> Result<(), Box<dyn Error>>
+{
+    // PDQm 3.2.0 §2:3.78.4.1.3 Case 4, and PIXm 3.1.0 §2:3.83.4.2.2.3.
+    let said = |code: &str| {
+        json!({"resourceType": "OperationOutcome", "issue": [{"severity": "error", "code": code}]})
+            .to_string()
+    };
+    let running = Running::start(true, Duration::ZERO).await?;
+    for (path, status, code) in [
+        (PDQ_PATH, 404, "not-found"),
+        (PIX_PATH, 400, "code-invalid"),
+    ] {
+        Mock::given(matchers::method("POST"))
+            .and(matchers::path(path))
+            .respond_with(
+                ResponseTemplate::new(status).set_body_raw(said(code), "application/fhir+json"),
+            )
+            .with_priority(1)
+            .mount(&running.cdr)
+            .await;
+    }
+    let ack = running.send(&oru_r01(CONTROL_ID)).await?;
+    assert_eq!(Some("AE"), code(&ack), "a repeat changes nothing: {ack}");
+    assert!(ack.contains("domain"), "{ack}");
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
 }
 
 #[tokio::test]

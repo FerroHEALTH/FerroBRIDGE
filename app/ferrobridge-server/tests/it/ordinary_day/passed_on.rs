@@ -26,6 +26,10 @@ use ferrobridge_server::inbound::worker::Handler as _;
 use ferrobridge_server::sources::Source;
 use ferrobridge_server::sources::document::Tenant;
 use ferrobridge_testkit::containers;
+use fhir_types::codec::{Json as _, Path};
+use fhir_types::r4::patient::Patient;
+use ihe_iti::pixm::identifier::SourceIdentifier;
+use secrecy::SecretString;
 use serde_json::{Value, json};
 
 use super::hospital::{self, Hospital, PATIENTS};
@@ -274,6 +278,108 @@ impl<'a> Told<'a> {
         };
         (format!("\n== {}: {verdict}{}\n", self.name, self.text), bad)
     }
+}
+
+/// Says of every message that is held for its number that both are one patient, and returns how
+/// many there were.
+async fn said_one_patient(hospital: &Hospital) -> Result<usize, Box<dyn Error>> {
+    let queue: Value = serde_json::from_str(&hospital.queue().await?)?;
+    let ids: Vec<&Value> = queue["failures"]
+        .as_array()
+        .ok_or("the failures")?
+        .iter()
+        .filter(|one| one["reason_code"] == "number-of-another-person")
+        .map(|one| &one["id"])
+        .collect();
+    if !ids.is_empty() {
+        let body = json!({"ids": ids, "reason": "the patient was identified"});
+        hospital.settled("failures/same-patient", &body).await?;
+    }
+    Ok(ids.len())
+}
+
+/// The names an emergency department gives who it does not know, and who they turn out to be.
+const UNKNOWN: [(&str, Person); 2] = [
+    ("4830001", ("Onbekend^Onbekend", "19000101|F")),
+    ("4830002", ("Onbekend^Onbekend^^^^^TEMP", "19000101|F")),
+];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unknown_patient_who_is_identified_takes_one_decision() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    Box::pin(hospital::open_as(
+        "local",
+        async |hospital: &mut Hospital| {
+            for (number, unknown) in UNKNOWN {
+                let mut one = Told::new(hospital, "an unknown patient", number).await?;
+                one.registered("A28", unknown, "", "A28").await?;
+                let known = format!(
+                    "{}\nEVN|A08|{}\n{}\nPV1|1|N\n",
+                    header("ADT", "ADT^A08^ADT_A01"),
+                    stamp(),
+                    one.pid(FIRST, "")
+                );
+                one.sent("A08 of the patient by name", FIRST, &known)
+                    .await?;
+                let asked = said_one_patient(hospital).await?;
+                if asked > 0 {
+                    one.sent("A08 again after the decision", FIRST, &known)
+                        .await?;
+                }
+                one.text.clear();
+                one.result("ORU of the patient by name", FIRST, 41).await?;
+                let decided = said_one_patient(hospital).await?;
+                assert_eq!(0, decided, "one decision is enough: {}", one.text);
+                assert!(one.text.contains("answer: AA"), "{}", one.text);
+                assert!(
+                    one.text.contains("Anna"),
+                    "the index has the name: {}",
+                    one.text
+                );
+                let is_typed = number == "4830002";
+                assert_eq!(!is_typed, asked > 0, "a name of the type TEMP asks nobody");
+            }
+            Ok(())
+        },
+    ))
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn who_is_written_over_another_in_the_index_is_taken_for_them() -> Result<(), Box<dyn Error>>
+{
+    // NOTE: no specification governs this: the bridge asks the index who has the number, so what an
+    // index writes over the first patient itself is not seen here (FerroPIX#1427).
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    Box::pin(hospital::open_as(
+        "local",
+        async |hospital: &mut Hospital| {
+            let mut one = Told::new(hospital, "the index is written over", "4830003").await?;
+            one.registered("A28 of the first", FIRST, "", "A28").await?;
+            let number = SourceIdentifier::new(PATIENTS, SecretString::from("4830003"))?;
+            let next = serde_json::from_str(&patient("4830003", NEXT).to_string())?;
+            let fhir_types::codec::Value::Object(next) = next else {
+                return Err("a Patient".into());
+            };
+            let next = Patient::from_json(&next, &mut Path::root("Patient"))
+                .map_err(|_unread| "a legal Patient")?;
+            hospital.index.feed(&number, &next).await?;
+            one.text.clear();
+            one.result("ORU of the next", NEXT, 42).await?;
+            assert!(one.text.contains("answer: AA"), "{}", one.text);
+            assert!(
+                one.text.contains("the record of the first gained"),
+                "{}",
+                one.text
+            );
+            Ok(())
+        },
+    ))
+    .await
 }
 
 /// Returns the `Patient` of `person` under `number`.

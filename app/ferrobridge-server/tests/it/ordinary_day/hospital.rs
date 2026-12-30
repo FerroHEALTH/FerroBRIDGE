@@ -273,6 +273,14 @@ impl Hospital {
         Ok(answered.error_for_status()?.json().await?)
     }
 
+    /// Sends the decision `body` to the operator API's `path`.
+    pub(super) async fn settled(&self, path: &str, body: &Value) -> Result<(), Box<dyn Error>> {
+        let request = self.http.post(format!("{}/operator/{path}", self.bridge));
+        let request = request.basic_auth("demo", Some("demo")).json(body);
+        request.send().await?.error_for_status()?;
+        Ok(())
+    }
+
     /// Sends the notification `body` to the webhook source, signed under its secret.
     pub(super) async fn notified(&self, body: Vec<u8>) -> Result<(), Box<dyn Error>> {
         let sent = self

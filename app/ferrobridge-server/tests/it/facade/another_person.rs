@@ -18,8 +18,8 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 use serde_json::{Value, json};
 use wiremock::{Mock, ResponseTemplate, matchers};
 
-use super::stub::{ECHOED, Echo, mount_echo, mount_ehr};
-use super::{EHR_ID, call, condition, harness};
+use super::stub::{ECHOED, Echo, mount_echo, mount_ehr, mount_read, mount_version_two};
+use super::{EHR_ID, VERSION_ONE, call, condition, create_one, harness, named, revised_condition};
 use crate::support::{PATIENT_SYSTEM, PDQ_PATH, mount_holder};
 
 /// The patient the write names.
@@ -108,6 +108,29 @@ async fn a_write_for_the_patient_who_has_the_number_is_not_refused_for_that()
             assert_ne!(StatusCode::CONFLICT, status, "{named}: {answer}");
             assert_eq!(1, asked, "{named}");
         }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_update_that_names_another_person_is_refused_and_changes_nothing()
+-> Result<(), Box<dyn Error>> {
+    for (holder, answered) in [(OTHER, StatusCode::CONFLICT), (NAMED, StatusCode::OK)] {
+        let harness = harness().await;
+        let id = create_one(&harness).await?;
+        mount_read(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+        mount_version_two(&harness).await;
+        mount_holder(&harness.cdr, holder, 1).await;
+        let mut revised = named(revised_condition(), &id);
+        revised["contained"] = json!([patient()]);
+        let request = Request::put(format!("/fhir/Condition/{id}"))
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(revised.to_string()))?;
+        let (status, answer) = call(harness.app(), request).await?;
+        assert_eq!(answered, status, "{answer}");
+        let path = format!("/ehr/{EHR_ID}/composition");
+        let changed = harness.received("PUT", &path).await;
+        assert_eq!(usize::from(status == StatusCode::OK), changed, "{answer}");
     }
     Ok(())
 }
