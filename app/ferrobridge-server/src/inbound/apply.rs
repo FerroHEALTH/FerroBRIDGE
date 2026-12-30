@@ -288,11 +288,23 @@ impl Handler for Apply {
                 .find(|tenant| tenant.name == item.key.tenant && tenant.enabled)
                 .ok_or_else(|| refused("tenant-unknown"))?;
             match item.change {
-                Change::Upsert => self.upsert(source, tenant, &item.key.entity).await,
-                Change::Remove => Ok(Came::Removed),
+                Change::Remove if !tells_removed(source) => Ok(Came::Removed),
+                // NOTE: our own design; a removal can be told late, after the patient came back.
+                Change::Upsert | Change::Remove => {
+                    self.upsert(source, tenant, &item.key.entity).await
+                }
             }
         })
     }
+}
+
+/// Returns whether `source` says how it answers a read of a patient it holds no more.
+fn tells_removed(source: &Source) -> bool {
+    let Document::Webhook(webhook) = &source.parsed else {
+        return false;
+    };
+    let resolve = webhook.resolve.as_ref();
+    resolve.is_some_and(|resolve| resolve.removed_on.is_some())
 }
 
 /// Returns the failure for good of `reason`.

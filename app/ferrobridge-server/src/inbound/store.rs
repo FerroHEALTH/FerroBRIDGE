@@ -402,7 +402,8 @@ impl InboxStore {
     /// Gives `item` back as `returned` says, while `holder` still holds it.
     ///
     /// When an event arrived since the item was claimed, a done, retried or
-    /// parked item is pending again at once with its attempts reset.
+    /// parked item is pending again at once with its attempts reset. An applied
+    /// one counts as registered, also when its event told a removal.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the statement fails.
@@ -413,6 +414,7 @@ impl InboxStore {
         returned: Returned,
     ) -> Result<Outcome, sqlx::Error> {
         let is_removed = returned == Returned::Removed;
+        let is_applied = returned == Returned::Done;
         let (how, delay, reason) = match returned {
             Returned::Done | Returned::Removed => ("done", Duration::ZERO, None),
             Returned::Retry(delay) => ("retry", delay, None),
@@ -434,6 +436,7 @@ impl InboxStore {
                next_at = CASE \
                  WHEN $5 <> 'defer' AND generation <> $4 THEN now() \
                  ELSE now() + $6 * interval '1 millisecond' END, \
+               change = CASE WHEN $9 AND generation = $4 THEN 'upsert' ELSE change END, \
                park_reason = CASE WHEN $5 = 'park' AND generation = $4 THEN $7 ELSE NULL END, \
                holder = NULL, leased_until = NULL, updated_at = now() \
              WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \
@@ -448,12 +451,13 @@ impl InboxStore {
         .bind(millis(delay))
         .bind(reason.as_deref())
         .bind(holder)
+        .bind(is_applied)
         .fetch_optional(&mut *tx)
         .await?;
         if same == Some(true) && how == "done" {
             applied(&mut tx, &item.key).await?;
         }
-        if same == Some(true) && how == "done" && !is_removed {
+        if same == Some(true) && is_applied {
             crate::failures::resolved(
                 &mut tx,
                 Lane::Inbound,

@@ -48,7 +48,7 @@ pub const PARKED: &str = "parked";
 pub const REMOVED: &str = "patient-removed-at-source";
 
 /// What [`REMOVED`] asks of a person.
-pub const REMOVED_ASKS: &str = "the source removed this patient: the identity source was told nothing, and the number, the name and the EHR stay. Dismiss this when that is right, or retry it to read the source again";
+pub const REMOVED_ASKS: &str = "the source removed this patient: the identity source was told nothing, and what was registered stays. Dismiss this when that is right, or retry it to read the source again";
 
 /// A record a lane failed.
 #[derive(Debug, Clone)]
@@ -202,7 +202,8 @@ pub fn inbound_key(key: &WorkKey) -> String {
 
 /// Records that the lane failed `failed` again, or for the first time, on
 /// `connection`: one more try, the newest reason, and a `refused` step. A
-/// dismissed failure stays dismissed; a resolved one opens again.
+/// dismissed failure stays dismissed while its reason code is the one it was
+/// dismissed for; another code, or a resolved failure, opens it again.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when a statement fails.
@@ -225,6 +226,7 @@ pub async fn failed(connection: &mut PgConnection, failed: &Failed<'_>) -> Resul
              cdm_column = excluded.cdm_column, element = excluded.element, \
              composition = excluded.composition, run = excluded.run, last_seen = now(), \
              tries = failure.tries + 1, state = CASE WHEN failure.state = 'dismissed' \
+               AND failure.reason_code = excluded.reason_code \
                THEN 'dismissed' ELSE excluded.state END \
            RETURNING id) \
          INSERT INTO failure_history (failure_id, kind, detail) \
@@ -283,6 +285,8 @@ pub async fn again(
 /// Resolves the open failures of `lane` among `record_keys`, which a later
 /// run of the lane took, with a `resolved` step naming `how`.
 ///
+/// A dismissed removal ([`REMOVED`]) is resolved too, so that a later one asks a person again.
+///
 /// # Errors
 /// Returns [`sqlx::Error`] when a statement fails.
 pub async fn resolved(
@@ -297,7 +301,8 @@ pub async fn resolved(
     sqlx::query(
         "WITH done AS ( \
            UPDATE failure SET state = 'resolved' \
-           WHERE lane = $1 AND record_key = ANY($2) AND state NOT IN ('resolved', 'dismissed') \
+           WHERE lane = $1 AND record_key = ANY($2) AND (state NOT IN ('resolved', 'dismissed') \
+             OR state = 'dismissed' AND reason_code = $4) \
            RETURNING id) \
          INSERT INTO failure_history (failure_id, kind, detail) \
          SELECT id, 'resolved', $3 FROM done",
@@ -305,6 +310,7 @@ pub async fn resolved(
     .bind(lane_name(lane))
     .bind(record_keys)
     .bind(how)
+    .bind(REMOVED)
     .execute(connection)
     .await?;
     Ok(())
