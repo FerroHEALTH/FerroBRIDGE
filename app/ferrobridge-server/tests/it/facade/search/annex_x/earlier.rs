@@ -351,7 +351,7 @@ async fn carried(
             failed.push(format!("update with a category: {status} {answer}"));
         }
         sent["category"].take();
-        (status, answer) = beside::send(now, "PUT", &updated, &without_nulls(sent)).await?;
+        (status, answer) = beside::send(now, "PUT", &updated, &without_nulls(sent.clone())).await?;
     }
     if status != StatusCode::OK {
         failed.push(format!("update: {status} {answer}"));
