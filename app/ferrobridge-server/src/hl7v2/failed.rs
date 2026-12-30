@@ -72,15 +72,19 @@ pub(super) fn named(
 }
 
 /// Returns the reason a message that is answered before it is mapped, with
-/// `errors`, enters the queue with, when it has its own.
-pub(super) fn before_mapping(errors: &[Error]) -> Option<(&'static str, &'static str)> {
-    errors
-        .iter()
-        .any(|error| error.code == ErrorCode::UnsupportedVersion)
-        .then_some((
+/// `errors` and `code`, enters the queue with, when it has its own.
+pub(super) fn before_mapping(code: Code, errors: &[Error]) -> Option<(&'static str, &'static str)> {
+    let mut codes = errors.iter().map(|error| error.code);
+    if codes.any(|code| code == ErrorCode::UnsupportedVersion) {
+        return Some((
             "version-not-read",
             "MSH-12 names an HL7 version the face has no tables of (AR)",
-        ))
+        ));
+    }
+    (code == Code::Error).then_some((
+        "message-refused",
+        "the message does not have the form HL7 gives it (AE), so nothing of it was done: what it corrects or cancels still stands",
+    ))
 }
 
 /// Keeps the message `bytes` the face answered `code` in the failures

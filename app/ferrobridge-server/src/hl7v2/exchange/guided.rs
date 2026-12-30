@@ -175,6 +175,10 @@ impl Face {
         let zones = Zones::of(message, local(zone.as_ref()));
         let mut faults = std::mem::take(&mut checked.faults);
         faults.extend(contradictions(message, &zones));
+        if document::is_cancel(message) {
+            // A cancel stores nothing of its text, so it is taken without one.
+            checked.lost.retain(|at| at.segment != "OBX");
+        }
         let unstated = status::unstated(message, &checked.lost);
         if unstated.is_none()
             && let Some(at) = document::without_content(message, &checked.lost)

@@ -774,8 +774,9 @@ So a mapping over `….v1.1.0` writes under that version and reads and finds the
 records under every `….v1`, an earlier one and a later one. An update of a record
 under an earlier version stays under that one, since openEHR wants one root id in
 every version of a composition, and the CDR refuses what that version has no place
-for. What only a later version holds is not in the answer, and
-nothing says so ([#3790](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3790)).
+for. An element that R4 requires, such as the class of a visit, is then left out and named
+in the answer, and the rest is stored. What only a later version holds is named by its place, in the
+tag `SUBSETTED` of the resource and among the issues of `$tofhir`.
 An update of such a record is refused with `422` and changes nothing. So do not
 run two releases beside each other for longer than an upgrade takes. Before a
 search the bridge asks the CDR which versions it holds. An identifier that does

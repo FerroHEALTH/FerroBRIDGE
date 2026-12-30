@@ -139,15 +139,18 @@ async fn written(
     Ok((compositions.to_owned(), composition(source).await?))
 }
 
-/// Stores the four entries as one composition of another application, and
-/// returns its address in the CDR.
+/// Stores the four entries, the medicines as `medicine` states them, as one composition of
+/// another application, and returns its address in the CDR.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-pub(super) async fn stored(facade: &Arc<Facade>) -> Result<String, Box<dyn Error>> {
+pub(super) async fn stored(
+    facade: &Arc<Facade>,
+    medicine: &Group,
+) -> Result<String, Box<dyn Error>> {
     let (compositions, mut whole) = written(facade, &group_condition()).await?;
-    let (_, mut medicines) = written(facade, &group_medication_use()).await?;
+    let (_, mut medicines) = written(facade, medicine).await?;
     let (_, allergies) = written(facade, &group_allergy_intolerance()).await?;
     let section = medicines["content"][0]["items"]
         .as_array_mut()
@@ -275,7 +278,7 @@ async fn an_update_of_the_diagnosis_keeps_the_medicines_the_allergy_and_the_auth
     }
     let cdr = containers::cdr().await?;
     let (_pix, facade) = shipped_facade(&cdr).await?;
-    let address = stored(&facade).await?;
+    let address = stored(&facade, &group_medication_use()).await?;
     let stood = composition(&address).await?;
     let medicines = read(&facade, "MedicationStatement", &address).await?;
     let allergies = read(&facade, "AllergyIntolerance", &address).await?;
@@ -347,7 +350,7 @@ async fn the_date_of_one_medicine_changes_and_the_time_all_entries_share_stands(
     }
     let cdr = containers::cdr().await?;
     let (_pix, facade) = shipped_facade(&cdr).await?;
-    let address = stored(&facade).await?;
+    let address = stored(&facade, &group_medication_use()).await?;
     let stood = composition(&address).await?;
     let medicines = read(&facade, "MedicationStatement", &address).await?;
     let id = medicines
@@ -453,7 +456,7 @@ async fn each_of_two_medicines_is_updated_where_it_stands() -> Result<(), Box<dy
     }
     let cdr = containers::cdr().await?;
     let (_pix, facade) = shipped_facade(&cdr).await?;
-    let address = stored(&facade).await?;
+    let address = stored(&facade, &group_medication_use()).await?;
     let medicines = read(&facade, "MedicationStatement", &address).await?;
     assert_eq!(2, medicines.len(), "two medicines: {medicines:?}");
     let first = resource(&group_medication_use());

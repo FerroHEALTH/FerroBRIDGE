@@ -43,6 +43,7 @@ impl Update {
             id,
             binding,
             standing,
+            withheld: false,
         }
     }
 }

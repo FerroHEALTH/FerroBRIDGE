@@ -46,9 +46,9 @@ const TRIED_AGAIN: usize = 2;
 /// What one message committed, as its import record names it.
 pub(super) struct Stored<'a> {
     /// The EHR.
-    ehr_id: &'a EhrId,
+    pub(super) ehr_id: &'a EhrId,
     /// The versions.
-    versions: Vec<crate::audit::hl7v2::Imported<'a>>,
+    pub(super) versions: Vec<crate::audit::hl7v2::Imported<'a>>,
 }
 
 impl<'a> Stored<'a> {
@@ -401,6 +401,13 @@ impl Face {
                 if results.whole() && results.takes_back() {
                     let sent = (place.take(), message, peer);
                     settled = self.taken_back(results, &ingest, sent).await;
+                    if !matches!(settled, Settled::Registered { .. }) {
+                        return settled;
+                    }
+                    is_part = true;
+                } else if known.cancels() {
+                    let sent = (place.take(), message, peer);
+                    settled = Box::pin(self.letter_cancelled(&mut known, &ingest, sent)).await;
                     if !matches!(settled, Settled::Registered { .. }) {
                         return settled;
                     }

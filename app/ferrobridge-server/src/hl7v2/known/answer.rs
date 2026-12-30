@@ -30,6 +30,18 @@ pub(super) const DOCUMENT_UNCLEAR: (&str, &str) = (
     "the bridge cannot tell whether somebody else changed this document in the record after its sender last sent it, and what this message says takes the place of what stood: the version before this one still shows it, and a person is asked to look at it",
 );
 
+/// Why a document that its sender cancelled and somebody else had changed is listed.
+pub(super) const CANCELLED_CHANGED: (&str, &str) = (
+    "changed-document-cancelled",
+    "the sender cancelled this document (TXA-19) and it is deleted, and somebody else had changed it in the record after its sender last sent it: the version before the deletion holds that change, and a person is asked to look at it",
+);
+
+/// Why a document that its sender cancelled is listed of which nobody can tell who wrote it last.
+pub(super) const CANCELLED_UNCLEAR: (&str, &str) = (
+    "unclear-document-cancelled",
+    "the sender cancelled this document (TXA-19) and it is deleted, and the bridge cannot tell whether somebody else had changed it in the record after its sender last sent it: the version before the deletion shows it, and a person is asked to look at it",
+);
+
 /// Why something the first delivery of a message stored in other words is listed.
 pub(super) const DIFFERS_BEFORE: (&str, &str) = (
     "differs-from-first-delivery",
@@ -59,6 +71,30 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
         Why::DocumentNumber => (
             "document-number-reused",
             "this document was not stored, and the one stored before is unchanged: this receiver holds a document of this patient with the same number (TXA-12) and other content: ask the sender which of the two holds, and correct the record by hand",
+        ),
+        Why::DocumentCancelled => (
+            "document-cancelled-before",
+            "this document was not stored: its sender cancelled the document with this number (TXA-12) before (TXA-19), and a cancelled document does not come back. When it is to be in the record after all, have the sender send it under a new number",
+        ),
+        Why::DocumentObsolete => (
+            "document-obsolete-before",
+            "this document was not stored, and the one stored before is unchanged: its sender said before that the document with this number (TXA-12) is obsolete (TXA-19). When it is to be read again after all, have the sender send it under a new number",
+        ),
+        Why::DocumentNewer => (
+            "document-changed-after-cancel",
+            "this document was not cancelled or made obsolete (TXA-19), and the one stored before is unchanged: that one comes from a newer message (MSH-7) than this one. Ask the sender which of the two holds, and when the document is to go, have the sender cancel it again in a new message",
+        ),
+        Why::DocumentUnfound => (
+            "cancelled-document-unknown",
+            "nothing was cancelled: this receiver holds no document of this patient with this number (TXA-12). Look whether the document stands under another number or for another patient, or was refused and waits in the failures queue, and send the cancel again once it is stored",
+        ),
+        Why::DocumentOfAnother => (
+            "cancelled-document-of-another-patient",
+            "nothing was cancelled: this receiver holds no document of this patient with this number (TXA-12), and holds one of another patient. Ask the sender which patient is right, and have the document cancelled under the patient it is stored for",
+        ),
+        Why::DocumentTwice => (
+            "document-number-stands-twice",
+            "nothing was stored or cancelled: the record of this patient holds more than one document with this number (TXA-12), as it can after a merge, and nothing says which one is meant, also when one of them is cancelled already. Look at each of them, and correct or delete by hand the one the sender means. The bridge refuses the number after that too, also when only one of them is left, so that a message is never taken for the other one: have the sender send what follows under a new number",
         ),
         Why::VaccinationNumber => (
             "vaccination-number-reused",
@@ -135,10 +171,17 @@ pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
         Why::Busy | Why::Unfinished | Why::AwaitsMove | Why::OfAnother | Why::DocumentWaits => {
             (Code::Reject, ErrorCode::Application)
         }
-        Why::DocumentNumber | Why::VaccinationNumber | Why::InPart => {
+        Why::DocumentNumber | Why::DocumentTwice | Why::VaccinationNumber | Why::InPart => {
             (Code::Error, ErrorCode::DuplicateKeyIdentifier)
         }
-        Why::Vaccination | Why::Allergy => (Code::Error, ErrorCode::Application),
+        Why::DocumentUnfound | Why::DocumentOfAnother => {
+            (Code::Error, ErrorCode::UnknownKeyIdentifier)
+        }
+        Why::Vaccination
+        | Why::Allergy
+        | Why::DocumentCancelled
+        | Why::DocumentObsolete
+        | Why::DocumentNewer => (Code::Error, ErrorCode::Application),
         Why::DocumentTime => (Code::Error, ErrorCode::RequiredFieldMissing),
     };
     let text = match refusal.why {
@@ -165,6 +208,8 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
         Note::OtherPatient => OTHER_PATIENT.1,
         Note::DocumentChanged => DOCUMENT_CHANGED.1,
         Note::DocumentUnclear => DOCUMENT_UNCLEAR.1,
+        Note::CancelledChanged => CANCELLED_CHANGED.1,
+        Note::CancelledUnclear => CANCELLED_UNCLEAR.1,
         Note::Beside => {
             "this is stored, and it may stand in the record twice: an earlier message that may have brought it too was never acknowledged, or came at the same time, so look in the record of the patient and delete one by hand if two are the same"
         }

@@ -343,7 +343,8 @@ const NAMED_BY: [&str; 3] = ["reference", "identifier", "code"];
 ///
 /// A reference known by its `display` alone says nothing else, so there the
 /// `display` is the value.
-fn within(sent: &Value, back: &Value) -> bool {
+#[must_use]
+pub fn within(sent: &Value, back: &Value) -> bool {
     match (sent, back) {
         (Value::Object(members), Value::Object(others)) => {
             let coded = members.get("coding").is_some();

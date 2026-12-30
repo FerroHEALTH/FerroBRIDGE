@@ -281,7 +281,7 @@ fn next(
 /// # Errors
 ///
 /// Returns a `404` when `standing` no longer holds it, or when it is about somebody else than
-/// the patient or is no resource of the mapping.
+/// the patient or is no resource of the mapping, unless `revision` says that it may be.
 fn target_of(
     program: &Loaded,
     standing: &CanonicalComposition,
@@ -301,7 +301,7 @@ fn target_of(
     if !target.is_about_patient() {
         return Err(about_another("the resource to update"));
     }
-    if !target.is_admitted() {
+    if !target.is_admitted() && !revision.withheld {
         return Err(unadmitted(&target, standing, revision));
     }
     Ok(target)

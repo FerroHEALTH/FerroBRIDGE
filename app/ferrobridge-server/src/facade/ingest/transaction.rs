@@ -69,6 +69,7 @@ use super::reconcile::one_contribution;
 use super::reconcile::unbound_of;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
+use super::refusal::of_contribution;
 use super::refusal::refuse_all;
 use super::refusal::store_refusal;
 use super::refusal::stored_identifier;
@@ -624,19 +625,10 @@ impl Ingest<'_> {
                 preceding: &latest,
                 standing: &standing,
                 entry_path: &binding.entry_path,
+                withheld: update.withheld,
             };
-            let (rooted, _) = writing_under(&entry.program, &revision)?;
-            let unquoted = super::replace::quoted::without(&entry.inbound, &rooted, &revision)?;
-            let is_quoting = unquoted.is_some();
-            if let Some(unquoted) = unquoted {
-                entry.inbound = unquoted;
-            }
-            if is_quoting
-                || rooted.program().inbound_place() != entry.program.program().inbound_place()
-            {
-                let order = self.order_under(&rooted, &revision).await?;
-                self.rebuild(entry, rooted, provenance, &order).await?;
-            }
+            self.written_as_it_stands(entry, &revision, provenance)
+                .await?;
             entry.corrects = correction.is_some_and(|correction| correction.corrects);
             let before = correction.map(|_| canonical_of(&standing, &entry.built));
             let before = before.transpose()?;
@@ -678,6 +670,53 @@ impl Ingest<'_> {
             preceding.push(Some(latest));
         }
         Ok(preceding)
+    }
+
+    /// Maps `entry` again where the record that `revision` updates asks for it: under the root its
+    /// entry sits at, without what quotes that entry, and without what the template of the record
+    /// has no place for ([`super::fitted`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`writing_under`], of the CDR and of the mapping, and
+    /// that of an entry which the record would give back in another meaning
+    /// ([`super::meaning::all_kept`]).
+    async fn written_as_it_stands(
+        &self,
+        entry: &mut Mapped,
+        revision: &Revision<'_>,
+        provenance: &Provenance,
+    ) -> Result<(), Refused> {
+        let (rooted, _) = writing_under(&entry.program, revision)?;
+        let unquoted = super::replace::quoted::without(&entry.inbound, &rooted, revision)?;
+        let is_quoting = unquoted.is_some();
+        if let Some(unquoted) = unquoted {
+            entry.inbound = unquoted;
+        }
+        let fitted = self
+            .fitted(
+                &entry.inbound,
+                &rooted,
+                revision,
+                (&entry.built, &entry.arrived),
+            )
+            .await
+            .map_err(|refused| refused.at(&entry.full_url))?;
+        let is_fitted = fitted.is_some();
+        let told = fitted.map_or_default(|(inbound, told)| {
+            entry.inbound = inbound;
+            told
+        });
+        if is_quoting
+            || is_fitted
+            || rooted.program().inbound_place() != entry.program.program().inbound_place()
+        {
+            let order = self.order_under(&rooted, revision).await?;
+            self.rebuild(entry, rooted, provenance, &order).await?;
+            super::meaning::all_kept(std::slice::from_ref(entry))?;
+        }
+        entry.losses.extend(told);
+        Ok(())
     }
 
     /// Commits every mapped entry, and the deletion that follows each version
@@ -733,7 +772,7 @@ impl Ingest<'_> {
                     .upstream_status()
                     .is_some_and(|status| status.is_client_error());
                 if refused {
-                    return Err(cdr_refusal(&error));
+                    return Err(of_contribution(&error, mapped));
                 }
                 return match self.held_already(ehr_id, provenance).await {
                     Ok(Some(held)) => Ok((held, Returned::Minimal)),

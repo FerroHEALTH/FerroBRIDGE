@@ -35,7 +35,7 @@ mod meaning;
 mod merged_person;
 mod mhd;
 mod names;
-mod outbound;
+pub(crate) mod outbound;
 mod outbound_crash;
 mod outbound_kept;
 mod party;

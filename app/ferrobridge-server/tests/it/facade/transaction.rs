@@ -80,6 +80,47 @@ async fn a_transaction_with_one_failing_entry_commits_nothing_and_names_it()
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
+async fn a_transaction_whose_content_the_cdr_refuses_answers_422_with_its_words()
+-> Result<(), Box<dyn Error>> {
+    let harness = harness().await;
+    mount_ehr(&harness.cdr).await;
+    let problem = serde_json::json!({
+        "type": "https://cdr.example.org/problems#content-invalid",
+        "title": "The content cannot be processed",
+        "status": 422,
+        "detail": "versions[1]//content: no matching archetype constraint"
+    });
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(format!("/ehr/{EHR_ID}/contribution")))
+        .respond_with(
+            ResponseTemplate::new(422)
+                .set_body_raw(problem.to_string(), "application/problem+json"),
+        )
+        .mount(&harness.cdr)
+        .await;
+    let sent = transaction_of(&[
+        ("urn:uuid:0000-one", condition()),
+        ("urn:uuid:0000-two", condition()),
+    ]);
+    let (status, body) = post_transaction(&harness, &sent).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    let issue = &body["issue"][0];
+    assert_eq!("invalid", issue["code"], "{body}");
+    let said = issue["diagnostics"].as_str().ok_or("diagnostics")?;
+    assert!(said.contains("versions[1]//content"), "{body}");
+    let detail = issue["details"]["text"].as_str().ok_or("details")?;
+    assert!(
+        detail.contains("no entry of this Bundle is stored"),
+        "{body}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_transaction_that_maps_in_full_commits_one_contribution() -> Result<(), Box<dyn Error>> {
     let harness = harness().await;
     mount_ehr(&harness.cdr).await;

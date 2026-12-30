@@ -67,6 +67,35 @@ impl Completion {
     }
 }
 
+/// Whether a document is available for patient care, as HL7 table 0273 names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Availability {
+    /// `AV`: available for patient care.
+    Available,
+    /// `CA`: removed from the record of the patient, with no replacement.
+    Canceled,
+    /// `OB`: replaced by a document with other content, and kept for reference.
+    Obsolete,
+    /// `UN`: unavailable for patient care.
+    Unavailable,
+}
+
+impl Availability {
+    /// Returns the status `code` names, `None` for a code the table does not
+    /// have.
+    #[must_use]
+    pub fn of(code: &str) -> Option<Self> {
+        Some(match code {
+            "AV" => Self::Available,
+            "CA" => Self::Canceled,
+            "OB" => Self::Obsolete,
+            "UN" => Self::Unavailable,
+            _ => return None,
+        })
+    }
+}
+
 /// How far a document is on its way to a signature.
 ///
 /// HL7 table 0271 gives its codes no order. That a document moves up by these
@@ -97,6 +126,9 @@ pub struct Document {
     pub content: Digest,
     /// Its completion status (TXA-17), `None` without one of the table.
     pub completion: Option<Completion>,
+    /// Its availability (TXA-19), `None` without one of the table and in a row of an earlier
+    /// release. It counts as available then.
+    pub availability: Option<Availability>,
     /// When the newest of the messages that set it was made (MSH-7).
     pub at: Option<Timestamp>,
     /// What was said of its earlier versions.

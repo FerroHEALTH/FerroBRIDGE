@@ -448,8 +448,11 @@ impl Ingest<'_> {
         let (program, part) = writing_under(program, revision)?;
         let unquoted = super::replace::quoted::without(inbound, &program, revision)?;
         let inbound = unquoted.as_ref().unwrap_or(inbound);
+        let fitted = Box::pin(self.fitting(inbound, &program, revision, provenance)).await?;
+        let (fitted, told) = fitted.unzip();
+        let inbound = fitted.as_ref().unwrap_or(inbound);
         let order = self.order_under(&program, revision).await?;
-        let linked = self
+        let mut linked = self
             .build_linked(
                 &program,
                 inbound,
@@ -460,6 +463,7 @@ impl Ingest<'_> {
                 },
             )
             .await?;
+        linked.losses.extend(told.unwrap_or_default());
         self.revise(inbound, &program, revision, &linked)
             .await
             .map_err(|refused| with_committed(refused, &linked.committed))

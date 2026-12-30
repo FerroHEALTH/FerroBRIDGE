@@ -25,6 +25,7 @@ mod ehr_status;
 mod entries;
 pub mod files;
 pub(crate) mod finish;
+mod fitted;
 mod held;
 pub(crate) mod ingested;
 mod judged;
@@ -408,6 +409,8 @@ pub struct Update {
     /// The version of the composition the change was judged on, which it follows. One without
     /// follows the latest when it is stored.
     pub standing: Option<Arc<Stored>>,
+    /// Whether what stands may be no resource of the mapping: its source withheld it.
+    pub withheld: bool,
 }
 
 /// The composition version one update follows, and the entry of it the
@@ -425,6 +428,8 @@ pub struct Revision<'a> {
     pub standing: &'a Composition,
     /// The path the identity map binds the updated resource's entry by.
     pub entry_path: &'a str,
+    /// Whether what stands may be no resource of the mapping ([`Update::withheld`]).
+    pub withheld: bool,
 }
 
 /// How the composition one single write answers with reached the CDR.
@@ -657,6 +662,8 @@ pub struct Ingest<'a> {
     /// The version each withdrawn composition has to stand at, of those whose
     /// caller names one.
     withdrawn_at: Vec<String>,
+    /// Why the withdrawn compositions are deleted, which their last version says.
+    withdrawn_for: Option<&'static str>,
     /// The EHR the withdrawn compositions are in.
     withdrawn_from: Option<EhrId>,
 }
@@ -709,6 +716,7 @@ impl<'a> Ingest<'a> {
             finishes: false,
             hold: None,
             withdrawn_at: Vec::new(),
+            withdrawn_for: None,
             withdrawn_from: None,
         }
     }

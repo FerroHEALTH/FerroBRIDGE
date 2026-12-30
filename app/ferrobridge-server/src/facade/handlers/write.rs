@@ -299,6 +299,7 @@ async fn resend(
                 preceding: &preceding,
                 standing: &standing,
                 entry_path: &binding.entry_path,
+                withheld: false,
             },
             &Provenance::EachResource,
         )

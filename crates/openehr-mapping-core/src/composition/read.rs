@@ -249,7 +249,7 @@ impl WebTemplateIndex {
     }
 
     /// Wraps `value`, which validation found `findings` in.
-    fn accepted(
+    pub(super) fn accepted(
         &self,
         value: Value,
         findings: &[ValidationMessage],

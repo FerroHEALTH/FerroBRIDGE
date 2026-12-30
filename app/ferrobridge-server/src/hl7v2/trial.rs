@@ -224,7 +224,7 @@ impl Face {
             return Ok(None);
         };
         if results.is_held(known.whole(), &refused) {
-            tried.repeated = !results.takes_back();
+            tried.repeated = !(results.takes_back() || known.cancels());
             return Ok(None);
         }
         if let Some(refusal) = known.without_its_time(&refused) {

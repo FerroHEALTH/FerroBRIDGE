@@ -579,6 +579,7 @@ fn read_out<T: Table + ?Sized>(
         }
         let read = unread::Read {
             nodes: run.carried.take(),
+            ruled_out: run.ruled_out.take(),
             whole: run.whole.take(),
             left: run.left.take(),
         };
@@ -723,6 +724,8 @@ struct Run<'a, T: Table + ?Sized> {
     /// The template node instances whose value the run read going out of
     /// openEHR.
     carried: core::cell::RefCell<std::collections::BTreeSet<unread::Instance>>,
+    /// Those a manual entry asked only that they hold none of some values.
+    ruled_out: core::cell::RefCell<std::collections::BTreeSet<unread::Instance>>,
     /// The instances whose value goes alone, each with the element it belongs in.
     left: core::cell::RefCell<BTreeMap<unread::Instance, String>>,
     /// The bindings of the mapping that runs whose result has a reason and no value.
@@ -819,6 +822,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             entered: Vec::new(),
             resolved: results::Resolved::new(),
             carried: core::cell::RefCell::default(),
+            ruled_out: core::cell::RefCell::default(),
             left: core::cell::RefCell::default(),
             reasoned: Vec::new(),
             whole: core::cell::RefCell::default(),

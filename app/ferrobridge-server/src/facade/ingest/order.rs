@@ -180,6 +180,7 @@ impl Ingest<'_> {
             preceding: &latest,
             standing: &standing,
             entry_path: &binding.entry_path,
+            withheld: false,
         };
         let (rooted, part) = if resource {
             writing_under(program, &revision)?
