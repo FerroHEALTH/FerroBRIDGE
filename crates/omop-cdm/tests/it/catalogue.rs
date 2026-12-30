@@ -114,6 +114,67 @@ async fn the_vendored_constraints_refuse_the_vocabulary_foreign_key() -> Result<
     Ok(())
 }
 
+/// `tokio-postgres` prints the refused row, and a refusal of the writer names
+/// the table and the constraint alone.
+#[tokio::test]
+async fn a_refused_row_is_named_by_its_constraint_and_not_shown() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let (client, driver) = connect(postgres.url()).await?;
+    client
+        .batch_execute(
+            "CREATE TABLE refused (source_value text, born integer NOT NULL, \
+             CONSTRAINT refused_born CHECK (born > 1800)); \
+             CREATE UNIQUE INDEX refused_source ON refused (source_value); \
+             INSERT INTO refused VALUES ('INVENTED-VALUE-7', 1980)",
+        )
+        .await?;
+    for (row, expected) in [
+        (
+            "('INVENTED-VALUE-7', 1)",
+            "SQLSTATE 23514, table `refused`, constraint `refused_born`",
+        ),
+        (
+            "('INVENTED-VALUE-7', NULL)",
+            "SQLSTATE 23502, table `refused`, column `born`",
+        ),
+        (
+            "('INVENTED-VALUE-7', 1981)",
+            "SQLSTATE 23505, table `refused`, constraint `refused_source`",
+        ),
+    ] {
+        let reported = client
+            .batch_execute(&format!("INSERT INTO refused VALUES {row}"))
+            .await
+            .expect_err("the row breaks a constraint");
+        let driver_says = reported
+            .as_db_error()
+            .ok_or("a database error")?
+            .to_string();
+        assert!(driver_says.contains("INVENTED-VALUE-7"), "{driver_says}");
+
+        let kept = omop_cdm::writer::refusal::DatabaseError::from(reported);
+        assert_eq!(kept.to_string(), expected);
+        assert!(kept.source().is_none(), "no cause is left to print");
+        assert!(
+            !format!("{kept:?}").contains("INVENTED-VALUE-7"),
+            "{kept:?}"
+        );
+    }
+    let absent = client
+        .batch_execute("INSERT INTO absent VALUES ('INVENTED-VALUE-7')")
+        .await
+        .expect_err("there is no such table");
+    assert_eq!(
+        omop_cdm::writer::refusal::DatabaseError::from(absent).to_string(),
+        "SQLSTATE 42P01 (undefined table)"
+    );
+    driver.abort();
+    Ok(())
+}
+
 /// Connects to `url` and returns the client with the task driving it.
 ///
 /// The driver task is the connection future itself, which resolves when the

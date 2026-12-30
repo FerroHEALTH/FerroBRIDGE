@@ -103,11 +103,10 @@ pub fn anchor(composition: &CanonicalComposition, zone: &TimeZone) -> Result<Anc
             facility: None,
         });
     };
-    let context: EventContext = serde_json::from_value(context.clone()).map_err(|error| {
-        Refusal::new(format!(
-            "the composition's context is no EVENT_CONTEXT: {error}"
-        ))
-        .with_element("/context")
+    // NOTE: no specification governs this: our own design; the reader's error quotes a value of
+    // the record, and a refusal goes to the log and the failures queue.
+    let context: EventContext = serde_json::from_value(context.clone()).map_err(|_quoting| {
+        Refusal::new("the composition's context is no EVENT_CONTEXT").with_element("/context")
     })?;
     let facility = context
         .health_care_facility

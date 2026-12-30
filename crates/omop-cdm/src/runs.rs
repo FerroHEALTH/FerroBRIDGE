@@ -65,7 +65,7 @@ pub(crate) async fn hold(
         .await
         .map_err(|source| WriteError::Database {
             step: Step::RecordRun,
-            source,
+            source: source.into(),
         })?;
     Ok(())
 }
@@ -95,7 +95,7 @@ pub(crate) async fn record(
         .await
         .map_err(|source| WriteError::Database {
             step: Step::RecordRun,
-            source,
+            source: source.into(),
         })?;
     Ok(())
 }

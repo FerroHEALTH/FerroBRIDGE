@@ -100,6 +100,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   and says where their class stands.
 - [Letters that were cancelled](#letters-that-were-cancelled-0050): 0.0.50 deletes a letter its sender cancels. Those
   an earlier release kept have to be found and cancelled again.
+- [Values in the log of the OMOP database](#values-in-the-log-of-the-omop-database-0050): one setting of its
+  PostgreSQL keeps them out.
 - [Records under an earlier template](#records-under-an-earlier-template-0049): 0.0.49 reads them by their
   id again, and needs FerroEHR 6.0.0-rc19 to correct laboratory reports from before 0.0.48.
 - [Stop every older replica](#stop-every-older-replica-0049): every step to 0.0.49 in order, and what to look at in
@@ -283,6 +285,16 @@ whoever reads the CDR sees them. Do this once every replica runs 0.0.50:
 From 0.0.50 on, a cancel for a letter the record does not hold is answered `AE` and listed as
 `cancelled-document-unknown`. A sender that cancels letters from before the bridge ran gets one for each. An interface
 engine can stop at an `AE`, so tell its administrator before the upgrade.
+
+### Values in the log of the OMOP database (0.0.50)
+
+PostgreSQL writes the values of a row it refuses into its own log. Set `log_error_verbosity = terse` on the PostgreSQL
+of your OMOP database and reload it, before or after the upgrade. The compose files of 0.0.50
+set it. It works for a log to `stderr` or `syslog`. A `csvlog` or `jsonlog` holds the values all the same (CloudNativePG
+always writes a `csvlog`): change `log_destination`, or keep that log under your rules for patient data.
+
+The run report of an OMOP load names the code of a record it could not place, beside the id of the composition. Keep these
+reports, and the output of `etl run`, under your rules for patient data.
 
 ### Records under an earlier template (0.0.49)
 

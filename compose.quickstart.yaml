@@ -90,7 +90,7 @@ services:
     image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc20@sha256:c52359137463fc296095ae7fc25e717c556125298ee3d8a11adbadbcf0eaa52a
     network_mode: service:issuer
     restart: unless-stopped
-    command: [postgres, -c, listen_addresses=127.0.0.1]
+    command: [postgres, -c, listen_addresses=127.0.0.1, -c, log_error_verbosity=terse]
     environment:
       PGPORT: "5401"
       POSTGRES_HOST_AUTH_METHOD: trust
@@ -148,7 +148,7 @@ services:
     image: *postgres-image
     network_mode: service:issuer
     restart: unless-stopped
-    command: [postgres, -c, listen_addresses=127.0.0.1]
+    command: [postgres, -c, listen_addresses=127.0.0.1, -c, log_error_verbosity=terse]
     environment:
       PGPORT: "5403"
       POSTGRES_HOST_AUTH_METHOD: trust

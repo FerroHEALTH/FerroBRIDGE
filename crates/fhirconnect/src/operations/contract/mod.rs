@@ -20,6 +20,7 @@
 )]
 
 pub mod parameters;
+pub mod size;
 
 use fhir_types::operation::ParametersError;
 use fhir_types::r4::bundle::Bundle;
@@ -84,7 +85,8 @@ impl CompositionPayload {
     ///
     /// # Errors
     ///
-    /// Returns [`OperationError::Payload`] when the text is not a JSON object.
+    /// Returns [`OperationError::Payload`] when the text is not a JSON object, and
+    /// [`OperationError::FlatSize`] for a flat one over the limits of [`size`].
     pub fn parse(text: &str) -> Result<Self, OperationError> {
         let value: serde_json::Value =
             serde_json::from_str(text).map_err(|source| OperationError::Payload { source })?;
@@ -96,6 +98,7 @@ impl CompositionPayload {
         if object.contains_key("_type") {
             Ok(Self::Canonical(object))
         } else {
+            size::check(object.keys().map(String::as_str), size::MAX_NODES)?;
             Ok(Self::Flat(object))
         }
     }
