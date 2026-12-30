@@ -57,7 +57,6 @@ use super::Mapped;
 use super::Placed;
 use super::Provenance;
 use super::Refused;
-use super::RepresentationError;
 use super::Update;
 use super::Written;
 use super::order::just_written;
@@ -69,6 +68,18 @@ use super::several::Several;
 
 /// The resource whose results share one entry of the record.
 const REPORT: &str = "DiagnosticReport";
+
+/// Why the composition the CDR returned cannot stand as the stored one.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum RepresentationError {
+    /// The returned composition does not read back as canonical JSON.
+    #[error("the composition the CDR returned does not read back as canonical JSON")]
+    Unreadable {
+        /// What the JSON reader reported.
+        #[source]
+        source: serde_json::Error,
+    },
+}
 
 /// Returns the consumed-source key of one resource: its `resourceType`, `id`
 /// and `meta.versionId`, or nothing when it has no `id`.

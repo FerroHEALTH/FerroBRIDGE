@@ -909,19 +909,6 @@ impl<'a> Ingest<'a> {
     }
 }
 
-/// Why the composition the CDR returned cannot stand as the stored one.
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum RepresentationError {
-    /// The returned composition does not read back as canonical JSON.
-    #[error("the composition the CDR returned does not read back as canonical JSON")]
-    Unreadable {
-        /// What the JSON reader reported.
-        #[source]
-        source: serde_json::Error,
-    },
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Provenance, Refused};
