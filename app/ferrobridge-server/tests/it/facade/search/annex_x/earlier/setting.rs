@@ -128,25 +128,26 @@ async fn a_visit_never_reads_as_another_class_than_its_update_said() -> Result<(
         assert_eq!(StatusCode::CREATED, status, "{stored}");
         let id = stored["id"].as_str().ok_or("an id")?.to_owned();
         visit["id"] = serde_json::json!(id);
-        let path = format!("/Encounter/{id}");
+        let path = format!("Encounter/{id}");
+        let updated = format!("/{path}");
 
         let mut other = visit.clone();
         other["class"]["code"] = serde_json::json!("IMP");
-        let (status, body) = beside::send(&now, "PUT", &path, &other).await?;
+        let (status, body) = beside::send(&now, "PUT", &updated, &other).await?;
         assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{code}: {body}");
         let said = body["issue"][0]["diagnostics"].as_str().ok_or("a text")?;
         assert!(said.contains("Encounter.class"), "{said}");
         assert!(names_both(&body, TEMPLATES[1]), "{body}");
-        let (status, read) = got(&now, &path[1..]).await?;
+        let (status, read) = got(&now, &path).await?;
         assert_eq!(StatusCode::OK, status, "{read}");
         assert_eq!("1", read["meta"]["versionId"], "nothing is changed: {read}");
         assert_eq!(code, read["class"]["code"], "{read}");
 
         visit["period"]["end"] = serde_json::json!("2026-09-04T12:00:00Z");
-        let (status, body) = beside::send(&now, "PUT", &path, &visit).await?;
+        let (status, body) = beside::send(&now, "PUT", &updated, &visit).await?;
         assert_eq!(StatusCode::OK, status, "{code}: {body}");
         assert!(!not_carried(&body).contains(&"Encounter.class"), "{body}");
-        let (_, read) = got(&now, &path[1..]).await?;
+        let (_, read) = got(&now, &path).await?;
         assert_eq!("2", read["meta"]["versionId"], "{read}");
         assert_eq!(code, read["class"]["code"], "{read}");
         assert_eq!(visit["period"], read["period"], "{read}");
