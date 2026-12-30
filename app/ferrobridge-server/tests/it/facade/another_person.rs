@@ -13,6 +13,7 @@
 use std::error::Error;
 
 use axum::body::Body;
+use ferrobridge_server::identity_source::holder::WhoHas;
 use http::{Request, StatusCode, header};
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use serde_json::{Value, json};
@@ -138,7 +139,15 @@ async fn an_update_that_names_another_person_is_refused_and_changes_nothing()
 #[tokio::test]
 async fn the_index_says_at_the_start_whether_it_tells_who_has_a_number()
 -> Result<(), Box<dyn Error>> {
-    for (status, said) in [(200, Some(true)), (403, Some(false)), (503, None)] {
+    for (status, said) in [
+        (200, Some("answered")),
+        (404, Some("not offered")),
+        (405, Some("not offered")),
+        (501, Some("not offered")),
+        (401, Some("refused")),
+        (403, Some("refused")),
+        (503, None),
+    ] {
         let harness = harness().await;
         let nobody = r#"{"resourceType":"Bundle","type":"searchset","total":0,"link":[{"relation":"self","url":"https://pix.example.org/fhir/Patient/_search"}]}"#;
         Mock::given(matchers::method("POST"))
@@ -152,7 +161,13 @@ async fn the_index_says_at_the_start_whether_it_tells_who_has_a_number()
         let number = secrecy::SecretString::from("ferrobridge-check");
         let named = SourceIdentifier::new(PATIENT_SYSTEM, number)?;
         let identity = harness.facade.settings().subject.identity();
-        assert_eq!(said, identity.says_who_has(&named).await.ok(), "{status}");
+        let answered = identity.says_who_has(&named).await.ok();
+        let answered = answered.map(|said| match said {
+            WhoHas::Answered => "answered",
+            WhoHas::NotOffered => "not offered",
+            WhoHas::Refused(_) => "refused",
+        });
+        assert_eq!(said, answered, "{status}");
     }
     Ok(())
 }

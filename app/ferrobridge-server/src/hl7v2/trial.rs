@@ -140,7 +140,7 @@ impl Face {
             .collect();
         let client = self.facade.client().clone();
         let run = (&routed, Run::Trial, &client);
-        let (ready, visit) = match Box::pin(self.ready((inbound, None), guided, run, tally)).await {
+        let (ready, visit) = match Box::pin(self.ready(inbound, guided, run, tally)).await {
             Ok(ready) => ready,
             Err(settled) => return Ok(Some(settled)),
         };

@@ -376,7 +376,7 @@ export const en = {
         },
         samePatient: {
             title: () => 'Are both one patient?',
-            line: 'The given name and the birth date both differ from the patient index. Say this only when you checked who has the number: what is sent goes into the record of that patient.',
+            line: 'The given name and the birth date both differ from the patient index. Say this only when you checked who has the number: what is sent goes into the record of that patient. For a registration, the patient index then shows this name and birth date instead of the ones it has.',
             confirm: 'One patient',
         },
         assigning: {
@@ -398,9 +398,9 @@ export const en = {
         another: {
             same: 'One patient',
             message:
-                'Look whose number it is. Two persons: correct the number at the sender, or the person in the patient index. One patient: say so here first. Then have the message sent again.',
+                'Look whose number it is. Two persons: give the second one a number of their own, and never write them over the first one in the patient index. One patient: correct the patient index first, and only when that is not possible now, say so here. Then have the message sent again.',
             registration:
-                'Look whose number it is. One patient: say so here, and the bridge registers it. Two persons: correct the number at the source, or the person in the patient index, and retry.',
+                'Look whose number it is. One patient: say so here, and the bridge registers this name and birth date. Two persons: give the second one a number of their own at the source, and dismiss this. Never write them over the first one in the patient index.',
         },
         tries: (count: number) => (count === 1 ? '1 try' : `${count} tries`),
         assignedTo: (name: string) => `Assigned to ${name}`,
@@ -516,6 +516,7 @@ export const en = {
             'hl7v2-listener': 'HL7 v2 senders',
             terminology: 'Terminology server',
             'identity-store': 'Identity store',
+            'patient-index': 'Patient index',
             'omop-database': 'OMOP database',
             'state-store': 'State store',
         },
@@ -525,6 +526,7 @@ export const en = {
             'hl7v2-listener': 'Takes HL7 v2 messages from their senders over MLLP.',
             terminology: 'Looks up codes and unit concepts for the FHIR facade and the OMOP ETL.',
             'identity-store': 'Maps the facade’s patients to the CDR’s EHRs.',
+            'patient-index': 'Says who a patient is. This one does not say who has a number, so no patient is compared.',
             'omop-database': 'The OMOP CDM database the ETL writes.',
             'state-store': 'Keeps the bridge’s own state: the failures queue, the runs and the identity map.',
         },
@@ -1280,6 +1282,7 @@ export const en = {
         terminology: 'Terminology server',
         state: 'State store',
         'identity-store': 'Identity store',
+        'patient-index': 'Patient index',
     } as Record<string, string>,
     states: { up: 'Up', degraded: 'Degraded', down: 'Down' },
     shortcuts: {

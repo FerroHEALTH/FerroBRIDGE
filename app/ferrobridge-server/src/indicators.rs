@@ -186,6 +186,27 @@ impl HealthIndicator for IdentityStore {
     }
 }
 
+/// The probe of an identity source that offers no patient search, as the configuration says.
+///
+/// It is always degraded: messages are taken, and nobody looks whether their patient is the one who
+/// has the number.
+#[derive(Debug, Clone, Copy)]
+pub struct PatientsUncompared;
+
+impl HealthIndicator for PatientsUncompared {
+    fn name(&self) -> &'static str {
+        "patient-index"
+    }
+
+    fn check(&self) -> Check<'_> {
+        Box::pin(async {
+            Outcome::degraded(
+                "the patient index does not say who has a number (ITI-78), so no patient is compared with it",
+            )
+        })
+    }
+}
+
 /// The HL7 v2 listener probe.
 ///
 /// The face answers only while its MLLP listener accepts, so readiness

@@ -102,13 +102,14 @@ listed at once.
 
 When the read of a told removal is refused or gets no answer, the item parks as any other does.
 
-**Before you retry or replay, check that the source still has the same person under this number.** The bridge does not
-compare the person. A number that the source gave to somebody else leads to the EHR of the first person, with the name of
-the second one in the identity source.
+**Before you retry or replay, check that the source still has the same person under this number.** The bridge holds the
+registration when the given name and the birth date are both different from the patient index
+([A number of another person](../operate/hl7v2-face.md#a-number-of-another-person)). With one of the two the same it registers
+the patient, so somebody else with the same birth date leads to the EHR of the first person.
 
 When the wrong person was registered, a dismissal repairs nothing: the EHR, what is stored in it and the entry in the
-identity source all stay. Look in the EHR, correct what belongs to somebody else there, and correct the person in the
-identity source.
+identity source all stay. Look in the EHR, correct what belongs to somebody else there, and give the second person
+a number of their own. When the identity source shows the second person under the number of the first, put the first one back.
 
 A removal at the source is no request for erasure. For one, follow
 [An erased patient](../operate/patient-numbers.md#an-erased-patient).

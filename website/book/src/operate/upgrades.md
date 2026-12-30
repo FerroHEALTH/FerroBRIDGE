@@ -172,13 +172,20 @@ went into the record of the first patient. 0.0.50 asks the patient index before 
 
 1. Give the bridge's client in the patient index the right to search patients (IHE ITI-78). In FerroPIX that is
    the scope `system/Patient.rs`. Put the same scope in `[identity_source.endpoint.credentials.oauth]`. **Without it 0.0.50
-   answers every message that names its patient with `AR` and stores nothing.** A patient index that does not
-   offer ITI-78 cannot be used with 0.0.50.
-2. Run `ferrobridge check` of 0.0.50. It asks the question and says when the right is missing.
+   answers every message that names its patient with `AR` and stores nothing.**
+2. Run `ferrobridge check` of 0.0.50. It asks the question, and says when the right is missing or the index does not offer it.
+3. When your patient index does not offer ITI-78, set `offers_patient_search = false` under `[identity_source]`.
+   **You are then as unprotected as before the upgrade:** a number that was given to somebody else still leads to the
+   record of the first patient, without a word to the sender. A patient index that answers the question is the way to be
+   protected ([what the setting does](hl7v2-face.md#a-patient-index-without-iti-78)).
+4. **Set your interface engine so that one refused patient does not stop the line.** An `AE` for one patient can hold the
+   messages of the whole hospital behind it. On an `AE` the engine has to put the message on its error list, tell somebody and send
+   the next one. On an `AR` it has to keep the message and repeat it. Test both. While the patient index is down,
+   0.0.50 answers `AR` for every patient, also those whose pseudonym it has in its cache.
 
 **On the first day,** look at the failures queue for `number-of-another-person`. A patient whose given name and birth date both differ
 between a sender and the patient index is held there. That can be a number that was given again, and
-also a patient whom two systems know differently. Decide each as the page above says. Messages with one
+also a patient whom two systems know differently. Decide each as the page above says, and never write a second person over the first in the patient index. Messages with one
 difference are stored, and their senders get a warning they did not get before.
 
 **To find what already happened,** ask your registration department for the numbers that were given to a second

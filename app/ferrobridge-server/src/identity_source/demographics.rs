@@ -14,7 +14,7 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 
 use fhir_types::r4::patient::Patient;
 
-use super::IdentitySource;
+use super::{IdentitySource, PseudonymError};
 
 /// Why the demographics of a patient were not had.
 #[derive(Debug, thiserror::Error)]
@@ -27,6 +27,9 @@ pub enum DemographicsError {
         /// How many it answers.
         count: usize,
     },
+    /// The identity source does not know the domain the patient is named in.
+    #[error(transparent)]
+    DomainUnknown(PseudonymError),
     /// The identifier cannot be a search value.
     #[error("the identifier cannot be searched for")]
     Invalid(#[source] InvalidInput),
@@ -37,18 +40,38 @@ pub enum DemographicsError {
 
 impl DemographicsError {
     /// Returns whether a repeat may succeed: no answer, or an answer of
-    /// `429` or `5xx`.
+    /// `429` or `5xx` but `501`.
     #[must_use]
     pub fn transient(&self) -> bool {
         match self {
             Self::Upstream(error) => match error.as_ref() {
                 PdqmError::Timeout | PdqmError::Transport(_) => true,
                 PdqmError::Rejected { status, .. } => {
-                    status.is_server_error() || *status == StatusCode::TOO_MANY_REQUESTS
+                    *status != StatusCode::NOT_IMPLEMENTED && status.is_server_error()
+                        || *status == StatusCode::TOO_MANY_REQUESTS
                 }
                 _ => false,
             },
-            Self::NotOne { .. } | Self::Invalid(_) => false,
+            Self::NotOne { .. } | Self::DomainUnknown(_) | Self::Invalid(_) => false,
+        }
+    }
+
+    /// Returns whether this is how a server answers a question it does not offer: the resource is
+    /// not found, the method is not allowed or it is not implemented.
+    #[must_use]
+    pub fn is_not_offered(&self) -> bool {
+        let Self::Upstream(error) = self else {
+            return false;
+        };
+        match error.as_ref() {
+            PdqmError::DomainNotRecognized => true,
+            PdqmError::Rejected { status, .. } => matches!(
+                *status,
+                StatusCode::NOT_FOUND
+                    | StatusCode::METHOD_NOT_ALLOWED
+                    | StatusCode::NOT_IMPLEMENTED
+            ),
+            _ => false,
         }
     }
 }

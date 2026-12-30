@@ -219,6 +219,11 @@ pub enum Error {
         /// The credentials table, such as `terminology.endpoint.credentials`.
         section: String,
     },
+    /// The identity source is asked about merges and offers no patient search.
+    #[error(
+        "identity_source.pdqm is true and identity_source.offers_patient_search is false: a read asks whether a patient was merged over the patient search (ITI-78), which this identity source does not offer"
+    )]
+    NoPatientSearch,
     /// A base URL is no http or https base without a query or a fragment.
     #[error("{key} holds `{value}`, which is no http or https base without a query or a fragment")]
     FetchBase {

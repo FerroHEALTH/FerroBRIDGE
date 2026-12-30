@@ -923,6 +923,8 @@ The identity source has to be a Patient Demographics Supplier under the same bas
 (PDQm 3.2.0 ITI-78), as FerroPIX is: the bridge asks it who has a number before it stores
 anything ([A number of another person](hl7v2-face.md#a-number-of-another-person)). Give the
 bridge's client the right to search patients. `ferrobridge check` says whether it has it, and the log names a missing right at the start.
+An index that does not offer the question needs `offers_patient_search = false`, and
+[its patients are not protected](hl7v2-face.md#a-patient-index-without-iti-78). It cannot stand beside `pdqm = true`, which asks the same question.
 
 `pdqm` is about reads. When it is on, a read of a `Patient` then asks it whether
 that patient was merged into another one, and the answer has `active` false and names

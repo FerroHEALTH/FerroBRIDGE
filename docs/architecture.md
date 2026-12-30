@@ -3258,9 +3258,11 @@ name and the birth date. Both different is another person: an HL7 v2 message is 
 parked before the index is fed, and a FHIR write that carries its `Patient` is refused with `409`. One of the two
 alone can be a correction, so it is stored, told at PID-5 or PID-7 and counted
 (`ferrobridge.patient_number.differences`, by what differs alone). An index that does not answer the question
-stores nothing. A message that is stored already is answered as the first time. An operator can say that both are one
-patient: the step `same-patient` in `failure_history` (`0029`) holds for the one message until it is taken, and for a
-patient event until the next event about the number. Nothing of the answer of the index is kept.
+stores nothing. One key opens that, `[identity_source] offers_patient_search = false`, with which the operator states that the index does
+not offer ITI-78: a `404`, `405` or `501` is then stored as unasked, counted, `degraded` in readiness and one entry in the queue, and
+any other failure still stores nothing. No status opens it alone. A message that is stored already is answered as the first time. An operator can say that both are one
+patient: the step `same-patient` in `failure_history` (`0029`) holds for one message about the same two people (`failure.people`, a keyed digest) until it is taken, with
+the patient event that message hands on (`inbound_event.same_patient`), and for a patient event until the next event about the number. Nothing of the answer of the index is kept.
 
 **A run's record.** No specification governs the run history: our own design. An
 ETL run is in the run table of the bridge schema before it reads anything, and a

@@ -84,7 +84,7 @@ pub(super) async fn queued(
     bytes: &[u8],
     header: Option<&Header>,
     (code, reason): (Code, Option<(&'static str, &'static str)>),
-    standing: Option<&(Location, String)>,
+    (standing, people): (Option<&(Location, String)>, Option<&str>),
 ) {
     let control_id = header.and_then(Header::control_id);
     let record_key = key_of(store, bytes, control_id);
@@ -106,7 +106,12 @@ pub(super) async fn queued(
         link: crate::failures::Link::None,
         state: ferrobridge_operator_api::failures::State::NeedsMappingChange,
     };
-    if let Err(error) = queue.record(&failed).await {
+    let mut kept = queue.record(&failed).await;
+    if let (Ok(()), Some(people)) = (&kept, people) {
+        let pool = queue.pool();
+        kept = crate::failures::same_patient::is_about(pool, &record_key, people).await;
+    }
+    if let Err(error) = kept {
         // NOTE: no specification governs this: our own design; the sender holds the
         // acknowledgment it was answered, so a queue that cannot keep it is logged.
         tracing::warn!(reason = %crate::indicators::reason(&error), "a refused HL7 v2 message could not be kept in the failures queue");
@@ -199,7 +204,7 @@ pub(super) async fn noted(
             message,
             header,
             refusal,
-            answered.standing.as_ref(),
+            (answered.standing.as_ref(), answered.people.as_deref()),
         )
         .await;
     }

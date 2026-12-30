@@ -32,6 +32,26 @@ fn resolve(text: &str) -> Result<Settings, Error> {
 }
 
 #[test]
+fn an_index_without_a_patient_search_is_not_asked_about_merges() {
+    let with = |keys: &str| {
+        cached(FEED).replacen(
+            "[identity_source]\n",
+            &format!("[identity_source]\n{keys}"),
+            1,
+        ) + STATE
+    };
+    let both = resolve(&with("pdqm = true\noffers_patient_search = false\n"));
+    assert!(matches!(both, Err(Error::NoPatientSearch)), "{both:?}");
+    for keys in ["pdqm = true\n", "offers_patient_search = false\n"] {
+        let one = resolve(&with(keys));
+        assert!(
+            !matches!(one, Err(Error::NoPatientSearch)),
+            "{keys}: {one:?}"
+        );
+    }
+}
+
+#[test]
 fn the_cache_needs_auth_and_the_state_store() -> Result<(), Box<dyn std::error::Error>> {
     for (text, needs) in [
         (

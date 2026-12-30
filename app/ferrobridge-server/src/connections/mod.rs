@@ -111,6 +111,17 @@ impl About {
         }
     }
 
+    /// What the probe of an identity source without a patient search checks.
+    #[must_use]
+    pub fn patient_index(source: &crate::identity_source::IdentitySource) -> Self {
+        Self {
+            kind: Kind::PatientIndex,
+            address: address(source.patient_search_base()),
+            direction: Direction::ReadWrite,
+            section: "identity_source",
+        }
+    }
+
     /// What the FHIR facade's identity store probe checks.
     #[must_use]
     pub const fn identity_store() -> Self {
@@ -426,7 +437,7 @@ impl Listing {
             }
             Kind::ChangeFeed => vec![id.to_owned()],
             Kind::Hl7v2Listener => vec![String::from("hl7v2")],
-            Kind::IdentityStore => vec![String::from("facade")],
+            Kind::IdentityStore | Kind::PatientIndex => vec![String::from("facade")],
             Kind::StateStore => Vec::new(),
         }
     }

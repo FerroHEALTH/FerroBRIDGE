@@ -31,7 +31,6 @@ use crate::hl7v2::checked::{Checked, checked};
 use crate::hl7v2::correction::disputed::Disputed;
 use crate::hl7v2::correction::held::{Fault, HeldBack};
 use crate::hl7v2::correction::marker;
-use crate::hl7v2::holder::Sent;
 use crate::hl7v2::kept::{attributed, sender_of};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::known::underway::{Ended, Held};
@@ -181,6 +180,8 @@ pub(super) struct Answered {
     pub(super) is_listed: bool,
     /// What the queue lists of earlier messages that this one settles.
     pub(super) settled: Vec<String>,
+    /// The digest of the two people that share its number, when it is refused for that.
+    pub(super) people: Option<String>,
     /// What it lists of the patient, beside the message itself when that is refused.
     pub(super) patient: Vec<Open>,
 }
@@ -200,6 +201,7 @@ impl Answered {
             open: Vec::new(),
             is_listed: false,
             settled: Vec::new(),
+            people: None,
             patient: Vec::new(),
         }
     }
@@ -255,13 +257,7 @@ impl Face {
                 }
                 Received::Parsed(inbound) => match self.let_in(routed, connection).await {
                     Ok(routed) => {
-                        Box::pin(self.settle(
-                            (&inbound, message),
-                            &stamped,
-                            connection.peer(),
-                            &routed,
-                        ))
-                        .await
+                        Box::pin(self.settle(&inbound, &stamped, connection.peer(), &routed)).await
                     }
                     Err(settled) => {
                         Self::acknowledge(&inbound, &settled, &Tally::default(), &stamped, false)
@@ -296,7 +292,7 @@ impl Face {
     /// Maps and ingests one parsed message and returns its acknowledgment.
     async fn settle(
         &self,
-        (inbound, sent): (&Inbound, &[u8]),
+        inbound: &Inbound,
         stamped: &Stamped,
         peer: Option<SocketAddr>,
         routed: &Routed,
@@ -304,8 +300,7 @@ impl Face {
         let (settled, tally) = if routed.source.undomained() {
             (Settled::Undomained, Tally::default())
         } else if self.translates().await {
-            let (settled, mut tally) =
-                Box::pin(self.ingest((inbound, sent), stamped, peer, routed)).await;
+            let (settled, mut tally) = Box::pin(self.ingest(inbound, stamped, peer, routed)).await;
             let message = inbound.parsed().message();
             let control = message.control_id().unwrap_or_default();
             let about = (message, tally.composition.as_deref());
@@ -397,10 +392,12 @@ impl Face {
                 is_listed: settled.disputed().is_some_and(Disputed::is_listed),
                 settled: brought
                     .iter()
+                    .chain(&tally.said)
                     .filter(|_| code == Code::Accept)
                     .cloned()
                     .collect(),
                 patient: tally.patient.clone(),
+                people: tally.people.clone(),
                 reason,
                 standing,
             }),
@@ -414,7 +411,7 @@ impl Face {
     /// Runs one parsed message through the guide and the ingest service.
     async fn ingest(
         &self,
-        (inbound, sent): (&Inbound, &[u8]),
+        inbound: &Inbound,
         stamped: &Stamped,
         peer: Option<SocketAddr>,
         routed: &Routed,
@@ -430,11 +427,10 @@ impl Face {
         self.directory.served(guided.1.applied());
         let client = self.client(stamped);
         let run = (routed, Run::Delivery, &client);
-        let (ready, visit) =
-            match Box::pin(self.ready((inbound, Some(sent)), guided, run, &mut tally)).await {
-                Ok(ready) => ready,
-                Err(settled) => return (settled, tally),
-            };
+        let (ready, visit) = match Box::pin(self.ready(inbound, guided, run, &mut tally)).await {
+            Ok(ready) => ready,
+            Err(settled) => return (settled, tally),
+        };
         let delivery = (message, peer, routed);
         let taken = Box::pin(self.taken(delivery, (&ready, visit), &client, &mut tally));
         let settled = taken.await;
@@ -512,8 +508,7 @@ impl Face {
     /// Makes the mapped message ready for the ingest service, as `routed`'s
     /// source says, its patient events stored in a [`Run::Delivery`], and
     /// reads through `client` what it does to its visit.
-    /// `sent` is the message as it came, without which its patient is not compared with the
-    /// one who has the number.
+    /// The patient of a [`Run::Trial`] is not compared with the one who has the number.
     ///
     /// # Errors
     ///
@@ -521,7 +516,7 @@ impl Face {
     /// patient events, of `Face::edited` and of `Face::visit`.
     pub(super) async fn ready(
         &self,
-        (inbound, sent): (&Inbound, Option<&[u8]>),
+        inbound: &Inbound,
         (control, mapped): (MessageControlId, Mapped),
         (routed, run, client): (&Routed, Run, &crate::cdr::CdrClient),
         tally: &mut Tally,
@@ -536,19 +531,15 @@ impl Face {
         let named = (checked.message_type.as_str(), control.as_str());
         let key = repeat::key_of(message, named, &routed.route, self.facade.store())
             .map_err(|_control_character| Settled::Unkeyed)?;
-        if let Some(sent) = sent {
-            let settings = self.settings_of(mllp);
-            let patient = (&settings, &checked.bundle);
-            let sent = Sent {
-                bytes: sent,
-                key: &key,
-                routed,
-            };
-            self.is_the_holder((message, Some(sent)), patient, tally)
-                .await?;
-        }
+        let brought = (message, &checked.bundle, &key);
+        let is_said_the_same = self.is_admitted(brought, (routed, run), tally).await?;
         let patient = self
-            .store_patient(message, &checked.bundle, (routed, run), &key)
+            .store_patient(
+                message,
+                &checked.bundle,
+                (routed, run),
+                (&key, is_said_the_same),
+            )
             .await?;
         // The patient is stored by now, so what became of it is told of a refused message too.
         patient.tell(tally);

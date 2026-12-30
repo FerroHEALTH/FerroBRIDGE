@@ -202,7 +202,7 @@ impl Face {
         message: &Message,
         bundle: &Value,
         (routed, run): (&Routed, Run),
-        key: &MessageKey,
+        (key, is_said_the_same): (&MessageKey, bool),
     ) -> Result<Admitted, Settled> {
         let visit = read::trigger(message);
         let cancels = matches!(
@@ -215,7 +215,7 @@ impl Face {
         }
         let domains = routed.mllp().domains();
         let named = (trigger.unwrap_or(intake::Trigger::Death), &domains);
-        let events = match intake::events(message, bundle, named, key) {
+        let mut events = match intake::events(message, bundle, named, key) {
             Ok(events) => events,
             Err(_) if trigger.is_none() => {
                 return Ok(Admitted::plain(Registration::None, Outcome::Unknown));
@@ -223,6 +223,9 @@ impl Face {
             Err(_) if self.inbox.is_none() => Vec::new(),
             Err(unidentified) => return Err(Settled::Unidentified(unidentified)),
         };
+        for event in &mut events {
+            event.is_said_the_same = is_said_the_same;
+        }
         let zone = routed.mllp().zone();
         let zones = Zones::of(message, local(zone.as_ref()));
         let recorded = times::recorded(message, &zones);

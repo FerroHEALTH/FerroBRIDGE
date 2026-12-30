@@ -12,11 +12,13 @@
 )]
 
 use std::error::Error;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ferrobridge_operator_api::failures::{EntryKind, State};
 use ferrobridge_server::failures::queue::{Filter, Queue};
+use ferrobridge_server::failures::uncompared;
 use ferrobridge_server::inbound::event::{Change, DedupeKey, Event};
 use ferrobridge_server::inbound::store::{Claimed, InboxStore, Returned};
 use ferrobridge_server::inbound::worker::Handler as _;
@@ -27,11 +29,11 @@ use serde_json::{Value, json};
 use wiremock::{Mock, ResponseTemplate, matchers};
 
 use super::correction_record::disputed::Desk;
-use super::{CONTROL_ID, Running, face_settings, oru_r01, segments};
+use super::{CONTROL_ID, FIXTURES, Running, face_settings, oru_r01, segments};
 use crate::facade::ehr_body;
 use crate::inbound::apply::{FEED_PATH, Holding, TENANT, Upstreams};
 use crate::inbound::store::{create, replica, sources, webhook};
-use crate::support::{PDQ_PATH, PIX_PATH, mount_holder};
+use crate::support::{PDQ_PATH, PIX_PATH, mount_holder, mount_no_search, without_patient_search};
 
 /// The patient the fixture's PID names.
 const NAMED: (&str, &str) = ("Sam", "1980-01-01");
@@ -163,6 +165,61 @@ async fn a_number_of_a_domain_the_index_does_not_know_is_told_as_that() -> Resul
 }
 
 #[tokio::test]
+async fn an_index_said_to_have_no_patient_search_is_compared_only_where_it_answers()
+-> Result<(), Box<dyn Error>> {
+    // No specification governs this: our own design. The configuration says it, never an answer.
+    let first = Running::start(true, Duration::ZERO).await?;
+    let settings = without_patient_search(first.facade.settings().clone());
+    let lane = face_settings(true);
+    let wiring = (lane.listeners.clone(), lane.routes()?, None, None);
+    let facade = (settings, Path::new(FIXTURES));
+    let silent = first.replica_of(facade, wiring).await?;
+    let answers = [
+        ((404, None), "AA"),
+        // A server that lacks the resource can answer as for an unknown domain.
+        ((404, Some("not-found")), "AA"),
+        ((405, None), "AA"),
+        ((501, None), "AA"),
+        ((401, None), "AR"),
+        ((403, None), "AR"),
+        ((500, None), "AR"),
+        ((503, None), "AR"),
+    ];
+    let mut stored = 0;
+    for (place, (answer, expected)) in (1..).zip(answers) {
+        mount_no_search(&first.cdr, answer, place).await;
+        let ack = silent.send(&oru_r01(&format!("MSG-{place}"))).await?;
+        assert_eq!(Some(expected), code(&ack), "{answer:?}: {ack}");
+        stored += usize::from(expected == "AA");
+        assert_eq!(stored, first.contributions().await, "{answer:?}");
+    }
+    first.number_is_of(OTHER, 20).await;
+    let ack = silent.send(&oru_r01("MSG-ANSWERED")).await?;
+    assert_eq!(Some("AE"), code(&ack), "an index that does answer: {ack}");
+    silent.stop().await?;
+    first.stop().await
+}
+
+#[tokio::test]
+async fn one_entry_stands_in_the_queue_while_nobody_is_compared() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Queue::new(store.pool().clone());
+    for _start in 0..2 {
+        uncompared::keep(&queue, false).await?;
+        let listed = open(&queue, uncompared::UNCOMPARED).await?;
+        assert_eq!(1, listed.len(), "one entry, however often it starts");
+    }
+    uncompared::keep(&queue, true).await?;
+    let closed = open(&queue, uncompared::UNCOMPARED).await?.len();
+    assert_eq!(0, closed, "it closes at a start without the setting");
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_message_sent_again_is_answered_as_the_first_time_whoever_has_the_number_now()
 -> Result<(), Box<dyn Error>> {
     let running = Running::start(true, Duration::ZERO).await?;
@@ -227,12 +284,15 @@ async fn a_message_said_to_be_of_the_same_patient_is_taken_when_it_comes_again()
     assert_eq!(1, listed.len(), "it waits for a person");
     assert_eq!(json!("sender-resends"), same(&listed).await?);
 
-    // Another message under the number is another question.
-    let third = running.send(&oru_r01("MSG-THIRD")).await?;
+    // A third person under the number is another question.
+    let third = String::from_utf8(oru_r01("MSG-THIRD"))?.replacen("|19800101|", "|19700303|", 1);
+    let third = running.send(third.as_bytes()).await?;
     assert_eq!(Some("AE"), code(&third), "{third}");
     assert_eq!(0, running.contributions().await);
 
-    let taken = running.send(&oru_r01(CONTROL_ID)).await?;
+    // Its sender makes the message anew, with another MSH-10 and another value.
+    let anew = String::from_utf8(oru_r01("MSG-ANEW"))?.replacen("|5.4|", "|5.5|", 1);
+    let taken = running.send(anew.as_bytes()).await?;
     assert_eq!(Some("AA"), code(&taken), "{taken}");
     assert_eq!(1, running.contributions().await);
     let one = queue.one(listed[0]).await?.ok_or("the entry")?;

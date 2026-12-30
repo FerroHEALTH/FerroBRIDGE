@@ -53,19 +53,38 @@ pub enum Accepted {
 /// The record an event carries, which the store seals before it is written
 /// and its worker applies.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Body(Vec<u8>);
+pub struct Body {
+    /// The bytes that are sealed.
+    bytes: Vec<u8>,
+    /// Whether an operator said that its patient is the one who has the number.
+    is_said_the_same: bool,
+}
 
 impl Body {
     /// Returns `bytes` as an event's body.
     #[must_use]
     pub const fn new(bytes: Vec<u8>) -> Self {
-        Self(bytes)
+        let is_said_the_same = false;
+        Self {
+            bytes,
+            is_said_the_same,
+        }
+    }
+
+    /// Returns this body as one whose patient an operator said to be the one who has the number,
+    /// when `is_said` says so.
+    #[must_use]
+    pub fn said_the_same(self, is_said: bool) -> Self {
+        Self {
+            is_said_the_same: is_said,
+            ..self
+        }
     }
 
     /// Returns the body's bytes.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
-        &self.0
+        &self.bytes
     }
 }
 
@@ -303,7 +322,7 @@ impl InboxStore {
     ) -> Result<Accepted, BodyError> {
         let keys = self.seal.as_ref().ok_or(BodyError::Unsealed)?;
         let (key_id, sealed) =
-            keys.seal(&body_context(source_id, tenant, &event.entity), &body.0)?;
+            keys.seal(&body_context(source_id, tenant, &event.entity), &body.bytes)?;
         let mut tx = self.pool.begin().await?;
         let accepted = store_event(
             &mut tx,
@@ -313,6 +332,16 @@ impl InboxStore {
             Some((key_id.as_str(), sealed.as_slice())),
         )
         .await?;
+        if body.is_said_the_same {
+            sqlx::query(
+                "UPDATE inbound_event SET same_patient = true \
+                 WHERE source_id = $1 AND dedupe_key = $2",
+            )
+            .bind(source_id)
+            .bind(event.dedupe_key.as_bytes().as_slice())
+            .execute(&mut *tx)
+            .await?;
+        }
         tx.commit().await?;
         Ok(accepted)
     }
@@ -346,7 +375,7 @@ impl InboxStore {
             &body_context(key.source_id, &key.tenant, &key.entity),
             &sealed,
         )?;
-        Ok(Some(Body(opened)))
+        Ok(Some(Body::new(opened)))
     }
 
     /// Clears the bodies of the events of items parked longer than `kept`,
@@ -615,11 +644,24 @@ impl InboxStore {
     }
 
     /// Whether an operator said that the item `key` is about the patient who has its number,
-    /// and no event about it came since: a later one can be about a third person.
+    /// and no event about it came since: a later one can be about a third person. What was said of
+    /// a message holds for the event it handed on, while no other one waits.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the query fails.
     pub(crate) async fn is_said_the_same(&self, key: &WorkKey) -> Result<bool, sqlx::Error> {
+        let is_of_its_message: Option<bool> = sqlx::query_scalar(
+            "SELECT bool_and(same_patient) FROM inbound_event \
+             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND body IS NOT NULL",
+        )
+        .bind(key.source_id)
+        .bind(&key.tenant)
+        .bind(&key.entity)
+        .fetch_one(&self.pool)
+        .await?;
+        if is_of_its_message == Some(true) {
+            return Ok(true);
+        }
         let failure = (Lane::Inbound, crate::failures::inbound_key(key));
         let said = crate::failures::same_patient::said_at(&self.pool, (failure.0, &failure.1));
         let Some(said) = said.await? else {

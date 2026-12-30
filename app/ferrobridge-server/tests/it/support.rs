@@ -92,6 +92,7 @@ fn identity_source_with(
         pseudonym_domain: String::from(domain),
         source_domains: accepted.iter().copied().map(String::from).collect(),
         pdqm,
+        offers_patient_search: true,
     };
     Arc::new(
         ferrobridge_server::config::identity_source::resolve(&section)
@@ -312,6 +313,44 @@ pub(crate) async fn served_identity_accepting(
         )),
         ..settings
     }
+}
+
+/// Returns `settings` as they are when the configuration says that the identity source offers no
+/// patient search (`offers_patient_search = false`).
+pub(crate) fn without_patient_search(
+    settings: ferrobridge_server::facade::Settings,
+) -> ferrobridge_server::facade::Settings {
+    let identity = settings.subject.identity().clone();
+    let identity = identity.offering_patient_search(false);
+    ferrobridge_server::facade::Settings {
+        subject: ferrobridge_server::identity::subject::SubjectLink::new(Arc::new(identity)),
+        ..settings
+    }
+}
+
+/// Has the identity source of `server` answer from now on, before every other answer but those of
+/// a `place` below, who has a number (ITI-78) with `status` and, when there is one, an issue `code`.
+pub(crate) async fn mount_no_search(
+    server: &MockServer,
+    (status, code): (u16, Option<&str>),
+    place: u8,
+) {
+    let answer = wiremock::ResponseTemplate::new(status);
+    let answer = match code {
+        Some(code) => answer.set_body_raw(
+            format!(
+                r#"{{"resourceType":"OperationOutcome","issue":[{{"severity":"error","code":"{code}"}}]}}"#
+            ),
+            "application/fhir+json",
+        ),
+        None => answer,
+    };
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(PDQ_PATH))
+        .respond_with(answer)
+        .with_priority(u8::MAX.saturating_sub(place))
+        .mount(server)
+        .await;
 }
 
 /// The domain the per-identifier stub identity source mints pseudonyms in.

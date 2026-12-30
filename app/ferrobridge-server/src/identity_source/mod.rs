@@ -54,6 +54,8 @@ pub struct IdentitySource {
     pdqm: PdqmClient,
     /// Whether a read of a patient asks if they were merged.
     asks_about_merges: bool,
+    /// Whether it offers ITI-78, as the configuration says.
+    offers_patient_search: bool,
     /// The domain the pseudonym is asked in.
     pseudonym_domain: TargetSystem,
     /// The domains a caller of the FHIR facade may name a patient in.
@@ -151,6 +153,7 @@ impl std::fmt::Debug for IdentitySource {
             .field("feed", &self.feed.endpoint().as_str())
             .field("demographics", &self.pdqm.endpoint().as_str())
             .field("asks_about_merges", &self.asks_about_merges)
+            .field("offers_patient_search", &self.offers_patient_search)
             .field("pseudonym_domain", &self.pseudonym_domain.as_str())
             .field("source_domains", &self.source_domains)
             .field("timeout", &self.timeout)
@@ -316,6 +319,7 @@ impl IdentitySource {
             feed,
             pdqm,
             asks_about_merges: false,
+            offers_patient_search: true,
             pseudonym_domain,
             source_domains: Arc::new(source_domains),
             timeout,
@@ -332,6 +336,28 @@ impl IdentitySource {
             asks_about_merges: asked,
             ..self
         }
+    }
+
+    /// Returns this identity source as one that offers ITI-78 when `offers` says so. The patient of
+    /// a message is compared with nobody when one that does not is asked who has a number.
+    #[must_use]
+    pub fn offering_patient_search(self, offers: bool) -> Self {
+        Self {
+            offers_patient_search: offers,
+            ..self
+        }
+    }
+
+    /// Returns the base ITI-78 is asked at.
+    #[must_use]
+    pub fn patient_search_base(&self) -> &str {
+        self.pdqm.endpoint().as_str()
+    }
+
+    /// Whether the identity source offers ITI-78, as the configuration says.
+    #[must_use]
+    pub const fn offers_patient_search(&self) -> bool {
+        self.offers_patient_search
     }
 
     /// Returns this identity source configured to cache its answers as

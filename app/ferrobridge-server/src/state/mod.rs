@@ -353,6 +353,11 @@ impl AppState {
             About::identity_store(),
             Arc::new(indicators::IdentityStore::new(facade.store_handle())),
         );
+        let identity = facade.settings().subject.identity();
+        if !identity.offers_patient_search() {
+            let about = About::patient_index(identity);
+            self = self.probed(about, Arc::new(indicators::PatientsUncompared));
+        }
         self.facade = Some(facade);
         self
     }

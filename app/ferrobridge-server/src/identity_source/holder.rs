@@ -13,16 +13,23 @@ use std::sync::OnceLock;
 use fhir_types::codec::Value;
 use fhir_types::r4::patient::Patient;
 use ihe_atna::user::OnBehalfOf;
+use ihe_iti::pdqm::error::PdqmError;
+use ihe_iti::pdqm::matches::MatchedPatient;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Meter};
+use secrecy::{ExposeSecret as _, SecretString};
 
-use super::IdentitySource;
 use super::demographics::DemographicsError;
+use super::{IdentitySource, PseudonymError};
 
 /// The messages and events whose patient differs from the patient index, by what differs: it
 /// names no patient, no number and no sender.
 static COUNTED: OnceLock<Counter<u64>> = OnceLock::new();
+
+/// The messages and events whose patient was compared with nobody, since the configuration says
+/// that the identity source does not offer ITI-78.
+static UNCOMPARED: OnceLock<Counter<u64>> = OnceLock::new();
 
 /// Counts on `meter`, from now on, the patients who differ from the patient index. A second
 /// meter of the process is left out.
@@ -35,6 +42,25 @@ pub fn count_on(meter: &Meter) {
             )
             .build()
     });
+    UNCOMPARED.get_or_init(|| {
+        meter
+            .u64_counter("ferrobridge.patient_number.uncompared")
+            .with_description(
+                "Messages and patient events whose patient was compared with nobody, since the patient index does not offer ITI-78",
+            )
+            .build()
+    });
+}
+
+/// What an identity source says when it is asked who has a number.
+#[derive(Debug)]
+pub enum WhoHas {
+    /// It answers.
+    Answered,
+    /// It does not offer the question (ITI-78).
+    NotOffered,
+    /// It refuses the question, for another reason than that.
+    Refused(DemographicsError),
 }
 
 /// How the patient of a message compares with the holder of the number.
@@ -48,6 +74,25 @@ pub enum Compared {
     OtherBirth,
     /// No given name is shared and the birth date is another one.
     Another,
+}
+
+/// What a comparison found.
+#[derive(Debug)]
+pub struct Found {
+    /// How the patient compares with the holder of the number.
+    pub compared: Compared,
+    /// For another person, the number with what is stated of both, by which the same question is
+    /// known again. It is for a digest, never to be kept or shown.
+    pub people: Option<SecretString>,
+}
+
+impl From<Compared> for Found {
+    fn from(compared: Compared) -> Self {
+        Self {
+            compared,
+            people: None,
+        }
+    }
 }
 
 /// What is stated of a patient that tells one person from another.
@@ -125,6 +170,14 @@ impl Stated {
         !self.given.is_empty() && self.birth.is_some()
     }
 
+    /// Returns this as one text, the same one whatever the order of the names.
+    fn written(&self) -> String {
+        let mut given: Vec<&str> = self.given.iter().map(String::as_str).collect();
+        given.sort_unstable();
+        let birth = self.birth.as_deref().unwrap_or_default();
+        format!("{birth}\u{1f}{}", given.join("\u{1f}"))
+    }
+
     /// Compares this with `held`, what is stated of the holder of the number.
     ///
     /// One of the two alone may be corrected: a newborn is named, and a birth date is
@@ -155,9 +208,9 @@ impl Stated {
 
     /// Compares this with each of `held`, whom the number names or named, and returns what the
     /// nearest of them says: a merged patient is still who they were.
-    fn nearest(&self, held: impl Iterator<Item = Self>) -> Compared {
+    fn nearest<'a>(&self, held: impl Iterator<Item = &'a Self>) -> Compared {
         let mut nearest = None;
-        for compared in held.map(|held| self.compared(&held)) {
+        for compared in held.map(|held| self.compared(held)) {
             if compared == Compared::Same {
                 return compared;
             }
@@ -173,21 +226,34 @@ impl IdentitySource {
     /// Asks who has the `number` and compares them with `stated`, on behalf of `on_behalf`.
     ///
     /// The identity source is not asked when `stated` cannot tell two persons apart. A
-    /// number nobody has is nobody else's.
+    /// number nobody has is nobody else's. An identity source that does not offer the question
+    /// is compared with nobody when the configuration says so, and fails otherwise.
     ///
     /// # Errors
-    /// Returns [`DemographicsError::Upstream`] when the exchange failed.
+    /// Returns [`DemographicsError::DomainUnknown`] for a number of a domain the identity source
+    /// does not know, and [`DemographicsError::Upstream`] when the exchange failed.
     pub async fn holder_compared(
         &self,
         number: &SourceIdentifier,
         stated: &Stated,
         on_behalf: &OnBehalfOf,
-    ) -> Result<Compared, DemographicsError> {
+    ) -> Result<Found, DemographicsError> {
         if !stated.tells() {
-            return Ok(Compared::Same);
+            return Ok(Compared::Same.into());
         }
-        let held = self.matching(number, on_behalf).await?;
-        let compared = stated.nearest(held.iter().map(|one| Stated::of_typed(one.patient())));
+        let held = match self.having(number, on_behalf).await {
+            Err(error) if !self.offers_patient_search && error.is_not_offered() => {
+                if let Some(counted) = UNCOMPARED.get() {
+                    counted.add(1, &[]);
+                }
+                return Ok(Compared::Same.into());
+            }
+            held => held?,
+        };
+        let held: Vec<Stated> = (held.iter())
+            .map(|one| Stated::of_typed(one.patient()))
+            .collect();
+        let compared = stated.nearest(held.iter());
         if compared != Compared::Same {
             if let Some(counted) = COUNTED.get() {
                 counted.add(1, &[KeyValue::new("differs", compared.differs())]);
@@ -198,19 +264,49 @@ impl IdentitySource {
                 "what is said of a patient differs from the patient index"
             );
         }
-        Ok(compared)
+        let people = (compared == Compared::Another).then(|| {
+            let mut held: Vec<String> = held.iter().map(Stated::written).collect();
+            held.sort_unstable();
+            let number = [number.system(), number.value().expose_secret()].map(str::to_owned);
+            let all = number.into_iter().chain([stated.written()]).chain(held);
+            SecretString::from(all.collect::<Vec<_>>().join("\u{1e}"))
+        });
+        Ok(Found { compared, people })
     }
 
-    /// Whether the identity source lets this client ask who has the number `named`, which
-    /// nothing is stored without.
+    /// Asks for everybody the `number` names or named (ITI-78), and tells an unknown domain from
+    /// an identity source that offers no such question.
+    // NOTE: PDQm 3.2.0 §2:3.78.4.1.3 Case 4 answers an unknown domain with a 404 and a `not-found`
+    // issue, as a server without the resource does; ITI-83 has an answer of its own for the domain.
+    async fn having(
+        &self,
+        number: &SourceIdentifier,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<Vec<MatchedPatient>, DemographicsError> {
+        let held = self.matching(number, on_behalf).await;
+        if let Err(DemographicsError::Upstream(error)) = &held
+            && matches!(**error, PdqmError::DomainNotRecognized)
+            && let Err(unknown @ PseudonymError::DomainUnknown { .. }) =
+                self.recorded(number, on_behalf).await
+        {
+            return Err(DemographicsError::DomainUnknown(unknown));
+        }
+        held
+    }
+
+    /// Returns what the identity source says when it is asked who has the number `named`.
     ///
     /// # Errors
     /// Returns [`DemographicsError::Upstream`] when it may answer later.
-    pub async fn says_who_has(&self, named: &SourceIdentifier) -> Result<bool, DemographicsError> {
-        match self.matching(named, &OnBehalfOf::System).await {
-            Ok(_) => Ok(true),
+    pub async fn says_who_has(
+        &self,
+        named: &SourceIdentifier,
+    ) -> Result<WhoHas, DemographicsError> {
+        match self.having(named, &OnBehalfOf::System).await {
+            Ok(_) => Ok(WhoHas::Answered),
+            Err(error) if error.is_not_offered() => Ok(WhoHas::NotOffered),
             Err(error) if error.transient() => Err(error),
-            Err(_refused) => Ok(false),
+            Err(refused) => Ok(WhoHas::Refused(refused)),
         }
     }
 }
@@ -312,7 +408,7 @@ mod tests {
                 stated(&["Anna"], "1940-01-01"),
             ]
         };
-        let compared = |given, birth| stated(&[given], birth).nearest(held().into_iter());
+        let compared = |given, birth| stated(&[given], birth).nearest(held().iter());
         assert_eq!(Compared::Same, compared("Nomen", "1900-01-01"));
         assert_eq!(Compared::Same, compared("Anna", "1940-01-01"));
         assert_eq!(Compared::OtherBirth, compared("Anna", "1941-01-01"));

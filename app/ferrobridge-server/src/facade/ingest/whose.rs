@@ -29,10 +29,11 @@ use crate::facade::patients::{Named, Patients, refused};
 use crate::identity::ehr;
 use crate::identity::person::Person;
 use crate::identity::subject::{PATIENT, Subject};
-use crate::identity_source::holder::{Compared, Stated};
+use crate::identity_source::demographics::DemographicsError;
+use crate::identity_source::holder::{Compared, Found, Stated};
 
 /// Why nothing is stored for a patient who is not the one that has the number.
-const ANOTHER_PERSON: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Check whose number it is; correct the number, or the person in the patient index, and send this again";
+const ANOTHER_PERSON: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Look whose number it is. Two persons: give the second one a number of their own, and never write them over the first one in the patient index, which mixes their records. One patient: correct the patient index first. Then send this again";
 
 /// What a message does to a composition that stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,20 +103,23 @@ pub(crate) fn another_person() -> Refused {
 ///
 /// # Errors
 ///
-/// Returns a `503` when the identity source may answer later, and a `502` when it refuses the
-/// question.
+/// Returns a `422` with [`Cause::DomainUnknown`] for a number of a domain the identity source does
+/// not know, a `503` when it may answer later, and a `502` when it refuses the question.
 pub(crate) async fn compared(
     settings: &Settings,
     patient: &Value,
     on_behalf: &OnBehalfOf,
-) -> Result<Compared, Refused> {
+) -> Result<Found, Refused> {
     let Ok(Subject::Identified(number)) = settings.subject.patient(patient) else {
-        return Ok(Compared::Same);
+        return Ok(Compared::Same.into());
     };
     let identity = settings.subject.identity();
     let stated = Stated::of(patient);
     let compared = identity.holder_compared(&number, &stated, on_behalf).await;
     compared.map_err(|error| {
+        if let DemographicsError::DomainUnknown(unknown) = &error {
+            return refused(unknown);
+        }
         let (status, kind) = if error.transient() {
             (StatusCode::SERVICE_UNAVAILABLE, IssueType::Transient)
         } else {
@@ -170,7 +174,8 @@ impl Ingest<'_> {
     /// Returns a `409` with [`Cause::AnotherPerson`], and the refusals of [`compared`].
     pub(crate) async fn about_the_holder(&self, patients: &[&Value]) -> Result<(), Refused> {
         for patient in patients {
-            if compared(self.settings, patient, &self.on_behalf).await? == Compared::Another {
+            let found = compared(self.settings, patient, &self.on_behalf).await?;
+            if found.compared == Compared::Another {
                 return Err(another_person());
             }
         }

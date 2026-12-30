@@ -34,6 +34,7 @@ use crate::failures::same_patient::NUMBER_OF_ANOTHER_PERSON;
 use crate::identity::ehr::{self, EhrError, Policy};
 use crate::identity::store::Store;
 use crate::identity_source::IdentitySource;
+use crate::identity_source::demographics::DemographicsError;
 use crate::identity_source::holder::{Compared, Stated};
 use crate::retry::Failure;
 use crate::sources::Source;
@@ -254,7 +255,7 @@ impl Apply {
         let compared = self
             .identity
             .holder_compared(local, &stated, &OnBehalfOf::System);
-        match compared.await {
+        match compared.await.map(|found| found.compared) {
             Ok(Compared::Another) if self.is_said_the_same(key).await? => Ok(()),
             Ok(Compared::Another) => Err(refused(NUMBER_OF_ANOTHER_PERSON)),
             Ok(Compared::Same | Compared::OtherName | Compared::OtherBirth) => Ok(()),
@@ -262,6 +263,8 @@ impl Apply {
                 failure: Failure::Transient,
                 reason: Cow::Borrowed("holder-unavailable"),
             }),
+            // What the feed is refused for, which the index would say next.
+            Err(DemographicsError::DomainUnknown(_)) => Err(refused("feed-refused")),
             Err(_refused) => Err(refused("holder-refused")),
         }
     }

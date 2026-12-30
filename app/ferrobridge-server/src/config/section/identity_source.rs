@@ -35,6 +35,10 @@ pub struct IdentitySource {
     /// Whether a read of a patient asks the identity source (`PDQm`) whether the
     /// patient was merged, and names the survivor.
     pub pdqm: bool,
+    /// Whether the identity source offers the patient search of ITI-78. `false` for one that
+    /// does not: what comes for a patient is then stored without a look at who has the number,
+    /// so what is sent for one person can be stored with another.
+    pub offers_patient_search: bool,
     /// The replica's cache of the pseudonyms the identity source answered,
     /// kept true by its PMIR feed; absent, every lookup asks the source.
     pub cache: Option<PseudonymCache>,
@@ -80,6 +84,7 @@ impl Default for IdentitySource {
             pseudonym_domain: String::new(),
             source_domains: Vec::new(),
             pdqm: false,
+            offers_patient_search: true,
             cache: None,
         }
     }

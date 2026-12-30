@@ -329,7 +329,9 @@ the number (IHE ITI-78) and compares the given name (PID-5) and the birth date (
 | Only the birth date is different | `AA`, stored, with a warning at PID-7 |
 | The message or the index has no given name or no birth date | `AA`, stored. Without both, nobody can say that it is another person |
 | The index does not know the number | As in [the table above](#patient-numbers-without-an-authority) |
+| The index does not know the domain of the number | `AE` at PID-3, `patient-domain-unknown`. A repeat changes nothing |
 | The index does not answer, or refuses the question | `AR`. Nothing is stored, and the sender sends it again |
+| The index does not offer the question | `AR` as well, unless you say so with [`offers_patient_search = false`](#a-patient-index-without-iti-78) |
 
 One of the two alone can be a correction: a newborn gets a name, or a birth date was
 mistyped. An initial counts as the name it begins, one shared given name is enough, and
@@ -340,12 +342,29 @@ changes the one and a relative can have both. A name given for want of one
 What to do with an entry `number-of-another-person`:
 
 1. Look whose number it is, at the department that registered the patient.
-2. **Two persons:** correct the number at the sender, or register the person who has the number
-   now in the patient index. Then have the message sent again.
-3. **One patient,** for example when a name and a birth date were both corrected: say so in the
-   failures queue first ([`POST /operator/failures/same-patient`](operator-api.md#post-operatorfailuressame-patient)),
-   then have the message sent again. The bridge keeps no refused message. What you say holds
-   for that one message. Correct the patient index too, or the next message is refused as well.
+2. **Two persons: never write the second one over the first in the patient index.** Both then count as
+   one person, the bridge sees nothing wrong any more, and everything of the second goes into the record of the first with a
+   plain `AA`. Give the second person a number of their own, and have the message sent again under that number. The number can stay only where the
+   patient index hands numbers on by period: in FerroPIX a domain of the kind `authoritative`. State the last day of the first patient
+   first, and then the first day of the second. In a `local` domain a period does not help.
+3. **One patient,** for example when a name and a birth date were both corrected: correct the patient index
+   first, and then have the message sent again. No other decision is needed. Only when the index cannot be corrected now, say
+   so in the failures queue ([`POST /operator/failures/same-patient`](operator-api.md#post-operatorfailuressame-patient)) and
+   have the message sent again. What you say holds for one message with the same number, name and birth date, also when the
+   sender makes it anew with another MSH-10 or other content. The next one is refused again until the index is corrected.
+
+**When the index already shows the second person under the number of the first, the bridge cannot see it.** That
+happens when a hospital sends its ADT straight to the patient index and a `local` domain takes the new name for
+a correction. Look at the numbers that were given to somebody else.
+
+**An unknown patient who is identified** is one patient with two names. The name type `TEMP` (PID-5.7) for the
+first registration avoids the question: a temporary name is compared with nobody. With another type, the first message with the
+real name is refused. When that is an A01, A04 or A08, say once that both are one patient and have it sent again: the
+patient index then gets the real name, and the results are taken.
+
+**One refused patient can stop the whole line of a sender.** Many interface engines stop at an `AE` and send
+nothing after it, for any patient. Set yours so that an `AE` puts the message on its error list, tells somebody and sends the next
+one, and an `AR` keeps the message and repeats it.
 
 **A registration (A28, A31) of another person is still answered `AA`,** because the bridge
 registers a patient after it answers. It does not reach the patient index: it waits in the
@@ -355,8 +374,23 @@ both are one patient, the bridge registers it. A later event about the number as
 A message that is stored already and comes again is answered as the first time, whoever has the
 number now.
 
+### A patient index without ITI-78
+
+IHE does not oblige a patient index to answer who has a number (ITI-78). Without an answer the bridge stores nothing.
+When yours does not offer the question, say so with `offers_patient_search = false` under
+[`[identity_source]`](configuration.md). The bridge then stores as 0.0.49 did, and **these patients are as unprotected as before**: a
+number that was given to somebody else leads to the record of the first patient.
+
+The setting opens nothing but an answer that the question is not offered (`404`, `405` or `501`). A missing right (`401`, `403`), a timeout and a fault
+of the index (`5xx`) still store nothing. An index that does answer is still compared. While the setting stands, readiness reports `patient-index` as
+`degraded`, the failures queue holds one entry `patient-index-without-patient-search`, the log says it at every start and the counter
+`ferrobridge.patient_number.uncompared` counts each message and registration. `ferrobridge check` says when the index does answer, and
+then the setting has to go.
+
+### What is not compared
+
 The bridge does not compare a merge (A40, A47): the hospital decides whom it merges. Over
-FHIR it compares a `Patient` that the write carries, and answers `409`. A FHIR write with a
+FHIR it compares a `Patient` that a create, an update or a transaction carries, and answers `409`. A FHIR write with a
 number alone says nothing of the person, so the bridge cannot compare it.
 
 ## A line feed after each segment
@@ -1650,6 +1684,7 @@ ERR-8.
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
 | The identity source knows no patient by the number | `AE` | `204` at PID-3 |
+| The identity source has [another person](#a-number-of-another-person) under the number | `AE` | at PID-3, and nothing is committed |
 | The patient was merged, has no record under the current number yet, and `ehr_policy` is `existing` | `AR` | `207`, and nothing is committed |
 | The registration of the patient is on its way and did not arrive within `registration_wait` | `AR` | `204` at PID-3 |
 | The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3 |

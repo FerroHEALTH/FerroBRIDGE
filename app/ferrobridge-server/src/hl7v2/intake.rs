@@ -95,6 +95,8 @@ pub struct PatientEvent {
     pub event: Event,
     /// The record the worker applies.
     pub patient: Value,
+    /// Whether an operator said of its message that the patient is the one who has the number.
+    pub is_said_the_same: bool,
 }
 
 /// What a message says of one detail of its patient.
@@ -118,7 +120,7 @@ impl PatientEvent {
     /// Returns the record as the body its event carries.
     #[must_use]
     pub fn body(&self) -> Body {
-        Body::new(written(&self.patient))
+        Body::new(written(&self.patient)).said_the_same(self.is_said_the_same)
     }
 
     /// Returns what `message` says of the detail its `fields` hold, and this record
@@ -237,6 +239,7 @@ pub fn events(
         },
         tenant,
         patient,
+        is_said_the_same: false,
     };
     match trigger {
         Trigger::Upsert | Trigger::Death => {

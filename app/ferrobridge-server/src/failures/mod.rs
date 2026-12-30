@@ -14,6 +14,7 @@
 
 pub mod queue;
 pub(crate) mod same_patient;
+pub mod uncompared;
 pub mod words;
 
 use std::collections::BTreeSet;

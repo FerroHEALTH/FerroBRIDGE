@@ -46,6 +46,10 @@ pub struct Tally {
     /// The places of what is kept as text beside a vaccination, each with that of
     /// its RXA.
     pub beside: Vec<(usize, Location)>,
+    /// The digest of the two people that share its number, when its patient is another person.
+    pub people: Option<String>,
+    /// The key of the refused message by which an operator said that both are one patient.
+    pub said: Option<String>,
     /// The places of the amounts that are not known, and of the units beside them.
     pub unknown_amounts: Vec<Location>,
     /// The date (RXA-3) of each vaccination told from history that cannot be, which

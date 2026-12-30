@@ -28,7 +28,9 @@ use openehr_its::rest::generated::ehr::client::EhrGetBySubjectOutcome;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use crate::facade::{EHR_ID, client};
-use crate::support::{PIX_PATH, identity_source_accepting, mount_nobody, pseudonym_answer};
+use crate::support::{
+    PIX_PATH, identity_source_accepting, mount_no_search, mount_nobody, pseudonym_answer,
+};
 
 /// The domain the stub identity source answers pseudonyms in.
 const DOMAIN: &str = "urn:oid:2.999.9";
@@ -179,8 +181,16 @@ impl Upstreams {
 
     /// Returns the handler over `resolve`.
     pub(crate) fn handler(&self, resolve: Arc<dyn Resolve>) -> Apply {
+        self.handler_over(resolve, true)
+    }
+
+    /// Returns the handler over `resolve` and an identity source that offers a patient search when
+    /// `offers` says so.
+    fn handler_over(&self, resolve: Arc<dyn Resolve>, offers: bool) -> Apply {
         let identity =
             identity_source_accepting(&format!("{}/pix", self.cdr.uri()), DOMAIN, &[LOCAL]);
+        let identity = Arc::unwrap_or_clone(identity).offering_patient_search(offers);
+        let identity = Arc::new(identity);
         let store: Arc<dyn Store> = crate::facade::handle(&self.store);
         Apply::new(resolve, identity, client(&self.cdr), store)
     }
@@ -517,6 +527,40 @@ async fn a_refused_feed_parks_before_any_pseudonym() -> Result<(), Box<dyn Error
 }
 
 #[tokio::test]
+async fn a_registration_waits_for_an_index_that_does_not_say_who_has_the_number()
+-> Result<(), Box<dyn Error>> {
+    // No specification governs this: our own design. Without an answer an update could replace
+    // another patient, unless the configuration says that the index offers no patient search.
+    let answers = [
+        ((404, None), "holder-refused", None),
+        ((405, None), "holder-refused", None),
+        ((501, None), "holder-refused", None),
+        ((401, None), "holder-refused", Some("holder-refused")),
+        ((403, None), "holder-refused", Some("holder-refused")),
+        (
+            (503, None),
+            "holder-unavailable",
+            Some("holder-unavailable"),
+        ),
+    ];
+    for (answer, closed, said) in answers {
+        for (offers, expected) in [(true, Some(closed)), (false, said)] {
+            let upstreams = Upstreams::start().await;
+            mount_no_search(&upstreams.cdr, answer, 250).await;
+            let handler = upstreams.handler_over(Arc::new(Holding), offers);
+            let applied = handler
+                .apply(&source(), &item("local-0001", Change::Upsert))
+                .await;
+            let failed = applied.err().map(|failed| failed.reason);
+            assert_eq!(expected, failed.as_deref(), "{answer:?}, offers {offers}");
+            let fed = upstreams.count("PUT", FEED_PATH).await;
+            assert_eq!(usize::from(expected.is_none()), fed, "{answer:?}");
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_unavailable_identity_source_runs_the_feed_again() -> Result<(), Box<dyn Error>> {
     let upstreams = Upstreams::feeding(503).await;
     let handler = upstreams.handler(Arc::new(Holding));
@@ -610,6 +654,8 @@ fn kinds(records: &[serde_json::Value]) -> Vec<Kind> {
 async fn each_feed_and_ehr_create_is_recorded_in_the_outbox() -> Result<(), Box<dyn Error>> {
     // #2048: the system's import record and the BALP ITI-104 Source record of the
     // feed, the ITI-83 Consumer record of the query and the record of the EHR create.
+    // PDQm 3.2.0 §2:3.78.5.1 asks the Consumer for a record of each ITI-78 query as well: who
+    // has the number is asked before each feed (#3811).
     let Some(state) = crate::audit::state().await? else {
         return Ok(());
     };
@@ -626,8 +672,8 @@ async fn each_feed_and_ehr_create_is_recorded_in_the_outbox() -> Result<(), Box<
         .apply(&source(), &item("local-0001", Change::Upsert))
         .await
         .map_err(|failed| failed.reason)?;
-    let first = kinds(&crate::audit::records(&arr, 4).await?);
-    assert_eq!(4, first.len(), "{first:?}");
+    let first = kinds(&crate::audit::records(&arr, 5).await?);
+    assert_eq!(5, first.len(), "{first:?}");
     let count = |found: &dyn Fn(&Kind) -> bool| first.iter().filter(|kind| found(kind)).count();
     let names = |kind: &Kind, code: &str| kind.1.iter().any(|subtype| subtype == code);
     assert_eq!(
@@ -647,6 +693,11 @@ async fn each_feed_and_ehr_create_is_recorded_in_the_outbox() -> Result<(), Box<
     );
     assert_eq!(
         1,
+        count(&|kind| names(kind, "ITI-78")),
+        "the question who has the number: {first:?}"
+    );
+    assert_eq!(
+        1,
         count(&|kind| kind.0 == "rest" && kind.1 == ["create"]),
         "the EHR create: {first:?}"
     );
@@ -654,9 +705,9 @@ async fn each_feed_and_ehr_create_is_recorded_in_the_outbox() -> Result<(), Box<
         .apply(&source(), &item("local-0001", Change::Upsert))
         .await
         .map_err(|failed| failed.reason)?;
-    let second = crate::audit::records(&arr, 7).await?;
+    let second = crate::audit::records(&arr, 9).await?;
     assert_eq!(
-        7,
+        9,
         second.len(),
         "an EHR found again is no create: {second:?}"
     );

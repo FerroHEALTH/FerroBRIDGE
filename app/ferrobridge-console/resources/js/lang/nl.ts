@@ -379,7 +379,7 @@ export const nl: ConsoleMessages = {
         },
         samePatient: {
             title: () => 'Zijn beiden één patiënt?',
-            line: 'De voornaam en de geboortedatum verschillen allebei van de patiëntenindex. Zeg dit alleen als je hebt nagekeken van wie het nummer is: wat wordt verstuurd komt in het dossier van die patiënt.',
+            line: 'De voornaam en de geboortedatum verschillen allebei van de patiëntenindex. Zeg dit alleen als je hebt nagekeken van wie het nummer is: wat wordt verstuurd komt in het dossier van die patiënt. Bij een registratie toont de patiëntenindex daarna deze naam en geboortedatum in plaats van wat er nu staat.',
             confirm: 'Eén patiënt',
         },
         assigning: {
@@ -401,9 +401,9 @@ export const nl: ConsoleMessages = {
         another: {
             same: 'Eén patiënt',
             message:
-                'Kijk van wie het nummer is. Twee personen: verbeter het nummer bij de afzender, of de persoon in de patiëntenindex. Eén patiënt: zeg dat eerst hier. Laat het bericht daarna opnieuw versturen.',
+                'Kijk van wie het nummer is. Twee personen: geef de tweede een eigen nummer, en schrijf die nooit over de eerste heen in de patiëntenindex. Eén patiënt: verbeter eerst de patiëntenindex, en zeg het alleen hier als dat nu niet kan. Laat het bericht daarna opnieuw versturen.',
             registration:
-                'Kijk van wie het nummer is. Eén patiënt: zeg dat hier, dan registreert de bridge de patiënt. Twee personen: verbeter het nummer bij de bron, of de persoon in de patiëntenindex, en probeer opnieuw.',
+                'Kijk van wie het nummer is. Eén patiënt: zeg dat hier, dan registreert de bridge deze naam en geboortedatum. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit. Schrijf die nooit over de eerste heen in de patiëntenindex.',
         },
         tries: (count: number) => (count === 1 ? '1 poging' : `${count} pogingen`),
         assignedTo: (name: string) => `Toegewezen aan ${name}`,
@@ -519,6 +519,7 @@ export const nl: ConsoleMessages = {
             'hl7v2-listener': 'HL7 v2-afzenders',
             terminology: 'Terminologieserver',
             'identity-store': 'Identiteitsopslag',
+            'patient-index': 'Patiëntenindex',
             'omop-database': 'OMOP-database',
             'state-store': 'Statusopslag',
         },
@@ -528,6 +529,7 @@ export const nl: ConsoleMessages = {
             'hl7v2-listener': 'Neemt HL7 v2-berichten van hun afzenders aan over MLLP.',
             terminology: 'Zoekt codes en eenheden op voor de FHIR-facade en de OMOP-ETL.',
             'identity-store': 'Koppelt de patiënten van de facade aan de EHR’s van de CDR.',
+            'patient-index': 'Zegt wie een patiënt is. Deze zegt niet wie een nummer heeft, dus er wordt geen patiënt vergeleken.',
             'omop-database': 'De OMOP CDM-database waarin de ETL schrijft.',
             'state-store':
                 'Bewaart de eigen status van de bridge: de foutenwachtrij, de runs en de identiteitskoppeling.',

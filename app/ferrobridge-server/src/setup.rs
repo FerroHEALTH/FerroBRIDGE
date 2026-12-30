@@ -24,6 +24,7 @@ use crate::config::Settings;
 use crate::connections::About;
 use crate::hl7v2::tables::{Tables, TablesError};
 use crate::identity_source::demographics::DemographicsError;
+use crate::identity_source::holder::WhoHas;
 use crate::identity_source::{IdentitySource, PseudonymError};
 use crate::mappings::shipped::holds::Fault;
 use crate::mappings::shipped::provision::Keeper;
@@ -293,22 +294,41 @@ async fn ask(source: &IdentitySource, domain: &str, part: &'static str, report: 
 }
 
 /// Asks the patient index who has `named`, a number nobody has in `domain` (ITI-78): without an
-/// answer to that question nothing is written, since nobody can say whose a number is.
+/// answer to that question nothing is written, since nobody can say whose a number is, unless the
+/// configuration says that the index does not offer it.
 async fn demographics(
     source: &IdentitySource,
     (named, domain): (&SourceIdentifier, &str),
     part: &'static str,
     report: &mut Report,
 ) {
-    match source.demographics(named, &OnBehalfOf::System).await {
-        Ok(_) | Err(DemographicsError::NotOne { .. }) => {
+    let refused = |report: &mut Report, error: &DemographicsError| {
+        report.missing(
+            part,
+            format!("it does not say who has a number, so no message is stored: {}", chain(error)),
+            "give the client of [identity_source] the right to search patients in the patient index (IHE ITI-78, `GET Patient`)",
+        );
+    };
+    match (source.says_who_has(named).await, source.offers_patient_search()) {
+        (Ok(WhoHas::Answered), true) => {
             report.good(part, format!("it says who has a number of the domain {domain}"));
         }
-        Err(error) => report.missing(
+        (Ok(WhoHas::Answered), false) => report.missing(
             part,
-            format!("it does not say who has a number, so no message is stored: {}", chain(&error)),
-            "give the client of [identity_source] the right to search patients in the patient index (IHE ITI-78, `GET Patient`)",
+            "it says who has a number (IHE ITI-78), and [identity_source] offers_patient_search says that it does not",
+            "remove offers_patient_search from [identity_source], so a number of another person is always refused",
         ),
+        (Ok(WhoHas::NotOffered), true) => report.missing(
+            part,
+            "it does not offer the question who has a number (IHE ITI-78), so no message is stored",
+            "check the address in [identity_source] and its patient search; when the patient index has none, say so with offers_patient_search = false, and read in the book what is not protected then",
+        ),
+        (Ok(WhoHas::NotOffered), false) => report.note(
+            part,
+            "it does not offer the question who has a number (IHE ITI-78), as [identity_source] offers_patient_search says: no patient is compared with the patient index",
+            "never give the number of one patient to another; a patient index that offers ITI-78 lets the bridge refuse such a message",
+        ),
+        (Ok(WhoHas::Refused(error)) | Err(error), _) => refused(report, &error),
     }
 }
 

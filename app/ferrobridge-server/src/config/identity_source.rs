@@ -27,8 +27,8 @@ use ihe_iti::pmir::subscription::{Criteria, SubscriptionRequest};
 ///
 /// # Errors
 /// Returns [`Error::Missing`], [`Error::IdentityDomain`],
-/// [`Error::Duplicate`], [`Error::Client`] or [`Error::FetchBase`], each
-/// naming the key at fault.
+/// [`Error::Duplicate`], [`Error::NoPatientSearch`], [`Error::Client`] or
+/// [`Error::FetchBase`], each naming the key at fault.
 pub fn resolve(section: &Section) -> Result<IdentitySource, Error> {
     if section.pseudonym_domain.is_empty() {
         return Err(Error::Missing {
@@ -64,6 +64,9 @@ pub fn resolve(section: &Section) -> Result<IdentitySource, Error> {
             });
         }
     }
+    if section.pdqm && !section.offers_patient_search {
+        return Err(Error::NoPatientSearch);
+    }
     let client = OutboundClient::build(&section.endpoint, "identity_source.endpoint", &ServerTls)
         .map_err(|source| Error::Client {
         upstream: "identity_source",
@@ -94,7 +97,8 @@ pub fn resolve(section: &Section) -> Result<IdentitySource, Error> {
         section.endpoint.timeout.into(),
     )
     .with_cache_settings(cache)
-    .naming_merges(section.pdqm))
+    .naming_merges(section.pdqm)
+    .offering_patient_search(section.offers_patient_search))
 }
 
 /// Returns what `cache` configures over the identity source's `client`.

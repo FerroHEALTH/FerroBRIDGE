@@ -821,6 +821,16 @@ impl Running {
     /// Starts another replica: a face over the same CDR and state store, with
     /// the mappings of `directory` and claims of its own.
     async fn replica(&self, wiring: Wiring, directory: &Path) -> Result<Serving, Box<dyn Error>> {
+        let settings = self.facade.settings().clone();
+        self.replica_of((settings, directory), wiring).await
+    }
+
+    /// Starts another replica as [`Self::replica`] does, whose facade runs with `settings`.
+    async fn replica_of(
+        &self,
+        (settings, directory): (ferrobridge_server::facade::Settings, &Path),
+        wiring: Wiring,
+    ) -> Result<Serving, Box<dyn Error>> {
         let set = programs::read_set(directory)?;
         let sets = std::slice::from_ref(&set);
         let templates = programs::fetch_templates(sets, &client(&self.cdr), None).await?;
@@ -828,7 +838,7 @@ impl Running {
             programs::compile_sets(sets, &templates)?,
             self.facade.store_handle(),
             self.facade.client().clone(),
-            self.facade.settings().clone(),
+            settings,
         );
         Serving::start_routed(Arc::new(facade), wiring, None).await
     }
