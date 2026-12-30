@@ -613,7 +613,8 @@ export const nl: ConsoleMessages = {
             'hl7v2-listener': 'Neemt HL7 v2-berichten van hun afzenders aan over MLLP.',
             terminology: 'Zoekt codes en eenheden op voor de FHIR-facade en de OMOP-ETL.',
             'identity-store': 'Koppelt de patiënten van de facade aan de EHR’s van de CDR.',
-            'patient-index': 'Zegt wie een patiënt is. Deze zegt niet wie een nummer heeft, dus er wordt geen patiënt vergeleken.',
+            'patient-index':
+                'Zegt wie een patiënt is. Deze zegt niet wie een nummer heeft, dus er wordt geen patiënt vergeleken.',
             'omop-database': 'De OMOP CDM-database waarin de ETL schrijft.',
             'state-store':
                 'Bewaart de eigen status van de bridge: de foutenwachtrij, de runs en de identiteitskoppeling.',

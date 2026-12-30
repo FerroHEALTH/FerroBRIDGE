@@ -606,7 +606,8 @@ export const en = {
             'hl7v2-listener': 'Takes HL7 v2 messages from their senders over MLLP.',
             terminology: 'Looks up codes and unit concepts for the FHIR facade and the OMOP ETL.',
             'identity-store': 'Maps the facade’s patients to the CDR’s EHRs.',
-            'patient-index': 'Says who a patient is. This one does not say who has a number, so no patient is compared.',
+            'patient-index':
+                'Says who a patient is. This one does not say who has a number, so no patient is compared.',
             'omop-database': 'The OMOP CDM database the ETL writes.',
             'state-store': 'Keeps the bridge’s own state: the failures queue, the runs and the identity map.',
         },
