@@ -19,6 +19,7 @@ use openehr_mapping_core::composition::RmPosition;
 use openehr_mapping_core::index::ResolvedNode;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::FlatId;
+use openehr_mapping_core::template::PathError;
 use openehr_rm::v1_2::model;
 use openehr_sdt::flat::path::FlatKey;
 use openehr_sdt::flat::path::Segment;
@@ -29,6 +30,7 @@ use crate::engine::outcome::Warning;
 use crate::resolve::derive;
 use crate::resolve::program::Program;
 use crate::resolve::program::root::Root;
+use crate::resolve::versions::is_later;
 
 use crate::engine::traverse::error::EngineError;
 use crate::engine::traverse::others::Others;
@@ -42,6 +44,9 @@ const CONTENT_ATTRIBUTES: &[&str] = &["timing", "expiry_time"];
 /// The FLAT attribute of an element that has no value and says why
 /// (`ELEMENT.null_flavour`).
 const NOT_KNOWN: &str = "_null_flavour";
+
+/// Where a composition names its template.
+const TEMPLATE_ID: &str = "/archetype_details/template_id/value";
 
 /// One instance of a template node: its flat id and the 1-based position of
 /// each repeating node down to it.
@@ -109,6 +114,8 @@ pub(super) fn instance_of(flat_id: &FlatId, positions: &[RmPosition]) -> Instanc
 /// `subject`, are never declared. Nothing of an entry in `others` is declared
 /// either: the entry is named as a whole.
 ///
+/// What only a later version of the template has a place for follows them ([`of_a_later_version`]).
+///
 /// # Errors
 ///
 /// [`EngineError::Template`] when the template cannot flatten the
@@ -130,7 +137,8 @@ pub(super) fn unread(
         }
     };
     let flat = index.flatten(composition).map_err(refuse(""))?;
-    let root = root.node().map(|root| format!("{}/", root.as_str()));
+    let start = root.node();
+    let root = start.map(|root| format!("{}/", root.as_str()));
     let pinned: Vec<u32> = instance.iter().map(|position| position.get()).collect();
     let mut seen: BTreeSet<Instance> = BTreeSet::new();
     // NOTE: the FLAT map keeps its keys in the order `serde_json` gives it, so the order
@@ -191,7 +199,46 @@ pub(super) fn unread(
         ));
     }
     warnings.sort_by(|(left, _), (right, _)| left.cmp(right));
-    Ok(warnings.into_iter().map(|(_, warning)| warning).collect())
+    let mut warnings: Vec<Warning> = warnings.into_iter().map(|(_, warning)| warning).collect();
+    warnings.extend(of_a_later_version(start, index, composition, instance).map_err(refuse(""))?);
+    Ok(warnings)
+}
+
+/// Returns a warning for each node of `composition` that only a later version of the template of
+/// `index` has a place for, when it stands under one.
+///
+/// They are those below the entry `start` at `instance`, and each entry or section of the
+/// composition, which no resource of this template gives.
+fn of_a_later_version(
+    start: Option<&FlatId>,
+    index: &WebTemplateIndex,
+    composition: &CanonicalComposition,
+    instance: &[RmPosition],
+) -> Result<Vec<Warning>, PathError> {
+    let stated = composition.value().pointer(TEMPLATE_ID);
+    let stated = stated.and_then(|id| id.as_str());
+    if !stated.is_some_and(|stated| is_later(stated, index.template_id())) {
+        return Ok(Vec::new());
+    }
+    let entry = match start {
+        Some(start) => index.entry_pointer(composition, index.node_by_flat_id(start)?, instance)?,
+        None => Some(String::new()),
+    };
+    let is_here = |pointer: &str| {
+        (entry.as_deref()).is_some_and(|entry| {
+            (pointer.strip_prefix(entry)).is_some_and(|below| below.starts_with('/'))
+        })
+    };
+    let is_whole = |id: &str| id.starts_with("openEHR-") && !id.contains("-CLUSTER.");
+    let more = index.unplaced(composition).into_iter();
+    let more = more.filter(|one| is_here(one.pointer()) || is_whole(one.node_id()));
+    Ok(more
+        .map(|one| {
+            let node = one.node_id().to_owned();
+            let at = Location::default().with_openehr(one.path());
+            Warning::new(Loss::Unread { node }, at)
+        })
+        .collect())
 }
 
 /// Returns the node instance a FLAT key names, when it lies below `root` at

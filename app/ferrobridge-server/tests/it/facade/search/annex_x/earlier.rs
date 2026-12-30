@@ -460,3 +460,51 @@ async fn a_record_of_a_newer_release_is_read_and_never_written() -> Result<(), B
     assert_eq!(StatusCode::OK, status, "{body}");
     never_written(&harness, (&path, "v1.2.0")).await
 }
+
+#[tokio::test]
+async fn what_only_a_later_version_holds_is_named_by_its_place() -> Result<(), Box<dyn Error>> {
+    let group = group_named("EHDSCondition")?;
+    let harness = annex_x().await?;
+    let composition = composition_of(&harness, &group).to_string();
+    let mut later: Value = serde_json::from_str(&under(&composition, "v1.2.0"))?;
+    let entry = super::node_of(&later, group.archetype).ok_or("the diagnosis")?;
+    let mut added = entry.clone();
+    let items = added
+        .pointer_mut("/data/items")
+        .and_then(Value::as_array_mut);
+    items.ok_or("the items")?.push(serde_json::json!({
+        "_type": "ELEMENT",
+        "archetype_node_id": "at0999",
+        "name": { "_type": "DV_TEXT", "value": "Synthetic addition" },
+        "value": { "_type": "DV_TEXT", "value": "synthetic-value-of-a-later-version" }
+    }));
+    let text = later
+        .to_string()
+        .replace(&entry.to_string(), &added.to_string());
+    later = serde_json::from_str(&text)?;
+    mount_rows(&harness.cdr, &[entry_row(&later, group.archetype)?]).await;
+    mount_read(&harness.cdr, VERSION_ONE, &later).await;
+    mount_version_read(&harness.cdr, VERSION_ONE, &later).await;
+
+    let (status, body) = get(&harness, &format!("Condition?patient={SUBJECT}")).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let found = matches(&body);
+    let found = &found.first().ok_or("one is found")?["resource"];
+    let path = format!("Condition/{}", found["id"].as_str().ok_or("an id")?);
+    let mut answers = vec![(String::from("search"), (*found).clone())];
+    for path in [path.clone(), format!("{path}/_history/1")] {
+        let (status, body) = get(&harness, &path).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        answers.push((path, body));
+    }
+    for (name, resource) in answers {
+        let tag = &resource["meta"]["tag"][0];
+        assert_eq!("SUBSETTED", tag["code"], "{name}: {resource}");
+        let place = tag["extension"][0]["valueString"]
+            .as_str()
+            .ok_or("a place")?;
+        assert!(place.ends_with("/items[at0999]"), "{name}: {place}");
+        assert!(!resource.to_string().contains("synthetic-value"), "{name}");
+    }
+    Ok(())
+}

@@ -10,8 +10,8 @@
 //! that "prevents data created by the previous release of the artefact
 //! validating against the new version" is breaking and gets a major one
 //! (§4.4.2). So a mapping over one minor version reads the records of every
-//! other with the same major version. What only a later version holds, a
-//! mapping over an earlier one reads past without a word, so nothing is written over such a record.
+//! other with the same major version. What only a later version holds, a read
+//! by a mapping over an earlier one names, and nothing is written over such a record.
 
 /// The earlier versions of each shipped OPT 1.4 template, after the present one.
 ///
