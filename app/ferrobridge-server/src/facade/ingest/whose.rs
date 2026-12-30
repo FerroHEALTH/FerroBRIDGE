@@ -30,7 +30,7 @@ use crate::identity::ehr;
 use crate::identity::person::Person;
 use crate::identity::subject::{PATIENT, Subject};
 use crate::identity_source::demographics::DemographicsError;
-use crate::identity_source::holder::{Compared, Found, Stated};
+use crate::identity_source::holder::{Compared, Found, Held, Stated};
 
 /// Why nothing is stored for a patient who is not the one that has the number.
 const ANOTHER_PERSON: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Look whose number it is. Two persons: give the second one a number of their own, and never write them over the first one in the patient index, which mixes their records. One patient: correct the patient index first. Then send this again";
@@ -97,9 +97,41 @@ pub(crate) fn another_person() -> Refused {
     .with_cause(Cause::AnotherPerson)
 }
 
+/// What the identity source said of a number before the patient of it was read whole.
+pub(crate) struct Ahead {
+    /// The number.
+    number: SourceIdentifier,
+    /// Who has it.
+    held: Result<Held, DemographicsError>,
+}
+
+/// Asks the identity source of `settings` on behalf of `on_behalf` who has the number of
+/// `patient`, a FHIR `Patient` whose table values may be missing, `None` when nothing is to be
+/// asked yet.
+pub(crate) async fn asked_ahead(
+    settings: &Settings,
+    patient: &Value,
+    on_behalf: &OnBehalfOf,
+) -> Option<Ahead> {
+    let Ok(Subject::Identified(number)) = settings.subject.patient(patient) else {
+        return None;
+    };
+    let identity = settings.subject.identity();
+    let stated = Stated::of(patient);
+    if !stated.tells() || identity.is_confirmed(&number, &stated) {
+        return None;
+    }
+    // The pseudonym is a read that a write needs next, so both questions are asked at once.
+    let (held, ()) = tokio::join!(
+        identity.held(&number, on_behalf),
+        identity.look_ahead(&number, on_behalf),
+    );
+    Some(Ahead { number, held })
+}
+
 /// Compares `patient`, a FHIR `Patient`, with the one who has their number at the identity
-/// source of `settings`, asked on behalf of `on_behalf`. One without a number is compared with
-/// nobody.
+/// source of `settings`, asked on behalf of `on_behalf`, or `ahead` of this for the same number.
+/// One without a number is compared with nobody.
 ///
 /// # Errors
 ///
@@ -107,7 +139,7 @@ pub(crate) fn another_person() -> Refused {
 /// not know, a `503` when it may answer later, and a `502` when it refuses the question.
 pub(crate) async fn compared(
     settings: &Settings,
-    patient: &Value,
+    (patient, ahead): (&Value, Option<Ahead>),
     on_behalf: &OnBehalfOf,
 ) -> Result<Found, Refused> {
     let Ok(Subject::Identified(number)) = settings.subject.patient(patient) else {
@@ -118,11 +150,22 @@ pub(crate) async fn compared(
     if identity.is_confirmed(&number, &stated) {
         return Ok(Compared::Same.into());
     }
-    // The pseudonym is a read that a write needs next, so both questions are asked at once.
-    let (compared, ()) = tokio::join!(
-        identity.holder_compared(&number, &stated, on_behalf),
-        identity.look_ahead(&number, on_behalf),
-    );
+    let is_of = |ahead: &Ahead| {
+        ahead.number.system() == number.system()
+            && ahead.number.value().expose_secret() == number.value().expose_secret()
+    };
+    let compared = if let Some(ahead) = ahead.filter(is_of) {
+        match ahead.held {
+            Ok(held) => Ok(identity.judged((&number, &stated), held).await),
+            Err(error) => Err(error),
+        }
+    } else {
+        let (compared, ()) = tokio::join!(
+            identity.holder_compared(&number, &stated, on_behalf),
+            identity.look_ahead(&number, on_behalf),
+        );
+        compared
+    };
     compared.map_err(|error| {
         if let DemographicsError::DomainUnknown(unknown) = &error {
             return refused(unknown);
@@ -181,7 +224,7 @@ impl Ingest<'_> {
     /// Returns a `409` with [`Cause::AnotherPerson`], and the refusals of [`compared`].
     pub(crate) async fn about_the_holder(&self, patients: &[&Value]) -> Result<(), Refused> {
         for patient in patients {
-            let found = compared(self.settings, patient, &self.on_behalf).await?;
+            let found = compared(self.settings, (patient, None), &self.on_behalf).await?;
             if found.compared == Compared::Another {
                 return Err(another_person());
             }

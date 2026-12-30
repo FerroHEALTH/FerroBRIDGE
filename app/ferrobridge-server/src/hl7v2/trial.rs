@@ -126,7 +126,7 @@ impl Face {
         if !self.translates().await {
             return Ok(Some(Settled::TableMaps));
         }
-        let guided = match self.guided(inbound, routed.mllp()).await {
+        let guided = match self.guided(inbound, (routed.mllp(), Run::Trial)).await {
             Ok(guided) => guided,
             Err(settled) => return Ok(Some(settled)),
         };

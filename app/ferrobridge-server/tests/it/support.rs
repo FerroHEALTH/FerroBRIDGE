@@ -226,6 +226,50 @@ async fn mount_no_other(server: &MockServer, domain: &str, priority: u8) {
         .await;
 }
 
+/// Holds `store` to what it says of the earlier deliveries of the entries of one message.
+pub(crate) async fn is_told_how_far_entries_came(
+    store: &dyn ferrobridge_server::identity::store::Store,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use ferrobridge_server::identity::ExternalResourceId;
+    use ferrobridge_server::identity::record::{
+        CommittedSource, ConsumedSource, Delivered, SourceVersion,
+    };
+    let entry = |version: &str| {
+        let id = ExternalResourceId::new("sender-1")?;
+        Ok::<_, Box<dyn std::error::Error>>(SourceVersion::new(
+            "message:ORU",
+            id,
+            Some(version.to_owned()),
+        ))
+    };
+    let of = |is_bound, is_unfinished| Delivered {
+        is_bound,
+        is_unfinished,
+    };
+    let (new, sent, bound) = (entry("entry-0")?, entry("entry-1")?, entry("entry-2")?);
+    let ehr_id = String::from("bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f11");
+    let committed = CommittedSource {
+        ehr_id: ehr_id.clone(),
+        contribution_uid: String::from("contribution-1"),
+    };
+    store.record_committed(&sent, &committed).await?;
+    store.record_committed(&bound, &committed).await?;
+    let consumed = ConsumedSource {
+        ehr_id,
+        versioned_object_uid: String::from("uid-1"),
+        internal_id: String::from("abc"),
+        context: String::from("c"),
+    };
+    store.record_consumed(&bound, &consumed).await?;
+    let entries = [new, sent, bound];
+    assert_eq!(of(false, false), store.delivered(&[]).await?);
+    assert_eq!(of(false, false), store.delivered(&entries[..1]).await?);
+    assert_eq!(of(false, true), store.delivered(&entries[..2]).await?);
+    assert_eq!(of(true, false), store.delivered(&entries[2..]).await?);
+    assert_eq!(of(true, true), store.delivered(&entries).await?);
+    Ok(())
+}
+
 /// The path of the stub identity source's patient search (ITI-78).
 pub(crate) const PDQ_PATH: &str = "/pix/Patient/_search";
 

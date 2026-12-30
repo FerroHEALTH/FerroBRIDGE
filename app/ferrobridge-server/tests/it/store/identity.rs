@@ -52,6 +52,16 @@ fn binding(uid: &str) -> CompositionBinding {
 }
 
 #[tokio::test]
+async fn how_far_the_entries_of_a_message_came_is_read_at_once() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = StateStore::open(&super::open_sealed(postgres.url(), super::KEY_B).await?).await?;
+    crate::support::is_told_how_far_entries_came(&store).await
+}
+
+#[tokio::test]
 async fn two_replicas_recording_one_binding_agree_on_one_winner() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());

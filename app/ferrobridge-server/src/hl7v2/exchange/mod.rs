@@ -22,6 +22,7 @@ use fhirconnect::engine::origin::{ItemId, MessageControlId, SourceItem};
 use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
+use crate::facade::ingest::whose::Ahead;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::Settled;
@@ -396,11 +397,7 @@ impl Face {
                 reply,
                 open,
                 is_listed: settled.disputed().is_some_and(Disputed::is_listed),
-                settled: brought
-                    .iter()
-                    .filter(|_| is_taken)
-                    .cloned()
-                    .collect(),
+                settled: brought.iter().filter(|_| is_taken).cloned().collect(),
                 used: of_another.map(|said| said.record_key.clone()),
                 patient: tally.patient.clone(),
                 people: tally.people.clone(),
@@ -426,7 +423,7 @@ impl Face {
         let mut tally = Tally::default();
         let inbound = &*unitless::read(undated::read(inbound, mllp, &mut tally), mllp);
         let message = inbound.parsed().message();
-        let guided = match self.guided(inbound, mllp).await {
+        let guided = match self.guided(inbound, (mllp, Run::Delivery)).await {
             Ok(guided) => guided,
             Err(settled) => return (settled, tally),
         };
@@ -523,7 +520,7 @@ impl Face {
     pub(super) async fn ready(
         &self,
         inbound: &Inbound,
-        (control, mapped): (MessageControlId, Mapped),
+        (control, mapped, ahead): (MessageControlId, Mapped, Option<Ahead>),
         (routed, run, client): (&Routed, Run, &crate::cdr::CdrClient),
         tally: &mut Tally,
     ) -> Result<(Ready, Option<stored::Due>), Settled> {
@@ -538,7 +535,8 @@ impl Face {
         let key = repeat::key_of(message, named, &routed.route, self.facade.store())
             .map_err(|_control_character| Settled::Unkeyed)?;
         let brought = (message, &checked.bundle, &key);
-        let is_said_the_same = self.is_admitted(brought, (routed, run), tally).await?;
+        let asked = (routed, run, ahead);
+        let is_said_the_same = self.is_admitted(brought, asked, tally).await?;
         let patient = self
             .store_patient(
                 message,

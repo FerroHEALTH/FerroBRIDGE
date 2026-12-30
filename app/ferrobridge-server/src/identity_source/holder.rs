@@ -259,6 +259,20 @@ fn compared_with(stated: &Stated, held: &[Named]) -> Compared {
     stated.nearest(held.iter().filter(counts).map(|one| &one.stated))
 }
 
+/// Whom the identity source names for a number.
+pub struct Held {
+    /// The changes of the cache counted before it was asked.
+    changes: Option<u64>,
+    /// Everybody it names, `None` when it does not offer the question.
+    named: Option<Vec<Named>>,
+}
+
+impl std::fmt::Debug for Held {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Held").finish_non_exhaustive()
+    }
+}
+
 impl IdentitySource {
     /// Asks who has the `number` and compares them with `stated`, on behalf of `on_behalf`.
     ///
@@ -278,17 +292,44 @@ impl IdentitySource {
         if !stated.tells() {
             return Ok(Compared::Same.into());
         }
+        let held = self.held(number, on_behalf).await?;
+        Ok(self.judged((number, stated), held).await)
+    }
+
+    /// Asks who has the `number`, on behalf of `on_behalf`, for [`IdentitySource::judged`].
+    ///
+    /// # Errors
+    /// Returns the errors of [`IdentitySource::holder_compared`].
+    pub async fn held(
+        &self,
+        number: &SourceIdentifier,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<Held, DemographicsError> {
         let changes = self.cache.as_ref().map(PseudonymCache::changes);
-        let held = match self.having(number, on_behalf).await {
-            Err(error) if !self.offers_patient_search && error.is_not_offered() => {
-                if let Some(counted) = UNCOMPARED.get() {
-                    counted.add(1, &[]);
-                }
-                return Ok(Compared::Same.into());
-            }
-            held => held?,
+        let named = match self.having(number, on_behalf).await {
+            Err(error) if !self.offers_patient_search && error.is_not_offered() => None,
+            held => Some(held?.iter().map(|one| Named::of(one.patient())).collect()),
         };
-        let held: Vec<Named> = (held.iter()).map(|one| Named::of(one.patient())).collect();
+        Ok(Held { changes, named })
+    }
+
+    /// Compares what is `stated` of the patient of the `number` with whom the identity source
+    /// `held` it to be.
+    pub async fn judged(
+        &self,
+        (number, stated): (&SourceIdentifier, &Stated),
+        held: Held,
+    ) -> Found {
+        if !stated.tells() {
+            return Compared::Same.into();
+        }
+        let changes = held.changes;
+        let Some(held) = held.named else {
+            if let Some(counted) = UNCOMPARED.get() {
+                counted.add(1, &[]);
+            }
+            return Compared::Same.into();
+        };
         let compared = compared_with(stated, &held);
         if let (Some(cache), Some(changes)) = (&self.cache, changes)
             && compared == Compared::Same
@@ -316,7 +357,7 @@ impl IdentitySource {
             let all = number.into_iter().chain([stated.written()]).chain(held);
             SecretString::from(all.collect::<Vec<_>>().join("\u{1e}"))
         });
-        Ok(Found { compared, people })
+        Found { compared, people }
     }
 
     /// Whether the identity source confirmed before that the patient of whom `stated` is said has

@@ -6,6 +6,9 @@
 //! It is asked once for each message, before anything of it is stored. No specification
 //! governs this: our own design.
 
+use ferrobridge_hl7v2::inbound::Inbound;
+use ferrobridge_hl7v2::map::maps::Maps;
+use ferrobridge_hl7v2::map::single::identified;
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use ihe_atna::user::OnBehalfOf;
@@ -20,10 +23,12 @@ use super::visit::read;
 use super::{Face, Routed};
 use super::{failed, intake, repeat};
 use crate::facade::Settings;
-use crate::facade::ingest::whose::{another_person, compared};
+use crate::facade::ingest::whose::{Ahead, another_person, asked_ahead, compared};
 use crate::failures::same_patient::Decision;
 use crate::identity::message::MessageKey;
+use crate::identity::subject::PATIENT;
 use crate::identity_source::holder::Compared;
+use crate::sources::document::Mllp;
 
 /// What a sender and the failures queue read of another person, at PID-3.
 pub(super) const ANOTHER_PERSON: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Look whose number it is. Two persons: give the second one a number of their own, and never write them over the first one in the patient index, which mixes their records. One patient: correct the patient index first. Then send this message again";
@@ -55,9 +60,35 @@ pub(super) struct Sent<'a> {
     key: &'a MessageKey,
     /// Its source.
     routed: &'a Routed,
+    /// What the identity source said of its number while its maps ran.
+    ahead: Option<Ahead>,
 }
 
 impl Face {
+    /// Asks the identity source who has the number of the patient of `inbound`, a message of the
+    /// source of `mllp` in a [`Run::Delivery`], while its maps run. `None` when the message is
+    /// not compared or its number is not known from the PID segment alone, and the question then
+    /// follows the maps.
+    pub(super) async fn asked_ahead(
+        &self,
+        inbound: &Inbound,
+        (mllp, run): (&Mllp, Run),
+    ) -> Option<Ahead> {
+        let parsed = inbound.parsed();
+        let message = parsed.message();
+        if run == Run::Trial || is_registration(message) {
+            return None;
+        }
+        let place = message
+            .segments()
+            .iter()
+            .position(|one| one.id() == "PID")?;
+        let registry = self.terminology.as_ref();
+        let of_pid = identified(parsed, place, PATIENT, Maps::corrected(), registry).await;
+        let patient = &of_pid.as_ref().ok()?.resource()?.resource;
+        asked_ahead(&self.settings_of(mllp), patient, &OnBehalfOf::System).await
+    }
+
     /// Compares the patient of the `message` whose maps wrote `bundle` and which `key` names, as
     /// [`Face::is_the_holder`] does, in a [`Run::Delivery`] of the source of `routed`.
     ///
@@ -67,14 +98,14 @@ impl Face {
     pub(super) async fn is_admitted(
         &self,
         (message, bundle, key): (&Message, &Value, &MessageKey),
-        (routed, run): (&Routed, Run),
+        (routed, run, ahead): (&Routed, Run, Option<Ahead>),
         tally: &mut Tally,
     ) -> Result<bool, Settled> {
         if run == Run::Trial {
             return Ok(false);
         }
         let settings = self.settings_of(routed.mllp());
-        let sent = Sent { key, routed };
+        let sent = Sent { key, routed, ahead };
         self.is_the_holder((message, Some(sent)), (&settings, bundle), tally)
             .await
     }
@@ -91,7 +122,7 @@ impl Face {
     /// not answer.
     pub(super) async fn is_the_holder(
         &self,
-        (message, sent): (&Message, Option<Sent<'_>>),
+        (message, mut sent): (&Message, Option<Sent<'_>>),
         (settings, bundle): (&Settings, &Value),
         tally: &mut Tally,
     ) -> Result<bool, Settled> {
@@ -101,7 +132,8 @@ impl Face {
         let Some(patient) = intake::patients(bundle).into_iter().next() else {
             return Ok(false);
         };
-        let compared = compared(settings, patient, &OnBehalfOf::System).await;
+        let ahead = sent.as_mut().and_then(|sent| sent.ahead.take());
+        let compared = compared(settings, (patient, ahead), &OnBehalfOf::System).await;
         if matches!(&compared, Ok(found) if found.compared == Compared::Same) {
             return Ok(false);
         }
@@ -151,9 +183,8 @@ impl Face {
         bundle: &Value,
         sent: &Sent<'_>,
     ) -> Result<bool, Settled> {
-        if self.stored_before(bundle, sent.key).await?
-            || self.is_unfinished(bundle, sent.key).await?
-        {
+        let delivered = self.delivered(bundle, sent.key).await?;
+        if delivered.is_bound || delivered.is_unfinished {
             return Ok(true);
         }
         let trigger = intake::trigger(message).filter(|_| read::trigger(message).is_none());

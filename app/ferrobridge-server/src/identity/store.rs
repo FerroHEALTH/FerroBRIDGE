@@ -39,6 +39,7 @@ use crate::identity::placed::{Key, Row, Rows};
 use crate::identity::record::CommittedSource;
 use crate::identity::record::CompositionBinding;
 use crate::identity::record::ConsumedSource;
+use crate::identity::record::Delivered;
 use crate::identity::record::Identifier;
 use crate::identity::record::IdentifierQuery;
 use crate::identity::record::SourceVersion;
@@ -313,6 +314,13 @@ pub trait Store: fmt::Debug + Send + Sync + Rows + Forgets {
         &self,
         source: &SourceVersion,
     ) -> Result<Option<CommittedSource>, StoreError>;
+
+    /// Returns how far earlier deliveries of `entries` came, all asked at once.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    async fn delivered(&self, entries: &[SourceVersion]) -> Result<Delivered, StoreError>;
 
     /// Records the contribution `source` was committed in, and returns the
     /// record that stands.
@@ -821,6 +829,18 @@ impl Store for MemoryStore {
     ) -> Result<Option<CommittedSource>, StoreError> {
         let key = source.storage_key();
         self.with(|tables| tables.contributions.get(&key).cloned())
+    }
+
+    async fn delivered(&self, entries: &[SourceVersion]) -> Result<Delivered, StoreError> {
+        self.with(|tables| {
+            let mut delivered = Delivered::default();
+            for key in entries.iter().map(SourceVersion::storage_key) {
+                let is_bound = tables.sources.contains_key(&key);
+                delivered.is_bound |= is_bound;
+                delivered.is_unfinished |= !is_bound && tables.contributions.contains_key(&key);
+            }
+            delivered
+        })
     }
 
     async fn record_committed(

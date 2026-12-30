@@ -90,6 +90,49 @@ async fn a_result_of_another_person_is_refused_and_nothing_is_stored() -> Result
 }
 
 #[tokio::test]
+async fn what_the_maps_made_of_a_refused_message_is_thrown_away() -> Result<(), Box<dyn Error>> {
+    // The question is asked while the maps run, so they have made everything by the answer.
+    let running = Running::start(true, Duration::ZERO).await?;
+    running.number_is_of(OTHER, 1).await;
+    let refused = running.send(&oru_r01(CONTROL_ID)).await?;
+    assert_eq!(Some("AE"), code(&refused), "{refused}");
+    assert_eq!(1, running.requests("POST", PDQ_PATH).await.len());
+    let received = running.cdr.received_requests().await.unwrap_or_default();
+    let written: Vec<String> = received
+        .iter()
+        .filter(|one| match one.method.as_str() {
+            "GET" => false,
+            "POST" => one.url.path().starts_with("/ehr") || one.url.path() == PIX_PATH,
+            _ => true,
+        })
+        .map(|one| format!("{} {}", one.method, one.url.path()))
+        .collect();
+    assert_eq!(Vec::<String>::new(), written);
+    // The same message is stored whole once the index names its patient.
+    running.number_is_of(NAMED, 2).await;
+    let taken = running.send(&oru_r01(CONTROL_ID)).await?;
+    assert_eq!(Some("AA"), code(&taken), "{taken}");
+    assert_eq!(1, running.contributions().await);
+    running.stop().await
+}
+
+#[tokio::test]
+async fn a_message_the_maps_refuse_is_told_that_and_not_what_the_index_says()
+-> Result<(), Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    running.number_is_of(OTHER, 1).await;
+    let text = String::from_utf8(oru_r01(CONTROL_ID))?;
+    assert!(text.contains("|P|2."), "the fixture's MSH-11");
+    let ack = running
+        .send(text.replacen("|P|2.", "|T|2.", 1).as_bytes())
+        .await?;
+    assert_ne!(Some("AA"), code(&ack), "{ack}");
+    assert!(!ack.contains("another person"), "{ack}");
+    assert_eq!(0, running.requests("POST", PDQ_PATH).await.len());
+    running.stop().await
+}
+
+#[tokio::test]
 async fn a_number_of_two_active_patients_is_nobodys() -> Result<(), Box<dyn Error>> {
     // Around the day a number is handed on, an index can name the one who had it and the one who
     // has it now, and nothing says whose the pseudonym is.
