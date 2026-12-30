@@ -209,6 +209,29 @@ pub(super) async fn remember(
     placed::write(facade.store(), key, &held, after).await
 }
 
+/// Whether `said` cancels its document.
+fn is_cancel(said: &Document) -> bool {
+    said.availability == Some(Availability::Canceled)
+}
+
+/// Returns `said` as what follows `held`: the same document, with all that was said of it before.
+fn after(held: Document, said: Document) -> Document {
+    let mut before = held.before;
+    before.push(held.content);
+    Document {
+        reference: held.reference,
+        version: held.version,
+        at: said.at.max(held.at),
+        before,
+        ..said
+    }
+}
+
+/// Returns the refusal of a document for `why`, shown by the field `at`.
+fn refused(why: Why, at: Location) -> Unsettled {
+    Unsettled::Refused(Box::new(Refusal::new(why, at)))
+}
+
 /// Returns all `message` says of its document, but the number of the document
 /// and the counters of its segments.
 fn content(message: &Message) -> impl Iterator<Item = String> + '_ {
@@ -297,6 +320,18 @@ fn other_signers(header: &Segment) -> impl Iterator<Item = Location> + '_ {
         })
 }
 
+/// Returns what the letter of `header` that is mapped as `document` does not keep or state, each
+/// with its place: the people beside its author, and its time.
+fn left_unsaid(header: &Segment, document: &Value) -> Vec<(Location, Note)> {
+    let undated = (!names_time(document)).then(|| {
+        let at = Location::segment(TXA, 1).with_field(ACTIVITY);
+        (at, Note::UndatedDocument)
+    });
+    let writers = other_writers(header).map(|at| (at, Note::AnotherWriter));
+    let signers = other_signers(header).map(|at| (at, Note::AnotherSigner));
+    writers.chain(signers).chain(undated).collect()
+}
+
 /// Whether a letter comes under the number of one that `stands` where a person has to decide
 /// in whose record it belongs, listed for one or not yet.
 ///
@@ -306,8 +341,13 @@ fn other_signers(header: &Segment) -> impl Iterator<Item = Location> + '_ {
 async fn undecided(
     (ingest, bundle): (&Ingest<'_>, &Value),
     stands: &Stands,
-    what: Touch,
+    said: &Document,
 ) -> Result<bool, Unsettled> {
+    let what = if is_cancel(said) {
+        Touch::Withdrawal
+    } else {
+        Touch::Change
+    };
     let judged = match stands {
         Stands::Here(update) => {
             let container = update.binding.container(&update.id)?;
@@ -338,6 +378,19 @@ impl<'f> Settling<'f> {
             code,
             reason: Cow::Borrowed(reason),
             composition: Some(version),
+        });
+    }
+
+    /// Notes for the sender and for a person that another patient has a letter under the number
+    /// `key` of the letter `said`, shown by the field `at`.
+    fn tell_of_another(&mut self, (key, said): (&Key, &Document), at: &Location) {
+        self.notes.push((at.clone(), Note::OtherPatient));
+        let (code, reason) = answer::OTHER_PATIENT;
+        self.open.push(Open {
+            key: format!("{}/{}", key.claim(), said.content),
+            code,
+            reason: Cow::Borrowed(reason),
+            composition: None,
         });
     }
 
@@ -378,21 +431,12 @@ impl<'f> Settling<'f> {
             let at = Location::segment(TXA, 1).with_field(PARENT);
             self.notes.push((at, Note::Parent));
         }
-        let undated = !names_time(resource);
-        let undated = undated.then(|| {
-            let at = Location::segment(TXA, 1).with_field(ACTIVITY);
-            (at, Note::UndatedDocument)
-        });
-        let writers = other_writers(header).map(|at| (at, Note::AnotherWriter));
-        let signers = other_signers(header).map(|at| (at, Note::AnotherSigner));
-        let told = writers.chain(signers).chain(undated);
+        let told = left_unsaid(header, resource);
         let at = Location::segment(TXA, 1).with_field(NUMBER);
         let mut record = said(facade.store(), message, zones);
-        let is_cancel = record.availability == Some(Availability::Canceled);
         let Some((issuer, number)) = number(header, NUMBER, sender) else {
-            if is_cancel {
-                let why = Why::DocumentUnfound;
-                return Err(Unsettled::Refused(Box::new(Refusal::new(why, at))));
+            if is_cancel(&record) {
+                return Err(refused(Why::DocumentUnfound, at));
             }
             self.notes.push((at, Note::Unnumbered));
             self.notes.extend(told);
@@ -408,14 +452,9 @@ impl<'f> Settling<'f> {
         let mut waits = false;
         if !held.documents.is_empty() {
             let ehrs = ehrs_of(ingest, bundle, run).await?;
-            let what = if is_cancel {
-                Touch::Withdrawal
-            } else {
-                Touch::Change
-            };
             for document in held.documents {
                 let stands = stands(facade, (DOCUMENT, &document.reference), &ehrs).await?;
-                if undecided((ingest, bundle), &stands, what).await? {
+                if undecided((ingest, bundle), &stands, &record).await? {
                     // The patient can have a letter of their own under the number too.
                     waits = true;
                     continue;
@@ -433,25 +472,19 @@ impl<'f> Settling<'f> {
                         self.passed.insert(*position);
                         return Ok(());
                     }
-                    Plan::Refuse(why) => {
-                        return Err(Unsettled::Refused(Box::new(Refusal::new(why, at))));
-                    }
+                    Plan::Refuse(why) => return Err(refused(why, at)),
                     plan @ (Plan::Change | Plan::Withdraw) => {
                         let since = since(facade, ingest, &document, &mut update).await?;
                         self.tell_since(since, &at);
-                        record.at = record.at.max(document.at);
-                        record.before = document.before;
-                        record.before.push(document.content);
+                        update.withheld = document
+                            .availability
+                            .is_some_and(|stood| stood != Availability::Available);
+                        record = after(document, record);
                         if plan == Plan::Withdraw {
-                            record.reference = document.reference;
-                            record.version = document.version;
                             self.cancelled = Some(Cancelled::new(&update, key, record)?);
                             self.passed.insert(*position);
                             return Ok(());
                         }
-                        update.withheld = document
-                            .availability
-                            .is_some_and(|stood| stood != Availability::Available);
                         self.next = Some((*position, *update));
                         elsewhere = false;
                         break;
@@ -460,22 +493,13 @@ impl<'f> Settling<'f> {
             }
         }
         if self.next.is_none() && waits {
-            let why = Why::DocumentWaits;
-            return Err(Unsettled::Refused(Box::new(Refusal::new(why, at))));
+            return Err(refused(Why::DocumentWaits, at));
         }
-        if is_cancel {
-            let why = Why::DocumentUnfound;
-            return Err(Unsettled::Refused(Box::new(Refusal::new(why, at))));
+        if is_cancel(&record) {
+            return Err(refused(Why::DocumentUnfound, at));
         }
         if elsewhere {
-            self.notes.push((at.clone(), Note::OtherPatient));
-            let (code, reason) = answer::OTHER_PATIENT;
-            self.open.push(Open {
-                key: format!("{}/{}", key.claim(), record.content),
-                code,
-                reason: Cow::Borrowed(reason),
-                composition: None,
-            });
+            self.tell_of_another((&key, &record), &at);
         }
         self.notes.extend(told);
         let new = New {
