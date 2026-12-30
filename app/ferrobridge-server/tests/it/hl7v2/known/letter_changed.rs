@@ -9,10 +9,12 @@ use std::error::Error;
 use std::sync::Arc;
 
 use ferrobridge_server::failures::queue::Queue;
+use ferrobridge_server::identity::state::StateStore;
 use ferrobridge_testkit::containers;
 
-use super::record::{Record, listed};
-use super::{DOCUMENTS, LETTER, PATIENT, mdm, told};
+use super::record::{OTHER, Record, listed};
+use super::{DOCUMENTS, LETTER, PATIENT, lane, mdm, told};
+use crate::hl7v2::correction_record::moved::carried;
 use crate::hl7v2::meanwhile::{At, Way};
 
 /// What the letter says, and what somebody else makes of it: "Seen today." and "Seen today!", in
@@ -117,5 +119,79 @@ async fn a_change_while_the_next_letter_is_being_stored_is_told() -> Result<(), 
     let is_told = |warning: &String| warning.contains("somebody else changed this document");
     assert!(warnings.iter().any(is_told), "{warnings:?}");
     assert!(record.letter().await?.0.ends_with("::3"));
+    record.serving.stop().await
+}
+
+/// A letter that a person had the bridge move after an undone merge is the same letter, so its
+/// next version says nothing of the move, and does say what somebody changed before or after it.
+#[tokio::test]
+async fn a_letter_that_was_moved_goes_on_and_a_change_of_it_is_told() -> Result<(), Box<dyn Error>>
+{
+    const OWN: &str = "OBX|1|TX|1^Findings^L||Another letter.||||||F";
+    for (is_changed_before, is_changed_after) in [(false, false), (true, false), (false, true)] {
+        let Some((_postgres, store)) = crate::store::sealed_store().await? else {
+            return Ok(());
+        };
+        let map = Arc::new(StateStore::open(&store).await?);
+        let started = Record::shipping_all(&["hl7v2-document"], (lane(), None), map).await?;
+        let record = started.ok_or("the harness is admitted")?;
+        let when = format!("before {is_changed_before}, after {is_changed_after}");
+        // The other one has a record of their own, by which the check knows whose it is.
+        let own = mdm("M-0", ("DOC-0080", "", "AU"), &[OWN]).replace(PATIENT, OTHER);
+        let (code, errors) = record.answered(&own).await?;
+        assert_eq!("AA", code, "{when}: {errors:?}");
+        let merge = crate::support::merged(&record.answering.0, (OTHER, PATIENT)).await;
+        let (code, errors) = record.answered(&dictated("M-1")).await?;
+        assert_eq!("AA", code, "{when}: {errors:?}");
+        drop(merge);
+        if is_changed_before {
+            record.correct(SAID[0], SAID[1]).await?;
+        }
+        carried(&record.facade, &store).await?;
+        if is_changed_after {
+            record.correct(SAID[0], SAID[1]).await?;
+        }
+
+        let (code, warnings) = record.answered(&signed("M-2")).await?;
+        assert_eq!("AA", code, "{when}: {warnings:?}");
+        let is_unclear = |one: &String| {
+            one.contains("TXA^1^12") && one.contains("cannot tell whether somebody else changed")
+        };
+        let told = usize::from(is_changed_before || is_changed_after);
+        assert_eq!(told, warnings.len(), "{when}: {warnings:?}");
+        assert!(warnings.iter().all(is_unclear), "{when}: {warnings:?}");
+        assert_eq!(vec![1, 1], record.held().await?, "{when}");
+        record.serving.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn what_somebody_added_beside_a_letter_stays_in_its_next_version()
+-> Result<(), Box<dyn Error>> {
+    const TARGET: &str = "ehr://cdr.example/synthetic-record";
+    let Some(record) = Record::open(DOCUMENTS).await? else {
+        return Ok(());
+    };
+    record.answered(&dictated("M-1")).await?;
+    let link = serde_json::json!([{
+        "_type": "LINK",
+        "meaning": { "_type": "DV_TEXT", "value": "follow-up" },
+        "type": { "_type": "DV_TEXT", "value": "issue" },
+        "target": { "_type": "DV_EHR_URI", "value": TARGET },
+    }]);
+    let context = r#""context":{"#;
+    let beside = format!(r#""links":{link},{context}"#);
+    record.correct(context, &beside).await?;
+    let (linked, _, text) = record.letter().await?;
+    assert!(linked.ends_with("::2") && text.contains(TARGET), "{text}");
+
+    let (code, warnings) = record.answered(&signed("M-2")).await?;
+    assert_eq!(("AA", 1), (code.as_str(), warnings.len()), "{warnings:?}");
+    let (next, status, text) = record.letter().await?;
+    assert!(next.ends_with("::3"), "{next}");
+    assert_eq!(vec!["AU"], status);
+    assert!(text.contains(TARGET), "the link stays: {text}");
+    assert!(!text.contains(SAID[0]), "the letter is the signed one");
     record.serving.stop().await
 }
