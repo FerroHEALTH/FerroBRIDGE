@@ -58,7 +58,7 @@ fn reading(stub: &str) -> ferrobridge_operator_api::sources::Write {
     let mut write = recovering("ons", stub);
     write.document["tenants"][0]["base"] = json!(stub);
     write.document["resolve"] = json!({
-        "calls": [{"path": "/clients/{entity}"}],
+        "calls": [{"path": "/clients/{entity}"}, {"path": "/clients/{entity}/bsn"}],
         "removed_on": 404,
         "map": "https://ferrobridge.eu/fhir/nedap-ons/StructureMap/client-patient"
     });
