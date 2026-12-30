@@ -296,6 +296,60 @@ async fn a_cancelled_letter_is_taken_back_where_the_feed_sent_it() -> Result<(),
     record.serving.stop().await
 }
 
+/// Two patients each have a letter under one number, one of the two is cancelled, and the
+/// patients are merged. A cancel sent again, or a next version, can be about the cancelled one,
+/// so the letter that stands stays as it is and a person is told of both.
+#[tokio::test]
+async fn beside_a_cancelled_letter_the_other_one_under_the_number_stands()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let Some(record) = Record::listing(DOCUMENTS, Some(Arc::clone(&queue))).await? else {
+        return Ok(());
+    };
+    let other = letter("M-2", "DI", "AV").replace(PATIENT, OTHER);
+    let other = other.replace("Seen today.", "Seen at home.");
+    let query = "SELECT c/uid/value FROM EHR e CONTAINS COMPOSITION c";
+    let (code, errors) = record.answered(&letter("M-1", "DI", "AV")).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let cancelled = record.rows(query).await?;
+    for message in [&other, &later(&letter("M-3", "DI", "CA"))] {
+        let (code, errors) = record.answered(message).await?;
+        assert_eq!("AA", code, "{errors:?}");
+    }
+    let stood = record.rows(query).await?;
+    assert_eq!(1, stood.len());
+    assert_ne!(cancelled, stood, "the letter of the other patient stands");
+    let merge = crate::support::merged(&record.answering.0, (OTHER, PATIENT)).await;
+
+    for (control, completion, availability) in [("M-4", "DI", "CA"), ("M-5", "LA", "AV")] {
+        let message = later(&letter(control, completion, availability));
+        refused(&record, &message, "more than one document").await?;
+        assert_eq!(stood, record.rows(query).await?, "{control}: it stands");
+    }
+    let open = listed(&queue).await?;
+    let [entry] = open.as_slice() else {
+        return Err(format!("{} entries, not one", open.len()).into());
+    };
+    assert_eq!("document-number-stands-twice", entry.reason_code);
+    for row in cancelled.iter().chain(&stood) {
+        let version = row[0].as_str().ok_or("a version")?;
+        let container = version.split("::").next().ok_or("a container")?;
+        assert!(entry.reason.contains(container), "{}", entry.reason);
+    }
+
+    // A copy of what the one that stands says changes nothing, so it needs nobody.
+    let (code, errors) = record.answered(&other.replace("M-2", "M-6")).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(stood, record.rows(query).await?);
+    drop(merge);
+    record.serving.stop().await
+}
+
 /// HL7 v2.5.1 §9.2.1.3 has a cancelled document removed, for which its text is not needed. The
 /// OBX is: the structure `MDM_T02` requires one (§9.5.2).
 #[tokio::test]
