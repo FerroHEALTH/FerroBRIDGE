@@ -211,7 +211,7 @@ async fn a_refused_result_is_taken_once_its_registration_was_corrected()
         change: Change::Upsert,
         tenant: Some(PATIENT_SYSTEM.to_owned()),
         entity: NUMBER.to_owned(),
-        dedupe_key: DedupeKey::of(vec![serde_json::Value::from("correction")]),
+        dedupe_key: DedupeKey::of(vec!["correction".into()]),
         stamp: None,
     };
     let source = started.item.key.source_id;

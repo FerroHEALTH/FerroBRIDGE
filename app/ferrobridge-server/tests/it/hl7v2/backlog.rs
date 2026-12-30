@@ -672,7 +672,7 @@ async fn a_discard_never_takes_the_merge_behind_it_along() -> Result<(), Box<dyn
         backlog.work().await?;
         let sent = backlog.index.sent();
         assert_eq!(merged, sent.contains(&String::from("old>new")), "{sent:?}");
-        assert!(backlog.parked().await?.is_empty());
+        assert!(backlog.parked().await?.is_empty(), "it is answered");
         assert_eq!(0, backlog.open_entries().await?);
     }
     Ok(())
