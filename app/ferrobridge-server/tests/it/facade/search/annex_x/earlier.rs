@@ -365,7 +365,8 @@ async fn carried(
     if group.name == "EHDSEncounter" && !names_the_setting(&after) {
         failed.push(format!("the setting after the update: {after}"));
     }
-    if after["status"] != sent["status"] {
+    // A specimen is read apart from the report that it is sent in.
+    if posted == group.resource_type && after["status"] != sent["status"] {
         failed.push(format!("the status after the update: {after}"));
     }
     if group.name == "EHDSEncounter" && !not_carried(&answer).contains(&"Encounter.class") {
