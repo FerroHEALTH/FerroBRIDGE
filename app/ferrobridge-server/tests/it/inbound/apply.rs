@@ -424,7 +424,7 @@ async fn two_workers_ensuring_one_patient_at_once_end_with_one_ehr() -> Result<(
     Ok(())
 }
 
-/// PIXm 3.1.0 §2:3.104.4.1.1, §2:3.104.4.3.3: a removal is no revision, and a Remove Patient would
+/// `PIXm` 3.1.0 §2:3.104.4.1.1, §2:3.104.4.3.3: a removal is no revision, and a Remove Patient would
 /// hide the number from a later query, so neither is sent.
 #[tokio::test]
 async fn a_removal_at_the_source_sends_nothing() -> Result<(), Box<dyn Error>> {

@@ -83,7 +83,8 @@ async fn removed(hospital: &Hospital, number: &str) -> Result<Value, Box<dyn Err
 }
 
 /// One patient with one number, and one with two after a merge (HL7 v2.5.1 §3.3.40): the source
-/// removes them, and a result comes after it under each number.
+/// removes them, and a result comes after it under each number. The index answers a search with the
+/// number that a merge retired with nobody, so the person is asked by the other.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_result_after_a_removal_finds_the_same_record() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
@@ -108,18 +109,19 @@ async fn a_result_after_a_removal_finds_the_same_record() -> Result<(), Box<dyn 
         let person = "Rens Proefpersoon 1961-02-03 male";
         let mut nth = 0;
         for (number, numbers) in [(one, vec![one]), (several, vec![several, merged])] {
+            let known = hospital.person(&pid(number), person).await?;
+            assert_eq!(person, known, "{number}");
             let mut stood = BTreeSet::new();
             for later in &numbers {
-                assert_eq!(person, hospital.person(&pid(later), person).await?, "{later}");
                 nth += 1;
                 stood.insert(result_of(hospital, later, nth).await?);
             }
             assert_eq!(1, stood.len(), "{numbers:?} are one patient with one record");
 
             let entry = removed(hospital, number).await?;
+            let found = hospital.person(&pid(number), person).await?;
+            assert_eq!(person, found, "{number}: the index keeps the person");
             for later in &numbers {
-                let found = hospital.person(&pid(later), person).await?;
-                assert_eq!(person, found, "{later}: the index keeps the person");
                 nth += 1;
                 let ehr = result_of(hospital, later, nth).await?;
                 assert!(stood.contains(&ehr), "{later}: the same record");

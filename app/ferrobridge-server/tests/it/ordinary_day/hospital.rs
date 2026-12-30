@@ -140,11 +140,7 @@ pub(super) async fn open(
         ],
     )?;
     let secrets = tempfile::tempdir()?;
-    std::fs::write(secrets.path().join("webhook-key"), SECRET)?;
-    let text = format!(
-        "{USAGE_REPORT_OFF}[secrets]\ndir = {:?}\n\n{text}",
-        secrets.path()
-    );
+    let text = with_secrets(&text, secrets.path())?;
     let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
     let mut hospital = Hospital {
         http: reqwest::Client::builder()
@@ -434,6 +430,16 @@ impl Hospital {
             tokio::time::sleep(PAUSE).await;
         }
     }
+}
+
+/// Returns `text` as the configuration of a bridge that reports no usage and reads the secret of a
+/// webhook source in `dir`, where this writes it.
+fn with_secrets(text: &str, dir: &Path) -> Result<String, Box<dyn Error>> {
+    std::fs::write(dir.join("webhook-key"), SECRET)?;
+    let dir = dir.to_str().ok_or("a path in UTF-8")?;
+    Ok(format!(
+        "{USAGE_REPORT_OFF}[secrets]\ndir = {dir:?}\n\n{text}"
+    ))
 }
 
 /// Returns each person of a search as their name, birth date and sex.
