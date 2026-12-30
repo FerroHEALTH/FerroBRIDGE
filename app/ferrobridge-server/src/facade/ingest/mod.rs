@@ -426,6 +426,8 @@ pub struct Revision<'a> {
     pub standing: &'a Composition,
     /// The path the identity map binds the updated resource's entry by.
     pub entry_path: &'a str,
+    /// Whether what stands may be no resource of the mapping ([`Update::withheld`]).
+    pub withheld: bool,
 }
 
 /// How the composition one single write answers with reached the CDR.

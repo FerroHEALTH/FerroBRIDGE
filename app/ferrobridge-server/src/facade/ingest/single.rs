@@ -183,7 +183,6 @@ impl Ingest<'_> {
             arrived: &arrived,
             place_filled: false,
             quoted: inbound.quoted(),
-            withheld: false,
         };
         let Some(committed) = self.resent(program, (&whole, &entry), sent).await? else {
             return Ok(Recognised::Revised(known));
@@ -492,7 +491,6 @@ impl Ingest<'_> {
             arrived: &linked.arrived,
             place_filled: false,
             quoted: inbound.quoted(),
-            withheld: false,
         };
         let replaced = Box::pin(self.replaced(program, revision, sent)).await?;
         let composition = &*explicit(&replaced.composition);

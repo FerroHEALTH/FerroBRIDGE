@@ -95,8 +95,6 @@ pub(super) struct Sent<'a> {
     pub(super) place_filled: bool,
     /// The lines that quoted the standing version and were taken out of its notes.
     pub(super) quoted: &'a BTreeSet<String>,
-    /// Whether what stands may be no resource of the mapping ([`Update::withheld`]).
-    pub(super) withheld: bool,
 }
 
 /// An entry that is only a part of an entry of a standing composition, such as
@@ -283,12 +281,11 @@ fn next(
 /// # Errors
 ///
 /// Returns a `404` when `standing` no longer holds it, or when it is about somebody else than
-/// the patient or is no resource of the mapping, unless it is `withheld`.
+/// the patient or is no resource of the mapping, unless `revision` says that it may be.
 fn target_of(
     program: &Loaded,
     standing: &CanonicalComposition,
     revision: &Revision<'_>,
-    withheld: bool,
 ) -> Result<Entry, Refused> {
     let path = revision.entry_path;
     let target = engine::entry::entry_named(program.program(), program.index(), standing, path)?
@@ -304,7 +301,7 @@ fn target_of(
     if !target.is_about_patient() {
         return Err(about_another("the resource to update"));
     }
-    if !target.is_admitted() && !withheld {
+    if !target.is_admitted() && !revision.withheld {
         return Err(unadmitted(&target, standing, revision));
     }
     Ok(target)
@@ -358,7 +355,7 @@ impl Ingest<'_> {
     ) -> Result<Replaced, Refused> {
         let standing = canonical_of(revision.standing, sent.built)?;
         let standing = implied(&standing).into_owned();
-        let target = target_of(program, &standing, revision, sent.withheld)?;
+        let target = target_of(program, &standing, revision)?;
         super::several::refuse(program, &target, &standing)?;
         super::several::refuse_left_out(
             program,

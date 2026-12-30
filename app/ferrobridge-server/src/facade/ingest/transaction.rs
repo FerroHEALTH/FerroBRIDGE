@@ -625,6 +625,7 @@ impl Ingest<'_> {
                 preceding: &latest,
                 standing: &standing,
                 entry_path: &binding.entry_path,
+                withheld: update.withheld,
             };
             self.written_as_it_stands(entry, &revision, provenance)
                 .await?;
@@ -645,7 +646,6 @@ impl Ingest<'_> {
                         .get(&entry.full_url)
                         .is_some_and(|named| named.place_filled),
                     quoted: entry.inbound.quoted(),
-                    withheld: update.withheld,
                 };
                 let replaced = Box::pin(self.replaced(&entry.program, &revision, sent))
                     .await
