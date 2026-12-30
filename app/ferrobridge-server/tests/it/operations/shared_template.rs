@@ -341,8 +341,18 @@ pub(super) async fn facade_over(
     let library = library(&["mpd"])?;
     let sets = programs::read_sets(&set, None)?;
     let templates = programs::fetch_templates(&sets, &client, Some(&library)).await?;
-    Ok(Arc::new(Facade::new(
-        programs::compile_sets(&sets, &templates)?,
+    let compiled = programs::compile_sets(&sets, &templates)?;
+    Ok(facade_of(compiled, client, link))
+}
+
+/// A facade that runs `compiled` over the CDR `client` reaches.
+pub(super) fn facade_of(
+    compiled: programs::Programs,
+    client: ferrobridge_server::cdr::CdrClient,
+    link: ferrobridge_server::identity::subject::SubjectLink,
+) -> Arc<Facade> {
+    Arc::new(Facade::new(
+        compiled,
         Arc::new(MemoryStore::default()),
         client,
         Settings {
@@ -355,7 +365,7 @@ pub(super) async fn facade_over(
             ehr_status_system: None,
             custodian: crate::facade::custodian(),
         },
-    )))
+    ))
 }
 
 #[tokio::test]
