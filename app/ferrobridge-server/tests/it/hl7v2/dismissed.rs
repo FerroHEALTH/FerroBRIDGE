@@ -64,6 +64,37 @@ async fn less_said_behind(merge: bool) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Another person under a number, and a merge out of that number: once the message is dismissed the
+/// merge is listed by itself, and is applied or dropped by a decision about itself.
+#[tokio::test]
+async fn a_merge_out_of_a_number_is_decided_after_its_question() -> Result<(), Box<dyn Error>> {
+    for (decision, merged) in [(Decision::Retry, true), (Decision::Discard, false)] {
+        let Some(mut backlog) = Backlog::open().await? else {
+            return Ok(());
+        };
+        mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+        backlog.send("A28", "new", None).await?;
+        backlog.person = BRAM;
+        backlog.send("A28", "old", None).await?;
+        backlog.person = FIRST;
+        backlog.send("A40", "new", Some("old")).await?;
+        backlog.work().await?;
+        let dropped = backlog.settle("old", Decision::Discard).await?;
+        assert_eq!(Settled::MergeStays, dropped, "{merged}");
+        backlog.work().await?;
+        let listed = waits("old", "merge-behind-discarded");
+        assert_eq!(vec![listed], backlog.parked().await?, "{merged}");
+        backlog.settle("old", decision).await?;
+        backlog.work().await?;
+        let mut sent = vec!["new"];
+        sent.extend(merged.then_some("old>new"));
+        assert_eq!(sent, backlog.index.sent(), "{merged}");
+        assert_eq!(0, backlog.parked().await?.len(), "{merged}");
+        assert_eq!(0, backlog.open_entries().await?, "{merged}");
+    }
+    Ok(())
+}
+
 /// Another person under the number a merge goes into, and then a full message of who has it: once
 /// the question is dismissed that message is applied, and the merge, which names nobody, is what an
 /// operator decides about.
