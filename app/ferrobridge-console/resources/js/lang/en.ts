@@ -420,7 +420,7 @@ export const en = {
                     'The merge is older than what was applied about the number that ends, which can be of somebody else by now.',
                 'merge-behind-discarded': 'A message about one of the two numbers was dismissed before it.',
                 'merge-number-in-question':
-                    'One of the two numbers has an entry of its own here, so it is not certain whose it is. Settle that entry first. A correct message about that number starts this merge by itself.',
+                    'One of the two numbers has an entry of its own here, so it is not certain whose it is. A correct message about that number starts this merge by itself. If none comes, dismiss that entry first and then retry this one. Before that a retry changes nothing.',
                 'merge-into-another-person':
                     'The patient index has another person under the number it goes into. Correct the number at the source, or the person in the patient index, before you retry.',
                 parked: 'This merge of two patients was not applied.',

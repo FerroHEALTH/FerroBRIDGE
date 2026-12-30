@@ -233,7 +233,10 @@ impl Apply {
             self.hold_on(item).await?;
             let stored = match applied {
                 Ok(()) if told.is_empty() => Ok(()),
-                Ok(()) => inbox.passed(&item.key, one.event).await,
+                Ok(()) => {
+                    let is_update = !is_merge(&next.patient);
+                    inbox.passed(&item.key, (one.event, is_update)).await
+                }
                 Err(why) => {
                     if let Some(again) = again.take() {
                         inbox
@@ -326,7 +329,8 @@ impl Apply {
             self.in_turn(item, event, (survivor, &named)).await?;
             self.is_survivor(survivor, &named).await?;
         }
-        self.is_the_holder(&item.key, &local, &patient).await?;
+        self.is_the_holder((&item.key, event.or(item.event)), &local, &patient)
+            .await?;
         let place = self.reserve().await?;
         self.hold_on(item).await?;
         match survivor.as_ref() {
@@ -383,8 +387,8 @@ impl Apply {
     /// while something about either of them that came before it is still on its way, and has it wait
     /// for the answer while a person is asked whose one of the numbers is.
     ///
-    /// When the last message about `survivor` was refused or dismissed, only a merge that says in
-    /// full whom it takes the survivor for, `named`, goes on, since that is compared.
+    /// When a message about `survivor` was refused, or dismissed since the merge came, only a merge
+    /// that says in full whom it takes the survivor for, `named`, goes on, since that is compared.
     async fn in_turn(
         &self,
         item: &Claimed,
@@ -398,6 +402,7 @@ impl Apply {
             .turn(Merge {
                 item: &item.key,
                 event,
+                received: event.or(item.event),
                 system: survivor.system(),
                 survivor: survivor.value().expose_secret(),
             })
@@ -435,11 +440,11 @@ impl Apply {
 
     /// Fails the item `key` when `patient` is another person than the one who has the number
     /// `local`, before the index replaces the one by the other, but when an operator said that they
-    /// are the same. While an operator is asked whose the number is, a patient without a name or a
-    /// birth date answers nothing.
+    /// are the same. While an operator is asked whose the number is, or once that was dismissed after
+    /// `event` came, a patient without a name or a birth date answers nothing.
     async fn is_the_holder(
         &self,
-        key: &WorkKey,
+        (key, event): (&WorkKey, Option<Uuid>),
         local: &SourceIdentifier,
         patient: &fhir_types::r4::patient::Patient,
     ) -> Result<(), Failed> {
@@ -450,21 +455,18 @@ impl Apply {
                 .holder_compared(local, &stated, &OnBehalfOf::System);
             held_by(compared.await)? == Compared::Another
         } else {
-            self.is_asked_about(key).await?
+            match self.inbox.as_ref() {
+                Some(inbox) => inbox
+                    .is_asked_about(key, event)
+                    .await
+                    .map_err(|_unread| unavailable())?,
+                None => false,
+            }
         };
         if is_open && !self.is_said_the_same(key).await? {
             return Err(refused(NUMBER_OF_ANOTHER_PERSON));
         }
         Ok(())
-    }
-
-    /// Whether an operator is asked whose the number of the item `key` is.
-    async fn is_asked_about(&self, key: &WorkKey) -> Result<bool, Failed> {
-        let Some(inbox) = self.inbox.as_ref() else {
-            return Ok(false);
-        };
-        let asked = inbox.is_asked_about(key).await;
-        asked.map_err(|_unread| unavailable())
     }
 
     /// Asks the pseudonym of `local` and ensures its one EHR, recording a

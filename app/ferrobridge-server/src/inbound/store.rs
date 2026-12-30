@@ -449,6 +449,7 @@ impl InboxStore {
                  WHEN $5 <> 'defer' AND generation <> $4 THEN now() \
                  ELSE now() + $6 * interval '1 millisecond' END, \
                park_reason = CASE WHEN $5 = 'defer' OR $5 = 'park' AND generation = $4 THEN $7 ELSE NULL END, \
+               is_in_doubt = is_in_doubt AND NOT ($9 AND generation = $4), \
                holder = NULL, leased_until = NULL, updated_at = now() \
              WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \
                AND holder = $8 AND state = 'running' \
@@ -462,9 +463,13 @@ impl InboxStore {
         .bind(millis(delay))
         .bind(reason.as_deref())
         .bind(holder)
+        .bind(is_applied)
         .fetch_optional(&mut *tx)
         .await?;
         let same = kept.map(|(same, _)| same);
+        if is_applied && same.is_some() {
+            answered(&mut tx, &item.key, true).await?;
+        }
         if same == Some(true) && how == "done" {
             applied(&mut tx, &item.key).await?;
         }
@@ -475,9 +480,6 @@ impl InboxStore {
             && newest != item.event
         {
             clear_bodies(&mut tx, &item.key, item.event).await?;
-        }
-        if is_applied && same.is_some() {
-            answered(&mut tx, &item.key, true).await?;
         }
         if same == Some(true) && is_applied {
             crate::failures::resolved(
