@@ -265,6 +265,20 @@ fn settled_notice(settled: &Settled, done: &'static str, some: &'static str) -> 
         .into_response()
 }
 
+/// Has the bridge do `what` (a route under `/operator/failures`) to each failure of `settling`.
+///
+/// # Errors
+/// Returns the refusal of the bridge.
+async fn done(
+    bridge: &Bridge,
+    token: &AccessToken,
+    (what, settling): (&str, Settling),
+) -> Result<Settled, BridgeError> {
+    let at = ["operator", "failures", what];
+    let body = Settle::from(settling);
+    bridge.send(Method::POST, token, &at, &body).await
+}
+
 /// `POST /failures/retry`: runs each selected failure again through its
 /// lane.
 ///
@@ -275,12 +289,7 @@ pub async fn retry(
     OperatorToken(token): OperatorToken,
     Valid(settling): Valid<Settling>,
 ) -> laravel::Result<Response> {
-    let body = Settle::from(settling);
-    let at = ["operator", "failures", "retry"];
-    match bridge
-        .send::<_, Settled>(Method::POST, &token, &at, &body)
-        .await
-    {
+    match done(&bridge, &token, ("retry", settling)).await {
         Ok(settled) => Ok(settled_notice(
             &settled,
             "failures-retried",
@@ -306,12 +315,8 @@ pub async fn dismiss(
     OperatorToken(token): OperatorToken,
     Valid(settling): Valid<Settling>,
 ) -> laravel::Result<Response> {
-    let body = Settle::from(settling);
-    let at = ["operator", "failures", "dismiss"];
-    let settled = bridge
-        .send::<_, Settled>(Method::POST, &token, &at, &body)
-        .await
-        .map_err(|error| refused(&error))?;
+    let settled = done(&bridge, &token, ("dismiss", settling)).await;
+    let settled = settled.map_err(|error| refused(&error))?;
     let is_merge_left = settled
         .outcomes
         .iter()
@@ -334,12 +339,8 @@ pub async fn same_patient(
     OperatorToken(token): OperatorToken,
     Valid(settling): Valid<Settling>,
 ) -> laravel::Result<Response> {
-    let body = Settle::from(settling);
-    let at = ["operator", "failures", "same-patient"];
-    let settled = bridge
-        .send::<_, Settled>(Method::POST, &token, &at, &body)
-        .await
-        .map_err(|error| refused(&error))?;
+    let settled = done(&bridge, &token, ("same-patient", settling)).await;
+    let settled = settled.map_err(|error| refused(&error))?;
     let outcomes = &settled.outcomes;
     if outcomes
         .iter()

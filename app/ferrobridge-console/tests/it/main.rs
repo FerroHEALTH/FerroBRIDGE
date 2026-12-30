@@ -21,6 +21,8 @@ mod connections;
 #[cfg(test)]
 mod failures;
 #[cfg(test)]
+mod held;
+#[cfg(test)]
 mod hl7v2;
 #[cfg(test)]
 mod log;
