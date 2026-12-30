@@ -135,6 +135,8 @@ settles it:
 - `POST /operator/sources/{id}/settle` with `tenant`, `entity`,
   `settlement` (`retry` or `discard`) and a `reason` settles one; the
   operator's subject and the reason are recorded.
+  A discard drops one message. A merge behind it stays in the list, as `merge-behind-discarded`
+  ([the order of a sender's messages](../operate/hl7v2-face.md#the-order-of-a-senders-messages)).
 - `POST /operator/sources/{id}/replay` with `tenant` and `entity`, or with
   `from` and `to` (RFC 3339, the last exclusive), runs the work of one entity,
   or of every entity an event received in that range named, again.

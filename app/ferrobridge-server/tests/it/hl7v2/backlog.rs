@@ -20,10 +20,11 @@ use ferrobridge_server::inbound::store::{Accepted, Claimed, InboxStore, Returned
 use ferrobridge_server::inbound::worker::{Pool, Settings};
 use ferrobridge_server::retry::{Backoff, Decided, Decision, Policy};
 use ferrobridge_server::sources::Sources;
+use fhir_types::codec::Value;
 use uuid::Uuid;
 use wiremock::{Request, Respond, ResponseTemplate};
 
-use super::intake::{key, message, numbered};
+use super::intake::{key, message};
 use crate::inbound::apply::{Holding, LOCAL, Upstreams};
 use crate::inbound::store::{LEASE, create, event, settings, sources, webhook};
 use crate::support::mount_holder;
@@ -103,6 +104,24 @@ impl Respond for Index {
             422
         })
     }
+}
+
+/// What the maps make of a message about `number`, given to `person`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn registered(number: &str, (given, born): (&str, &str)) -> Value {
+    let (year, day) = born.split_at(4);
+    let (month, day) = day.split_at(2);
+    let patient = serde_json::json!({
+        "resourceType": "Patient",
+        "identifier": [{"system": LOCAL, "value": number}],
+        "name": [{"family": "Doe", "given": [given]}],
+        "birthDate": format!("{year}-{month}-{day}")
+    });
+    let bundle = serde_json::json!({"resourceType": "Bundle", "entry": [{"resource": patient}]});
+    serde_json::from_value(bundle).expect("a legal Bundle")
 }
 
 /// The intake of one sender, its workers driven by the case.
@@ -212,7 +231,7 @@ impl Backlog {
             Trigger::Upsert
         };
         let domains = Domains::new(vec![String::from(LOCAL)], "the source's patient_domains");
-        let bundle = numbered(&[(LOCAL, number)]);
+        let bundle = registered(number, self.person);
         let told = events(
             &message(&segments),
             &bundle,

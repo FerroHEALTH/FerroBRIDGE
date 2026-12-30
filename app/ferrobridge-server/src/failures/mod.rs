@@ -256,7 +256,7 @@ pub async fn failed(connection: &mut PgConnection, failed: &Failed<'_>) -> Resul
     .bind(inbound.map(|key| key.tenant.as_str()))
     .bind(inbound.map(|key| key.entity.as_str()))
     .bind(state_name(failed.state))
-    .bind(inbound.is_some() && failed.reason_code == PARKED)
+    .bind(inbound.is_some() && failed.state == State::Parked)
     .execute(connection)
     .await?;
     Ok(())

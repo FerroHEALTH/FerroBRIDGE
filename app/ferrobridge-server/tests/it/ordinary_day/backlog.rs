@@ -10,7 +10,7 @@ use std::error::Error;
 use ferrobridge_testkit::containers;
 use serde_json::json;
 
-use super::hospital::{self, Hospital};
+use super::hospital::{self, Hospital, PAUSE, WAIT};
 use super::removed::{LETTER, VISIT, landed, of, pid, registration, result, taken};
 
 /// A merge right behind the registrations of its two patients, eight times, each followed by a
@@ -69,6 +69,25 @@ async fn a_message_right_behind_the_registration_waits_for_it() -> Result<(), Bo
     .await
 }
 
+/// Waits until the failures queue asks whose `number` it is.
+async fn asked_about(hospital: &Hospital, number: &str) -> Result<(), Box<dyn Error>> {
+    let deadline = tokio::time::Instant::now() + WAIT;
+    loop {
+        let queue = hospital.operator("failures?lane=inbound").await?;
+        let entries = queue["failures"].as_array().ok_or("the entries")?;
+        let is_asked = entries.iter().any(|entry| {
+            entry["record"] == number && entry["reason_code"] == "number-of-another-person"
+        });
+        if is_asked {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() > deadline {
+            return Err(format!("nobody is asked about {number}: {queue}").into());
+        }
+        tokio::time::sleep(PAUSE).await;
+    }
+}
+
 /// Two people registered under one number at once, four times: the index keeps the first, the
 /// failures queue asks about the second, and a result of the second reaches no record.
 #[tokio::test(flavor = "multi_thread")]
@@ -95,6 +114,7 @@ async fn two_people_at_once_under_one_number_never_share_a_record() -> Result<()
                 &next(&registration(&[&number], &format!("TWO-{number}"))),
             )
             .await?;
+            asked_about(hospital, &number).await?;
             let before = hospital.everything().await?;
             hospital
                 .exchange(next(&result(&number, nth)).as_bytes())
@@ -102,12 +122,6 @@ async fn two_people_at_once_under_one_number_never_share_a_record() -> Result<()
             assert_eq!(before, hospital.everything().await?, "round {nth}");
             let held = hospital.now(&number).await?;
             assert!(held.starts_with("Rens Proefpersoon"), "round {nth}: {held}");
-            let queue = hospital.operator("failures?lane=inbound").await?;
-            let text = queue.to_string();
-            assert!(
-                text.contains(&number) && text.contains("number-of-another-person"),
-                "round {nth}: {queue}"
-            );
         }
         Ok(())
     }))
