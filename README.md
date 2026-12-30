@@ -148,7 +148,7 @@ FHIR and HL7 v2 libraries on their own.
 
 Most lanes need something of yours before the first result, such as a mapping
 or a template in the CDR. The last column says what, for
-v0.0.49, the release you can download. The issues it names are planned for the
+v0.0.50, the release you can download. The issues it names are planned for the
 next release.
 
 | Lane | Specifications | What it does | Today |
@@ -233,8 +233,8 @@ Every release publishes, from one tag:
   `compose.yaml` on the [GitHub release](https://github.com/FerroHEALTH/FerroBRIDGE/releases);
 - the library crates whose version moved, on crates.io.
 
-The latest release is [v0.0.49](https://github.com/FerroHEALTH/FerroBRIDGE/releases/tag/v0.0.49), cut on 2026-12-30.
-Its image is `ghcr.io/ferrohealth/ferrobridge:0.0.49`.
+The latest release is [v0.0.50](https://github.com/FerroHEALTH/FerroBRIDGE/releases/tag/v0.0.50), cut on 2026-12-30.
+Its image is `ghcr.io/ferrohealth/ferrobridge:0.0.50`.
 The bridge runs beside an openEHR CDR over ITS-REST, a FHIR terminology
 server and, for the OMOP side, a CDM v5.4 database with the OHDSI vocabulary
 loaded ([What FerroBRIDGE runs beside](https://ferrobridge.eu/docs/operate/deployment-shape.html)).
