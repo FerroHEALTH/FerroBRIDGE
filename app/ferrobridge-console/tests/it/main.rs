@@ -30,6 +30,7 @@ mod mapping_flow;
 mod mappings;
 #[cfg(test)]
 mod overview;
+mod patients;
 #[cfg(test)]
 mod preferences;
 #[cfg(test)]
