@@ -49,6 +49,10 @@ impl Resolve for Another {
 }
 
 /// The recovering webhook source of `stub`, which answers 404 for a patient it holds no more.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn reading(stub: &str) -> ferrobridge_operator_api::sources::Write {
     let mut write = recovering("ons", stub);
     write.document["tenants"][0]["base"] = json!(stub);
@@ -138,22 +142,16 @@ async fn a_told_removal_is_read_at_the_source() -> Result<(), Box<dyn Error>> {
 }
 
 /// The bridge compares no person, so a number given to somebody else leads to the EHR of the
-/// first one. No specification governs what a source does with a number: our own design.
+/// first one. No specification governs what a source does with a number: our own
+/// design (#3811).
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn a_number_given_to_another_person_reaches_the_ehr_of_the_first()
 -> Result<(), Box<dyn Error>> {
     let upstreams = Upstreams::start().await;
-    let (first, other) = (Arc::new(Holding), Arc::new(Another));
+    let first: Arc<dyn Resolve> = Arc::new(Holding);
+    let other: Arc<dyn Resolve> = Arc::new(Another);
     for (resolve, change, came) in [
-        (
-            first.clone() as Arc<dyn Resolve>,
-            Change::Upsert,
-            Came::Applied,
-        ),
+        (Arc::clone(&first), Change::Upsert, Came::Applied),
         (first, Change::Remove, Came::Removed),
         (other, Change::Upsert, Came::Applied),
     ] {

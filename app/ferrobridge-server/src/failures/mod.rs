@@ -201,8 +201,9 @@ pub fn inbound_key(key: &WorkKey) -> String {
 }
 
 /// Records that the lane failed `failed` again, or for the first time, on
-/// `connection`: one more try, the newest reason, and a `refused` step. A
-/// dismissed failure stays dismissed while its reason code is the one it was
+/// `connection`: one more try, the newest reason, and a `refused` step.
+///
+/// A dismissed failure stays dismissed while its reason code is the one it was
 /// dismissed for; another code, or a resolved failure, opens it again.
 ///
 /// # Errors
