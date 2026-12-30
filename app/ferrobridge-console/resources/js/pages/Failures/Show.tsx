@@ -275,9 +275,7 @@ export default function FailuresShow({
                 <Alert>
                     <CircleAlertIcon aria-hidden="true" />
                     <AlertTitle>{t.behind.title(failure.behind.messages, failure.behind.merges)}</AlertTitle>
-                    <AlertDescription>
-                        {failure.behind.merges > 0 ? t.behind.merge : t.behind.updates}
-                    </AlertDescription>
+                    <AlertDescription>{failure.behind.merges > 0 ? t.behind.merge : t.behind.updates}</AlertDescription>
                 </Alert>
             ) : null}
             {asks && !unasked ? <AllergyQuestions failure={failure} /> : null}
