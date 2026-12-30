@@ -19,10 +19,11 @@ use super::hospital::{self, Hospital, PAUSE, WAIT};
 /// The number of the newborn.
 const NUMBER: &str = "4700921";
 
-/// The PID of the newborn, named `given`, with a number the index does not know the system of.
+/// The PID of the newborn, named `given`, with a second number of one domain, which the index
+/// does not keep.
 fn pid(given: &str) -> String {
     format!(
-        "PID|1||{NUMBER}^^^&2.999.1.1&ISO^PI~SYN-77^^^&2.999.77&ISO^NI||Proefpersoon^{given}||20261130|F"
+        "PID|1||{NUMBER}^^^&2.999.1.1&ISO^PI~4700922^^^&2.999.1.1&ISO^PI||Proefpersoon^{given}||20261130|F"
     )
 }
 
@@ -36,7 +37,8 @@ async fn registered(hospital: &Hospital, trigger: &str, given: &str) -> Result<(
     let ack = hospital.exchange(message.as_bytes()).await?;
     assert!(ack.contains("\rMSA|AA|"), "{given} is taken: {ack}");
     let person = format!("{given} Proefpersoon 2026-11-30 female");
-    assert_eq!(person, hospital.person(&pid(given), &person).await?);
+    let asked = format!("PID|1||{NUMBER}^^^&2.999.1.1&ISO^PI");
+    assert_eq!(person, hospital.person(&asked, &person).await?);
     Ok(())
 }
 
@@ -63,7 +65,7 @@ async fn listed(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_newborn_who_is_named_is_listed_and_so_is_a_number_the_index_does_not_know()
+async fn a_newborn_who_is_named_is_listed_and_so_is_a_number_the_index_does_not_keep()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());

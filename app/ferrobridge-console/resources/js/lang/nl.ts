@@ -335,7 +335,7 @@ export const nl: ConsoleMessages = {
                 },
                 patient: {
                     title: 'De index nam de patiënt aan en waarschuwde over de patiënt als geheel',
-                    todo: 'De index zegt dat een voornaam of een geboortejaar veranderde of ontbrak, of dat hij een nummer niet meer heeft. Open de patiënt in de index en vergelijk met de bron.',
+                    todo: 'De index zegt dat een voornaam of een geboortejaar veranderde of ontbrak, dat hij een nummer niet meer heeft, of dat een andere patiënt het nummer van de bron eerder had. Open de patiënt in de index en vergelijk met de bron.',
                 },
                 number: {
                     title: 'De index vindt deze patiënten niet met een van de nummers die de bron stuurde',

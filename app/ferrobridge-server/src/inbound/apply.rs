@@ -229,7 +229,11 @@ impl Apply {
                 .await
                 .map_err(|error| fed_failed(&error))?,
         };
-        let kinds = warned(&receipt, &source.name);
+        let kinds = warned(
+            &receipt,
+            &source.name,
+            (&patient, &tenant.identifier_system, entity),
+        );
         let listed = match (self.inbox.as_ref(), kinds) {
             (Some(inbox), Some(kinds)) => inbox.index_warned(&key, &kinds).await,
             _ => Ok(()),

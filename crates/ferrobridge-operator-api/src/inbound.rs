@@ -84,7 +84,8 @@ pub enum NoticeKind {
     GivenName,
     /// The source stated another birth date than the identity source had.
     BirthDate,
-    /// The identity source warned about the patient as a whole.
+    /// The identity source warned about the patient as a whole, or about the number the
+    /// source knows them by.
     Patient,
     /// The identity source does not find the patient by a number the source stated.
     Number,

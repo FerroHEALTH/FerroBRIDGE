@@ -270,6 +270,24 @@ async fn a_changed_name_or_birth_date_stays_listed_after_an_event_that_changes_n
 }
 
 #[tokio::test]
+async fn a_warning_about_the_patients_own_number_can_mean_another_person()
+-> Result<(), Box<dyn Error>> {
+    let Some(case) = Case::open().await? else {
+        return Ok(());
+    };
+    // FerroPIX says there that another patient had the number, and that a new one was begun.
+    case.warns(&[("business-rule", "Patient.identifier[0]")], 9)
+        .await;
+    for source in &case.sources {
+        case.registers(source, (NUMBER, 1)).await?;
+    }
+    let listed = case.inbox.to_look_at(&ANOTHER).await?;
+    let kinds: Vec<_> = listed.patients.iter().map(|one| &one.kinds[..]).collect();
+    assert_eq!([[NoticeKind::Patient]; 2], *kinds);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_change_stays_listed_when_the_first_attempt_fails_after_the_feed()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::open().await? else {

@@ -121,7 +121,7 @@ patients is registered and has an EHR. The list names no name, date or other num
 |---|---|---|
 | `given-name` | The source sent another given name than the index had, and the same birth date | See below |
 | `birth-date` | The source sent another birth date than the index had, and the same given name | See below |
-| `patient` | The index took the patient and warned about the whole of them. FerroPIX does so when a given name or a birth year changed or was left out, and when the record no longer holds a number | Open the patient in the index and compare them with the source |
+| `patient` | The index took the patient and warned about the whole of them. FerroPIX does so when a given name or a birth year changed or was left out, when the record no longer holds a number, and when another patient had the number of the source before | Open the patient in the index and compare them with the source |
 | `number` | The index does not find the patient by one of the numbers the source sent. The number of the source itself does find them | When it is most patients of a source, the index does not know the system of that number. Add its domain there, or leave the number out at the source |
 | `link` | The index does not keep a link the source sent | When the two records are of one patient, join them in the index |
 

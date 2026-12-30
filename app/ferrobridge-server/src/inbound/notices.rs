@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 use ferrobridge_operator_api::inbound::{
     NoticeCount, NoticeKind, NoticedPatient, PatientsToLookAt,
 };
+use fhir_types::r4::patient::Patient;
 use ihe_iti::pixm::source::{Receipt, Warning};
 
 use super::store::{InboxStore, WorkKey};
@@ -24,20 +25,38 @@ const LISTED: i64 = 200;
 /// A listed patient as the store answers one.
 type Row = (String, String, String, Vec<String>, String);
 
-/// Returns the kind of `warning`, by the place in the `Patient` it names.
-const fn kind_of(warning: &Warning) -> NoticeKind {
-    if warning.identifier().is_some() {
-        NoticeKind::Number
-    } else if warning.link().is_some() {
-        NoticeKind::Link
-    } else {
-        NoticeKind::Patient
+/// What was fed: the patient, and the system and the value of their own number.
+pub(super) type Sent<'a> = (&'a Patient, &'a str, &'a str);
+
+/// Whether the identifier of the patient at `place` is the number they were fed by.
+fn is_own((patient, system, value): Sent<'_>, place: usize) -> bool {
+    patient.identifier.get(place).is_some_and(|one| {
+        let stated = one
+            .system
+            .as_ref()
+            .and_then(|system| system.value.as_deref());
+        let number = one.value.as_ref().and_then(|value| value.value.as_deref());
+        (stated, number) == (Some(system), Some(value))
+    })
+}
+
+/// Returns the kind of `warning`, by the place in the `Patient` it names. One about the number
+/// the patient was fed by is about who the patient is, such as one that another patient had.
+fn kind_of(warning: &Warning, sent: Sent<'_>) -> NoticeKind {
+    match warning.identifier() {
+        Some(place) if !is_own(sent, place) => NoticeKind::Number,
+        None if warning.link().is_some() => NoticeKind::Link,
+        _ => NoticeKind::Patient,
     }
 }
 
-/// Returns the kinds of the warnings of `receipt`, `None` when the answer could not be read
+/// Returns the kinds of the warnings of `receipt` about what was `sent`, `None` when the answer could not be read
 /// whole, and logs how many there are of each, without a value.
-pub(super) fn warned(receipt: &Receipt, source: &str) -> Option<BTreeSet<NoticeKind>> {
+pub(super) fn warned(
+    receipt: &Receipt,
+    source: &str,
+    sent: Sent<'_>,
+) -> Option<BTreeSet<NoticeKind>> {
     let Some(warnings) = receipt.warnings() else {
         tracing::warn!(
             source,
@@ -45,7 +64,8 @@ pub(super) fn warned(receipt: &Receipt, source: &str) -> Option<BTreeSet<NoticeK
         );
         return None;
     };
-    let count = |kind| warnings.iter().filter(|one| kind_of(one) == kind).count();
+    let kinds: Vec<_> = warnings.iter().map(|one| kind_of(one, sent)).collect();
+    let count = |kind| kinds.iter().filter(|one| **one == kind).count();
     if !warnings.is_empty() {
         tracing::info!(
             name: "patient_index_warned",
@@ -56,7 +76,7 @@ pub(super) fn warned(receipt: &Receipt, source: &str) -> Option<BTreeSet<NoticeK
             "the identity source took a patient and warned"
         );
     }
-    Some(warnings.iter().map(kind_of).collect())
+    Some(kinds.into_iter().collect())
 }
 
 /// Returns the kind the store writes as `name`.

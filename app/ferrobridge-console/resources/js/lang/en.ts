@@ -333,7 +333,7 @@ export const en = {
                 },
                 patient: {
                     title: 'The index took the patient and warned about the whole of them',
-                    todo: 'The index says that a given name or a birth year changed or was left out, or that it no longer holds a number. Open the patient in the index and compare them with the source.',
+                    todo: 'The index says that a given name or a birth year changed or was left out, that it no longer holds a number, or that another patient had the number of the source before. Open the patient in the index and compare them with the source.',
                 },
                 number: {
                     title: 'The index does not find these patients by one of the numbers the source sent',
