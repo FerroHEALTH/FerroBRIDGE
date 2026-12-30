@@ -99,6 +99,10 @@ impl Case {
 
     /// Applies the `number`th event of `source` about the patient `entity`, and gives its item
     /// back as done.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a fixture id is non-key randomness, a random version 4 UUID"
+    )]
     async fn registers(
         &self,
         source: &Source,
@@ -130,7 +134,7 @@ impl Case {
         } else {
             self.inbox.accept(source.id, tenant, &event).await?;
         }
-        let worker = uuid::Uuid::now_v7();
+        let worker = uuid::Uuid::new_v4();
         let claimed = self.inbox.claim(worker, Duration::from_secs(60), 1).await?;
         let item = claimed.into_iter().next().ok_or("one item waits")?;
         let handler = self
