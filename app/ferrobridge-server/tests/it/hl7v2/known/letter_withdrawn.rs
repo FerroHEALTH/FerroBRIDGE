@@ -287,9 +287,12 @@ async fn a_cancelled_letter_is_taken_back_where_the_feed_sent_it() -> Result<(),
         requests.retain(|(_, of)| of.starts_with("DocumentReference/"));
         requests
     };
-    let [(put, of)] = <[_; 1]>::try_from(letters(sent)).map_err(|_| "one letter is sent")?;
-    assert_eq!("PUT", put);
-    assert_eq!(vec![(String::from("DELETE"), of)], letters(taken));
+    let put = letters(sent);
+    let [(method, of)] = put.as_slice() else {
+        return Err(format!("{} letters, not one", put.len()).into());
+    };
+    assert_eq!("PUT", method);
+    assert_eq!(vec![(String::from("DELETE"), of.clone())], letters(taken));
     record.serving.stop().await
 }
 
