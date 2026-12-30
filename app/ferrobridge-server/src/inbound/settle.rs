@@ -7,7 +7,8 @@
 use ferrobridge_operator_api::failures::{Lane, State};
 use uuid::Uuid;
 
-use super::store::{InboxStore, Replay, WorkKey, clear_bodies};
+use super::bodies::clear_bodies;
+use super::store::{InboxStore, Replay, WorkKey};
 use crate::failures::REMOVED;
 use crate::retry::{Decided, Decision};
 use crate::store::listen::INBOUND;

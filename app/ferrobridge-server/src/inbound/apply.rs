@@ -23,9 +23,11 @@ use ihe_atna::balp::{NetworkAddress, Reserved};
 use ihe_atna::user::OnBehalfOf;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use ihe_iti::pixm::source::error::SourceError as FeedError;
-use secrecy::SecretString;
+use secrecy::{ExposeSecret as _, SecretString};
+use uuid::Uuid;
 
 use super::event::Change;
+use super::order::Merge;
 use super::store::{Claimed, InboxStore};
 use super::worker::{Attempt, Came, Failed, Handler};
 use crate::audit::AccessLog;
@@ -53,6 +55,9 @@ const KEPT: [&str; 8] = [
     "multipleBirthBoolean",
     "multipleBirthInteger",
 ];
+
+/// Why a merge waits: what came before it about one of its two patients is still on its way.
+const AWAITS_REGISTRATION: &str = "merge-awaits-registration";
 
 /// The future of one step that answers a value.
 pub type Step<'a, T> = Pin<Box<dyn Future<Output = Result<T, Failed>> + Send + 'a>>;
@@ -132,10 +137,19 @@ impl Apply {
     }
 
     /// Reads the source's patient through its resolution and applies it.
-    async fn upsert(&self, source: &Source, tenant: &Tenant, entity: &str) -> Result<Came, Failed> {
-        match self.resolve.patient(source, tenant, entity).await? {
+    async fn upsert(
+        &self,
+        source: &Source,
+        tenant: &Tenant,
+        item: &Claimed,
+    ) -> Result<Came, Failed> {
+        match self
+            .resolve
+            .patient(source, tenant, &item.key.entity)
+            .await?
+        {
             Resolved::Patient(patient) => {
-                self.upsert_resolved(source, tenant, entity, &patient)
+                self.upsert_resolved(source, tenant, (item, None), &patient)
                     .await?;
                 Ok(Came::Applied)
             }
@@ -159,23 +173,35 @@ impl Apply {
         })
     }
 
-    /// Applies the patient an MLLP source's event carries: the tenant is the
-    /// identifier system the face settled the patient's identifier in.
+    /// Applies what the events of an MLLP source's `item` say, the oldest first: the tenant is
+    /// the identifier system the face settled the patient's identifier in.
+    ///
+    /// An update says all there is to know of the patient, so of updates in a row the newest
+    /// alone is applied. A merge is a fact of its own that no later update takes the place of.
+    /// What is refused holds what came after it, so a merge never passes a question about who has
+    /// the number.
     async fn carried(&self, source: &Source, item: &Claimed) -> Result<(), Failed> {
         let inbox = self
             .inbox
             .as_ref()
             .ok_or_else(|| refused("inbox-unavailable"))?;
-        let body = inbox
-            .body(&item.key, item.generation)
+        let waiting = inbox
+            .waiting(&item.key, item.generation)
             .await
             .map_err(|_unread| Failed {
                 failure: Failure::Transient,
                 reason: Cow::Borrowed("event-body-unreadable"),
-            })?
-            .ok_or_else(|| refused("event-body-absent"))?;
-        let resolved: Value = serde_json::from_slice(body.as_bytes())
-            .map_err(|_unread| refused("patient-unreadable"))?;
+            })?;
+        if waiting.is_empty() {
+            return Err(refused("event-body-absent"));
+        }
+        let told = waiting
+            .iter()
+            .map(|one| match serde_json::from_slice(one.body.as_bytes()) {
+                Ok(patient) => Ok((one.event, patient)),
+                Err(_unread) => Err(refused("patient-unreadable")),
+            })
+            .collect::<Result<Vec<(Uuid, Value)>, Failed>>()?;
         let tenant = Tenant {
             name: item.key.tenant.clone(),
             identifier_system: item.key.tenant.clone(),
@@ -183,22 +209,43 @@ impl Apply {
             base: None,
             enabled: true,
         };
-        self.upsert_resolved(source, &tenant, &item.key.entity, &resolved)
-            .await
+        let mut told = told.iter().peekable();
+        while let Some((event, patient)) = told.next() {
+            let next = told.peek().map(|(_, next)| next);
+            if !is_merge(patient) && next.is_some_and(|next| !is_merge(next)) {
+                continue;
+            }
+            self.upsert_resolved(source, &tenant, (item, Some(*event)), patient)
+                .await?;
+            if next.is_some() {
+                inbox
+                    .passed(&item.key, *event)
+                    .await
+                    .map_err(|_unwritten| Failed {
+                        failure: Failure::Transient,
+                        reason: Cow::Borrowed("inbox-unavailable"),
+                    })?;
+            }
+        }
+        Ok(())
     }
 
     /// Creates or updates the `resolved` patient, or forwards the source's
-    /// merge, then ensures the patient's one EHR.
+    /// merge once it is its turn, then ensures the patient's one EHR.
     async fn upsert_resolved(
         &self,
         source: &Source,
         tenant: &Tenant,
-        entity: &str,
+        (item, event): (&Claimed, Option<Uuid>),
         resolved: &Value,
     ) -> Result<(), Failed> {
+        let entity = item.key.entity.as_str();
         let local = local_of(tenant, entity)?;
         let patient = typed(&minimised(resolved, tenant, entity))?;
         let survivor = survivor_of(resolved, tenant)?;
+        if let Some(survivor) = &survivor {
+            self.in_turn(item, event, survivor).await?;
+        }
         let place = self.reserve().await?;
         match survivor.as_ref() {
             // NOTE: PIXm 3.1.0 §2:3.104.4.2: the source's own merge goes to the identity
@@ -219,6 +266,38 @@ impl Apply {
             return Ok(());
         }
         self.ensure_ehr(&local).await
+    }
+
+    /// Refuses, for now, the merge of the patient of `item` into `survivor` that `event` says,
+    /// while something about either of them that came before it is still on its way.
+    async fn in_turn(
+        &self,
+        item: &Claimed,
+        event: Option<Uuid>,
+        survivor: &SourceIdentifier,
+    ) -> Result<(), Failed> {
+        let Some(inbox) = self.inbox.as_ref() else {
+            return Ok(());
+        };
+        let is_early = inbox
+            .is_early(Merge {
+                item: &item.key,
+                event,
+                system: survivor.system(),
+                survivor: survivor.value().expose_secret(),
+            })
+            .await
+            .map_err(|_unread| Failed {
+                failure: Failure::Transient,
+                reason: Cow::Borrowed("inbox-unavailable"),
+            })?;
+        if is_early {
+            return Err(Failed {
+                failure: Failure::Transient,
+                reason: Cow::Borrowed(AWAITS_REGISTRATION),
+            });
+        }
+        Ok(())
     }
 
     /// Asks the pseudonym of `local` and ensures its one EHR, recording a
@@ -304,7 +383,7 @@ impl Handler for Apply {
                 .find(|tenant| tenant.name == item.key.tenant && tenant.enabled)
                 .ok_or_else(|| refused("tenant-unknown"))?;
             match item.change {
-                Change::Upsert => self.upsert(source, tenant, &item.key.entity).await,
+                Change::Upsert => self.upsert(source, tenant, item).await,
                 Change::Remove if tells_removed(source) => {
                     self.still_held(source, tenant, &item.key.entity).await
                 }
@@ -375,16 +454,24 @@ fn typed(patient: &Value) -> Result<fhir_types::r4::patient::Patient, Failed> {
     .map_err(|_unread| refused("patient-unreadable"))
 }
 
+/// Returns whether `patient` is the statement that it was merged into another one.
+fn is_merge(patient: &Value) -> bool {
+    let links = patient.get("link").and_then(Value::as_array);
+    links.is_some_and(|links| links.iter().any(is_replaced_by))
+}
+
+/// Returns whether `link` names the patient that takes this one's place (R4 `link-type`).
+fn is_replaced_by(link: &Value) -> bool {
+    link.get("type").and_then(Value::as_str) == Some("replaced-by")
+}
+
 /// Returns the identifier of the patient a source merged `patient` into, by
 /// its `replaced-by` link, when it carries one (R4 `link-type`).
 fn survivor_of(patient: &Value, tenant: &Tenant) -> Result<Option<SourceIdentifier>, Failed> {
     let Some(Value::Array(links)) = patient.get("link") else {
         return Ok(None);
     };
-    let Some(link) = links
-        .iter()
-        .find(|link| link.get("type").and_then(Value::as_str) == Some("replaced-by"))
-    else {
+    let Some(link) = links.iter().find(|link| is_replaced_by(link)) else {
         return Ok(None);
     };
     let identifier = link.get("other").and_then(|other| other.get("identifier"));

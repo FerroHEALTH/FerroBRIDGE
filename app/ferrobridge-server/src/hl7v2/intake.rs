@@ -115,10 +115,20 @@ impl std::fmt::Debug for PatientEvent {
 }
 
 impl PatientEvent {
-    /// Returns the record as the body its event carries.
+    /// Returns the record as the body its event carries, with the patient a merge goes into.
     #[must_use]
     pub fn body(&self) -> Body {
-        Body::new(written(&self.patient))
+        let other = self
+            .patient
+            .get("link")
+            .and_then(Value::as_array)
+            .and_then(|links| links.first())
+            .and_then(|link| link.get("other"));
+        let survivor = other
+            .and_then(|other| other.get("identifier"))
+            .and_then(|identifier| identifier.get("value"))
+            .and_then(Value::as_str);
+        Body::new(written(&self.patient)).into_merge(survivor.map(str::to_owned))
     }
 
     /// Returns what `message` says of the detail its `fields` hold, and this record

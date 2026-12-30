@@ -19,11 +19,12 @@ use std::time::Duration;
 use sqlx::postgres::PgPool;
 use uuid::Uuid;
 
+use super::bodies::{body_context, clear_bodies};
 use super::event::{Change, Event};
 use crate::failures::{REMOVED, REMOVED_ASKS, STILL_HELD_ASKS};
 use crate::store::claim::{Claim, millis};
 use crate::store::listen::INBOUND;
-use crate::store::seal::{KeyId, SealKeys};
+use crate::store::seal::SealKeys;
 use ferrobridge_operator_api::failures::{Lane, State};
 
 /// The entity one work item is about.
@@ -52,19 +53,31 @@ pub enum Accepted {
 /// The record an event carries, which the store seals before it is written
 /// and its worker applies.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Body(Vec<u8>);
+pub struct Body {
+    /// The bytes that are sealed.
+    bytes: Vec<u8>,
+    /// The number of the patient the event merges its own into, kept beside the seal.
+    survivor: Option<String>,
+}
 
 impl Body {
     /// Returns `bytes` as an event's body.
     #[must_use]
     pub const fn new(bytes: Vec<u8>) -> Self {
-        Self(bytes)
+        let survivor = None;
+        Self { bytes, survivor }
+    }
+
+    /// Returns this body as the one of an event that merges its patient into `survivor`.
+    #[must_use]
+    pub fn into_merge(self, survivor: Option<String>) -> Self {
+        Self { survivor, ..self }
     }
 
     /// Returns the body's bytes.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
-        &self.0
+        &self.bytes
     }
 }
 
@@ -103,6 +116,8 @@ pub struct Claimed {
     pub change: Change,
     /// The attempts made before this one.
     pub attempts: u32,
+    /// The event that moved the entity to this generation.
+    pub event: Option<Uuid>,
 }
 
 /// What became of a work item when its worker gave it back.
@@ -188,7 +203,8 @@ static WORK: LazyLock<String> = LazyLock::new(|| {
         mark: "state = 'running', holder = $1, \
                leased_until = now() + $2 * interval '1 millisecond', updated_at = now()",
         returning: "claimed.source_id, claimed.tenant, claimed.entity_key, \
-                    claimed.generation, claimed.change, claimed.attempts",
+                    claimed.generation, claimed.change, claimed.attempts, \
+                    claimed.event_id",
     }
     .statement()
 });
@@ -217,7 +233,7 @@ const fn change_text(change: Change) -> &'static str {
 }
 
 /// The columns of a claimed row.
-type ClaimedRow = (Uuid, String, String, i64, String, i32);
+type ClaimedRow = (Uuid, String, String, i64, String, i32, Option<Uuid>);
 
 impl InboxStore {
     /// Returns the intake's rows in the store behind `pool`.
@@ -236,6 +252,11 @@ impl InboxStore {
     #[must_use]
     pub const fn pool(&self) -> &PgPool {
         &self.pool
+    }
+
+    /// Returns the keys an event's body is sealed under.
+    pub(super) const fn seal(&self) -> Option<&SealKeys> {
+        self.seal.as_ref()
     }
 
     /// Returns how many items of `source_id` wait or run.
@@ -288,70 +309,22 @@ impl InboxStore {
     ) -> Result<Accepted, BodyError> {
         let keys = self.seal.as_ref().ok_or(BodyError::Unsealed)?;
         let (key_id, sealed) =
-            keys.seal(&body_context(source_id, tenant, &event.entity), &body.0)?;
+            keys.seal(&body_context(source_id, tenant, &event.entity), &body.bytes)?;
         let mut tx = self.pool.begin().await?;
         let accepted = store_event(
             &mut tx,
             source_id,
             tenant,
             event,
-            Some((key_id.as_str(), sealed.as_slice())),
+            Some(Sealed {
+                key_id: key_id.as_str(),
+                bytes: sealed.as_slice(),
+                survivor: body.survivor.as_deref(),
+            }),
         )
         .await?;
         tx.commit().await?;
         Ok(accepted)
-    }
-
-    /// Returns the opened body of the event that moved `key` to
-    /// `generation`, `None` when the item moved on or the event has none.
-    ///
-    /// # Errors
-    /// Returns [`BodyError`] when a statement fails, the store has no keys
-    /// or the body does not open.
-    pub async fn body(&self, key: &WorkKey, generation: i64) -> Result<Option<Body>, BodyError> {
-        let row: Option<(Vec<u8>, String)> = sqlx::query_as(
-            "SELECT e.body, e.body_key_id FROM inbound_work w \
-             JOIN inbound_event e ON e.id = w.event_id \
-             WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
-               AND w.generation = $4 AND e.body IS NOT NULL",
-        )
-        .bind(key.source_id)
-        .bind(&key.tenant)
-        .bind(&key.entity)
-        .bind(generation)
-        .fetch_optional(&self.pool)
-        .await?;
-        let Some((sealed, key_id)) = row else {
-            return Ok(None);
-        };
-        let keys = self.seal.as_ref().ok_or(BodyError::Unsealed)?;
-        let key_id = KeyId::new(&key_id).map_err(|_invalid| BodyError::KeyId)?;
-        let opened = keys.open(
-            &key_id,
-            &body_context(key.source_id, &key.tenant, &key.entity),
-            &sealed,
-        )?;
-        Ok(Some(Body(opened)))
-    }
-
-    /// Clears the bodies of the events of items parked longer than `kept`,
-    /// returning how many (GDPR Art 5(1)(e)).
-    ///
-    /// # Errors
-    /// Returns [`sqlx::Error`] when the statement fails.
-    pub async fn expire_parked_bodies(&self, kept: Duration) -> Result<u64, sqlx::Error> {
-        Ok(sqlx::query(
-            "UPDATE inbound_event e SET body = NULL, body_key_id = NULL \
-             FROM inbound_work w \
-             WHERE e.body IS NOT NULL AND w.state = 'parked' \
-               AND w.updated_at < now() - $1 * interval '1 millisecond' \
-               AND e.source_id = w.source_id AND e.tenant = w.tenant \
-               AND e.entity_key = w.entity_key",
-        )
-        .bind(millis(kept))
-        .execute(&self.pool)
-        .await?
-        .rows_affected())
     }
 
     /// Begins a transaction on the store.
@@ -383,7 +356,7 @@ impl InboxStore {
         Ok(rows
             .into_iter()
             .map(
-                |(source_id, tenant, entity, generation, change, attempts)| Claimed {
+                |(source_id, tenant, entity, generation, change, attempts, event)| Claimed {
                     key: WorkKey {
                         source_id,
                         tenant,
@@ -396,6 +369,7 @@ impl InboxStore {
                         Change::Upsert
                     },
                     attempts: attempts.unsigned_abs(),
+                    event,
                 },
             )
             .collect())
@@ -430,7 +404,7 @@ impl InboxStore {
             Returned::Defer(delay) => ("defer", delay, None),
         };
         let mut tx = self.pool.begin().await?;
-        let same: Option<bool> = sqlx::query_scalar(
+        let kept: Option<(bool, Option<Uuid>)> = sqlx::query_as(
             "UPDATE inbound_work SET \
                state = CASE \
                  WHEN $5 = 'defer' OR generation <> $4 THEN 'pending' \
@@ -448,7 +422,7 @@ impl InboxStore {
                holder = NULL, leased_until = NULL, updated_at = now() \
              WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \
                AND holder = $8 AND state = 'running' \
-             RETURNING generation = $4",
+             RETURNING generation = $4, event_id",
         )
         .bind(item.key.source_id)
         .bind(&item.key.tenant)
@@ -460,8 +434,17 @@ impl InboxStore {
         .bind(holder)
         .fetch_optional(&mut *tx)
         .await?;
+        let same = kept.map(|(same, _)| same);
         if same == Some(true) && how == "done" {
             applied(&mut tx, &item.key).await?;
+        }
+        // NOTE: our own design; what was applied goes before a newer event of the patient, not again.
+        if let Some((false, newest)) = kept
+            && is_applied
+            && item.event.is_some()
+            && newest != item.event
+        {
+            clear_bodies(&mut tx, &item.key, item.event).await?;
         }
         if same == Some(true) && is_applied {
             crate::failures::resolved(
@@ -704,8 +687,19 @@ impl InboxStore {
     }
 }
 
-/// Stores `event` of `source_id` for `tenant` in `tx`, with the sealed
-/// `body` and the id of the key it is sealed under, and moves its entity's
+/// The record of an event as it is stored.
+#[derive(Clone, Copy)]
+pub(super) struct Sealed<'a> {
+    /// The id of the key it is sealed under.
+    key_id: &'a str,
+    /// The sealed bytes.
+    bytes: &'a [u8],
+    /// The number of the patient the event merges its own into.
+    survivor: Option<&'a str>,
+}
+
+/// Stores `event` of `source_id` for `tenant` in `tx`, with its sealed
+/// `body`, and moves its entity's
 /// work item to a new generation, notifying [`INBOUND`] when `tx` commits.
 ///
 /// A stored repeat changes nothing. An event that carries its record and
@@ -717,12 +711,12 @@ impl InboxStore {
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when a statement fails.
-pub async fn store_event(
+pub(super) async fn store_event(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     source_id: Uuid,
     tenant: &str,
     event: &Event,
-    body: Option<(&str, &[u8])>,
+    body: Option<Sealed<'_>>,
 ) -> Result<Accepted, sqlx::Error> {
     let superseded = match (event.stamp.as_deref(), body) {
         (Some(stamp), Some(_)) => older(tx, source_id, tenant, &event.entity, stamp).await?,
@@ -731,8 +725,8 @@ pub async fn store_event(
     let body = body.filter(|_| !superseded);
     let inserted: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO inbound_event (source_id, dedupe_key, tenant, entity_key, change, stamp, \
-           body, body_key_id, superseded) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+           body, body_key_id, superseded, survivor) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
          ON CONFLICT (source_id, dedupe_key) DO NOTHING RETURNING id",
     )
     .bind(source_id)
@@ -741,9 +735,10 @@ pub async fn store_event(
     .bind(&event.entity)
     .bind(change_text(event.change))
     .bind(event.stamp.as_deref())
-    .bind(body.map(|(_, sealed)| sealed))
-    .bind(body.map(|(key_id, _)| key_id))
+    .bind(body.map(|body| body.bytes))
+    .bind(body.map(|body| body.key_id))
     .bind(superseded)
+    .bind(body.and_then(|body| body.survivor))
     .fetch_optional(&mut **tx)
     .await?;
     let Some(id) = inserted else {
@@ -820,56 +815,6 @@ async fn applied(
         Some(event) => clear_bodies(tx, key, Some(event)).await,
         None => Ok(()),
     }
-}
-
-/// Clears the bodies of the events of `key`, every one or those up to and
-/// including `through`.
-pub(super) async fn clear_bodies(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    key: &WorkKey,
-    through: Option<Uuid>,
-) -> Result<(), sqlx::Error> {
-    // NOTE: our own design; event ids are UUIDv7 (RFC 9562 §5.7), so an id at or below another was stored no later.
-    sqlx::query(
-        "UPDATE inbound_event SET body = NULL, body_key_id = NULL \
-         WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND body IS NOT NULL \
-           AND ($4::uuid IS NULL OR id <= $4)",
-    )
-    .bind(key.source_id)
-    .bind(&key.tenant)
-    .bind(&key.entity)
-    .bind(through)
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
-}
-
-/// Clears the bodies of items parked longer than `retention` every `tick`,
-/// on its own task until `stop` reads `true`.
-#[must_use]
-pub fn spawn_body_expiry(
-    inbox: InboxStore,
-    tick: Duration,
-    retention: Duration,
-    stop: &tokio::sync::watch::Receiver<bool>,
-) -> tokio::task::JoinHandle<()> {
-    let mut stop = stop.clone();
-    tokio::spawn(async move {
-        while !*stop.borrow() {
-            if let Err(error) = inbox.expire_parked_bodies(retention).await {
-                tracing::warn!(%error, "the parked inbound bodies could not be cleared");
-            }
-            tokio::select! {
-                () = tokio::time::sleep(tick) => {}
-                _ = stop.changed() => {}
-            }
-        }
-    })
-}
-
-/// Returns the associated data an event body of `entity` is sealed with.
-fn body_context(source_id: Uuid, tenant: &str, entity: &str) -> Vec<u8> {
-    format!("inbound-event:{source_id}:{tenant}:{entity}").into_bytes()
 }
 
 /// Moves the work items of `entities` of `source_id` and `tenant` to a new

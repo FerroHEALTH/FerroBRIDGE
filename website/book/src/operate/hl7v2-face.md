@@ -673,6 +673,26 @@ whichever source sent it, and waits for it. The wait holds up the later messages
 of that one connection and no other connection, so they stay in order. Set
 `[hl7v2] registration_wait` under the time your senders wait for an answer.
 
+### The order of a sender's messages
+
+The order in which a sender's messages arrive is the order in which they are applied to a patient, also when they arrive
+faster than the bridge applies them, as when an interface engine sends what it kept during an outage:
+
+- Of updates of one patient in a row, the newest alone is applied: each one is the whole patient.
+- A merge (A40, A47) is never replaced by a later message. It is applied after what came before it about either of its two
+  numbers: their registrations, and an earlier merge into the number that ends. It holds up no other patient.
+- A merge that waits is tried again after each wait of [`[inbound]`](configuration.md#inbound) `backoff`, up to `max_attempts` tries.
+  Then it is parked with the reason `merge-awaits-registration`, and the [failures queue](operator-api.md#get-operatorfailures) lists it.
+  Settle the registration it waits for, and retry the merge.
+- A merge into a number that nobody registered is refused by the identity source. It is parked at once, as `feed-refused`.
+  Send the registration, and retry the merge.
+- A message about a patient that is parked holds the later ones about the same patient number, a merge too, since the refusal can
+  mean that the number is somebody else's. Correct what was refused and retry it, and the bridge applies the rest. When it cannot be
+  corrected, do the merge in the patient index by hand and discard the entry: a discard drops every message that waits there.
+
+The sender has read `AA` in each case: the message is stored, and a merge that is parked is not lost. Until
+it is applied, the identity source knows two patients.
+
 ## Visits
 
 A visit is one composition in the record, however many messages tell of it. The

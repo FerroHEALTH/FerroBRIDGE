@@ -151,8 +151,9 @@ impl Desk {
             tenant,
             entity: String::from(PATIENT),
         };
-        let body = self.inbox.body(&key, generation).await?.ok_or("a body")?;
-        Ok((generation, serde_json::from_slice(body.as_bytes())?))
+        let mut waiting = self.inbox.waiting(&key, generation).await?;
+        let newest = waiting.pop().ok_or("a body")?;
+        Ok((generation, serde_json::from_slice(newest.body.as_bytes())?))
     }
 }
 

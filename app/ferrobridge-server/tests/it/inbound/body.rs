@@ -111,15 +111,17 @@ async fn the_body_of_the_applied_generation_is_read_and_cleared_once_applied()
         .await?;
     assert_eq!(
         None,
-        inbox.body(&claimed.key, claimed.generation).await?,
+        inbox.waiting(&claimed.key, claimed.generation).await?.pop(),
         "the claimed generation moved on, so its worker reads no other event's body"
     );
     inbox.give_back(&claimed, worker, Returned::Done).await?;
     let rerun = inbox.claim(worker, LEASE, 1).await?.remove(0);
     let read = inbox
-        .body(&rerun.key, rerun.generation)
+        .waiting(&rerun.key, rerun.generation)
         .await?
-        .ok_or("the newer event's body")?;
+        .pop()
+        .ok_or("the newer event's body")?
+        .body;
     assert!(String::from_utf8(read.as_bytes().to_vec())?.contains("Smith"));
     inbox.give_back(&rerun, worker, Returned::Done).await?;
     let left: i64 = sqlx::query_scalar(
@@ -196,19 +198,16 @@ async fn a_discarded_park_clears_its_bodies() -> Result<(), Box<dyn Error>> {
     inbox
         .give_back(&claimed, worker, Returned::Park("feed-refused".into()))
         .await?;
-    assert!(
-        inbox
-            .body(&claimed.key, claimed.generation)
-            .await?
-            .is_some()
-    );
+    let kept = inbox.waiting(&claimed.key, claimed.generation).await?;
+    assert_eq!(1, kept.len());
     let decided = Decided {
         decision: Decision::Discard,
         by: String::from("operator-test"),
         reason: String::from("synthetic"),
     };
     assert!(inbox.settle(&key(source, "PAT-3"), &decided).await?);
-    assert_eq!(None, inbox.body(&claimed.key, claimed.generation).await?);
+    let kept = inbox.waiting(&claimed.key, claimed.generation).await?;
+    assert!(kept.is_empty());
     Ok(())
 }
 
@@ -241,6 +240,7 @@ async fn a_body_parked_past_its_retention_is_cleared() -> Result<(), Box<dyn Err
             .await?
     );
     assert_eq!(1, inbox.expire_parked_bodies(Duration::ZERO).await?);
-    assert_eq!(None, inbox.body(&claimed.key, claimed.generation).await?);
+    let kept = inbox.waiting(&claimed.key, claimed.generation).await?;
+    assert!(kept.is_empty());
     Ok(())
 }

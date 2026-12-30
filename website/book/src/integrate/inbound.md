@@ -85,6 +85,10 @@ applies it through one handler, which feeds the identity source and ensures
 the patient's one EHR. [Inbound sources](inbound-sources.md) describes the
 resolution and the source templates.
 
+A patient whom the source merged into another one is merged in the identity source too. The merge waits while a registration of
+the other patient is on its way, whichever source sent it, and is tried again up to `max_attempts` times. After that it is
+parked with the reason `merge-awaits-registration`.
+
 When the source removed a patient, the bridge tells the identity source nothing. What was registered stays: the
 number, the name, the birth date and the EHR. A result that comes later still finds the patient. The
 [failures queue](../operate/operator-api.md#get-operatorfailures) asks you to look, as `patient-removed-at-source` in the

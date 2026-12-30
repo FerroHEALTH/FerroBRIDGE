@@ -1,0 +1,126 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! In which order the events of a sender are applied: the order they came in, for every
+//! patient they name.
+//!
+//! The intake keeps one work item per patient, so the events of one patient wait together
+//! and are applied one after the other. A merge names two patients: it also waits for what came
+//! before it about the other one, and holds up nobody else. No specification governs an
+//! inbound intake: our own design.
+
+use uuid::Uuid;
+
+use super::bodies::{body_context, clear_bodies};
+use super::store::{Body, BodyError, InboxStore, WorkKey};
+use crate::store::seal::KeyId;
+
+/// An event whose record waits to be applied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waiting {
+    /// The event.
+    pub event: Uuid,
+    /// The record it carries.
+    pub body: Body,
+}
+
+/// A merge whose turn is asked for.
+#[derive(Clone, Copy)]
+pub(super) struct Merge<'a> {
+    /// The item of the patient that ends.
+    pub(super) item: &'a WorkKey,
+    /// The event that says it, `None` for a source whose event carries no record.
+    pub(super) event: Option<Uuid>,
+    /// The identifier system of both patients.
+    pub(super) system: &'a str,
+    /// The number of the patient that goes on.
+    pub(super) survivor: &'a str,
+}
+
+impl InboxStore {
+    /// Returns the events of `key` that wait to be applied, the oldest first, up to the one that
+    /// moved the item to `generation`. There are none when the item moved on since, or when no
+    /// event of it has a record.
+    ///
+    /// # Errors
+    /// Returns [`BodyError`] when a statement fails, the store has no keys
+    /// or a body does not open.
+    pub async fn waiting(&self, key: &WorkKey, generation: i64) -> Result<Vec<Waiting>, BodyError> {
+        // NOTE: our own design; event ids are UUIDv7 (RFC 9562 §5.7), so they sort by when they were stored.
+        let rows: Vec<(Uuid, Vec<u8>, String)> = sqlx::query_as(
+            "SELECT e.id, e.body, e.body_key_id FROM inbound_work w \
+             JOIN inbound_event e USING (source_id, tenant, entity_key) \
+             WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
+               AND w.generation = $4 AND e.id <= w.event_id AND e.body IS NOT NULL \
+             ORDER BY e.id",
+        )
+        .bind(key.source_id)
+        .bind(&key.tenant)
+        .bind(&key.entity)
+        .bind(generation)
+        .fetch_all(self.pool())
+        .await?;
+        let context = body_context(key.source_id, &key.tenant, &key.entity);
+        rows.into_iter()
+            .map(|(event, sealed, key_id)| {
+                let keys = self.seal().ok_or(BodyError::Unsealed)?;
+                let key_id = KeyId::new(&key_id).map_err(|_invalid| BodyError::KeyId)?;
+                let opened = keys.open(&key_id, &context, &sealed)?;
+                Ok(Waiting {
+                    event,
+                    body: Body::new(opened),
+                })
+            })
+            .collect()
+    }
+
+    /// Clears the records of the events of `key` up to `event`, which was applied while a newer
+    /// one of the same patient waits, so that no later attempt applies them again.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when a statement fails.
+    pub(super) async fn passed(&self, key: &WorkKey, event: Uuid) -> Result<(), sqlx::Error> {
+        let mut tx = self.begin().await?;
+        clear_bodies(&mut tx, key, Some(event)).await?;
+        tx.commit().await
+    }
+
+    /// Returns whether something about one of the two patients of `merge` that came before it
+    /// is still on its way: a registration of either, from whichever source, or a merge into the
+    /// one that ends.
+    ///
+    /// What failed for good is not on its way, and neither is an item of a source that is off. An
+    /// event without a record has no place in the order, so its patient is waited for.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the statement fails.
+    pub(super) async fn is_early(&self, merge: Merge<'_>) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS ( \
+               SELECT FROM inbound_work w JOIN inbound_source s ON s.id = w.source_id \
+               WHERE w.entity_key IN ($3, $6) AND w.change = 'upsert' AND s.enabled \
+                 AND w.state IN ('pending', 'running') \
+                 AND (w.source_id, w.tenant, w.entity_key) <> ($1, $2, $3) \
+                 AND (w.tenant = $5 OR EXISTS (SELECT FROM inbound_tenant t \
+                   WHERE t.source_id = s.id AND t.tenant = w.tenant AND t.identifier_system = $5)) \
+                 AND COALESCE((SELECT e.id FROM inbound_event e \
+                   WHERE e.source_id = w.source_id AND e.tenant = w.tenant \
+                     AND e.entity_key = w.entity_key AND e.body IS NOT NULL \
+                   ORDER BY e.id LIMIT 1) < $4, true) \
+             ) OR EXISTS ( \
+               SELECT FROM inbound_event e \
+               JOIN inbound_work w USING (source_id, tenant, entity_key) \
+               JOIN inbound_source s ON s.id = w.source_id \
+               WHERE e.tenant = $5 AND e.survivor = $3 AND e.id < $4 AND s.enabled \
+                 AND w.state IN ('pending', 'running'))",
+        )
+        .bind(merge.item.source_id)
+        .bind(&merge.item.tenant)
+        .bind(&merge.item.entity)
+        .bind(merge.event)
+        .bind(merge.system)
+        .bind(merge.survivor)
+        .fetch_one(self.pool())
+        .await
+    }
+}

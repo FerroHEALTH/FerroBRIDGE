@@ -22,16 +22,16 @@ use super::hospital::{self, Hospital, PATIENTS, PAUSE, WAIT};
 const REPORT: &str = include_str!("messages/lab-inr.hl7");
 
 /// A letter in plain text.
-const LETTER: &str = include_str!("messages/letter-text.hl7");
+pub(super) const LETTER: &str = include_str!("messages/letter-text.hl7");
 
 /// An admission.
-const VISIT: &str = include_str!("messages/visit-admission.hl7");
+pub(super) const VISIT: &str = include_str!("messages/visit-admission.hl7");
 
 /// What the index says of the patient of [`pid`].
 const PERSON: &str = "Rens Proefpersoon 1961-02-03 male";
 
 /// The PID of the patient with `numbers`, of which the first says who the patient is.
-fn pid(numbers: &[&str]) -> String {
+pub(super) fn pid(numbers: &[&str]) -> String {
     let numbers: Vec<String> = numbers
         .iter()
         .map(|number| format!("{number}^^^&2.999.1.1&ISO^PI"))
@@ -41,7 +41,7 @@ fn pid(numbers: &[&str]) -> String {
 }
 
 /// `message` with the PID of the patient `number` in the place of its own.
-fn of(message: &str, number: &str) -> String {
+pub(super) fn of(message: &str, number: &str) -> String {
     let pid = pid(&[number]);
     message
         .lines()
@@ -56,21 +56,21 @@ fn of(message: &str, number: &str) -> String {
 }
 
 /// The `nth` result, of the patient `number`.
-fn result(number: &str, nth: u32) -> String {
+pub(super) fn result(number: &str, nth: u32) -> String {
     of(REPORT, number)
         .replace("OD-LAB-04", &format!("LATE-{nth}"))
         .replace("100004", &format!("20000{nth}"))
 }
 
 /// Sends `message`, which has to be taken.
-async fn taken(hospital: &Hospital, message: &str) -> Result<(), Box<dyn Error>> {
+pub(super) async fn taken(hospital: &Hospital, message: &str) -> Result<(), Box<dyn Error>> {
     let ack = hospital.exchange(message.as_bytes()).await?;
     assert!(ack.contains("\rMSA|AA|"), "{message} is taken: {ack}");
     Ok(())
 }
 
 /// The registration of the patient with `numbers`, as the message `id`.
-fn registration(numbers: &[&str], id: &str) -> String {
+pub(super) fn registration(numbers: &[&str], id: &str) -> String {
     format!(
         "MSH|^~\\&|ADT|EXAMPLE|EHR|EXAMPLE|20261130120000||ADT^A28^ADT_A05|{id}|P|2.5.1\rEVN||20261130120000\r{}\rPV1|1|N\r",
         pid(numbers)
@@ -89,7 +89,7 @@ async fn compositions(hospital: &Hospital) -> Result<BTreeSet<(String, String)>,
 }
 
 /// Sends `message`, and returns the EHR of what it stored.
-async fn landed(hospital: &Hospital, message: &str) -> Result<String, Box<dyn Error>> {
+pub(super) async fn landed(hospital: &Hospital, message: &str) -> Result<String, Box<dyn Error>> {
     let before = compositions(hospital).await?;
     taken(hospital, message).await?;
     let after = compositions(hospital).await?;

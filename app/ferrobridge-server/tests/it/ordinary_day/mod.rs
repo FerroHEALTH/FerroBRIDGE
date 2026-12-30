@@ -12,6 +12,7 @@
 //! longer holds fails the case. Every person, number and value is invented.
 //! The case runs only when `FERROBRIDGE_E2E=1` admits the harness.
 
+mod backlog;
 mod differs;
 mod expected;
 mod hospital;

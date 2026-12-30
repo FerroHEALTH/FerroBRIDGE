@@ -3051,10 +3051,16 @@ of ITI-30) with the minimised `Patient` the v2-to-FHIR maps wrote as the
 event's body, and A40 and A47 with the source's merge statement, MRG-1
 `replaced-by` PID-3. The body is sealed under `[state.seal]`, keyed by
 the message (its sender, type, MSH-10 and a digest of its content) and
-stamped by EVN-2 or MSH-7, and the work item names the event
-that moved it to its generation, so the handler applies the body of that
-event and never another in flight for the same patient. The body is
-cleared in the transaction that marks the item done, when an operator
+stamped by EVN-2 or MSH-7. The work item names the event
+that moved it to its generation, and the handler applies the waiting events of
+the patient up to that one in the order they came in. An update is the whole
+`Patient`, so of updates in a row the newest alone is applied; a merge is a fact
+of its own that nothing replaces. A merge names two patients, so it waits, by
+the retry policy of `[inbound]`, while an earlier event about either of them is
+on its way: a registration, from whichever source, or a merge into the patient
+that ends, which the event names beside its sealed body (`survivor`). After the
+last attempt it is parked as `merge-awaits-registration` (#3813). The body is
+cleared once its event is applied and a later one waits, in the transaction that marks the item done, when an operator
 discards its park, and once it has been parked past
 `[inbound] parked_body_retention` (GDPR Art 5(1)(c) and (e)); an event
 carrying a body whose stamp is older than the one its patient applied or

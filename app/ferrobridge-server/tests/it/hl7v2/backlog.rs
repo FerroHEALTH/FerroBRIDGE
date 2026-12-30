@@ -317,6 +317,28 @@ async fn an_update_of_the_old_number_never_takes_the_place_of_its_merge()
     Ok(())
 }
 
+/// A merge behind an update that the identity source refuses: the refusal can say that the number is
+/// another person's, so the merge waits for a person too, and is kept.
+#[tokio::test]
+async fn a_merge_never_passes_an_update_that_was_refused() -> Result<(), Box<dyn Error>> {
+    let Some(mut backlog) = Backlog::open().await? else {
+        return Ok(());
+    };
+    for number in ["old", "new", "other"] {
+        backlog.send("A28", number, None).await?;
+    }
+    backlog.send("A40", "new", Some("old")).await?;
+    backlog.send("A31", "old", None).await?;
+    backlog.send("A40", "other", Some("old")).await?;
+    backlog.work().await?;
+    let sent = backlog.index.sent();
+    assert!(sent.contains(&String::from("old>new")), "{sent:?}");
+    assert!(!sent.contains(&String::from("old>other")), "{sent:?}");
+    let refused = (String::from("old"), String::from("feed-refused"));
+    assert_eq!(vec![refused], backlog.parked().await?);
+    Ok(())
+}
+
 /// A merge whose survivor's registration never ends is tried within a bound and then listed.
 #[tokio::test]
 async fn a_merge_that_waits_too_long_is_listed_for_a_person() -> Result<(), Box<dyn Error>> {

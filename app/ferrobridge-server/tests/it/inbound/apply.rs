@@ -133,6 +133,7 @@ pub(crate) fn item(entity: &str, change: Change) -> Claimed {
         generation: 1,
         change,
         attempts: 0,
+        event: None,
     }
 }
 
