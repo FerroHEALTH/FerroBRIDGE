@@ -458,7 +458,7 @@ async fn a_merge_that_waits_too_long_is_listed_for_a_person() -> Result<(), Box<
 }
 
 /// Nobody is waited for whose registration is not on its way: one that nobody sent, and one that
-/// failed for good, which is itself in question, so that nobody is merged into it.
+/// failed for good.
 #[tokio::test]
 async fn a_merge_into_somebody_nobody_registers_is_listed_at_once() -> Result<(), Box<dyn Error>> {
     for failed in [false, true] {
@@ -472,15 +472,10 @@ async fn a_merge_into_somebody_nobody_registers_is_listed_at_once() -> Result<()
         }
         backlog.send("A40", "new", Some("old")).await?;
         backlog.work().await?;
-        let (sent, reason) = if failed {
-            (vec![], "merge-number-in-question")
-        } else {
-            (vec!["!old>new"], "feed-refused")
-        };
-        assert_eq!(sent, backlog.index.sent());
+        assert_eq!(vec!["!old>new"], backlog.index.sent());
         let parked = backlog.parked().await?;
-        let listed = (String::from("old"), String::from(reason));
-        assert!(parked.contains(&listed), "{parked:?}");
+        let refused = (String::from("old"), String::from("feed-refused"));
+        assert!(parked.contains(&refused), "{parked:?}");
     }
     Ok(())
 }

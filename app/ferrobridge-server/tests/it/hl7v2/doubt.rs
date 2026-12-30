@@ -31,6 +31,9 @@ const HOLDER: (&str, &str) = ("Anna", "1992-03-04");
 /// Somebody else, with a name and a birth date.
 const BRAM: (&str, &str) = ("Bram", "19850615");
 
+/// The same person with the birth date put right.
+const CORRECTED: (&str, &str) = ("Bram", "19920304");
+
 /// The entry `number` waits under, with its reason.
 fn waits(number: &str, reason: &str) -> (String, String) {
     (number.to_owned(), reason.to_owned())
@@ -97,68 +100,183 @@ async fn the_message_that_states_all_is_the_correction() -> Result<(), Box<dyn E
     let sent = backlog.index.sent();
     assert_eq!(Some("one"), sent.last().map(String::as_str));
     assert_eq!(1, sent.iter().filter(|one| *one == "one").count());
-    assert!(backlog.parked().await?.is_empty());
+    assert_eq!(0, backlog.parked().await?.len());
     assert_eq!(0, backlog.open_entries().await?);
     Ok(())
 }
 
-/// The number a merge goes into is asked about: nobody is merged into it, also when the merge is
-/// retried. Once the question is dropped, the person whom the merge names is compared with the one
-/// who has the number, and a merge that names nobody is what the operator decides.
+/// Another person under the number a merge goes into: the merge waits, and nobody is asked about it
+/// by itself, but the entry of the number counts it. The corrected registration frees it, and it is
+/// applied without an operator, unless it names another person than who has the number by then.
 #[tokio::test]
-async fn nobody_is_merged_into_a_number_in_question() -> Result<(), Box<dyn Error>> {
-    for (named, after) in [(BRAM, Some("merge-into-another-person")), (("", ""), None)] {
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_merge_into_a_number_in_question_goes_on_with_the_correction()
+-> Result<(), Box<dyn Error>> {
+    for (named, fits) in [
+        (CORRECTED, true),
+        (("Bram", ""), true),
+        (("", "19920304"), true),
+        (("", ""), true),
+        (("Carl", "19700101"), false),
+        (("Carl", ""), false),
+        (("", "19700101"), false),
+    ] {
         let Some(mut backlog) = Backlog::open().await? else {
             return Ok(());
         };
+        mount_holder(&backlog.upstreams.cdr, HOLDER, 2).await;
         backlog.send("A28", "old", None).await?;
-        backlog.work().await?;
-        mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
         backlog.person = BRAM;
         backlog.send("A28", "new", None).await?;
         backlog.person = named;
         backlog.send("A40", "new", Some("old")).await?;
         backlog.work().await?;
-        let held = waits("old", "merge-number-in-question");
-        for _ in 0..2 {
-            assert_eq!(vec!["old"], backlog.index.sent(), "nobody is merged");
-            assert!(backlog.parked().await?.contains(&held), "{named:?}");
-            let settled = backlog.settle("old", Decision::Retry).await?;
-            assert_eq!(Settled::Done, settled);
-            backlog.work().await?;
-        }
-        backlog.settle("new", Decision::Discard).await?;
-        backlog.settle("old", Decision::Retry).await?;
+        assert_eq!(vec!["old"], backlog.index.sent(), "{named:?}: it waits");
+        let asks = waits("new", "number-of-another-person");
+        assert_eq!(vec![asks], backlog.parked().await?, "{named:?}");
+        assert_eq!(1, backlog.open_entries().await?, "{named:?}");
+        let id: i64 = sqlx::query_scalar("SELECT id FROM failure")
+            .fetch_one(backlog.inbox.pool())
+            .await?;
+        let queue = Queue::new(backlog.inbox.pool().clone());
+        let entry = queue.one(u64::try_from(id)?).await?.ok_or("the entry")?;
+        let entry = serde_json::to_value(entry)?;
+        assert_eq!(json!({"messages": 1, "merges": 1}), entry["behind"]);
+        mount_holder(&backlog.upstreams.cdr, ("Bram", "1992-03-04"), 1).await;
+        backlog.person = CORRECTED;
+        backlog.send("A28", "new", None).await?;
         backlog.work().await?;
-        let is_merged = backlog.index.sent().iter().any(|one| one.contains('>'));
-        assert_eq!(after.is_none(), is_merged, "{named:?}");
-        let left = after.map(|reason| waits("old", reason));
-        assert_eq!(Vec::from_iter(left), backlog.parked().await?);
+        let mut sent = vec!["old", "new"];
+        sent.extend(fits.then_some("old>new"));
+        assert_eq!(sent, backlog.index.sent(), "{named:?}");
+        let left = (!fits).then(|| waits("old", "merge-into-another-person"));
+        assert_eq!(Vec::from_iter(left), backlog.parked().await?, "{named:?}");
+        assert_eq!(i64::from(!fits), backlog.open_entries().await?);
     }
     Ok(())
 }
 
-/// The registration of the number a merge goes into is refused and then corrected: a retry of the
-/// merge applies it.
+/// The registration of the number a merge goes into is refused, but not since the number is of
+/// somebody else, and then corrected: the merge is applied with the correction, whether it was
+/// refused meanwhile or waited, since it named nobody.
 #[tokio::test]
-async fn a_merge_into_a_number_that_was_settled_is_applied_by_a_retry() -> Result<(), Box<dyn Error>>
-{
+async fn a_merge_into_a_refused_registration_goes_on_with_the_correction()
+-> Result<(), Box<dyn Error>> {
+    for (named, meanwhile) in [(FIRST, Some("!old>new")), (("", ""), None)] {
+        let Some(mut backlog) = Backlog::open().await? else {
+            return Ok(());
+        };
+        backlog.send("A28", "old", None).await?;
+        backlog.send_refused("new").await?;
+        backlog.person = named;
+        backlog.send("A40", "new", Some("old")).await?;
+        backlog.work().await?;
+        let mut sent = vec!["old", "!new"];
+        sent.extend(meanwhile);
+        assert_eq!(sent, backlog.index.sent(), "{named:?}");
+        backlog.person = FIRST;
+        backlog.send("A31", "new", None).await?;
+        backlog.work().await?;
+        sent.extend(["new", "old>new"]);
+        assert_eq!(sent, backlog.index.sent(), "{named:?}");
+        assert_eq!(0, backlog.parked().await?.len(), "{named:?}");
+        assert_eq!(0, backlog.open_entries().await?, "{named:?}");
+    }
+    Ok(())
+}
+
+/// A merge into a number in question, and one of that number into a third: the correction frees
+/// both, in the order they were sent.
+#[tokio::test]
+async fn two_merges_about_a_number_in_question_keep_their_order() -> Result<(), Box<dyn Error>> {
     let Some(mut backlog) = Backlog::open().await? else {
         return Ok(());
     };
+    mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+    for number in ["first", "third"] {
+        backlog.send("A28", number, None).await?;
+    }
+    backlog.person = BRAM;
+    backlog.send("A28", "second", None).await?;
+    backlog.person = CORRECTED;
+    backlog.send("A40", "second", Some("first")).await?;
+    backlog.person = FIRST;
+    backlog.send("A40", "third", Some("second")).await?;
+    backlog.work().await?;
+    assert_eq!(2, backlog.index.sent().len(), "both wait");
+    backlog.person = CORRECTED;
+    backlog.send("A28", "second", None).await?;
+    backlog.work().await?;
+    let sent = backlog.index.sent().split_off(2);
+    assert_eq!(vec!["second", "first>second", "second>third"], sent);
+    assert_eq!(0, backlog.parked().await?.len());
+    assert_eq!(0, backlog.open_entries().await?);
+    Ok(())
+}
+
+/// The message in question is dropped, so nothing says whose number it is: a merge that names
+/// another person than who has it is not applied, and one that names nobody is what the operator
+/// decides about by itself.
+#[tokio::test]
+async fn a_dismissed_question_lets_no_merge_go_by_itself() -> Result<(), Box<dyn Error>> {
+    for (named, reason, is_merged) in [
+        (BRAM, "merge-into-another-person", false),
+        (("", ""), "merge-behind-discarded", true),
+    ] {
+        let Some(mut backlog) = Backlog::open().await? else {
+            return Ok(());
+        };
+        mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+        backlog.send("A28", "old", None).await?;
+        backlog.person = BRAM;
+        backlog.send("A28", "new", None).await?;
+        backlog.person = named;
+        backlog.send("A40", "new", Some("old")).await?;
+        backlog.work().await?;
+        let settled = backlog.settle("old", Decision::Retry).await?;
+        assert_eq!(Settled::NotWaiting, settled, "nobody is asked about it");
+        backlog.settle("new", Decision::Discard).await?;
+        backlog.work().await?;
+        assert_eq!(vec!["old"], backlog.index.sent(), "{named:?}");
+        assert_eq!(vec![waits("old", reason)], backlog.parked().await?);
+        backlog.settle("old", Decision::Retry).await?;
+        backlog.work().await?;
+        let mut sent = vec!["old"];
+        sent.extend(is_merged.then_some("old>new"));
+        assert_eq!(sent, backlog.index.sent(), "{named:?}");
+        let left = i64::from(!is_merged);
+        assert_eq!(left, backlog.open_entries().await?, "{named:?}");
+    }
+    Ok(())
+}
+
+/// The bridge cleared the message in question after its time: a merge that waited for the answer is
+/// listed by itself then, and a later registration of the number still has it applied.
+#[tokio::test]
+async fn a_merge_is_listed_once_the_message_in_question_is_gone() -> Result<(), Box<dyn Error>> {
+    let Some(mut backlog) = Backlog::open().await? else {
+        return Ok(());
+    };
+    mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
     backlog.send("A28", "old", None).await?;
-    backlog.send_refused("new").await?;
+    backlog.person = BRAM;
+    backlog.send("A28", "new", None).await?;
+    backlog.person = CORRECTED;
     backlog.send("A40", "new", Some("old")).await?;
+    backlog.work().await?;
+    assert_eq!(1, backlog.inbox.expire_parked_bodies(Duration::ZERO).await?);
+    sqlx::query("UPDATE inbound_work SET next_at = now() WHERE state = 'pending'")
+        .execute(backlog.inbox.pool())
+        .await?;
     backlog.work().await?;
     let held = waits("old", "merge-number-in-question");
     assert!(backlog.parked().await?.contains(&held));
-    backlog.send("A31", "new", None).await?;
+    backlog.send("A28", "new", None).await?;
     backlog.work().await?;
-    assert_eq!(vec![held], backlog.parked().await?);
-    backlog.settle("old", Decision::Retry).await?;
-    backlog.work().await?;
-    let sent = backlog.index.sent();
-    assert_eq!(Some("old>new"), sent.last().map(String::as_str));
+    assert_eq!(vec!["old", "new", "old>new"], backlog.index.sent());
     assert_eq!(0, backlog.open_entries().await?);
     Ok(())
 }
@@ -224,7 +342,7 @@ async fn a_correction_with_its_first_time_is_taken() -> Result<(), Box<dyn Error
     backlog.send("A28", "old", None).await?;
     backlog.work().await?;
     assert_eq!(vec!["new", "!old", "old", "old>new"], backlog.index.sent());
-    assert!(backlog.parked().await?.is_empty());
+    assert_eq!(0, backlog.parked().await?.len());
     Ok(())
 }
 
