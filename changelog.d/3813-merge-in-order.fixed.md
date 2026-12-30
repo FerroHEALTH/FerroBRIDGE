@@ -18,3 +18,5 @@
 - **A discard drops one message and no merge.** The entry says how many messages wait behind it and how many are merges, and a merge
   stays listed on its own after the discard. A message that is refused after a discard about the same patient is listed again: it was
   parked and nobody was told (#3813).
+- **The bridge refuses to start when `timeout` of `[identity_source]` `endpoint` is as long as `lease` of `[inbound]` or longer.** The shipped
+  values are 10 seconds and 1 minute. A replica that lost a patient to another one could otherwise still send what is old by then (#3813).

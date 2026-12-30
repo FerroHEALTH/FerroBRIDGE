@@ -653,6 +653,10 @@ live in its document, within these. A source's recovery calls speak TLS 1.3
 alone; `min_version = "1.2"` lowers the floor for a source that cannot speak
 TLS 1.3.
 
+`lease` has to be longer than `endpoint.timeout` of [`[identity_source]`](#identity_source) (1 minute and
+10 seconds unless you set them), and the bridge refuses to start otherwise. A worker renews its lease just before it
+sends a patient to the index, so a call that ends within the lease is over before another replica can take the item.
+
 ```toml
 [inbound]
 enabled = true

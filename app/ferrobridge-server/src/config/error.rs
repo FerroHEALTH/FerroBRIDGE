@@ -545,6 +545,20 @@ pub enum Error {
         /// Why it is refused.
         reason: &'static str,
     },
+    /// A call may last as long as the hold on the item it is made for.
+    #[error(
+        "{key} is {value} and {bound} is {limit}; the first has to be shorter, or a replica that lost an item can still send what is old by then"
+    )]
+    Outlasts {
+        /// The key that bounds the call.
+        key: &'static str,
+        /// The span it holds.
+        value: ferrohealth_config::units::Duration,
+        /// The key that bounds the hold.
+        bound: &'static str,
+        /// The span that one holds.
+        limit: ferrohealth_config::units::Duration,
+    },
 }
 
 /// The operations lane has a mapping directory and nowhere to take its

@@ -114,6 +114,33 @@ fn a_zero_bound_and_a_backoff_above_its_cap_are_refused() {
 }
 
 #[test]
+fn a_lease_that_a_call_to_the_patient_index_can_outlast_is_refused() -> Result<(), Error> {
+    let with = |timeout: &str, lease: &str| {
+        let inbound = with_inbound(&format!("lease = \"{lease}\"\n"));
+        format!(
+            "{inbound}\n[identity_source]\npseudonym_domain = \"urn:oid:2.999.9\"\nsource_domains = [\"urn:oid:2.999.1\"]\nendpoint.url = \"http://127.0.0.1:9/fhir\"\nendpoint.timeout = \"{timeout}\"\n"
+        )
+    };
+    for (timeout, lease) in [("30s", "30s"), ("31s", "30s")] {
+        let Err(refused) = resolve(&with(timeout, lease)) else {
+            panic!("{timeout} within {lease}");
+        };
+        assert!(matches!(refused, Error::Outlasts { .. }), "{refused}");
+        let text = refused.to_string();
+        for named in [
+            "identity_source.endpoint.timeout",
+            timeout,
+            "inbound.lease",
+            lease,
+        ] {
+            assert!(text.contains(named), "{named}: {text}");
+        }
+    }
+    assert!(resolve(&with("29s", "30s"))?.inbound.is_some());
+    Ok(())
+}
+
+#[test]
 fn an_unknown_key_is_refused() {
     assert!(matches!(
         resolve(&with_inbound("listen = \"0.0.0.0:8443\"\n")),
