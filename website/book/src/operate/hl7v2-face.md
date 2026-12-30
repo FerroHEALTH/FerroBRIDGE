@@ -343,8 +343,9 @@ The bridge asks about each message. With [`[identity_source.cache]`](configurati
 the index confirmed a patient, while it keeps the pseudonym of that number: `max_age` at most, and only while the index
 announces its changes to the bridge. Only a message with the same number, given name and birth date is then stored without a new question. Anything else is
 asked about each time, a warning included. A patient message that the bridge passes on, a merge, a removal, an announcement of the index and another person under the
-number end it at once. What is left is a change in the index of which the announcement is still under way or was lost: for at most `max_age` the bridge
-still takes that patient for the one who has the number, as it keeps the pseudonym for that time.
+number end it at once. What is left is a change in the index of which the announcement is still under way or was lost. When the index itself gave the
+number to another person, a message of the new one fits what the index says now, while the bridge still keeps the pseudonym of the one before: for at most
+`max_age` it is stored in the record of the one before.
 
 **When the index names two active patients for one number, the bridge stores nothing for either,** unless both can be the
 patient of the message. That can be so around the day on which a number is handed on, and nothing then says whose record the number
