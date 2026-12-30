@@ -198,6 +198,60 @@ fn differing(before: &Value, after: &Value) -> Vec<String> {
     all.into_iter().filter(differs).map(shown).collect()
 }
 
+/// Where a composition says in which setting of care it was made.
+const SETTING: &str = "/context/setting";
+
+/// Whether the tag of `resource` names the setting of care as what the record holds beside it.
+fn names_the_setting(resource: &Value) -> bool {
+    let tags = resource["meta"]["tag"].as_array().into_iter().flatten();
+    let mut held = tags.filter_map(|tag| tag["extension"].as_array()).flatten();
+    held.any(|one| one["valueString"] == SETTING)
+}
+
+/// The resource of `group` with what v0.0.43 had a place for: it kept no status of a medicine and
+/// one category of a directive, and stored the rest without a word of them.
+fn as_held(mut group: Group) -> Group {
+    match group.name {
+        "EHDSMedicationUse" => group.resource["status"] = serde_json::json!("unknown"),
+        "EHDSAdvanceDirective" => {
+            let category = group.resource["category"][0].clone();
+            group.resource["category"] = serde_json::json!([category]);
+        }
+        _ => {}
+    }
+    group
+}
+
+/// The members of `before`, a read of `group` through the earlier release, that `read`, the same
+/// read through `now`, gives in another way and without a word.
+async fn changed(
+    now: &Arc<Facade>,
+    group: &Group,
+    (before, read): (&Value, &Value),
+) -> Result<Vec<String>, Box<dyn Error>> {
+    let (mut before, mut after) = (before.clone(), read.clone());
+    // v0.0.43 kept the class of a visit and the category of an administration in the setting.
+    if ["EHDSEncounter", "EHDSMedicationAdministration"].contains(&group.name) {
+        if !names_the_setting(read) {
+            return Ok(vec![format!("the setting is not named: {read}")]);
+        }
+        for resource in [&mut before, &mut after] {
+            resource["meta"]["tag"].take();
+            resource["class"].take();
+            resource["category"].take();
+        }
+    }
+    // The device of a statement has another id since each device is a statement of its own.
+    if let Some(reference) = read["device"]["reference"].as_str() {
+        let (status, _) = got(now, reference).await?;
+        if status == StatusCode::OK {
+            before["device"].take();
+            after["device"].take();
+        }
+    }
+    Ok(differing(&before, &after))
+}
+
 /// Stores the resource of `group` through `old`, and reads and updates it through `now`.
 /// Returns what went another way than for a record of the present release.
 async fn carried(
@@ -206,7 +260,7 @@ async fn carried(
     group: &Group,
 ) -> Result<Vec<String>, Box<dyn Error>> {
     let number = format!("SYN-EARLIER-{}", group.name);
-    let mut resource = about(group.resource.clone(), &number);
+    let mut resource = about(as_held(group_named(group.name)?).resource, &number);
     if resource.get("meta").is_none() {
         resource["meta"] = serde_json::json!({ "profile": [group.profile] });
     }
@@ -238,7 +292,7 @@ async fn carried(
     let mut failed = Vec::new();
     for path in [path.clone(), format!("{path}/_history/1")] {
         let (status, read) = got(now, &path).await?;
-        let other = differing(&before, &read);
+        let other = changed(now, group, (&before, &read)).await?;
         if status != StatusCode::OK || !other.is_empty() {
             failed.push(format!("read {path}: {status} {other:?}"));
         }
@@ -252,15 +306,22 @@ async fn carried(
     }
 
     // The update says all the sender knows, what the earlier release did not store among it.
-    let mut sent = resource;
-    sent["id"] = serde_json::json!(id);
-    let request = Request::put(format!("/fhir/{path}"))
-        .header(header::CONTENT_TYPE, "application/fhir+json")
-        .header(header::IF_MATCH, "W/\"1\"")
-        .body(Body::from(sent.to_string()))?;
-    let (status, updated) = call(app_over(now), request).await?;
+    let mut sent = about(group.resource.clone(), &number);
+    sent["meta"] = resource["meta"].clone();
+    sent["id"] = created["id"].clone();
+    let updated = format!("/{posted}/{}", created["id"].as_str().ok_or("an id")?);
+    let (mut status, mut answer) = beside::send(now, "PUT", &updated, &sent).await?;
+    // R4 does not require the category of an administration, so it is refused by name and the
+    // sender leaves it out.
+    if group.name == "EHDSMedicationAdministration" {
+        if status != StatusCode::UNPROCESSABLE_ENTITY || !names_both(&answer, TEMPLATES[2]) {
+            failed.push(format!("update with a category: {status} {answer}"));
+        }
+        sent["category"].take();
+        (status, answer) = beside::send(now, "PUT", &updated, &without_nulls(sent)).await?;
+    }
     if status != StatusCode::OK {
-        failed.push(format!("update: {status} {updated}"));
+        failed.push(format!("update: {status} {answer}"));
         return Ok(failed);
     }
     let (status, after) = got(now, &path).await?;
@@ -268,11 +329,33 @@ async fn carried(
         failed.push(format!("read after the update: {status} {after}"));
         return Ok(failed);
     }
+    if group.name == "EHDSEncounter" && !names_the_setting(&after) {
+        failed.push(format!("the setting after the update: {after}"));
+    }
     let stands = template_of(cdr, source).await?;
     if stands != stood {
         failed.push(format!("stood under {stood} and stands under {stands}"));
     }
     Ok(failed)
+}
+
+/// `resource` without its members that are `null`, which no FHIR JSON has.
+fn without_nulls(mut resource: Value) -> Value {
+    if let Some(members) = resource.as_object_mut() {
+        members.retain(|_, value| !value.is_null());
+    }
+    resource
+}
+
+/// Whether an issue of `outcome` names `template` in its earlier and its present version.
+fn names_both(outcome: &Value, template: &str) -> bool {
+    let mut issues = outcome["issue"].as_array().into_iter().flatten();
+    issues.any(|issue| {
+        let said = issue["diagnostics"].as_str().unwrap_or_default();
+        ["v1.0.0", "v1.1.0"]
+            .iter()
+            .all(|version| said.contains(&format!("{template}.{version}")))
+    })
 }
 
 #[tokio::test]
@@ -374,7 +457,7 @@ async fn an_update_of_one_entry_keeps_the_record_under_its_template() -> Result<
     let cdr = containers::cdr().await?;
     let (_pix, now) = shipped_facade(&cdr).await?;
     let old = of_an_earlier_release(&cdr, &now).await?;
-    let address = beside::stored(&old).await?;
+    let address = beside::stored(&old, &as_held(group_named("EHDSMedicationUse")?)).await?;
     let stood = beside::composition(&address).await?;
     let named = |held: &Value| held["archetype_details"]["template_id"]["value"].clone();
     assert_eq!(format!("{}.v1.0.0", TEMPLATES[0]), named(&stood));
@@ -397,6 +480,154 @@ async fn an_update_of_one_entry_keeps_the_record_under_its_template() -> Result<
     beside::kept(&stood, &stands);
     let after = beside::read(&now, "MedicationStatement", &address).await?;
     assert_eq!(medicines, after, "the medicines stand as they stood");
+    Ok(())
+}
+
+/// A transaction that updates an administration under the earlier template beside a new diagnosis
+/// says at the entry of the administration which version its record stands under, and stores
+/// neither.
+#[tokio::test]
+async fn a_refused_transaction_names_the_entry_and_the_version_its_record_stands_under()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let (_pix, now) = shipped_facade(&cdr).await?;
+    let old = of_an_earlier_release(&cdr, &now).await?;
+    let mut given = beside::resource(&group_named("EHDSMedicationAdministration")?);
+    let (status, stored) = beside::send(&old, "POST", "/MedicationAdministration", &given).await?;
+    assert_eq!(StatusCode::CREATED, status, "{stored}");
+    let id = stored["id"].as_str().ok_or("an id")?;
+    given["id"] = serde_json::json!(id);
+    let entries = [
+        "urn:uuid:7e4c2a52-0c2b-4b5e-9d5f-0a4d6c3b1e01",
+        "urn:uuid:7e4c2a52-0c2b-4b5e-9d5f-0a4d6c3b1e02",
+    ];
+    let bundle = serde_json::json!({
+        "resourceType": "Bundle",
+        "type": "transaction",
+        "entry": [
+            {
+                "fullUrl": entries[0],
+                "resource": beside::resource(&group_named("EHDSCondition")?),
+                "request": { "method": "POST", "url": "Condition" }
+            },
+            {
+                "fullUrl": entries[1],
+                "resource": given,
+                "request": { "method": "PUT", "url": format!("MedicationAdministration/{id}") }
+            }
+        ]
+    });
+    let (status, body) = beside::send(&now, "POST", "", &bundle).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    let issues = body["issue"].as_array().ok_or("issues")?;
+    let named: Vec<&Value> = issues
+        .iter()
+        .filter(|one| one["code"] == "not-supported")
+        .collect();
+    assert_eq!(
+        1,
+        named.len(),
+        "the diagnosis stands under no earlier version: {body}"
+    );
+    assert!(names_both(&body, TEMPLATES[2]), "{body}");
+    assert_eq!(
+        serde_json::json!([entries[1]]),
+        named[0]["expression"],
+        "{body}"
+    );
+    let (status, held) = got(&now, &format!("MedicationAdministration/{id}")).await?;
+    assert_eq!(StatusCode::OK, status, "{held}");
+    assert_eq!("1", held["meta"]["versionId"], "nothing is changed: {held}");
+    Ok(())
+}
+
+/// The composition of `group` as v0.0.43 stored it: under the earlier version, without the entry
+/// that only the present one has, and with the `setting` that somebody stated or nobody did.
+fn with_setting(
+    harness: &Harness,
+    group: &Group,
+    (code, is_stated): (&str, bool),
+) -> Result<Value, Box<dyn Error>> {
+    let composition = composition_of(harness, group).to_string();
+    let mut held: Value = serde_json::from_str(&under(&composition, "v1.0.0"))?;
+    let content = held["content"].as_array_mut().ok_or("the content")?;
+    content.retain(|one| {
+        super::node_of(one, "openEHR-EHR-EVALUATION.reason_for_encounter.v1").is_none()
+    });
+    if content.is_empty() {
+        held.as_object_mut().ok_or("an object")?.remove("content");
+    }
+    let setting = &mut held["context"]["setting"]["defining_code"]["code_string"];
+    assert!(setting.is_string(), "the setting is filled in");
+    *setting = serde_json::json!(code);
+    if is_stated {
+        let filled = held["feeder_audit"]["feeder_system_item_ids"].as_array_mut();
+        let filled = filled.ok_or("what was filled in")?;
+        let before = filled.len();
+        filled.retain(|one| one["id"] != SETTING);
+        assert_eq!(before, filled.len() + 1, "the setting is among them");
+    }
+    Ok(held)
+}
+
+/// v0.0.43 kept the class of a visit and the category of an administration in the setting of
+/// care. The present set reads neither from there, so each read names where the record says it. A
+/// setting that nobody stated says nothing, and neither does it of a diagnosis.
+#[tokio::test]
+async fn a_stated_setting_of_an_earlier_release_is_named_and_a_filled_one_is_not()
+-> Result<(), Box<dyn Error>> {
+    for (name, setting, is_named) in [
+        ("EHDSEncounter", ("232", true), true),
+        ("EHDSEncounter", ("232", false), false),
+        ("EHDSEncounter", ("225", true), false),
+        ("EHDSMedicationAdministration", ("232", true), true),
+        ("EHDSMedicationAdministration", ("238", true), true),
+        ("EHDSMedicationAdministration", ("238", false), false),
+        ("EHDSCondition", ("232", true), false),
+    ] {
+        let group = group_named(name)?;
+        let harness = annex_x().await?;
+        let held = with_setting(&harness, &group, setting)?;
+        mount_rows(&harness.cdr, &[entry_row(&held, group.archetype)?]).await;
+        mount_read(&harness.cdr, VERSION_ONE, &held).await;
+        mount_version_read(&harness.cdr, VERSION_ONE, &held).await;
+        let search = format!("{}?patient={SUBJECT}", group.resource_type);
+        let (status, body) = get(&harness, &search).await?;
+        assert_eq!(StatusCode::OK, status, "{name}: {body}");
+        let found = matches(&body);
+        let found = &found.first().ok_or("one is found")?["resource"];
+        let path = format!(
+            "{}/{}",
+            group.resource_type,
+            found["id"].as_str().ok_or("an id")?
+        );
+        let mut answers = vec![(*found).clone()];
+        for path in [path.clone(), format!("{path}/_history/1")] {
+            let (status, body) = get(&harness, &path).await?;
+            assert_eq!(StatusCode::OK, status, "{path}: {body}");
+            answers.push(body);
+        }
+        for read in answers {
+            assert_eq!(
+                is_named,
+                names_the_setting(&read),
+                "{name} {setting:?}: {read}"
+            );
+            assert!(
+                read["category"].is_null() || name == "EHDSCondition",
+                "{read}"
+            );
+            let class = (setting.0 == "225").then_some("HH");
+            assert_eq!(
+                class,
+                read["class"]["code"].as_str(),
+                "{name} {setting:?}: {read}"
+            );
+        }
+    }
     Ok(())
 }
 
