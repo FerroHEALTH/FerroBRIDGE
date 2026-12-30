@@ -38,6 +38,7 @@ use crate::mappings::adl::AdlError;
 use crate::mappings::adl::AdlTree;
 use crate::mappings::adl::Built;
 use crate::mappings::compile;
+use crate::mappings::shipped::signature::Difference;
 use crate::mappings::tree::Tree;
 use crate::mappings::tree::fhirconnect_set;
 
@@ -307,6 +308,17 @@ impl Template {
     pub const fn served(&self) -> &Arc<WebTemplateIndex> {
         &self.served
     }
+
+    /// Returns the first difference between this template and `held` with its `index`, what the
+    /// CDR holds under the same identifier; `None` when the CDR serves this one.
+    #[must_use]
+    pub fn difference(
+        &self,
+        held: &TemplateSource,
+        index: &WebTemplateIndex,
+    ) -> Option<Difference> {
+        signature::difference(index, &self.served).or_else(|| signature::rules(held, &self.source))
+    }
 }
 
 /// The templates the contexts of the shipped sets name, by identifier.
@@ -330,14 +342,35 @@ impl Library {
     /// Returns the [`LibraryError`] of the first template that is not
     /// shipped or does not build.
     pub fn of(sets: &[MappingSet]) -> Result<Self, LibraryError> {
-        let mut wanted: BTreeSet<String> = sets
+        let wanted: BTreeSet<String> = sets
             .iter()
             .flat_map(compile::roots)
             .filter_map(compile::template_of)
             .collect();
+        let (library, mut missing) = Self::build(wanted)?;
+        match missing.pop_first() {
+            Some(template) => Err(LibraryError::NotShipped { template }),
+            None => Ok(library),
+        }
+    }
+
+    /// Builds the templates among `ids` that the server ships. Any other is passed over.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`LibraryError`] of the first template that does not build.
+    pub fn among(ids: impl IntoIterator<Item = String>) -> Result<Self, LibraryError> {
+        let texts = || (sources::OPT14.iter().chain(sources::ADL)).map(|&(_, text)| text);
+        let wanted = ids.into_iter();
+        let wanted = wanted.filter(|id| texts().any(|text| text.contains(id.as_str())));
+        Self::build(wanted.collect()).map(|(library, _)| library)
+    }
+
+    /// Builds the templates `wanted` names, and returns them with the identifiers that name none.
+    fn build(mut wanted: BTreeSet<String>) -> Result<(Self, BTreeSet<String>), LibraryError> {
         let mut templates = BTreeMap::new();
         if wanted.is_empty() {
-            return Ok(Self { templates });
+            return Ok((Self { templates }, wanted));
         }
         for &(file, xml) in sources::OPT14 {
             let (source, index) = TemplateSource::opt14(xml)
@@ -389,10 +422,7 @@ impl Library {
                 templates.insert(template.id.clone(), template);
             }
         }
-        match wanted.pop_first() {
-            Some(template) => Err(LibraryError::NotShipped { template }),
-            None => Ok(Self { templates }),
-        }
+        Ok((Self { templates }, wanted))
     }
 
     /// Returns the template called `id`, when a shipped set names it.

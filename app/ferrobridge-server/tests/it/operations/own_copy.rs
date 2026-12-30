@@ -111,3 +111,26 @@ async fn a_copy_of_the_annex_x_set_loads_and_stores_a_diagnosis() -> Result<(), 
     assert_eq!("38341003", read["code"]["coding"][0]["code"], "{read}");
     Ok(())
 }
+
+/// A template of the site under an identifier the server ships is the site's own: the set runs over
+/// what the CDR holds.
+#[test]
+fn a_template_that_differs_is_told_from_the_shipped_one() -> Result<(), Box<dyn Error>> {
+    let library = Library::among([
+        String::from(super::shared_template::MEDICATION),
+        String::from("openEHR-EHR-COMPOSITION.synthetic_of_a_site.v1.0.0"),
+    ])?;
+    assert_eq!(1, library.iter().count(), "one of them is shipped");
+    let shipped = library.iter().next().ok_or("the shipped one")?;
+    assert!(
+        shipped
+            .difference(shipped.source(), shipped.served())
+            .is_none()
+    );
+    let other = Library::among([String::from(
+        "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.1.0",
+    )])?;
+    let other = other.iter().next().ok_or("the other one")?;
+    assert!(shipped.difference(other.source(), other.served()).is_some());
+    Ok(())
+}
