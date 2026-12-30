@@ -1,4 +1,7 @@
-// SPDX-FileCopyrightText: Cadasto B.V.
+        let other = differing(&before, &read);
+        if status != StatusCode::OK || !other.is_empty() {
+            failed.push(format!("read {path}: {status} {other:?}"));
+        }// SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
 //! Records that an earlier release stored under the earlier version of their template, through
@@ -151,6 +154,16 @@ async fn template_of(cdr: &containers::Cdr, source: &str) -> Result<String, Box<
     Ok(id.as_str().ok_or("the template")?.to_owned())
 }
 
+/// The members of `before` and `after` that differ.
+fn differing(before: &Value, after: &Value) -> Vec<String> {
+    let names = |value: &Value| value.as_object().map(|members| members.keys().cloned().collect());
+    let mut all: std::collections::BTreeSet<String> = names(before).unwrap_or_default();
+    all.extend(names(after).unwrap_or_else(std::collections::BTreeSet::new));
+    let differs = |name: &String| before[name] != after[name];
+    let shown = |name: String| format!("{name}: {} / {}", before[&name], after[&name]);
+    all.into_iter().filter(differs).map(shown).collect()
+}
+
 /// Stores the resource of `group` through `old`, and reads and updates it through `now`.
 /// Returns what went another way than for a record of the present release.
 async fn carried(
@@ -203,10 +216,13 @@ async fn carried(
         failed.push(format!("search: {status} {body}"));
     }
 
+    // The update says all the sender knows, what the earlier release did not store among it.
+    let mut sent = resource;
+    sent["id"] = serde_json::json!(id);
     let request = Request::put(format!("/fhir/{path}"))
         .header(header::CONTENT_TYPE, "application/fhir+json")
         .header(header::IF_MATCH, "W/\"1\"")
-        .body(Body::from(before.to_string()))?;
+        .body(Body::from(sent.to_string()))?;
     let (status, updated) = call(app_over(now), request).await?;
     if status != StatusCode::OK {
         failed.push(format!("update: {status} {updated}"));
