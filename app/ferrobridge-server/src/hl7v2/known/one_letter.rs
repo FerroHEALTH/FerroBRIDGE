@@ -4,9 +4,9 @@
 //! Which of the letters under one number a message is about.
 //!
 //! Two senders' numbers never meet, but one number can name a letter of each of two patients,
-//! and after a merge both stand in the record of one. Nothing in the message tells them apart
-//! then, so none of them is changed or deleted and a person looks. No specification governs
-//! this: our own design.
+//! and after a merge the record of one holds both. Nothing in the message tells them apart
+//! then, also when one of the two is cancelled, so none is changed or deleted and a person looks. No
+//! specification governs this: our own design.
 
 use std::borrow::Cow;
 
@@ -72,27 +72,26 @@ impl Letters {
     }
 
     /// Takes the letter in the record of the patient that `said` is about, `None` when there is
-    /// none: the one it is a late copy of, or else the one that stands, and a cancelled one
-    /// where none does.
+    /// none: the one it is a late copy of, or else the only one, and a cancelled one where every
+    /// one is cancelled.
     ///
     /// # Errors
     ///
-    /// Returns the composition of each letter that stands, when more than one does.
+    /// Returns the composition of each letter, the cancelled ones too, when one stands and the
+    /// record holds another: `said` can be about either.
     pub(super) fn one(&mut self, said: &Document) -> Result<Option<Held>, Vec<String>> {
         let mut here = std::mem::take(&mut self.here);
         if let Some(place) = here.iter().position(|(held, _)| is_copy(held, said)) {
             return Ok(Some(here.swap_remove(place)));
         }
-        let is_cancelled = |(held, _): &Held| held.availability == Some(Availability::Canceled);
-        let (cancelled, mut standing): (Vec<Held>, Vec<Held>) =
-            here.into_iter().partition(is_cancelled);
-        if standing.len() > 1 {
-            let compositions = standing.into_iter();
+        let stands = |(held, _): &Held| held.availability != Some(Availability::Canceled);
+        if here.len() > 1 && here.iter().any(stands) {
+            let compositions = here.into_iter();
             return Err(compositions
                 .map(|(_, update)| update.binding.versioned_object_uid)
                 .collect());
         }
-        Ok(standing.pop().or_else(|| cancelled.into_iter().next()))
+        Ok(here.into_iter().next())
     }
 }
 

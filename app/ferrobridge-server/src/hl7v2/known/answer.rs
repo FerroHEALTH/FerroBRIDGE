@@ -94,7 +94,7 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
         ),
         Why::DocumentTwice => (
             "document-number-stands-twice",
-            "nothing was stored or cancelled: the record of this patient holds more than one document with this number (TXA-12), as it can after a merge, and nothing says which one is meant. Look at each of them, and correct or delete by hand the one the sender means. The bridge refuses the number after that too, also when only one of them is left, so that a message is never taken for the other one: have the sender send what follows under a new number",
+            "nothing was stored or cancelled: the record of this patient holds more than one document with this number (TXA-12), as it can after a merge, and nothing says which one is meant, also when one of them is cancelled already. Look at each of them, and correct or delete by hand the one the sender means. The bridge refuses the number after that too, also when only one of them is left, so that a message is never taken for the other one: have the sender send what follows under a new number",
         ),
         Why::VaccinationNumber => (
             "vaccination-number-reused",

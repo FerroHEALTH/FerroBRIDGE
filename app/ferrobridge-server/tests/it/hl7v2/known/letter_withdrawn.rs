@@ -381,6 +381,34 @@ async fn a_cancel_without_a_text_is_done() -> Result<(), Box<dyn Error>> {
     record.serving.stop().await
 }
 
+/// A cancel without an OBX is refused before it is read as a cancel. Its entry says that nothing
+/// was cancelled.
+#[tokio::test]
+async fn a_cancel_that_is_not_read_is_listed_as_not_done() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let Some(record) = Record::listing(DOCUMENTS, Some(Arc::clone(&queue))).await? else {
+        return Ok(());
+    };
+    let (code, errors) = record.answered(&letter("M-1", "LA", "AV")).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let cancel = later(&mdm("M-2", (NUMBER, "", "LA||CA"), &[]));
+    let (code, errors) = record.answered(&cancel).await?;
+    assert_eq!("AE", code, "{errors:?}");
+    let open = listed(&queue).await?;
+    let [entry] = open.as_slice() else {
+        return Err(format!("{} entries, not one", open.len()).into());
+    };
+    assert_eq!("message-refused", entry.reason_code);
+    let is_told = entry.reason.contains("cancels still stands");
+    assert!(is_told, "{}", entry.reason);
+    record.serving.stop().await
+}
+
 /// An earlier release kept a cancelled letter as one with the status `CA`. The query of the
 /// upgrade finds it, and the cancel that is sent again takes it out.
 #[tokio::test]

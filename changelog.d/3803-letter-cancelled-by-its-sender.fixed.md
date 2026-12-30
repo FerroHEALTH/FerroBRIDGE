@@ -5,5 +5,5 @@
   over FHIR, and an unavailable one that becomes available (`AV`) is read again. A late copy brings no letter back. A
   cancel for a number the record of the patient does not hold is refused with `AE`, and nothing is stored for
   it. Where the record holds two letters under the number, as it can after a merge, neither a cancel nor a new version
-  touches one, and the failures queue names both. **To do:** find the letters that were cancelled before the upgrade, and
-  have their sender cancel them again: `upgrades.md` has the query (#3803).
+  touches one, also when one of them is cancelled already, and the failures queue names both. **To do:** find
+  the letters that were cancelled before the upgrade, and have their sender cancel them again: `upgrades.md` has the query (#3803).
