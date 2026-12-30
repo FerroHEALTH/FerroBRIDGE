@@ -53,7 +53,7 @@ async fn a_letter_that_its_sender_cancels_leaves_the_record() -> Result<(), Box<
         let taken = later(&letter("M-2", completion, "CA"));
         let (code, errors) = record.answered(&taken).await?;
         assert_eq!("AA", code, "{completion}: {errors:?}");
-        assert_eq!(NONE, record.held().await?, "{completion}");
+        assert_eq!(record.held().await?, NONE, "{completion}");
         assert_eq!(StatusCode::GONE, record.given(NUMBER).await?);
 
         // The first message comes late, in a message of its own, and the last one again.
@@ -61,14 +61,14 @@ async fn a_letter_that_its_sender_cancels_leaves_the_record() -> Result<(), Box<
         for message in [letter("M-3", "LA", "AV"), again, taken] {
             let (code, errors) = record.answered(&message).await?;
             assert_eq!("AA", code, "{completion}: {errors:?}");
-            assert_eq!(NONE, record.held().await?, "{completion}");
+            assert_eq!(record.held().await?, NONE, "{completion}");
         }
         assert_eq!(StatusCode::GONE, record.given(NUMBER).await?);
 
         // It comes back under a number of its own alone.
         let back = letter("M-5", "LA", "AV").replacen("|20261204100000", "|20261204120000", 1);
         refused(&record, &back, "does not come back").await?;
-        assert_eq!(NONE, record.held().await?, "{completion}");
+        assert_eq!(record.held().await?, NONE, "{completion}");
         let (code, errors) = record.answered(&back.replace(NUMBER, "DOC-0088")).await?;
         assert_eq!("AA", code, "{completion}: {errors:?}");
         assert_eq!(vec![1], record.held().await?, "{completion}");
@@ -129,7 +129,7 @@ async fn a_cancel_of_a_letter_the_record_does_not_hold_is_told() -> Result<(), B
     };
     let cancel = letter("M-1", "LA", "CA");
     refused(&record, &cancel, "nothing was cancelled").await?;
-    assert_eq!(NONE, record.held().await?);
+    assert_eq!(record.held().await?, NONE);
     let unnumbered = cancel.replace(NUMBER, "").replace("M-1", "M-2");
     refused(&record, &unnumbered, "nothing was cancelled").await?;
 
@@ -153,7 +153,7 @@ async fn a_letter_that_somebody_changed_is_cancelled_with_a_word() -> Result<(),
     assert_eq!("AA", code, "{warnings:?}");
     let is_told = |one: &String| one.contains("somebody else changed this document");
     assert!(warnings.iter().any(is_told), "{warnings:?}");
-    assert_eq!(NONE, record.held().await?);
+    assert_eq!(record.held().await?, NONE);
     assert_eq!(StatusCode::GONE, record.given(NUMBER).await?);
     record.serving.stop().await
 }
