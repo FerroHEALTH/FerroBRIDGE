@@ -70,16 +70,9 @@ impl IdentitySource {
         source: &SourceIdentifier,
         on_behalf: &OnBehalfOf,
     ) -> Result<Patient, DemographicsError> {
-        let query = PatientQuery::default()
-            .identifier(Some(source.system()), source.value())
-            .map_err(DemographicsError::Invalid)?;
-        let answer = self
-            .pdqm
-            .search(&query, on_behalf, self.timeout)
-            .await
-            .map_err(|error| DemographicsError::Upstream(Box::new(error)))?;
-        let mut active: Vec<MatchedPatient> = answer
-            .into_patients()
+        let mut active: Vec<MatchedPatient> = self
+            .matching(source, on_behalf)
+            .await?
             .into_iter()
             .filter(|found| {
                 found
@@ -102,5 +95,26 @@ impl IdentitySource {
                 .is_some_and(|system| self.source_domains.holds(system))
         });
         Ok(patient)
+    }
+
+    /// Asks the identity source for every patient `source` names or named, on behalf of
+    /// `on_behalf` (ITI-78): a merged or removed one is answered as inactive.
+    ///
+    /// # Errors
+    /// Returns [`DemographicsError::Upstream`] when the exchange failed.
+    pub(super) async fn matching(
+        &self,
+        source: &SourceIdentifier,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<Vec<MatchedPatient>, DemographicsError> {
+        let query = PatientQuery::default()
+            .identifier(Some(source.system()), source.value())
+            .map_err(DemographicsError::Invalid)?;
+        let answer = self
+            .pdqm
+            .search(&query, on_behalf, self.timeout)
+            .await
+            .map_err(|error| DemographicsError::Upstream(Box::new(error)))?;
+        Ok(answer.into_patients())
     }
 }

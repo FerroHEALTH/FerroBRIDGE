@@ -102,6 +102,7 @@ pub(super) fn routes(failures: Failures) -> Router {
         .route("/operator/failures", get(page))
         .route("/operator/failures/retry", post(retry))
         .route("/operator/failures/dismiss", post(dismiss))
+        .route("/operator/failures/same-patient", post(same_patient))
         .route("/operator/failures/assign", post(assign))
         .route("/operator/failures/{id}", get(one))
         .route("/operator/failures/{id}/notes", post(note))
@@ -224,6 +225,65 @@ async fn dismiss(
     )
     .await;
     Ok(axum::Json(settled).into_response())
+}
+
+/// `POST /operator/failures/same-patient`: says of each selected failure, held because its
+/// number names another person, that both are one patient. A patient event is applied then; a
+/// message is taken when its sender sends it again.
+async fn same_patient(
+    Lane(queue): Lane<Queue>,
+    access: Access,
+    axum::Json(settle): axum::Json<Settle>,
+) -> Result<Response, Refused> {
+    let decided = decided(&access, Decision::Retry, &settle)?;
+    let targets = queue.targets(&settle.ids).await;
+    let targets = targets.map_err(|error| unavailable(&error))?;
+    let mut outcomes = Vec::with_capacity(settle.ids.len());
+    for id in &settle.ids {
+        let outcome = match targets.iter().find(|target| target.id == *id) {
+            None => OutcomeKind::Unknown,
+            Some(target) if !target.open => OutcomeKind::Closed,
+            Some(target) => said_the_same(&queue, target, &decided).await?,
+        };
+        outcomes.push(Outcome { id: *id, outcome });
+    }
+    audited!(
+        decided.by.as_str(),
+        "failures-same-patient",
+        StatusCode::OK,
+        reason = decided.reason.as_str(),
+        failures = settle.ids.len(),
+    )
+    .await;
+    let settled = Settled {
+        outcomes,
+        run: None,
+    };
+    Ok(axum::Json(settled).into_response())
+}
+
+/// Records what `decided` says of the open failure `target`, and applies it when the bridge
+/// holds its patient event.
+///
+/// # Errors
+/// Returns the refusal of a store that could not be written.
+async fn said_the_same(
+    queue: &Queue,
+    target: &Target,
+    decided: &Decided,
+) -> Result<OutcomeKind, Refused> {
+    let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
+    let failure = (target.lane, target.record_key.as_str());
+    let by = (decided.by.as_str(), decided.reason.as_str());
+    let said = crate::failures::same_patient::say(&mut tx, failure, by).await;
+    if !said.map_err(|error| unavailable(&error))? {
+        return Ok(OutcomeKind::NeedsDecision);
+    }
+    tx.commit().await.map_err(|error| unavailable(&error))?;
+    match target.lane {
+        failures::Lane::Inbound => lane_settled((queue, None), target, decided).await,
+        _ => Ok(OutcomeKind::SenderResends),
+    }
 }
 
 /// `POST /operator/failures/assign`: assigns each selected failure, or takes

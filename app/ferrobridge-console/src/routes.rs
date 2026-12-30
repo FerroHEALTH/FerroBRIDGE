@@ -58,6 +58,7 @@ pub fn web(route: &mut Router) {
         route.get("/failures", failures::index);
         route.post("/failures/retry", failures::retry);
         route.post("/failures/dismiss", failures::dismiss);
+        route.post("/failures/same-patient", failures::same_patient);
         route.post("/failures/assign", failures::assign);
         route.get("/failures/{failure}", failures::show);
         route.post("/failures/{failure}/notes", failures::note);

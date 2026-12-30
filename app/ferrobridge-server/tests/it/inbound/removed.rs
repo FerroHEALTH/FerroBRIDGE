@@ -30,6 +30,7 @@ use wiremock::MockServer;
 use super::apply::{Gone, Holding, Upstreams, held, item, source};
 use super::recover::{polls, recovering};
 use super::store::{LEASE, create, decided, event, replica, settings, sources};
+use crate::support::mount_holder;
 
 /// A source that gave the number of its patient to another person.
 #[derive(Debug)]
@@ -245,31 +246,30 @@ async fn a_told_removal_is_read_and_never_applied() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
-/// The bridge compares no person, so a number given to somebody else leads to the EHR of the
-/// first one. No specification governs what a source does with a number: our own
-/// design (#3811).
+/// A source can give a number to somebody else, whose record would then be that of the first
+/// one. No specification governs what a source does with a number: our own design.
 #[tokio::test]
-async fn a_number_given_to_another_person_reaches_the_ehr_of_the_first()
--> Result<(), Box<dyn Error>> {
+async fn a_number_given_to_another_person_is_held_and_replaces_nobody() -> Result<(), Box<dyn Error>>
+{
     let upstreams = Upstreams::start().await;
     let first: Arc<dyn Resolve> = Arc::new(Holding);
-    let other: Arc<dyn Resolve> = Arc::new(Another);
+    let next: Arc<dyn Resolve> = Arc::new(Another);
     for (resolve, change, came) in [
         (Arc::clone(&first), Change::Upsert, Came::Applied),
-        (first, Change::Remove, Came::Removed),
-        (other, Change::Upsert, Came::Applied),
+        (Arc::new(Gone), Change::Remove, Came::Removed),
     ] {
         let handler = upstreams.handler(resolve);
         let applied = handler.apply(&source(), &item("local-0001", change)).await;
         assert_eq!(Ok(came), applied);
     }
-    let fed = upstreams.fed().await?;
-    let [(_, before), (_, after)] = fed.as_slice() else {
-        return Err(format!("two feeds: {fed:?}").into());
-    };
-    assert_eq!(before["identifier"], after["identifier"], "one number");
-    assert_eq!("Another", after["name"][0]["family"]);
-    assert_eq!("2001-02-03", after["birthDate"]);
+    mount_holder(&upstreams.cdr, ("Sam", "1980-01-01"), 1).await;
+    let handler = upstreams.handler(next);
+    let held = handler
+        .apply(&source(), &item("local-0001", Change::Upsert))
+        .await;
+    let reason = held.err().map(|failed| failed.reason);
+    assert_eq!(Some("number-of-another-person"), reason.as_deref());
+    assert_eq!(1, upstreams.fed().await?.len(), "the first alone was fed");
     assert_eq!(1, upstreams.count("POST", "/ehr").await, "one EHR");
     Ok(())
 }

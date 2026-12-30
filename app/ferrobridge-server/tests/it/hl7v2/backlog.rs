@@ -24,9 +24,13 @@ use wiremock::{Request, Respond, ResponseTemplate};
 use super::intake::{key, message, numbered};
 use crate::inbound::apply::{Holding, LOCAL, Upstreams};
 use crate::inbound::store::{LEASE, create, settings, sources};
+use crate::support::mount_holder;
 
 /// How often an item is tried before a person is asked.
 const TRIES: u32 = 4;
+
+/// Whom the messages are about, unless a case says otherwise.
+const FIRST: (&str, &str) = ("Anna", "19920304");
 
 /// The patients of the stand-in, each with the one it was merged into, and what it was sent.
 #[derive(Debug, Default)]
@@ -99,7 +103,7 @@ struct Backlog {
     /// The state store and its secrets, held so they stay.
     _state: Box<dyn std::any::Any + Send>,
     /// The identity source and the CDR, held so they answer.
-    _upstreams: Upstreams,
+    upstreams: Upstreams,
     /// The sender.
     source: Uuid,
     /// The intake.
@@ -110,6 +114,8 @@ struct Backlog {
     workers: Pool,
     /// The messages sent.
     sent: u8,
+    /// The given name and the birth date of whom the next message is about.
+    person: (&'static str, &'static str),
     /// The minute after 08:00 at which the sender records the next message.
     minute: u8,
 }
@@ -158,11 +164,12 @@ impl Backlog {
         Ok(Some(Self {
             workers: Pool::new(inbox.clone(), held, Arc::new(handler), at_once),
             _state: Box::new((postgres, store, secrets)),
-            _upstreams: upstreams,
+            upstreams,
             source,
             inbox,
             index,
             sent: 0,
+            person: FIRST,
             minute: 59,
         }))
     }
@@ -178,7 +185,8 @@ impl Backlog {
         let header = format!(
             "MSH|^~\\&|ADMIT|NORTHHOSP|EHR|SOUTH|20260925090000+0200||ADT^{trigger}|MSG|P|2.5.1"
         );
-        let pid = format!("PID|1||{number}^^^NORTHHOSP^MR||Doe^Anna^^^^^L||19920304|F");
+        let (given, born) = self.person;
+        let pid = format!("PID|1||{number}^^^NORTHHOSP^MR||Doe^{given}^^^^^L||{born}|F");
         let mrg = prior.map(|prior| format!("MRG|{prior}^^^NORTHHOSP^MR"));
         let evn = format!("EVN||2026092508{:02}00+0200", self.minute);
         let mut segments = vec![header.as_str(), evn.as_str(), pid.as_str()];
@@ -484,5 +492,45 @@ async fn a_merge_older_than_what_was_applied_waits_for_an_operator() -> Result<(
             assert_eq!(0, backlog.parked().await?.len());
         }
     }
+    Ok(())
+}
+
+/// Two people under one number at once: the first is shown to the identity source, so that the
+/// second is compared with somebody, and an operator is asked.
+#[tokio::test]
+async fn the_next_holder_of_a_number_never_takes_the_place_of_the_first()
+-> Result<(), Box<dyn Error>> {
+    let Some(mut backlog) = Backlog::open().await? else {
+        return Ok(());
+    };
+    mount_holder(&backlog.upstreams.cdr, ("Anna", "1992-03-04"), 1).await;
+    backlog.send("A28", "one", None).await?;
+    backlog.person = ("Bram", "19850615");
+    for _ in 0..2 {
+        backlog.send("A28", "one", None).await?;
+    }
+    backlog.work().await?;
+    assert_eq!(vec!["one"], backlog.index.sent(), "the first alone");
+    let asked = (
+        String::from("one"),
+        String::from("number-of-another-person"),
+    );
+    assert_eq!(vec![asked], backlog.parked().await?);
+    Ok(())
+}
+
+/// A corrected birth date and a corrected name name nobody else: the newest alone is applied.
+#[tokio::test]
+async fn corrections_in_a_row_are_applied_as_the_newest() -> Result<(), Box<dyn Error>> {
+    let Some(mut backlog) = Backlog::open().await? else {
+        return Ok(());
+    };
+    for person in [FIRST, ("Anna", "19920403"), ("Anne", "19920304")] {
+        backlog.person = person;
+        backlog.send("A31", "one", None).await?;
+    }
+    backlog.work().await?;
+    assert_eq!(vec!["one"], backlog.index.sent());
+    assert_eq!(0, backlog.parked().await?.len());
     Ok(())
 }

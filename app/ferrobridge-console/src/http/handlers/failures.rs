@@ -319,6 +319,39 @@ pub async fn dismiss(
     ))
 }
 
+/// `POST /failures/same-patient`: says of each selected failure, held because its number names
+/// another person, that both are one patient.
+///
+/// # Errors
+/// Fails with the status of a refusal.
+pub async fn same_patient(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    Valid(settling): Valid<Settling>,
+) -> laravel::Result<Response> {
+    let body = Settle::from(settling);
+    let at = ["operator", "failures", "same-patient"];
+    let settled = bridge
+        .send::<_, Settled>(Method::POST, &token, &at, &body)
+        .await
+        .map_err(|error| refused(&error))?;
+    let outcomes = &settled.outcomes;
+    if outcomes
+        .iter()
+        .any(|one| one.outcome == OutcomeKind::SenderResends)
+    {
+        return Ok(Redirect::back()
+            .status(303)
+            .with(NOTICE, "same-patient-resend")
+            .into_response());
+    }
+    Ok(settled_notice(
+        &settled,
+        "failures-same-patient",
+        "failures-same-patient-some",
+    ))
+}
+
 /// `POST /failures/assign`: assigns each selected failure, or takes its
 /// assignment away.
 ///

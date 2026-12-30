@@ -295,6 +295,20 @@ impl InboxStore {
         Ok(accepted)
     }
 
+    /// Whether `event` of `source_id` is stored already.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the statement fails.
+    pub async fn holds(&self, source_id: Uuid, event: &Event) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM inbound_event WHERE source_id = $1 AND dedupe_key = $2)",
+        )
+        .bind(source_id)
+        .bind(event.dedupe_key.as_bytes().as_slice())
+        .fetch_one(&self.pool)
+        .await
+    }
+
     /// Stores `event` with its record `body` sealed under `[state.seal]`, as
     /// [`Self::accept`] does.
     ///
@@ -579,6 +593,30 @@ impl InboxStore {
                 since,
             })
             .collect())
+    }
+
+    /// Whether an operator said that the item `key` is about the patient who has its number,
+    /// and no event about it came since: a later one can be about a third person.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the query fails.
+    pub(crate) async fn is_said_the_same(&self, key: &WorkKey) -> Result<bool, sqlx::Error> {
+        let failure = (Lane::Inbound, crate::failures::inbound_key(key));
+        let said = crate::failures::same_patient::said_at(&self.pool, (failure.0, &failure.1));
+        let Some(said) = said.await? else {
+            return Ok(false);
+        };
+        sqlx::query_scalar(
+            "SELECT NOT EXISTS (SELECT 1 FROM inbound_event \
+               WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND NOT superseded \
+                 AND received_at > $4::timestamptz)",
+        )
+        .bind(key.source_id)
+        .bind(&key.tenant)
+        .bind(&key.entity)
+        .bind(said)
+        .fetch_one(&self.pool)
+        .await
     }
 }
 

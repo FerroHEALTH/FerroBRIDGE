@@ -60,8 +60,8 @@ export function assigneeName(subject: string, assignees: readonly Assignee[]): s
 }
 
 /**
- * The confirmation of a retry, a dismissal or a move, with the reason the bridge records in its audit
- * trail. The bridge goes back to the page with a notice of what became of each failure.
+ * The confirmation of a retry, a dismissal, a move or that two are one patient, with the reason the
+ * bridge records in its audit trail. The bridge goes back to the page with a notice of what became of each failure.
  */
 export function SettleDialog({
     action,
@@ -70,7 +70,7 @@ export function SettleDialog({
     onOpenChange,
     onDone,
 }: Readonly<{
-    action: 'retry' | 'dismiss' | 'move';
+    action: 'retry' | 'dismiss' | 'move' | 'same-patient';
     ids: readonly number[];
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -79,7 +79,7 @@ export function SettleDialog({
     const t = useConsoleMessages().failures;
     const [reason, setReason] = useState('');
     const [processing, setProcessing] = useState(false);
-    const words = { retry: t.retrying, dismiss: t.dismissing, move: t.moving }[action];
+    const words = { retry: t.retrying, dismiss: t.dismissing, move: t.moving, 'same-patient': t.samePatient }[action];
     const field = `failure-${action}-reason`;
     return (
         <ConfirmDialog

@@ -68,3 +68,48 @@ async fn a_message_right_behind_the_registration_waits_for_it() -> Result<(), Bo
     }))
     .await
 }
+
+/// Two people registered under one number at once, four times: the index keeps the first, the
+/// failures queue asks about the second, and a result of the second reaches no record.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_people_at_once_under_one_number_never_share_a_record() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    Box::pin(hospital::open(async |hospital: &mut Hospital| {
+        let next = |message: &str| {
+            message.replace(
+                "Proefpersoon^Rens||19610203|M",
+                "Tweedeling^Bram||19850615|M",
+            )
+        };
+        for nth in 1..=4 {
+            let number = format!("470220{nth}");
+            taken(
+                hospital,
+                &registration(&[&number], &format!("ONE-{number}")),
+            )
+            .await?;
+            taken(
+                hospital,
+                &next(&registration(&[&number], &format!("TWO-{number}"))),
+            )
+            .await?;
+            let before = hospital.everything().await?;
+            hospital
+                .exchange(next(&result(&number, nth)).as_bytes())
+                .await?;
+            assert_eq!(before, hospital.everything().await?, "round {nth}");
+            let held = hospital.now(&number).await?;
+            assert!(held.starts_with("Rens Proefpersoon"), "round {nth}: {held}");
+            let queue = hospital.operator("failures?lane=inbound").await?;
+            let text = queue.to_string();
+            assert!(
+                text.contains(&number) && text.contains("number-of-another-person"),
+                "round {nth}: {queue}"
+            );
+        }
+        Ok(())
+    }))
+    .await
+}

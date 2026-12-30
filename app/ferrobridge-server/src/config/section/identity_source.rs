@@ -32,9 +32,8 @@ pub struct IdentitySource {
     /// in, in the order a Patient's identifiers are chosen by. An inbound
     /// source names its own.
     pub source_domains: Vec<String>,
-    /// Whether the identity source is a Patient Demographics Supplier (`PDQm`)
-    /// under the same base too, so the bridge asks it whether a patient was
-    /// merged and names the survivor.
+    /// Whether a read of a patient asks the identity source (`PDQm`) whether the
+    /// patient was merged, and names the survivor.
     pub pdqm: bool,
     /// The replica's cache of the pseudonyms the identity source answered,
     /// kept true by its PMIR feed; absent, every lookup asks the source.

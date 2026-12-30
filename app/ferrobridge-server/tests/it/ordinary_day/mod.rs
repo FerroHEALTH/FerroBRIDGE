@@ -16,6 +16,7 @@ mod backlog;
 mod differs;
 mod expected;
 mod hospital;
+mod passed_on;
 mod record;
 mod removed;
 

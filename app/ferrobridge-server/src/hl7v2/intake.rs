@@ -490,7 +490,7 @@ fn segments<'a>(message: &'a Message, id: &str) -> Vec<&'a Segment> {
 }
 
 /// Returns the `Patient` resources of `bundle`, in entry order.
-fn patients(bundle: &Value) -> Vec<&Value> {
+pub(super) fn patients(bundle: &Value) -> Vec<&Value> {
     let Some(Value::Array(entries)) = bundle.get("entry") else {
         return Vec::new();
     };

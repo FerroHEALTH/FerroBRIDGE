@@ -360,7 +360,7 @@ impl Face {
         let of_message = (message, visit.as_ref());
         let made = || ready.ingest((&self.facade, client.clone()), &references, of_message);
         let of_ready = (message, ready, visit.is_some());
-        let mut tried = Box::pin(self.attempts(&made, of_ready, routed)).await;
+        let mut tried = Box::pin(self.attempts(&made, of_ready, routed, tally)).await;
         let parted =
             refusal_of(&tried).and_then(|refused| self.parted((message, routed), ready, refused));
         if let Some(parted) = parted {
@@ -459,6 +459,7 @@ impl Face {
         made: &(impl Fn() -> Ingest<'i> + Sync),
         of_ready: (&Message, &Ready, bool),
         routed: &Routed,
+        tally: &mut Tally,
     ) -> Result<Attempt<'_, 'i>, Settled> {
         let ready = of_ready.1;
         let attempt = || Box::pin(self.attempt(made, of_ready, routed));
@@ -480,7 +481,13 @@ impl Face {
             .await
         {
             // Another message about the order may have come meanwhile, so it is settled again.
-            Ok(true) => tried = attempt().await,
+            Ok(true) => {
+                // What nobody was known by until now was not stored before.
+                let patient = (&ready.settings, &ready.bundle);
+                self.is_the_holder((of_ready.0, None), patient, tally)
+                    .await?;
+                tried = attempt().await;
+            }
             Ok(false) => {}
             Err(settled) => return Err(settled),
         }

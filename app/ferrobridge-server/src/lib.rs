@@ -193,6 +193,7 @@ async fn dispatch(cli: Cli) -> ExitCode {
             return ExitCode::from(EXIT_CONFIG.get());
         }
     }
+    identity_source::holder::count_on(&telemetry.meter("ferrobridge"));
     ferrohealth_telemetry::panic::install_hook();
     for unverified in &settings.unverified_transport {
         unverified.warn();

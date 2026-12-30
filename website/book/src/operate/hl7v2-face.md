@@ -300,6 +300,7 @@ bare one decides. For an engine that sends for two hospitals, leave it empty.
 | PID-3 | Answer | In the failures queue |
 |---|---|---|
 | A number the identity source knows | The result is stored in that patient's record | |
+| A number of [another person](#a-number-of-another-person) | `AE` at PID-3 | `number-of-another-person` |
 | A number it does not know | `AE` at PID-3 | `patient-unknown` |
 | A number it does not know yet, whose registration is on its way through the [inbound intake](#patient-triggers-and-the-inbound-intake) | The message waits for it, `registration_wait` at most (5 seconds unless set), and goes on; after that `AR` at PID-3 | `patient-being-registered` |
 | A number whose registration failed for good | `AE` at PID-3, with the reason | `registration-parked` |
@@ -310,9 +311,53 @@ A refused result is stored nowhere, and no patient and no EHR is made for it.
 Correct the number at the device or register the patient, and send the message
 again from the device.
 
-**The bridge does not judge a number, so a mistyped number that belongs to
-somebody else puts the result in that person's record.** The check belongs at the
-device: scan the bar code of the wristband or the label.
+**A mistyped number can still put a result in the record of somebody else.** The bridge
+notices it only when the message has a given name and a birth date and both differ from
+the patient index. A device often sends neither. The check belongs at the device: scan the
+bar code of the wristband or the label.
+
+## A number of another person
+
+A hospital can give the number of one patient to another person, and a number can be
+mistyped. Before the bridge stores anything of a message, it asks the patient index who has
+the number (IHE ITI-78) and compares the given name (PID-5) and the birth date (PID-7).
+
+| The message and the patient index | What happens |
+|---|---|
+| The given name and the birth date are both different | `AE` at PID-3. Nothing is stored, and the failures queue lists `number-of-another-person` |
+| Only the given name is different | `AA`, stored, with a warning at PID-5 |
+| Only the birth date is different | `AA`, stored, with a warning at PID-7 |
+| The message or the index has no given name or no birth date | `AA`, stored. Without both, nobody can say that it is another person |
+| The index does not know the number | As in [the table above](#patient-numbers-without-an-authority) |
+| The index does not answer, or refuses the question | `AR`. Nothing is stored, and the sender sends it again |
+
+One of the two alone can be a correction: a newborn gets a name, or a birth date was
+mistyped. An initial counts as the name it begins, one shared given name is enough, and
+case and accents do not count. A family name and the sex decide nothing, because a marriage
+changes the one and a relative can have both. A name given for want of one
+(FHIR `temp` and `anonymous`) counts as no name.
+
+What to do with an entry `number-of-another-person`:
+
+1. Look whose number it is, at the department that registered the patient.
+2. **Two persons:** correct the number at the sender, or register the person who has the number
+   now in the patient index. Then have the message sent again.
+3. **One patient,** for example when a name and a birth date were both corrected: say so in the
+   failures queue first ([`POST /operator/failures/same-patient`](operator-api.md#post-operatorfailuressame-patient)),
+   then have the message sent again. The bridge keeps no refused message. What you say holds
+   for that one message. Correct the patient index too, or the next message is refused as well.
+
+**A registration (A28, A31) of another person is still answered `AA`,** because the bridge
+registers a patient after it answers. It does not reach the patient index: it waits in the
+failures queue as `number-of-another-person`, in the lane `inbound`, until somebody looks. When you say that
+both are one patient, the bridge registers it. A later event about the number asks again.
+
+A message that is stored already and comes again is answered as the first time, whoever has the
+number now.
+
+The bridge does not compare a merge (A40, A47): the hospital decides whom it merges. Over
+FHIR it compares a `Patient` that the write carries, and answers `409`. A FHIR write with a
+number alone says nothing of the person, so the bridge cannot compare it.
 
 ## A line feed after each segment
 

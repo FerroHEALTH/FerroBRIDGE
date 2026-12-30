@@ -1,0 +1,111 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A write that names a patient whose number the patient index gives to somebody else.
+//!
+//! No specification governs what a server does with it: our own design.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+
+use std::error::Error;
+
+use axum::body::Body;
+use http::{Request, StatusCode, header};
+use serde_json::{Value, json};
+
+use super::stub::{ECHOED, Echo, mount_echo, mount_ehr};
+use super::{EHR_ID, call, condition, harness};
+use crate::support::{PATIENT_SYSTEM, PDQ_PATH, mount_holder};
+
+/// The patient the write names.
+const NAMED: (&str, &str) = ("Sam", "1980-01-01");
+
+/// Somebody else.
+const OTHER: (&str, &str) = ("Bo", "1951-07-23");
+
+/// Returns the patient the write names.
+fn patient() -> Value {
+    json!({
+        "resourceType": "Patient",
+        "id": "p1",
+        "identifier": [{"system": PATIENT_SYSTEM, "value": "synthetic-number"}],
+        "name": [{"family": "Synthetic", "given": [NAMED.0]}],
+        "birthDate": NAMED.1
+    })
+}
+
+/// Posts `body` to `path` while the number is of `holder`, and returns the answer, how much was
+/// committed and how often the patient index was asked who has the number.
+async fn posted(
+    (path, body): (&str, &Value),
+    holder: (&str, &str),
+) -> Result<(StatusCode, Value, usize, usize), Box<dyn Error>> {
+    let harness = harness().await;
+    mount_ehr(&harness.cdr).await;
+    mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
+    mount_holder(&harness.cdr, holder, 1).await;
+    let request = Request::post(path)
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(body.to_string()))?;
+    let (status, answer) = call(harness.app(), request).await?;
+    let committed = harness
+        .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await;
+    let asked = harness.received("POST", PDQ_PATH).await;
+    Ok((status, answer, committed, asked))
+}
+
+/// The writes that name their patient: as an entry of a transaction, contained in one, and
+/// contained in a resource alone.
+fn writes() -> Vec<(&'static str, &'static str, Value)> {
+    let mut holding = condition();
+    holding["contained"] = json!([patient()]);
+    let transaction = |resources: &[Value]| {
+        let entries: Vec<Value> = resources
+            .iter()
+            .map(|one| json!({"resource": one, "request": {"method": "POST", "url": one["resourceType"]}}))
+            .collect();
+        json!({"resourceType": "Bundle", "type": "transaction", "entry": entries})
+    };
+    vec![
+        ("an entry", "/fhir", transaction(&[condition(), patient()])),
+        (
+            "contained in an entry",
+            "/fhir",
+            transaction(std::slice::from_ref(&holding)),
+        ),
+        ("contained", "/fhir/Condition", holding),
+    ]
+}
+
+#[tokio::test]
+async fn a_write_for_another_person_is_refused_and_nothing_is_stored() -> Result<(), Box<dyn Error>>
+{
+    for (named, path, body) in writes() {
+        let (status, answer, committed, asked) = posted((path, &body), OTHER).await?;
+        assert_eq!(StatusCode::CONFLICT, status, "{named}: {answer}");
+        let text = answer.to_string();
+        assert!(text.contains("another person"), "{named}: {answer}");
+        for value in [OTHER.0, OTHER.1, NAMED.0, NAMED.1, "synthetic-number"] {
+            assert!(!text.contains(&format!("{value}\"")), "{named}: {answer}");
+        }
+        assert_eq!((0, 1), (committed, asked), "{named}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_write_for_the_patient_who_has_the_number_is_not_refused_for_that()
+-> Result<(), Box<dyn Error>> {
+    for holder in [NAMED, (OTHER.0, NAMED.1), (NAMED.0, OTHER.1)] {
+        for (named, path, body) in writes() {
+            let (status, answer, _, asked) = posted((path, &body), holder).await?;
+            assert_ne!(StatusCode::CONFLICT, status, "{named}: {answer}");
+            assert_eq!(1, asked, "{named}");
+        }
+    }
+    Ok(())
+}

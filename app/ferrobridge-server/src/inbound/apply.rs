@@ -28,13 +28,15 @@ use uuid::Uuid;
 
 use super::event::Change;
 use super::order::{Merge, Waiting};
-use super::store::{Claimed, InboxStore};
+use super::store::{Claimed, InboxStore, WorkKey};
 use super::worker::{Attempt, Came, Failed, Handler};
 use crate::audit::AccessLog;
 use crate::cdr::CdrClient;
+use crate::failures::same_patient::NUMBER_OF_ANOTHER_PERSON;
 use crate::identity::ehr::{self, EhrError, Policy};
 use crate::identity::store::Store;
 use crate::identity_source::IdentitySource;
+use crate::identity_source::holder::{Compared, Stated};
 use crate::retry::Failure;
 use crate::sources::Source;
 use crate::sources::document::{Document, Tenant};
@@ -180,8 +182,8 @@ impl Apply {
     /// Applies what the events of an MLLP source's `item` say, the oldest first: the tenant is
     /// the identifier system the face settled the patient's identifier in.
     ///
-    /// An update says all there is to know of the patient, so of updates in a row the newest
-    /// alone is applied. A merge is a fact of its own that no later update takes the place of.
+    /// An update says all there is to know of the patient, so of updates of one person in a row the
+    /// newest alone is applied. A merge is a fact of its own that no later update takes the place of.
     /// What is refused holds what came after it, so a merge never passes a question about who has
     /// the number.
     async fn carried(&self, source: &Source, item: &Claimed) -> Result<(), Failed> {
@@ -218,13 +220,13 @@ impl Apply {
             if one.is_held {
                 return Err(refused(OLDER_THAN_APPLIED));
             }
-            let next = told.peek().map(|(_, next)| next);
-            if !is_merge(patient) && next.is_some_and(|next| !is_merge(next)) {
+            let has_next = told.peek().is_some();
+            if is_said_again(patient, told.clone().map(|(_, next)| next)) {
                 continue;
             }
             self.upsert_resolved(source, &tenant, (item, Some(one.event)), patient)
                 .await?;
-            if next.is_some() {
+            if has_next {
                 inbox
                     .passed(&item.key, one.event)
                     .await
@@ -253,6 +255,7 @@ impl Apply {
         if let Some(survivor) = &survivor {
             self.in_turn(item, event, survivor).await?;
         }
+        self.is_the_holder(&item.key, &local, &patient).await?;
         let place = self.reserve().await?;
         match survivor.as_ref() {
             // NOTE: PIXm 3.1.0 §2:3.104.4.2: the source's own merge goes to the identity
@@ -305,6 +308,43 @@ impl Apply {
             });
         }
         Ok(())
+    }
+
+    /// Whether an operator said that the item `key` is about the patient who has its number.
+    async fn is_said_the_same(&self, key: &WorkKey) -> Result<bool, Failed> {
+        let Some(inbox) = self.inbox.as_ref() else {
+            return Ok(false);
+        };
+        let said = inbox.is_said_the_same(key).await;
+        said.map_err(|_unread| Failed {
+            failure: Failure::Transient,
+            reason: Cow::Borrowed("decision-unreadable"),
+        })
+    }
+
+    /// Fails the item `key` when `patient` is another person than the one who has the number
+    /// `local`, before the index replaces the one by the other, but when an operator said that they
+    /// are the same.
+    async fn is_the_holder(
+        &self,
+        key: &WorkKey,
+        local: &SourceIdentifier,
+        patient: &fhir_types::r4::patient::Patient,
+    ) -> Result<(), Failed> {
+        let stated = Stated::of_typed(patient);
+        let compared = self
+            .identity
+            .holder_compared(local, &stated, &OnBehalfOf::System);
+        match compared.await {
+            Ok(Compared::Another) if self.is_said_the_same(key).await? => Ok(()),
+            Ok(Compared::Another) => Err(refused(NUMBER_OF_ANOTHER_PERSON)),
+            Ok(Compared::Same | Compared::OtherName | Compared::OtherBirth) => Ok(()),
+            Err(error) if error.transient() => Err(Failed {
+                failure: Failure::Transient,
+                reason: Cow::Borrowed("holder-unavailable"),
+            }),
+            Err(_refused) => Err(refused("holder-refused")),
+        }
     }
 
     /// Asks the pseudonym of `local` and ensures its one EHR, recording a
@@ -398,6 +438,21 @@ impl Handler for Apply {
             }
         })
     }
+}
+
+/// Returns whether the updates among `later`, up to the next merge, say all that the update `patient`
+/// says: there is one, and none of them names another person. A person nobody showed to the identity
+/// source is compared with nobody.
+fn is_said_again<'a>(patient: &Value, later: impl Iterator<Item = &'a Value>) -> bool {
+    if is_merge(patient) {
+        return false;
+    }
+    let stated = Stated::of(patient);
+    let mut compared = later
+        .take_while(|next| !is_merge(next))
+        .map(|next| Stated::of(next).compared(&stated))
+        .peekable();
+    compared.peek().is_some() && compared.all(|one| one != Compared::Another)
 }
 
 /// Returns whether `source` says how it answers a read of a patient it holds no more.

@@ -189,6 +189,8 @@ pub enum Cause {
     /// The patient was merged, has a record under the old number alone, and
     /// none is created.
     MergedWithoutRecord,
+    /// The number names another person at the identity source than the message does.
+    AnotherPerson,
     /// The Bundle changes something in each of the two records a merged patient
     /// has.
     TwoRecords,

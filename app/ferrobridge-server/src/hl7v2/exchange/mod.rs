@@ -18,7 +18,7 @@ use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
-use fhirconnect::engine::origin::{ItemId, MessageControlId, MessageType, SourceItem};
+use fhirconnect::engine::origin::{ItemId, MessageControlId, SourceItem};
 use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
@@ -31,11 +31,11 @@ use crate::hl7v2::checked::{Checked, checked};
 use crate::hl7v2::correction::disputed::Disputed;
 use crate::hl7v2::correction::held::{Fault, HeldBack};
 use crate::hl7v2::correction::marker;
+use crate::hl7v2::holder::Sent;
 use crate::hl7v2::kept::{attributed, sender_of};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::known::underway::{Ended, Held};
 use crate::hl7v2::line_feed;
-use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::SenderZone;
 use crate::hl7v2::visit::{encounter, stored};
@@ -44,7 +44,6 @@ use crate::hl7v2::{
     Face, Routed, administered, answer, disposition, failed, intake, known, local_values, origin,
     parties, pending, repeat, uncoded, undated, unitless, untold, vaccination, wait,
 };
-use crate::identity::message::MessageKey;
 use crate::sources::document::Mllp;
 
 mod guided;
@@ -97,7 +96,7 @@ pub(super) struct Ready {
     /// What became of the message's patient event.
     pub(super) event: Registration,
     /// The facade's settings under those of the source.
-    settings: crate::facade::Settings,
+    pub(super) settings: crate::facade::Settings,
     /// Who is responsible for its compositions.
     responsible: parties::Responsible,
     /// The observations and notes kept as text with its vaccinations.
@@ -256,7 +255,13 @@ impl Face {
                 }
                 Received::Parsed(inbound) => match self.let_in(routed, connection).await {
                     Ok(routed) => {
-                        Box::pin(self.settle(&inbound, &stamped, connection.peer(), &routed)).await
+                        Box::pin(self.settle(
+                            (&inbound, message),
+                            &stamped,
+                            connection.peer(),
+                            &routed,
+                        ))
+                        .await
                     }
                     Err(settled) => {
                         Self::acknowledge(&inbound, &settled, &Tally::default(), &stamped, false)
@@ -291,7 +296,7 @@ impl Face {
     /// Maps and ingests one parsed message and returns its acknowledgment.
     async fn settle(
         &self,
-        inbound: &Inbound,
+        (inbound, sent): (&Inbound, &[u8]),
         stamped: &Stamped,
         peer: Option<SocketAddr>,
         routed: &Routed,
@@ -299,7 +304,8 @@ impl Face {
         let (settled, tally) = if routed.source.undomained() {
             (Settled::Undomained, Tally::default())
         } else if self.translates().await {
-            let (settled, mut tally) = Box::pin(self.ingest(inbound, stamped, peer, routed)).await;
+            let (settled, mut tally) =
+                Box::pin(self.ingest((inbound, sent), stamped, peer, routed)).await;
             let message = inbound.parsed().message();
             let control = message.control_id().unwrap_or_default();
             let about = (message, tally.composition.as_deref());
@@ -408,7 +414,7 @@ impl Face {
     /// Runs one parsed message through the guide and the ingest service.
     async fn ingest(
         &self,
-        inbound: &Inbound,
+        (inbound, sent): (&Inbound, &[u8]),
         stamped: &Stamped,
         peer: Option<SocketAddr>,
         routed: &Routed,
@@ -424,10 +430,11 @@ impl Face {
         self.directory.served(guided.1.applied());
         let client = self.client(stamped);
         let run = (routed, Run::Delivery, &client);
-        let (ready, visit) = match Box::pin(self.ready(inbound, guided, run, &mut tally)).await {
-            Ok(ready) => ready,
-            Err(settled) => return (settled, tally),
-        };
+        let (ready, visit) =
+            match Box::pin(self.ready((inbound, Some(sent)), guided, run, &mut tally)).await {
+                Ok(ready) => ready,
+                Err(settled) => return (settled, tally),
+            };
         let delivery = (message, peer, routed);
         let taken = Box::pin(self.taken(delivery, (&ready, visit), &client, &mut tally));
         let settled = taken.await;
@@ -505,14 +512,16 @@ impl Face {
     /// Makes the mapped message ready for the ingest service, as `routed`'s
     /// source says, its patient events stored in a [`Run::Delivery`], and
     /// reads through `client` what it does to its visit.
+    /// `sent` is the message as it came, without which its patient is not compared with the
+    /// one who has the number.
     ///
     /// # Errors
     ///
-    /// Returns the refusals of `Face::named`, of [`checked`], of the patient events, of
-    /// `Face::edited` and of `Face::visit`.
+    /// Returns the refusals of `Face::named`, of [`checked`], of `Face::is_the_holder`, of the
+    /// patient events, of `Face::edited` and of `Face::visit`.
     pub(super) async fn ready(
         &self,
-        inbound: &Inbound,
+        (inbound, sent): (&Inbound, Option<&[u8]>),
         (control, mapped): (MessageControlId, Mapped),
         (routed, run, client): (&Routed, Run, &crate::cdr::CdrClient),
         tally: &mut Tally,
@@ -522,13 +531,24 @@ impl Face {
         let mapped = self.named(inbound, mapped, mllp).await?;
         let mut checked = self.held(inbound, mapped, mllp, tally)?;
         self.own_tests(message, routed, &mut checked, tally).await?;
-        let (key, patient) = self
-            .admitted(
-                message,
-                (&checked.message_type, &control),
-                &checked.bundle,
-                (routed, run),
-            )
+        // NOTE: no specification governs this: our own design; a control character is the
+        // one thing a part of the key refuses, so the message has no usable number.
+        let named = (checked.message_type.as_str(), control.as_str());
+        let key = repeat::key_of(message, named, &routed.route, self.facade.store())
+            .map_err(|_control_character| Settled::Unkeyed)?;
+        if let Some(sent) = sent {
+            let settings = self.settings_of(mllp);
+            let patient = (&settings, &checked.bundle);
+            let sent = Sent {
+                bytes: sent,
+                key: &key,
+                routed,
+            };
+            self.is_the_holder((message, Some(sent)), patient, tally)
+                .await?;
+        }
+        let patient = self
+            .store_patient(message, &checked.bundle, (routed, run), &key)
             .await?;
         // The patient is stored by now, so what became of it is told of a refused message too.
         patient.tell(tally);
@@ -604,26 +624,6 @@ impl Face {
             control: control_item,
         };
         Ok((ready, visit))
-    }
-
-    /// Returns the key `message` is recognised by when it is sent again, once
-    /// its patient events are stored, with what became of them.
-    async fn admitted(
-        &self,
-        message: &Message,
-        (message_type, control): (&MessageType, &MessageControlId),
-        bundle: &Value,
-        (routed, run): (&Routed, Run),
-    ) -> Result<(MessageKey, Admitted), Settled> {
-        let named = (message_type.as_str(), control.as_str());
-        // NOTE: no specification governs this: our own design; a control character is the
-        // one thing a part of the key refuses, so the message has no usable number.
-        let key = repeat::key_of(message, named, &routed.route, self.facade.store())
-            .map_err(|_control_character| Settled::Unkeyed)?;
-        let patient = self
-            .store_patient(message, bundle, (routed, run), &key)
-            .await?;
-        Ok((key, patient))
     }
 }
 

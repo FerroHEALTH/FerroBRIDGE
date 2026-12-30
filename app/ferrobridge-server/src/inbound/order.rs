@@ -9,6 +9,7 @@
 //! before it about the other one, and holds up nobody else. No specification governs an
 //! inbound intake: our own design.
 
+use ferrobridge_operator_api::failures::Lane;
 use uuid::Uuid;
 
 use super::bodies::{body_context, clear_bodies};
@@ -78,13 +79,16 @@ impl InboxStore {
     }
 
     /// Clears the records of the events of `key` up to `event`, which was applied while a newer
-    /// one of the same patient waits, so that no later attempt applies them again.
+    /// one of the same patient waits, so that no later attempt applies them again. What was asked
+    /// about it is answered, and a decision of an operator covers nothing that came later.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when a statement fails.
     pub(super) async fn passed(&self, key: &WorkKey, event: Uuid) -> Result<(), sqlx::Error> {
         let mut tx = self.begin().await?;
         clear_bodies(&mut tx, key, Some(event)).await?;
+        let failure = crate::failures::inbound_key(key);
+        crate::failures::resolved(&mut tx, Lane::Inbound, &[failure], "applied").await?;
         tx.commit().await
     }
 

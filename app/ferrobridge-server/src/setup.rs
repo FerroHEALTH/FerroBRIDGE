@@ -23,6 +23,7 @@ use crate::cdr::CdrClient;
 use crate::config::Settings;
 use crate::connections::About;
 use crate::hl7v2::tables::{Tables, TablesError};
+use crate::identity_source::demographics::DemographicsError;
 use crate::identity_source::{IdentitySource, PseudonymError};
 use crate::mappings::shipped::holds::Fault;
 use crate::mappings::shipped::provision::Keeper;
@@ -276,6 +277,7 @@ async fn ask(source: &IdentitySource, domain: &str, part: &'static str, report: 
     match source.recorded(&named, &OnBehalfOf::System).await {
         Ok(_) | Err(PseudonymError::NotFound { .. }) => {
             report.good(part, format!("it answers for the domain {domain}"));
+            demographics(source, (&named, domain), part, report).await;
         }
         Err(error @ PseudonymError::DomainUnknown { .. }) => report.missing(
             part,
@@ -286,6 +288,26 @@ async fn ask(source: &IdentitySource, domain: &str, part: &'static str, report: 
             part,
             chain(&error),
             "check the address and the sign-in in [identity_source], and that this machine reaches it",
+        ),
+    }
+}
+
+/// Asks the patient index who has `named`, a number nobody has in `domain` (ITI-78): without an
+/// answer to that question nothing is written, since nobody can say whose a number is.
+async fn demographics(
+    source: &IdentitySource,
+    (named, domain): (&SourceIdentifier, &str),
+    part: &'static str,
+    report: &mut Report,
+) {
+    match source.demographics(named, &OnBehalfOf::System).await {
+        Ok(_) | Err(DemographicsError::NotOne { .. }) => {
+            report.good(part, format!("it says who has a number of the domain {domain}"));
+        }
+        Err(error) => report.missing(
+            part,
+            format!("it does not say who has a number, so no message is stored: {}", chain(&error)),
+            "give the client of [identity_source] the right to search patients in the patient index (IHE ITI-78, `GET Patient`)",
         ),
     }
 }
