@@ -33,6 +33,7 @@ use crate::cdr::CdrClient;
 use crate::identity::ehr::{self, EhrError, Policy};
 use crate::identity::store::Store;
 use crate::identity_source::IdentitySource;
+use crate::identity_source::holder::{Compared, Stated};
 use crate::retry::Failure;
 use crate::sources::Source;
 use crate::sources::document::{Document, Tenant};
@@ -181,6 +182,7 @@ impl Apply {
         let local = local_of(tenant, entity)?;
         let patient = typed(&minimised(resolved, tenant, entity))?;
         let survivor = survivor_of(resolved, tenant)?;
+        self.is_the_holder(&local, &patient).await?;
         let place = self.reserve().await?;
         match survivor.as_ref() {
             // NOTE: PIXm 3.1.0 §2:3.104.4.2: the source's own merge goes to the identity
@@ -201,6 +203,28 @@ impl Apply {
             return Ok(());
         }
         self.ensure_ehr(&local).await
+    }
+
+    /// Fails the item when `patient` is another person than the one who has the number
+    /// `local`, before the index replaces the one by the other.
+    async fn is_the_holder(
+        &self,
+        local: &SourceIdentifier,
+        patient: &fhir_types::r4::patient::Patient,
+    ) -> Result<(), Failed> {
+        let stated = Stated::of_typed(patient);
+        let compared = self
+            .identity
+            .holder_compared(local, &stated, &OnBehalfOf::System);
+        match compared.await {
+            Ok(Compared::Same) => Ok(()),
+            Ok(Compared::Another) => Err(refused("number-of-another-person")),
+            Err(error) if error.transient() => Err(Failed {
+                failure: Failure::Transient,
+                reason: Cow::Borrowed("holder-unavailable"),
+            }),
+            Err(_refused) => Err(refused("holder-refused")),
+        }
     }
 
     /// Tells the identity source the patient is no longer active

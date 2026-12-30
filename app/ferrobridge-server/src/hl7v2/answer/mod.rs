@@ -20,6 +20,7 @@ use ferrobridge_hl7v2::map::terminology::Contradicted;
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
+use crate::facade::ingest::whose::ANOTHER_PERSON;
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
 use crate::facade::status::is_no_answer;
@@ -393,6 +394,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         )),
         Cause::PatientUnknown => Some(("patient-unknown", UNKNOWN)),
         Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
+        Cause::AnotherPerson => Some(("number-of-another-person", ANOTHER_PERSON)),
         Cause::AwaitsDecision => Some(("awaits-a-decision", AWAITS_DECISION)),
         Cause::MergedWithoutRecord => {
             Some(("patient-merged-without-record", MERGED_WITHOUT_RECORD))
@@ -631,6 +633,7 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
     let unknown = match refused.cause() {
         Some(Cause::PatientUnknown) => Some(UNKNOWN),
         Some(Cause::DomainUnknown) => Some(DOMAIN_UNKNOWN),
+        Some(Cause::AnotherPerson) => Some(ANOTHER_PERSON),
         _ => None,
     };
     if let Some(text) = unknown {

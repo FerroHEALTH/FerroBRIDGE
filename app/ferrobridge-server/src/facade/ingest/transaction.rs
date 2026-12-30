@@ -373,7 +373,6 @@ impl Ingest<'_> {
             (entries, &self.attributions),
             &mut partition.mapped,
         )?;
-        let subject = &subject;
         let _claim = self
             .claims
             .claim(claim_keys(&sources))
@@ -393,12 +392,13 @@ impl Ingest<'_> {
         }
         self.unseen(provenance, &partition.mapped, &known, &committed)
             .await?;
-        let standing = self.changed_in(subject, &partition.mapped).await?;
+        let standing = self.changed_in(&subject, &partition.mapped).await?;
+        self.about_the_holder(entries).await?;
         let ehr_id = if let Some(standing) = standing {
             standing
         } else {
             let policy = self.settings.ehr_policy;
-            ehr::resolve(&self.client, self.store, subject, policy)
+            ehr::resolve(&self.client, self.store, &subject, policy)
                 .await
                 .map_err(|error| ehr_refusal(&error))?
                 .id

@@ -26,7 +26,11 @@ use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::patients::{Named, Patients, refused};
 use crate::identity::ehr;
 use crate::identity::person::Person;
-use crate::identity::subject::Subject;
+use crate::identity::subject::{PATIENT, Subject};
+use crate::identity_source::holder::{Compared, Stated};
+
+/// Why nothing is stored for a patient who is not the one that has the number.
+pub(crate) const ANOTHER_PERSON: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Check whose number it is; correct the number, or the person in the patient index, and send this again";
 
 /// What a message does to a composition that stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,8 +106,68 @@ impl Ingest<'_> {
 
     /// Returns the person `patient`, a FHIR `Patient`, is, with the number the identity source
     /// was asked with.
+    ///
+    /// Whatever a message changes, takes back or adds to is found through here, so a patient
+    /// who is not the one that has the number is refused here.
     async fn named(&self, patient: &Value) -> Result<Named, Refused> {
-        self.person_of(self.subject_of(patient)?).await
+        let named = self.person_of(self.subject_of(patient)?).await?;
+        if let Some(number) = &named.number {
+            self.is_the_holder(number, patient).await?;
+        }
+        Ok(named)
+    }
+
+    /// Refuses a Bundle whose `entries` hold a `Patient` that is another person than the one
+    /// who has their number at the identity source.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Ingest::is_the_holder`].
+    pub(super) async fn about_the_holder(&self, entries: &[Value]) -> Result<(), Refused> {
+        for patient in entries.iter().filter_map(|entry| entry.get("resource")) {
+            if patient.get("resourceType").and_then(Value::as_str) != Some(PATIENT) {
+                continue;
+            }
+            if let Ok(Subject::Identified(number)) = self.settings.subject.patient(patient) {
+                self.is_the_holder(&number, patient).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuses `patient` when they are another person than the one who has `number`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `409` with [`Cause::AnotherPerson`], a `503` when the identity source may answer
+    /// later, and a `502` when it refuses the question.
+    async fn is_the_holder(
+        &self,
+        number: &SourceIdentifier,
+        patient: &Value,
+    ) -> Result<(), Refused> {
+        let identity = self.settings.subject.identity();
+        let stated = Stated::of(patient);
+        match identity
+            .holder_compared(number, &stated, &self.on_behalf)
+            .await
+        {
+            Ok(Compared::Same) => Ok(()),
+            Ok(Compared::Another) => Err(Refused::new(
+                StatusCode::CONFLICT,
+                Issue::error(IssueType::Conflict).diagnosing(ANOTHER_PERSON),
+            )
+            .with_cause(Cause::AnotherPerson)),
+            Err(error) => {
+                let (status, kind) = if error.transient() {
+                    (StatusCode::SERVICE_UNAVAILABLE, IssueType::Transient)
+                } else {
+                    (StatusCode::BAD_GATEWAY, IssueType::Exception)
+                };
+                let text = ferrohealth_server::run::chain(&error);
+                Err(Refused::new(status, Issue::error(kind).diagnosing(text)))
+            }
+        }
     }
 
     /// Returns the EHRs `person` has, that of the current pseudonym first and

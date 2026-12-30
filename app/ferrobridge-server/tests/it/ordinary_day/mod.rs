@@ -15,6 +15,7 @@
 mod differs;
 mod expected;
 mod hospital;
+mod passed_on;
 mod record;
 
 use std::error::Error;

@@ -43,7 +43,7 @@ const MESSAGES: &str = concat!(
 const NAMING: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/ordinary_day/naming");
 
 /// The domain of the patient numbers.
-const PATIENTS: &str = "urn:oid:2.999.1.1";
+pub(super) const PATIENTS: &str = "urn:oid:2.999.1.1";
 
 /// The bridge's client at the token issuer, and its secret.
 const CLIENT: (&str, &str) = ("ferrobridge", "quickstart");
@@ -71,12 +71,24 @@ pub(super) struct Hospital {
     bridge: String,
     /// Where the bridge takes messages.
     mllp: String,
+    /// How the bridge reaches the CDR.
+    pub(super) client: ferrobridge_server::cdr::config::CdrConfig,
+    /// The patient index as the bridge reaches it.
+    pub(super) index: std::sync::Arc<ferrobridge_server::identity_source::IdentitySource>,
     /// The record of each patient known so far, by number.
     records: BTreeMap<String, String>,
 }
 
 /// Starts the products, serves the bridge over them and runs `day`.
 pub(super) async fn open(
+    day: impl AsyncFnOnce(&mut Hospital) -> Result<(), Box<dyn Error>>,
+) -> Result<(), Box<dyn Error>> {
+    open_as("local", day).await
+}
+
+/// Starts the products, the patient index holding the numbers as `kind`, and runs `day`.
+pub(super) async fn open_as(
+    kind: &str,
     day: impl AsyncFnOnce(&mut Hospital) -> Result<(), Box<dyn Error>>,
 ) -> Result<(), Box<dyn Error>> {
     let cdr = containers::cdr().await?;
@@ -87,9 +99,12 @@ pub(super) async fn open(
     provider.publish_metadata().await;
     let origin = ferropix::origin_on(free_port()?);
     let port = origin.rsplit(':').next().ok_or("a port")?.parse()?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let bridge = format!("http://{}", listener.local_addr()?);
     let audience = format!("{origin}/fhir");
+    let facade = format!("{bridge}/fhir");
     provider
-        .issue_client_credentials(&[CLIENT], &[audience.as_str()])
+        .issue_client_credentials(&[CLIENT], &[audience.as_str(), facade.as_str()])
         .await;
     let issuer = provider.issuer();
     let index = replaced(
@@ -97,6 +112,7 @@ pub(super) async fn open(
         &[
             ("http://localhost:8070", &origin),
             ("http://localhost:8180/quickstart", &issuer),
+            ("kind = \"local\"", &format!("kind = {kind:?}")),
             // The harness writes the table of the database itself.
             (
                 "[db]\nurl_file = \"/run/ferropix/db-url\"\ndata_key_file = \"/run/ferropix/data-key\"\n",
@@ -105,8 +121,6 @@ pub(super) async fn open(
         ],
     )?;
     let pix = ferropix::start(port, &index).await?;
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let bridge = format!("http://{}", listener.local_addr()?);
     let mllp = format!("127.0.0.1:{}", free_port()?);
     let text = replaced(
         &quickstart("ferrobridge-toml")?,
@@ -120,6 +134,7 @@ pub(super) async fn open(
             ("http://localhost:8180/quickstart", &issuer),
             ("http://localhost:8080", &bridge),
             ("127.0.0.1:2576", &mllp),
+            ("user/*.rs", "user/*.cruds"),
             (
                 "url_file = \"/run/state/url\"",
                 &format!("url = {:?}", state.url()),
@@ -150,6 +165,8 @@ pub(super) async fn open(
         token: provider.token_endpoint(),
         bridge,
         mllp,
+        client: settings.cdr.clone().ok_or("a CDR")?,
+        index: settings.identity_source.clone().ok_or("an index")?,
         records: BTreeMap::new(),
     };
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -291,7 +308,7 @@ impl Hospital {
     }
 
     /// Sends `message` in one MLLP frame and returns the answer.
-    async fn exchange(&self, message: &[u8]) -> Result<String, Box<dyn Error>> {
+    pub(super) async fn exchange(&self, message: &[u8]) -> Result<String, Box<dyn Error>> {
         let mut stream = TcpStream::connect(&self.mllp).await?;
         stream
             .write_all(&[&[0x0B], message, &[0x1C, 0x0D]].concat())
@@ -352,6 +369,69 @@ impl Hospital {
     /// Returns the person of `pid` as the patient index has them, once it is
     /// `expected` or the time to become so is over.
     async fn person(&self, pid: &str, expected: &str) -> Result<String, Box<dyn Error>> {
+        self.person_within(pid, expected, PERSON).await
+    }
+
+    /// Returns the person of `number` as the patient index has them now.
+    pub(super) async fn now(&self, number: &str) -> Result<String, Box<dyn Error>> {
+        let pid = format!("PID|1||{number}^^^&2.999.1.1&ISO^PI");
+        self.person_within(&pid, "", Duration::ZERO).await
+    }
+
+    /// Returns every record of the CDR with its lines.
+    pub(super) async fn everything(&self) -> Result<BTreeMap<String, Vec<String>>, Box<dyn Error>> {
+        let mut all = BTreeMap::new();
+        for row in self.rows("SELECT e/ehr_id/value FROM EHR e").await? {
+            let id = row[0].as_str().ok_or("an id")?;
+            all.insert(id.to_owned(), self.lines(id).await?);
+        }
+        Ok(all)
+    }
+
+    /// Posts `bundle` to the facade and returns the status with the diagnostics.
+    pub(super) async fn posted(&self, bundle: &Value) -> Result<String, Box<dyn Error>> {
+        let token: Value = self
+            .http
+            .post(&self.token)
+            .basic_auth(CLIENT.0, Some(CLIENT.1))
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body("grant_type=client_credentials&scope=system%2F*.cruds")
+            .send()
+            .await?
+            .json()
+            .await?;
+        let token = token["access_token"].as_str().ok_or("a token")?;
+        let answered = self
+            .http
+            .post(format!("{}/fhir", self.bridge))
+            .bearer_auth(token)
+            .header("Content-Type", "application/fhir+json")
+            .body(bundle.to_string())
+            .send()
+            .await?;
+        let status = answered.status();
+        let body: String = answered.text().await?.chars().take(700).collect();
+        Ok(format!("{status} {body}"))
+    }
+
+    /// Returns the open entries of the failures queue.
+    pub(super) async fn queue(&self) -> Result<String, Box<dyn Error>> {
+        let answered = self
+            .http
+            .get(format!("{}/operator/failures?limit=200", self.bridge))
+            .basic_auth("demo", Some("demo"))
+            .send()
+            .await?;
+        Ok(answered.text().await?)
+    }
+
+    /// Returns the person of `pid` once it is `expected` or `patience` is over.
+    async fn person_within(
+        &self,
+        pid: &str,
+        expected: &str,
+        patience: Duration,
+    ) -> Result<String, Box<dyn Error>> {
         let number = pid
             .split(['|', '~'])
             .find(|number| number.contains("2.999.1.1"))
@@ -368,7 +448,7 @@ impl Hospital {
             .json()
             .await?;
         let token = token["access_token"].as_str().ok_or("a token")?;
-        let deadline = tokio::time::Instant::now() + PERSON;
+        let deadline = tokio::time::Instant::now() + patience;
         loop {
             let answered = self
                 .http
@@ -421,7 +501,7 @@ fn shown(found: &Value) -> String {
 
 /// Returns the code of `ack` with the severity and place of each `ERR`, and the
 /// texts of them.
-fn answered(ack: &str) -> (String, String) {
+pub(super) fn answered(ack: &str) -> (String, String) {
     let field =
         |segment: &str, at: usize| segment.split('|').nth(at).unwrap_or_default().to_owned();
     let segments = |id: &str| {
