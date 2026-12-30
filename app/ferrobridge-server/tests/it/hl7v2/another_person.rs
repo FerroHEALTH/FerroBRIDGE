@@ -112,6 +112,17 @@ async fn a_merged_patient_is_still_who_they_were() -> Result<(), Box<dyn Error>>
 }
 
 #[tokio::test]
+async fn a_merged_patient_of_whom_nothing_is_stated_vouches_for_nobody()
+-> Result<(), Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    mount_holders(&running.cdr, &[(OTHER, true), (("", ""), false)], 1).await;
+    let refused = running.send(&oru_r01(CONTROL_ID)).await?;
+    assert_eq!(Some("AE"), code(&refused), "{refused}");
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
+}
+
+#[tokio::test]
 async fn one_difference_is_stored_and_told_at_its_field() -> Result<(), Box<dyn Error>> {
     for (holder, fields) in [
         (NAMED, &[][..]),

@@ -250,7 +250,8 @@ pub(crate) async fn mount_holder(server: &MockServer, named: (&str, &str), prior
 }
 
 /// Mounts on `server` at `priority` the identity source's answer to who has a number (ITI-78):
-/// each of `holders`, their given name and birth date, and whether they are active.
+/// each of `holders`, their given name and birth date, each left out when it is empty, and
+/// whether they are active.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
@@ -265,16 +266,21 @@ pub(crate) async fn mount_holders(
         .enumerate()
         .map(|(place, ((given, birth), active))| {
             let id = format!("holder-{place}");
+            let mut patient = serde_json::json!({
+                "resourceType": "Patient",
+                "id": id,
+                "active": active,
+                "identifier": [{"system": SOURCE_DOMAIN, "value": "synthetic-number"}]
+            });
+            if !given.is_empty() {
+                patient["name"] = serde_json::json!([{"family": "Synthetic", "given": [given]}]);
+            }
+            if !birth.is_empty() {
+                patient["birthDate"] = serde_json::json!(birth);
+            }
             serde_json::json!({
                 "fullUrl": format!("https://pix.example.org/fhir/Patient/{id}"),
-                "resource": {
-                    "resourceType": "Patient",
-                    "id": id,
-                    "active": active,
-                    "identifier": [{"system": SOURCE_DOMAIN, "value": "synthetic-number"}],
-                    "name": [{"family": "Synthetic", "given": [given]}],
-                    "birthDate": birth
-                },
+                "resource": patient,
                 "search": {"mode": "match"}
             })
         })
