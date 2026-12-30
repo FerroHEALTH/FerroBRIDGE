@@ -266,15 +266,15 @@ failed the idle phase as it should.
 
 ### What the question about a patient number costs
 
-The bridge asks the patient index who has the number of a result. Run 52756294017 measured that
-(commit `c082376e3`, against v0.0.49, four pairs). Latencies are in milliseconds. The ratio is the
+The bridge asks the patient index who has the number of a result. Run 52777918847 measured that
+(commit `d85f565c4`, against v0.0.49, four pairs). Latencies are in milliseconds. The ratio is the
 median of the four pairs, so it can differ from the quotient of the two columns.
 
 | Group | v0.0.49 p50 / p95 / p99 | Head p50 / p95 / p99 | Ratio p50 / p95 / p99 |
 |---|---|---|---|
-| `oru-repeated` | 17.19 / 21.98 / 35.48 | 19.30 / 23.98 / 36.85 | 1.12 / 1.06 / 1.03 |
-| `oru-asked` | 17.26 / 22.25 / 42.38 | 20.02 / 26.98 / 49.31 | 1.16 / 1.19 / 1.15 |
-| `oru-confirmed` | 17.28 / 23.35 / 42.32 | 17.39 / 23.09 / 46.59 | 1.01 / 0.99 / 1.11 |
+| `oru-repeated` | 14.70 / 17.22 / 19.73 | 16.07 / 18.54 / 21.37 | 1.09 / 1.08 / 1.09 |
+| `oru-asked` | 14.08 / 16.84 / 19.64 | 16.32 / 19.15 / 21.43 | 1.16 / 1.13 / 1.11 |
+| `oru-confirmed` | 13.65 / 16.80 / 19.86 | 13.82 / 17.26 / 19.65 | 1.01 / 1.03 / 1.00 |
 
 No pair passed the limit of 25 %. The bed keeps no audit records.
 
