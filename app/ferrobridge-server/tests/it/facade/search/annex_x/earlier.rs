@@ -11,6 +11,7 @@
     reason = "the tests' fixtures and wire assertions are JSON"
 )]
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::Path;
 use std::sync::Arc;
@@ -18,10 +19,11 @@ use std::sync::Arc;
 use axum::body::Body;
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
-use ferrobridge_server::cdr::template::{TemplateForm, UploadOutcome};
+use ferrobridge_server::cdr::template::UploadOutcome;
 use ferrobridge_server::facade::search::{self, Limits};
 use ferrobridge_server::facade::{Facade, programs};
-use ferrobridge_server::mappings::shipped::{self, Shipped};
+use ferrobridge_server::mappings::shipped::{Library, Shipped};
+use ferrobridge_server::walk;
 use ferrobridge_testkit::containers;
 use http::{Request, StatusCode, header};
 use serde_json::Value;
@@ -29,7 +31,7 @@ use serde_json::Value;
 use super::groups::groups;
 use super::written::{about, shipped_facade};
 use super::{
-    ANNEX_X, Group, SUBJECT, annex_x, beside, composition_of, entry_row, get, group_named, matches,
+    Group, SUBJECT, annex_x, beside, composition_of, entry_row, get, group_named, matches,
     mount_rows,
 };
 use crate::facade::outbound::{put, sent};
@@ -57,43 +59,68 @@ fn under(text: &str, version: &str) -> String {
     text
 }
 
-/// A facade of the earlier release: the set over the earlier versions, over the CDR and the
+/// The mapping set and the three templates v0.0.43 shipped, as its tag holds them.
+const RELEASED: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/fhirconnect/tests/fixtures/released/annex-x-v0.0.43"
+);
+
+/// The template files the server ships, without the [`TEMPLATES`], which come from [`RELEASED`].
+fn released_templates() -> Result<Vec<(String, String)>, Box<dyn Error>> {
+    let adl = |path: &Path| walk::has_extension(path, &["adl", "adls", "adlt"]);
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/eehrxf/templates");
+    let mut files = walk::files(Path::new(RELEASED), adl)?;
+    let released: Vec<_> = (files.iter())
+        .filter_map(|file| file.file_name().map(ToOwned::to_owned))
+        .collect();
+    assert_eq!(TEMPLATES.len(), released.len(), "{released:?}");
+    files.extend(walk::files(&shipped, |path| {
+        adl(path)
+            && !path
+                .file_name()
+                .is_some_and(|name| released.iter().any(|one| one == name))
+    })?);
+    let read = |file: std::path::PathBuf| {
+        let text = std::fs::read_to_string(&file)?;
+        Ok((file.display().to_string(), text))
+    };
+    files.into_iter().map(read).collect()
+}
+
+/// A facade of v0.0.43: the set and the templates of that release, over the CDR and the
 /// identity map of `present`.
-///
-/// A record under `v1.0.0` is the same under the present text with that id, which only adds
-/// places.
 async fn of_an_earlier_release(
     cdr: &containers::Cdr,
     present: &Facade,
 ) -> Result<Arc<Facade>, Box<dyn Error>> {
     let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
-    let set = Shipped::named("annex-x")
+    let parties: Vec<&str> = Shipped::named("annex-x")
         .ok_or("the set is shipped")?
-        .with_parties(false);
-    let library = shipped::library(&[set])?;
-    for template in library.iter() {
-        let TemplateForm::Adl2(text) = template.form() else {
-            continue;
-        };
-        let earlier = under(text, "v1.0.0");
-        if earlier != text {
-            let stored = client.upload_template(TemplateForm::Adl2(&earlier)).await?;
-            assert!(matches!(stored, UploadOutcome::Stored), "{stored:?}");
-        }
-    }
+        .with_parties(false)
+        .left_out()
+        .collect();
     let mapping = tempfile::tempdir()?;
-    let parties: Vec<&str> = set.left_out().collect();
-    for file in std::fs::read_dir(Path::new(ANNEX_X))? {
+    for file in std::fs::read_dir(Path::new(RELEASED))? {
         let file = file?;
         let name = file.file_name();
         let name = name.to_str().ok_or("a name")?;
-        if !parties.contains(&name) {
-            let text = std::fs::read_to_string(file.path())?;
-            std::fs::write(mapping.path().join(name), under(&text, "v1.0.0"))?;
+        if !parties.contains(&name) && !name.ends_with(".adlt") {
+            std::fs::copy(file.path(), mapping.path().join(name))?;
         }
     }
     let sets = [programs::read_set(mapping.path())?];
-    let templates = crate::shipped_sets::indexes_under(&library, |id| under(id, "v1.0.0"))?;
+    let files = released_templates()?;
+    let files = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()));
+    let library = Library::over(&sets, files)?;
+    let mut templates = BTreeMap::new();
+    for template in library.iter() {
+        assert!(template.id().ends_with(".v1.0.0"), "{}", template.id());
+        let stored = client.upload_template(template.form()).await?;
+        assert!(matches!(stored, UploadOutcome::Stored), "{stored:?}");
+        templates.insert(template.id().to_owned(), Arc::clone(template.index()));
+    }
     let compiled = programs::compile_sets(&sets, &templates)?;
     let catalog = search::load(mapping.path(), &compiled)?;
     let settings = present.settings().clone();

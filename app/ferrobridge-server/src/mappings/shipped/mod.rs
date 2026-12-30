@@ -330,6 +330,22 @@ impl Library {
     /// Returns the [`LibraryError`] of the first template that is not
     /// shipped or does not build.
     pub fn of(sets: &[MappingSet]) -> Result<Self, LibraryError> {
+        Self::over(sets, sources::ADL.iter().copied())
+    }
+
+    /// Builds every template a root context of `sets` names, an ADL 2 one from the files `adl`,
+    /// each with its name and its text, and an OPT 1.4 one from those the server ships.
+    ///
+    /// The files of a tagged release build the templates that release stored its records under.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`LibraryError`] of the first template that `adl` does not
+    /// hold or that does not build.
+    pub fn over<'a>(
+        sets: &[MappingSet],
+        adl: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Self, LibraryError> {
         let mut wanted: BTreeSet<String> = sets
             .iter()
             .flat_map(compile::roots)
@@ -369,7 +385,7 @@ impl Library {
             // CKM archetypes as published, in ADL 1.4, and the CDR stores the same nodes in ADL 2.
             let mut published = AdlTree::default();
             let mut converted = AdlTree::default();
-            for &(file, text) in sources::ADL {
+            for (file, text) in adl {
                 let path: &Path = file.as_ref();
                 published
                     .insert(path, text)
