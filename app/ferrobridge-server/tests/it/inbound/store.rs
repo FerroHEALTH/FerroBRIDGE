@@ -116,7 +116,7 @@ pub(crate) async fn create(sources: &Sources, write: &Write) -> Result<Source, B
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn event(
+pub(crate) fn event(
     tenant: &str,
     event_type: &str,
     id: u32,
@@ -132,7 +132,7 @@ fn event(
     .expect("a stored event")
 }
 
-const LEASE: Duration = Duration::from_secs(30);
+pub(crate) const LEASE: Duration = Duration::from_secs(30);
 
 #[tokio::test]
 #[expect(
@@ -346,7 +346,7 @@ impl Handler for Recording {
 }
 
 /// The settlement `decision` of the test operator, for `reason`.
-fn decided(decision: Decision, reason: &str) -> Decided {
+pub(crate) fn decided(decision: Decision, reason: &str) -> Decided {
     Decided {
         decision,
         by: String::from("operator-test"),
@@ -362,7 +362,7 @@ const POLICY: Policy = Policy {
     max_attempts: 2,
 };
 
-fn settings(workers: u32) -> Settings {
+pub(crate) fn settings(workers: u32) -> Settings {
     Settings {
         workers,
         lease: LEASE,

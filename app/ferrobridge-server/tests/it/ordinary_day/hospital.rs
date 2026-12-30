@@ -319,7 +319,7 @@ impl Hospital {
     }
 
     /// Registers the patient of `pid` with an `A28` in the character set `set`.
-    pub(super) async fn registered(&self, pid: &str, set: &str) -> Result<String, Box<dyn Error>> {
+    async fn registered(&self, pid: &str, set: &str) -> Result<String, Box<dyn Error>> {
         let id = pid.split(['|', '^']).nth(3).unwrap_or_default();
         let message = format!(
             "MSH|^~\\&|ADT|EXAMPLE|EHR|EXAMPLE|20261130120000||ADT^A28^ADT_A05|REG-{id}|P|2.5.1||||||{set}\nEVN||20261130120000\n{pid}\nPV1|1|N\n"

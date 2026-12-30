@@ -47,7 +47,7 @@ const FEED_PATH: &str = "/pix/Patient";
 
 /// A source holding one synthetic patient with more than the feed carries.
 #[derive(Debug, Default)]
-struct Holding;
+pub(crate) struct Holding;
 
 impl Resolve for Holding {
     fn patient<'a>(&'a self, _: &'a Source, _: &'a Tenant, entity: &'a str) -> Step<'a, Resolved> {
@@ -57,7 +57,7 @@ impl Resolve for Holding {
 
 /// A source that holds its patient no more.
 #[derive(Debug, Default)]
-struct Gone;
+pub(crate) struct Gone;
 
 impl Resolve for Gone {
     fn patient<'a>(&'a self, _: &'a Source, _: &'a Tenant, _: &'a str) -> Step<'a, Resolved> {
@@ -92,7 +92,7 @@ impl Resolve for Merged {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn held(entity: &str) -> Value {
+pub(crate) fn held(entity: &str) -> Value {
     let patient = serde_json::json!({
         "resourceType": "Patient",
         "id": "source-side-id",
@@ -118,12 +118,12 @@ pub(crate) async fn mount_feed(server: &MockServer, status: u16) {
 }
 
 /// The webhook source serving [`TENANT`].
-fn source() -> Source {
+pub(crate) fn source() -> Source {
     Source::fixed(&crate::inbound::store::webhook("ons", &[TENANT], 1)).expect("a legal source")
 }
 
 /// The item of `entity` asking for `change`.
-fn item(entity: &str, change: Change) -> Claimed {
+pub(crate) fn item(entity: &str, change: Change) -> Claimed {
     Claimed {
         key: WorkKey {
             source_id: source().id,
@@ -137,7 +137,7 @@ fn item(entity: &str, change: Change) -> Claimed {
 }
 
 /// The upstreams and the identity map one case runs against.
-struct Upstreams {
+pub(crate) struct Upstreams {
     cdr: MockServer,
     store: Arc<MemoryStore>,
 }
@@ -146,7 +146,7 @@ impl Upstreams {
     /// Starts a CDR holding no EHR for the subject, creating [`EHR_ID`] on
     /// the first `POST /ehr`, and an identity source taking every feed and
     /// answering [`PSEUDONYM`].
-    async fn start() -> Self {
+    pub(crate) async fn start() -> Self {
         Self::feeding(201).await
     }
 
@@ -190,7 +190,7 @@ impl Upstreams {
         clippy::disallowed_types,
         reason = "the test's fixtures and wire assertions are JSON"
     )]
-    async fn fed(&self) -> Result<Vec<(String, serde_json::Value)>, Box<dyn Error>> {
+    pub(crate) async fn fed(&self) -> Result<Vec<(String, serde_json::Value)>, Box<dyn Error>> {
         self.cdr
             .received_requests()
             .await
@@ -207,7 +207,7 @@ impl Upstreams {
     }
 
     /// Returns how many requests of `method` reached `path`.
-    async fn count(&self, method: &str, path: &str) -> usize {
+    pub(crate) async fn count(&self, method: &str, path: &str) -> usize {
         self.cdr
             .received_requests()
             .await

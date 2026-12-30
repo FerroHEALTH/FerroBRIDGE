@@ -13,6 +13,7 @@ pub(crate) mod nedap_ons;
 mod notification;
 mod proofs;
 pub(crate) mod recover;
+mod removed;
 mod resolve;
 mod retry;
 pub(crate) mod store;

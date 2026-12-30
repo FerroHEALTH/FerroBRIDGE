@@ -21,16 +21,60 @@ use super::hospital::{self, Hospital, PATIENTS, PAUSE, WAIT};
 /// A laboratory report of one test.
 const REPORT: &str = include_str!("messages/lab-inr.hl7");
 
-/// The PID of the patient `number`.
-fn pid(number: &str) -> String {
-    format!("PID|1||{number}^^^&2.999.1.1&ISO^PI||Proefpersoon^Rens||19610203|M")
+/// A letter in plain text.
+const LETTER: &str = include_str!("messages/letter-text.hl7");
+
+/// An admission.
+const VISIT: &str = include_str!("messages/visit-admission.hl7");
+
+/// What the index says of the patient of [`pid`].
+const PERSON: &str = "Rens Proefpersoon 1961-02-03 male";
+
+/// The PID of the patient with `numbers`, of which the first says who the patient is.
+fn pid(numbers: &[&str]) -> String {
+    let numbers: Vec<String> = numbers
+        .iter()
+        .map(|number| format!("{number}^^^&2.999.1.1&ISO^PI"))
+        .collect();
+    let numbers = numbers.join("~");
+    format!("PID|1||{numbers}||Proefpersoon^Rens||19610203|M")
 }
 
-/// Registers the patient `number`.
-async fn registered(hospital: &Hospital, number: &str) -> Result<(), Box<dyn Error>> {
-    let ack = hospital.registered(&pid(number), "").await?;
-    assert!(ack.contains("\rMSA|AA|"), "{number} is registered: {ack}");
+/// `message` with the PID of the patient `number` in the place of its own.
+fn of(message: &str, number: &str) -> String {
+    let pid = pid(&[number]);
+    message
+        .lines()
+        .map(|line| {
+            if line.starts_with("PID|") {
+                pid.as_str()
+            } else {
+                line
+            }
+        })
+        .fold(String::new(), |all, line| all + line + "\r")
+}
+
+/// The `nth` result, of the patient `number`.
+fn result(number: &str, nth: u32) -> String {
+    of(REPORT, number)
+        .replace("OD-LAB-04", &format!("LATE-{nth}"))
+        .replace("100004", &format!("20000{nth}"))
+}
+
+/// Sends `message`, which has to be taken.
+async fn taken(hospital: &Hospital, message: &str) -> Result<(), Box<dyn Error>> {
+    let ack = hospital.exchange(message.as_bytes()).await?;
+    assert!(ack.contains("\rMSA|AA|"), "{message} is taken: {ack}");
     Ok(())
+}
+
+/// The registration of the patient with `numbers`, as the message `id`.
+fn registration(numbers: &[&str], id: &str) -> String {
+    format!(
+        "MSH|^~\\&|ADT|EXAMPLE|EHR|EXAMPLE|20261130120000||ADT^A28^ADT_A05|{id}|P|2.5.1\rEVN||20261130120000\r{}\rPV1|1|N\r",
+        pid(numbers)
+    )
 }
 
 /// The compositions of the CDR, each with the EHR it stands in.
@@ -44,21 +88,14 @@ async fn compositions(hospital: &Hospital) -> Result<BTreeSet<(String, String)>,
         .collect())
 }
 
-/// Sends the `nth` result under `number`, and returns the EHR it went to.
-async fn result_of(hospital: &Hospital, number: &str, nth: u32) -> Result<String, Box<dyn Error>> {
+/// Sends `message`, and returns the EHR of what it stored.
+async fn landed(hospital: &Hospital, message: &str) -> Result<String, Box<dyn Error>> {
     let before = compositions(hospital).await?;
-    let report = REPORT
-        .replace("4711004", number)
-        .replace("OD-LAB-04", &format!("LATE-{nth}"))
-        .replace("100004", &format!("20000{nth}"));
-    let ack = hospital
-        .exchange(report.replace('\n', "\r").as_bytes())
-        .await?;
-    assert!(ack.contains("\rMSA|AA|"), "{number}, result {nth}: {ack}");
+    taken(hospital, message).await?;
     let after = compositions(hospital).await?;
     let ehrs: BTreeSet<&String> = after.difference(&before).map(|(ehr, _)| ehr).collect();
-    assert_eq!(1, ehrs.len(), "{number}, result {nth}: one record has it");
-    let ehr = ehrs.first().ok_or("the record of the result")?;
+    assert_eq!(1, ehrs.len(), "one record has it: {message}");
+    let ehr = ehrs.first().ok_or("the record of the message")?;
     Ok((*ehr).clone())
 }
 
@@ -82,48 +119,54 @@ async fn removed(hospital: &Hospital, number: &str) -> Result<Value, Box<dyn Err
     }
 }
 
-/// One patient with one number, and one with two after a merge (HL7 v2.5.1 §3.3.40): the source
-/// removes them, and a result comes after it under each number. The index answers a search with the
-/// number that a merge retired with nobody, so the person is asked by the other.
+/// The hospital's webhook source, whose patients have the numbers of its messages.
+async fn webhook(hospital: &Hospital) -> Result<String, Box<dyn Error>> {
+    let mut document = crate::inbound::store::webhook("example", &["t1"], 1).document;
+    document["tenants"][0]["identifier_system"] = json!(PATIENTS);
+    hospital.source("webhook", document).await
+}
+
+/// One patient with one number, one with two after a merge (HL7 v2.5.1 §3.3.40), and one with two
+/// that are both in use: the source removes them, and a result comes after it under each number.
+/// The index answers a search with the number that a merge retired with nobody, so the person is
+/// asked by the other.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_result_after_a_removal_finds_the_same_record() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
     }
     Box::pin(hospital::open(async |hospital: &mut Hospital| {
-        let mut document = crate::inbound::store::webhook("example", &["t1"], 1).document;
-        document["tenants"][0]["identifier_system"] = json!(PATIENTS);
-        let source = hospital.source("webhook", document).await?;
-
-        let (one, several, merged) = ("4700901", "4700902", "4700903");
-        for number in [one, several, merged] {
-            registered(hospital, number).await?;
+        let source = webhook(hospital).await?;
+        let (several, merged) = ("4700902", "4700903");
+        let (first, second) = ("4700904", "4700905");
+        let registered = [&["4700901"][..], &[several], &[merged], &[first, second]];
+        for numbers in registered {
+            taken(hospital, &registration(numbers, &format!("REG-{}", numbers[0]))).await?;
         }
         let merge = format!(
             "MSH|^~\\&|ADT|EXAMPLE|EHR|EXAMPLE|20261130130000||ADT^A40^ADT_A39|MERGE-1|P|2.5.1\rEVN||20261130130000\r{}\rMRG|{merged}^^^&2.999.1.1&ISO^PI\r",
-            pid(several)
+            pid(&[several])
         );
-        let ack = hospital.exchange(merge.as_bytes()).await?;
-        assert!(ack.contains("\rMSA|AA|"), "the merge is taken: {ack}");
+        taken(hospital, &merge).await?;
 
-        let person = "Rens Proefpersoon 1961-02-03 male";
         let mut nth = 0;
-        for (number, numbers) in [(one, vec![one]), (several, vec![several, merged])] {
-            let known = hospital.person(&pid(number), person).await?;
-            assert_eq!(person, known, "{number}");
+        for numbers in [vec!["4700901"], vec![several, merged], vec![first, second]] {
+            let number = numbers[0];
+            let known = hospital.person(&pid(&[number]), PERSON).await?;
+            assert_eq!(PERSON, known, "{number}");
             let mut stood = BTreeSet::new();
             for later in &numbers {
                 nth += 1;
-                stood.insert(result_of(hospital, later, nth).await?);
+                stood.insert(landed(hospital, &result(later, nth)).await?);
             }
             assert_eq!(1, stood.len(), "{numbers:?} are one patient with one record");
 
             let entry = removed(hospital, number).await?;
-            let found = hospital.person(&pid(number), person).await?;
-            assert_eq!(person, found, "{number}: the index keeps the person");
+            let found = hospital.person(&pid(&[number]), PERSON).await?;
+            assert_eq!(PERSON, found, "{number}: the index keeps the person");
             for later in &numbers {
                 nth += 1;
-                let ehr = result_of(hospital, later, nth).await?;
+                let ehr = landed(hospital, &result(later, nth)).await?;
                 assert!(stood.contains(&ehr), "{later}: the same record");
             }
             let said = (entry["state"].as_str(), entry["reason_code"].as_str());
@@ -134,6 +177,39 @@ async fn a_result_after_a_removal_finds_the_same_record() -> Result<(), Box<dyn 
         }
         let parked = hospital.operator(&format!("sources/{source}/parked")).await?;
         assert_eq!(json!([]), parked["items"], "nothing is parked: {parked}");
+        Ok(())
+    }))
+    .await
+}
+
+/// A letter, a visit and a new registration after a removal: each finds the same person and the same
+/// record.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_letter_a_visit_and_a_registration_after_a_removal_find_the_same_record()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    Box::pin(hospital::open(async |hospital: &mut Hospital| {
+        webhook(hospital).await?;
+        let number = "4700911";
+        taken(hospital, &registration(&[number], "REG-1")).await?;
+        let stood = landed(hospital, &result(number, 1)).await?;
+        let entry = removed(hospital, number).await?;
+        assert_eq!(
+            Some("patient-removed-at-source"),
+            entry["reason_code"].as_str()
+        );
+
+        for later in [LETTER, VISIT] {
+            let ehr = landed(hospital, &of(later, number)).await?;
+            assert_eq!(stood, ehr, "the same record: {later}");
+        }
+        taken(hospital, &registration(&[number], "REG-2")).await?;
+        let found = hospital.person(&pid(&[number]), PERSON).await?;
+        assert_eq!(PERSON, found, "one person has the number");
+        let ehr = landed(hospital, &result(number, 2)).await?;
+        assert_eq!(stood, ehr, "the same record after a registration");
         Ok(())
     }))
     .await
