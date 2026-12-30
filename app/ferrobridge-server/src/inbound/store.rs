@@ -20,7 +20,7 @@ use sqlx::postgres::PgPool;
 use uuid::Uuid;
 
 use super::event::{Change, Event};
-use crate::failures::{REMOVED, REMOVED_ASKS};
+use crate::failures::{REMOVED, REMOVED_ASKS, STILL_HELD_ASKS};
 use crate::store::claim::{Claim, millis};
 use crate::store::listen::INBOUND;
 use crate::store::seal::{KeyId, SealKeys};
@@ -123,6 +123,8 @@ pub enum Returned {
     Done,
     /// The work is done, and the source holds the entity no more: a person looks at it.
     Removed,
+    /// The source told a removal and held the entity at every read: a person looks at it.
+    StillHeld,
     /// The attempt failed; run it again after the delay.
     Retry(Duration),
     /// The attempt failed for good; park it with the reason, which names no
@@ -403,7 +405,7 @@ impl InboxStore {
     ///
     /// When an event arrived since the item was claimed, a done, retried or
     /// parked item is pending again at once with its attempts reset. An applied
-    /// one counts as registered, also when its event told a removal.
+    /// one resolves its failure.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the statement fails.
@@ -413,10 +415,16 @@ impl InboxStore {
         holder: Uuid,
         returned: Returned,
     ) -> Result<Outcome, sqlx::Error> {
-        let is_removed = returned == Returned::Removed;
+        let removal = match &returned {
+            Returned::Removed => Some(REMOVED_ASKS),
+            Returned::StillHeld => Some(STILL_HELD_ASKS),
+            _ => None,
+        };
         let is_applied = returned == Returned::Done;
         let (how, delay, reason) = match returned {
-            Returned::Done | Returned::Removed => ("done", Duration::ZERO, None),
+            Returned::Done | Returned::Removed | Returned::StillHeld => {
+                ("done", Duration::ZERO, None)
+            }
             Returned::Retry(delay) => ("retry", delay, None),
             Returned::Park(reason) => ("park", Duration::ZERO, Some(reason)),
             Returned::Defer(delay) => ("defer", delay, None),
@@ -436,7 +444,6 @@ impl InboxStore {
                next_at = CASE \
                  WHEN $5 <> 'defer' AND generation <> $4 THEN now() \
                  ELSE now() + $6 * interval '1 millisecond' END, \
-               change = CASE WHEN $9 AND generation = $4 THEN 'upsert' ELSE change END, \
                park_reason = CASE WHEN $5 = 'park' AND generation = $4 THEN $7 ELSE NULL END, \
                holder = NULL, leased_until = NULL, updated_at = now() \
              WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \
@@ -451,7 +458,6 @@ impl InboxStore {
         .bind(millis(delay))
         .bind(reason.as_deref())
         .bind(holder)
-        .bind(is_applied)
         .fetch_optional(&mut *tx)
         .await?;
         if same == Some(true) && how == "done" {
@@ -466,8 +472,8 @@ impl InboxStore {
             )
             .await?;
         }
-        let asks = if is_removed {
-            Some((REMOVED, REMOVED_ASKS, State::NeedsDecision))
+        let asks = if let Some(asks) = removal {
+            Some((REMOVED, asks, State::NeedsDecision))
         } else {
             let parked = |reason| (crate::failures::PARKED, reason, State::Parked);
             reason.as_deref().map(parked)

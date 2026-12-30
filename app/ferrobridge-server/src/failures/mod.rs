@@ -50,6 +50,9 @@ pub const REMOVED: &str = "patient-removed-at-source";
 /// What [`REMOVED`] asks of a person.
 pub const REMOVED_ASKS: &str = "the source removed this patient: the identity source was told nothing, and what was registered stays. Dismiss this when that is right, or retry it to read the source again";
 
+/// What [`REMOVED`] asks of a person when the source still holds the patient.
+pub const STILL_HELD_ASKS: &str = "the source told the removal of this patient and still has them: the identity source was told nothing, and what was registered stays. Dismiss this when the removal is right. A retry registers the patient again, so ask for one only when the patient is back at the source";
+
 /// A record a lane failed.
 #[derive(Debug, Clone)]
 pub struct Failed<'a> {

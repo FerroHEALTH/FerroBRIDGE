@@ -143,6 +143,22 @@ impl Apply {
         }
     }
 
+    /// Reads whether the source still holds the entity whose removal it told, and applies nothing.
+    ///
+    /// A deletion can be slow to show, and the person can be erased here already, so what is read
+    /// registers nobody. No specification governs this: our own design.
+    async fn still_held(
+        &self,
+        source: &Source,
+        tenant: &Tenant,
+        entity: &str,
+    ) -> Result<Came, Failed> {
+        Ok(match self.resolve.patient(source, tenant, entity).await? {
+            Resolved::Patient(_) => Came::StillHeld,
+            Resolved::Removed => Came::Removed,
+        })
+    }
+
     /// Applies the patient an MLLP source's event carries: the tenant is the
     /// identifier system the face settled the patient's identifier in.
     async fn carried(&self, source: &Source, item: &Claimed) -> Result<(), Failed> {
@@ -288,11 +304,11 @@ impl Handler for Apply {
                 .find(|tenant| tenant.name == item.key.tenant && tenant.enabled)
                 .ok_or_else(|| refused("tenant-unknown"))?;
             match item.change {
-                Change::Remove if !tells_removed(source) => Ok(Came::Removed),
-                // NOTE: our own design; a removal can be told late, after the patient came back.
-                Change::Upsert | Change::Remove => {
-                    self.upsert(source, tenant, &item.key.entity).await
+                Change::Upsert => self.upsert(source, tenant, &item.key.entity).await,
+                Change::Remove if tells_removed(source) => {
+                    self.still_held(source, tenant, &item.key.entity).await
                 }
+                Change::Remove => Ok(Came::Removed),
             }
         })
     }
