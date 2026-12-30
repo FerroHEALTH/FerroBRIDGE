@@ -138,13 +138,18 @@ async fn of_an_earlier_release(
     let (mapping, set) = released_set(|name| !parties.contains(&name))?;
     let library = released_library(&set)?;
     let mut templates = BTreeMap::new();
+    let mut refused = Vec::new();
     for template in library.iter() {
         if TEMPLATES.iter().any(|one| template.id().starts_with(one)) {
-            let stored = client.upload_template(template.form()).await?;
-            assert!(matches!(stored, UploadOutcome::Stored), "{stored:?}");
+            if let UploadOutcome::Refused(answered) =
+                client.upload_template(template.form()).await?
+            {
+                refused.push(format!("{}: {}", template.id(), answered.body()));
+            }
         }
         templates.insert(template.id().to_owned(), Arc::clone(template.index()));
     }
+    assert!(refused.is_empty(), "the CDR refuses {refused:#?}");
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let catalog = search::load(mapping.path(), &compiled)?;
     let settings = present.settings().clone();
