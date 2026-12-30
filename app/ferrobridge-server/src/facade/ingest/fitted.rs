@@ -50,7 +50,7 @@ pub(super) type Built<'a> = (&'a CanonicalComposition, &'a [Arrival]);
 pub(super) type Fitted = (Inbound, Vec<Warning>);
 
 impl Ingest<'_> {
-    /// Returns `inbound` as the record that `revision` updates can hold it ([`Self::fitted`]),
+    /// Returns `inbound` as the record that `revision` updates can hold it ([`Ingest::fitted`]),
     /// `None` when it can hold all of it.
     ///
     /// The resource is mapped once to see where each element would stand, and nothing of that
@@ -58,7 +58,7 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns the refusals of [`Self::fitted`], and that of a resource the program cannot map.
+    /// Returns the refusals of [`Ingest::fitted`], and that of a resource the program cannot map.
     pub(super) async fn fitting(
         &self,
         inbound: &Inbound,
