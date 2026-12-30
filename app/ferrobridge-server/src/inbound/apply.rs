@@ -333,9 +333,7 @@ impl Apply {
         }
         let key = &item.key;
         let update = event.or(item.event).filter(|_| survivor.is_none());
-        let differs = self
-            .is_the_holder((key, update), &local, &patient)
-            .await?;
+        let differs = self.is_the_holder((key, update), &local, &patient).await?;
         // Before the feed, since a second attempt finds the new one in the index. Two patients who
         // are joined can well be named otherwise.
         if let (Some(kind), Some(inbox), None) = (differs, self.inbox.as_ref(), &survivor) {

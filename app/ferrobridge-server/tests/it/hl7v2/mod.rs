@@ -849,6 +849,7 @@ mod local_codes;
 mod local_values;
 mod lost;
 mod meanwhile;
+mod merged_into;
 mod merged_numbers;
 mod number;
 mod own_parties;

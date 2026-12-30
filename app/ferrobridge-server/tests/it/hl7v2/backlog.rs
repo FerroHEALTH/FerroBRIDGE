@@ -159,11 +159,17 @@ struct Held(Claimed, Uuid);
 
 impl Backlog {
     /// Starts it, `None` without the harness.
+    pub(super) async fn open() -> Result<Option<Self>, Box<dyn Error>> {
+        Self::open_over(true).await
+    }
+
+    /// As [`Self::open`], over an identity source that offers a patient search when `offers` says
+    /// so.
     #[expect(
         clippy::disallowed_types,
         reason = "the test's fixtures and wire assertions are JSON"
     )]
-    pub(super) async fn open() -> Result<Option<Self>, Box<dyn Error>> {
+    pub(super) async fn open_over(offers: bool) -> Result<Option<Self>, Box<dyn Error>> {
         let Some((postgres, store)) = crate::store::sealed_store().await? else {
             return Ok(None);
         };
@@ -183,7 +189,7 @@ impl Backlog {
         let index = Index::default();
         let upstreams = Upstreams::indexed(index.clone()).await;
         let handler = upstreams
-            .handler(Arc::new(Holding))
+            .handler_over(Arc::new(Holding), offers)
             .with_inbox(Some(inbox.clone()));
         let at_once = Settings {
             policy: Policy {

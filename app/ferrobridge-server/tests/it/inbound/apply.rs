@@ -201,7 +201,7 @@ impl Upstreams {
 
     /// Returns the handler over `resolve` and an identity source that offers a patient search when
     /// `offers` says so.
-    fn handler_over(&self, resolve: Arc<dyn Resolve>, offers: bool) -> Apply {
+    pub(crate) fn handler_over(&self, resolve: Arc<dyn Resolve>, offers: bool) -> Apply {
         let identity =
             identity_source_accepting(&format!("{}/pix", self.cdr.uri()), DOMAIN, &[LOCAL]);
         let identity = Arc::unwrap_or_clone(identity).offering_patient_search(offers);
