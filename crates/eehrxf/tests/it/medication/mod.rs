@@ -17,6 +17,12 @@ mod fixtures;
     feature = "prescription",
     feature = "dispensation"
 ))]
+mod grouped;
+#[cfg(all(
+    feature = "openehr",
+    feature = "prescription",
+    feature = "dispensation"
+))]
 mod mapped;
 // It reads the published examples as the list of the documents does, which holds every category.
 #[cfg(all(
@@ -32,6 +38,12 @@ mod mapped;
 mod official;
 #[cfg(all(feature = "fhir-r4", feature = "prescription"))]
 mod prescription;
+#[cfg(all(
+    feature = "openehr",
+    feature = "prescription",
+    feature = "dispensation"
+))]
+mod several;
 #[cfg(all(
     feature = "openehr",
     feature = "prescription",

@@ -323,6 +323,11 @@ mappings:
             targetAttribute: "url"
             operator: "one of"
             criteria: "https://ferrobridge.eu/fhir/StructureDefinition/remaining-dispensations"
+          # R4 ext-1: an extension has a value, so an order that holds no number of refills left has none.
+          openehrCondition:
+            targetRoot: "description[at0002]/items[openEHR-EHR-CLUSTER.medication_authorisation.v0]"
+            targetAttribute: "items[at0079]"
+            operator: "not empty"
           followedBy:
             mappings:
               - name: "remainingValue"

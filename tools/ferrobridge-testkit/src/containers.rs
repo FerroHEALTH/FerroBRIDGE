@@ -215,16 +215,16 @@ pub const CDR_POSTGRES: PinnedImage = PinnedImage {
 /// The `FerroHEALTH` SMART App Launch 2.x authorization server.
 pub const FERROSMART: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferrosmart",
-    tag: "0.27.0",
-    digest: "sha256:cb1471beb68a642d00dc6f8c24afd7d10e8223fab740f520f2b8a43e36aa4125",
+    tag: "0.27.1",
+    digest: "sha256:88ab15b516ada76d8af9b8656f654524063f470ff92a6baeaa2d94ecf99efd6f",
 };
 
 /// `FerroPIX`, the `FerroHEALTH` patient identity source: a `PIXm` Manager and
 /// PMIR Patient Identity Registry.
 pub const FERROPIX: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferropix",
-    tag: "0.0.74",
-    digest: "sha256:7d66b5ae50e65f309ec7c676de4d786e844e414e388cd70e545d39daebe7a015",
+    tag: "0.0.77",
+    digest: "sha256:5e8a2d96057a1d7d2be0a60760a4c682bf8da724a18a890064f3a2947b12d934",
 };
 
 /// The reference FHIR terminology server.

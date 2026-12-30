@@ -19,7 +19,7 @@
 //! design.
 
 pub(crate) mod alone;
-mod codes;
+pub(crate) mod codes;
 pub mod corrected;
 pub mod entered;
 mod excluded;

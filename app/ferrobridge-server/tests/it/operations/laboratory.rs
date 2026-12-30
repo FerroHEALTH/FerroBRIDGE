@@ -51,17 +51,18 @@ pub(super) fn example(name: &str) -> Result<Value, Box<dyn Error>> {
 
 /// Returns the example Bundle `name` of the vendored package at `file`.
 pub(super) fn example_of(file: &str, name: &str) -> Result<Value, Box<dyn Error>> {
-    let wanted = format!("package/examples/{name}");
+    let wanted = ["example", "examples"].map(|directory| format!("package/{directory}/{name}"));
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(file)?));
     for entry in archive.entries()? {
         let mut entry = entry?;
-        if entry.path()?.to_string_lossy() == wanted {
+        let is_wanted = wanted.contains(&entry.path()?.to_string_lossy().into_owned());
+        if is_wanted {
             let mut text = String::new();
             entry.read_to_string(&mut text)?;
             return Ok(serde_json::from_str(&text)?);
         }
     }
-    Err(format!("the package carries no {wanted}").into())
+    Err(format!("the package carries no {name}").into())
 }
 
 /// The time every run is stamped with.
