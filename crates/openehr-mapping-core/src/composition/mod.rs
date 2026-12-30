@@ -341,6 +341,7 @@ pub mod audit;
 mod example;
 pub mod filled;
 mod read;
+pub mod unplaced;
 pub mod unstated;
 
 #[cfg(test)]

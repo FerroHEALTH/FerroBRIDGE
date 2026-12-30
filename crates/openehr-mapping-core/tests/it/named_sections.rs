@@ -46,7 +46,7 @@ const HEALTH_SUMMARY: &str = "openEHR-EHR-COMPOSITION.health_summary.v1.adl";
 
 /// Compiles the template over the CKM composition and section and the two
 /// synthetic entries.
-fn index() -> Result<WebTemplateIndex, Box<dyn Error>> {
+pub(crate) fn index() -> Result<WebTemplateIndex, Box<dyn Error>> {
     let mut repository = ArchetypeRepository::default();
     for name in [HEALTH_SUMMARY, ADHOC] {
         let (_, source) = CKM_MEDICATION_ARCHETYPES

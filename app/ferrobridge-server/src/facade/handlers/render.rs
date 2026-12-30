@@ -319,7 +319,8 @@ pub(crate) async fn render_created(
             StatusCode::NOT_FOUND,
             Issue::error(IssueType::NotFound).diagnosing(format!(
                 "{resource_type}/{id} names a resource the composition version no longer gives: it was \
-                 changed or removed; a search answers the resources of now"
+                 changed or removed, or an earlier release gave it another id; a search answers \
+                 the resources of now"
             )),
         ));
     };
@@ -711,6 +712,7 @@ pub(crate) const fn loss_kind(loss: &Loss) -> &'static str {
         Loss::Unread { .. } => "unread",
         Loss::Beside { .. } => "beside",
         Loss::NotStored => "not-stored",
+        Loss::EarlierTemplate { .. } => "earlier-template",
         Loss::Unlinked(_) => "unlinked-entry",
         Loss::Contradicted => "contradicted-status",
         Loss::Corrected => "corrected",

@@ -29,6 +29,7 @@ use fhir_types::schema::Kind;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::traverse::groups::HAS_MEMBER;
+use openehr_mapping_core::composition::unstated::SETTING;
 
 use super::laboratory_group::Place;
 use super::laboratory_group::read_in;
@@ -68,6 +69,10 @@ const LEFT: (&str, &str) = (
     " that FHIR R4 has no form for here. Read it in the openEHR record.",
 );
 
+/// The note of a resource that leaves out the setting of care which its record states
+/// ([`tell_left`]). A resource that comes back is known to hold the note by these words.
+const SETTING_LEFT: &str = "The record states the setting of care at /context/setting, which this resource does not carry. Read it in the openEHR record.";
+
 /// Tells in a `note` of `body` each element of it that `losses` say the record holds a value for and
 /// FHIR has no form for.
 ///
@@ -83,6 +88,10 @@ pub(super) fn tell_left(body: &mut Object, resource_type: &str, losses: &[Warnin
         .filter(|element| !element.contains('.'))
         .filter(|element| !(resource_type == "Observation" && *element == "value"))
         .collect();
+    let is_setting = |warning: &Warning| warning.location().openehr() == Some(SETTING);
+    if losses.iter().any(is_setting) && has_note(resource_type) {
+        add_note(body, SETTING_LEFT.to_owned());
+    }
     let (before, after) = LEFT;
     for element in elements {
         add_note(body, format!("{before}{}{after}", in_words(element)));
@@ -104,7 +113,7 @@ pub(super) fn in_words(element: &str) -> String {
 /// Whether `line` is one that [`tell_left`] writes.
 fn tells_left(line: &str) -> bool {
     let (before, after) = LEFT;
-    line.starts_with(before) && line.ends_with(after)
+    line == SETTING_LEFT || (line.starts_with(before) && line.ends_with(after))
 }
 
 /// Adds a note of `text` to `body`.
@@ -123,7 +132,7 @@ pub(super) fn mark(body: &mut Object, losses: &[Warning]) {
         .filter(|warning| {
             matches!(
                 *warning.loss(),
-                Loss::Unread { .. } | Loss::LastOfMany { .. }
+                Loss::Unread { .. } | Loss::LastOfMany { .. } | Loss::EarlierTemplate { .. }
             )
         })
         .filter_map(|warning| {

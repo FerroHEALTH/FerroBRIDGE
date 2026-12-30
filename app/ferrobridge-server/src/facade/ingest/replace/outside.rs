@@ -44,7 +44,10 @@ use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::ingest::Ingest;
 use crate::facade::ingest::Refused;
+use crate::facade::ingest::Revision;
+use crate::facade::ingest::binding::canonical_as;
 use crate::facade::ingest::order::just_written;
+use crate::facade::ingest::providers::implied;
 use crate::facade::ingest::refusal::engine_refusal;
 use crate::facade::programs::Loaded;
 use crate::terminology::failed_upstream;
@@ -52,6 +55,7 @@ use crate::terminology::failed_upstream;
 use super::Sent;
 use super::mapped::own_element;
 use super::merge::defaulted;
+use super::target_of;
 
 impl Ingest<'_> {
     /// Returns the FHIRPath of each element of `sent` that belongs to the whole
@@ -138,6 +142,24 @@ impl Ingest<'_> {
                 )
             })
             .await
+    }
+
+    /// Returns the resource that the entry `revision` names reads as before the update, or nothing
+    /// when it does not map back.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`target_of`] and of a terminology server that did not answer.
+    pub(in crate::facade::ingest) async fn standing_read(
+        &self,
+        program: &Loaded,
+        revision: &Revision<'_>,
+    ) -> Result<Option<Value>, Refused> {
+        let index = program.index();
+        let standing = canonical_as(revision.standing, index.template_id(), index.generation())?;
+        let standing = implied(&standing);
+        let target = target_of(program, &standing, revision)?;
+        self.readable(program, &target.isolate(&standing)).await
     }
 
     /// Returns the resource `composition` reads as, or nothing when it does not

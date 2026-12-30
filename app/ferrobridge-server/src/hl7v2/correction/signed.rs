@@ -27,6 +27,7 @@ use super::disputed::Disputing;
 use super::sentence;
 use super::stored::ORDER_WAIT;
 use crate::cdr::Prefer;
+use crate::cdr::commit::CommitContext;
 use crate::cdr::drafts::is_draft;
 use crate::cdr::error::CdrError;
 use crate::cdr::held::{self, Held};
@@ -299,8 +300,6 @@ async fn sign(facade: &Facade, was: &Report, report: &mut Report) -> Result<(), 
 struct Standing {
     /// The record it is in.
     ehr_id: EhrId,
-    /// Its template.
-    template: String,
     /// The version.
     version: held::Stored,
 }
@@ -320,7 +319,6 @@ async fn standing(facade: &Facade, report: &mut Report) -> Result<Option<Standin
     Ok(match held.await? {
         Held::Extant(version) => Some(Standing {
             ehr_id,
-            template: binding.template_id,
             version: *version,
         }),
         Held::Deleted | Held::Unknown(_) => {
@@ -338,11 +336,7 @@ async fn write(
     (standing, mut value): (&Standing, Value),
     tests: &BTreeMap<String, bool>,
 ) -> Result<(), Unaligned> {
-    let Standing {
-        ehr_id,
-        template,
-        version,
-    } = standing;
+    let Standing { ehr_id, version } = standing;
     if is_draft(version.state) {
         return Err(Unaligned::Changed);
     }
@@ -370,7 +364,7 @@ async fn write(
         report.version = Some(version.uid.value().to_owned());
     }
     if !is_same {
-        let version = commit(facade, ehr_id, (&version.uid, template), value).await?;
+        let version = commit(facade, ehr_id, &version.uid, value).await?;
         report.version = Some(version.value().to_owned());
     }
     report.sign = next;
@@ -407,11 +401,30 @@ fn followed(audit: &AuditDetails) -> Option<&str> {
     commit::described(audit)?.strip_prefix(FOLLOWS)
 }
 
+/// Returns the commit headers of `composition`, the version after `preceding`, in `system_id`.
+///
+/// They name the template of the body: a correction may have moved the report to a later version
+/// of the one it was bound under.
+fn context(
+    system_id: &str,
+    preceding: &ObjectVersionId,
+    composition: &Composition,
+) -> Result<CommitContext, Unaligned> {
+    let details = composition.archetype_details.as_ref();
+    let template = details.and_then(|details| details.template_id.as_ref());
+    let template =
+        template.ok_or_else(|| Unaligned::Unwritten("the report names no template".into()))?;
+    let described = format!("{FOLLOWS}{}", preceding.value());
+    let of = (system_id, template.value.as_str());
+    commit::context_for(Change::Modification, of, &described)
+        .map_err(|error| Unaligned::Unwritten(Box::new(error)))
+}
+
 /// Commits `value` as the version after `preceding`, and returns the new one.
 async fn commit(
     facade: &Facade,
     ehr_id: &EhrId,
-    (preceding, template): (&ObjectVersionId, &str),
+    preceding: &ObjectVersionId,
     mut value: Value,
 ) -> Result<ObjectVersionId, Unaligned> {
     if let Some(members) = value.as_object_mut() {
@@ -422,10 +435,7 @@ async fn commit(
         serde_json::to_string(&value).map_err(|error| Unaligned::Unwritten(Box::new(error)))?;
     let composition = openehr_its::json::from_canonical_json::<Composition>(&text)
         .map_err(|error| Unaligned::Unwritten(Box::new(error)))?;
-    let system_id = &facade.settings().system_id;
-    let described = format!("{FOLLOWS}{}", preceding.value());
-    let context = commit::context_for(Change::Modification, (system_id, template), &described)
-        .map_err(|error| Unaligned::Unwritten(Box::new(error)))?;
+    let context = context(&facade.settings().system_id, preceding, &composition)?;
     let container = preceding.versioned_object_id();
     let client = facade.client();
     let answered = client
@@ -449,4 +459,28 @@ async fn commit(
         status,
         etag.as_deref(),
     )?)
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrobridge_testkit::fixtures::{
+        MINIMAL_EVALUATION_COMPOSITION, MINIMAL_EVALUATION_TEMPLATE_ID,
+    };
+    use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+
+    use super::context;
+
+    #[test]
+    fn the_header_of_a_sign_names_the_template_of_the_body() {
+        let present = "ferrobridge_laboratory_report.v1.1.0";
+        let text = MINIMAL_EVALUATION_COMPOSITION.replace(MINIMAL_EVALUATION_TEMPLATE_ID, present);
+        let composition = openehr_its::json::from_canonical_json(&text)
+            .expect("the synthetic composition is canonical JSON");
+        let preceding = ObjectVersionId::new("8849182c-82ad-4088-a07f-48ead4180515::cdr::2")
+            .expect("the version uid is valid");
+        let built = context("ferrobridge.example", &preceding, &composition)
+            .expect("the headers are built");
+        let named = built.template_id.map(|id| id.value);
+        assert_eq!(Some(present), named.as_deref());
+    }
 }

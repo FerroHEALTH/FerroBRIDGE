@@ -1582,6 +1582,7 @@ ERR-8.
 | A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
 | A document or a vaccination that [came before](#a-document-or-a-vaccination-that-comes-again) in another message, unchanged | `AA` | none, and it is not stored again |
 | The number of a document (TXA-12) again, with other content and [no status that makes it a new version](#a-letter-that-is-signed-later) | `AE` | `205` at TXA-12, and nothing is committed |
+| A letter that its sender [cancels or withholds](#a-letter-that-is-cancelled-or-withheld) (TXA-19) and that cannot be, or one that comes back under the number of a cancelled or obsolete one | `AE` | `204` at TXA-12 for a number the record does not hold, `207` there for the others, and nothing is committed |
 | A list with a [corrected vaccination](#a-vaccination-that-was-corrected) beside others | `AA` | `207` as a warning (`W`) at its ORC-3 or RXA-5. The others are stored |
 | A new version of a letter that leaves out the time the one that stands states | `AE` | `101` at TXA-4, and nothing is committed |
 | Nothing but vaccinations that differ from one that [awaits its move](undone-merge.md#a-list-of-vaccinations) to this patient | `AR` | `207` at ORC-3, or at RXA-5 without a number, listed as `vaccination-awaits-move`. Beside others it is a warning (`W`) and the answer `AA` |
@@ -1840,6 +1841,7 @@ The bridge remembers what it stored, for each patient:
 | The same number and the same content | `AA`. Nothing is stored again. Of a list, only what is new is stored |
 | The same document number, and a completion status (TXA-17) that is a step towards the signature, or another one before it from a newer message | `AA`. The composition gets a new version with the text of the new message ([below](#a-letter-that-is-signed-later)) |
 | Such a next version of a letter that somebody else changed in the record since | `AA`. What the letter says takes the place of what the other one wrote, and the version before still holds that. What somebody added beside the letter, such as a link to another record, stays in the new version, also when that one is signed. The sender gets a warning at TXA-12, and the failures queue lists it as `changed-document-replaced` with the version that held the change. Where nobody can tell who wrote what stood, the entry is `changed-document-unclear` |
+| The same document number and another availability (TXA-19): cancelled (`CA`), obsolete (`OB`), unavailable (`UN`) or available again (`AV`) | `AA`. A cancelled letter leaves the record, and one of the others gets a new version ([below](#a-letter-that-is-cancelled-or-withheld)) |
 | The same document number and other content otherwise | `AE` at TXA-12. Nothing of the message is stored and the record stays as it is. The failures queue lists it as `document-number-reused` |
 | The same order number of a vaccination and other content | The vaccination stays as it stands, and the other ones of the message are stored ([below](#a-vaccination-that-was-corrected)) |
 | The same number from another assigning authority | A document or a vaccination of its own |
@@ -1939,7 +1941,41 @@ A signed letter (`AU` or `LA`) is never replaced by an unsigned one. The version
 stay readable in the CDR. Read as FHIR, the letter is there once, as its last version.
 
 A document without a number cannot be compared. It is stored each time it is sent, and
-the sender gets a warning at TXA-12.
+the sender gets a warning at TXA-12. A cancel without a number is refused.
+
+#### A letter that is cancelled or withheld
+
+A sender that sends `T02` alone takes a letter back by sending it again with the same
+TXA-12 and another availability (TXA-19), whatever its TXA-17 says. HL7 calls a cancelled
+document one that "has been removed from a patient's record with no replacement", and has
+an obsolete one kept "for historical reference" (v2.5.1 §9.2.1).
+
+| TXA-19 of the new message | What happens to the letter that stands |
+|---|---|
+| `CA`, cancelled | `AA`. The composition is deleted. The message needs no text: OBX-5 can be empty. The OBX itself has to be there, since HL7 requires one in a `T02` (v2.5.1 §9.5.2): without it the answer is `AE`, `100`, and the letter stays. The CDR keeps its versions, and a read as FHIR is answered `410 Gone` |
+| `OB`, obsolete, or `UN`, unavailable for patient care | `AA`. The composition gets a new version with that status. A read as FHIR is answered `404`, since FHIR would call it current |
+| `AV`, available, or none, after `UN` | `AA`. A new version, which is read as FHIR again. Not when its TXA-17 is a step back: `AE`, `document-number-reused` |
+
+An older message, or a copy of what an earlier version said, changes nothing and is answered
+`AA`. These are refused with `AE` at TXA-12, and the failures queue lists them:
+
+| The message | The entry |
+|---|---|
+| A letter under the number of a cancelled one, from a newer message. Send it under a new number | `document-cancelled-before` |
+| `AV` or `UN` for an obsolete letter, from a newer message. Send it under a new number | `document-obsolete-before` |
+| `CA` or `OB` that is older (MSH-7) than the letter that stands. Ask the sender which holds | `document-changed-after-cancel` |
+| `CA` for a number under which the record of this patient holds no letter. Nothing is stored. When the letter waits in the failures queue, store it first and send the cancel again | `cancelled-document-unknown` |
+| The same, when the record of another patient holds a letter under the number. Ask the sender which patient is right | `cancelled-document-of-another-patient` |
+| `CA`, or a new version, when the record of this patient holds more than one letter under the number, as it can after a merge, also when one of them is cancelled already. None of them is changed or deleted, and the entry names each composition. Look which one the sender means, and correct or delete it by hand. The number stays refused, also when only one of the two is left: the bridge cannot know that a cancel sent again is not about the other one. To take the other one out too, delete it by hand, and have the sender use a new number for what follows | `document-number-stands-twice` |
+
+**A letter that comes after its cancel is stored and visible** until the cancel is sent again. The entry of the cancel
+stays open in the failures queue, so send the cancel again before you close it.
+
+A letter that somebody else changed in the record since is cancelled all the same. The sender gets a warning at
+TXA-12, and the failures queue lists it as `changed-document-cancelled` with the version that held the change, or as
+`unclear-document-cancelled` where nobody can tell who wrote what stood. The history of the composition in the CDR says
+that its sender cancelled it, and an outbound feed takes back what it sent of the letter. The cancel notification
+`T11` is not taken ([documents](../evaluate/hl7v2-document-mapping.md#which-messages-it-takes)).
 
 Two messages about one document, or about the vaccinations of one patient, that arrive
 at the same moment are taken one after the other, also when two replicas take them. The

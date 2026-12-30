@@ -17,6 +17,7 @@
 mod again;
 mod allergies;
 mod letter_changed;
+mod letter_withdrawn;
 mod record;
 mod twice;
 mod underway;

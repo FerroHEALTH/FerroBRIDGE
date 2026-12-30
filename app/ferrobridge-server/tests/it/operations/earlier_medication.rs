@@ -141,3 +141,24 @@ async fn a_composition_of_an_earlier_release_is_given_back() -> Result<(), Box<d
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn what_only_a_later_version_holds_is_named() -> Result<(), Box<dyn Error>> {
+    let later = "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.2.0";
+    let text = prescription().await?.to_string().replace(MEDICATION, later);
+    let mut composition: Value = serde_json::from_str(&text)?;
+    let items = composition.pointer_mut("/content/0/activities/0/description/items");
+    let items = items.and_then(Value::as_array_mut).ok_or("the items")?;
+    items.push(json!({
+        "_type": "ELEMENT",
+        "archetype_node_id": "at0999",
+        "name": { "_type": "DV_TEXT", "value": "Synthetic addition" },
+        "value": { "_type": "DV_TEXT", "value": "synthetic-value-of-a-later-version" }
+    }));
+    let (status, answer) = read_back(&composition).await?;
+    assert_eq!(StatusCode::OK, status, "{answer}");
+    let answer = answer.to_string();
+    assert!(answer.contains("/items[at0999]"), "{answer}");
+    assert!(!answer.contains("synthetic-value"), "{answer}");
+    Ok(())
+}

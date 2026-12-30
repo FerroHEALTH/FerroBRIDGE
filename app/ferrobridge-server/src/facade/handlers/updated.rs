@@ -21,6 +21,7 @@ use fhirconnect::engine::outcome::Warning;
 
 use super::subset::has_note;
 use super::subset::in_words;
+use super::subset::mark;
 use super::subset::object;
 use crate::facade::ingest::ingested::is_day_of_update;
 
@@ -54,8 +55,12 @@ fn named(about: &str) -> String {
 
 /// Tells in a `note` of `body`, the answer to an update of the moment `stored` that took `losses`, what went out of the
 /// record, what stays in it unseen and what is stored again for another thing, by name and never by
-/// value.
+/// value. What the template of the record has no place for is named in the tag of `body`, which
+/// every resource can have.
 pub(super) fn tell(body: &mut Object, resource_type: &str, losses: &[Warning], stored: &str) {
+    let left_out = |warning: &&Warning| matches!(warning.loss(), Loss::EarlierTemplate { .. });
+    let left_out: Vec<Warning> = losses.iter().filter(left_out).cloned().collect();
+    mark(body, &left_out);
     if !has_note(resource_type) {
         return;
     }

@@ -342,12 +342,28 @@ impl Library {
     /// Returns the [`LibraryError`] of the first template that is not
     /// shipped or does not build.
     pub fn of(sets: &[MappingSet]) -> Result<Self, LibraryError> {
+        Self::over(sets, sources::ADL.iter().copied())
+    }
+
+    /// Builds every template a root context of `sets` names, an ADL 2 one from the files `adl`,
+    /// each with its name and its text, and an OPT 1.4 one from those the server ships.
+    ///
+    /// The files of a tagged release build the templates that release stored its records under.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`LibraryError`] of the first template that `adl` does not
+    /// hold or that does not build.
+    pub fn over<'a>(
+        sets: &[MappingSet],
+        adl: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Self, LibraryError> {
         let wanted: BTreeSet<String> = sets
             .iter()
             .flat_map(compile::roots)
             .filter_map(compile::template_of)
             .collect();
-        let (library, mut missing) = Self::build(wanted)?;
+        let (library, mut missing) = Self::build(wanted, adl)?;
         match missing.pop_first() {
             Some(template) => Err(LibraryError::NotShipped { template }),
             None => Ok(library),
@@ -363,11 +379,15 @@ impl Library {
         let texts = || (sources::OPT14.iter().chain(sources::ADL)).map(|&(_, text)| text);
         let wanted = ids.into_iter();
         let wanted = wanted.filter(|id| texts().any(|text| text.contains(id.as_str())));
-        Self::build(wanted.collect()).map(|(library, _)| library)
+        Self::build(wanted.collect(), sources::ADL.iter().copied()).map(|(library, _)| library)
     }
 
-    /// Builds the templates `wanted` names, and returns them with the identifiers that name none.
-    fn build(mut wanted: BTreeSet<String>) -> Result<(Self, BTreeSet<String>), LibraryError> {
+    /// Builds the templates `wanted` names, an ADL 2 one from the files `adl`, and returns them
+    /// with the identifiers that name none.
+    fn build<'a>(
+        mut wanted: BTreeSet<String>,
+        adl: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<(Self, BTreeSet<String>), LibraryError> {
         let mut templates = BTreeMap::new();
         if wanted.is_empty() {
             return Ok((Self { templates }, wanted));
@@ -402,7 +422,7 @@ impl Library {
             // CKM archetypes as published, in ADL 1.4, and the CDR stores the same nodes in ADL 2.
             let mut published = AdlTree::default();
             let mut converted = AdlTree::default();
-            for &(file, text) in sources::ADL {
+            for (file, text) in adl {
                 let path: &Path = file.as_ref();
                 published
                     .insert(path, text)

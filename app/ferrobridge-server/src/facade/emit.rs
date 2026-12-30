@@ -11,6 +11,8 @@
 //! specification governs which resources a composition is emitted as: our
 //! own design, the set `Composition/$document` and the search answer.
 
+use std::collections::BTreeSet;
+
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 use fhirconnect::resolve::versions::reads;
@@ -89,22 +91,24 @@ pub(crate) async fn resources_of(
     let subject = render::subject_of(facade, ehr_id).await?;
     let programs = facade.programs();
     let session = facade.translator().session();
-    // A program over the very version of the record takes it alone, so no record goes out twice.
+    // For each resource type a program over the very version of the record takes it alone, so no
+    // record goes out twice and no type is left out.
     let is_own = |loaded: &Loaded| loaded.index().template_id() == template_id;
-    let has_own = programs.loaded().iter().any(is_own);
-    let mut resources = Vec::new();
-    for loaded in programs
-        .loaded()
-        .iter()
+    let own_types: BTreeSet<&str> = (programs.loaded().iter())
+        .filter(|loaded| is_own(loaded))
+        .map(|loaded| loaded.program().resource().as_str())
+        .collect();
+    let chosen: Vec<&Loaded> = (programs.loaded().iter())
         .filter(|loaded| {
-            is_own(loaded) || (!has_own && reads(loaded.index().template_id(), &template_id))
+            is_own(loaded)
+                || (!own_types.contains(loaded.program().resource().as_str())
+                    && reads(loaded.index().template_id(), &template_id))
         })
-        .filter(|part| {
-            !programs
-                .loaded()
-                .iter()
-                .any(|whole| whole.program().creates_every(part.program()))
-        })
+        .collect();
+    let mut resources = Vec::new();
+    for loaded in chosen
+        .iter()
+        .filter(|part| !(chosen.iter()).any(|whole| whole.program().creates_every(part.program())))
     {
         let program = loaded.program();
         let resource_type = program.resource().as_str();

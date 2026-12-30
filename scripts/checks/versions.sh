@@ -224,12 +224,13 @@ licence_check() {
   # The KDS projects (FHIRconnect fixtures and the shipped OMOCL set) are modified copies of Apache-2.0 mapping-library files, so they keep that licence.
   # So do the EU profile fixtures that copy library methods; a file there of FerroBRIDGE's own design names the crate's licence.
   # A shipped eehrxf project may hold such copies too, each named Apache-2.0 in the PROVENANCE.md beside it.
+  # So may a project as a release shipped it, which the tests read under the same rule.
   # The omop-cdm era scripts are the PostgreSQL form of OHDSI's Apache-2.0 SQL, so they keep it too.
   while IFS= read -r hit; do
     [[ -n "$hit" ]] || continue
     file="${hit%%:*}"
     claim="${hit#*:*:}"
-    if [[ "$file" == crates/eehrxf/mappings/* ]] && [[ "$claim" != *"$DUAL"* ]] &&
+    if [[ "$file" == crates/eehrxf/mappings/* || "$file" == crates/fhirconnect/tests/fixtures/released/* ]] && [[ "$claim" != *"$DUAL"* ]] &&
       grep -q '| Apache-2.0 |$' < <(grep -F "| \`$(basename "$file")\` |" "$(dirname "$file")/PROVENANCE.md" 2>/dev/null); then
       continue
     fi

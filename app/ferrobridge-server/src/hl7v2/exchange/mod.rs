@@ -251,7 +251,7 @@ impl Face {
                     reply,
                 } => {
                     tracing::info!(ack = code.as_str(), "answered before mapping");
-                    let reason = failed::before_mapping(&errors);
+                    let reason = failed::before_mapping(code, &errors);
                     Some(Answered::alone(code, reply, reason))
                 }
                 Received::Parsed(inbound) => match self.let_in(routed, connection).await {

@@ -89,6 +89,14 @@ impl Ingest<'_> {
         self
     }
 
+    /// Returns this ingest deleting the withdrawn compositions for `reason`, which names no value
+    /// (RM Common IM, `AUDIT_DETAILS.description`).
+    #[must_use]
+    pub const fn withdrawn_for(mut self, reason: &'static str) -> Self {
+        self.withdrawn_for = Some(reason);
+        self
+    }
+
     /// Withdraws the compositions `containers` name in the EHR `ehr_id`, as
     /// one CONTRIBUTION of deletions alone.
     ///
@@ -246,17 +254,17 @@ impl Ingest<'_> {
     // NOTE: RM Common IM, Logical Deletion: the version has no `data` and the lifecycle state
     // `deleted`; ITS-REST 1.1.0 lists `UpdateVersion.data` as required, which cannot hold here.
     pub(super) fn deletion(&self, preceding: &ObjectVersionId) -> UpdateVersion<Versionable> {
+        let (change, system) = (commit::Change::Deleted, self.settings.system_id.as_str());
         UpdateVersion {
             preceding_version_uid: Some(preceding.clone()),
             signature: None,
             lifecycle_state: commit::lifecycle_state(VersionLifecycleState::Deleted),
             attestations: None,
             data: None,
-            commit_audit: commit::audit(
-                commit::Change::Deleted,
-                &self.settings.system_id,
-                &self.committer,
-            ),
+            commit_audit: match self.withdrawn_for {
+                Some(reason) => commit::audit_for(change, system, &self.committer, reason),
+                None => commit::audit(change, system, &self.committer),
+            },
             additional_properties: BTreeMap::new(),
         }
     }

@@ -28,6 +28,10 @@ use super::Mapped;
 use super::Refused;
 use super::binding::stated_template;
 
+/// What a refused contribution means for the Bundle it carries.
+const NOTHING_STORED: &str =
+    "the CDR refused the contribution, so no entry of this Bundle is stored";
+
 /// Returns the refusal a CDR call that reached no usable documented answer
 /// renders as, through the status table.
 pub(crate) fn cdr_refusal(error: &CdrError) -> Refused {
@@ -96,7 +100,7 @@ pub(super) fn refuse_all(
     let mut issues = vec![
         Issue::error(row.issue())
             .diagnosing(detail.clone())
-            .detailing("the CDR refused the contribution, so no entry of this Bundle is stored"),
+            .detailing(NOTHING_STORED),
     ];
     for entry in mapped {
         issues.push(
@@ -105,7 +109,8 @@ pub(super) fn refuse_all(
                 .at(entry.full_url.clone()),
         );
     }
-    Refused::of(row.status(), issues).with_upstream(Some(answered))
+    let refused = Refused::of(row.status(), issues).with_upstream(Some(answered));
+    naming_the_earlier(refused, mapped)
 }
 
 /// Returns the refusal an EHR resolution of a single write renders as.
@@ -184,13 +189,68 @@ pub(super) fn unprocessable(
         StatusCode::UNPROCESSABLE_ENTITY,
         body,
     );
-    let (held, mapped) = (stated_template(next), next.template_id());
-    if held == mapped {
-        return refused;
+    match under_an_earlier(next) {
+        Some(why) => refused.with_issue(why),
+        None => refused,
     }
-    refused.with_issue(Issue::error(IssueType::NotSupported).diagnosing(format!(
-        "the record stands under the template {held}, and its next version has to stay under it, so it can hold nothing that only {mapped} has a place for; nothing is changed; leave out what the CDR names above, or store it as a new record, which stands under {mapped}"
-    )))
+}
+
+/// Returns why the CDR can refuse `next`, an update of a record that stays under an earlier
+/// version of its template, `None` for one under the present version.
+fn under_an_earlier(next: &CanonicalComposition) -> Option<Issue> {
+    let (held, mapped) = (stated_template(next), next.template_id());
+    (held != mapped).then(|| {
+        Issue::error(IssueType::NotSupported).diagnosing(format!(
+            "the record stands under the template {held}, and its next version has to stay under it, so it can hold nothing that only {mapped} has a place for; nothing is changed; leave out what the CDR names above, or store it as a new record, which stands under {mapped}"
+        ))
+    })
+}
+
+/// Returns the refusal of a contribution of `mapped` that the CDR answered with `error`, a client
+/// error its operation does not document.
+///
+/// A `422` is about the content, as it is for one composition, so it answers as one, and says that
+/// no entry is stored.
+pub(super) fn of_contribution(error: &CdrError, mapped: &[Mapped]) -> Refused {
+    let answer = status::of_client_error(error);
+    let refused = match (error.upstream_status(), answer.issue().diagnostics()) {
+        // NOTE: ITS-REST 1.1.0, contribution_create, lists no 422; the reference CDR answers it for
+        // a version whose content is invalid, as composition_update does.
+        (Some(StatusCode::UNPROCESSABLE_ENTITY), Some(words)) => Refused::new(
+            status::UNPROCESSABLE.status(),
+            Issue::error(status::UNPROCESSABLE.issue())
+                .diagnosing(words)
+                .detailing(NOTHING_STORED),
+        ),
+        _ => Refused::of_answer(&answer),
+    };
+    naming_the_earlier(refused.with_upstream(error.upstream_status()), mapped)
+}
+
+/// Returns `refused`, what the CDR answered to a contribution of `mapped`, with why beside it for
+/// each entry whose record stays under an earlier version of its template, at its `fullUrl`.
+fn naming_the_earlier(refused: Refused, mapped: &[Mapped]) -> Refused {
+    let earlier = mapped.iter().filter_map(|entry| {
+        let why = under_an_earlier(&entry.built)?;
+        Some(why.at(entry.full_url.clone()))
+    });
+    earlier.fold(refused, Refused::with_issue)
+}
+
+/// Returns the refusal of an update whose record stands under a template the CDR does not give.
+pub(super) fn held_template_refusal(error: &crate::mappings::Error) -> Refused {
+    match error {
+        crate::mappings::Error::TemplateFetch { source, .. } => cdr_refusal(source),
+        other => unreadable_template(other),
+    }
+}
+
+/// Returns the refusal of an update whose record stands under a template that cannot be read.
+pub(super) fn unreadable_template(error: &(dyn std::error::Error + 'static)) -> Refused {
+    Refused::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Issue::error(IssueType::Exception).diagnosing(chain(error)),
+    )
 }
 
 /// Returns the refusal of an update of a record under `held`, a later version of the template
@@ -203,6 +263,19 @@ pub(super) fn of_a_later_version(held: &str, mapped: &str) -> Refused {
         StatusCode::UNPROCESSABLE_ENTITY,
         Issue::error(IssueType::NotSupported).diagnosing(format!(
             "the record stands under the template {held}, which is later than {mapped}, the one this server writes, so an update from here could lose what the later one added; nothing is changed; send the update to a server of the newer release"
+        )),
+    )
+}
+
+/// Returns the refusal of an update whose `element` the record under `held` has no place for, while
+/// what it says elsewhere reads as another value of it. `mapped` is the present template.
+///
+/// Neither value is in it. It is a `422` (no specification governs this: our own design).
+pub(super) fn of_another_value(element: &str, held: &str, mapped: &str) -> Refused {
+    Refused::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Issue::error(IssueType::NotSupported).diagnosing(format!(
+            "the record stands under the template {held}, which has no place for {element}, and what it says of it in another place would still read as another value than the one sent; nothing is changed; correct it in the openEHR record, or store it as a new record, which stands under {mapped}"
         )),
     )
 }

@@ -17,8 +17,10 @@ use ferrobridge_server::terminology::Translator;
 use http::{Request, StatusCode};
 use serde_json::{Value, json};
 
+use super::disputed::{disputed, open};
 use super::files::{FIRST, file};
-use super::{CORRECTED, Laboratory, PANEL};
+use super::pending::listing;
+use super::{CHLORIDE, CORRECTED, Laboratory, PANEL, POTASSIUM};
 
 /// The template of the shipped set, and the one releases up to 0.0.47 shipped.
 const TEMPLATES: [&str; 2] = [
@@ -193,5 +195,22 @@ async fn a_correction_with_a_file_joins_a_report_of_an_earlier_release()
     for value in [r#""magnitude":4.5"#, r#""magnitude":140"#] {
         assert!(stored.contains(value), "{value}: {stored}");
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_corrected_report_of_an_earlier_release_shows_a_dispute() -> Result<(), Box<dyn Error>> {
+    let Some((laboratory, queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    let (_old, _names) = laboratory.of_an_earlier_release().await?;
+    laboratory.accepted(CORRECTED).await?;
+    let next = [(POTASSIUM, "3.9", "F"), (CHLORIDE, "101", "F")];
+    laboratory.takes(("ORU-3", 30), &next).await?;
+    assert_eq!(1, open(&queue).await?.len(), "a person decides");
+    assert_eq!(disputed(1), laboratory.shows().await?);
+    let [present, _] = TEMPLATES;
+    let under = laboratory.rows(UNDER).await?;
+    assert!(under.contains(&json!([present])), "{under:?}");
     Ok(())
 }
