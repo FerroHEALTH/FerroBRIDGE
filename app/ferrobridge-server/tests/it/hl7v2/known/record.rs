@@ -240,6 +240,14 @@ impl Record {
         Ok(letter.reference.clone())
     }
 
+    /// Returns the status a read of the one letter the bridge knows as `number` is answered with.
+    pub(super) async fn given(&self, number: &str) -> Result<StatusCode, Box<dyn Error>> {
+        let path = format!("/fhir/DocumentReference/{}", self.letter_id(number).await?);
+        let app = crate::facade_e2e::app(&self.facade);
+        let request = Request::get(path).body(Body::empty())?;
+        Ok(crate::facade_e2e::call(app, request).await?.0)
+    }
+
     /// Reads `path` as FHIR.
     pub(super) async fn read(&self, path: &str) -> Result<Value, Box<dyn Error>> {
         let request = Request::get(format!("/fhir/{path}")).body(Body::empty())?;
