@@ -55,7 +55,7 @@ struct Bed {
 async fn started() -> Result<Bed, Box<dyn Error>> {
     let index = MockServer::start().await;
     mount_pseudonym(&index, PSEUDONYMS).await;
-    mount_holder(&index, HOLDER, 1).await;
+    mount_holder(&index, HOLDER, 2).await;
     let provider = Provider::start().await?;
     provider.publish_metadata().await;
     let base = format!("{}/pix", index.uri());
@@ -253,8 +253,11 @@ async fn an_answer_from_ahead_stands_until_something_passes_about_a_number()
     let asked = number("n-1")?;
     let held = one.identity.held(&asked, &OnBehalfOf::System).await?;
     assert!(one.identity.stands(&held), "nothing passed since");
+    let settled = after(&bed.replicas, ONE_NUMBER);
     one.running.cache.forget([(SUBJECTS, "n-1")]).await?;
     assert!(!one.identity.stands(&held), "the number was forgotten");
+    // Nothing changes any more, so the next answer is judged by whom it names alone.
+    forgotten(&bed.replicas, &settled, "n-1").await?;
     mount_nobody_once(&bed.index).await;
     let held = one.identity.held(&asked, &OnBehalfOf::System).await?;
     assert!(!one.identity.stands(&held), "nobody had the number");
