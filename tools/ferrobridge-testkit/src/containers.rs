@@ -223,8 +223,8 @@ pub const FERROSMART: PinnedImage = PinnedImage {
 /// PMIR Patient Identity Registry.
 pub const FERROPIX: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferropix",
-    tag: "0.0.74",
-    digest: "sha256:7d66b5ae50e65f309ec7c676de4d786e844e414e388cd70e545d39daebe7a015",
+    tag: "0.0.76",
+    digest: "sha256:cf8352c31d847be455ac9c89a761eac916deca4489b26402783bd22491515c85",
 };
 
 /// The reference FHIR terminology server.

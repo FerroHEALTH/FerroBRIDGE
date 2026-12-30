@@ -234,7 +234,7 @@ purpose.
 | A new client arrives | The request log; `GET /operator/sources/{id}/parked` | `200` within Ons' 3 seconds; no parked item |
 | The client is fed | The identity source; the [access record](../operate/access-record.md) | One `Patient` with the BSN and the local identifier, and one EHR in the CDR |
 | An update changes nothing twice | Change the test client's name | The same patient updated, no second EHR |
-| A delete deactivates | Delete the test client | The patient fed with `active` false; the EHR stays |
+| A delete changes nothing | Delete the test client | Ons answers `404` for the client, nothing is fed and the EHR stays; the failures queue asks you to look, as `patient-removed-at-source` |
 
 An event whose `customerCode` the source has no tenant for is answered `200`
 and not stored, so a missing tenant shows as no work at all. A source that is

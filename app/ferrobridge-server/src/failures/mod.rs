@@ -38,6 +38,21 @@ pub const RESOURCE_REFUSED: &str = "resource-refused";
 /// The reason code of an event or an item a lane parked after its bound.
 pub const PARKED: &str = "parked";
 
+/// The reason code of a patient whom an inbound source removed.
+///
+/// `PIXm` 3.1.0 §2:3.104.4.1.1 has a revision "when the patient information is revised", and one
+/// states the whole record, so a number alone would take the name and the birth date from the
+/// identity source. After a Remove Patient (§2:3.104.4.3.3) no query returns the number, and a late
+/// result would not find the EHR. So neither is sent, and a person is asked to look. No
+/// specification governs this: our own design.
+pub const REMOVED: &str = "patient-removed-at-source";
+
+/// What [`REMOVED`] asks of a person.
+pub const REMOVED_ASKS: &str = "the source removed this patient: the identity source was told nothing, and what was registered stays. Dismiss this when that is right, or retry it to read the source again";
+
+/// What [`REMOVED`] asks of a person when the source still holds the patient.
+pub const STILL_HELD_ASKS: &str = "the source told the removal of this patient and still has them: the identity source was told nothing, and what was registered stays. Dismiss this when the removal is right. A retry registers the patient again, so ask for one only when the patient is back at the source";
+
 /// A record a lane failed.
 #[derive(Debug, Clone)]
 pub struct Failed<'a> {
@@ -189,8 +204,10 @@ pub fn inbound_key(key: &WorkKey) -> String {
 }
 
 /// Records that the lane failed `failed` again, or for the first time, on
-/// `connection`: one more try, the newest reason, and a `refused` step. A
-/// dismissed failure stays dismissed; a resolved one opens again.
+/// `connection`: one more try, the newest reason, and a `refused` step.
+///
+/// A dismissed failure stays dismissed while its reason code is the one it was
+/// dismissed for; another code, or a resolved failure, opens it again.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when a statement fails.
@@ -213,6 +230,7 @@ pub async fn failed(connection: &mut PgConnection, failed: &Failed<'_>) -> Resul
              cdm_column = excluded.cdm_column, element = excluded.element, \
              composition = excluded.composition, run = excluded.run, last_seen = now(), \
              tries = failure.tries + 1, state = CASE WHEN failure.state = 'dismissed' \
+               AND failure.reason_code = excluded.reason_code \
                THEN 'dismissed' ELSE excluded.state END \
            RETURNING id) \
          INSERT INTO failure_history (failure_id, kind, detail) \
@@ -271,6 +289,8 @@ pub async fn again(
 /// Resolves the open failures of `lane` among `record_keys`, which a later
 /// run of the lane took, with a `resolved` step naming `how`.
 ///
+/// A dismissed removal ([`REMOVED`]) is resolved too, so that a later one asks a person again.
+///
 /// # Errors
 /// Returns [`sqlx::Error`] when a statement fails.
 pub async fn resolved(
@@ -285,7 +305,8 @@ pub async fn resolved(
     sqlx::query(
         "WITH done AS ( \
            UPDATE failure SET state = 'resolved' \
-           WHERE lane = $1 AND record_key = ANY($2) AND state NOT IN ('resolved', 'dismissed') \
+           WHERE lane = $1 AND record_key = ANY($2) AND (state NOT IN ('resolved', 'dismissed') \
+             OR state = 'dismissed' AND reason_code = $4) \
            RETURNING id) \
          INSERT INTO failure_history (failure_id, kind, detail) \
          SELECT id, 'resolved', $3 FROM done",
@@ -293,6 +314,7 @@ pub async fn resolved(
     .bind(lane_name(lane))
     .bind(record_keys)
     .bind(how)
+    .bind(REMOVED)
     .execute(connection)
     .await?;
     Ok(())

@@ -23,6 +23,7 @@ pub mod intake;
 pub mod keeper;
 pub mod recover;
 pub mod resolve;
+mod settle;
 mod standing;
 pub mod store;
 pub mod subscription;

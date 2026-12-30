@@ -107,6 +107,8 @@ export default function FailuresShow({
     const movable = failure.reason_code === 'another-persons-record';
     // An answer alone closes an entry on allergies in words.
     const asks = isOnWords(failure);
+    // A source removed the patient: nothing was refused, and a person looks whether that is right.
+    const removed = failure.reason_code === 'patient-removed-at-source';
     // Nobody has the words any more, as far as the bridge finds: there is nothing to answer.
     const unasked = asks && (failure.asks ?? []).length === 0;
     const title = asks ? t.allergy.title : failure.reason;
@@ -159,9 +161,11 @@ export default function FailuresShow({
                         ? t.found(label)
                         : asks
                           ? t.allergy.asked(label, lane)
-                          : failure.run
-                            ? t.refusedIn(label, lane, shortId(failure.run))
-                            : t.refused(label, lane)
+                          : removed
+                            ? t.removed.told(label)
+                            : failure.run
+                              ? t.refusedIn(label, lane, shortId(failure.run))
+                              : t.refused(label, lane)
                 }
                 primary={
                     live && movable ? (
@@ -222,7 +226,9 @@ export default function FailuresShow({
                             : t.allergy.fix
                         : live && unreadable
                           ? unreadable
-                          : t.fix[failure.state]}
+                          : live && removed && failure.state === 'needs-decision'
+                            ? t.removed.fix
+                            : t.fix[failure.state]}
                 </AlertDescription>
             </Alert>
             {failure.not_seen ? (
@@ -319,7 +325,9 @@ export default function FailuresShow({
                                             ? t.foundStep
                                             : asks && entry.kind === 'refused'
                                               ? t.allergy.askedStep
-                                              : t.kinds[entry.kind]}
+                                              : removed && entry.kind === 'refused' && entry.detail === failure.reason
+                                                ? t.removed.step
+                                                : t.kinds[entry.kind]}
                                         {detail ? <span className="font-normal">: {detail}</span> : null}
                                     </span>
                                     <span className="text-muted-foreground">

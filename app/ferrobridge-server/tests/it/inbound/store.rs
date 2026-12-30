@@ -12,13 +12,14 @@ use std::time::Duration;
 
 use ferrobridge_operator_api::failures::{Lane, State};
 use ferrobridge_operator_api::sources::{Kind, Write};
+use ferrobridge_server::failures::REMOVED;
 use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::hl7v2::wait::Standing;
 use ferrobridge_server::inbound::event::{Change, EventMap, Reading};
 use ferrobridge_server::inbound::store::{
-    Accepted, Claimed, InboxStore, Outcome, Replay, Returned, WorkKey,
+    Accepted, Claimed, InboxStore, Outcome, Parked, Replay, Returned, WorkKey,
 };
-use ferrobridge_server::inbound::worker::{Attempt, Failed, Handler, Pool, Settings};
+use ferrobridge_server::inbound::worker::{Attempt, Came, Failed, Handler, Pool, Settings};
 use ferrobridge_server::retry::{Backoff, Decided, Decision, Failure, Policy};
 use ferrobridge_server::sources::store::Commit;
 use ferrobridge_server::sources::{Source, Sources};
@@ -115,7 +116,7 @@ pub(crate) async fn create(sources: &Sources, write: &Write) -> Result<Source, B
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn event(
+pub(crate) fn event(
     tenant: &str,
     event_type: &str,
     id: u32,
@@ -131,7 +132,7 @@ fn event(
     .expect("a stored event")
 }
 
-const LEASE: Duration = Duration::from_secs(30);
+pub(crate) const LEASE: Duration = Duration::from_secs(30);
 
 #[tokio::test]
 #[expect(
@@ -339,13 +340,13 @@ impl Handler for Recording {
                 .lock()
                 .expect("the lock")
                 .push(item.key.entity.clone());
-            Ok(())
+            Ok(Came::Applied)
         })
     }
 }
 
 /// The settlement `decision` of the test operator, for `reason`.
-fn decided(decision: Decision, reason: &str) -> Decided {
+pub(crate) fn decided(decision: Decision, reason: &str) -> Decided {
     Decided {
         decision,
         by: String::from("operator-test"),
@@ -361,7 +362,7 @@ const POLICY: Policy = Policy {
     max_attempts: 2,
 };
 
-fn settings(workers: u32) -> Settings {
+pub(crate) fn settings(workers: u32) -> Settings {
     Settings {
         workers,
         lease: LEASE,
@@ -599,6 +600,93 @@ async fn a_parked_item_enters_the_failures_queue_and_its_settlement_follows()
     );
     let waiting = queue.one(failure.id).await?.ok_or("the failure is kept")?;
     assert_eq!(State::WaitingToRetry, waiting.summary.state);
+    Ok(())
+}
+
+/// A source that holds nothing any more.
+#[derive(Debug)]
+struct Emptied;
+
+impl Handler for Emptied {
+    fn apply<'a>(&'a self, _source: &'a Source, _item: &'a Claimed) -> Attempt<'a> {
+        Box::pin(std::future::ready(Ok(Came::Removed)))
+    }
+}
+
+/// The statement of the upgrade notes that finds the patients an earlier release removed.
+const REMOVED_BEFORE: &str = "SELECT source_id, tenant, entity_key, updated_at FROM inbound_work WHERE change = 'remove' AND state = 'done'";
+
+/// A removal, told by the source or found when it was read, is work that is done: nothing is
+/// parked, a message of the patient waits for nothing, and a person is asked to look.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
+async fn a_removal_is_no_failure_and_a_person_settles_it() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = replica(postgres.url()).await?;
+    let secrets = tempfile::tempdir()?;
+    let held = Arc::new(sources(&store, secrets.path())?);
+    let source = create(&held, &webhook("ons", &["t1"], 4)).await?;
+    let inbox = InboxStore::new(store.pool().clone());
+    let queue = Queue::new(store.pool().clone());
+    let notes = include_str!("../../../../../website/book/src/operate/upgrades.md");
+    assert!(
+        notes.contains(REMOVED_BEFORE),
+        "the notes give this statement"
+    );
+    let emptied = Pool::new(inbox.clone(), held, Arc::new(Emptied), settings(1));
+    for (id, told, stands) in [
+        (7, "UPDATE", Standing::Applied),
+        (8, "DELETE", Standing::None),
+    ] {
+        inbox
+            .accept(source.id, "t1", &event("t1", told, id, "a"))
+            .await?;
+        assert!(emptied.step().await?);
+        let entity = id.to_string();
+        assert_eq!(Vec::<Parked>::new(), inbox.parked(source.id).await?);
+        let number = [("urn:example:t1", entity.as_str())];
+        assert_eq!(stands, inbox.standing(&number).await?, "{told}");
+        let open = Filter {
+            states: vec![State::NeedsDecision],
+            limit: 50,
+            ..Filter::default()
+        };
+        let page = queue.page(&open).await?;
+        let asked = page.failures.iter().find(|one| one.record == entity);
+        let asked = asked.ok_or("a person is asked")?;
+        assert_eq!(REMOVED, asked.reason_code);
+
+        let found = sqlx::query(REMOVED_BEFORE).fetch_all(store.pool()).await?;
+        assert_eq!(usize::from(told == "DELETE"), found.len(), "{told}");
+
+        let key = WorkKey {
+            source_id: source.id,
+            tenant: String::from("t1"),
+            entity,
+        };
+        let retry = decided(Decision::Retry, "the source has the patient again");
+        assert!(inbox.settle(&key, &retry).await?, "{told}: a retry");
+        assert!(
+            !inbox.settle(&key, &retry).await?,
+            "{told}: it is under way"
+        );
+        let worker = Uuid::new_v4();
+        let again = inbox.claim(worker, LEASE, 1).await?;
+        let again = again.first().ok_or("the item runs again")?;
+        assert_eq!(Change::Upsert, again.change, "the source is read again");
+        inbox.give_back(again, worker, Returned::Removed).await?;
+        let dismiss = decided(Decision::Discard, "the patient left");
+        assert!(inbox.settle(&key, &dismiss).await?, "{told}: a dismissal");
+        let kept = queue.one(asked.id).await?.ok_or("the entry is kept")?;
+        assert_eq!(State::Dismissed, kept.summary.state);
+        assert!(!emptied.step().await?, "nothing is left to do");
+    }
     Ok(())
 }
 

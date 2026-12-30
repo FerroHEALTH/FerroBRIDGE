@@ -92,6 +92,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   refuses it.
 - [Stop every older replica](#stop-every-older-replica-0050): 0.0.50 is not rolled out one replica at a time. Begin
   here.
+- [Patients removed at the source](#patients-removed-at-the-source-0050): up to 0.0.49 they lost their name, birth
+  date, sex, other numbers such as the BSN, and date of death in the identity source. Look at those who died first.
 - [Records of 0.0.43 and earlier](#records-of-0043-and-earlier-0050): 0.0.50 updates the visits among them,
   and says where their class stands.
 - [Letters that were cancelled](#letters-that-were-cancelled-0050): 0.0.50 deletes a letter its sender cancels. Those
@@ -162,61 +164,7 @@ From an earlier release than 0.0.49, do [every step to 0.0.49](#stop-every-older
 0.0.49 cannot read the letters that 0.0.50 wrote. What 0.0.50 stored in the CDR stays there. The backup holds everybody
 who was erased since, so [forget them again](patient-numbers.md#after-a-restore).
 
-### Records of 0.0.43 and earlier (0.0.50)
 
-This concerns you when 0.0.43 or an earlier release stored records over `annex-x`.
-
-- **A visit can be updated.** 0.0.49 refuses it, because the template of the record has no place for the class of
-  the visit, which FHIR requires. 0.0.50 stores the rest. The answer marks the resource as `SUBSETTED` and names
-  `Encounter.class` in the tag, and with `Prefer: return=OperationOutcome` it says why. A visit that stands as an
-  emergency or as care at home keeps reading as that, so an update to another class is refused with `422`. Correct
-  such a visit in the CDR.
-- **A visit that is still open is refused until it has an end**, with `422`, because such a record cannot say that it is
-  open. That is so by itself and in a transaction.
-- **An update reads the earlier template from the CDR.** Where the CDR does not give it, the update fails and nothing is
-  changed.
-- **An update never leaves out an element that changes the meaning of the rest**, such as a status. Where the
-  template has no place for one, the answer is `422` and nothing is changed.
-- **An administration sent with a `category` is refused** with `422`, as before. Leave the `category` out.
-- **The class of a visit and the category of an administration** stand in the record as the setting of care alone.
-  A read gives neither of them from it. It marks the resource as `SUBSETTED` and names the place, `/context/setting`:
-  look there in the composition. After an update the setting still says what the visit was stored with. An
-  administration says so in a `note` too, which the outbound feed sends as well. A visit has no `note` in FHIR, so the
-  feed sends its class as unknown and does not name the place.
-- **The day a medicine statement was made** (`dateAsserted`): 0.0.43 stored it as the start time of the composition, and
-  a read of such a record does not give it. Look at `/context/start_time` in the composition.
-- **A `Medication` and a `Device`** that such a record gives have another id than they had in 0.0.43. The id from
-  before answers `404`, since 0.0.44 already. A client that keeps it takes the new one from
-  `MedicationStatement?patient=…&_include=MedicationStatement:medication` or `DeviceUseStatement?patient=…`.
-- **Summaries of a patient:** FerroEHR refuses the file of the template `ferrobridge_patient_summary.v1.0.0` as
-  0.0.43 shipped it, because its section names have no node identifier. So a site either has no records under it, or
-  repaired the file itself. 0.0.50 reads and updates the records under a copy whose section names have the
-  identifier `at0.1`, as in `v1.1.0`. With another repair, read and update one such record on a test system first.
-
-### Letters that were cancelled (0.0.50)
-
-This concerns you when a sender takes letters back with `CA` in TXA-19 of a `T02`
-([a letter that is cancelled](hl7v2-face.md#a-letter-that-is-cancelled-or-withheld)). 0.0.49 kept such a letter in
-the CDR: some as they were, and some as a version with the status `CA`. Those with the status are not read over FHIR, but
-whoever reads the CDR sees them. Do this once every replica runs 0.0.50:
-
-1. Find the letters with the status `CA` in the CDR:
-
-   ```sql
-   SELECT e/ehr_id/value, c/uid/value, c/context/start_time/value
-   FROM EHR e CONTAINS COMPOSITION c[openEHR-EHR-COMPOSITION.report.v1]
-   WHERE c/context/other_context[at0001]/items[at0005]/value/defining_code/terminology_id/value = 'http://terminology.hl7.org/CodeSystem/v2-0273'
-   AND c/context/other_context[at0001]/items[at0005]/value/defining_code/code_string = 'CA'
-   ```
-
-2. Have the sender send each of these cancels again, in a new message (MSH-10). The bridge deletes the letter then. Delete
-   a letter that came without a number (TXA-12) by hand, since no message can name it.
-3. Look in the failures queue for `document-number-reused`. When the message was a cancel, that letter still stands as it
-   was: have the sender send the cancel again.
-
-From 0.0.50 on, a cancel for a letter the record does not hold is answered `AE` and listed as
-`cancelled-document-unknown`. A sender that cancels letters from before the bridge ran gets one for each. An interface
-engine can stop at an `AE`, so tell its administrator before the upgrade.
 
 ### Records under an earlier template (0.0.49)
 

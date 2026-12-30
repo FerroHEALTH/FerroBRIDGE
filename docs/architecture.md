@@ -3033,7 +3033,12 @@ identifier for the pseudonym and ensures exactly one EHR for it, a `409` on
 `POST /ehr` read again by subject (ITS-REST 1.1.0 EHR API). A `Patient` the
 source links `replaced-by` to another of its identifiers is forwarded as a
 Resolve Duplicate Patient (§2:3.104.4.2) and ensures no EHR: the bridge
-decides no merge. A remove sends `Patient.active = false`: an inbound event
+decides no merge. A removal at the source sends nothing, the item
+is done, and the failures queue asks a person to look (`needs-decision`, `patient-removed-at-source`). A source
+that declares `removed_on` is read first. While it still has the patient, the item runs again up to `max_attempts` and is then
+listed the same way: a told removal registers nobody, since the person can be erased here already. A revision that states a number alone would take the name and the birth
+date from the identity source (§2:3.104.4.1.1), and after a Remove Patient no query returns the number
+(§2:3.104.4.3.3), so a late result would not find the EHR. An inbound event
 never deletes an EHR (WGBO, BW 7:454 lid 3). A refused feed parks the item,
 and a `5xx`, `429`, `423` or no answer runs it again. A source that declares
 no resolution parks its items as `resolution-undeclared`. Under `[audit]`
@@ -3225,13 +3230,13 @@ no retry can read it. A FHIR resource `etl fhir` refuses is named by its system 
 its `type/id`, or its place in the input: a later load that takes it resolves it, and
 no retry can read the file again. A resource id may point at a person, so it is in the
 queue and the report and never in the log. A failure is open (needs a mapping change, waiting to retry,
-parked, or needs a decision, which only the lane `patient-record` of section 9 has), resolved when a later run of its lane takes the record (an ETL run
+parked, or needs a decision), resolved when a later run of its lane takes the record (an ETL run
 that committed the composition or found it committed, a replay, an applied work
 item) or dismissed by an operator. A full run or a retry that would have read the
 record and did not resolves nothing: the composition may be deleted, moved or out
 of the query, so the failure stays open with a `not-seen` step (`0016`) for a
-person to look at; a refusal again opens a resolved failure and leaves a dismissed
-one dismissed. `failure_history` keeps every step. An operator's retry or
+person to look at; a refusal again opens a resolved failure, and a dismissed one when its reason
+code is another. `failure_history` keeps every step. An operator's retry or
 dismissal goes through the failure's lane: a retry run of the selected
 compositions under the ETL lease, the dead letter's decision, the work
 item's, while a facade or HL7 v2 failure, whose body the bridge does not

@@ -376,6 +376,11 @@ export const en = {
         refused: (failure: string, lane: string) => `${failure} · ${lane} refused it.`,
         found: (failure: string) => `${failure} · Found after two patients were separated again.`,
         foundStep: 'Found',
+        removed: {
+            told: (failure: string) => `${failure} · The source told the removal of this patient.`,
+            fix: 'Dismiss it when the removal is right. Retry it to read the source again, once you know that the number is still of the same person.',
+            step: 'Asked',
+        },
         tries: (count: number) => (count === 1 ? '1 try' : `${count} tries`),
         assignedTo: (name: string) => `Assigned to ${name}`,
         fix: {
