@@ -6,7 +6,8 @@
 //! A source can give a number to somebody else, and the pseudonym then still leads to the
 //! record of the first. So the identity source is asked who has the number (ITI-78), and
 //! that is compared with what the message says of its patient. Nothing of the answer is
-//! kept. No specification governs the comparison: our own design.
+//! kept. That it confirmed the patient is remembered while the pseudonym of the number is
+//! ([`super::cache`]). No specification governs the comparison: our own design.
 
 use std::sync::OnceLock;
 
@@ -20,6 +21,7 @@ use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Meter};
 use secrecy::{ExposeSecret as _, SecretString};
 
+use super::cache::PseudonymCache;
 use super::demographics::DemographicsError;
 use super::{IdentitySource, PseudonymError};
 
@@ -241,6 +243,7 @@ impl IdentitySource {
         if !stated.tells() {
             return Ok(Compared::Same.into());
         }
+        let changes = self.cache.as_ref().map(PseudonymCache::changes);
         let held = match self.having(number, on_behalf).await {
             Err(error) if !self.offers_patient_search && error.is_not_offered() => {
                 if let Some(counted) = UNCOMPARED.get() {
@@ -254,6 +257,15 @@ impl IdentitySource {
             .map(|one| Stated::of_typed(one.patient()))
             .collect();
         let compared = stated.nearest(held.iter());
+        if let (Some(cache), Some(changes)) = (&self.cache, changes)
+            && compared == Compared::Same
+            && matches!(held.as_slice(), [one] if one.tells())
+        {
+            cache.confirm(changes, number, &stated.written());
+        }
+        if compared == Compared::Another {
+            self.forget_number(number).await;
+        }
         if compared != Compared::Same {
             if let Some(counted) = COUNTED.get() {
                 counted.add(1, &[KeyValue::new("differs", compared.differs())]);
@@ -272,6 +284,26 @@ impl IdentitySource {
             SecretString::from(all.collect::<Vec<_>>().join("\u{1e}"))
         });
         Ok(Found { compared, people })
+    }
+
+    /// Whether the identity source confirmed before that the patient of whom `stated` is said has
+    /// the `number`, and its pseudonym is still kept.
+    #[must_use]
+    pub fn is_confirmed(&self, number: &SourceIdentifier, stated: &Stated) -> bool {
+        let cache = self.cache.as_ref();
+        cache.is_some_and(|cache| cache.is_confirmed(number, &stated.written()))
+    }
+
+    /// Forgets what is kept of the `number`, whose patient may be changed or in doubt, on every
+    /// replica.
+    pub(super) async fn forget_number(&self, number: &SourceIdentifier) {
+        let Some(cache) = &self.cache else {
+            return;
+        };
+        let named = (number.system(), number.value().expose_secret());
+        if let Err(error) = cache.forget([named]).await {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a patient number was forgotten on this replica and could not be announced to the others");
+        }
     }
 
     /// Asks for everybody the `number` names or named (ITI-78), and tells an unknown domain from

@@ -115,6 +115,9 @@ pub(crate) async fn compared(
     };
     let identity = settings.subject.identity();
     let stated = Stated::of(patient);
+    if identity.is_confirmed(&number, &stated) {
+        return Ok(Compared::Same.into());
+    }
     let compared = identity.holder_compared(&number, &stated, on_behalf).await;
     compared.map_err(|error| {
         if let DemographicsError::DomainUnknown(unknown) = &error {

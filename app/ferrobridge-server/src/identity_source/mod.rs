@@ -421,10 +421,13 @@ impl IdentitySource {
     /// # Errors
     /// Returns the [`FeedError`] of a message not admitted or not applied.
     pub async fn feed(&self, local: &SourceIdentifier, patient: &Patient) -> Result<(), FeedError> {
-        self.feed
+        let fed = self
+            .feed
             .feed(local, patient, &OnBehalfOf::System, self.timeout)
-            .await
-            .map(drop)
+            .await;
+        // Also after a failure, since the identity source can have applied it.
+        self.forget_number(local).await;
+        fed.map(drop)
     }
 
     /// Tells the identity source the patient `subsumed` names was merged into
