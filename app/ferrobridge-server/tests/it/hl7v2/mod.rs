@@ -184,6 +184,17 @@ const COMPLETIONS: [(&str, &str); 7] = [
     ("LA", "Legally authenticated"),
 ];
 
+/// The system of a document's availability (TXA-19), with the displays of its codes.
+const AVAILABILITIES: (&str, [(&str, &str); 4]) = (
+    "http://terminology.hl7.org/CodeSystem/v2-0273",
+    [
+        ("AV", "Available for patient care"),
+        ("CA", "Deleted"),
+        ("OB", "Obsolete"),
+        ("UN", "Unavailable for patient care"),
+    ],
+);
+
 /// The names of code systems (HL7 table 0396) the registry of the stub settles.
 const NAMED_SYSTEMS: [(&str, &str); 3] = [
     ("RXNORM", "http://www.nlm.nih.gov/research/umls/rxnorm"),
@@ -252,6 +263,9 @@ impl Respond for Tables {
                 let completions = COMPLETIONS.map(|(code, display)| [COMPLETION, code, display]);
                 let known = translated
                     .chain(completions)
+                    .chain(
+                        (AVAILABILITIES.1).map(|(code, display)| [AVAILABILITIES.0, code, display]),
+                    )
                     .chain(OF_ALLERGIES)
                     .find(|[of, name, _]| system == *of && code == *name);
                 let Some([of, _, display]) = known else {

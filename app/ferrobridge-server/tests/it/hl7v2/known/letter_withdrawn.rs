@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A letter whose sender takes it back, or withholds it from care, with TXA-19 (#3803). The
+//! A letter whose sender cancels it, or withholds it from care, with TXA-19 (#3803). The
 //! cases run only when `FERROBRIDGE_E2E=1` admits the harness.
 
 use std::error::Error;
 
 use http::StatusCode;
 
-use super::record::Record;
-use super::{DOCUMENTS, LETTER, mdm};
+use super::record::{OTHER, Record};
+use super::{DOCUMENTS, LETTER, PATIENT, mdm};
 
 /// What somebody else makes of [`LETTER`]: "Seen today." and "Seen today!", in base64.
 const SAID: [&str; 2] = ["U2VlbiB0b2RheS4=", "U2VlbiB0b2RheSE="];
@@ -28,33 +28,73 @@ fn later(message: &str) -> String {
     message.replacen("|20261204100000+0100||MDM", "|20261204110000+0100||MDM", 1)
 }
 
+/// Asserts that `record` refuses `message` at the number of the letter for the reason `told`.
+async fn refused(record: &Record, message: &str, told: &str) -> Result<(), Box<dyn Error>> {
+    let (code, errors) = record.answered(message).await?;
+    assert_eq!("AE", code, "{errors:?}");
+    let is_told = |one: &String| one.contains("TXA^1^12") && one.contains(told);
+    assert!(errors.iter().any(is_told), "{errors:?}");
+    Ok(())
+}
+
 #[tokio::test]
-async fn a_letter_that_its_sender_takes_back_is_no_longer_given() -> Result<(), Box<dyn Error>> {
-    for (completion, availability) in [("LA", "CA"), ("DI", "CA"), ("LA", "OB"), ("LA", "UN")] {
+async fn a_letter_that_its_sender_cancels_leaves_the_record() -> Result<(), Box<dyn Error>> {
+    for completion in ["LA", "DI"] {
         let Some(record) = Record::open(DOCUMENTS).await? else {
             return Ok(());
         };
-        let name = format!("{completion} {availability}");
-        let first = letter("M-1", "LA", "AV");
-        let (code, errors) = record.answered(&first).await?;
-        assert_eq!("AA", code, "{name}: {errors:?}");
-        assert_eq!(StatusCode::OK, record.given(NUMBER).await?, "{name}");
+        let (code, errors) = record.answered(&letter("M-1", "LA", "AV")).await?;
+        assert_eq!("AA", code, "{completion}: {errors:?}");
+        assert_eq!(StatusCode::OK, record.given(NUMBER).await?, "{completion}");
 
-        let taken = later(&letter("M-2", completion, availability));
+        let taken = later(&letter("M-2", completion, "CA"));
         let (code, errors) = record.answered(&taken).await?;
-        assert_eq!("AA", code, "{name}: {errors:?}");
-        let (version, statuses, _) = record.letter().await?;
-        assert!(version.ends_with("::2"), "{name}: {version}");
-        assert_eq!(vec![completion, availability], statuses, "{name}");
-        assert_eq!(StatusCode::NOT_FOUND, record.given(NUMBER).await?, "{name}");
+        assert_eq!("AA", code, "{completion}: {errors:?}");
+        assert!(record.held().await?.is_empty(), "{completion}");
+        assert_eq!(StatusCode::GONE, record.given(NUMBER).await?);
 
         // The first message comes late, in a message of its own, and the last one again.
-        for message in [letter("M-3", "LA", "AV"), taken.replace("M-2", "M-4")] {
+        let again = taken.replace("M-2", "M-4");
+        for message in [letter("M-3", "LA", "AV"), again, taken] {
             let (code, errors) = record.answered(&message).await?;
-            assert_eq!("AA", code, "{name}: {errors:?}");
+            assert_eq!("AA", code, "{completion}: {errors:?}");
+            assert!(record.held().await?.is_empty(), "{completion}");
         }
-        assert_eq!(version, record.letter().await?.0, "{name}: nothing changed");
-        assert_eq!(StatusCode::NOT_FOUND, record.given(NUMBER).await?, "{name}");
+        assert_eq!(StatusCode::GONE, record.given(NUMBER).await?);
+
+        // It comes back under a number of its own alone.
+        let back = letter("M-5", "LA", "AV").replacen("|20261204100000", "|20261204120000", 1);
+        refused(&record, &back, "does not come back").await?;
+        assert!(record.held().await?.is_empty(), "{completion}");
+        let (code, errors) = record.answered(&back.replace(NUMBER, "DOC-0088")).await?;
+        assert_eq!("AA", code, "{completion}: {errors:?}");
+        assert_eq!(vec![1], record.held().await?, "{completion}");
+        record.serving.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_letter_that_is_withheld_keeps_its_place() -> Result<(), Box<dyn Error>> {
+    for availability in ["OB", "UN"] {
+        let Some(record) = Record::open(DOCUMENTS).await? else {
+            return Ok(());
+        };
+        record.answered(&letter("M-1", "LA", "AV")).await?;
+        let withheld = later(&letter("M-2", "LA", availability));
+        let (code, errors) = record.answered(&withheld).await?;
+        assert_eq!("AA", code, "{availability}: {errors:?}");
+        let (version, statuses, _) = record.letter().await?;
+        assert!(version.ends_with("::2"), "{availability}: {version}");
+        assert_eq!(vec!["LA", availability], statuses);
+        assert_eq!(StatusCode::NOT_FOUND, record.given(NUMBER).await?);
+
+        for message in [letter("M-3", "LA", "AV"), withheld.replace("M-2", "M-4")] {
+            let (code, errors) = record.answered(&message).await?;
+            assert_eq!("AA", code, "{availability}: {errors:?}");
+        }
+        assert_eq!(version, record.letter().await?.0, "{availability}");
+        assert_eq!(StatusCode::NOT_FOUND, record.given(NUMBER).await?);
         record.serving.stop().await?;
     }
     Ok(())
@@ -77,27 +117,29 @@ async fn a_letter_that_was_withheld_is_given_once_it_is_available() -> Result<()
     record.serving.stop().await
 }
 
+/// A cancel that finds no letter of its patient is told, and the letter of another patient
+/// under the same number stands.
 #[tokio::test]
-async fn a_letter_that_was_taken_back_never_comes_back_under_its_number()
--> Result<(), Box<dyn Error>> {
+async fn a_cancel_of_a_letter_the_record_does_not_hold_is_told() -> Result<(), Box<dyn Error>> {
     let Some(record) = Record::open(DOCUMENTS).await? else {
         return Ok(());
     };
-    record.answered(&letter("M-1", "LA", "CA")).await?;
-    let (code, errors) = record.answered(&later(&letter("M-2", "LA", "AV"))).await?;
-    assert_eq!("AE", code, "{errors:?}");
-    assert!(
-        errors.iter().any(|one| one.contains("TXA^1^12")),
-        "{errors:?}"
-    );
-    let (version, statuses, _) = record.letter().await?;
-    assert!(version.ends_with("::1"), "{version}");
-    assert_eq!(vec!["LA", "CA"], statuses);
+    let cancel = letter("M-1", "LA", "CA");
+    refused(&record, &cancel, "nothing was cancelled").await?;
+    assert!(record.held().await?.is_empty());
+    let unnumbered = cancel.replace(NUMBER, "").replace("M-1", "M-2");
+    refused(&record, &unnumbered, "nothing was cancelled").await?;
+
+    let (code, errors) = record.answered(&letter("M-3", "LA", "AV")).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let of_other = later(&letter("M-4", "LA", "CA")).replace(PATIENT, OTHER);
+    refused(&record, &of_other, "nothing was cancelled").await?;
+    assert_eq!(StatusCode::OK, record.given(NUMBER).await?);
     record.serving.stop().await
 }
 
 #[tokio::test]
-async fn a_letter_that_somebody_changed_is_taken_back_with_a_word() -> Result<(), Box<dyn Error>> {
+async fn a_letter_that_somebody_changed_is_cancelled_with_a_word() -> Result<(), Box<dyn Error>> {
     let Some(record) = Record::open(DOCUMENTS).await? else {
         return Ok(());
     };
@@ -108,6 +150,7 @@ async fn a_letter_that_somebody_changed_is_taken_back_with_a_word() -> Result<()
     assert_eq!("AA", code, "{warnings:?}");
     let is_told = |one: &String| one.contains("somebody else changed this document");
     assert!(warnings.iter().any(is_told), "{warnings:?}");
-    assert_eq!(StatusCode::NOT_FOUND, record.given(NUMBER).await?);
+    assert!(record.held().await?.is_empty());
+    assert_eq!(StatusCode::GONE, record.given(NUMBER).await?);
     record.serving.stop().await
 }
