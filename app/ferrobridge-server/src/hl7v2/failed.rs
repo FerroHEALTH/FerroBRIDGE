@@ -30,11 +30,18 @@ const TAKEN: &str = "the sender sent the message again, and it was taken";
 /// Returns what the queue knows the message `bytes` by, whose number is `control`.
 /// It shows no value of the content.
 pub(super) fn key_of(store: &dyn Store, bytes: &[u8], control: Option<&str>) -> String {
-    let sender = route_of(bytes).map_or_else(String::new, |(application, facility)| {
-        format!("{application}^{facility}")
-    });
+    let control = control.unwrap_or_default();
+    let numbered = route_of(bytes).map_or_else(
+        || format!("/{control}/"),
+        |(application, facility)| numbered((&application, &facility), control),
+    );
     let digest = repeat::digest_of(store, bytes);
-    format!("{sender}/{}/{digest}", control.unwrap_or_default())
+    format!("{numbered}{digest}")
+}
+
+/// Returns what the key of each message of the `sender` with the number `control` begins with.
+pub(super) fn numbered(sender: (&str, &str), control: &str) -> String {
+    format!("{}^{}/{control}/", sender.0, sender.1)
 }
 
 /// Resolves the entry of the message `bytes` in the failures `queue`, which was
@@ -191,6 +198,13 @@ pub(super) async fn noted(
         // NOTE: no specification governs this: our own design; an entry that stays open asks a
         // person once too often, which loses nothing.
         tracing::warn!(reason = %crate::indicators::reason(&error), "what a message settled could not be closed in the failures queue");
+    }
+    if let Some(used) = &answered.used
+        && let Err(error) = crate::failures::same_patient::used(queue.pool(), used).await
+    {
+        // NOTE: no specification governs this: our own design; the decision then holds for one more
+        // message about the same two people, of whom the operator said that they are one.
+        tracing::warn!(reason = %crate::indicators::reason(&error), "that a decision about a patient number was used could not be kept");
     }
     if !answered.open.is_empty() {
         listed(queue, header, &answered.open).await;

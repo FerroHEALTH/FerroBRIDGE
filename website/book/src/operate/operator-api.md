@@ -390,7 +390,7 @@ Says of each selected `number-of-another-person` failure that both are one patie
 given name and the birth date differ. The body and the answer are those of a retry, and the
 history keeps who said it and why. A registration in the lane `inbound` runs again and
 answers `done`. The bridge keeps no refused HL7 v2 message, so that one answers `sender-resends`: have it
-sent again. It holds for one message about the same two people, also when the sender makes it anew, or for that registration, and a failure for another
+sent again. It holds for that message and for one other about the same two people, after which the failure stays open with a note, or for that registration. A failure for another
 reason answers `needs-decision`. See
 [A number of another person](hl7v2-face.md#a-number-of-another-person).
 

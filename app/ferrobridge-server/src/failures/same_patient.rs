@@ -3,13 +3,27 @@
 
 //! What an operator says of a number that names another person: that both are one patient.
 //!
-//! It holds for one patient event, or for one message about the same two people, until that is
-//! taken. No specification governs this: our own design.
+//! It holds for one patient event, or for the refused message itself until that is taken, and for
+//! one other message about the same two people, since a sender can make a message anew. Whether the
+//! other one is the refused one made anew cannot be told, so the refused one stays open then. No
+//! specification governs this: our own design.
 
 use ferrobridge_operator_api::failures::{EntryKind, Lane};
 use sqlx::{PgConnection, PgPool};
 
 use super::{kind_name, lane_name};
+
+/// What the history of a refused message says once another one was taken by what was said of it.
+const USED: &str = "another message about the same two people was taken by this decision";
+
+/// A decision that a message is taken by.
+#[derive(Debug)]
+pub(crate) struct Decision {
+    /// The key of the refused message it was said of.
+    pub(crate) record_key: String,
+    /// Whether that is the message that is taken now, by its sender and its number.
+    pub(crate) is_of_this: bool,
+}
 
 /// The reason code of what is held because its number names another person.
 pub(crate) const NUMBER_OF_ANOTHER_PERSON: &str = "number-of-another-person";
@@ -63,21 +77,28 @@ pub(crate) async fn is_about(
         .map(drop)
 }
 
-/// Returns the key of the first open message about `people` of which an operator said that both are
-/// one patient since it was refused.
+/// Returns what an operator said of an open message about `people` since it was refused: of the one
+/// whose key begins with `own`, the message that asks, or else of the first one by which no other
+/// message was taken since.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when the query fails.
-pub(crate) async fn said_of(pool: &PgPool, people: &str) -> Result<Option<String>, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT f.record_key FROM failure f \
+pub(crate) async fn said_of(
+    pool: &PgPool,
+    people: &str,
+    own: &str,
+) -> Result<Option<Decision>, sqlx::Error> {
+    let said: Option<(String, bool)> = sqlx::query_as(
+        "SELECT f.record_key, starts_with(f.record_key, $7) AS own FROM failure f \
            JOIN failure_history said ON said.failure_id = f.id AND said.kind = $3 \
            WHERE f.lane = $1 AND f.people = $2 AND f.reason_code = $6 \
              AND f.state NOT IN ('resolved', 'dismissed') \
              AND NOT EXISTS (SELECT 1 FROM failure_history later \
                WHERE later.failure_id = f.id AND later.kind IN ($4, $5) \
                  AND later.seq > said.seq) \
-           ORDER BY said.seq LIMIT 1",
+             AND (starts_with(f.record_key, $7) OR f.people_used_at IS NULL \
+               OR f.people_used_at < said.at) \
+           ORDER BY own DESC, said.seq LIMIT 1",
     )
     .bind(lane_name(Lane::Hl7v2))
     .bind(people)
@@ -85,8 +106,29 @@ pub(crate) async fn said_of(pool: &PgPool, people: &str) -> Result<Option<String
     .bind(kind_name(EntryKind::Resolved))
     .bind(kind_name(EntryKind::Dismissed))
     .bind(NUMBER_OF_ANOTHER_PERSON)
+    .bind(own)
     .fetch_optional(pool)
-    .await
+    .await?;
+    Ok(said.map(|(record_key, is_of_this)| Decision {
+        record_key,
+        is_of_this,
+    }))
+}
+
+/// Notes that another message was taken by what was said of the message `record_key`, which stays
+/// open: it is stored only when it is sent again.
+///
+/// # Errors
+/// Returns [`sqlx::Error`] when a statement fails.
+pub(crate) async fn used(pool: &PgPool, record_key: &str) -> Result<(), sqlx::Error> {
+    let mut transaction = pool.begin().await?;
+    sqlx::query("UPDATE failure SET people_used_at = now() WHERE lane = $1 AND record_key = $2")
+        .bind(lane_name(Lane::Hl7v2))
+        .bind(record_key)
+        .execute(&mut *transaction)
+        .await?;
+    super::noted(&mut transaction, (Lane::Hl7v2, record_key), USED).await?;
+    transaction.commit().await
 }
 
 /// Returns when an operator said that the open failure `record_key` of `lane` is about the

@@ -3261,7 +3261,7 @@ alone can be a correction, so it is stored, told at PID-5 or PID-7 and counted
 stores nothing. One key opens that, `[identity_source] offers_patient_search = false`, with which the operator states that the index does
 not offer ITI-78: a `404`, `405` or `501` is then stored as unasked, counted, `degraded` in readiness and one entry in the queue, and
 any other failure still stores nothing. No status opens it alone. A message that is stored already is answered as the first time. An operator can say that both are one
-patient: the step `same-patient` in `failure_history` (`0029`) holds for one message about the same two people (`failure.people`, a keyed digest) until it is taken, with
+patient: the step `same-patient` in `failure_history` (`0029`) holds for the refused message until it is taken and for one other about the same two people (`failure.people`, a keyed digest; `people_used_at`), with
 the patient event that message hands on (`inbound_event.same_patient`), and for a patient event until the next event about the number. Nothing of the answer of the index is kept.
 That it confirmed the patient is noted in the pseudonym's entry of `[identity_source.cache]`, as a digest of the given names and the birth date
 under a key each process draws at its start. The note goes with the entry: with its age, with the feed's gate and with whatever forgets the number, to which

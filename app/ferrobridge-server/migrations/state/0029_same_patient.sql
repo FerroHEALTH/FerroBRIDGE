@@ -17,4 +17,6 @@ ALTER TABLE inbound_event ADD COLUMN same_patient boolean NOT NULL DEFAULT false
 -- The keyed digest of the number and the two people a refused message is about, so the same
 -- question is known when its sender makes the message anew.
 ALTER TABLE failure ADD COLUMN people text;
+-- When a message that was not this one was taken by what was said of this one.
+ALTER TABLE failure ADD COLUMN people_used_at timestamptz;
 CREATE INDEX failure_people ON failure (people) WHERE people IS NOT NULL;

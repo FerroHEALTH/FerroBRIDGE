@@ -180,6 +180,8 @@ pub(super) struct Answered {
     pub(super) is_listed: bool,
     /// What the queue lists of earlier messages that this one settles.
     pub(super) settled: Vec<String>,
+    /// The key of the refused message by whose decision this other one was taken.
+    pub(super) used: Option<String>,
     /// The digest of the two people that share its number, when it is refused for that.
     pub(super) people: Option<String>,
     /// What it lists of the patient, beside the message itself when that is refused.
@@ -201,6 +203,7 @@ impl Answered {
             open: Vec::new(),
             is_listed: false,
             settled: Vec::new(),
+            used: None,
             people: None,
             patient: Vec::new(),
         }
@@ -384,6 +387,9 @@ impl Face {
             _ => Vec::new(),
         };
         let brought = &tally.listing.settled;
+        let is_taken = code == Code::Accept;
+        let said = tally.said.as_ref();
+        let of_another = said.filter(|said| is_taken && !said.is_of_this);
         match inbound.answer(code, &errors, stamped.stamp()) {
             Ok(reply) => Some(Answered {
                 code,
@@ -392,10 +398,10 @@ impl Face {
                 is_listed: settled.disputed().is_some_and(Disputed::is_listed),
                 settled: brought
                     .iter()
-                    .chain(&tally.said)
-                    .filter(|_| code == Code::Accept)
+                    .filter(|_| is_taken)
                     .cloned()
                     .collect(),
+                used: of_another.map(|said| said.record_key.clone()),
                 patient: tally.patient.clone(),
                 people: tally.people.clone(),
                 reason,

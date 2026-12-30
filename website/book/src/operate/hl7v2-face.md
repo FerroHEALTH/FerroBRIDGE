@@ -357,8 +357,10 @@ What to do with an entry `number-of-another-person`:
 3. **One patient,** for example when a name and a birth date were both corrected: correct the patient index
    first, and then have the message sent again. No other decision is needed. Only when the index cannot be corrected now, say
    so in the failures queue ([`POST /operator/failures/same-patient`](operator-api.md#post-operatorfailuressame-patient)) and
-   have the message sent again. What you say holds for one message with the same number, name and birth date, also when the
-   sender makes it anew with another MSH-10 or other content. The next one is refused again until the index is corrected.
+   have the message sent again. What you say holds for that message until it is stored, and for one other with the same number, name and birth date, since a
+   sender can make a message anew with another MSH-10. The bridge cannot tell a message made anew from the next result, so the entry of
+   the refused one stays open then, with a note. Look whether it is stored: if not, have it sent again, and otherwise dismiss the entry. Every other
+   message is refused until the index is corrected.
 
 **When the index already shows the second person under the number of the first, the bridge cannot see it.** That
 happens when a hospital sends its ADT straight to the patient index and a `local` domain takes the new name for

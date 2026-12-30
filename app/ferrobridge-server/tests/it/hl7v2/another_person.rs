@@ -290,13 +290,28 @@ async fn a_message_said_to_be_of_the_same_patient_is_taken_when_it_comes_again()
     assert_eq!(Some("AE"), code(&third), "{third}");
     assert_eq!(0, running.contributions().await);
 
-    // Its sender makes the message anew, with another MSH-10 and another value.
+    // Another message about the two: with another MSH-10, another order and another value.
     let anew = String::from_utf8(oru_r01("MSG-ANEW"))?.replacen("|5.4|", "|5.5|", 1);
+    let anew = anew.replace("PLC-1", "PLC-2").replace("FIL-1", "FIL-2");
     let taken = running.send(anew.as_bytes()).await?;
     assert_eq!(Some("AA"), code(&taken), "{taken}");
     assert_eq!(1, running.contributions().await);
+    // Nobody can tell whether that was the refused one, so the refused one still waits.
+    assert!(open(&queue, ANOTHER).await?.contains(&listed[0]));
+    let next = running.send(&oru_r01("MSG-NEXT")).await?;
+    assert_eq!(Some("AE"), code(&next), "it holds for one other: {next}");
+    assert_eq!(1, running.contributions().await);
+
+    let itself = running.send(&oru_r01(CONTROL_ID)).await?;
+    assert_eq!(Some("AA"), code(&itself), "it holds for itself: {itself}");
+    assert_eq!(2, running.contributions().await);
     let one = queue.one(listed[0]).await?.ok_or("the entry")?;
     assert_eq!(State::Resolved, one.summary.state);
+    let noted = one
+        .history
+        .iter()
+        .filter(|entry| entry.kind == EntryKind::Noted);
+    assert_eq!(1, noted.count(), "the other message is told");
     let said: Vec<_> = one
         .history
         .iter()
@@ -309,8 +324,8 @@ async fn a_message_said_to_be_of_the_same_patient_is_taken_when_it_comes_again()
     assert_eq!(Some("the registry corrected both"), said.detail.as_deref());
     assert_eq!(json!("closed"), same(&listed).await?);
 
-    let next = running.send(&oru_r01("MSG-NEXT")).await?;
-    assert_eq!(Some("AE"), code(&next), "it holds for one message: {next}");
+    let next = running.send(&oru_r01("MSG-LAST")).await?;
+    assert_eq!(Some("AE"), code(&next), "it is used up: {next}");
 
     // What is open for another reason asks nothing about a patient.
     let again = String::from_utf8(oru_r01(CONTROL_ID))?.replacen("|5.4|", "|9.1|", 1);

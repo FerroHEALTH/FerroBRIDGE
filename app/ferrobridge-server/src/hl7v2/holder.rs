@@ -15,11 +15,13 @@ use super::answer::Settled;
 use super::answer::tally::Tally;
 use super::death::{self, Said};
 use super::exchange::Run;
+use super::kept::sender_of;
 use super::visit::read;
 use super::{Face, Routed};
-use super::{intake, repeat};
+use super::{failed, intake, repeat};
 use crate::facade::Settings;
 use crate::facade::ingest::whose::{another_person, compared};
+use crate::failures::same_patient::Decision;
 use crate::identity::message::MessageKey;
 use crate::identity_source::holder::Compared;
 
@@ -110,6 +112,10 @@ impl Face {
         }
         let found = compared.map_err(Settled::Refused)?;
         let people = found.people.as_ref().filter(|_| sent.is_some());
+        let own = sent.as_ref().map(|sent| {
+            let control = message.control_id().unwrap_or_default();
+            failed::numbered(sender_of(sent.routed), control)
+        });
         tally.people = people.map(|people| {
             repeat::written(&self.facade.store().digest(PEOPLE, people.expose_secret()))
         });
@@ -118,7 +124,9 @@ impl Face {
             Compared::OtherName => (5, OTHER_NAME),
             Compared::OtherBirth => (7, OTHER_BIRTH),
             Compared::Another => {
-                tally.said = self.said_the_same(tally.people.as_deref()).await;
+                tally.said = self
+                    .said_the_same(tally.people.as_deref(), own.as_deref())
+                    .await;
                 if tally.said.is_some() {
                     return Ok(true);
                 }
@@ -166,12 +174,12 @@ impl Face {
         })
     }
 
-    /// Returns the key of a refused message of which an operator said that its patient is the one
-    /// who has the number, when it was about the same two `people`: a sender can make a message
-    /// anew, with another number or more in it.
-    async fn said_the_same(&self, people: Option<&str>) -> Option<String> {
-        let (people, queue) = (people?, self.failures.as_deref()?);
-        match crate::failures::same_patient::said_of(queue.pool(), people).await {
+    /// Returns what an operator said of a refused message about the same two `people`, that they
+    /// are one: of the one whose key begins with `own`, or of another one, since a sender can make
+    /// a message anew, with another number or more in it.
+    async fn said_the_same(&self, people: Option<&str>, own: Option<&str>) -> Option<Decision> {
+        let (people, own, queue) = (people?, own?, self.failures.as_deref()?);
+        match crate::failures::same_patient::said_of(queue.pool(), people, own).await {
             Ok(said) => said,
             Err(error) => {
                 tracing::warn!(reason = %crate::indicators::reason(&error), "whether an operator decided about a patient number could not be read, so the message is refused");
