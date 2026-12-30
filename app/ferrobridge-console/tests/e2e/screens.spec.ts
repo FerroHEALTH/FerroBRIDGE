@@ -146,6 +146,15 @@ test('a composition in the record of another person', async ({ page }) => {
     await capture(page, 'failure-misfiled-move');
 });
 
+test('a patient whom the source removed', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3115');
+    await expect(page.getByText('The source told the removal of this patient.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Move to the right record' })).toHaveCount(0);
+    await capture(page, 'failure-removed-at-source');
+});
+
 test('what a person says of an allergy that came in words', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await signIn(page);

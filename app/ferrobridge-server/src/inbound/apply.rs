@@ -8,8 +8,8 @@
 //! over ITI-104, given its ITI-83 pseudonym and exactly one EHR.
 //!
 //! The bridge does no matching, linking or merging of its own; the identity
-//! source does. An inbound event never deletes an EHR: a remove only tells
-//! the identity source the patient is no longer active. No specification
+//! source does. An inbound event never deletes an EHR, and a removal at the
+//! source changes nothing at the identity source ([`REMOVED`](crate::failures::REMOVED)). No specification
 //! governs the order of the steps: our own design over `PIXm` 3.1.0 and the
 //! ITS-REST 1.1.0 EHR API.
 
@@ -27,7 +27,7 @@ use secrecy::SecretString;
 
 use super::event::Change;
 use super::store::{Claimed, InboxStore, WorkKey};
-use super::worker::{Attempt, Failed, Handler};
+use super::worker::{Attempt, Came, Failed, Handler};
 use crate::audit::AccessLog;
 use crate::cdr::CdrClient;
 use crate::failures::same_patient::NUMBER_OF_ANOTHER_PERSON;
@@ -134,13 +134,31 @@ impl Apply {
     }
 
     /// Reads the source's patient through its resolution and applies it.
-    async fn upsert(&self, source: &Source, tenant: &Tenant, entity: &str) -> Result<(), Failed> {
+    async fn upsert(&self, source: &Source, tenant: &Tenant, entity: &str) -> Result<Came, Failed> {
         match self.resolve.patient(source, tenant, entity).await? {
             Resolved::Patient(patient) => {
-                self.upsert_resolved(source, tenant, entity, &patient).await
+                self.upsert_resolved(source, tenant, entity, &patient)
+                    .await?;
+                Ok(Came::Applied)
             }
-            Resolved::Removed => self.deactivate(source, tenant, entity).await,
+            Resolved::Removed => Ok(Came::Removed),
         }
+    }
+
+    /// Reads whether the source still holds the entity whose removal it told, and applies nothing.
+    ///
+    /// A deletion can be slow to show, and the person can be erased here already, so what is read
+    /// registers nobody. No specification governs this: our own design.
+    async fn still_held(
+        &self,
+        source: &Source,
+        tenant: &Tenant,
+        entity: &str,
+    ) -> Result<Came, Failed> {
+        Ok(match self.resolve.patient(source, tenant, entity).await? {
+            Resolved::Patient(_) => Came::StillHeld,
+            Resolved::Removed => Came::Removed,
+        })
     }
 
     /// Applies the patient an MLLP source's event carries: the tenant is the
@@ -248,32 +266,6 @@ impl Apply {
         }
     }
 
-    /// Tells the identity source the patient is no longer active
-    /// (`Patient.active = false`); an EHR is never deleted.
-    async fn deactivate(
-        &self,
-        source: &Source,
-        tenant: &Tenant,
-        entity: &str,
-    ) -> Result<(), Failed> {
-        let local = local_of(tenant, entity)?;
-        let patient = fhir_types::r4::patient::Patient {
-            identifier: vec![fhir_types::r4::identifier::Identifier {
-                system: Some(tenant.identifier_system.as_str().into()),
-                value: Some(entity.into()),
-                ..fhir_types::r4::identifier::Identifier::default()
-            }],
-            active: Some(false.into()),
-            ..fhir_types::r4::patient::Patient::default()
-        };
-        let place = self.reserve().await?;
-        self.identity
-            .feed(&local, &patient)
-            .await
-            .map_err(|error| fed_failed(&error))?;
-        self.imported(place, source, tenant, entity).await
-    }
-
     /// Asks the pseudonym of `local` and ensures its one EHR, recording a
     /// create.
     async fn ensure_ehr(&self, local: &SourceIdentifier) -> Result<(), Failed> {
@@ -348,7 +340,7 @@ impl Handler for Apply {
     fn apply<'a>(&'a self, source: &'a Source, item: &'a Claimed) -> Attempt<'a> {
         Box::pin(async move {
             if matches!(source.parsed, Document::Mllp(_)) {
-                return self.carried(source, item).await;
+                return self.carried(source, item).await.map(|()| Came::Applied);
             }
             let tenant = source
                 .parsed
@@ -358,10 +350,22 @@ impl Handler for Apply {
                 .ok_or_else(|| refused("tenant-unknown"))?;
             match item.change {
                 Change::Upsert => self.upsert(source, tenant, &item.key.entity).await,
-                Change::Remove => self.deactivate(source, tenant, &item.key.entity).await,
+                Change::Remove if tells_removed(source) => {
+                    self.still_held(source, tenant, &item.key.entity).await
+                }
+                Change::Remove => Ok(Came::Removed),
             }
         })
     }
+}
+
+/// Returns whether `source` says how it answers a read of a patient it holds no more.
+fn tells_removed(source: &Source) -> bool {
+    let Document::Webhook(webhook) = &source.parsed else {
+        return false;
+    };
+    let resolve = webhook.resolve.as_ref();
+    resolve.is_some_and(|resolve| resolve.removed_on.is_some())
 }
 
 /// Returns the failure for good of `reason`.

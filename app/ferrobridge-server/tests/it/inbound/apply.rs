@@ -3,9 +3,10 @@
 
 //! The one inbound handler: an upsert resolves, minimises and feeds the
 //! patient over ITI-104, asks ITI-83 for its pseudonym and ensures exactly
-//! one EHR; a source's merge is forwarded as Resolve Duplicate; a remove only
-//! deactivates the patient at the identity source.
+//! one EHR; a source's merge is forwarded as Resolve Duplicate; a remove changes
+//! nothing at the identity source or in the CDR.
 
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::sync::Arc;
 
@@ -17,7 +18,7 @@ use ferrobridge_server::identity::store::{MemoryStore, Store};
 use ferrobridge_server::inbound::apply::{Apply, Resolve, Resolved, Step};
 use ferrobridge_server::inbound::event::Change;
 use ferrobridge_server::inbound::store::{Claimed, WorkKey};
-use ferrobridge_server::inbound::worker::Handler;
+use ferrobridge_server::inbound::worker::{Came, Handler};
 use ferrobridge_server::sources::Source;
 use ferrobridge_server::sources::document::Tenant;
 use ferrobridge_testkit::containers;
@@ -56,7 +57,7 @@ impl Resolve for Holding {
 
 /// A source that holds its patient no more.
 #[derive(Debug, Default)]
-struct Gone;
+pub(crate) struct Gone;
 
 impl Resolve for Gone {
     fn patient<'a>(&'a self, _: &'a Source, _: &'a Tenant, _: &'a str) -> Step<'a, Resolved> {
@@ -91,7 +92,7 @@ impl Resolve for Merged {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn held(entity: &str) -> Value {
+pub(crate) fn held(entity: &str) -> Value {
     let patient = serde_json::json!({
         "resourceType": "Patient",
         "id": "source-side-id",
@@ -117,12 +118,12 @@ pub(crate) async fn mount_feed(server: &MockServer, status: u16) {
 }
 
 /// The webhook source serving [`TENANT`].
-fn source() -> Source {
+pub(crate) fn source() -> Source {
     Source::fixed(&crate::inbound::store::webhook("ons", &[TENANT], 1)).expect("a legal source")
 }
 
 /// The item of `entity` asking for `change`.
-fn item(entity: &str, change: Change) -> Claimed {
+pub(crate) fn item(entity: &str, change: Change) -> Claimed {
     Claimed {
         key: WorkKey {
             source_id: source().id,
@@ -190,7 +191,7 @@ impl Upstreams {
         clippy::disallowed_types,
         reason = "the test's fixtures and wire assertions are JSON"
     )]
-    async fn fed(&self) -> Result<Vec<(String, serde_json::Value)>, Box<dyn Error>> {
+    pub(crate) async fn fed(&self) -> Result<Vec<(String, serde_json::Value)>, Box<dyn Error>> {
         self.cdr
             .received_requests()
             .await
@@ -424,53 +425,61 @@ async fn two_workers_ensuring_one_patient_at_once_end_with_one_ehr() -> Result<(
     Ok(())
 }
 
+/// `PIXm` 3.1.0 §2:3.104.4.1.1, §2:3.104.4.3.3: a removal is no revision, and a Remove Patient would
+/// hide the number from a later query, so neither is sent.
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
-async fn a_remove_deactivates_the_patient_and_never_touches_an_ehr() -> Result<(), Box<dyn Error>> {
-    let upstreams = Upstreams::start().await;
-    let handler = upstreams.handler(Arc::new(Holding));
-    handler
-        .apply(&source(), &item("local-0001", Change::Remove))
-        .await
-        .map_err(|failed| failed.reason)?;
-    let fed = upstreams.fed().await?;
-    assert_eq!(1, fed.len());
-    assert_eq!(
-        serde_json::json!({
-            "resourceType": "Patient",
-            "identifier": [{"system": LOCAL, "value": "local-0001"}],
-            "active": false
-        }),
-        fed[0].1
-    );
-    assert_eq!(
-        1,
-        upstreams
-            .cdr
-            .received_requests()
-            .await
-            .unwrap_or_default()
-            .len(),
-        "a remove reaches neither the identity source's ITI-83 nor the CDR"
-    );
+async fn a_removal_at_the_source_sends_nothing() -> Result<(), Box<dyn Error>> {
+    let told: Arc<dyn Resolve> = Arc::new(Holding);
+    let found: Arc<dyn Resolve> = Arc::new(Gone);
+    for (resolve, change) in [(told, Change::Remove), (found, Change::Upsert)] {
+        let upstreams = Upstreams::start().await;
+        let handler = upstreams.handler(resolve);
+        let came = handler.apply(&source(), &item("local-0001", change)).await;
+        assert_eq!(Ok(Came::Removed), came);
+        let asked = upstreams.cdr.received_requests().await.unwrap_or_default();
+        assert_eq!(
+            0,
+            asked.len(),
+            "neither the identity source nor the CDR is told"
+        );
+    }
     Ok(())
 }
 
+/// A patient with one number, and one with two: what comes in later under either number finds the
+/// EHR the patient has, and a new feed states the name and the birth date again.
 #[tokio::test]
-async fn an_upsert_of_an_entity_the_source_removed_deactivates_it() -> Result<(), Box<dyn Error>> {
-    let upstreams = Upstreams::start().await;
-    let handler = upstreams.handler(Arc::new(Gone));
-    handler
-        .apply(&source(), &item("local-0001", Change::Upsert))
-        .await
-        .map_err(|failed| failed.reason)?;
-    let fed = upstreams.fed().await?;
-    assert_eq!(1, fed.len());
-    assert_eq!(Some(false), fed[0].1["active"].as_bool());
-    assert_eq!(0, upstreams.count("POST", "/ehr").await);
+async fn what_comes_after_a_removal_finds_the_same_ehr() -> Result<(), Box<dyn Error>> {
+    for later in ["local-0001", "local-0002"] {
+        let upstreams = Upstreams::start().await;
+        let handler = upstreams.handler(Arc::new(Holding));
+        for number in BTreeSet::from(["local-0001", later]) {
+            let first = handler
+                .apply(&source(), &item(number, Change::Upsert))
+                .await;
+            first.map_err(|failed| failed.reason)?;
+        }
+        let person = PersonId::new(DOMAIN, PSEUDONYM)?;
+        let stood = upstreams.store.ehr_of(&person).await?;
+        assert!(stood.is_some(), "the patient has an EHR");
+        let fed = upstreams.fed().await?.len();
+        let removed = handler
+            .apply(&source(), &item("local-0001", Change::Remove))
+            .await;
+        assert_eq!(Ok(Came::Removed), removed);
+        assert_eq!(fed, upstreams.fed().await?.len(), "nothing is fed");
+
+        let again = handler.apply(&source(), &item(later, Change::Upsert)).await;
+        again.map_err(|failed| failed.reason)?;
+        assert_eq!(stood, upstreams.store.ehr_of(&person).await?, "{later}");
+        assert_eq!(1, upstreams.count("POST", "/ehr").await, "{later}: one EHR");
+        let feeds = upstreams.fed().await?;
+        assert_eq!(fed + 1, feeds.len(), "{later}");
+        for (_, patient) in feeds {
+            assert_eq!("Synthetic", patient["name"][0]["family"], "{patient}");
+            assert_eq!("1980-01-01", patient["birthDate"], "{patient}");
+        }
+    }
     Ok(())
 }
 

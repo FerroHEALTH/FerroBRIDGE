@@ -25,6 +25,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 
 use super::{Case, Outcome, record};
+use crate::inbound::intake::{SECRET, signature};
 
 /// The quickstart, whose configurations the hospital runs with.
 const QUICKSTART: &str = include_str!("../../../../../compose.quickstart.yaml");
@@ -49,13 +50,13 @@ pub(super) const PATIENTS: &str = "urn:oid:2.999.1.1";
 const CLIENT: (&str, &str) = ("ferrobridge", "quickstart");
 
 /// How long anything awaited may take.
-const WAIT: Duration = Duration::from_secs(120);
+pub(super) const WAIT: Duration = Duration::from_secs(120);
 
 /// How long a change of a person may take to reach the patient index.
 const PERSON: Duration = Duration::from_secs(20);
 
 /// How often it is asked for.
-const PAUSE: Duration = Duration::from_millis(200);
+pub(super) const PAUSE: Duration = Duration::from_millis(200);
 
 /// The bridge at work, seen from outside it.
 pub(super) struct Hospital {
@@ -151,9 +152,9 @@ pub(super) async fn open_as(
             ),
         ],
     )?;
-    let settings =
-        Config::from_sources(Some(&format!("{USAGE_REPORT_OFF}{text}")), &BTreeMap::new())?
-            .resolve(Process::Server)?;
+    let secrets = tempfile::tempdir()?;
+    let text = with_secrets(&text, secrets.path())?;
+    let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
     let mut hospital = Hospital {
         http: reqwest::Client::builder()
             .timeout(Duration::from_secs(60))
@@ -210,27 +211,15 @@ impl Hospital {
             json!({"sending_application": application, "sending_facility": "EXAMPLE",
                 "source_cidrs": ["127.0.0.1/32"]})
         };
-        let source = json!({"name": "example-hospital", "kind": "mllp", "enabled": true,
-        "document": {
+        let source = json!({
             "routes": [route("ADT"), route("LAB"), route("DOC"), route("VAX")],
             "patient_domains": [PATIENTS],
             "patient_number_system": PATIENTS,
             "facility_identifier_issuer": "urn:oid:2.999.7.1",
             "time_zone": "Europe/Amsterdam",
             "media_types": {"AP^PDF": "application/pdf"},
-        }});
-        let named = self
-            .http
-            .post(format!("{}/operator/sources", self.bridge))
-            .basic_auth("demo", Some("demo"))
-            .header("Ferrobridge-Reason", "the hospital of the ordinary day")
-            .json(&source)
-            .send()
-            .await?;
-        let status = named.status();
-        if status != reqwest::StatusCode::CREATED {
-            return Err(format!("the sender is answered {status}: {}", named.text().await?).into());
-        }
+        });
+        self.source("mllp", source).await?;
         // A sender repeats what is answered AR, as while the tables are read.
         let first = "PID|1||4700001^^^&2.999.1.1&ISO^PI||Eerste^Persoon||19700101|F";
         loop {
@@ -245,6 +234,54 @@ impl Hospital {
         }
         let known = self.new_record().await?.ok_or("the first record")?;
         self.records.insert(String::from("4700001"), known);
+        Ok(())
+    }
+
+    /// Creates the source of `kind` that `document` describes, and returns its id.
+    pub(super) async fn source(
+        &self,
+        kind: &str,
+        document: Value,
+    ) -> Result<String, Box<dyn Error>> {
+        let named = self
+            .http
+            .post(format!("{}/operator/sources", self.bridge))
+            .basic_auth("demo", Some("demo"))
+            .header("Ferrobridge-Reason", "the hospital of the ordinary day")
+            .json(
+                &json!({"name": format!("example-{kind}"), "kind": kind, "enabled": true,
+                "document": document}),
+            )
+            .send()
+            .await?;
+        let status = named.status();
+        let body = named.text().await?;
+        if status != reqwest::StatusCode::CREATED {
+            return Err(format!("the {kind} source is answered {status}: {body}").into());
+        }
+        let source: Value = serde_json::from_str(&body)?;
+        Ok(source["id"]
+            .as_str()
+            .ok_or("the id of the source")?
+            .to_owned())
+    }
+
+    /// Returns what the operator API answers to a `GET` of `path`.
+    pub(super) async fn operator(&self, path: &str) -> Result<Value, Box<dyn Error>> {
+        let request = self.http.get(format!("{}/operator/{path}", self.bridge));
+        let answered = request.basic_auth("demo", Some("demo")).send().await?;
+        Ok(answered.error_for_status()?.json().await?)
+    }
+
+    /// Sends the notification `body` to the webhook source, signed under its secret.
+    pub(super) async fn notified(&self, body: Vec<u8>) -> Result<(), Box<dyn Error>> {
+        let sent = self
+            .http
+            .post(format!("{}/inbound/example-webhook", self.bridge))
+            .header("Content-Type", "application/json")
+            .header("X-Signature-SHA512", signature(&body))
+            .body(body);
+        sent.send().await?.error_for_status()?;
         Ok(())
     }
 
@@ -322,7 +359,7 @@ impl Hospital {
     }
 
     /// Returns the rows of `query`.
-    async fn rows(&self, query: &str) -> Result<Vec<Value>, Box<dyn Error>> {
+    pub(super) async fn rows(&self, query: &str) -> Result<Vec<Value>, Box<dyn Error>> {
         let answered = self
             .http
             .post(format!("{}/query/aql", self.cdr))
@@ -366,7 +403,7 @@ impl Hospital {
 
     /// Returns the person of `pid` as the patient index has them, once it is
     /// `expected` or the time to become so is over.
-    async fn person(&self, pid: &str, expected: &str) -> Result<String, Box<dyn Error>> {
+    pub(super) async fn person(&self, pid: &str, expected: &str) -> Result<String, Box<dyn Error>> {
         self.person_within(pid, expected, PERSON).await
     }
 
@@ -445,6 +482,16 @@ impl Hospital {
             tokio::time::sleep(PAUSE).await;
         }
     }
+}
+
+/// Returns `text` as the configuration of a bridge that reports no usage and reads the secret of a
+/// webhook source in `dir`, where this writes it.
+fn with_secrets(text: &str, dir: &Path) -> Result<String, Box<dyn Error>> {
+    std::fs::write(dir.join("webhook-key"), SECRET)?;
+    let dir = dir.to_str().ok_or("a path in UTF-8")?;
+    Ok(format!(
+        "{USAGE_REPORT_OFF}[secrets]\ndir = {dir:?}\n\n{text}"
+    ))
 }
 
 /// Returns each person of a search as their name, birth date and sex.

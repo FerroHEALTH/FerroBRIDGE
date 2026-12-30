@@ -32,8 +32,20 @@ pub struct Failed {
     pub reason: Cow<'static, str>,
 }
 
+/// What an attempt at a work item came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Came {
+    /// The entity was applied.
+    Applied,
+    /// The source holds the entity no more, so nothing was sent and a person looks at it.
+    Removed,
+    /// The source told a removal and still holds the entity, so nothing was sent and it is read
+    /// again.
+    StillHeld,
+}
+
 /// The future of one attempt.
-pub type Attempt<'a> = Pin<Box<dyn Future<Output = Result<(), Failed>> + Send + 'a>>;
+pub type Attempt<'a> = Pin<Box<dyn Future<Output = Result<Came, Failed>> + Send + 'a>>;
 
 /// What a worker does with a claimed item: resolve the entity and apply it.
 pub trait Handler: std::fmt::Debug + Send + Sync {
@@ -162,20 +174,25 @@ impl Pool {
             .release_slot(source.id, &item.key.tenant, slot, self.holder)
             .await?;
         Ok(match applied {
-            Ok(()) => Returned::Done,
-            Err(failed) => {
-                // NOTE: our own design; a failed random source keeps the whole delay, never a shorter one.
-                let random = crate::retry::random().unwrap_or(u32::MAX);
-                match self.settings.policy.next(
-                    failed.failure,
-                    item.attempts.saturating_add(1),
-                    random,
-                ) {
-                    Next::Retry(delay) => Returned::Retry(delay),
-                    Next::Park => Returned::Park(failed.reason),
-                }
-            }
+            Ok(Came::Applied) => Returned::Done,
+            Ok(Came::Removed) => Returned::Removed,
+            Ok(Came::StillHeld) => match self.next(Failure::Transient, item) {
+                Next::Retry(delay) => Returned::Retry(delay),
+                Next::Park => Returned::StillHeld,
+            },
+            Err(failed) => match self.next(failed.failure, item) {
+                Next::Retry(delay) => Returned::Retry(delay),
+                Next::Park => Returned::Park(failed.reason),
+            },
         })
+    }
+
+    /// Returns what follows this attempt at `item`, which ended in `failure`.
+    fn next(&self, failure: Failure, item: &Claimed) -> Next {
+        // NOTE: our own design; a failed random source keeps the whole delay, never a shorter one.
+        let random = crate::retry::random().unwrap_or(u32::MAX);
+        let attempts = item.attempts.saturating_add(1);
+        self.settings.policy.next(failure, attempts, random)
     }
 
     /// Runs the workers on their own tasks until `stop` reads `true`.

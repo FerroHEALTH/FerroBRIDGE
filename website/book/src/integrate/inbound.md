@@ -85,6 +85,34 @@ applies it through one handler, which feeds the identity source and ensures
 the patient's one EHR. [Inbound sources](inbound-sources.md) describes the
 resolution and the source templates.
 
+When the source removed a patient, the bridge tells the identity source nothing. What was registered stays: the
+number, the name, the birth date and the EHR. A result that comes later still finds the patient. The
+[failures queue](../operate/operator-api.md#get-operatorfailures) asks you to look, as `patient-removed-at-source` in the
+state `needs-decision`. That is no failure: nothing is parked, and no notification of a parked item is sent. Dismiss the entry
+when the removal is right, or retry it to read the source again. A dismissal is for that removal alone: a later
+registration that parks opens the entry again, and so does a removal after the patient was registered again.
+
+A source that declares [`removed_on`](inbound-sources.md#the-resolution) is read when it tells a removal. When it still has the
+patient, the deletion can be slow to show, or the patient is back. The bridge registers nobody on the word of a removal: it
+reads the source again after each wait of [`[inbound]`](../operate/configuration.md#inbound) `backoff`, up to `max_attempts`
+reads (10 in about 17 minutes by default). Then it lists the removal with the words that the source still has the patient. When the
+patient is back, retry the entry, and the bridge registers them. So the removal is listed at the first read that no longer
+finds the patient, or after the last read. A source that does not declare `removed_on` is not read, and its removal is
+listed at once.
+
+When the read of a told removal is refused or gets no answer, the item parks as any other does.
+
+**Before you retry or replay, check that the source still has the same person under this number.** The bridge does not
+compare the person. A number that the source gave to somebody else leads to the EHR of the first person, with the name of
+the second one in the identity source.
+
+When the wrong person was registered, a dismissal repairs nothing: the EHR, what is stored in it and the entry in the
+identity source all stay. Look in the EHR, correct what belongs to somebody else there, and correct the person in the
+identity source.
+
+A removal at the source is no request for erasure. For one, follow
+[An erased patient](../operate/patient-numbers.md#an-erased-patient).
+
 ## Source templates
 
 A source can start from a template shipped under `inbound-templates/`, such

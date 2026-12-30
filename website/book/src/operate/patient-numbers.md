@@ -69,6 +69,10 @@ patient's ([After an undone merge](undone-merge.md)). The CDR erases it with the
 nothing brings it back. End a move that stopped half way with **Move**, never with **Leave
 it here**.
 
+When the source of the patient deletes them too, let it do so first, and wait until the failures queue lists the removal
+([`patient-removed-at-source`](../integrate/inbound.md)) without saying that the source still has the patient. Any other message about the patient that is read while the source
+still has them, such as a change of address, registers them again with a new EHR.
+
 Then erase in this order:
 
 1. The record in the CDR. The bridge hears of it over the

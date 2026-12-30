@@ -235,7 +235,9 @@ async fn applied(
     let handler = upstreams.handler(Arc::new(Holding));
     let handler = handler.with_inbox(Some(inbox.clone()));
     let applied = handler.apply(source, item).await;
-    applied.map_err(|failed| failed.reason.into_owned())
+    applied
+        .map(|_came| ())
+        .map_err(|failed| failed.reason.into_owned())
 }
 
 #[tokio::test]
