@@ -58,7 +58,7 @@ pub struct Turned {
 
 impl Turned {
     /// Creates the element at `path` of the resource at the place `entry` of the Bundle.
-    pub(super) const fn new(entry: Option<usize>, path: String) -> Self {
+    pub(crate) const fn new(entry: Option<usize>, path: String) -> Self {
         Self {
             entry,
             path,

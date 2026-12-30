@@ -24,6 +24,12 @@ const IN_WORDS: &str = "the allergen is stored in words alone: a program that co
 /// What [`Loss::OtherWords`] says.
 const OTHER_WORDS: &str = "the resource has a name of its own, which is stored, and the words of the reference to it say something else: these words, such as a strength, are carried into no structured element of the composition";
 
+/// What [`Loss::StillOrdered`] says.
+const STILL_ORDERED: &str = "this prescription replaces an earlier one, and storing it changes nothing of that one: when the record holds it, it still stands there as an order, so take it back";
+
+/// What [`Loss::InComment`] says.
+const IN_COMMENT: &str = "these words stand in the comment of the order alone, and a program shows each medicine as an order to be carried out: send medicines of which the patient is to take one or the other as separate prescriptions";
+
 /// What [`Loss::FurtherAuthor`] says.
 const FURTHER_AUTHOR: &str = "the composition has one composer, the author who attests the document or else the first person among the authors, and holds this author as a participation with the function `author`";
 
@@ -108,6 +114,8 @@ impl fmt::Display for Loss {
                 "the {about} is stored in words alone: a program that lists what the record holds cannot tell a {about} from the statement that there is none, so send its code"
             ),
             Self::OtherWords => f.write_str(OTHER_WORDS),
+            Self::StillOrdered => f.write_str(STILL_ORDERED),
+            Self::InComment => f.write_str(IN_COMMENT),
             Self::FurtherAuthor => f.write_str(FURTHER_AUTHOR),
             Self::Replaced { ref about } => write!(
                 f,
@@ -126,12 +134,8 @@ impl fmt::Display for Loss {
                 "the update is about something else than the entry was, and sends the {about} that belonged to it: it is stored as sent, so check that it belongs to what is named now"
             ),
             Self::Unseen { ref about } => unseen(f, about),
-            Self::StillHeld { ref about } => write!(
-                f,
-                "the record still holds {about}, which a read does not show, beside what this update changes: check in the application that wrote this that it is still true"
-            ),
-            Self::ChangedResult { is_sent: true } => f.write_str(OBSERVER_OF_BEFORE),
-            Self::ChangedResult { is_sent: false } => f.write_str(WITHOUT_OBSERVER),
+            Self::StillHeld { ref about } => still_held(f, about),
+            Self::ChangedResult { is_sent } => f.write_str(observer(is_sent)),
             Self::DayKept => f.write_str(DAY_KEPT),
             Self::QuoteChanged { ref about } => write!(
                 f,
@@ -145,6 +149,23 @@ impl fmt::Display for Loss {
             } => display_warned(f, (mapping, system, code), &warnings.join("; ")),
         }
     }
+}
+
+/// Returns what [`Loss::ChangedResult`] says of a performer that the update sends, or leaves out.
+const fn observer(is_sent: bool) -> &'static str {
+    if is_sent {
+        OBSERVER_OF_BEFORE
+    } else {
+        WITHOUT_OBSERVER
+    }
+}
+
+/// Writes what [`Loss::StillHeld`] says of `about`.
+fn still_held(f: &mut fmt::Formatter<'_>, about: &str) -> fmt::Result {
+    write!(
+        f,
+        "the record still holds {about}, which a read does not show, beside what this update changes: check in the application that wrote this that it is still true"
+    )
 }
 
 /// Writes what [`Loss::Uncovered`] says of `count` entries of `archetype`.

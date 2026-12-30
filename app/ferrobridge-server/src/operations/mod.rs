@@ -573,6 +573,7 @@ const fn status_of(error: &OperationError) -> StatusCode {
         | OperationError::DuplicateId { .. }
         | OperationError::SeveralSubjects { .. }
         | OperationError::SeveralSubjectResources { .. }
+        | OperationError::Prescription { .. }
         | OperationError::NoReport
         | OperationError::SeveralReports { .. }
         | OperationError::ReportNotHeld { .. }
