@@ -77,7 +77,8 @@ FerroBRIDGE's own design.
 - `removed_on` on the first call reads as the entity removed: nothing is
   sent, and the failures queue asks a person to look
   ([`patient-removed-at-source`](inbound.md)). A source that declares it is
-  also read when it tells a removal, since the patient may be back.
+  also read when it tells a removal. While it still has the patient, nothing is
+  registered and it is read again, and then the queue asks a person.
 - A `5xx`, `429`, `423` or no answer runs the item again. Any other status
   parks it as `source-answered-<status>`, and an answer past the limit or not
   JSON parks it too.

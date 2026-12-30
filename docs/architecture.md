@@ -3035,7 +3035,8 @@ source links `replaced-by` to another of its identifiers is forwarded as a
 Resolve Duplicate Patient (§2:3.104.4.2) and ensures no EHR: the bridge
 decides no merge. A removal at the source sends nothing, the item
 is done, and the failures queue asks a person to look (`needs-decision`, `patient-removed-at-source`). A source
-that declares `removed_on` is read first, since the patient may be back. A revision that states a number alone would take the name and the birth
+that declares `removed_on` is read first. While it still has the patient, the item runs again up to `max_attempts` and is then
+listed the same way: a told removal registers nobody, since the person can be erased here already. A revision that states a number alone would take the name and the birth
 date from the identity source (§2:3.104.4.1.1), and after a Remove Patient no query returns the number
 (§2:3.104.4.3.3), so a late result would not find the EHR. An inbound event
 never deletes an EHR (WGBO, BW 7:454 lid 3). A refused feed parks the item,

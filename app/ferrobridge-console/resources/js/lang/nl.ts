@@ -380,7 +380,7 @@ export const nl: ConsoleMessages = {
         found: (failure: string) => `${failure} · Gevonden nadat twee patiënten weer gescheiden zijn.`,
         foundStep: 'Gevonden',
         removed: {
-            told: (failure: string) => `${failure} · De bron verwijderde deze patiënt.`,
+            told: (failure: string) => `${failure} · De bron meldde de verwijdering van deze patiënt.`,
             fix: 'Wijs het af als de verwijdering klopt. Probeer opnieuw om de bron weer te lezen, zodra je weet dat het nummer nog van dezelfde persoon is.',
             step: 'Gevraagd',
         },

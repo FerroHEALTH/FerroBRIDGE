@@ -149,7 +149,7 @@ test('a composition in the record of another person', async ({ page }) => {
 test('a patient whom the source removed', async ({ page }) => {
     await signIn(page);
     await page.goto('/failures/3115');
-    await expect(page.getByText('The source removed this patient.')).toBeVisible();
+    await expect(page.getByText('The source told the removal of this patient.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Move to the right record' })).toHaveCount(0);
     await capture(page, 'failure-removed-at-source');
