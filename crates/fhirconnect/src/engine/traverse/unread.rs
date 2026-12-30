@@ -10,6 +10,7 @@
 //! [`Loss::Unread`], so the resource never drops content with no trace. No
 //! specification governs the declaration: our own design.
 
+use core::cell::LazyCell;
 use openehr_rm::v1_2::typing::base_name;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -48,9 +49,6 @@ const CONTENT_ATTRIBUTES: &[&str] = &["timing", "expiry_time"];
 /// The FLAT attribute of an element that has no value and says why
 /// (`ELEMENT.null_flavour`).
 const NOT_KNOWN: &str = "_null_flavour";
-
-/// Where a composition names its template.
-const TEMPLATE_ID: &str = "/archetype_details/template_id/value";
 
 /// One instance of a template node: its flat id and the 1-based position of
 /// each repeating node down to it.
@@ -151,11 +149,13 @@ pub(super) fn unread(
     let mut seen: BTreeSet<Instance> = BTreeSet::new();
     // NOTE: the FLAT map keeps its keys in the order `serde_json` gives it, so the order
     // is taken from the template, whose nodes the index holds in template order.
-    let ordinals: BTreeMap<&FlatId, usize> = index
-        .nodes()
-        .enumerate()
-        .map(|(ordinal, node)| (node.flat_id(), ordinal))
-        .collect();
+    // Most reads name nothing, so it is built for the first warning.
+    let ordinals: LazyCell<BTreeMap<&FlatId, usize>> = LazyCell::new(|| {
+        let nodes = index.nodes().enumerate();
+        nodes
+            .map(|(ordinal, node)| (node.flat_id(), ordinal))
+            .collect()
+    });
     let mut warnings = Vec::new();
     for key in flat.keys() {
         let Some(held) = held_instance(key, root.as_deref(), &pinned) else {
@@ -208,14 +208,24 @@ pub(super) fn unread(
     }
     warnings.sort_by(|(left, _), (right, _)| left.cmp(right));
     let mut warnings: Vec<Warning> = warnings.into_iter().map(|(_, warning)| warning).collect();
-    warnings.extend(of_a_later_version(start, index, composition, instance).map_err(refuse(""))?);
-    warnings.extend(of_an_earlier_version(
-        (start, mappings),
-        index,
-        composition,
-        read,
-    ));
+    let stated = template_of(composition).filter(|stated| *stated != index.template_id());
+    if let Some(stated) = stated {
+        let later = of_a_later_version((start, stated), index, composition, instance);
+        warnings.extend(later.map_err(refuse(""))?);
+        warnings.extend(of_an_earlier_version(
+            (start, mappings, stated),
+            index,
+            composition,
+            read,
+        ));
+    }
     Ok(warnings)
+}
+
+/// Returns the template that `composition` names, one member at a time, since every read asks it.
+fn template_of(composition: &CanonicalComposition) -> Option<&str> {
+    let details = composition.value().get("archetype_details")?;
+    details.get("template_id")?.get("value")?.as_str()
 }
 
 /// Returns a warning for the setting of care that `composition` states, when it stands under an
@@ -226,12 +236,11 @@ pub(super) fn unread(
 /// context alone, such as the class of a visit. The mapping does not read that there, so the reader
 /// is told where it stands.
 fn of_an_earlier_version(
-    (start, mappings): (Option<&FlatId>, &[Mapping]),
+    (start, mappings, stated): (Option<&FlatId>, &[Mapping], &str),
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
     read: &Read,
 ) -> Option<Warning> {
-    let stated = composition.value().pointer(TEMPLATE_ID)?.as_str()?;
     if !is_later(index.template_id(), stated) || !composition.states_a_setting() {
         return None;
     }
@@ -273,14 +282,12 @@ fn of_an_earlier_version(
 /// They are those below the entry `start` at `instance`, and each entry or section of the
 /// composition, which no resource of this template gives.
 fn of_a_later_version(
-    start: Option<&FlatId>,
+    (start, stated): (Option<&FlatId>, &str),
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
     instance: &[RmPosition],
 ) -> Result<Vec<Warning>, PathError> {
-    let stated = composition.value().pointer(TEMPLATE_ID);
-    let stated = stated.and_then(|id| id.as_str());
-    if !stated.is_some_and(|stated| is_later(stated, index.template_id())) {
+    if !is_later(stated, index.template_id()) {
         return Ok(Vec::new());
     }
     let entry = match start {
