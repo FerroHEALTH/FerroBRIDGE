@@ -1110,8 +1110,8 @@ The identity source every EHR subject is asked of, when one is configured. Optio
 
 | Key | Type | Default | Environment variable | Description |
 |---|---|---|---|---|
-| `pdqm` | boolean | `false` | `FERROBRIDGE__IDENTITY_SOURCE__PDQM` | Whether a read of a patient asks the identity source (`PDQm`) whether the patient was merged, and names the survivor. |
 | `offers_patient_search` | boolean | `true` | `FERROBRIDGE__IDENTITY_SOURCE__OFFERS_PATIENT_SEARCH` | Whether the identity source offers the patient search of ITI-78. `false` for one that does not: what comes for a patient is then stored without a look at who has the number, so what is sent for one person can be stored with another. |
+| `pdqm` | boolean | `false` | `FERROBRIDGE__IDENTITY_SOURCE__PDQM` | Whether a read of a patient asks the identity source (`PDQm`) whether the patient was merged, and names the survivor. |
 | `pseudonym_domain` | string | `""` | `FERROBRIDGE__IDENTITY_SOURCE__PSEUDONYM_DOMAIN` | The identifier system of the pseudonym every EHR subject is, the ITI-83 `targetSystem`. |
 | `source_domains` | array of string | `[]` | `FERROBRIDGE__IDENTITY_SOURCE__SOURCE_DOMAINS` | The identifier systems a caller of the FHIR facade may name a patient in, in the order a Patient's identifiers are chosen by. An inbound source names its own. |
 
