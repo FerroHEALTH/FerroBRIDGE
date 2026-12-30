@@ -481,7 +481,7 @@ async fn a_merge_older_than_what_was_applied_waits_for_an_operator() -> Result<(
             assert_eq!(Some("old>new"), merges.first().map(String::as_str));
         } else {
             assert!(merges.is_empty(), "{merges:?}");
-            assert!(backlog.parked().await?.is_empty());
+            assert_eq!(0, backlog.parked().await?.len());
         }
     }
     Ok(())
