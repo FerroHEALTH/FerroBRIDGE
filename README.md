@@ -184,9 +184,10 @@ Create the secret files it reads, empty for a lane you leave off:
 
 <!-- tour:secrets -->
 ```sh
-mkdir -p secrets && umask 077
+mkdir -p secrets && chmod 700 secrets
 touch secrets/cdm_url secrets/cdm_password secrets/cdr_password \
   secrets/terminology_password secrets/console_oidc_client_secret
+chmod 644 secrets/*
 ```
 
 Start the bridge and ask for liveness:

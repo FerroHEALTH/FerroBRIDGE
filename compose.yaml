@@ -107,15 +107,18 @@
 # `docker compose up`; compose refuses to start a service whose secret source
 # is missing. A file whose lane is off may be empty, because nothing reads it.
 # The `console` profile reads a fifth, the console's OIDC client secret, and
-# secrets/console.env with its APP_KEY. Never commit them.
+# secrets/console.env with its APP_KEY. Compose mounts each file with the mode
+# it has on your machine and the containers run as uid 65532, so the files are
+# 0644, in a directory only you can open (0700). Never commit them.
 #
-#   mkdir -p secrets
+#   mkdir -p secrets && chmod 700 secrets
 #   printf 'postgresql://ferrobridge:%s@cdm:5432/omop?sslmode=verify-full&sslrootcert=/etc/cdm-ca/ca.pem' "$PASSWORD" > secrets/cdm_url
 #   printf '%s' "$PASSWORD" > secrets/cdm_password
 #   printf '%s' "$CDR_PASSWORD" > secrets/cdr_password
 #   printf '%s' "$TX_PASSWORD" > secrets/terminology_password
 #   printf '%s' "$CLIENT_SECRET" > secrets/console_oidc_client_secret
 #   printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/console.env
+#   chmod 644 secrets/*
 #
 # PORTS. The published port binds the loopback interface by default. A
 # published port is DNAT'd ahead of the host firewall's own chains, so a port
