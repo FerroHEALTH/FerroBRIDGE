@@ -19,6 +19,7 @@ use ferrobridge_operator_api::failures::{
     Answer, Answered, Assign, Failure, Lane, Move, Moved, Note, OutcomeKind, Page, Says, Settle,
     Settled, State,
 };
+use ferrobridge_operator_api::inbound::{NoticeKind, PatientsToLookAt};
 use ferrobridge_operator_api::operator::Listed;
 use ferrobridge_operator_api::operators::Operators;
 use http::{Method, StatusCode};
@@ -51,6 +52,15 @@ pub struct FailuresQuery {
     /// The failures one page holds.
     #[default = 25]
     pub size: u32,
+}
+
+/// The filter of the patients to look at, from the address.
+#[laravel::query]
+#[derive(Debug)]
+pub struct PatientsQuery {
+    /// The one kind to list, as the operator API spells it; every kind that can mean another
+    /// person when absent.
+    pub kind: Option<String>,
 }
 
 /// A retry or a dismissal of the failures an operator selected.
@@ -210,6 +220,30 @@ pub async fn index(
         last_run,
     });
     Ok(inertia::render("Failures/Index", props! { queue => failures }).into_response())
+}
+
+/// `GET /failures/patients`: the registered patients an operator looks at, newest first. A bridge
+/// without an inbound intake draws the page with no list.
+///
+/// # Errors
+/// Fails with `422` for an unknown kind, and with the status of a refused read.
+pub async fn patients(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    request: Request,
+) -> laravel::Result<Response> {
+    let query: PatientsQuery = request.query().await?;
+    let kind = filter_word::<NoticeKind>(query.kind.as_deref())?;
+    let asked: Vec<_> = kind
+        .map(|kind| ("kind", String::from(kind.as_str())))
+        .into_iter()
+        .collect();
+    let patients = bridge
+        .read_kept::<PatientsToLookAt>(&token, &["operator", "patients-to-look-at"], &asked)
+        .await
+        .map_err(|error| refused(&error))?;
+    let page = props! { patients => patients, kind => kind };
+    Ok(inertia::render("Failures/Patients", page).into_response())
 }
 
 /// `GET /failures/{failure}`: one failure with its history, and the mapping

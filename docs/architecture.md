@@ -3251,6 +3251,17 @@ answers for one allergy of one patient that it names an allergen or that it says
 dismissal does not close the entry. That there is none is taken once the CDR no longer holds that allergy,
 since the entry is what reminds a person to delete it.
 
+**Patients to look at.** No specification governs this: our own design. A registration that is applied can
+still say that a number is of another person. PIXm 3.1.0 §2:3.104.4.1.4 leaves the answer to FHIR R4, and FerroPIX
+answers a feed it took with issues of severity `warning`. The registration runs after the sender was answered, so
+the answer cannot carry them. They stand with the work item (`index_notice`, `0031`) by kind and without a value:
+`number` and `link` as long as the newest feed was warned of one, `patient` for a warning that names neither. The
+bridge's own comparison adds `given-name` and `birth-date` when one of the two differs from the index, before the
+feed replaces it; when both differ the item is held. Those three stay until the item goes, since the next event
+changes nothing and nobody may have looked yet. They are a list to look through and no entry of the failures queue:
+newborns are named and names corrected every day, and a number system the index does not know is every patient of
+a source. Two patients who are joined are not compared. The log has the counts of each feed.
+
 **A run's record.** No specification governs the run history: our own design. An
 ETL run is in the run table of the bridge schema before it reads anything, and a
 run that cannot be recorded there does not start, so no run goes on unseen. It is

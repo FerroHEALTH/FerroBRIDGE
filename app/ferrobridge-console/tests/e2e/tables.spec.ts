@@ -10,6 +10,7 @@ const PAGES = [
     '/runs/5b0c2e94-6d5e-4f3a-9a51-2f0f7c1d8e11',
     '/failures',
     '/failures?tab=resolved',
+    '/failures/patients',
     '/connections',
     '/connections/cdr',
     '/connections/change-feed',

@@ -239,12 +239,15 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
             <PageHeader title={t.title} description={t.description} />
             <PageTabs
                 label={t.tabsLabel}
-                tabs={(['open', 'resolved', 'dismissed'] as const).map((each) => ({
-                    title: t.tabs[each],
-                    href: each === 'open' ? '/failures' : `/failures?tab=${each}`,
-                    isActive: each === tab,
-                    count: format.number(counts[each]),
-                }))}
+                tabs={[
+                    ...(['open', 'resolved', 'dismissed'] as const).map((each) => ({
+                        title: t.tabs[each],
+                        href: each === 'open' ? '/failures' : `/failures?tab=${each}`,
+                        isActive: each === tab,
+                        count: format.number(counts[each]),
+                    })),
+                    { title: t.patients.tab, href: '/failures/patients', isActive: false },
+                ]}
             />
             <DataTable
                 caption={t.caption(format.number(queue.total))}

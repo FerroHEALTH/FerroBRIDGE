@@ -292,6 +292,54 @@ export const en = {
             'Records the bridge could not map or deliver, from every lane. Ids and reasons only; content stays in the CDR.',
         tabsLabel: 'Failures by state',
         tabs: { open: 'Open', resolved: 'Resolved', dismissed: 'Dismissed' },
+        patients: {
+            tab: 'Patients',
+            title: 'Patients to look at',
+            description:
+                'Patients the bridge registered, of whom the patient index or the bridge says that something changed. Nothing failed.',
+            caption: (count: string) => `${count} patients, the newest first`,
+            patient: 'Patient',
+            why: 'Why',
+            source: 'Source',
+            seenAt: 'Seen',
+            kinds: {
+                'given-name': 'Another given name',
+                'birth-date': 'Another birth date',
+                patient: 'The index warned about the patient',
+                number: 'Not found by a number',
+                link: 'A link is not kept',
+            },
+            meaning: {
+                another: {
+                    title: 'The number can be of another person',
+                    todo: 'Often it is normal: a newborn is named, or a birth date is corrected. It can also mean that a number was mistyped or given to somebody else. Compare the patient at the source with the patient index. When they are two persons, correct the number at the source, and then the first patient in the index. Look in the EHR for what belongs to the other.',
+                },
+                'given-name': {
+                    title: 'The source sent another given name than the index had',
+                    todo: 'A newborn who is named is normal. When it is another person, correct the number at the source, and then the first patient in the index. Look in the EHR for what belongs to the other.',
+                },
+                'birth-date': {
+                    title: 'The source sent another birth date than the index had',
+                    todo: 'A corrected birth date is normal. When it is another person, correct the number at the source, and then the first patient in the index. Look in the EHR for what belongs to the other.',
+                },
+                patient: {
+                    title: 'The index took the patient and warned about the whole of them',
+                    todo: 'The index says that a given name or a birth year changed or was left out, or that it no longer holds a number. Open the patient in the index and compare them with the source.',
+                },
+                number: {
+                    title: 'The index does not find these patients by one of the numbers the source sent',
+                    todo: 'The patient is found by the number of the source itself. When this is so for most patients of a source, the index does not know the system of the other number: add it there as a domain, or leave the number out at the source.',
+                },
+                link: {
+                    title: 'The index does not keep a link the source sent',
+                    todo: 'A link says that two records are of one patient. When they are, join the two patients in the index.',
+                },
+            },
+            ofSource: (source: string, count: string) => `${source}: ${count}`,
+            none: 'No patient to look at.',
+            off: 'No inbound intake',
+            offLine: 'This bridge takes no patients from a source: [inbound] is not on.',
+        },
         caption: (count: string) => `${count} failures`,
         failure: 'Failure',
         lane: 'Lane',

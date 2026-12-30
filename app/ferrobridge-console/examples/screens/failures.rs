@@ -9,6 +9,9 @@ use ferrobridge_operator_api::failures::{
     Answer, Answered, Asked, Entry, EntryKind, Failure, FailureSummary, Outcome, OutcomeKind, Page,
     Place, Says, Settled,
 };
+use ferrobridge_operator_api::inbound::{
+    NoticeCount, NoticeKind, NoticedPatient, PatientsToLookAt,
+};
 use ferrobridge_operator_api::operators::{Operator, Operators};
 use wiremock::matchers::{method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
@@ -544,8 +547,94 @@ impl Respond for EveryOneDone {
     }
 }
 
+/// The patients to look at of `kinds`, over the counts of every kind.
+fn to_look_at(patients: &[(&str, &str, &[NoticeKind], &str)]) -> PatientsToLookAt {
+    let counts = [
+        ("northhosp-adt", NoticeKind::GivenName, 7),
+        ("northhosp-adt", NoticeKind::BirthDate, 3),
+        ("northhosp-adt", NoticeKind::Patient, 6),
+        ("northhosp-adt", NoticeKind::Number, 41_872),
+        ("ons-homecare", NoticeKind::GivenName, 1),
+    ];
+    PatientsToLookAt {
+        counts: counts
+            .map(|(source, kind, patients)| NoticeCount {
+                source: source.to_owned(),
+                kind,
+                patients,
+            })
+            .to_vec(),
+        patients: patients
+            .iter()
+            .map(|(source, entity, kinds, seen_at)| NoticedPatient {
+                source: (*source).to_owned(),
+                tenant: if source.starts_with("ons") {
+                    String::from("homecare-north")
+                } else {
+                    String::from("urn:oid:2.999.1.4.1")
+                },
+                entity: (*entity).to_owned(),
+                kinds: kinds.to_vec(),
+                seen_at: (*seen_at).to_owned(),
+            })
+            .collect(),
+    }
+}
+
+/// Mounts the patients to look at on `bridge`: those who can be another person, and those the
+/// index does not find by a number.
+async fn mount_patients(bridge: &MockServer) {
+    let another = to_look_at(&[
+        (
+            "northhosp-adt",
+            "SYN-0048213",
+            &[NoticeKind::GivenName, NoticeKind::Patient],
+            "2026-12-08T08:41:12Z",
+        ),
+        (
+            "northhosp-adt",
+            "SYN-0047790",
+            &[NoticeKind::BirthDate],
+            "2026-12-08T07:15:40Z",
+        ),
+        (
+            "ons-homecare",
+            "310442",
+            &[NoticeKind::GivenName],
+            "2026-12-07T16:02:09Z",
+        ),
+    ]);
+    let numbers = to_look_at(&[
+        (
+            "northhosp-adt",
+            "SYN-0048213",
+            &[NoticeKind::Number],
+            "2026-12-08T08:41:12Z",
+        ),
+        (
+            "northhosp-adt",
+            "SYN-0048212",
+            &[NoticeKind::Number],
+            "2026-12-08T08:40:57Z",
+        ),
+    ]);
+    Mock::given(method("GET"))
+        .and(path("/operator/patients-to-look-at"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(another))
+        .mount(bridge)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/patients-to-look-at"))
+        .and(query_param("kind", "number"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(numbers))
+        .with_priority(1)
+        .mount(bridge)
+        .await;
+}
+
 /// Mounts the failures queue on `bridge`: each tab, the newest failure and its writes.
 pub(super) async fn mount(bridge: &MockServer) {
+    mount_patients(bridge).await;
     Mock::given(method("GET"))
         .and(path("/operator/failures"))
         .respond_with(ResponseTemplate::new(200).set_body_json(tab(&OPEN)))
