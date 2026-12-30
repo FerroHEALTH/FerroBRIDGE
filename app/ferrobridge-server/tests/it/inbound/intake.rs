@@ -27,10 +27,10 @@ use super::store::{create, replica, sources, webhook};
 use crate::support;
 
 /// The connector secret the source's key file holds.
-const SECRET: &[u8] = b"synthetic-connector-secret";
+pub(crate) const SECRET: &[u8] = b"synthetic-connector-secret";
 
 /// The lowercase hex HMAC-SHA-512 of `body` under [`SECRET`].
-fn signature(body: &[u8]) -> String {
+pub(crate) fn signature(body: &[u8]) -> String {
     let tag = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA512, SECRET), body);
     tag.as_ref().iter().fold(String::new(), |mut text, byte| {
         write!(text, "{byte:02x}").expect("writing to a string");

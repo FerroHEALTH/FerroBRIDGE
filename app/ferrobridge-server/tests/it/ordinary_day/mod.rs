@@ -16,6 +16,7 @@ mod differs;
 mod expected;
 mod hospital;
 mod record;
+mod removed;
 
 use std::error::Error;
 use std::fmt::Write as _;

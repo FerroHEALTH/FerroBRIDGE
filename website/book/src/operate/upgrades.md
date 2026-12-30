@@ -92,6 +92,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   refuses it.
 - [Stop every older replica](#stop-every-older-replica-0050): 0.0.50 is not rolled out one replica at a time. Begin
   here.
+- [Patients removed at the source](#patients-removed-at-the-source-0050): up to 0.0.49 they lost their name, birth
+  date, sex, other numbers such as the BSN, and date of death in the identity source. Look at those who died first.
 - [Records under an earlier template](#records-under-an-earlier-template-0049): 0.0.49 reads them by their
   id again, and needs FerroEHR 6.0.0-rc19 to correct laboratory reports from before 0.0.48.
 - [Stop every older replica](#stop-every-older-replica-0049): every step to 0.0.49 in order, and what to look at in
@@ -157,6 +159,37 @@ From an earlier release than 0.0.49, do [every step to 0.0.49](#stop-every-older
 **To go back,** stop every replica of 0.0.50, restore the backup of the state store and start 0.0.49. Without the backup
 0.0.49 cannot read the letters that 0.0.50 wrote. What 0.0.50 stored in the CDR stays there. The backup holds everybody
 who was erased since, so [forget them again](patient-numbers.md#after-a-restore).
+
+### Patients removed at the source (0.0.50)
+
+This is about webhook sources, such as Nedap Ons. When the source removed a patient, 0.0.49 and earlier fed the
+identity source a `Patient` with the number and `active` false alone. That replaced what the source had said before, so
+the name, the birth date and the sex are no longer in that record. The feed left out everything else that the bridge
+sends of a patient as well: every other number, such as the BSN, the death with its date, and the multiple birth. The EHR
+was not touched. 0.0.50 feeds nothing, and
+the failures queue asks you to look, as `patient-removed-at-source` in the state `needs-decision`.
+
+To find the patients, ask the state store before you upgrade:
+
+```sql
+SELECT source_id, tenant, entity_key, updated_at FROM inbound_work WHERE change = 'remove' AND state = 'done';
+```
+
+After the upgrade this names the removals of 0.0.50 as well, which cost no name. It leaves out a patient whose removal
+the bridge saw when it read the source again after an update. In the identity
+source, look for records of the source without a name.
+
+**Look at the patients who have died first.** Without the death, the identity source can show them as alive.
+
+Then look for a second record of each person. Without the BSN or another number they share, the identity source may not
+have recognised somebody who was registered again under a new number, and that person can have a second EHR.
+
+To repair one, first check that the source still has the same person under the number. Then feed the patient again:
+
+- The source has the patient again: [replay the entity](operator-api.md#post-operatorsourcesidreplay). 0.0.50 reads the source and feeds
+  all the source has of the patient that the bridge sends. 0.0.49 did not read it after a removal, so replay after the upgrade.
+- The source does not: let the source, or who manages the identity source, register the patient under the same number
+  with what the source still holds: the name, the birth date, the sex, the other numbers, the death and the multiple birth. The bridge keeps no copy of it.
 
 ### Records under an earlier template (0.0.49)
 
