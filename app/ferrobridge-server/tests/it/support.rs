@@ -262,11 +262,15 @@ pub(crate) async fn is_told_how_far_entries_came(
     };
     store.record_consumed(&bound, &consumed).await?;
     let entries = [new, sent, bound];
-    assert_eq!(of(false, false), store.delivered(&[]).await?);
-    assert_eq!(of(false, false), store.delivered(&entries[..1]).await?);
-    assert_eq!(of(false, true), store.delivered(&entries[..2]).await?);
-    assert_eq!(of(true, false), store.delivered(&entries[2..]).await?);
-    assert_eq!(of(true, true), store.delivered(&entries).await?);
+    for (entries, delivered, told) in [
+        (&entries[..0], of(false, false), "no entry"),
+        (&entries[..1], of(false, false), "one that never came"),
+        (&entries[..2], of(false, true), "one that is not finished"),
+        (&entries[2..], of(true, false), "one that is bound"),
+        (&entries[..], of(true, true), "one of each"),
+    ] {
+        assert_eq!(delivered, store.delivered(entries).await?, "{told}");
+    }
     Ok(())
 }
 
