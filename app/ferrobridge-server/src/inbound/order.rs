@@ -12,9 +12,8 @@
 use ferrobridge_operator_api::failures::Lane;
 use uuid::Uuid;
 
-use super::bodies::Body;
-use super::bodies::{body_context, clear_bodies};
-use super::question::{answered, joining};
+use super::bodies::{Body, body_context, clear_bodies};
+use super::question::{answered, joining, out_of_doubt};
 use super::store::{BodyError, Claimed, InboxStore, WorkKey};
 use crate::failures::same_patient::NUMBER_OF_ANOTHER_PERSON;
 use crate::store::claim::millis;
@@ -115,18 +114,31 @@ impl InboxStore {
         Ok(held.rows_affected() > 0)
     }
 
-    /// Whether an operator is asked whose the number of the item `key` is, and did not answer yet.
+    /// Whether a person has to say whose the number of the item `key` is before `event` is applied,
+    /// which does not say so itself: an operator is asked and did not answer yet, or dismissed the
+    /// question after the bridge received the event, and no update was applied since.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the query fails.
-    pub(super) async fn is_asked_about(&self, key: &WorkKey) -> Result<bool, sqlx::Error> {
+    pub(super) async fn is_asked_about(
+        &self,
+        key: &WorkKey,
+        event: Option<Uuid>,
+    ) -> Result<bool, sqlx::Error> {
         sqlx::query_scalar(
             "SELECT EXISTS (SELECT FROM failure WHERE lane = $1 AND record_key = $2 \
-               AND reason_code = $3 AND state NOT IN ('resolved', 'dismissed'))",
+               AND reason_code = $3 AND state NOT IN ('resolved', 'dismissed')) \
+             OR EXISTS (SELECT FROM inbound_work w JOIN inbound_event e ON e.id = $7 \
+               WHERE w.source_id = $4 AND w.tenant = $5 AND w.entity_key = $6 \
+                 AND w.is_in_doubt AND e.received_at < w.question_dismissed_at)",
         )
         .bind(crate::failures::lane_name(Lane::Inbound))
         .bind(crate::failures::inbound_key(key))
         .bind(NUMBER_OF_ANOTHER_PERSON)
+        .bind(key.source_id)
+        .bind(&key.tenant)
+        .bind(&key.entity)
+        .bind(event)
         .fetch_one(self.pool())
         .await
     }
@@ -174,12 +186,21 @@ impl InboxStore {
     /// one of the same patient waits, so that no later attempt applies them again. What was asked
     /// about it is answered, and a decision of an operator covers nothing that came later.
     ///
+    /// `is_update` says that it is no merge, so that it says who has the number.
+    ///
     /// # Errors
     /// Returns [`sqlx::Error`] when a statement fails.
-    pub(super) async fn passed(&self, key: &WorkKey, event: Uuid) -> Result<(), sqlx::Error> {
+    pub(super) async fn passed(
+        &self,
+        key: &WorkKey,
+        (event, is_update): (Uuid, bool),
+    ) -> Result<(), sqlx::Error> {
         let mut tx = self.begin().await?;
-        clear_bodies(&mut tx, key, Some(event)).await?;
         answered(&mut tx, key, true).await?;
+        clear_bodies(&mut tx, key, Some(event)).await?;
+        if is_update {
+            out_of_doubt(&mut tx, key).await?;
+        }
         let failure = crate::failures::inbound_key(key);
         crate::failures::resolved(&mut tx, Lane::Inbound, &[failure], "applied").await?;
         tx.commit().await
@@ -208,12 +229,13 @@ impl InboxStore {
         (refused, through): (Uuid, &[Uuid]),
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.begin().await?;
+        answered(&mut tx, key, true).await?;
+        out_of_doubt(&mut tx, key).await?;
         clear_bodies(&mut tx, key, Some(refused)).await?;
         sqlx::query("UPDATE inbound_event SET body = NULL, body_key_id = NULL WHERE id = ANY($1)")
             .bind(through)
             .execute(&mut *tx)
             .await?;
-        answered(&mut tx, key, true).await?;
         let failure = crate::failures::inbound_key(key);
         crate::failures::resolved(&mut tx, Lane::Inbound, &[failure], CORRECTED).await?;
         tx.commit().await

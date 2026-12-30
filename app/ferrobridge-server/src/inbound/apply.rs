@@ -235,7 +235,10 @@ impl Apply {
             self.hold_on(item).await?;
             let stored = match applied {
                 Ok(()) if told.is_empty() => Ok(()),
-                Ok(()) => inbox.passed(&item.key, one.event).await,
+                Ok(()) => {
+                    let is_update = !is_merge(&next.patient);
+                    inbox.passed(&item.key, (one.event, is_update)).await
+                }
                 Err(why) => {
                     if let Some(again) = again.take() {
                         inbox
@@ -329,7 +332,9 @@ impl Apply {
             self.is_survivor(survivor, &named).await?;
         }
         let key = &item.key;
-        let differs = self.is_the_holder(key, &local, &patient).await?;
+        let differs = self
+            .is_the_holder((key, event.or(item.event)), &local, &patient)
+            .await?;
         // Before the feed, since a second attempt finds the new one in the index. Two patients who
         // are joined can well be named otherwise.
         if let (Some(kind), Some(inbox), None) = (differs, self.inbox.as_ref(), &survivor) {
@@ -404,8 +409,8 @@ impl Apply {
     /// while something about either of them that came before it is still on its way, and has it wait
     /// for the answer while a person is asked whose one of the numbers is.
     ///
-    /// When the last message about `survivor` was refused or dismissed, only a merge that says in
-    /// full whom it takes the survivor for, `named`, goes on, since that is compared.
+    /// When a message about `survivor` was refused, or dismissed since the merge came, only a merge
+    /// that says in full whom it takes the survivor for, `named`, goes on, since that is compared.
     async fn in_turn(
         &self,
         item: &Claimed,
@@ -419,6 +424,7 @@ impl Apply {
             .turn(Merge {
                 item: &item.key,
                 event,
+                received: event.or(item.event),
                 system: survivor.system(),
                 survivor: survivor.value().expose_secret(),
             })
@@ -457,10 +463,11 @@ impl Apply {
     /// Fails the item `key` when `patient` is another person than the one who has the number
     /// `local`, before the index replaces the one by the other, but when an operator said that they
     /// are the same. Returns which of the two differs when one does. While an operator is asked
-    /// whose the number is, a patient without a name or a birth date answers nothing.
+    /// whose the number is, or once that was dismissed after `event` came, a patient without a name
+    /// or a birth date answers nothing.
     async fn is_the_holder(
         &self,
-        key: &WorkKey,
+        (key, event): (&WorkKey, Option<Uuid>),
         local: &SourceIdentifier,
         patient: &fhir_types::r4::patient::Patient,
     ) -> Result<Option<NoticeKind>, Failed> {
@@ -470,7 +477,7 @@ impl Apply {
                 .identity
                 .holder_compared(local, &stated, &OnBehalfOf::System);
             held_by(compared.await)?.compared
-        } else if self.is_asked_about(key).await? {
+        } else if self.is_asked_about(key, event).await? {
             Compared::Another
         } else {
             Compared::Same
@@ -485,12 +492,13 @@ impl Apply {
         }
     }
 
-    /// Whether an operator is asked whose the number of the item `key` is.
-    async fn is_asked_about(&self, key: &WorkKey) -> Result<bool, Failed> {
+    /// Whether an operator is asked whose the number of the item `key` is, or dismissed that after `event`
+    /// came.
+    async fn is_asked_about(&self, key: &WorkKey, event: Option<Uuid>) -> Result<bool, Failed> {
         let Some(inbox) = self.inbox.as_ref() else {
             return Ok(false);
         };
-        let asked = inbox.is_asked_about(key).await;
+        let asked = inbox.is_asked_about(key, event).await;
         asked.map_err(|_unread| unavailable())
     }
 

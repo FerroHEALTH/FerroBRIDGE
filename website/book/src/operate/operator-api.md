@@ -384,7 +384,7 @@ given, so both answer `not-readable`. The answer names what became of
 each failure (`done`, `unknown`, `closed` for one already resolved or dismissed,
 `sender-resends`, `not-readable`, `report-not-reached` or `report-changed` for a dismissed HL7 v2 result whose report
 still says that it is in dispute, `merge-stays` for a dismissed patient event with a merge behind it, which stays open for a decision about the
-merge, and for one with a merge in it that was retried together with others, which only a retry of its own applies, or `needs-decision` for one of the lane
+merge, and for one with an HL7 v2 merge in it that was retried together with others, which only a retry of its own applies, or `needs-decision` for one of the lane
 `patient-record`, which a person moves or dismisses) and the started `run`. A
 missing reason answers `400`
 ([`reason-required`](problems.md#reason-required)).

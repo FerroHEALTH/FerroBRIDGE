@@ -10,13 +10,13 @@
 - **Nobody is merged into a number that is in question.** A merge waits while an operator is asked whose one of its two numbers is,
   and the correction starts it. It is parked when the patient index has another person under the number it goes into than the merge
   names (`merge-into-another-person`). The entry of a merge shows both numbers and what a retry does, and a retry of several entries leaves
-  a merge where it is (#3813).
+  an HL7 v2 merge where it is (#3813).
 - **An update that is older than what the bridge has of the patient is no longer left out without a word.** The sender reads a
   warning at EVN-2, or MSH-7 (#3813).
-- **A replica whose lease ran out during a slow call applies nothing more,** so no older message of a patient is applied after a newer
-  one (#3813).
+- **A replica whose lease ran out during a slow call feeds nothing more** of that patient once another replica took it over (#3813).
 - **A discard drops one message and no merge.** The entry says how many messages wait behind it and how many are merges, and a merge
-  stays listed on its own after the discard. A message that is refused after a discard about the same patient is listed again: it was
+  stays listed on its own after the discard. When the discarded message asked whose a number is, a waiting message that leaves out the given
+  name or the birth date is asked about, and a waiting merge into that number that names nobody is listed. A message that is refused after a discard about the same patient is listed again: it was
   parked and nobody was told (#3813).
 - **The bridge refuses to start when `timeout` of `[identity_source]` `endpoint` is as long as `lease` of `[inbound]` or longer.** The shipped
   values are 10 seconds and 1 minute. A replica that lost a patient to another one could otherwise still send what is old by then (#3813).

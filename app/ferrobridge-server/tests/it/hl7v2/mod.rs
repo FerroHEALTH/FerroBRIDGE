@@ -831,6 +831,7 @@ mod backlog;
 mod certificate;
 mod clinician;
 mod correction_record;
+mod dismissed;
 mod disposition;
 mod documents;
 mod domains;

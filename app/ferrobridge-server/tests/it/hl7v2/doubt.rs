@@ -26,16 +26,16 @@ use crate::inbound::store::settings;
 use crate::support::mount_holder;
 
 /// Who has the number in the index.
-const HOLDER: (&str, &str) = ("Anna", "1992-03-04");
+pub(super) const HOLDER: (&str, &str) = ("Anna", "1992-03-04");
 
 /// Somebody else, with a name and a birth date.
-const BRAM: (&str, &str) = ("Bram", "19850615");
+pub(super) const BRAM: (&str, &str) = ("Bram", "19850615");
 
 /// The same person with the birth date put right.
-const CORRECTED: (&str, &str) = ("Bram", "19920304");
+pub(super) const CORRECTED: (&str, &str) = ("Bram", "19920304");
 
 /// The entry `number` waits under, with its reason.
-fn waits(number: &str, reason: &str) -> (String, String) {
+pub(super) fn waits(number: &str, reason: &str) -> (String, String) {
     (number.to_owned(), reason.to_owned())
 }
 

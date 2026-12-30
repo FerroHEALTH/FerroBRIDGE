@@ -28,6 +28,8 @@ pub(super) struct Merge<'a> {
     pub(super) item: &'a WorkKey,
     /// The event that says it, `None` for a source whose event carries no record.
     pub(super) event: Option<Uuid>,
+    /// The event it was received with, of any source, `None` when the bridge asked by itself.
+    pub(super) received: Option<Uuid>,
     /// The identifier system of both patients.
     pub(super) system: &'a str,
     /// The number of the patient that goes on.
@@ -39,7 +41,8 @@ pub(super) struct Merge<'a> {
 pub(super) enum Turn {
     /// Nothing that came before it is open.
     Now,
-    /// The last message about the number it goes into was dismissed.
+    /// The last message about the number it goes into was dismissed, or since the merge came the
+    /// question whose that number is, whatever was applied after it.
     Dismissed,
     /// The last message about the number it goes into was refused, and not since it is of somebody
     /// else. `is_cleared` says that its record is gone.
@@ -138,7 +141,15 @@ impl InboxStore {
              JOIN inbound_work w USING (source_id, tenant, entity_key) \
              JOIN inbound_source s ON s.id = w.source_id \
              WHERE e.tenant = $5 AND e.survivor = $3 AND e.id < $4 AND s.enabled \
-               AND w.state IN ('pending', 'running')",
+               AND w.state IN ('pending', 'running') \
+             UNION ALL \
+             SELECT 'discarded', NULL, true, NULL, false, true FROM inbound_event said \
+             JOIN inbound_work m ON m.source_id = $1 AND m.tenant = $2 AND m.entity_key = $3 \
+             JOIN inbound_work w ON w.entity_key = $6 \
+               AND w.question_dismissed_at > said.received_at \
+               AND w.question_dismissed_at > COALESCE(m.settled_at, '-infinity') \
+             WHERE said.id = $7 AND (w.tenant = $5 OR EXISTS (SELECT FROM inbound_tenant t \
+               WHERE t.source_id = w.source_id AND t.tenant = w.tenant AND t.identifier_system = $5))",
         )
         .bind(merge.item.source_id)
         .bind(&merge.item.tenant)
@@ -146,18 +157,22 @@ impl InboxStore {
         .bind(merge.event)
         .bind(merge.system)
         .bind(merge.survivor)
+        .bind(merge.received)
         .fetch_all(self.pool())
         .await?;
         Ok(open.iter().map(Open::turn).max().unwrap_or(Turn::Now))
     }
 }
 
-/// Has the merges that wait for an answer about a number look again, now that the item `key` is
-/// applied or settled.
+/// Has the merges that wait for an answer look again, now that the item `key` is applied or settled:
+/// those about its number, and those about a number it is merged into.
+///
+/// A merge of a source whose event carries no record is known by the number that ends alone, so
+/// what is said of the other one it finds when it looks by itself ([`LOOKS_AGAIN`]).
 ///
 /// `is_applied` says that the item was applied. When a person was asked about it, that is the
 /// correction, and a merge into its number goes on that was refused or listed meanwhile. It runs
-/// before the entry of `key` is closed.
+/// before the entry of `key` is closed and before its events are cleared.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when a statement fails.
@@ -167,16 +182,30 @@ pub(super) async fn answered(
     is_applied: bool,
 ) -> Result<(), sqlx::Error> {
     let woken: Vec<Uuid> = sqlx::query_scalar(
-        "WITH freed AS ( \
-           SELECT source_id, tenant, entity_key FROM inbound_work \
-           WHERE state = 'pending' AND park_reason = 'merge-number-in-question' \
+        "WITH named AS (SELECT $2::text AS system UNION SELECT t.identifier_system \
+             FROM inbound_tenant t WHERE t.source_id = $1 AND t.tenant = $2), \
+         about AS (SELECT $3::text AS number UNION SELECT e.survivor FROM inbound_event e \
+             WHERE e.source_id = $1 AND e.tenant = $2 AND e.entity_key = $3 \
+               AND e.body IS NOT NULL AND e.survivor IS NOT NULL), \
+         freed AS ( \
+           SELECT w.source_id, w.tenant, w.entity_key FROM about \
+           JOIN inbound_work w ON w.entity_key = about.number \
+           WHERE w.state = 'pending' AND w.park_reason = 'merge-number-in-question' \
+             AND (w.tenant IN (SELECT system FROM named) \
+               OR EXISTS (SELECT FROM inbound_tenant t JOIN named ON t.identifier_system = named.system \
+                 WHERE t.source_id = w.source_id AND t.tenant = w.tenant)) \
          UNION \
-           SELECT e.source_id, e.tenant, e.entity_key FROM inbound_event e \
+           SELECT e.source_id, e.tenant, e.entity_key FROM named CROSS JOIN about \
+           JOIN inbound_event e ON e.tenant = named.system AND e.survivor = about.number \
            JOIN inbound_work w USING (source_id, tenant, entity_key) \
-           WHERE $4 AND e.survivor = $3 AND e.body IS NOT NULL AND w.state = 'parked' \
+           WHERE e.body IS NOT NULL AND w.state = 'pending' \
+             AND w.park_reason = 'merge-number-in-question' \
+         UNION \
+           SELECT e.source_id, e.tenant, e.entity_key FROM named \
+           JOIN inbound_event e ON e.tenant = named.system AND e.survivor = $3 \
+           JOIN inbound_work w USING (source_id, tenant, entity_key) \
+           WHERE $4 AND e.body IS NOT NULL AND w.state = 'parked' \
              AND w.park_reason IN ('feed-refused', 'merge-number-in-question') \
-             AND e.tenant IN (SELECT $2::text UNION SELECT t.identifier_system FROM inbound_tenant t \
-               WHERE t.source_id = $1 AND t.tenant = $2) \
              AND NOT EXISTS (SELECT FROM inbound_event o WHERE o.source_id = e.source_id \
                AND o.tenant = e.tenant AND o.entity_key = e.entity_key \
                AND o.body IS NOT NULL AND o.id < e.id) \
@@ -203,6 +232,26 @@ pub(super) async fn answered(
     for source in std::collections::BTreeSet::from_iter(woken) {
         INBOUND.notify(tx, &source.to_string()).await?;
     }
+    Ok(())
+}
+
+/// Notes that an update of the item `key` was applied, so that it is known again who has its number.
+///
+/// # Errors
+/// Returns [`sqlx::Error`] when the statement fails.
+pub(super) async fn out_of_doubt(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    key: &WorkKey,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE inbound_work SET is_in_doubt = false \
+         WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND is_in_doubt",
+    )
+    .bind(key.source_id)
+    .bind(&key.tenant)
+    .bind(&key.entity)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 

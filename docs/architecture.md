@@ -3062,10 +3062,11 @@ that ends, which the event names beside its sealed body (`survivor`). After the
 last attempt it is parked as `merge-awaits-registration` (#3813). While an
 operator is asked whose one of the numbers is, the merge waits with no attempt taken and no entry of its own, and what answers
 the question wakes it in the same transaction (`inbound::question`). It is parked as `merge-number-in-question` only when the
-message in question is cleared, and as `merge-behind-discarded` when it is discarded and the merge names nobody. The sealed body
+message in question is cleared, and as `merge-behind-discarded` when it is discarded after the merge came and the merge names nobody, whatever was applied about
+the number since (`question_dismissed_at`). An applied or settled item wakes the merges about its own number and about the number it was merged into. The sealed body
 holds the name and the birth date the message states of the survivor (PID-5, PID-7), and these are compared with who has that number
 (ITI-78): another person, or another name or birth date when it states that alone, parks it as `merge-into-another-person`. Before each event is fed the
-worker holds its item for another lease, and stops when another replica took the item since. An item that is
+worker holds its item for another lease, and stops when another replica took the item since. A process that stands still for a whole lease between the two can still send one old event late. An item that is
 due keeps its place in the queue when more is said of its patient; a merge goes to
 the end, behind the registrations it needs. The body is cleared once its event is
 applied and a later one waits, in the transaction that marks the item done, when an operator
@@ -3078,7 +3079,9 @@ no older state of its patient, so it keeps its body and its item is parked as
 has it applied or drops it (#3816). A refused update holds what waits behind it, but for a later
 update of the same person that states a given name and a birth date where the refused one did, also when its stamp is older than what waits behind that one: that one corrects it, so it is applied in its place and the rest
 follows in order. A discard drops the refused event alone; a merge behind it is parked on its own
-as `merge-behind-discarded`, since the number can be somebody else's (#3813).
+as `merge-behind-discarded`, since the number can be somebody else's (#3813). When the discarded event asked whose the number is, an
+update the bridge had received by then that leaves out the given name or the birth date is refused under the same question, until an update
+of the number is applied (`is_in_doubt`).
 An A02, A03, A11, A12 or A13 enters the intake when PID-29 or PID-30 says anything
 of a death, and so does an A13 that cancels the discharge which alone stated it. A
 row for each patient number (`placed`, kind `death`) keeps every statement that

@@ -334,7 +334,7 @@ const HELD_MERGE: Fixture = (
     "4711010",
     None,
     "merge-number-in-question",
-    "one of the two numbers of this merge has an entry of its own in this queue, so it is not certain whose number it is. Settle that entry first. This merge goes on by itself once a message about that number is applied. Retry this to put the two patients together when none comes, or dismiss it to leave them apart",
+    "one of the two numbers of this merge has an entry of its own in this queue, so it is not certain whose number it is. This merge goes on by itself once a message about that number is applied. When none comes, dismiss that entry first, then retry this to put the two patients together: before that a retry only has it wait again. Dismiss this to leave them apart",
     "2026-12-18T09:00:00Z",
     "2026-12-18T09:00:00Z",
     1,
