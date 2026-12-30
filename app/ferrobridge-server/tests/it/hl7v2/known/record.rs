@@ -301,6 +301,19 @@ impl Record {
         Ok(())
     }
 
+    /// Deletes the composition of `version` in the EHR `ehr` by hand.
+    pub(super) async fn delete(&self, ehr: &str, version: &str) -> Result<(), Box<dyn Error>> {
+        reqwest::Client::new()
+            .delete(format!(
+                "{}/ehr/{ehr}/composition/{version}",
+                self.cdr.base_url()
+            ))
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(())
+    }
+
     /// Returns how many compositions the CDR holds in each EHR, the most first.
     pub(super) async fn held(&self) -> Result<Vec<u64>, Box<dyn Error>> {
         let query = "SELECT e/ehr_id/value, c/uid/value FROM EHR e CONTAINS COMPOSITION c";

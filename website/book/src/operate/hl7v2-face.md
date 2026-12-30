@@ -1966,7 +1966,7 @@ An older message, or a copy of what an earlier version said, changes nothing and
 | `CA` or `OB` that is older (MSH-7) than the letter that stands. Ask the sender which holds | `document-changed-after-cancel` |
 | `CA` for a number under which the record of this patient holds no letter. Nothing is stored. When the letter waits in the failures queue, store it first and send the cancel again | `cancelled-document-unknown` |
 | The same, when the record of another patient holds a letter under the number. Ask the sender which patient is right | `cancelled-document-of-another-patient` |
-| `CA`, or a new version, when the record of this patient holds more than one letter under the number, as it can after a merge. None of them is changed or deleted, and the entry names each composition. Look which one the sender means, and correct or delete it by hand | `document-number-stands-twice` |
+| `CA`, or a new version, when the record of this patient holds more than one letter under the number, as it can after a merge. None of them is changed or deleted, and the entry names each composition. Look which one the sender means, and correct or delete it by hand. The number stays refused, also when only one of the two is left: the bridge cannot know that a cancel sent again is not about the other one. To take the other one out too, delete it by hand, and have the sender use a new number for what follows | `document-number-stands-twice` |
 
 **A letter that comes after its cancel is stored and visible** until the cancel is sent again. The entry of the cancel
 stays open in the failures queue, so send the cancel again before you close it.

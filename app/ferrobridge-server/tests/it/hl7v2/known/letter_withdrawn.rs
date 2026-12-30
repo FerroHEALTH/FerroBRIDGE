@@ -8,12 +8,15 @@ use std::error::Error;
 use std::sync::Arc;
 
 use ferrobridge_operator_api::failures::State;
+use ferrobridge_server::change_feed::Ledger;
+use ferrobridge_server::change_feed::follow::Consumer as _;
 use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_testkit::containers;
 use http::StatusCode;
 
 use super::record::{OTHER, Record, listed};
 use super::{DOCUMENTS, LETTER, PATIENT, mdm};
+use crate::facade::outbound;
 
 /// What somebody else makes of [`LETTER`]: "Seen today." and "Seen today!", in base64.
 const SAID: [&str; 2] = ["U2VlbiB0b2RheS4=", "U2VlbiB0b2RheSE="];
@@ -230,7 +233,63 @@ async fn of_two_letters_under_one_number_none_is_deleted_or_changed() -> Result<
     let (code, errors) = record.answered(&first.replace("M-1", "M-5")).await?;
     assert_eq!("AA", code, "{errors:?}");
     assert_eq!(stood, record.rows(query).await?);
+
+    // Somebody deletes one by hand. A cancel sent again can be about that one, so the other stays.
+    let query = "SELECT e/ehr_id/value, c/uid/value FROM EHR e CONTAINS COMPOSITION c";
+    let rows = record.rows(query).await?;
+    let ehr = rows[0][0].as_str().ok_or("an EHR")?;
+    record
+        .delete(ehr, rows[0][1].as_str().ok_or("a version")?)
+        .await?;
+    let again = later(&letter("M-6", "DI", "CA"));
+    refused(&record, &again, "also when only one of them is left").await?;
+    assert_eq!(rows[1..], record.rows(query).await?);
     drop(merge);
+    record.serving.stop().await
+}
+
+/// The outbound feed sent the letter to somebody else, and takes it back there once its sender
+/// cancels it.
+#[tokio::test]
+async fn a_cancelled_letter_is_taken_back_where_the_feed_sent_it() -> Result<(), Box<dyn Error>> {
+    let Some(record) = Record::open(DOCUMENTS).await? else {
+        return Ok(());
+    };
+    let (endpoint, feed, term, _postgres) =
+        outbound::delivering(Arc::clone(&record.facade), 200).await?;
+    let (code, errors) = record.answered(&letter("M-1", "LA", "AV")).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let query = "SELECT e/ehr_id/value, c/uid/value FROM EHR e CONTAINS COMPOSITION c";
+    let rows = record.rows(query).await?;
+    let ehr = rows[0][0].as_str().ok_or("an EHR")?;
+    let version = rows[0][1].as_str().ok_or("a version")?;
+    let container = version.split("::").next().ok_or("a container")?;
+
+    // openEHR's audit change types: 249 is a creation and 523 a deletion.
+    for (seq, change) in [(1, "249"), (2, "523")] {
+        if seq == 2 {
+            let cancel = later(&letter("M-2", "LA", "CA"));
+            let (code, errors) = record.answered(&cancel).await?;
+            assert_eq!("AA", code, "{errors:?}");
+        }
+        let event = outbound::changed(seq, change, (ehr, container))?;
+        feed.process(&event).await?;
+        let mut ledger = Ledger::new(&term);
+        feed.commit(&mut ledger).await?;
+        ledger.commit().await?;
+    }
+    let received = outbound::bundles(&endpoint).await;
+    let [sent, taken] = received.as_slice() else {
+        return Err(format!("{} Bundles, not two", received.len()).into());
+    };
+    let letters = |bundle| {
+        let mut requests = outbound::requests(bundle);
+        requests.retain(|(_, of)| of.starts_with("DocumentReference/"));
+        requests
+    };
+    let [(put, of)] = <[_; 1]>::try_from(letters(sent)).map_err(|_| "one letter is sent")?;
+    assert_eq!("PUT", put);
+    assert_eq!(vec![(String::from("DELETE"), of)], letters(taken));
     record.serving.stop().await
 }
 
