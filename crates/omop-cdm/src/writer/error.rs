@@ -13,6 +13,7 @@ use crate::graph;
 use crate::graph::key::EmptyIdentifier;
 use crate::graph::key::RecordKey;
 use crate::graph::key::VisitKey;
+use crate::writer::refusal::DatabaseError;
 
 /// What the writer was doing when PostgreSQL refused it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,7 +109,7 @@ pub enum WriteError {
         step: Step,
         /// What PostgreSQL reported.
         #[source]
-        source: tokio_postgres::Error,
+        source: DatabaseError,
     },
     /// The writer was given no time zone to record its rows in.
     #[error("the writer names no time zone for the dates it writes")]
@@ -130,7 +131,7 @@ pub enum WriteError {
         table: &'static str,
         /// What PostgreSQL reported.
         #[source]
-        source: tokio_postgres::Error,
+        source: DatabaseError,
     },
     /// A row refers to an EHR that has no `PERSON`, and the policy creates
     /// none.

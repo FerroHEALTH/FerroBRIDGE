@@ -14,6 +14,7 @@ use omop_cdm::graph::{
 use omop_cdm::writer::{CdmWriter, error::WriteError, input::RunId};
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::index::WebTemplateIndex;
+use openehr_mapping_core::template::PathError;
 
 use super::report::RunReport;
 use super::tie::{self, Tie, Windows};
@@ -171,7 +172,7 @@ async fn composition<M: Mapper>(
     };
     let canonical = match index.accept(value) {
         Ok(canonical) => canonical,
-        Err(error) => return Ok(Err(Refusal::new(ferrohealth_server::run::chain(&error)))),
+        Err(error) => return Ok(Err(Refusal::new(unaccepted(&error)))),
     };
     let Some(windows) = windows else {
         return Ok(map(mapper, read, &canonical, &index, None)
@@ -179,6 +180,25 @@ async fn composition<M: Mapper>(
             .map(|graph| (graph, None)));
     };
     Ok(tied(mapper, read, &canonical, &index, windows).await)
+}
+
+/// Returns the text of the refusal of a composition its template does not
+/// accept, by the path and the kind of each finding.
+///
+/// The validator's own messages quote the value they refuse, and a refusal
+/// goes to the run report, the failures queue and the log.
+pub(super) fn unaccepted(error: &PathError) -> String {
+    match error {
+        PathError::InvalidComposition {
+            template_id,
+            places,
+            ..
+        } => format!(
+            "the composition does not validate against `{template_id}`: {}",
+            places.join("; ")
+        ),
+        other => ferrohealth_server::run::chain(other),
+    }
 }
 
 /// Maps `canonical` tied to the visit its moment falls in.
@@ -233,5 +253,25 @@ async fn map<M: Mapper>(
         Err(Refusal::new(
             "the mapper answered with the graph of another composition",
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PathError, unaccepted};
+
+    #[test]
+    fn the_refusal_of_an_invalid_composition_quotes_no_value() {
+        let refused = PathError::InvalidComposition {
+            template_id: "invented.v1".to_owned(),
+            messages: vec!["/content: magnitude 312 is outside the constrained range".to_owned()],
+            places: vec!["/content: a number is outside its range".to_owned()],
+            missing: Vec::new(),
+        };
+        assert_eq!(
+            unaccepted(&refused),
+            "the composition does not validate against `invented.v1`: \
+             /content: a number is outside its range"
+        );
     }
 }

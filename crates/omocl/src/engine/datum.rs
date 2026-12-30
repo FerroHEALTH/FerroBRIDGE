@@ -124,10 +124,16 @@ fn class_of(node: &Value) -> Result<&str, DatumError> {
 }
 
 /// Decodes a node as `T` through the strict ITS-JSON reader of `openehr-its`.
+///
+/// A refusal names the member the reader stopped at. The reader's own message
+/// quotes the clinical value, and a refusal reaches the log and the run report.
 fn decode<T: serde::de::DeserializeOwned>(node: &Value, rm_type: &str) -> Result<T, DatumError> {
     openehr_its::json::from_canonical_value(node).map_err(|error| DatumError::Malformed {
         rm_type: rm_type.to_owned(),
-        reason: error.to_string(),
+        reason: match error.path() {
+            [] => "a member of it is missing, unknown or of another type".to_owned(),
+            path => format!("the reader stops at `{}`", path.concat()),
+        },
     })
 }
 
@@ -306,4 +312,27 @@ fn date_only(written: &str) -> Result<Moment, DatumError> {
         written: written.to_owned(),
         inexact: false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_that_does_not_decode_is_placed_and_not_quoted() {
+        let node: Value = serde_json::from_str(
+            r#"{"_type":"DV_QUANTITY","magnitude":"INVENTED-VALUE-7","units":"mm[Hg]"}"#,
+        )
+        .expect("a JSON node");
+        let read = openehr_its::json::from_canonical_value::<DvQuantity>(&node)
+            .expect_err("a magnitude is a number");
+        assert!(read.to_string().contains("INVENTED-VALUE-7"), "{read}");
+
+        let refused =
+            decode::<DvQuantity>(&node, "DV_QUANTITY").expect_err("a magnitude is a number");
+        assert_eq!(
+            refused.to_string(),
+            "the DV_QUANTITY value does not decode: the reader stops at `.magnitude`"
+        );
+    }
 }

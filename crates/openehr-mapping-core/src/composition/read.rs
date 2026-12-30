@@ -27,6 +27,7 @@ use serde_json::Value;
 use crate::index::ResolvedNode;
 use crate::index::WebTemplateIndex;
 use crate::template::PathError;
+use crate::template::place_of;
 
 use super::CanonicalComposition;
 use super::CanonicalDocument;
@@ -213,6 +214,11 @@ impl WebTemplateIndex {
                     .iter()
                     .map(|(generation, error)| format!("{generation}: {error}"))
                     .collect(),
+                places: refusal
+                    .rejections()
+                    .iter()
+                    .map(|(generation, _)| format!("{generation}: does not decode"))
+                    .collect(),
                 missing: Vec::new(),
             },
         )
@@ -261,6 +267,7 @@ impl WebTemplateIndex {
                     .iter()
                     .map(|finding| format!("{}: {}", finding.path, finding.message))
                     .collect(),
+                places: findings.iter().map(place_of).collect(),
                 missing: findings
                     .iter()
                     .filter(|finding| finding.kind == ValidationKind::Required)

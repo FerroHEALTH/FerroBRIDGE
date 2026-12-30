@@ -274,6 +274,9 @@ services:
     restart: unless-stopped
     command:
       - postgres
+      # A refused row is logged by its table and constraint, without its values.
+      - -c
+      - log_error_verbosity=terse
       - -c
       - ssl=on
       - -c
@@ -452,6 +455,9 @@ services:
     restart: unless-stopped
     command:
       - postgres
+      # A refused row is logged by its table and constraint, without its values.
+      - -c
+      - log_error_verbosity=terse
       - -c
       - ssl=on
       - -c

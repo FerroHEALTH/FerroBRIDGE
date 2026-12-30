@@ -149,7 +149,7 @@ impl<'t, T: Transport> Scoped<'t, T> {
         again
             .headers_mut()
             .insert(AUTHORIZATION, token.header().clone());
-        self.inner.send(again).await.map(Some)
+        self.attempt(again).await.map(Some)
     }
 }
 
@@ -188,6 +188,15 @@ impl<T: Transport> Transport for Scoped<'_, T> {
 }
 
 impl<T: Transport> Scoped<'_, T> {
+    /// Sends `request` once through the engine, whose error leaves without the
+    /// address.
+    async fn attempt(
+        &self,
+        request: http::Request<Bytes>,
+    ) -> Result<http::Response<Bytes>, TransportError> {
+        self.inner.send(request).await.map_err(unaddressed)
+    }
+
     /// Sends `request` with the extra headers, renews a refused token once,
     /// and keeps the answer.
     async fn exchange(
@@ -198,7 +207,7 @@ impl<T: Transport> Scoped<'_, T> {
             request.headers_mut().append(name.clone(), value.clone());
         }
         let again = self.renewal.as_ref().map(|_| copy(&request));
-        let mut response = self.inner.send(request).await?;
+        let mut response = self.attempt(request).await?;
         // NOTE: RFC 9110 §15.5.2, a `401` means the request was not applied,
         // so re-sending it once, a `POST` included, cannot apply it twice.
         // NOTE: RFC 6749 §5.2, a token endpoint's refusal is final for that
@@ -226,6 +235,28 @@ impl<T: Transport> Scoped<'_, T> {
             *self.dropped.lock().unwrap_or_else(PoisonError::into_inner) = dropped;
         }
         Ok(response)
+    }
+}
+
+/// Returns `error` without the address its `reqwest` cause holds.
+///
+/// ITS-REST EHR API `GET /ehr` names a patient in its query (`subject_id`), and
+/// the causes of an error reach the log and the failures queue.
+fn unaddressed(error: TransportError) -> TransportError {
+    let strip = |source: Box<dyn std::error::Error + Send + Sync>| match source
+        .downcast::<reqwest::Error>()
+    {
+        Ok(reported) => Box::new(reported.without_url()),
+        Err(other) => other,
+    };
+    match error {
+        TransportError::Timeout { source } => TransportError::Timeout {
+            source: strip(source),
+        },
+        TransportError::Send { source } => TransportError::Send {
+            source: strip(source),
+        },
+        whole @ TransportError::BodyTooLarge { .. } => whole,
     }
 }
 
@@ -443,6 +474,99 @@ mod tests {
                     counted.lanes
                 ))
                 .collect::<Vec<_>>(),
+        );
+    }
+
+    /// An invented pseudonym, unlike any other text of the cases below.
+    const SUBJECT_IN_ADDRESS: &str = "SUBJECT-IN-ADDRESS-7";
+
+    /// Looks [`SUBJECT_IN_ADDRESS`] up at `base` and asserts that the failure
+    /// holds neither it nor its query, in its text, its causes or its `Debug`.
+    async fn failure_without_its_address(
+        base: &str,
+        timeout: std::time::Duration,
+    ) -> TransportError {
+        let engine =
+            openehr_its::rest::client::ReqwestTransport::with_timeout(timeout).expect("an engine");
+        let scoped = Scoped::new(&engine, HeaderMap::new(), None);
+        let request = http::Request::get(format!(
+            "{base}/ehr?subject_id={SUBJECT_IN_ADDRESS}&subject_namespace=mrn"
+        ))
+        .body(Bytes::new())
+        .expect("a request");
+        let failure = scoped.send(request).await.expect_err("the call fails");
+        let told = format!("{failure:?} {}", crate::indicators::reason(&failure));
+        assert!(!told.contains(SUBJECT_IN_ADDRESS), "{told}");
+        assert!(!told.contains("subject_namespace"), "{told}");
+        failure
+    }
+
+    /// A server that reads one request, answers with `answer` and hangs up.
+    async fn answering_and_hanging_up(answer: &'static [u8]) -> String {
+        use tokio::io::AsyncReadExt as _;
+        use tokio::io::AsyncWriteExt as _;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let base = format!("http://{}", listener.local_addr().expect("an address"));
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("a connection");
+            let mut read = [0_u8; 4096];
+            let _taken = socket.read(&mut read).await;
+            let _sent = socket.write_all(answer).await;
+        });
+        base
+    }
+
+    const LONG: std::time::Duration = std::time::Duration::from_secs(30);
+
+    #[tokio::test]
+    async fn a_cdr_out_of_reach_does_not_tell_the_address() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let base = format!("http://{}", listener.local_addr().expect("an address"));
+        drop(listener);
+        let failure = failure_without_its_address(&base, LONG).await;
+        assert!(
+            matches!(failure, TransportError::Send { .. }),
+            "{failure:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cdr_that_takes_too_long_does_not_tell_the_address() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_delay(LONG))
+            .mount(&server)
+            .await;
+        let short = std::time::Duration::from_millis(50);
+        let failure = failure_without_its_address(&server.uri(), short).await;
+        assert!(
+            matches!(failure, TransportError::Timeout { .. }),
+            "{failure:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cdr_that_breaks_off_does_not_tell_the_address() {
+        let base =
+            answering_and_hanging_up(b"HTTP/1.1 200 OK\r\ncontent-length: 64\r\n\r\n{").await;
+        let failure = failure_without_its_address(&base, LONG).await;
+        assert!(
+            matches!(failure, TransportError::Send { .. }),
+            "{failure:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_is_no_http_does_not_tell_the_address() {
+        let base = answering_and_hanging_up(b"no http\r\n\r\n").await;
+        let failure = failure_without_its_address(&base, LONG).await;
+        assert!(
+            matches!(failure, TransportError::Send { .. }),
+            "{failure:?}"
         );
     }
 }

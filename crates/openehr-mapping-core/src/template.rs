@@ -23,6 +23,8 @@ use openehr_am::v2_4::aom2::constraint_model::c_object::CObject;
 use openehr_base::v1_3::foundation_types::interval::multiplicity_interval::MultiplicityInterval;
 use openehr_sdt::flat::error::FlatError;
 use openehr_sdt::flat::webtemplate::model::WebTemplate;
+use openehr_sdt::rm_instance::ValidationKind;
+use openehr_sdt::rm_instance::ValidationMessage;
 
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic::DiagnosticCode;
@@ -476,8 +478,12 @@ pub enum PathError {
     InvalidComposition {
         /// The template the composition was validated against.
         template_id: String,
-        /// One rendered message per violation.
+        /// One rendered message per violation, which can quote a value of the
+        /// composition.
         messages: Vec<String>,
+        /// The path and the kind of each violation, with no value of the
+        /// composition: what a log or a report may hold.
+        places: Vec<String>,
         /// The `aqlPath` of each mandatory node that is missing, one for each
         /// violation of that kind.
         missing: Vec<String>,
@@ -555,6 +561,25 @@ impl PathError {
     pub fn to_diagnostic(&self, file: impl Into<std::path::PathBuf>) -> Diagnostic {
         Diagnostic::error(file, self.code(), self.to_string())
     }
+}
+
+/// Returns the path and the kind of `finding`, whose own message can quote a
+/// value of the composition.
+pub(crate) fn place_of(finding: &ValidationMessage) -> String {
+    let kind = match finding.kind {
+        ValidationKind::WrongType => "the type is not the constrained one",
+        ValidationKind::Required => "a mandatory node is missing",
+        ValidationKind::Occurrences => "the number of nodes is outside the occurrences",
+        ValidationKind::Cardinality => "the number of children is outside the cardinality",
+        ValidationKind::RangeError => "the value is outside the constrained range",
+        ValidationKind::PatternError => "the value does not match the constrained pattern",
+        ValidationKind::CodedValue => "the code is not in the constrained value set",
+        ValidationKind::Terminology => "the code is not in its openEHR terminology group",
+        ValidationKind::Invariant => "an RM invariant fails",
+        ValidationKind::Unexpected => "the template admits no such node",
+        ValidationKind::Other => "the value breaks another constraint",
+    };
+    format!("{}: {kind}", finding.path)
 }
 
 #[cfg(test)]

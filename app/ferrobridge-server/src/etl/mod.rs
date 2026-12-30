@@ -321,7 +321,9 @@ async fn template_of(
         Ok(details) => details,
         Err(error) => {
             return Ok(Err(Refusal::new(format!(
-                "the composition's archetype_details do not read as ARCHETYPED: {error}"
+                "the composition's archetype_details do not read as ARCHETYPED: the reader stops \
+                 at `{}`",
+                error.path().join("")
             ))));
         }
     };

@@ -14,6 +14,7 @@ use ferrobridge_testkit::fixtures::MINIMAL_EVALUATION_OPT;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::ordinals::OrdinalOption;
 use openehr_mapping_core::template::Generation;
+use openehr_mapping_core::template::PathError;
 use openehr_mapping_core::template::TemplateSource;
 use openehr_mapping_core::template::web_template;
 
@@ -78,6 +79,36 @@ fn a_dv_ordinal_node_returns_its_options_in_template_order() -> Result<(), Box<d
             ][..]
         ),
         index.ordinal_options(node)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_refused_composition_is_placed_without_its_value() -> Result<(), Box<dyn Error>> {
+    let index = WebTemplateIndex::build(&TemplateSource::opt14(&ordinal_template()?)?)?;
+    let altered = index
+        .example_composition()?
+        .value()
+        .to_string()
+        .replace("\"at0003\"", "\"INVENTED-7\"")
+        .replace("\"at0004\"", "\"INVENTED-7\"");
+    let refused = index
+        .accept(serde_json::from_str(&altered)?)
+        .err()
+        .ok_or("the symbol is none of the options")?;
+    assert!(refused.to_string().contains("INVENTED-7"), "{refused}");
+    let PathError::InvalidComposition { places, .. } = refused else {
+        return Err("the validator refuses the composition".into());
+    };
+    assert!(
+        places
+            .iter()
+            .any(|place| place.ends_with("the code is not in the constrained value set")),
+        "{places:?}"
+    );
+    assert!(
+        places.iter().all(|place| !place.contains("INVENTED-7")),
+        "{places:?}"
     );
     Ok(())
 }

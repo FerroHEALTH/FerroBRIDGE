@@ -98,6 +98,11 @@ path, with a later occurrence named by its place in its container, as in
 characters. A new version of the composition keeps every id, and the FHIR
 facade gives the same occurrence the same id.
 
+A flat composition has a largest size: 250,000 nodes and a key of 128 segments. A node is one
+occurrence of one segment, and an index leaves an empty place for each occurrence before it that
+the document does not give, which counts as well. A larger one is refused with `400` and the issue
+code `too-costly`. No specification sets a limit, so this is FerroBRIDGE's own design.
+
 ## `POST /fhir/$toopenehr`
 
 The body is a FHIR `Bundle`, or a `Parameters` carrying it under `bundle`. The

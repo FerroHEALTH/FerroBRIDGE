@@ -92,7 +92,7 @@ impl DryRun {
         };
         let canonical = match index.accept(value) {
             Ok(canonical) => canonical,
-            Err(error) => return Ok(refused(template, &ferrohealth_server::run::chain(&error))),
+            Err(error) => return Ok(refused(template, &super::commit::unaccepted(&error))),
         };
         let vocabulary = self
             .vocabulary

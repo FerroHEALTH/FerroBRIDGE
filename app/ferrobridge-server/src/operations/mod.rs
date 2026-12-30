@@ -588,6 +588,7 @@ const fn status_of(error: &OperationError) -> StatusCode {
         | OperationError::Payload { .. }
         | OperationError::NotAnObject { .. }
         | OperationError::FlatTemplate
+        | OperationError::FlatSize { .. }
         | OperationError::CanonicalTemplate
         | OperationError::TemplateDisagreement { .. }
         | OperationError::Focus { .. }

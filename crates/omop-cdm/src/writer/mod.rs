@@ -38,6 +38,7 @@ pub mod input;
 pub mod origin;
 pub mod person;
 pub mod pseudonym;
+pub mod refusal;
 pub mod removal;
 mod shared;
 pub mod side_table;
@@ -143,9 +144,15 @@ fn database(step: Step) -> impl FnOnce(tokio_postgres::Error) -> WriteError {
         Step::Allocate(table)
             if source.code() == Some(&SqlState::SEQUENCE_GENERATOR_LIMIT_EXCEEDED) =>
         {
-            WriteError::SequenceExhausted { table, source }
+            WriteError::SequenceExhausted {
+                table,
+                source: source.into(),
+            }
         }
-        step => WriteError::Database { step, source },
+        step => WriteError::Database {
+            step,
+            source: source.into(),
+        },
     }
 }
 
@@ -234,7 +241,7 @@ impl CdmWriter {
             .and_then(|row| row.try_get(0))
             .map_err(|source| WriteError::Database {
                 step: Step::ServerVersion,
-                source,
+                source: source.into(),
             })?;
         supported(found)?;
         let held = client
@@ -247,7 +254,7 @@ impl CdmWriter {
             })
             .map_err(|source| WriteError::Database {
                 step: Step::Session,
-                source,
+                source: source.into(),
             })?;
         session.verify(&held)?;
         Ok(Self {

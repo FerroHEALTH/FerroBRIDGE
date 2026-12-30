@@ -214,6 +214,17 @@ pub enum OperationError {
     /// template inline" (`engine/rest-api.adoc` §Query parameters).
     #[error("a flat composition carries no template, so `templateId` is required")]
     FlatTemplate,
+    /// A FLAT composition stands for more than one call takes
+    /// ([`size`](crate::operations::contract::size)).
+    #[error(
+        "the flat composition is too large: it has more than {nodes} nodes, the empty places \
+         below an index included, or a key of more than {} segments",
+        crate::operations::contract::size::MAX_SEGMENTS
+    )]
+    FlatSize {
+        /// The most nodes a document has.
+        nodes: usize,
+    },
     /// A canonical composition names no template and none was pinned.
     #[error(
         "the composition names no `archetype_details.template_id`, so `templateId` is required"
@@ -439,6 +450,8 @@ impl OperationError {
             // "not in the applicable value set" (`code-invalid`).
             Self::Language { .. } => "code-invalid",
             Self::FlatTemplate | Self::CanonicalTemplate => "required",
+            // NOTE: valueset-issue-type.html, `too-costly`: "stopped to protect server resources".
+            Self::FlatSize { .. } => "too-costly",
             Self::TemplateDisagreement { .. } | Self::Focus { .. } => "invalid",
             Self::UnknownTemplate { .. }
             | Self::NoSubjectResource { .. }

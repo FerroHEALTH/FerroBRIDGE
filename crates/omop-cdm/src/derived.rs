@@ -88,11 +88,11 @@ async fn count(
         .await
         .map_err(|source| WriteError::Database {
             step: Step::Derive(table),
-            source,
+            source: source.into(),
         })?;
     let rows: i64 = row.try_get(0).map_err(|source| WriteError::Database {
         step: Step::Derive(table),
-        source,
+        source: source.into(),
     })?;
     Ok(rows.unsigned_abs())
 }
@@ -137,16 +137,16 @@ async fn rebuild(
 ) -> Result<u64, WriteError> {
     let bridge = writer.bridge_schema().clone();
     let (client, cdm) = writer.parts();
-    let refused = |source| WriteError::Database {
+    let refused = |source: tokio_postgres::Error| WriteError::Database {
         step: Step::Derive(table),
-        source,
+        source: source.into(),
     };
     let transaction = client
         .transaction()
         .await
         .map_err(|source| WriteError::Database {
             step: Step::Begin,
-            source,
+            source: source.into(),
         })?;
     if scope == Scope::OwnedPersons {
         transaction
@@ -182,7 +182,7 @@ async fn rebuild(
         .await
         .map_err(|source| WriteError::Database {
             step: Step::Commit,
-            source,
+            source: source.into(),
         })?;
     Ok(rows)
 }
@@ -321,12 +321,12 @@ pub async fn persons(
         .await
         .map_err(|source| WriteError::Database {
             step: Step::Begin,
-            source,
+            source: source.into(),
         })?;
     let refused = |table: &'static str| {
-        move |source| WriteError::Database {
+        move |source: tokio_postgres::Error| WriteError::Database {
             step: Step::Derive(table),
-            source,
+            source: source.into(),
         }
     };
     // NOTE: no specification governs this: our own design; the transaction id names the
@@ -382,7 +382,7 @@ pub async fn persons(
         .await
         .map_err(|source| WriteError::Database {
             step: Step::Commit,
-            source,
+            source: source.into(),
         })?;
     let [observation_period, condition_era, drug_era] = written;
     Ok(Derived {

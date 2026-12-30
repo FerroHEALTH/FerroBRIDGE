@@ -47,6 +47,43 @@ async fn a_flat_composition_without_a_template_is_four_hundred_required()
     Ok(())
 }
 
+/// Both doors refuse a flat composition over the limit. No specification sets one.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_flat_composition_over_the_limit_is_four_hundred_too_costly() -> Result<(), Box<dyn Error>>
+{
+    use fhirconnect::operations::contract::size::MAX_SEGMENTS;
+    let root = mapping_tree()?;
+    let key = vec!["a"; MAX_SEGMENTS + 1].join("/");
+    let flat = serde_json::json!({ key: "synthetic" }).to_string();
+    let parameters = serde_json::json!({
+        "resourceType": "Parameters",
+        "parameter": [
+            { "name": "composition", "valueString": flat },
+            { "name": "templateId", "valueString": "synthetic" },
+        ],
+    });
+    for (route, media, sent) in [
+        ("/fhir/$tofhir", FHIR_JSON, parameters.to_string()),
+        ("/fhir/tofhir?templateId=synthetic", OPENEHR_JSON, flat),
+    ] {
+        let (status, _, body) = call(
+            app(&root)?,
+            Request::post(route)
+                .header(header::CONTENT_TYPE, media)
+                .body(Body::from(sent))?,
+        )
+        .await?;
+        assert_eq!(StatusCode::BAD_REQUEST, status, "{route}: {body}");
+        let answer: serde_json::Value = serde_json::from_str(&body)?;
+        assert_eq!(Some("too-costly"), answer["issue"][0]["code"].as_str());
+    }
+    Ok(())
+}
+
 #[tokio::test]
 #[expect(
     clippy::disallowed_types,
