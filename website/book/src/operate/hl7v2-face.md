@@ -339,6 +339,13 @@ case and accents do not count. A family name and the sex decide nothing, because
 changes the one and a relative can have both. A name given for want of one
 (FHIR `temp` and `anonymous`) counts as no name.
 
+The bridge asks about each message. With [`[identity_source.cache]`](configuration.md#identity_sourcecache) it remembers that
+the index confirmed a patient, while it keeps the pseudonym of that number: `max_age` at most, and only while the index
+announces its changes to the bridge. Only a message with the same number, given name and birth date is then stored without a new question. Anything else is
+asked about each time, a warning included. A patient message that the bridge passes on, a merge, a removal, an announcement of the index and another person under the
+number end it at once. What is left is a change in the index of which the announcement is still under way or was lost: for at most `max_age` the bridge
+still takes that patient for the one who has the number, as it keeps the pseudonym for that time.
+
 What to do with an entry `number-of-another-person`:
 
 1. Look whose number it is, at the department that registered the patient.

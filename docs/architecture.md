@@ -3263,6 +3263,10 @@ not offer ITI-78: a `404`, `405` or `501` is then stored as unasked, counted, `d
 any other failure still stores nothing. No status opens it alone. A message that is stored already is answered as the first time. An operator can say that both are one
 patient: the step `same-patient` in `failure_history` (`0029`) holds for one message about the same two people (`failure.people`, a keyed digest) until it is taken, with
 the patient event that message hands on (`inbound_event.same_patient`), and for a patient event until the next event about the number. Nothing of the answer of the index is kept.
+That it confirmed the patient is noted in the pseudonym's entry of `[identity_source.cache]`, as a digest of the given names and the birth date
+under a key each process draws at its start. The note goes with the entry: with its age, with the feed's gate and with whatever forgets the number, to which
+a patient event the bridge feeds and a comparison that finds another person are added. A difference is never noted, nor a person into whom another was merged,
+nor an answer that names more than one patient. A registration is compared with the index each time.
 
 **A run's record.** No specification governs the run history: our own design. An
 ETL run is in the run table of the bridge schema before it reads anything, and a

@@ -294,6 +294,20 @@ impl IdentitySource {
         cache.is_some_and(|cache| cache.is_confirmed(number, &stated.written()))
     }
 
+    /// Asks for the pseudonym of the `number` ahead of whoever needs it, when the answer would be
+    /// kept and none is. It asks for no new pseudonym.
+    pub async fn look_ahead(&self, number: &SourceIdentifier, on_behalf: &OnBehalfOf) {
+        let is_wanted = |cache: &PseudonymCache| cache.serving() && cache.get(number).is_none();
+        if !self.cache.as_ref().is_some_and(is_wanted) {
+            return;
+        }
+        // NOTE: no specification governs this: our own design; whoever needs the pseudonym asks
+        // again, and is told then.
+        if let Err(error) = self.recorded(number, on_behalf).await {
+            tracing::debug!(error = %ferrohealth_server::run::chain(&error), "a pseudonym could not be asked ahead");
+        }
+    }
+
     /// Forgets what is kept of the `number`, whose patient may be changed or in doubt, on every
     /// replica.
     pub(super) async fn forget_number(&self, number: &SourceIdentifier) {

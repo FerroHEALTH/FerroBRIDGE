@@ -118,7 +118,11 @@ pub(crate) async fn compared(
     if identity.is_confirmed(&number, &stated) {
         return Ok(Compared::Same.into());
     }
-    let compared = identity.holder_compared(&number, &stated, on_behalf).await;
+    // The pseudonym is a read that a write needs next, so both questions are asked at once.
+    let (compared, ()) = tokio::join!(
+        identity.holder_compared(&number, &stated, on_behalf),
+        identity.look_ahead(&number, on_behalf),
+    );
     compared.map_err(|error| {
         if let DemographicsError::DomainUnknown(unknown) = &error {
             return refused(unknown);
