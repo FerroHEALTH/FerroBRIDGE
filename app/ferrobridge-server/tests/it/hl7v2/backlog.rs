@@ -18,12 +18,13 @@ use ferrobridge_server::identity_source::domains::Domains;
 use ferrobridge_server::inbound::store::{Accepted, Claimed, InboxStore, Returned, WorkKey};
 use ferrobridge_server::inbound::worker::{Pool, Settings};
 use ferrobridge_server::retry::{Backoff, Decided, Decision, Policy};
+use ferrobridge_server::sources::Sources;
 use uuid::Uuid;
 use wiremock::{Request, Respond, ResponseTemplate};
 
 use super::intake::{key, message, numbered};
 use crate::inbound::apply::{Holding, LOCAL, Upstreams};
-use crate::inbound::store::{LEASE, create, settings, sources};
+use crate::inbound::store::{LEASE, create, event, settings, sources, webhook};
 use crate::support::mount_holder;
 
 /// How often an item is tried before a person is asked.
@@ -104,6 +105,8 @@ struct Backlog {
     _state: Box<dyn std::any::Any + Send>,
     /// The identity source and the CDR, held so they answer.
     upstreams: Upstreams,
+    /// Every source of the bridge.
+    sources: Arc<Sources>,
     /// The sender.
     source: Uuid,
     /// The intake.
@@ -162,9 +165,15 @@ impl Backlog {
             ..settings(1)
         };
         Ok(Some(Self {
-            workers: Pool::new(inbox.clone(), held, Arc::new(handler), at_once),
+            workers: Pool::new(
+                inbox.clone(),
+                Arc::<Sources>::clone(&held),
+                Arc::new(handler),
+                at_once,
+            ),
             _state: Box::new((postgres, store, secrets)),
             upstreams,
+            sources: held,
             source,
             inbox,
             index,
@@ -532,5 +541,31 @@ async fn corrections_in_a_row_are_applied_as_the_newest() -> Result<(), Box<dyn 
     backlog.work().await?;
     assert_eq!(vec!["one"], backlog.index.sent());
     assert_eq!(0, backlog.parked().await?.len());
+    Ok(())
+}
+
+/// The registration comes from another source, which calls the same numbers its tenant `t1`: the
+/// merge waits for it too, and not for a patient of another tenant.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
+async fn a_merge_waits_for_the_registration_of_another_source() -> Result<(), Box<dyn Error>> {
+    for (tenant, sent) in [("t1", vec![]), ("t2", vec!["!old>7"])] {
+        let Some(mut backlog) = Backlog::open().await? else {
+            return Ok(());
+        };
+        let mut write = webhook("example-webhook", &["t1", "t2"], 1);
+        write.document["tenants"][0]["identifier_system"] = serde_json::json!(LOCAL);
+        let other = create(&backlog.sources, &write).await?.id;
+        let told = event(tenant, "CREATE", 7, "2026-09-25T06:00:00Z");
+        backlog.inbox.accept(other, tenant, &told).await?;
+        let claimed = backlog.inbox.claim(Uuid::new_v4(), LEASE, 1).await?;
+        assert_eq!(1, claimed.len(), "a worker of another replica holds it");
+        backlog.send("A40", "7", Some("old")).await?;
+        backlog.work().await?;
+        assert_eq!(sent, backlog.index.sent(), "{tenant}");
+    }
     Ok(())
 }

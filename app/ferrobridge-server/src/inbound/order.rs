@@ -104,12 +104,14 @@ impl InboxStore {
     pub(super) async fn is_early(&self, merge: Merge<'_>) -> Result<bool, sqlx::Error> {
         sqlx::query_scalar(
             "SELECT EXISTS ( \
-               SELECT FROM inbound_work w JOIN inbound_source s ON s.id = w.source_id \
-               WHERE w.entity_key IN ($3, $6) AND w.change = 'upsert' AND s.enabled \
+               SELECT FROM inbound_source s \
+               CROSS JOIN LATERAL (SELECT $5::text AS tenant UNION SELECT t.tenant FROM inbound_tenant t \
+                 WHERE t.source_id = s.id AND t.identifier_system = $5) AS named \
+               JOIN inbound_work w ON w.source_id = s.id AND w.tenant = named.tenant \
+                 AND w.entity_key IN ($3, $6) \
+               WHERE w.change = 'upsert' AND s.enabled \
                  AND w.state IN ('pending', 'running') \
                  AND (w.source_id, w.tenant, w.entity_key) <> ($1, $2, $3) \
-                 AND (w.tenant = $5 OR EXISTS (SELECT FROM inbound_tenant t \
-                   WHERE t.source_id = s.id AND t.tenant = w.tenant AND t.identifier_system = $5)) \
                  AND COALESCE((SELECT e.id FROM inbound_event e \
                    WHERE e.source_id = w.source_id AND e.tenant = w.tenant \
                      AND e.entity_key = w.entity_key AND e.body IS NOT NULL \

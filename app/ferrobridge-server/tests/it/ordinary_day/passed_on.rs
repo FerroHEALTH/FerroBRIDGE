@@ -244,6 +244,7 @@ impl<'a> Told<'a> {
         written.document["tenants"][0]["identifier_system"] = json!(PATIENTS);
         let from = Source::fixed(&written)?;
         let item = Claimed {
+            event: None,
             key: WorkKey {
                 source_id: from.id,
                 tenant: String::from("t1"),
