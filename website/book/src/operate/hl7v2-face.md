@@ -1952,7 +1952,7 @@ an obsolete one kept "for historical reference" (v2.5.1 §9.2.1).
 
 | TXA-19 of the new message | What happens to the letter that stands |
 |---|---|
-| `CA`, cancelled | `AA`. The composition is deleted. It needs no text: OBX-5 can be empty, or the OBX left out. The CDR keeps its versions, and a read as FHIR is answered `410 Gone` |
+| `CA`, cancelled | `AA`. The composition is deleted. The message needs no text: OBX-5 can be empty, or the OBX left out. The CDR keeps its versions, and a read as FHIR is answered `410 Gone` |
 | `OB`, obsolete, or `UN`, unavailable for patient care | `AA`. The composition gets a new version with that status. A read as FHIR is answered `404`, since FHIR would call it current |
 | `AV`, available, or none, after `UN` | `AA`. A new version, which is read as FHIR again. Not when its TXA-17 is a step back: `AE`, `document-number-reused` |
 
@@ -1974,8 +1974,8 @@ stays open in the failures queue, so send the cancel again before you close it.
 A letter that somebody else changed in the record since is cancelled all the same. The sender gets a warning at
 TXA-12, and the failures queue lists it as `changed-document-cancelled` with the version that held the change, or as
 `unclear-document-cancelled` where nobody can tell who wrote what stood. The history of the composition in the CDR says
-that its sender cancelled it, and an outbound feed takes back what it sent of the letter. The cancel notification `T11` is not
-taken ([documents](../evaluate/hl7v2-document-mapping.md#which-messages-it-takes)).
+that its sender cancelled it, and an outbound feed takes back what it sent of the letter. The cancel notification
+`T11` is not taken ([documents](../evaluate/hl7v2-document-mapping.md#which-messages-it-takes)).
 
 Two messages about one document, or about the vaccinations of one patient, that arrive
 at the same moment are taken one after the other, also when two replicas take them. The
