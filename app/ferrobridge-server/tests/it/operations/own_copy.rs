@@ -63,6 +63,11 @@ async fn stored(facade: &Arc<Facade>, mut resource: Value) -> Result<Value, Box<
     let (status, created) = call(app(facade), request).await?;
     assert_eq!(StatusCode::CREATED, status, "{created}");
     let path = format!("/fhir/{kind}/{}", created["id"].as_str().ok_or("an id")?);
+    read_of(facade, &path).await
+}
+
+/// Returns what `facade` answers to a read of `path`.
+async fn read_of(facade: &Arc<Facade>, path: &str) -> Result<Value, Box<dyn Error>> {
     let (status, read) = call(app(facade), Request::get(path).body(Body::empty())?).await?;
     assert_eq!(StatusCode::OK, status, "{read}");
     Ok(read)
@@ -80,11 +85,11 @@ async fn a_copy_of_the_prescription_set_stores_a_contained_medicine() -> Result<
     sent["contained"] = json!([medicine()]);
     sent["medicationReference"] = json!({"reference": "#synthetic-product"});
     let read = stored(&facade, sent).await?;
-    let code = "N02BE01";
-    assert!(
-        read.to_string().contains(code),
-        "the medicine is there: {read}"
-    );
+    let reference = &read["medicationReference"]["reference"];
+    let reference = reference.as_str().ok_or("the medicine is named")?;
+    let medicine = read_of(&facade, &format!("/fhir/{reference}")).await?;
+    let is_there = medicine["code"].to_string().contains("N02BE01");
+    assert!(is_there, "the medicine is there: {medicine}");
     Ok(())
 }
 
