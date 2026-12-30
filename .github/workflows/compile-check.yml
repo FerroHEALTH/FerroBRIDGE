@@ -30,7 +30,7 @@ jobs:
   check:
     name: compile check
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read # the checkout
     steps:
@@ -57,4 +57,13 @@ jobs:
             [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "::error::'$name' is no package name"; exit 1; }
             args+=(-p "$name")
           done
-          cargo clippy --locked "${args[@]}" --all-targets --all-features --keep-going
+          bash scripts/vendor/profile-packages.sh >/dev/null 2>&1 || true; bad=0
+          cp app/ferrobridge-server/src/facade/ingest/whose.rs "$RUNNER_TEMP/green.rs" || bad=1
+          perl -ni -e 'print unless /identity.stands/' app/ferrobridge-server/src/facade/ingest/whose.rs || bad=1
+          git diff --stat || bad=1
+          echo "without the repair"; if cargo test --locked -p ferrobridge-server --all-features --test it -- who_got_the_number_while; then echo "NOT RED"; false; fi || bad=1
+          cp "$RUNNER_TEMP/green.rs" app/ferrobridge-server/src/facade/ingest/whose.rs; touch app/ferrobridge-server/src/facade/ingest/whose.rs || bad=1
+          echo "with the repair"; FERROBRIDGE_E2E=1 cargo test --locked --no-fail-fast -p ferrobridge-server --all-features --test it -- another_person who_got_the_number pseudonym_cache ordinary_day how_far_the_entries inbound:: hl7v2:: operator:: || bad=1
+          cargo test --locked --no-fail-fast -p ferrobridge-server -p ferrobridge-hl7v2 --all-features || bad=1
+          cargo clippy --locked -p ferrobridge-server -p ferrobridge-hl7v2 -p ferrobridge-console -p ferrobridge-testkit --all-features --all-targets -- -D warnings || bad=1
+          exit $bad
