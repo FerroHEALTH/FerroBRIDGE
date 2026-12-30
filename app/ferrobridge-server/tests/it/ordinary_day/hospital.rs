@@ -102,9 +102,8 @@ pub(super) async fn open_as(
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let bridge = format!("http://{}", listener.local_addr()?);
     let audience = format!("{origin}/fhir");
-    let facade = format!("{bridge}/fhir");
     provider
-        .issue_client_credentials(&[CLIENT], &[audience.as_str(), facade.as_str()])
+        .issue_client_credentials(&[CLIENT], &[audience.as_str()])
         .await;
     let issuer = provider.issuer();
     let index = replaced(
@@ -134,7 +133,6 @@ pub(super) async fn open_as(
             ("http://localhost:8180/quickstart", &issuer),
             ("http://localhost:8080", &bridge),
             ("127.0.0.1:2576", &mllp),
-            ("user/*.rs", "user/*.cruds"),
             (
                 "url_file = \"/run/state/url\"",
                 &format!("url = {:?}", state.url()),
@@ -386,32 +384,6 @@ impl Hospital {
             all.insert(id.to_owned(), self.lines(id).await?);
         }
         Ok(all)
-    }
-
-    /// Posts `bundle` to the facade and returns the status with the diagnostics.
-    pub(super) async fn posted(&self, bundle: &Value) -> Result<String, Box<dyn Error>> {
-        let token: Value = self
-            .http
-            .post(&self.token)
-            .basic_auth(CLIENT.0, Some(CLIENT.1))
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .body("grant_type=client_credentials&scope=system%2F*.cruds")
-            .send()
-            .await?
-            .json()
-            .await?;
-        let token = token["access_token"].as_str().ok_or("a token")?;
-        let answered = self
-            .http
-            .post(format!("{}/fhir", self.bridge))
-            .bearer_auth(token)
-            .header("Content-Type", "application/fhir+json")
-            .body(bundle.to_string())
-            .send()
-            .await?;
-        let status = answered.status();
-        let body: String = answered.text().await?.chars().take(700).collect();
-        Ok(format!("{status} {body}"))
     }
 
     /// Returns the open entries of the failures queue.

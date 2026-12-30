@@ -225,9 +225,64 @@ async fn mount_no_other(server: &MockServer, domain: &str, priority: u8) {
         .await;
 }
 
+/// The path of the stub identity source's patient search (ITI-78).
+pub(crate) const PDQ_PATH: &str = "/pix/Patient/_search";
+
+/// Mounts on `server` the identity source's answer to who has a number (ITI-78): nobody, but
+/// for what another mock answers first.
+pub(crate) async fn mount_nobody(server: &MockServer) {
+    let nobody = r#"{"resourceType":"Bundle","type":"searchset","total":0,"link":[{"relation":"self","url":"https://pix.example.org/fhir/Patient/_search"}]}"#;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(PDQ_PATH))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200).set_body_raw(nobody, "application/fhir+json"),
+        )
+        .with_priority(u8::MAX)
+        .mount(server)
+        .await;
+}
+
+/// Mounts on `server` at `priority` the identity source's answer to who has a number (ITI-78):
+/// one patient with the given name `given`, born on `birth`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(crate) async fn mount_holder(server: &MockServer, (given, birth): (&str, &str), priority: u8) {
+    let holder = "https://pix.example.org/fhir/Patient/holder";
+    let found = serde_json::json!({
+        "resourceType": "Bundle",
+        "type": "searchset",
+        "total": 1,
+        "link": [{"relation": "self", "url": "https://pix.example.org/fhir/Patient/_search"}],
+        "entry": [{
+            "fullUrl": holder,
+            "resource": {
+                "resourceType": "Patient",
+                "id": "holder",
+                "active": true,
+                "identifier": [{"system": SOURCE_DOMAIN, "value": "synthetic-number"}],
+                "name": [{"family": "Synthetic", "given": [given]}],
+                "birthDate": birth
+            },
+            "search": {"mode": "match"}
+        }]
+    });
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(PDQ_PATH))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .set_body_raw(found.to_string(), "application/fhir+json"),
+        )
+        .with_priority(priority)
+        .mount(server)
+        .await;
+}
+
 /// Mounts on `server` an identity source under `/pix` that answers every
 /// patient with [`PSEUDONYM`] in `domain`, and knows of no merge.
 pub(crate) async fn mount_pseudonym(server: &MockServer, domain: &str) {
+    mount_nobody(server).await;
     mount_no_other(server, domain, 9).await;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path(PIX_PATH))
@@ -320,6 +375,7 @@ pub(crate) async fn per_identifier(
     ferrobridge_server::identity::subject::SubjectLink,
 ) {
     let server = MockServer::start().await;
+    mount_nobody(&server).await;
     mount_no_other(&server, PSEUDONYM_DOMAIN, 4).await;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path(PIX_PATH))

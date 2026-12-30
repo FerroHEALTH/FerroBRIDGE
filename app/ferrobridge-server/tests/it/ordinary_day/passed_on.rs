@@ -29,7 +29,6 @@ use ferrobridge_testkit::containers;
 use serde_json::{Value, json};
 
 use super::hospital::{self, Hospital, PATIENTS};
-use crate::operations::hl7v2_laboratory::{bundle, quantity, result};
 
 /// The first holder of a number, as PID-5, PID-7 and PID-8.
 const FIRST: (&str, &str) = ("Eersteling^Anna", "19400101|F");
@@ -232,52 +231,6 @@ impl<'a> Told<'a> {
         self.sent(step, person, &text).await
     }
 
-    /// Posts a report of `value` for `person` as FHIR, whose `Patient` carries the
-    /// name and the birth date, or whose subject is the number alone.
-    async fn fhir(
-        &mut self,
-        step: &str,
-        person: (&str, &str),
-        value: f64,
-        named: bool,
-    ) -> Result<(), Box<dyn Error>> {
-        let number = json!({"system": PATIENTS, "value": self.number});
-        let mut sent = bundle(
-            &[result(
-                "14749-6",
-                "Glucose",
-                json!({"effectiveDateTime": "2026-12-01T09:45:00+01:00",
-                       "valueQuantity": quantity(value, "mmol/L")}),
-            )],
-            json!({"identifier": [{"system": "urn:oid:2.999.3", "value": format!("F{}{value}", self.number)}]}),
-            &[],
-        );
-        sent["type"] = json!("transaction");
-        let entries = sent["entry"].as_array_mut().ok_or("entries")?;
-        // No program takes an Observation alone, so the report carries its own.
-        let mut held = entries.remove(2)["resource"].take();
-        held["id"] = json!("r1");
-        if !named {
-            held["subject"] = json!({"identifier": number});
-        }
-        entries[0]["resource"]["contained"] = json!([held]);
-        entries[0]["resource"]["result"] = json!([{"reference": "#r1"}]);
-        if named {
-            entries[1]["resource"] = patient(self.number, person);
-        } else {
-            entries.remove(1);
-        }
-        for entry in entries.iter_mut() {
-            let kind = entry["resource"]["resourceType"].clone();
-            if !named {
-                entry["resource"]["subject"] = json!({"identifier": number});
-            }
-            entry["request"] = json!({"method": "POST", "url": kind});
-        }
-        let answer = self.hospital.posted(&sent).await?;
-        self.noted(step, person, &answer).await
-    }
-
     /// Applies what a webhook source reads for the number: `held`, or its removal.
     async fn applied(
         &mut self,
@@ -311,9 +264,9 @@ impl<'a> Told<'a> {
         self.noted(step, held.unwrap_or(FIRST), &answer).await
     }
 
-    /// Returns the text of the case and whether anything but the steps `open` went wrong in it.
-    fn told(self, open: &[&str]) -> (String, bool) {
-        let bad = self.wrong != open;
+    /// Returns the text of the case and whether anything went wrong in it.
+    fn told(self) -> (String, bool) {
+        let bad = !self.wrong.is_empty();
         let verdict = if bad {
             format!("RED at {:?}", self.wrong)
         } else {
@@ -353,57 +306,6 @@ fn header(from: &str, kind: &str) -> String {
     format!("MSH|^~\\&|{from}|EXAMPLE|EHR|EXAMPLE|{stamp}||{kind}|PO-{stamp}|P|2.5.1||||||8859/1")
 }
 
-/// Runs the FHIR way alone.
-async fn fhir_alone(kind: &'static str) -> Result<(), Box<dyn Error>> {
-    if !containers::e2e_enabled() {
-        return Ok(());
-    }
-    Box::pin(hospital::open_as(kind, async |hospital: &mut Hospital| {
-        let mut one = Told::new(hospital, "FHIR", "4810004").await?;
-        one.registered("A28 of the first", FIRST, "", "A28").await?;
-        one.fhir("a report of the first, by number", FIRST, 15.0, false)
-            .await?;
-        one.fhir("a report of the next, its Patient named", NEXT, 25.0, true)
-            .await?;
-        one.fhir("a report of the next, by number", NEXT, 26.0, false)
-            .await?;
-        one.registered("A28 of the next", NEXT, "", "A28").await?;
-        one.fhir(
-            "a second report of the next, its Patient named",
-            NEXT,
-            27.0,
-            true,
-        )
-        .await?;
-        one.fhir(
-            "a late report of the first, its Patient named",
-            FIRST,
-            16.0,
-            true,
-        )
-        .await?;
-        // A subject that is a number alone says nothing of the person.
-        let (report, bad) = one.told(&["a report of the next, by number"]);
-        let queue = hospital.queue().await?;
-        assert!(
-            !bad,
-            "domain {kind}\n{report}\n== the failures queue\n{queue}"
-        );
-        Ok(())
-    }))
-    .await
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn fhir_in_a_local_domain() -> Result<(), Box<dyn Error>> {
-    fhir_alone("local").await
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn fhir_in_an_authoritative_domain() -> Result<(), Box<dyn Error>> {
-    fhir_alone("authoritative").await
-}
-
 /// Runs every way over a patient index whose domain of the numbers is `kind`.
 async fn every_way(kind: &'static str) -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
@@ -426,7 +328,7 @@ async fn every_way(kind: &'static str) -> Result<(), Box<dyn Error>> {
         one.letter("MDM of the next", NEXT).await?;
         one.visit("A01 of the next", NEXT).await?;
         one.result("a late ORU of the first", FIRST, 12).await?;
-        add(one.told(&[]));
+        add(one.told());
 
         let mut one = Told::new(
             hospital,
@@ -437,7 +339,7 @@ async fn every_way(kind: &'static str) -> Result<(), Box<dyn Error>> {
         one.registered("A28 of the first", FIRST, "", "A28").await?;
         one.result("ORU of the next", NEXT, 23).await?;
         one.letter("MDM of the next", NEXT).await?;
-        add(one.told(&[]));
+        add(one.told());
 
         let mut one = Told::new(hospital, "HL7 v2, the periods stated", "4810003").await?;
         one.registered("A28 of the first, from 2010", FIRST, "^^20100101", "A28")
@@ -454,7 +356,7 @@ async fn every_way(kind: &'static str) -> Result<(), Box<dyn Error>> {
             .await?;
         one.result("ORU of the next", NEXT, 24).await?;
         one.result("a late ORU of the first", FIRST, 14).await?;
-        add(one.told(&[]));
+        add(one.told());
 
         let held = Arc::new(Held::default());
         let source: Arc<dyn Resolve> = Arc::<Held>::clone(&held);
@@ -471,7 +373,7 @@ async fn every_way(kind: &'static str) -> Result<(), Box<dyn Error>> {
         one.result("ORU of the first", FIRST, 16).await?;
         one.applied("the next", (&apply, &held), Some(NEXT)).await?;
         one.result("ORU of the next", NEXT, 27).await?;
-        add(one.told(&[]));
+        add(one.told());
 
         let mut one = Told::new(hospital, "webhook, removed between", "4810006").await?;
         one.applied("the first", (&apply, &held), Some(FIRST))
@@ -482,7 +384,7 @@ async fn every_way(kind: &'static str) -> Result<(), Box<dyn Error>> {
         one.applied("the next", (&apply, &held), Some(NEXT)).await?;
         one.result("ORU of the next", NEXT, 28).await?;
         one.result("a late ORU of the first", FIRST, 18).await?;
-        add(one.told(&[]));
+        add(one.told());
 
         let queue = hospital.queue().await?;
         assert!(

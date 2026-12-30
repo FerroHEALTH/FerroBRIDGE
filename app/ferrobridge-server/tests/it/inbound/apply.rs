@@ -27,7 +27,7 @@ use openehr_its::rest::generated::ehr::client::EhrGetBySubjectOutcome;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use crate::facade::{EHR_ID, client};
-use crate::support::{PIX_PATH, identity_source_accepting, pseudonym_answer};
+use crate::support::{PIX_PATH, identity_source_accepting, mount_nobody, pseudonym_answer};
 
 /// The domain the stub identity source answers pseudonyms in.
 const DOMAIN: &str = "urn:oid:2.999.9";
@@ -36,17 +36,17 @@ const DOMAIN: &str = "urn:oid:2.999.9";
 const PSEUDONYM: &str = "synthetic-pseudonym-7";
 
 /// The tenant of the source and its local identifier system.
-const TENANT: &str = "t1";
+pub(crate) const TENANT: &str = "t1";
 
 /// The local identifier system of [`TENANT`].
-const LOCAL: &str = "urn:example:t1";
+pub(crate) const LOCAL: &str = "urn:example:t1";
 
 /// The path the identity source's `Patient` type is fed at (ITI-104).
-const FEED_PATH: &str = "/pix/Patient";
+pub(crate) const FEED_PATH: &str = "/pix/Patient";
 
 /// A source holding one synthetic patient with more than the feed carries.
 #[derive(Debug, Default)]
-struct Holding;
+pub(crate) struct Holding;
 
 impl Resolve for Holding {
     fn patient<'a>(&'a self, _: &'a Source, _: &'a Tenant, entity: &'a str) -> Step<'a, Resolved> {
@@ -136,8 +136,8 @@ fn item(entity: &str, change: Change) -> Claimed {
 }
 
 /// The upstreams and the identity map one case runs against.
-struct Upstreams {
-    cdr: MockServer,
+pub(crate) struct Upstreams {
+    pub(crate) cdr: MockServer,
     store: Arc<MemoryStore>,
 }
 
@@ -145,7 +145,7 @@ impl Upstreams {
     /// Starts a CDR holding no EHR for the subject, creating [`EHR_ID`] on
     /// the first `POST /ehr`, and an identity source taking every feed and
     /// answering [`PSEUDONYM`].
-    async fn start() -> Self {
+    pub(crate) async fn start() -> Self {
         Self::feeding(201).await
     }
 
@@ -154,6 +154,7 @@ impl Upstreams {
     async fn feeding(status: u16) -> Self {
         let cdr = MockServer::start().await;
         mount_feed(&cdr, status).await;
+        mount_nobody(&cdr).await;
         Mock::given(matchers::method("POST"))
             .and(matchers::path(PIX_PATH))
             .respond_with(pseudonym_answer(DOMAIN, PSEUDONYM))
@@ -206,7 +207,7 @@ impl Upstreams {
     }
 
     /// Returns how many requests of `method` reached `path`.
-    async fn count(&self, method: &str, path: &str) -> usize {
+    pub(crate) async fn count(&self, method: &str, path: &str) -> usize {
         self.cdr
             .received_requests()
             .await

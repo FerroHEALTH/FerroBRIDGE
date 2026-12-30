@@ -8,6 +8,7 @@
 //! guard, the program selection, the engine, the identity map and the status
 //! table.
 
+mod another_person;
 mod app_state;
 mod attestation;
 pub(crate) mod auth;

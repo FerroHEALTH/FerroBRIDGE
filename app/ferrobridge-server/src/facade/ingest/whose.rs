@@ -32,7 +32,7 @@ use crate::identity::subject::{PATIENT, Subject};
 use crate::identity_source::holder::{Compared, Stated};
 
 /// Why nothing is stored for a patient who is not the one that has the number.
-pub(crate) const ANOTHER_PERSON: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Check whose number it is; correct the number, or the person in the patient index, and send this again";
+const ANOTHER_PERSON: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Check whose number it is; correct the number, or the person in the patient index, and send this again";
 
 /// What a message does to a composition that stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,8 +151,8 @@ impl Ingest<'_> {
         self.person_of(self.subject_of(patient)?).await
     }
 
-    /// Refuses a write that carries `resources` when a `Patient` among them is another person
-    /// than the one who has their number at the identity source.
+    /// Refuses a write that carries `resources` when a `Patient` among them, or contained in one
+    /// of them, is another person than the one who has their number at the identity source.
     ///
     /// # Errors
     ///
@@ -161,7 +161,11 @@ impl Ingest<'_> {
         &self,
         resources: impl Iterator<Item = &Value>,
     ) -> Result<(), Refused> {
-        for patient in resources {
+        let with_contained = resources.flat_map(|resource| {
+            let contained = resource.get("contained").and_then(Value::as_array);
+            std::iter::once(resource).chain(contained.unwrap_or_default())
+        });
+        for patient in with_contained {
             if patient.get("resourceType").and_then(Value::as_str) == Some(PATIENT)
                 && compared(self.settings, patient, &self.on_behalf).await? == Compared::Another
             {

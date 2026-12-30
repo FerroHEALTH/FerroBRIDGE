@@ -20,7 +20,6 @@ use ferrobridge_hl7v2::map::terminology::Contradicted;
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
-use crate::facade::ingest::whose::ANOTHER_PERSON;
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
 use crate::facade::status::is_no_answer;
@@ -29,6 +28,7 @@ use crate::hl7v2::correction;
 use crate::hl7v2::correction::disputed::Disputed;
 use crate::hl7v2::document;
 use crate::hl7v2::file;
+use crate::hl7v2::holder::ANOTHER_PERSON;
 use crate::hl7v2::intake::PID_30;
 use crate::hl7v2::known;
 use crate::hl7v2::number::{self, Why};

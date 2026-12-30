@@ -3,8 +3,7 @@
 
 //! What an operator says of a number that names another person: that both are one patient.
 //!
-//! It holds for the one message or patient event it is said of, until that is taken or
-//! refused again. No specification governs this: our own design.
+//! It holds for the one message or patient event it is said of, until that is taken. No specification governs this: our own design.
 
 use ferrobridge_operator_api::failures::{EntryKind, Lane};
 use sqlx::{PgConnection, PgPool};
@@ -41,27 +40,30 @@ pub(crate) async fn say(
     Ok(said.rows_affected() > 0)
 }
 
-/// Whether an operator said that the open failure `record_key` of `lane` is about the patient
-/// who has the number, since it was last refused.
+/// Returns when an operator said that the open failure `record_key` of `lane` is about the
+/// patient who has the number, as the store writes it, `None` when nobody said so since it was
+/// last closed.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when the query fails.
-pub(crate) async fn is_said(
+pub(crate) async fn said_at(
     pool: &PgPool,
     (lane, record_key): (Lane, &str),
-) -> Result<bool, sqlx::Error> {
+) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM failure f \
+        "SELECT max(said.at)::text FROM failure f \
            JOIN failure_history said ON said.failure_id = f.id AND said.kind = $3 \
            WHERE f.lane = $1 AND f.record_key = $2 \
              AND f.state NOT IN ('resolved', 'dismissed') \
              AND NOT EXISTS (SELECT 1 FROM failure_history later \
-               WHERE later.failure_id = f.id AND later.kind = $4 AND later.seq > said.seq))",
+               WHERE later.failure_id = f.id AND later.kind IN ($4, $5) \
+                 AND later.seq > said.seq)",
     )
     .bind(lane_name(lane))
     .bind(record_key)
     .bind(kind_name(EntryKind::SamePatient))
-    .bind(kind_name(EntryKind::Refused))
+    .bind(kind_name(EntryKind::Resolved))
+    .bind(kind_name(EntryKind::Dismissed))
     .fetch_one(pool)
     .await
 }

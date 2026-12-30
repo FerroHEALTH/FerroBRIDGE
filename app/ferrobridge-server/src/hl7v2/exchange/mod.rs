@@ -18,7 +18,7 @@ use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
-use fhirconnect::engine::origin::{ItemId, MessageControlId, MessageType, SourceItem};
+use fhirconnect::engine::origin::{ItemId, MessageControlId, SourceItem};
 use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
@@ -31,11 +31,11 @@ use crate::hl7v2::checked::{Checked, checked};
 use crate::hl7v2::correction::disputed::Disputed;
 use crate::hl7v2::correction::held::{Fault, HeldBack};
 use crate::hl7v2::correction::marker;
+use crate::hl7v2::holder::Sent;
 use crate::hl7v2::kept::{attributed, sender_of};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::known::underway::{Ended, Held};
 use crate::hl7v2::line_feed;
-use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::SenderZone;
 use crate::hl7v2::visit::{encounter, stored};
@@ -44,7 +44,6 @@ use crate::hl7v2::{
     Face, Routed, administered, answer, disposition, failed, intake, known, local_values, origin,
     parties, pending, repeat, uncoded, undated, unitless, untold, vaccination, wait,
 };
-use crate::identity::message::MessageKey;
 use crate::sources::document::Mllp;
 
 mod guided;
@@ -532,18 +531,24 @@ impl Face {
         let mapped = self.named(inbound, mapped, mllp).await?;
         let mut checked = self.held(inbound, mapped, mllp, tally)?;
         self.own_tests(message, routed, &mut checked, tally).await?;
+        // NOTE: no specification governs this: our own design; a control character is the
+        // one thing a part of the key refuses, so the message has no usable number.
+        let named = (checked.message_type.as_str(), control.as_str());
+        let key = repeat::key_of(message, named, &routed.route, self.facade.store())
+            .map_err(|_control_character| Settled::Unkeyed)?;
         if let Some(sent) = sent {
             let settings = self.settings_of(mllp);
             let patient = (&settings, &checked.bundle);
-            self.is_the_holder((message, sent), patient, tally).await?;
+            let sent = Sent {
+                bytes: sent,
+                key: &key,
+                routed,
+            };
+            self.is_the_holder((message, Some(sent)), patient, tally)
+                .await?;
         }
-        let (key, patient) = self
-            .admitted(
-                message,
-                (&checked.message_type, &control),
-                &checked.bundle,
-                (routed, run),
-            )
+        let patient = self
+            .store_patient(message, &checked.bundle, (routed, run), &key)
             .await?;
         // The patient is stored by now, so what became of it is told of a refused message too.
         patient.tell(tally);
@@ -619,26 +624,6 @@ impl Face {
             control: control_item,
         };
         Ok((ready, visit))
-    }
-
-    /// Returns the key `message` is recognised by when it is sent again, once
-    /// its patient events are stored, with what became of them.
-    async fn admitted(
-        &self,
-        message: &Message,
-        (message_type, control): (&MessageType, &MessageControlId),
-        bundle: &Value,
-        (routed, run): (&Routed, Run),
-    ) -> Result<(MessageKey, Admitted), Settled> {
-        let named = (message_type.as_str(), control.as_str());
-        // NOTE: no specification governs this: our own design; a control character is the
-        // one thing a part of the key refuses, so the message has no usable number.
-        let key = repeat::key_of(message, named, &routed.route, self.facade.store())
-            .map_err(|_control_character| Settled::Unkeyed)?;
-        let patient = self
-            .store_patient(message, bundle, (routed, run), &key)
-            .await?;
-        Ok((key, patient))
     }
 }
 
