@@ -245,29 +245,46 @@ pub(crate) async fn mount_nobody(server: &MockServer) {
 
 /// Mounts on `server` at `priority` the identity source's answer to who has a number (ITI-78):
 /// one patient with the given name `given`, born on `birth`.
+pub(crate) async fn mount_holder(server: &MockServer, named: (&str, &str), priority: u8) {
+    mount_holders(server, &[(named, true)], priority).await;
+}
+
+/// Mounts on `server` at `priority` the identity source's answer to who has a number (ITI-78):
+/// each of `holders`, their given name and birth date, and whether they are active.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-pub(crate) async fn mount_holder(server: &MockServer, (given, birth): (&str, &str), priority: u8) {
-    let holder = "https://pix.example.org/fhir/Patient/holder";
+pub(crate) async fn mount_holders(
+    server: &MockServer,
+    holders: &[((&str, &str), bool)],
+    priority: u8,
+) {
+    let entries: Vec<serde_json::Value> = holders
+        .iter()
+        .enumerate()
+        .map(|(place, ((given, birth), active))| {
+            let id = format!("holder-{place}");
+            serde_json::json!({
+                "fullUrl": format!("https://pix.example.org/fhir/Patient/{id}"),
+                "resource": {
+                    "resourceType": "Patient",
+                    "id": id,
+                    "active": active,
+                    "identifier": [{"system": SOURCE_DOMAIN, "value": "synthetic-number"}],
+                    "name": [{"family": "Synthetic", "given": [given]}],
+                    "birthDate": birth
+                },
+                "search": {"mode": "match"}
+            })
+        })
+        .collect();
     let found = serde_json::json!({
         "resourceType": "Bundle",
         "type": "searchset",
-        "total": 1,
+        "total": entries.len(),
         "link": [{"relation": "self", "url": "https://pix.example.org/fhir/Patient/_search"}],
-        "entry": [{
-            "fullUrl": holder,
-            "resource": {
-                "resourceType": "Patient",
-                "id": "holder",
-                "active": true,
-                "identifier": [{"system": SOURCE_DOMAIN, "value": "synthetic-number"}],
-                "name": [{"family": "Synthetic", "given": [given]}],
-                "birthDate": birth
-            },
-            "search": {"mode": "match"}
-        }]
+        "entry": entries
     });
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path(PDQ_PATH))

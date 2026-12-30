@@ -33,7 +33,9 @@ use super::{CONTROL_ID, FIXTURES, Running, face_settings, oru_r01, segments};
 use crate::facade::ehr_body;
 use crate::inbound::apply::{FEED_PATH, Holding, TENANT, Upstreams};
 use crate::inbound::store::{create, replica, sources, webhook};
-use crate::support::{PDQ_PATH, PIX_PATH, mount_holder, mount_no_search, without_patient_search};
+use crate::support::{
+    PDQ_PATH, PIX_PATH, mount_holder, mount_holders, mount_no_search, without_patient_search,
+};
 
 /// The patient the fixture's PID names.
 const NAMED: (&str, &str) = ("Sam", "1980-01-01");
@@ -75,6 +77,28 @@ async fn a_result_of_another_person_is_refused_and_nothing_is_stored() -> Result
     assert_eq!(1, running.requests("POST", PDQ_PATH).await.len());
     let asked = running.requests("POST", PIX_PATH).await;
     assert!(asked.is_empty(), "nobody gets a pseudonym");
+    running.stop().await
+}
+
+#[tokio::test]
+async fn a_number_of_two_active_patients_is_nobodys() -> Result<(), Box<dyn Error>> {
+    // Around the day a number is handed on, an index can name the one who had it and the one who
+    // has it now, and nothing says whose the pseudonym is.
+    let running = Running::start(true, Duration::ZERO).await?;
+    mount_holders(&running.cdr, &[(NAMED, true), (OTHER, true)], 1).await;
+    let refused = running.send(&oru_r01(CONTROL_ID)).await?;
+    assert_eq!(Some("AE"), code(&refused), "{refused}");
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
+}
+
+#[tokio::test]
+async fn a_merged_patient_is_still_who_they_were() -> Result<(), Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    mount_holders(&running.cdr, &[(OTHER, true), (NAMED, false)], 1).await;
+    let taken = running.send(&oru_r01(CONTROL_ID)).await?;
+    assert_eq!(Some("AA"), code(&taken), "{taken}");
+    assert_eq!(1, running.contributions().await);
     running.stop().await
 }
 
