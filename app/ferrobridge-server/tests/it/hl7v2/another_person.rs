@@ -34,7 +34,8 @@ use crate::facade::ehr_body;
 use crate::inbound::apply::{FEED_PATH, Holding, TENANT, Upstreams};
 use crate::inbound::store::{create, replica, sources, webhook};
 use crate::support::{
-    PDQ_PATH, PIX_PATH, mount_holder, mount_holders, mount_no_search, without_patient_search,
+    PDQ_PATH, PIX_PATH, mount_holder, mount_holders, mount_no_search, mount_nobody_once,
+    without_patient_search,
 };
 
 /// The patient the fixture's PID names.
@@ -113,6 +114,21 @@ async fn what_the_maps_made_of_a_refused_message_is_thrown_away() -> Result<(), 
     let taken = running.send(&oru_r01(CONTROL_ID)).await?;
     assert_eq!(Some("AA"), code(&taken), "{taken}");
     assert_eq!(1, running.contributions().await);
+    running.stop().await
+}
+
+#[tokio::test]
+async fn who_got_the_number_while_the_maps_ran_is_asked_again() -> Result<(), Box<dyn Error>> {
+    // The first question is answered with nobody, and every later one names who was registered
+    // since: the first is sent while the maps run, so its answer is older than what they made.
+    let running = Running::start(true, Duration::ZERO).await?;
+    running.number_is_of(OTHER, 1).await;
+    mount_nobody_once(&running.cdr).await;
+    let ack = running.send(&oru_r01(CONTROL_ID)).await?;
+    assert_eq!(Some("AE"), code(&ack), "{ack}");
+    assert!(ack.contains("another person"), "{ack}");
+    assert_eq!(0, running.contributions().await);
+    assert_eq!(2, running.requests("POST", PDQ_PATH).await.len());
     running.stop().await
 }
 

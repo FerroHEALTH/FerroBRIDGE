@@ -273,16 +273,31 @@ pub(crate) async fn is_told_how_far_entries_came(
 /// The path of the stub identity source's patient search (ITI-78).
 pub(crate) const PDQ_PATH: &str = "/pix/Patient/_search";
 
+/// The identity source's answer that nobody has a number.
+fn nobody() -> wiremock::ResponseTemplate {
+    let nobody = r#"{"resourceType":"Bundle","type":"searchset","total":0,"link":[{"relation":"self","url":"https://pix.example.org/fhir/Patient/_search"}]}"#;
+    wiremock::ResponseTemplate::new(200).set_body_raw(nobody, "application/fhir+json")
+}
+
 /// Mounts on `server` the identity source's answer to who has a number (ITI-78): nobody, but
 /// for what another mock answers first.
 pub(crate) async fn mount_nobody(server: &MockServer) {
-    let nobody = r#"{"resourceType":"Bundle","type":"searchset","total":0,"link":[{"relation":"self","url":"https://pix.example.org/fhir/Patient/_search"}]}"#;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path(PDQ_PATH))
-        .respond_with(
-            wiremock::ResponseTemplate::new(200).set_body_raw(nobody, "application/fhir+json"),
-        )
+        .respond_with(nobody())
         .with_priority(u8::MAX)
+        .mount(server)
+        .await;
+}
+
+/// Mounts on `server` that the identity source says once, and before every other answer, that
+/// nobody has a number (ITI-78).
+pub(crate) async fn mount_nobody_once(server: &MockServer) {
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(PDQ_PATH))
+        .respond_with(nobody())
+        .up_to_n_times(1)
+        .with_priority(1)
         .mount(server)
         .await;
 }
