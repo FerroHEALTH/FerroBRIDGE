@@ -326,7 +326,10 @@ async fn a_message_said_to_be_of_the_same_patient_is_taken_when_it_comes_again()
     assert_eq!(Some("AA"), code(&taken), "{taken}");
     assert_eq!(1, running.contributions().await);
     // Nobody can tell whether that was the refused one, so the refused one still waits.
-    assert!(open(&queue, ANOTHER).await?.contains(&listed[0]));
+    assert!(
+        open(&queue, ANOTHER).await?.contains(&listed[0]),
+        "the refused one is open"
+    );
     let next = running.send(&oru_r01("MSG-NEXT")).await?;
     assert_eq!(Some("AE"), code(&next), "it holds for one other: {next}");
     assert_eq!(1, running.contributions().await);

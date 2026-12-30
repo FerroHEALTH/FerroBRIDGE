@@ -125,7 +125,8 @@ impl Replica {
     /// Takes two messages of [`HOLDER`] about the number `value`, as the lanes ask for each.
     async fn learns(&self, value: &str) -> Result<(), Box<dyn Error>> {
         for _ in 0..2 {
-            assert_eq!(Compared::Same, self.compares(value, HOLDER).await?);
+            let compared = self.compares(value, HOLDER).await?;
+            assert_eq!(Compared::Same, compared, "{value}: the holder");
             let number = number(value)?;
             self.identity
                 .pseudonym(&number, &OnBehalfOf::System)
