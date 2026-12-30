@@ -282,7 +282,11 @@ async fn a_warning_about_the_patients_own_number_can_mean_another_person()
         case.registers(source, (NUMBER, 1)).await?;
     }
     let listed = case.inbox.to_look_at(&ANOTHER).await?;
-    let kinds: Vec<_> = listed.patients.iter().map(|one| &one.kinds[..]).collect();
+    let kinds: Vec<_> = listed
+        .patients
+        .iter()
+        .map(|one| one.kinds.as_slice())
+        .collect();
     assert_eq!([[NoticeKind::Patient]; 2], *kinds);
     Ok(())
 }

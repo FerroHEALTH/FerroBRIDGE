@@ -38,7 +38,8 @@ async fn registered(hospital: &Hospital, trigger: &str, given: &str) -> Result<(
     assert!(ack.contains("\rMSA|AA|"), "{given} is taken: {ack}");
     let person = format!("{given} Proefpersoon 2026-11-30 female");
     let asked = format!("PID|1||{NUMBER}^^^&2.999.1.1&ISO^PI");
-    assert_eq!(person, hospital.person(&asked, &person).await?);
+    let found = hospital.person(&asked, &person).await?;
+    assert_eq!(person, found, "the index has the newborn");
     Ok(())
 }
 
