@@ -26,10 +26,11 @@ use ihe_iti::pixm::source::error::SourceError as FeedError;
 use secrecy::SecretString;
 
 use super::event::Change;
-use super::store::{Claimed, InboxStore};
+use super::store::{Claimed, InboxStore, WorkKey};
 use super::worker::{Attempt, Failed, Handler};
 use crate::audit::AccessLog;
 use crate::cdr::CdrClient;
+use crate::failures::same_patient::NUMBER_OF_ANOTHER_PERSON;
 use crate::identity::ehr::{self, EhrError, Policy};
 use crate::identity::store::Store;
 use crate::identity_source::IdentitySource;
@@ -182,7 +183,12 @@ impl Apply {
         let local = local_of(tenant, entity)?;
         let patient = typed(&minimised(resolved, tenant, entity))?;
         let survivor = survivor_of(resolved, tenant)?;
-        self.is_the_holder(&local, &patient).await?;
+        let key = WorkKey {
+            source_id: source.id,
+            tenant: tenant.name.clone(),
+            entity: entity.to_owned(),
+        };
+        self.is_the_holder(&key, &local, &patient).await?;
         let place = self.reserve().await?;
         match survivor.as_ref() {
             // NOTE: PIXm 3.1.0 §2:3.104.4.2: the source's own merge goes to the identity
@@ -205,10 +211,24 @@ impl Apply {
         self.ensure_ehr(&local).await
     }
 
-    /// Fails the item when `patient` is another person than the one who has the number
-    /// `local`, before the index replaces the one by the other.
+    /// Whether an operator said that the item `key` is about the patient who has its number.
+    async fn is_said_the_same(&self, key: &WorkKey) -> Result<bool, Failed> {
+        let Some(inbox) = self.inbox.as_ref() else {
+            return Ok(false);
+        };
+        let said = inbox.is_said_the_same(key).await;
+        said.map_err(|_unread| Failed {
+            failure: Failure::Transient,
+            reason: Cow::Borrowed("decision-unreadable"),
+        })
+    }
+
+    /// Fails the item `key` when `patient` is another person than the one who has the number
+    /// `local`, before the index replaces the one by the other, but when an operator said that they
+    /// are the same.
     async fn is_the_holder(
         &self,
+        key: &WorkKey,
         local: &SourceIdentifier,
         patient: &fhir_types::r4::patient::Patient,
     ) -> Result<(), Failed> {
@@ -217,8 +237,9 @@ impl Apply {
             .identity
             .holder_compared(local, &stated, &OnBehalfOf::System);
         match compared.await {
-            Ok(Compared::Same) => Ok(()),
-            Ok(Compared::Another) => Err(refused("number-of-another-person")),
+            Ok(Compared::Another) if self.is_said_the_same(key).await? => Ok(()),
+            Ok(Compared::Another) => Err(refused(NUMBER_OF_ANOTHER_PERSON)),
+            Ok(Compared::Same | Compared::OtherName | Compared::OtherBirth) => Ok(()),
             Err(error) if error.transient() => Err(Failed {
                 failure: Failure::Transient,
                 reason: Cow::Borrowed("holder-unavailable"),

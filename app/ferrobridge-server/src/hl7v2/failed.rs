@@ -29,7 +29,7 @@ const TAKEN: &str = "the sender sent the message again, and it was taken";
 
 /// Returns what the queue knows the message `bytes` by, whose number is `control`.
 /// It shows no value of the content.
-fn key_of(store: &dyn Store, bytes: &[u8], control: Option<&str>) -> String {
+pub(super) fn key_of(store: &dyn Store, bytes: &[u8], control: Option<&str>) -> String {
     let sender = route_of(bytes).map_or_else(String::new, |(application, facility)| {
         format!("{application}^{facility}")
     });

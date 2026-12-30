@@ -304,6 +304,9 @@ impl Ingest<'_> {
                     .at(format!("{}.subject", inbound.resource_type())),
             )
         })?;
+        let contained = inbound.document().get("contained");
+        let contained = contained.and_then(Value::as_array).unwrap_or_default();
+        self.about_the_holder(contained.iter()).await?;
         let Named {
             person: subject,
             number,

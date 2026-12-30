@@ -21,6 +21,10 @@ use super::demographics::DemographicsError;
 pub enum Compared {
     /// Nothing says that they are two persons.
     Same,
+    /// The birth date is the same and no given name is shared.
+    OtherName,
+    /// A given name is shared and the birth date is another one.
+    OtherBirth,
     /// No given name is shared and the birth date is another one.
     Another,
 }
@@ -28,7 +32,7 @@ pub enum Compared {
 /// What is stated of a patient that tells one person from another.
 #[derive(Default, PartialEq, Eq)]
 pub struct Stated {
-    /// The given names, folded, without the point of an initial.
+    /// The parts of the given names, folded.
     given: Vec<String>,
     /// The birth date, to the precision it is stated with.
     birth: Option<String>,
@@ -40,6 +44,14 @@ impl std::fmt::Debug for Stated {
     }
 }
 
+/// Whether a name of the use `named` is one its bearer has: `temp` is given at birth or in an
+/// emergency, and `anonymous` hides who it is.
+// NOTE: FHIR R4 NameUse (https://hl7.org/fhir/R4/valueset-name-use.html); HL7 table 0200 is
+// mapped to it.
+fn is_a_name(named: Option<&str>) -> bool {
+    !matches!(named, Some("temp" | "anonymous"))
+}
+
 impl Stated {
     /// Returns what the FHIR `patient` states.
     #[must_use]
@@ -48,6 +60,7 @@ impl Stated {
         let given = names
             .unwrap_or_default()
             .iter()
+            .filter(|name| is_a_name(name.get("use").and_then(Value::as_str)))
             .filter_map(|name| name.get("given").and_then(Value::as_array))
             .flatten()
             .filter_map(Value::as_str);
@@ -60,6 +73,10 @@ impl Stated {
         let given = patient
             .name
             .iter()
+            .filter(|name| {
+                let named = name.r#use.as_ref().and_then(|named| named.value.as_ref());
+                is_a_name(named.map(ToString::to_string).as_deref())
+            })
             .flat_map(|name| &name.given)
             .filter_map(|given| given.value.as_deref());
         let birth = patient.birth_date.as_ref();
@@ -67,11 +84,13 @@ impl Stated {
         Self::from_parts(given, birth.map(ToString::to_string).as_deref())
     }
 
-    /// Returns the given names `given` and the birth date `birth` as they are compared.
+    /// Returns the given names `given` and the birth date `birth` as they are compared: each
+    /// part of a name by itself, since a source writes two names in one field or in two.
     fn from_parts<'a>(given: impl Iterator<Item = &'a str>, birth: Option<&str>) -> Self {
         Self {
             given: given
-                .map(|name| fhir_search::string::fold(name.trim().trim_end_matches('.')))
+                .flat_map(|name| name.split(|c: char| c.is_whitespace() || matches!(c, '.' | '-')))
+                .map(fhir_search::string::fold)
                 .filter(|name| !name.is_empty())
                 .collect(),
             birth: birth.map(str::to_owned),
@@ -93,24 +112,38 @@ impl Stated {
     /// relative, and a marriage changes a name.
     #[must_use]
     pub fn compared(&self, held: &Self) -> Compared {
-        let (Some(born), Some(held_born)) = (&self.birth, &held.birth) else {
-            return Compared::Same;
+        let is_other_birth = match (&self.birth, &held.birth) {
+            (Some(born), Some(held)) => {
+                !born.starts_with(held.as_str()) && !held.starts_with(born.as_str())
+            }
+            _ => false,
         };
-        if self.given.is_empty() || held.given.is_empty() {
-            return Compared::Same;
-        }
-        let other_birth =
-            !born.starts_with(held_born.as_str()) && !held_born.starts_with(born.as_str());
-        let shared = self.given.iter().any(|one| {
+        let is_shared = self.given.iter().any(|one| {
             held.given
                 .iter()
                 .any(|other| one.starts_with(other.as_str()) || other.starts_with(one.as_str()))
         });
-        if other_birth && !shared {
-            Compared::Another
-        } else {
-            Compared::Same
+        let is_other_name = !is_shared && !self.given.is_empty() && !held.given.is_empty();
+        match (is_other_name, is_other_birth) {
+            (true, true) => Compared::Another,
+            (true, false) => Compared::OtherName,
+            (false, true) => Compared::OtherBirth,
+            (false, false) => Compared::Same,
         }
+    }
+
+    /// Compares this with each of `held`, whom the number names or named, and returns what the
+    /// nearest of them says: a merged patient is still who they were.
+    fn nearest(&self, held: impl Iterator<Item = Self>) -> Compared {
+        let mut nearest = None;
+        for compared in held.map(|held| self.compared(&held)) {
+            nearest = match (nearest, compared) {
+                (_, Compared::Same) => return Compared::Same,
+                (None | Some(Compared::Another), one) => Some(one),
+                (Some(one), _) => Some(one),
+            };
+        }
+        nearest.unwrap_or(Compared::Same)
     }
 }
 
@@ -118,10 +151,10 @@ impl IdentitySource {
     /// Asks who has the `number` and compares them with `stated`, on behalf of `on_behalf`.
     ///
     /// The identity source is not asked when `stated` cannot tell two persons apart. A
-    /// number no active patient has is nobody else's.
+    /// number nobody has is nobody else's.
     ///
     /// # Errors
-    /// Returns the errors of [`IdentitySource::demographics`] but the one for no patient.
+    /// Returns [`DemographicsError::Upstream`] when the exchange failed.
     pub async fn holder_compared(
         &self,
         number: &SourceIdentifier,
@@ -131,16 +164,36 @@ impl IdentitySource {
         if !stated.tells() {
             return Ok(Compared::Same);
         }
-        match self.demographics(number, on_behalf).await {
-            Ok(holder) => Ok(stated.compared(&Stated::of_typed(&holder))),
-            Err(DemographicsError::NotOne { count: 0 }) => Ok(Compared::Same),
-            Err(error) => Err(error),
+        let held = self.matching(number, on_behalf).await?;
+        let compared = stated.nearest(held.iter().map(|one| Stated::of_typed(one.patient())));
+        if compared != Compared::Same {
+            // The count an operator reads: which of the two differs, and nothing of the patient.
+            tracing::info!(
+                name: "patient_number_compared",
+                differs = compared.differs(),
+                "what is said of a patient differs from the patient index"
+            );
+        }
+        Ok(compared)
+    }
+}
+
+impl Compared {
+    /// Returns what differs, as the log names it.
+    const fn differs(self) -> &'static str {
+        match self {
+            Self::Same => "nothing",
+            Self::OtherName => "given-name",
+            Self::OtherBirth => "birth-date",
+            Self::Another => "given-name-and-birth-date",
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use fhir_types::codec::Value;
+
     use super::{Compared, Stated};
 
     /// What `given` and `birth` state.
@@ -169,21 +222,67 @@ mod tests {
     #[test]
     fn a_correction_of_one_of_the_two_is_the_same_person() {
         let first = (&["Anna", "Maria"][..], "1940-01-01");
-        assert_eq!(Compared::Same, compared((&["Anna"], "1940-10-01"), first));
-        assert_eq!(Compared::Same, compared((&["Bram"], "1940-01-01"), first));
-        assert_eq!(Compared::Same, compared((&["M."], "1985-06-15"), first));
-        assert_eq!(Compared::Same, compared((&["ANNA"], "1985-06-15"), first));
+        assert_eq!(
+            Compared::OtherName,
+            compared((&["Bram"], "1940-01-01"), first)
+        );
+        for given in [
+            "Anna",
+            "M.",
+            "ANNA",
+            "Maria Anna",
+            "Ann\u{e1}",
+            "Anna-Sofie",
+        ] {
+            assert_eq!(
+                Compared::OtherBirth,
+                compared((&[given], "1940-10-01"), first),
+                "{given}"
+            );
+        }
     }
 
     #[test]
     fn what_is_not_stated_makes_nobody_another_person() {
         let first = (&["Anna"][..], "1940-01-01");
-        assert_eq!(Compared::Same, compared((&[], "1985-06-15"), first));
-        assert_eq!(Compared::Same, compared((&["Bram"], ""), first));
-        assert_eq!(Compared::Same, compared((&["Bram"], "1940"), first));
+        assert_eq!(Compared::OtherBirth, compared((&[], "1985-06-15"), first));
+        for birth in ["", "1940"] {
+            assert_eq!(Compared::OtherName, compared((&["Bram"], birth), first));
+        }
+        assert_eq!(
+            Compared::OtherBirth,
+            compared((&["Bram"], "1985-06-15"), (&["."], "1940-01-01"))
+        );
+    }
+
+    #[test]
+    fn a_name_given_for_want_of_one_is_no_name() {
+        // FHIR R4 NameUse: `temp` is assigned at birth or in an emergency.
+        for named in ["temp", "anonymous"] {
+            let patient = format!(
+                r#"{{"resourceType":"Patient","birthDate":"1900-01-01","name":[{{"use":"{named}","given":["Nomen"]}}]}}"#
+            );
+            let patient = serde_json::from_str::<Value>(&patient).expect("a legal Patient");
+            assert!(!Stated::of(&patient).tells(), "{named}");
+        }
+    }
+
+    #[test]
+    fn a_merged_patient_is_still_who_they_were() {
+        let held = || {
+            [
+                stated(&["Nomen"], "1900-01-01"),
+                stated(&["Anna"], "1940-01-01"),
+            ]
+        };
+        let compared = |given, birth| stated(&[given], birth).nearest(held().into_iter());
+        assert_eq!(Compared::Same, compared("Nomen", "1900-01-01"));
+        assert_eq!(Compared::Same, compared("Anna", "1940-01-01"));
+        assert_eq!(Compared::OtherBirth, compared("Anna", "1941-01-01"));
+        assert_eq!(Compared::Another, compared("Bram", "1985-06-15"));
         assert_eq!(
             Compared::Same,
-            compared((&["Bram"], "1985-06-15"), (&["."], "1940-01-01"))
+            stated(&["Bram"], "1985-06-15").nearest(std::iter::empty())
         );
     }
 

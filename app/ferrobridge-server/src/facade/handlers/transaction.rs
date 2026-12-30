@@ -121,17 +121,20 @@ pub(crate) async fn transaction(
             ..Bundle::default()
         }
     } else {
-        let ingested = crate::facade::handlers::write::ingest_for(
+        let ingest = crate::facade::handlers::write::ingest_for(
             cx.facade, cx.access, client, composer, &bundled,
         )
         .with_matched(passed_over)
-        .with_updates(plan.updates)
-        .ingest_bundle(
-            bundle.document(),
-            UnmappedEntries::Refuse,
-            &Provenance::EachResource,
-        )
-        .await?;
+        .with_updates(plan.updates);
+        let resources = entries.iter().filter_map(|entry| entry.get("resource"));
+        ingest.about_the_holder(resources).await?;
+        let ingested = ingest
+            .ingest_bundle(
+                bundle.document(),
+                UnmappedEntries::Refuse,
+                &Provenance::EachResource,
+            )
+            .await?;
         response_bundle(cx.facade, &ingested).await?
     };
     let mut answered: Vec<(usize, BundleEntry)> = plan

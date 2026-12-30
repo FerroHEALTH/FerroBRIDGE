@@ -106,10 +106,13 @@ impl<'a> Told<'a> {
         whose: (&str, &str),
         message: &str,
     ) -> Result<(), Box<dyn Error>> {
-        let answer = self
-            .hospital
-            .exchange(message.replace('\n', "\r").as_bytes())
-            .await?;
+        // The header names ISO 8859-1.
+        let bytes: Vec<u8> = message
+            .replace('\n', "\r")
+            .chars()
+            .map(|one| u8::try_from(u32::from(one)))
+            .collect::<Result<_, _>>()?;
+        let answer = self.hospital.exchange(&bytes).await?;
         let (code, words) = hospital::answered(&answer);
         self.noted(step, whose, &format!("{code} {words}")).await
     }
@@ -251,6 +254,14 @@ impl<'a> Told<'a> {
         );
         sent["type"] = json!("transaction");
         let entries = sent["entry"].as_array_mut().ok_or("entries")?;
+        // No program takes an Observation alone, so the report carries its own.
+        let mut held = entries.remove(2)["resource"].take();
+        held["id"] = json!("r1");
+        if !named {
+            held["subject"] = json!({"identifier": number});
+        }
+        entries[0]["resource"]["contained"] = json!([held]);
+        entries[0]["resource"]["result"] = json!([{"reference": "#r1"}]);
         if named {
             entries[1]["resource"] = patient(self.number, person);
         } else {
@@ -491,4 +502,104 @@ async fn passed_on_in_a_local_domain() -> Result<(), Box<dyn Error>> {
 #[tokio::test(flavor = "multi_thread")]
 async fn passed_on_in_an_authoritative_domain() -> Result<(), Box<dyn Error>> {
     every_way("authoritative").await
+}
+
+/// What an ordinary hospital sends of one patient: the case, the patient as registered, the
+/// patient as the result names them, and what the sender is warned of.
+const ORDINARY: [(&str, (&str, &str), (&str, &str), &str); 10] = [
+    (
+        "a newborn is named",
+        ("Kind^Baby", "20261130|F"),
+        ("Kind^Sofie", "20261130|F"),
+        "another given name",
+    ),
+    (
+        "a marriage",
+        ("Jansen^Eva", "19900302|F"),
+        ("de Vries-Jansen^Eva", "19900302|F"),
+        "",
+    ),
+    (
+        "a corrected birth date",
+        ("Bakker^Daan", "19750413|M"),
+        ("Bakker^Daan", "19750314|M"),
+        "another birth date",
+    ),
+    (
+        "a result without PID-7",
+        ("Visser^Noor", "19620809|F"),
+        ("Visser^Noor", "|F"),
+        "",
+    ),
+    (
+        "two given names in another order",
+        ("Smit^Anna^Maria", "19580221|F"),
+        ("Smit^Maria^Anna", "19580222|F"),
+        "another birth date",
+    ),
+    (
+        "two given names in one field",
+        ("Mulder^Jan^Pieter", "19480606|M"),
+        ("Mulder^Pieter Jan", "19480606|M"),
+        "",
+    ),
+    (
+        "diacritics and case",
+        ("Groot^Zoe", "20010102|F"),
+        ("GROOT^ZO\u{cb}", "20010102|F"),
+        "",
+    ),
+    (
+        "an initial against a name",
+        ("Bos^Willem", "19331224|M"),
+        ("Bos^W.", "19331224|M"),
+        "",
+    ),
+    (
+        "an initial and a corrected birth date",
+        ("Vos^Karin", "19700707|F"),
+        ("Vos^K", "19700717|F"),
+        "another birth date",
+    ),
+    (
+        "the birth year alone",
+        ("Kok^Ali", "19400101|M"),
+        ("Kok^Ali", "1940|M"),
+        "",
+    ),
+];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_of_an_ordinary_patient_is_held() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    Box::pin(hospital::open_as(
+        "local",
+        async |hospital: &mut Hospital| {
+            let numbers = [
+                "4820001", "4820002", "4820003", "4820004", "4820005", "4820006", "4820007",
+                "4820008", "4820009", "4820010",
+            ];
+            let mut wrong = String::new();
+            for ((case, registered, named, warned), number) in ORDINARY.into_iter().zip(numbers) {
+                let mut one = Told::new(hospital, case, number).await?;
+                one.registered("A28", registered, "", "A28").await?;
+                one.text.clear();
+                one.result("ORU", named, 31).await?;
+                let is_stored = one.text.contains("answer: AA")
+                    && one.text.contains("the record of the first gained");
+                let tells = ["another given name", "another birth date"];
+                let is_told = tells
+                    .iter()
+                    .all(|text| one.text.contains(text) == (*text == warned));
+                if !is_stored || !is_told {
+                    write!(wrong, "\n== {case}{}", one.text)?;
+                }
+            }
+            assert!(wrong.is_empty(), "{wrong}");
+            Ok(())
+        },
+    ))
+    .await
 }

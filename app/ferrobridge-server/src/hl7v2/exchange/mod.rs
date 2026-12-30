@@ -97,7 +97,7 @@ pub(super) struct Ready {
     /// What became of the message's patient event.
     pub(super) event: Registration,
     /// The facade's settings under those of the source.
-    settings: crate::facade::Settings,
+    pub(super) settings: crate::facade::Settings,
     /// Who is responsible for its compositions.
     responsible: parties::Responsible,
     /// The observations and notes kept as text with its vaccinations.
@@ -256,7 +256,13 @@ impl Face {
                 }
                 Received::Parsed(inbound) => match self.let_in(routed, connection).await {
                     Ok(routed) => {
-                        Box::pin(self.settle(&inbound, &stamped, connection.peer(), &routed)).await
+                        Box::pin(self.settle(
+                            (&inbound, message),
+                            &stamped,
+                            connection.peer(),
+                            &routed,
+                        ))
+                        .await
                     }
                     Err(settled) => {
                         Self::acknowledge(&inbound, &settled, &Tally::default(), &stamped, false)
@@ -291,7 +297,7 @@ impl Face {
     /// Maps and ingests one parsed message and returns its acknowledgment.
     async fn settle(
         &self,
-        inbound: &Inbound,
+        (inbound, sent): (&Inbound, &[u8]),
         stamped: &Stamped,
         peer: Option<SocketAddr>,
         routed: &Routed,
@@ -299,7 +305,8 @@ impl Face {
         let (settled, tally) = if routed.source.undomained() {
             (Settled::Undomained, Tally::default())
         } else if self.translates().await {
-            let (settled, mut tally) = Box::pin(self.ingest(inbound, stamped, peer, routed)).await;
+            let (settled, mut tally) =
+                Box::pin(self.ingest((inbound, sent), stamped, peer, routed)).await;
             let message = inbound.parsed().message();
             let control = message.control_id().unwrap_or_default();
             let about = (message, tally.composition.as_deref());
@@ -408,7 +415,7 @@ impl Face {
     /// Runs one parsed message through the guide and the ingest service.
     async fn ingest(
         &self,
-        inbound: &Inbound,
+        (inbound, sent): (&Inbound, &[u8]),
         stamped: &Stamped,
         peer: Option<SocketAddr>,
         routed: &Routed,
@@ -424,10 +431,11 @@ impl Face {
         self.directory.served(guided.1.applied());
         let client = self.client(stamped);
         let run = (routed, Run::Delivery, &client);
-        let (ready, visit) = match Box::pin(self.ready(inbound, guided, run, &mut tally)).await {
-            Ok(ready) => ready,
-            Err(settled) => return (settled, tally),
-        };
+        let (ready, visit) =
+            match Box::pin(self.ready((inbound, Some(sent)), guided, run, &mut tally)).await {
+                Ok(ready) => ready,
+                Err(settled) => return (settled, tally),
+            };
         let delivery = (message, peer, routed);
         let taken = Box::pin(self.taken(delivery, (&ready, visit), &client, &mut tally));
         let settled = taken.await;
@@ -505,14 +513,16 @@ impl Face {
     /// Makes the mapped message ready for the ingest service, as `routed`'s
     /// source says, its patient events stored in a [`Run::Delivery`], and
     /// reads through `client` what it does to its visit.
+    /// `sent` is the message as it came, without which its patient is not compared with the
+    /// one who has the number.
     ///
     /// # Errors
     ///
-    /// Returns the refusals of `Face::named`, of [`checked`], of the patient events, of
-    /// `Face::edited` and of `Face::visit`.
+    /// Returns the refusals of `Face::named`, of [`checked`], of `Face::is_the_holder`, of the
+    /// patient events, of `Face::edited` and of `Face::visit`.
     pub(super) async fn ready(
         &self,
-        inbound: &Inbound,
+        (inbound, sent): (&Inbound, Option<&[u8]>),
         (control, mapped): (MessageControlId, Mapped),
         (routed, run, client): (&Routed, Run, &crate::cdr::CdrClient),
         tally: &mut Tally,
@@ -522,6 +532,11 @@ impl Face {
         let mapped = self.named(inbound, mapped, mllp).await?;
         let mut checked = self.held(inbound, mapped, mllp, tally)?;
         self.own_tests(message, routed, &mut checked, tally).await?;
+        if let Some(sent) = sent {
+            let settings = self.settings_of(mllp);
+            let patient = (&settings, &checked.bundle);
+            self.is_the_holder((message, sent), patient, tally).await?;
+        }
         let (key, patient) = self
             .admitted(
                 message,

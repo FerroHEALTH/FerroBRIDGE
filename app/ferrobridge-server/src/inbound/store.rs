@@ -618,6 +618,15 @@ impl InboxStore {
         Ok(settled)
     }
 
+    /// Whether an operator said that the item `key` is about the patient who has its number.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the query fails.
+    pub(crate) async fn is_said_the_same(&self, key: &WorkKey) -> Result<bool, sqlx::Error> {
+        let failure = (Lane::Inbound, crate::failures::inbound_key(key));
+        crate::failures::same_patient::is_said(&self.pool, (failure.0, &failure.1)).await
+    }
+
     /// Runs again the items of `source_id` that `replay` names, each at a new
     /// generation; returns how many.
     ///

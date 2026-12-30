@@ -244,9 +244,11 @@ pub enum EntryKind {
     NamesAnAllergen,
     /// An operator said that the words of an allergy say that there is none.
     SaysThereIsNone,
+    /// An operator said that a number which names another person is of one patient.
+    SamePatient,
 }
 
-/// The body of `POST /operator/failures/retry` and `/dismiss`: the failures
+/// The body of `POST /operator/failures/retry`, `/same-patient` and `/dismiss`: the failures
 /// an operator selected and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

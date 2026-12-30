@@ -480,7 +480,10 @@ impl Face {
             .await
         {
             // Another message about the order may have come meanwhile, so it is settled again.
-            Ok(true) => tried = attempt().await,
+            Ok(true) => {
+                self.is_registered_for(of_ready.0, ready).await?;
+                tried = attempt().await;
+            }
             Ok(false) => {}
             Err(settled) => return Err(settled),
         }

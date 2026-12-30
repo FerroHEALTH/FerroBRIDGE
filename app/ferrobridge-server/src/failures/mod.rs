@@ -13,6 +13,7 @@
 //! failures queue: our own design.
 
 pub mod queue;
+pub(crate) mod same_patient;
 pub mod words;
 
 use std::collections::BTreeSet;
@@ -154,6 +155,7 @@ pub const fn kind_name(kind: EntryKind) -> &'static str {
         EntryKind::NotSeen => "not-seen",
         EntryKind::NamesAnAllergen => "names-an-allergen",
         EntryKind::SaysThereIsNone => "says-there-is-none",
+        EntryKind::SamePatient => "same-patient",
     }
 }
 
@@ -170,6 +172,7 @@ pub fn kind_of(name: &str) -> Option<EntryKind> {
         EntryKind::NotSeen,
         EntryKind::NamesAnAllergen,
         EntryKind::SaysThereIsNone,
+        EntryKind::SamePatient,
     ]
     .into_iter()
     .find(|kind| kind_name(*kind) == name)
