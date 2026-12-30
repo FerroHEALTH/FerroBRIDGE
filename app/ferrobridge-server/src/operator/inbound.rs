@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `/operator/patients-to-look-at`, `/operator/sources/{id}/parked`, `…/settle`, `…/replay`, `…/reconcile`
-//! and `…/redeliver`: the registered patients an operator looks at, the parked inbound work of one source, settled by an
-//! operator, work run again, and the source's recovery run on demand.
+//! The registered patients an operator looks at, and the parked inbound work of one source.
+//!
+//! `/operator/patients-to-look-at` lists the first. `/operator/sources/{id}/parked`, `…/settle`,
+//! `…/replay`, `…/reconcile` and `…/redeliver` are the parked work, settled by an operator, work
+//! run again, and the source's recovery run on demand.
 //!
 //! A settlement records the subject of the operator's token and the reason
 //! given, and every write logs one line under [`guard::AUDIT_TARGET`]. No

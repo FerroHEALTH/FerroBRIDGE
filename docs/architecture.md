@@ -3251,12 +3251,23 @@ answers for one allergy of one patient that it names an allergen or that it says
 dismissal does not close the entry. That there is none is taken once the CDR no longer holds that allergy,
 since the entry is what reminds a person to delete it.
 
+**Whose number it is.** No specification governs it: our own design. A source can give a number to somebody
+else, and the pseudonym then still leads to the record of the first. So before anything of a message is stored,
+the bridge asks the identity source who has the number (`identity_source::holder`, ITI-78) and compares the given
+name and the birth date. Both different is another person: an HL7 v2 message is refused with `AE`, a patient event is
+parked before the index is fed, and a FHIR write that carries its `Patient` is refused with `409`. One of the two
+alone can be a correction, so it is stored, told at PID-5 or PID-7 and counted
+(`ferrobridge.patient_number.differences`, by what differs alone). An index that does not answer the question
+stores nothing. A message that is stored already is answered as the first time. An operator can say that both are one
+patient: the step `same-patient` in `failure_history` (`0029`) holds for the one message until it is taken, and for a
+patient event until the next event about the number. Nothing of the answer of the index is kept.
+
 **Patients to look at.** No specification governs this: our own design. A registration that is applied can
 still say that a number is of another person. PIXm 3.1.0 §2:3.104.4.1.4 leaves the answer to FHIR R4, and FerroPIX
 answers a feed it took with issues of severity `warning`. The registration runs after the sender was answered, so
 the answer cannot carry them. They stand with the work item (`index_notice`, `0031`) by kind and without a value:
-`number` and `link` as long as the newest feed was warned of one, `patient` for a warning that names neither or that is about the number the patient was fed by. The
-bridge's own comparison adds `given-name` and `birth-date` when one of the two differs from the index, before the
+`number` and `link` as long as the newest feed was warned of one, `patient` for a warning that names neither
+or that is about the number the patient was fed by. The bridge's own comparison adds `given-name` and `birth-date` when one of the two differs from the index, before the
 feed replaces it; when both differ the item is held. Those three stay until the item goes, since the next event
 changes nothing and nobody may have looked yet. They are a list to look through and no entry of the failures queue:
 newborns are named and names corrected every day, and a number system the index does not know is every patient of

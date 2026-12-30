@@ -168,7 +168,7 @@ async fn a_warning_of_the_index_is_kept_with_the_patient_and_the_ehr_is_ensured(
         return Ok(());
     };
     let number = ("code-invalid", "Patient.identifier[1]");
-    case.warns(&[number], 9).await;
+    case.warns(&[number], 4).await;
     let logs = Logs::default();
     let captured = tracing::subscriber::set_default(subscriber(
         ferrohealth_telemetry::section::Rendering::Json,
@@ -239,12 +239,12 @@ async fn a_changed_name_or_birth_date_stays_listed_after_an_event_that_changes_n
     let [ons, adt] = &case.sources;
     mount_holder(&case.upstreams.cdr, ("Bo", "1980-01-01"), 9).await;
     // FerroPIX 0.0.76 warns of the same change, at a place that names no identifier.
-    case.warns(&[("business-rule", "Patient.name")], 9).await;
+    case.warns(&[("business-rule", "Patient.name")], 4).await;
     for source in &case.sources {
         case.registers(source, (NUMBER, 1)).await?;
     }
     mount_holder(&case.upstreams.cdr, ("Sam", "1951-07-23"), 8).await;
-    case.warns(&[], 8).await;
+    case.warns(&[], 3).await;
     case.registers(ons, ("local-0002", 1)).await?;
     mount_holder(&case.upstreams.cdr, ("Sam", "1980-01-01"), 7).await;
     for source in &case.sources {
@@ -276,7 +276,7 @@ async fn a_warning_about_the_patients_own_number_can_mean_another_person()
         return Ok(());
     };
     // FerroPIX says there that another patient had the number, and that a new one was begun.
-    case.warns(&[("business-rule", "Patient.identifier[0]")], 9)
+    case.warns(&[("business-rule", "Patient.identifier[0]")], 4)
         .await;
     for source in &case.sources {
         case.registers(source, (NUMBER, 1)).await?;
@@ -313,9 +313,11 @@ async fn what_is_listed_of_a_patient_goes_with_their_item() -> Result<(), Box<dy
     let Some(case) = Case::open().await? else {
         return Ok(());
     };
-    case.warns(&[("business-rule", "Patient.identifier[1]")], 9)
+    case.warns(&[("business-rule", "Patient.identifier[1]")], 4)
         .await;
     case.registers(&case.sources[0], (NUMBER, 1)).await?;
+    let listed = case.inbox.to_look_at(&[NoticeKind::Number]).await?;
+    assert_eq!(1, listed.patients.len());
     sqlx::query("DELETE FROM inbound_work WHERE entity_key = $1")
         .bind(NUMBER)
         .execute(case.inbox.pool())

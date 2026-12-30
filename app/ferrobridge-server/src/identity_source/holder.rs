@@ -200,6 +200,19 @@ impl IdentitySource {
         }
         Ok(compared)
     }
+
+    /// Whether the identity source lets this client ask who has the number `named`, which
+    /// nothing is stored without.
+    ///
+    /// # Errors
+    /// Returns [`DemographicsError::Upstream`] when it may answer later.
+    pub async fn says_who_has(&self, named: &SourceIdentifier) -> Result<bool, DemographicsError> {
+        match self.matching(named, &OnBehalfOf::System).await {
+            Ok(_) => Ok(true),
+            Err(error) if error.transient() => Err(error),
+            Err(_refused) => Ok(false),
+        }
+    }
 }
 
 impl Compared {

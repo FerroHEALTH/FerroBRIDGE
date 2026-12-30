@@ -154,3 +154,44 @@ fn a_shipped_file_is_shown_with_its_set() -> Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn an_index_that_does_not_say_who_has_a_number_is_missing_a_right()
+-> Result<(), Box<dyn Error>> {
+    let nobody = json!({"resourceType": "OperationOutcome", "issue": [{"severity": "error",
+        "code": "not-found", "diagnostics": "sourceIdentifier Patient Identifier not found"}]});
+    let found = json!({"resourceType": "Bundle", "type": "searchset", "total": 0, "link": [
+        {"relation": "self", "url": "https://pix.example.org/fhir/Patient/_search"}]});
+    for (status, lacks) in [(200, false), (403, true)] {
+        let index = MockServer::start().await;
+        Mock::given(path(crate::support::PIX_PATH))
+            .respond_with(
+                ResponseTemplate::new(404)
+                    .set_body_raw(nobody.to_string(), "application/fhir+json"),
+            )
+            .mount(&index)
+            .await;
+        Mock::given(path(crate::support::PDQ_PATH))
+            .respond_with(
+                ResponseTemplate::new(status)
+                    .set_body_raw(found.to_string(), "application/fhir+json"),
+            )
+            .mount(&index)
+            .await;
+        let settings = settings(&format!(
+            "[identity_source]\nendpoint.url = \"{}/pix\"\npseudonym_domain = \"urn:oid:2.999.9\"\nsource_domains = [\"urn:oid:2.999.1\"]\n",
+            index.uri()
+        ))?;
+        let report = check(&settings).await;
+        let told = missing(&report);
+        let said = told
+            .iter()
+            .any(|finding| format!("{finding:?}").contains("ITI-78"));
+        assert_eq!(lacks, said, "{status}: {told:?}");
+    }
+    Ok(())
+}

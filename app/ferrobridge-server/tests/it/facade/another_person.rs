@@ -14,7 +14,9 @@ use std::error::Error;
 
 use axum::body::Body;
 use http::{Request, StatusCode, header};
+use ihe_iti::pixm::identifier::SourceIdentifier;
 use serde_json::{Value, json};
+use wiremock::{Mock, ResponseTemplate, matchers};
 
 use super::stub::{ECHOED, Echo, mount_echo, mount_ehr};
 use super::{EHR_ID, call, condition, harness};
@@ -106,6 +108,28 @@ async fn a_write_for_the_patient_who_has_the_number_is_not_refused_for_that()
             assert_ne!(StatusCode::CONFLICT, status, "{named}: {answer}");
             assert_eq!(1, asked, "{named}");
         }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_index_says_at_the_start_whether_it_tells_who_has_a_number()
+-> Result<(), Box<dyn Error>> {
+    for (status, said) in [(200, Some(true)), (403, Some(false)), (503, None)] {
+        let harness = harness().await;
+        let nobody = r#"{"resourceType":"Bundle","type":"searchset","total":0,"link":[{"relation":"self","url":"https://pix.example.org/fhir/Patient/_search"}]}"#;
+        Mock::given(matchers::method("POST"))
+            .and(matchers::path(PDQ_PATH))
+            .respond_with(
+                ResponseTemplate::new(status).set_body_raw(nobody, "application/fhir+json"),
+            )
+            .with_priority(1)
+            .mount(&harness.cdr)
+            .await;
+        let number = secrecy::SecretString::from("ferrobridge-check");
+        let named = SourceIdentifier::new(PATIENT_SYSTEM, number)?;
+        let identity = harness.facade.settings().subject.identity();
+        assert_eq!(said, identity.says_who_has(&named).await.ok(), "{status}");
     }
     Ok(())
 }

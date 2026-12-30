@@ -212,7 +212,10 @@ impl Apply {
         // Before the feed, since a second attempt finds the new one in the index. Two patients who
         // are joined can well be named otherwise.
         if let (Some(kind), Some(inbox), None) = (differs, self.inbox.as_ref(), &survivor) {
-            inbox.changed(&key, kind).await.map_err(unlisted)?;
+            inbox
+                .changed(&key, kind)
+                .await
+                .map_err(|error| unlisted(&error))?;
         }
         let place = self.reserve().await?;
         let receipt = match survivor.as_ref() {
@@ -239,7 +242,7 @@ impl Apply {
             _ => Ok(()),
         };
         self.imported(place, source, tenant, entity).await?;
-        listed.map_err(unlisted)?;
+        listed.map_err(|error| unlisted(&error))?;
         if survivor.is_some() {
             return Ok(());
         }
@@ -410,8 +413,8 @@ async fn record(
 
 /// Returns the failure of an attempt whose patient could not be listed for an operator, which
 /// runs again.
-fn unlisted(error: sqlx::Error) -> Failed {
-    tracing::warn!(reason = %crate::indicators::reason(&error), "a patient to look at could not be recorded");
+fn unlisted(error: &sqlx::Error) -> Failed {
+    tracing::warn!(reason = %crate::indicators::reason(error), "a patient to look at could not be recorded");
     Failed {
         failure: Failure::Transient,
         reason: Cow::Borrowed("notice-unwritten"),
