@@ -247,14 +247,16 @@ impl Named {
 /// Compares `stated` with everybody `held` names for one number.
 ///
 /// Of two active patients nothing says whose the pseudonym is, as around the day a number is
-/// handed on, so whoever is another person than one of them is another person.
+/// handed on, so whoever is another person than one of them is another person. A merged patient
+/// of whom too little is stated to tell two persons apart vouches for nobody.
 fn compared_with(stated: &Stated, held: &[Named]) -> Compared {
     let active: Vec<&Named> = held.iter().filter(|one| one.is_active).collect();
     let is_another = |one: &&Named| stated.compared(&one.stated) == Compared::Another;
     if active.len() > 1 && active.iter().any(is_another) {
         return Compared::Another;
     }
-    stated.nearest(held.iter().map(|one| &one.stated))
+    let counts = |one: &&Named| one.is_active || one.stated.tells();
+    stated.nearest(held.iter().filter(counts).map(|one| &one.stated))
 }
 
 impl IdentitySource {
