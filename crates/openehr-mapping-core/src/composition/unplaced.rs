@@ -14,11 +14,13 @@
 )]
 
 use openehr_rm::v1_2::paths::PathSegment;
+use openehr_sdt::rm_instance::validate_composition;
 use serde_json::Map;
 use serde_json::Value;
 
 use crate::index::WebTemplateIndex;
 use crate::index::matching::node_id_matches;
+use crate::template::PathError;
 
 use super::CanonicalComposition;
 
@@ -82,6 +84,50 @@ impl WebTemplateIndex {
             below(root, &nodes, &At::default(), &mut found);
         }
         found
+    }
+
+    /// Wraps canonical JSON a caller handed in under a later minor version of this template,
+    /// validated against this one.
+    ///
+    /// A later minor version only adds nodes (openEHR AM Identification §4.4.3), so what this
+    /// template has no place for is not held against the document, and [`Self::unplaced`] names
+    /// it. The answer still holds it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PathError::InvalidComposition`] when the rest of the document does not validate
+    /// against this template.
+    pub fn accept_later(&self, value: Value) -> Result<CanonicalComposition, PathError> {
+        let whole = CanonicalComposition::new(value, self.template_id(), self.generation());
+        let mut rest = whole.value().clone();
+        // The last one first, so that each pointer still names what it named.
+        for one in self.unplaced(&whole).iter().rev() {
+            take_out(&mut rest, one.pointer());
+        }
+        let findings = validate_composition(&rest, self.web_template());
+        self.accepted(whole.into_value(), &findings)
+    }
+}
+
+/// Takes what `pointer` names out of `value`.
+fn take_out(value: &mut Value, pointer: &str) {
+    let Some((parent, name)) = pointer.rsplit_once('/') else {
+        return;
+    };
+    match value.pointer_mut(parent) {
+        Some(Value::Array(items)) => {
+            // NOTE: a pointer the walk made names an item of the list by its number, so another
+            // name legitimately names nothing here.
+            if let Ok(place) = name.parse::<usize>()
+                && place < items.len()
+            {
+                items.remove(place);
+            }
+        }
+        Some(Value::Object(members)) => {
+            members.remove(name);
+        }
+        _ => {}
     }
 }
 

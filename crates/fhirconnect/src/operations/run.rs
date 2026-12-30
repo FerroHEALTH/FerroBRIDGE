@@ -68,6 +68,7 @@ use crate::resolve::program::binding::TemplateId;
 use crate::resolve::select::every_by_template;
 use crate::resolve::select::select_by_profile;
 use crate::resolve::select::select_by_template;
+use crate::resolve::versions::is_later;
 use crate::tree::element::Table;
 
 /// The Bundle type `$tofhir` answers with.
@@ -239,7 +240,7 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
         .ok_or_else(|| OperationError::UnknownTemplate {
             template: String::from(template.as_str()),
         })?;
-    let composition = composition_of(request.composition(), index, settings.now())?;
+    let composition = composition_of(request.composition(), (&template, index), settings.now())?;
     let chosen = every_by_template(programs.programs(), &TemplateId::new(index.template_id()))
         .map_err(|source| OperationError::Select { source })?;
     let context = request.context().cloned().unwrap_or_default();
@@ -611,18 +612,24 @@ fn template_of(request: &ToFhirRequest) -> Result<TemplateId, OperationError> {
     }
 }
 
-/// Returns the composition one `$tofhir` call carries, canonical either way.
+/// Returns the composition one `$tofhir` call carries under `template`, canonical either way.
 fn composition_of(
     payload: &CompositionPayload,
-    index: &WebTemplateIndex,
+    (template, index): (&TemplateId, &WebTemplateIndex),
     now: &str,
 ) -> Result<CanonicalComposition, OperationError> {
     match *payload {
-        CompositionPayload::Canonical(ref object) => index
-            .accept(serde_json::Value::Object(object.clone()))
-            .map_err(|source| OperationError::Serialization {
+        CompositionPayload::Canonical(ref object) => {
+            let value = serde_json::Value::Object(object.clone());
+            let accepted = if is_later(template.as_str(), index.template_id()) {
+                index.accept_later(value)
+            } else {
+                index.accept(value)
+            };
+            accepted.map_err(|source| OperationError::Serialization {
                 source: Box::new(source),
-            }),
+            })
+        }
         CompositionPayload::Flat(ref object) => {
             index
                 .build_from_flat(object, now)

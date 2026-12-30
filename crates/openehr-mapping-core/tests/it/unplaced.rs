@@ -77,3 +77,32 @@ fn a_section_of_another_name_is_no_section_of_the_template() -> Result<(), Box<d
     assert_eq!(vec![String::from("/content/0")], found);
     Ok(())
 }
+
+#[test]
+fn a_composition_of_a_later_version_is_taken_with_all_it_holds() -> Result<(), Box<dyn Error>> {
+    let index = index()?;
+    let mut value = index.example_composition()?.value().clone();
+    let items = value.pointer_mut(ITEMS).and_then(Value::as_array_mut);
+    items
+        .ok_or("the items")?
+        .extend([element(), element(), element()]);
+    assert!(index.accept(value.clone()).is_err(), "of this version");
+    let taken = index.accept_later(value.clone())?;
+    assert_eq!(&value, taken.value());
+    assert_eq!(3, index.unplaced(&taken).len());
+    Ok(())
+}
+
+#[test]
+fn a_composition_of_a_later_version_with_another_fault_is_refused() -> Result<(), Box<dyn Error>> {
+    let index = index()?;
+    let mut value = index.example_composition()?.value().clone();
+    let items = value.pointer_mut(ITEMS).and_then(Value::as_array_mut);
+    items.ok_or("the items")?.push(element());
+    value
+        .as_object_mut()
+        .ok_or("a composition")?
+        .remove("category");
+    assert!(index.accept_later(value).is_err());
+    Ok(())
+}
