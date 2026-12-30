@@ -94,15 +94,14 @@ pub(crate) async fn resources_of(
     // For each resource type a program over the very version of the record takes it alone, so no
     // record goes out twice and no type is left out.
     let is_own = |loaded: &Loaded| loaded.index().template_id() == template_id;
-    let types = |loaded: &Loaded| loaded.program().resource().as_str();
     let own_types: BTreeSet<&str> = (programs.loaded().iter())
         .filter(|loaded| is_own(loaded))
-        .map(types)
+        .map(|loaded| loaded.program().resource().as_str())
         .collect();
     let chosen: Vec<&Loaded> = (programs.loaded().iter())
         .filter(|loaded| {
             is_own(loaded)
-                || (!own_types.contains(types(loaded))
+                || (!own_types.contains(loaded.program().resource().as_str())
                     && reads(loaded.index().template_id(), &template_id))
         })
         .collect();
