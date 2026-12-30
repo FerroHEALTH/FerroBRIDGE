@@ -23,6 +23,7 @@ use crate::engine::outcome::Warning;
 use crate::engine::rm;
 use crate::engine::rm::RmValue;
 use crate::engine::rm::carried::Carried;
+use crate::model::ast::keyword::ConditionOperator;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::program::manual::Manual;
 use crate::resolve::program::mapping::Mapping;
@@ -182,7 +183,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 // NOTE: manual.adoc: an entry's fixed FHIR values stand for the code its
                 // `openehrCondition` matched, so the element it read is carried when it holds.
                 let (holds, read) = self.openehr_condition(mapping.name(), gate, binding)?;
-                if holds {
+                if holds && gate.operator() == ConditionOperator::NotOf {
+                    self.ruled_out.borrow_mut().extend(read);
+                } else if holds {
                     self.carried.borrow_mut().extend(read);
                 }
                 Ok(holds)

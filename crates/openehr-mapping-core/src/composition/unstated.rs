@@ -26,10 +26,21 @@ use super::audit::is_named;
 use super::audit::names_filled;
 use super::filled::START;
 
+/// Where a composition says in which setting of care it was made (openEHR RM EHR IM, `EVENT_CONTEXT`).
+pub const SETTING: &str = "/context/setting";
+
 /// The times a node names in an audit of its own, each with its name there.
 const OWN: [(&str, &str); 2] = [("origin", "/origin"), ("time", "/time")];
 
 impl CanonicalComposition {
+    /// Returns whether somebody stated the setting of care the composition was made in, which
+    /// its audit does not name as one that was filled in.
+    #[must_use]
+    pub fn states_a_setting(&self) -> bool {
+        let is_filled = (self.value.get(AUDIT)).is_some_and(|audit| is_named(audit, SETTING));
+        !is_filled && self.value.pointer(SETTING).is_some_and(Value::is_object)
+    }
+
     /// Returns this composition without the times and the composer nobody
     /// stated, for a run that needs the template beside it. One that holds
     /// neither is borrowed as it is.

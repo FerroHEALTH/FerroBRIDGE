@@ -16,11 +16,13 @@ use std::collections::BTreeSet;
 
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::composition::unstated::SETTING;
 use openehr_mapping_core::index::ResolvedNode;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::FlatId;
 use openehr_mapping_core::template::PathError;
 use openehr_rm::v1_2::model;
+use openehr_rm::v1_2::paths::RmPath;
 use openehr_sdt::flat::path::FlatKey;
 use openehr_sdt::flat::path::Segment;
 
@@ -29,7 +31,9 @@ use crate::engine::outcome::Loss;
 use crate::engine::outcome::Warning;
 use crate::resolve::derive;
 use crate::resolve::program::Program;
+use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::root::Root;
+use crate::resolve::program::walk_mappings;
 use crate::resolve::versions::is_later;
 
 use crate::engine::traverse::error::EngineError;
@@ -57,6 +61,8 @@ pub(super) type Instance = (FlatId, Vec<u32>);
 pub(super) struct Read {
     /// Each node instance whose value the run read.
     pub(super) nodes: BTreeSet<Instance>,
+    /// Each node instance the run asked only that it holds none of some values.
+    pub(super) ruled_out: BTreeSet<Instance>,
     /// Each cluster instance the run read with all it holds.
     pub(super) whole: Vec<Instance>,
     /// Each element instance whose value FHIR has no form for, with the element of the resource
@@ -84,6 +90,7 @@ impl Read {
             return false;
         }
         self.nodes.contains(held)
+            || self.ruled_out.contains(held)
             || self.whole.iter().any(|(cluster, at)| {
                 held.1.starts_with(at)
                     && held
@@ -114,7 +121,8 @@ pub(super) fn instance_of(flat_id: &FlatId, positions: &[RmPosition]) -> Instanc
 /// `subject`, are never declared. Nothing of an entry in `others` is declared
 /// either: the entry is named as a whole.
 ///
-/// What only a later version of the template has a place for follows them ([`of_a_later_version`]).
+/// What only a later version of the template has a place for follows them ([`of_a_later_version`]),
+/// and what an earlier one says in its context ([`of_an_earlier_version`]).
 ///
 /// # Errors
 ///
@@ -137,7 +145,7 @@ pub(super) fn unread(
         }
     };
     let flat = index.flatten(composition).map_err(refuse(""))?;
-    let start = root.node();
+    let (start, mappings) = (root.node(), root.mappings());
     let root = start.map(|root| format!("{}/", root.as_str()));
     let pinned: Vec<u32> = instance.iter().map(|position| position.get()).collect();
     let mut seen: BTreeSet<Instance> = BTreeSet::new();
@@ -201,7 +209,62 @@ pub(super) fn unread(
     warnings.sort_by(|(left, _), (right, _)| left.cmp(right));
     let mut warnings: Vec<Warning> = warnings.into_iter().map(|(_, warning)| warning).collect();
     warnings.extend(of_a_later_version(start, index, composition, instance).map_err(refuse(""))?);
+    warnings.extend(of_an_earlier_version(
+        (start, mappings),
+        index,
+        composition,
+        read,
+    ));
     Ok(warnings)
+}
+
+/// Returns a warning for the setting of care that `composition` states, when it stands under an
+/// earlier version of the template of `index`, one of `mappings` reads an entry beside `start` that
+/// it does not hold, and the run gave no value for the setting.
+///
+/// A later version can have an entry of its own for what a record of an earlier one says in its
+/// context alone, such as the class of a visit. The mapping does not read that there, so the reader
+/// is told where it stands.
+fn of_an_earlier_version(
+    (start, mappings): (Option<&FlatId>, &[Mapping]),
+    index: &WebTemplateIndex,
+    composition: &CanonicalComposition,
+    read: &Read,
+) -> Option<Warning> {
+    let stated = composition.value().pointer(TEMPLATE_ID)?.as_str()?;
+    if !is_later(index.template_id(), stated) || !composition.states_a_setting() {
+        return None;
+    }
+    let is_given = |(node, _): &Instance| {
+        (index.node_by_flat_id(node)).is_ok_and(|node| node.aql_path().as_str() == SETTING)
+    };
+    if read.nodes.iter().any(is_given) {
+        return None;
+    }
+    let own = start.and_then(|start| index.node_by_flat_id(start).ok());
+    let own = own.map_or("", |node| node.aql_path().as_str());
+    let is_missing = |mapping: &Mapping| {
+        let path = mapping
+            .openehr()
+            .map(|target| target.node().aql_path().as_str());
+        let path = path.filter(|path| {
+            path.starts_with("/content[") && (own.is_empty() || !path.starts_with(own))
+        });
+        // NOTE: no specification governs this: our own design; the index writes each path from a
+        // parsed template, so one that does not parse names no node.
+        let path = path.and_then(|path| path.parse::<RmPath>().ok());
+        path.is_some_and(|path| {
+            let held = index.navigator().instances(composition.value(), &path);
+            held.is_empty()
+        })
+    };
+    walk_mappings(mappings).any(is_missing).then(|| {
+        let node = String::from("setting");
+        Warning::new(
+            Loss::Unread { node },
+            Location::default().with_openehr(SETTING),
+        )
+    })
 }
 
 /// Returns a warning for each node of `composition` that only a later version of the template of
