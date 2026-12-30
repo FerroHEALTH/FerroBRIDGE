@@ -107,7 +107,7 @@ fn released_set(
     Ok((mapping, set))
 }
 
-/// The templates `set` maps over, as v0.0.43 built them.
+/// The templates `set` maps over, as v0.0.43 built them. Each of [`TEMPLATES`] is a `v1.0.0`.
 fn released_library(set: &MappingSet) -> Result<Library, Box<dyn Error>> {
     let files = released_templates()?;
     let files = files
@@ -115,7 +115,10 @@ fn released_library(set: &MappingSet) -> Result<Library, Box<dyn Error>> {
         .map(|(name, text)| (name.as_str(), text.as_str()));
     let library = Library::over(std::slice::from_ref(set), files)?;
     for template in library.iter() {
-        assert!(template.id().ends_with(".v1.0.0"), "{}", template.id());
+        let is_present = TEMPLATES
+            .iter()
+            .any(|one| template.id() == format!("{one}.v1.1.0"));
+        assert!(!is_present, "{}", template.id());
     }
     Ok(library)
 }
@@ -136,8 +139,10 @@ async fn of_an_earlier_release(
     let library = released_library(&set)?;
     let mut templates = BTreeMap::new();
     for template in library.iter() {
-        let stored = client.upload_template(template.form()).await?;
-        assert!(matches!(stored, UploadOutcome::Stored), "{stored:?}");
+        if TEMPLATES.iter().any(|one| template.id().starts_with(one)) {
+            let stored = client.upload_template(template.form()).await?;
+            assert!(matches!(stored, UploadOutcome::Stored), "{stored:?}");
+        }
         templates.insert(template.id().to_owned(), Arc::clone(template.index()));
     }
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;

@@ -94,10 +94,7 @@ impl fmt::Display for Loss {
                 standing.beside_words()
             ),
             Self::NotStored => f.write_str(NOT_STORED),
-            Self::EarlierTemplate { ref template } => write!(
-                f,
-                "this element is not stored: the record stands under {template}, an earlier version of its template that has no place for it. The rest of the update is stored"
-            ),
+            Self::EarlierTemplate { ref template } => earlier_template(f, template),
             Self::Unlinked(ref entry) => fmt::Display::fmt(entry, f),
             Self::Contradicted => f.write_str(CONTRADICTED),
             Self::Corrected => f.write_str(CORRECTED),
@@ -113,10 +110,7 @@ impl fmt::Display for Loss {
             ),
             Self::OtherWords => f.write_str(OTHER_WORDS),
             Self::FurtherAuthor => f.write_str(FURTHER_AUTHOR),
-            Self::Replaced { ref about } => write!(
-                f,
-                "a note quotes the {about} of the record in words, and this new value takes its place: the words are no longer in the record"
-            ),
+            Self::Replaced { ref about } => replaced(f, about),
             Self::LeftOut { ref about } => write!(
                 f,
                 "the update leaves this element out, so the {about} is no longer in the record: send the element to keep it"
@@ -149,6 +143,22 @@ impl fmt::Display for Loss {
             } => display_warned(f, (mapping, system, code), &warnings.join("; ")),
         }
     }
+}
+
+/// Writes what [`Loss::Replaced`] says of `about`.
+fn replaced(f: &mut fmt::Formatter<'_>, about: &str) -> fmt::Result {
+    write!(
+        f,
+        "a note quotes the {about} of the record in words, and this new value takes its place: the words are no longer in the record"
+    )
+}
+
+/// Writes what [`Loss::EarlierTemplate`] says of a record under `template`.
+fn earlier_template(f: &mut fmt::Formatter<'_>, template: &str) -> fmt::Result {
+    write!(
+        f,
+        "this element is not stored: the record stands under {template}, an earlier version of its template that has no place for it. The rest of the update is stored"
+    )
 }
 
 /// Writes what [`Loss::Uncovered`] says of `count` entries of `archetype`.

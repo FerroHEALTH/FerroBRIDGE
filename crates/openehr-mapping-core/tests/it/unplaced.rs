@@ -5,6 +5,8 @@
 //! under a later version of the template can (openEHR AM Identification
 //! §4.4.3).
 
+#![expect(clippy::disallowed_types, reason = "the cases are canonical JSON")]
+
 use std::error::Error;
 
 use openehr_mapping_core::composition::CanonicalComposition;
