@@ -5,13 +5,13 @@
 
 **Audience:** anyone who decides whether a lane fits, before installing it.
 
-This page describes v0.0.48, the release you can download. It says for each
+This page describes v0.0.49, the release you can download. It says for each
 lane what works from that release as it is, what you add, and what does not
 work. A lane is called working when a test shows a result at its end, and the
 last column says how close that test is to your installation.
 
 Each open point names its issue. All of them are planned for the next release,
-v0.0.49.
+v0.0.50.
 
 <!-- toc -->
 
