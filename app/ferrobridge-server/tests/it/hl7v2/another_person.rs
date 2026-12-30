@@ -264,7 +264,7 @@ async fn a_registration_of_another_person_replaces_nobody_until_a_person_said_so
         dedupe_key: DedupeKey::of(vec![Value::from(number)]),
         stamp: None,
     };
-    let worker = uuid::Uuid::now_v7();
+    let worker = uuid::Uuid::from_u128(7);
     let claimed = async || -> Result<Claimed, Box<dyn Error>> {
         let claimed = inbox.claim(worker, Duration::from_secs(60), 1).await?;
         Ok(claimed.into_iter().next().ok_or("one item waits")?)

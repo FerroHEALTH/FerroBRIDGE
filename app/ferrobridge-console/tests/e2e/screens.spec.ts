@@ -155,6 +155,19 @@ test('a patient whom the source removed', async ({ page }) => {
     await capture(page, 'failure-removed-at-source');
 });
 
+test('a message whose number is of another person', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3116');
+    await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    await capture(page, 'failure-another-person');
+    await page.getByRole('button', { name: 'One patient' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByRole('button', { name: 'One patient' })).toBeDisabled();
+    await dialog.getByLabel('Reason').fill('The registry corrected both');
+    await expect(dialog.getByRole('button', { name: 'One patient' })).toBeEnabled();
+    await capture(page, 'failure-another-person-same');
+});
+
 test('what a person says of an allergy that came in words', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await signIn(page);

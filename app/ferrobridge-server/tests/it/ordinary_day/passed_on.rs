@@ -258,7 +258,7 @@ impl<'a> Told<'a> {
             attempts: 0,
         };
         let answer = match source.0.apply(&from, &item).await {
-            Ok(()) => String::from("applied"),
+            Ok(_came) => String::from("applied"),
             Err(failed) => format!("not applied: {}", failed.reason),
         };
         self.noted(step, held.unwrap_or(FIRST), &answer).await
