@@ -90,6 +90,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+- [Records of 0.0.43 and earlier](#records-of-0043-and-earlier-0050): 0.0.50 updates the visits among them,
+  and says where their class stands.
 - [Records under an earlier template](#records-under-an-earlier-template-0049): 0.0.49 reads them by their
   id again, and needs FerroEHR 6.0.0-rc19 to correct laboratory reports from before 0.0.48.
 - [Stop every older replica](#stop-every-older-replica-0049): every step to 0.0.49 in order, and what to look at in
@@ -138,6 +140,22 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
 
+### Records of 0.0.43 and earlier (0.0.50)
+
+This concerns you when 0.0.43 or an earlier release stored records over `annex-x`.
+
+- **A visit can be updated.** 0.0.49 refuses it, because the template of the record has no place for the class of
+  the visit, which FHIR requires. 0.0.50 stores the rest, and the answer names the class as left out.
+- **The class of a visit and the category of an administration** stand in the record as the setting of care alone.
+  A read gives neither of them from it. It marks the resource as `SUBSETTED` and names the place, `/context/setting`:
+  look there in the composition.
+- **A `Medication` and a `Device`** that such a record gives have another id than they had in 0.0.43. A client that
+  keeps their ids has to search the medicines and devices of the patient again.
+- **Summaries of a patient:** FerroEHR refuses the file of the template `ferrobridge_patient_summary.v1.0.0` as
+  0.0.43 shipped it, because its section names have no node identifier. So a site either has no records under it, or
+  repaired the file itself. 0.0.50 reads and updates the records under a copy whose section names have the
+  identifier `at0.1`, as in `v1.1.0`. With another repair, read and update one such record on a test system first.
+
 ### Records under an earlier template (0.0.49)
 
 A record stays under the version of the template it was stored with. 0.0.48 answered `500` to a read by
@@ -151,6 +169,7 @@ from 6.0.0-rc19 on. An earlier FerroEHR refuses the correction, so upgrade it fi
 An update of a record of `mpd` or `annex-x` stays under the version it was stored with, because openEHR
 wants one root id in every version of a composition. What only the present version has a place for is
 refused with `422`, which names both versions, and nothing is changed. Store that as a new record.
+0.0.50 leaves out what FHIR requires, and [stores the rest](#records-of-0043-and-earlier-0050).
 
 Go back to an earlier release only when you have to. A release that ships an earlier version of a
 template reads the records of the later one without what only that version holds, and from 0.0.49 on
