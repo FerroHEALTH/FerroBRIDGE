@@ -747,9 +747,10 @@ faster than the bridge applies them, as when an interface engine sends what it k
   Settle the registration it waits for, and retry the merge.
 - A merge waits while an operator is asked whose one of its two numbers is (`number-of-another-person`), from whichever source that
   message came. It has no entry of its own then: the entry of the number counts it among what waits behind it. The correction, or
-  "One patient", starts it by itself. When you discard the message in question, a merge that does not name the patient it goes into is
-  parked as `merge-behind-discarded`. When the bridge cleared that message meanwhile (`parked_body_retention`), the merge is parked as
-  `merge-number-in-question`, and a later message about the number that is applied starts it still.
+  "One patient", starts it by itself. When you discard the message in question, a merge that came before that and does not name the patient
+  it goes into, by a given name and a birth date, is parked as `merge-behind-discarded`, also when a later message about the number was applied. When the bridge cleared that message meanwhile (`parked_body_retention`), the merge is parked as
+  `merge-number-in-question`, and a later message about the number that is applied starts it still. When none comes, discard the entry of the
+  number first, and retry the merge after that. A retry before that only has it wait again.
 - A merge into a number whose registration was refused for another reason is sent to the identity source when it names the patient it goes
   into, and waits when it does not. When the identity source refuses it, it is parked as `feed-refused`. The correction of the
   registration starts it by itself in both cases.
@@ -772,9 +773,13 @@ faster than the bridge applies them, as when an interface engine sends what it k
   say whose number it is.
 - A message that is older than what the bridge has of the patient, by EVN-2 or else MSH-7, is left out. The answer has a warning at that field.
 - An entry about a merge shows both numbers. A retry of it, or of the message before it, puts the two patients together, and so does "One patient".
-  When you retry several entries at once, one with a merge in it stays (`merge-stays`): decide about it by itself.
+  When you retry several entries at once, one with an HL7 v2 merge in it stays (`merge-stays`): decide about it by itself. A merge from a
+  [webhook source](../integrate/inbound.md#resolve-and-apply) is retried with the others, and its entry shows no numbers.
 - A discard drops the refused message alone. When a merge waits behind it, the entry stays open with the reason
-  `merge-behind-discarded`: retry it to have the merge applied, or discard it too. Updates without a merge among them go on by themselves.
+  `merge-behind-discarded`: retry it to have the merge applied, or discard it too. Updates without a merge among them go on by themselves,
+  with one exception. When you discard a message that asked whose the number is, a message that was already waiting and leaves out the given name
+  or the birth date is not applied: the entry opens again and asks the same about that message, until one that states both is applied. A retry
+  of a merge behind such a message asks this first.
 - After `[inbound] parked_body_retention` (7 days unless set) the bridge clears the records that wait there. When a merge was among them, the
   history of the entry says so: do the merge in the patient index by hand, or let the sender send it again.
 

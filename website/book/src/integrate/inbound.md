@@ -88,7 +88,9 @@ resolution and the source templates.
 A patient whom the source merged into another one is merged in the identity source too. The merge waits while a registration of
 the other patient is on its way, whichever source sent it, and is tried again up to `max_attempts` times. After that it is
 parked with the reason `merge-awaits-registration`. While an operator is asked whose one of the two numbers is, the merge waits, and
-the answer starts it. When the message in question is discarded, the merge is parked as `merge-behind-discarded`.
+the answer starts it: at once when it is about the number that ends, and within a minute when it is about the number the merge goes into,
+since the bridge does not keep that number for a webhook source. When the message in question is discarded, the merge is parked as
+`merge-behind-discarded`. The entry of such a merge shows no numbers, and a retry of several entries runs it with the others.
 
 When the source removed a patient, the bridge tells the identity source nothing. What was registered stays: the
 number, the name, the birth date and the EHR. A result that comes later still finds the patient. The
