@@ -654,6 +654,7 @@ impl Ingest<'_> {
                         .get(&entry.full_url)
                         .is_some_and(|named| named.place_filled),
                     quoted: entry.inbound.quoted(),
+                    withheld: update.withheld,
                 };
                 let replaced = Box::pin(self.replaced(&entry.program, &revision, sent))
                     .await

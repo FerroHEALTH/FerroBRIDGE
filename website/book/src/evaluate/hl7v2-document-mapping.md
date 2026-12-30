@@ -89,8 +89,9 @@ part when:
 
 A document whose availability is `UN`, "unavailable for patient care", is stored with
 that status. The application on top decides whether to show it. It is not read as
-FHIR, nor is one that is deleted (`CA`) or obsolete (`OB`), since FHIR would call it
-current. The confidentiality of
+FHIR, nor is one that is obsolete (`OB`), since FHIR would call it current. One that its
+sender cancels (`CA`) [leaves the record](../operate/hl7v2-face.md#a-letter-that-is-cancelled-or-withheld).
+The confidentiality of
 a document is stored as well, and who may read it is for the CDR's own access control.
 
 ## Read as FHIR

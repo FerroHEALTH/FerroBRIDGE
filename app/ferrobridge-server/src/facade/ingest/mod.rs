@@ -406,6 +406,8 @@ pub struct Update {
     /// The version of the composition the change was judged on, which it follows. One without
     /// follows the latest when it is stored.
     pub standing: Option<Arc<Stored>>,
+    /// Whether what stands may be no resource of the mapping: its source withheld it.
+    pub withheld: bool,
 }
 
 /// The composition version one update follows, and the entry of it the

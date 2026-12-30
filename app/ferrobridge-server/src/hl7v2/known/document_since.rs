@@ -118,6 +118,7 @@ mod tests {
             version: None,
             content: Digest::of(b"signed"),
             completion: None,
+            availability: None,
             at: None,
             before: vec![Digest::of(b"dictated")],
         };

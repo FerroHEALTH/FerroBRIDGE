@@ -6,8 +6,10 @@
 //! A sender can send a letter when it is dictated and again when it is signed,
 //! both as a new document (T02) under one number. A signature (TXA-17) makes a new
 //! version of the composition, and so does another status before it from a newer
-//! message. An older copy that arrives late changes nothing. No specification governs what a receiver
-//! does with a document that comes again: our own design.
+//! message. An older copy that arrives late changes nothing. The availability (TXA-19) goes
+//! before both: a letter that its sender cancels leaves the record ([`super::cancelled`]).
+//! No specification governs what a receiver does with a document that comes again: our own
+//! design.
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -18,6 +20,7 @@ use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use fhir_types::codec::Value;
 
 use super::beside::Beside;
+use super::cancelled::Cancelled;
 use super::document_since::{Since, since};
 use super::{
     About, New, Note, Refusal, Settling, Stands, Unsettled, Why, answer, ehrs_of, first, row,
@@ -34,9 +37,9 @@ use crate::hl7v2::known::open::Open;
 use crate::hl7v2::origin::person;
 use crate::hl7v2::said::{component, digest, named, number};
 use crate::hl7v2::times::instant;
-use crate::identity::document::{Completion, Document, Documents};
-use crate::identity::placed::Key;
-use crate::identity::store::Store;
+use crate::identity::document::{Availability, Completion, Document, Documents, Level};
+use crate::identity::placed::{self, Key};
+use crate::identity::store::{Store, StoreError};
 
 /// The R4 type a document is mapped as.
 pub(super) const DOCUMENT: &str = "DocumentReference";
@@ -69,6 +72,9 @@ const PARENT: usize = 13;
 /// The completion status of the document.
 const COMPLETION: usize = 17;
 
+/// Whether the document is available for patient care.
+const AVAILABILITY: usize = 19;
+
 /// What the digest of all a message says of a document is taken for.
 const CONTENT: &str = "placed.document.content";
 
@@ -79,8 +85,10 @@ enum Plan {
     Pass,
     /// It is the next version of the document.
     Change,
+    /// It takes the document out of the record.
+    Withdraw,
     /// It is another document, or one nobody can place, so a person looks.
-    Refuse,
+    Refuse(Why),
 }
 
 /// Returns what the document `said` does to the one `held` under its number.
@@ -97,21 +105,108 @@ enum Plan {
 ///
 /// One of the same time is a late copy when its level is lower. No version has
 /// a higher level than the one that stands, so a step up is never a late copy.
+///
+/// Another availability than the one that stands decides before all that ([`moved`]).
 fn decide(held: &Document, said: &Document) -> Plan {
-    if held.content == said.content || held.before.contains(&said.content) {
+    if held.content == said.content {
+        return Plan::Pass;
+    }
+    let time = said.at.zip(held.at).map(|(said, held)| said.cmp(&held));
+    let is_known = held.before.contains(&said.content);
+    if let Some(plan) = moved(held, said, (time, is_known)) {
+        return plan;
+    }
+    if is_known {
         return Plan::Pass;
     }
     let (Some(stood), Some(says)) = (held.completion, said.completion) else {
-        return Plan::Refuse;
+        return Plan::Refuse(Why::DocumentNumber);
     };
-    let time = said.at.zip(held.at).map(|(said, held)| said.cmp(&held));
     match (says.level().cmp(&stood.level()), time) {
         (Ordering::Greater, _) => Plan::Change,
         (Ordering::Equal, Some(Ordering::Greater)) if says != stood => Plan::Change,
         (Ordering::Equal, Some(Ordering::Less)) if says != stood => Plan::Pass,
         (Ordering::Less, Some(Ordering::Less | Ordering::Equal)) => Plan::Pass,
-        _ => Plan::Refuse,
+        _ => Plan::Refuse(Why::DocumentNumber),
     }
+}
+
+/// Returns what `said` does to the letter `held` for its availability (TXA-19), `None` when
+/// both have the same one. `time` holds the time of the message against that of the letter,
+/// and `is_known` says that an earlier version said the same.
+///
+/// | The letter | The message | A newer one, or one of the same time | An older one | No telling |
+/// |---|---|---|---|---|
+/// | cancelled | cancels it again | pass | pass | pass |
+/// | cancelled, obsolete | anything else | refuse | pass | refuse |
+/// | any other | cancels it | withdraw | refuse | withdraw |
+/// | available, unavailable | obsolete | change | refuse | change |
+/// | available | unavailable | change | pass | refuse |
+/// | unavailable | available | change | pass | refuse |
+///
+/// What an earlier version said is a late copy, unless its message is newer. One that makes a
+/// letter available again never takes a step back from its signature.
+// NOTE: HL7 v2.5.1 §9.2.1.3 has a canceled document "removed" from the record "with no
+// replacement", and §9.2.1.10 an obsolete one replaced by another: neither comes back.
+fn moved(
+    held: &Document,
+    said: &Document,
+    (time, is_known): (Option<Ordering>, bool),
+) -> Option<Plan> {
+    let of = |one: &Document| one.availability.unwrap_or(Availability::Available);
+    let (stands, says) = (of(held), of(said));
+    let is_older = time == Some(Ordering::Less);
+    let is_late = is_older || is_known && time != Some(Ordering::Greater);
+    Some(match (stands, says) {
+        (Availability::Canceled, Availability::Canceled) => Plan::Pass,
+        (stands, says) if stands == says => return None,
+        (Availability::Canceled | Availability::Obsolete, says)
+            if says != Availability::Canceled =>
+        {
+            if is_late {
+                Plan::Pass
+            } else if stands == Availability::Canceled {
+                Plan::Refuse(Why::DocumentCancelled)
+            } else {
+                Plan::Refuse(Why::DocumentObsolete)
+            }
+        }
+        (_, Availability::Canceled | Availability::Obsolete) if is_older => {
+            Plan::Refuse(Why::DocumentNewer)
+        }
+        (_, Availability::Canceled) => Plan::Withdraw,
+        (_, Availability::Obsolete) => Plan::Change,
+        _ if is_late => Plan::Pass,
+        _ if time.is_none() => Plan::Refuse(Why::DocumentNumber),
+        (_, Availability::Available) if level(said) < level(held) => {
+            Plan::Refuse(Why::DocumentNumber)
+        }
+        _ => Plan::Change,
+    })
+}
+
+/// Returns the level of the status of `document`, `None` without one of the table.
+fn level(document: &Document) -> Option<Level> {
+    document.completion.map(Completion::level)
+}
+
+/// Remembers `document` under the number `key`, in the place of what was remembered of it.
+///
+/// Answers `false` when another replica changed the row meanwhile.
+///
+/// # Errors
+///
+/// Returns [`StoreError`] when the row cannot be read or written.
+pub(super) async fn remember(
+    facade: &Facade,
+    key: &Key,
+    document: Document,
+) -> Result<bool, StoreError> {
+    let (after, mut held) = row::<Documents>(facade, key).await?;
+    held.documents
+        .retain(|one| one.reference != document.reference);
+    held.documents.push(document);
+    placed::write(facade.store(), key, &held, after).await
 }
 
 /// Returns all `message` says of its document, but the number of the document
@@ -131,12 +226,13 @@ fn content(message: &Message) -> impl Iterator<Item = String> + '_ {
 
 /// Returns what `message` says of its document, which no resource holds yet.
 fn said(store: &dyn Store, message: &Message, zones: &Zones<'_>) -> Document {
-    let status = first(message, TXA).and_then(|header| component(header, COMPLETION, 1));
+    let coded = |field| first(message, TXA).and_then(|header| component(header, field, 1));
     let made = message.header().and_then(|header| header.text(7));
     Document {
         reference: String::new(),
         content: digest(store, CONTENT, content(message)),
-        completion: status.and_then(Completion::of),
+        completion: coded(COMPLETION).and_then(Completion::of),
+        availability: coded(AVAILABILITY).and_then(Availability::of),
         at: made.and_then(|made| instant(made, zones)),
         version: None,
         before: Vec::new(),
@@ -208,14 +304,14 @@ fn other_signers(header: &Segment) -> impl Iterator<Item = Location> + '_ {
 ///
 /// Returns the refusal of a store or an identity source that does not answer.
 async fn undecided(
-    ingest: &Ingest<'_>,
-    bundle: &Value,
+    (ingest, bundle): (&Ingest<'_>, &Value),
     stands: &Stands,
+    what: Touch,
 ) -> Result<bool, Unsettled> {
     let judged = match stands {
         Stands::Here(update) => {
             let container = update.binding.container(&update.id)?;
-            is_its_own((ingest, bundle), (&container, Touch::Change)).await
+            is_its_own((ingest, bundle), (&container, what)).await
         }
         Stands::Elsewhere(container) => awaits(ingest, bundle, container).await,
         Stands::Nowhere => return Ok(false),
@@ -291,7 +387,13 @@ impl<'f> Settling<'f> {
         let signers = other_signers(header).map(|at| (at, Note::AnotherSigner));
         let told = writers.chain(signers).chain(undated);
         let at = Location::segment(TXA, 1).with_field(NUMBER);
+        let mut record = said(facade.store(), message, zones);
+        let is_cancel = record.availability == Some(Availability::Canceled);
         let Some((issuer, number)) = number(header, NUMBER, sender) else {
+            if is_cancel {
+                let why = Why::DocumentUnfound;
+                return Err(Unsettled::Refused(Box::new(Refusal::new(why, at))));
+            }
             self.notes.push((at, Note::Unnumbered));
             self.notes.extend(told);
             return Ok(());
@@ -301,15 +403,19 @@ impl<'f> Settling<'f> {
         self.claim((facade, underway), &claimed, (run, latest), &at)
             .await?;
         let beside = Beside::those(&underway.let_go(&claimed), resource);
-        let mut record = said(facade.store(), message, zones);
         let (_, held) = row::<Documents>(facade, &key).await?;
         let mut elsewhere = false;
         let mut waits = false;
         if !held.documents.is_empty() {
             let ehrs = ehrs_of(ingest, bundle, run).await?;
+            let what = if is_cancel {
+                Touch::Withdrawal
+            } else {
+                Touch::Change
+            };
             for document in held.documents {
                 let stands = stands(facade, (DOCUMENT, &document.reference), &ehrs).await?;
-                if undecided(ingest, bundle, &stands).await? {
+                if undecided((ingest, bundle), &stands, what).await? {
                     // The patient can have a letter of their own under the number too.
                     waits = true;
                     continue;
@@ -327,16 +433,25 @@ impl<'f> Settling<'f> {
                         self.passed.insert(*position);
                         return Ok(());
                     }
-                    Plan::Refuse => {
-                        let why = Why::DocumentNumber;
+                    Plan::Refuse(why) => {
                         return Err(Unsettled::Refused(Box::new(Refusal::new(why, at))));
                     }
-                    Plan::Change => {
+                    plan @ (Plan::Change | Plan::Withdraw) => {
                         let since = since(facade, ingest, &document, &mut update).await?;
                         self.tell_since(since, &at);
                         record.at = record.at.max(document.at);
                         record.before = document.before;
                         record.before.push(document.content);
+                        if plan == Plan::Withdraw {
+                            record.reference = document.reference;
+                            record.version = document.version;
+                            self.cancelled = Some(Cancelled::new(&update, key, record)?);
+                            self.passed.insert(*position);
+                            return Ok(());
+                        }
+                        update.withheld = document
+                            .availability
+                            .is_some_and(|stood| stood != Availability::Available);
                         self.next = Some((*position, *update));
                         elsewhere = false;
                         break;
@@ -346,6 +461,10 @@ impl<'f> Settling<'f> {
         }
         if self.next.is_none() && waits {
             let why = Why::DocumentWaits;
+            return Err(Unsettled::Refused(Box::new(Refusal::new(why, at))));
+        }
+        if is_cancel {
+            let why = Why::DocumentUnfound;
             return Err(Unsettled::Refused(Box::new(Refusal::new(why, at))));
         }
         if elsewhere {
@@ -375,9 +494,20 @@ mod tests {
     use ferrobridge_hl7v2::decode::Charset;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::{Plan, decide, other_signers};
-    use crate::identity::document::{Completion, Document};
+    use super::{Plan, Why, decide, other_signers};
+    use crate::identity::document::{Availability, Completion, Document};
     use crate::identity::placed::Digest;
+
+    /// What another letter under the number of one that stands is refused with.
+    const REUSED: Plan = Plan::Refuse(Why::DocumentNumber);
+
+    /// The signed letter with the `availability` of TXA-19, sent at `minute`.
+    fn as_available(availability: &str, minute: u8) -> Document {
+        Document {
+            availability: Availability::of(availability),
+            ..letter("LA", availability, minute)
+        }
+    }
 
     /// The letter with `text` and the status `code`, sent at `minute`.
     fn letter(code: &str, text: &str, minute: u8) -> Document {
@@ -385,6 +515,7 @@ mod tests {
             reference: String::from("document-1"),
             content: Digest::of(format!("{code}{text}").as_bytes()),
             completion: Completion::of(code),
+            availability: None,
             at: format!("2026-12-04T09:{minute:02}:00Z").parse().ok(),
             version: None,
             before: Vec::new(),
@@ -450,7 +581,7 @@ mod tests {
         let unsigned = ["DI", "DO", "IP", "IN"];
         for stands in unsigned {
             for says in unsigned.into_iter().filter(|says| *says != stands) {
-                for (minute, plan) in [(5, Plan::Pass), (10, Plan::Refuse), (20, Plan::Change)] {
+                for (minute, plan) in [(5, Plan::Pass), (10, REUSED), (20, Plan::Change)] {
                     assert_eq!(
                         plan,
                         decide(&letter(stands, "one", 10), &letter(says, "other", minute)),
@@ -461,7 +592,7 @@ mod tests {
         }
         let mut untimed = letter("DO", "other", 20);
         untimed.at = None;
-        assert_eq!(Plan::Refuse, decide(&letter("DI", "one", 10), &untimed));
+        assert_eq!(REUSED, decide(&letter("DI", "one", 10), &untimed));
     }
 
     #[test]
@@ -494,11 +625,86 @@ mod tests {
             ("XX", "AU", 20),
         ] {
             assert_eq!(
-                Plan::Refuse,
+                REUSED,
                 decide(&letter(stands, "one", 10), &letter(says, "other", minute)),
                 "{stands} to {says}"
             );
         }
+    }
+
+    #[test]
+    fn the_availability_goes_before_the_status_of_the_letter() {
+        let (cancelled, obsolete, newer) = (
+            Plan::Refuse(Why::DocumentCancelled),
+            Plan::Refuse(Why::DocumentObsolete),
+            Plan::Refuse(Why::DocumentNewer),
+        );
+        let (pass, change, withdraw) = (Plan::Pass, Plan::Change, Plan::Withdraw);
+        for (stands, says, older, same_time, later, untimed) in [
+            ("AV", "CA", newer, withdraw, withdraw, withdraw),
+            ("UN", "CA", newer, withdraw, withdraw, withdraw),
+            ("OB", "CA", newer, withdraw, withdraw, withdraw),
+            ("CA", "AV", pass, cancelled, cancelled, cancelled),
+            ("CA", "UN", pass, cancelled, cancelled, cancelled),
+            ("CA", "OB", pass, cancelled, cancelled, cancelled),
+            ("AV", "OB", newer, change, change, change),
+            ("UN", "OB", newer, change, change, change),
+            ("OB", "AV", pass, obsolete, obsolete, obsolete),
+            ("OB", "UN", pass, obsolete, obsolete, obsolete),
+            ("AV", "UN", pass, change, change, REUSED),
+            ("UN", "AV", pass, change, change, REUSED),
+            // A letter without the field is available.
+            ("", "CA", newer, withdraw, withdraw, withdraw),
+            ("CA", "", pass, cancelled, cancelled, cancelled),
+        ] {
+            let held = as_available(stands, 10);
+            for (minute, plan) in [(5, older), (10, same_time), (20, later)] {
+                let plan_of = decide(&held, &as_available(says, minute));
+                assert_eq!(plan, plan_of, "{stands} to {says} at {minute}");
+            }
+            let mut said = as_available(says, 10);
+            said.at = None;
+            assert_eq!(untimed, decide(&held, &said), "{stands} to {says}");
+        }
+    }
+
+    #[test]
+    fn a_letter_is_cancelled_whatever_its_status_says() {
+        for status in ["DI", "AU", "LA", ""] {
+            let said = Document {
+                availability: Some(Availability::Canceled),
+                ..letter(status, "other", 20)
+            };
+            assert_eq!(Plan::Withdraw, decide(&as_available("AV", 10), &said));
+            assert_eq!(Plan::Pass, decide(&as_available("CA", 10), &said));
+        }
+    }
+
+    #[test]
+    fn a_late_copy_changes_no_availability_and_a_newer_message_does() {
+        for (stands, before) in [("CA", "AV"), ("OB", "AV"), ("UN", "AV"), ("AV", "UN")] {
+            let mut held = as_available(stands, 10);
+            held.before.push(as_available(before, 5).content);
+            for minute in [5, 10] {
+                let copy = as_available(before, minute);
+                assert_eq!(Plan::Pass, decide(&held, &copy), "{stands}: {before}");
+            }
+            let plan = match stands {
+                "CA" => Plan::Refuse(Why::DocumentCancelled),
+                "OB" => Plan::Refuse(Why::DocumentObsolete),
+                _ => Plan::Change,
+            };
+            assert_eq!(plan, decide(&held, &as_available(before, 20)), "{stands}");
+        }
+    }
+
+    #[test]
+    fn a_letter_that_is_available_again_takes_no_step_back() {
+        let said = Document {
+            availability: Some(Availability::Available),
+            ..letter("DI", "draft", 20)
+        };
+        assert_eq!(REUSED, decide(&as_available("UN", 10), &said));
     }
 
     #[test]

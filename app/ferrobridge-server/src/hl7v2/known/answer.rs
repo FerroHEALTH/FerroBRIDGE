@@ -60,6 +60,22 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
             "document-number-reused",
             "this document was not stored, and the one stored before is unchanged: this receiver holds a document of this patient with the same number (TXA-12) and other content: ask the sender which of the two holds, and correct the record by hand",
         ),
+        Why::DocumentCancelled => (
+            "document-cancelled-before",
+            "this document was not stored: its sender cancelled the document with this number (TXA-12) before (TXA-19), and a cancelled document does not come back. When it is to be in the record after all, have the sender send it under a new number",
+        ),
+        Why::DocumentObsolete => (
+            "document-obsolete-before",
+            "this document was not stored, and the one stored before is unchanged: its sender said before that the document with this number (TXA-12) is obsolete (TXA-19). When it is to be read again after all, have the sender send it under a new number",
+        ),
+        Why::DocumentNewer => (
+            "document-changed-after-cancel",
+            "this document was not cancelled or made obsolete (TXA-19), and the one stored before is unchanged: that one comes from a newer message (MSH-7) than this one. Ask the sender which of the two holds, and when the document is to go, have the sender cancel it again in a new message",
+        ),
+        Why::DocumentUnfound => (
+            "cancelled-document-unknown",
+            "nothing was cancelled: this receiver holds no document of this patient with this number (TXA-12). Look whether the document stands under another number or for another patient, or was refused and waits in the failures queue, and send the cancel again once it is stored",
+        ),
         Why::VaccinationNumber => (
             "vaccination-number-reused",
             "this vaccination was not stored, and the one stored before is unchanged: this receiver holds a vaccination of this patient with the same order number (ORC-3) and other content: ask the sender which of the two holds, and correct the record by hand",
@@ -138,7 +154,12 @@ pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
         Why::DocumentNumber | Why::VaccinationNumber | Why::InPart => {
             (Code::Error, ErrorCode::DuplicateKeyIdentifier)
         }
-        Why::Vaccination | Why::Allergy => (Code::Error, ErrorCode::Application),
+        Why::DocumentUnfound => (Code::Error, ErrorCode::UnknownKeyIdentifier),
+        Why::Vaccination
+        | Why::Allergy
+        | Why::DocumentCancelled
+        | Why::DocumentObsolete
+        | Why::DocumentNewer => (Code::Error, ErrorCode::Application),
         Why::DocumentTime => (Code::Error, ErrorCode::RequiredFieldMissing),
     };
     let text = match refusal.why {

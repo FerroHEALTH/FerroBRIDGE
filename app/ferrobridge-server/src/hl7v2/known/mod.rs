@@ -23,6 +23,7 @@ mod allergy_terms;
 pub(super) mod allergy_words;
 pub(super) mod answer;
 pub(super) mod beside;
+mod cancelled;
 mod claimed;
 mod document_since;
 mod documents;
@@ -44,6 +45,7 @@ use self::allergies::Place;
 use self::allergy_rows::Rows;
 use self::allergy_words::Word;
 use self::beside::{Beside, Looked};
+use self::cancelled::Cancelled;
 use self::doses::{Doubt, Known, Said, Sign, judge};
 use self::numbers::Numbers;
 use self::open::{Changed, Open};
@@ -60,7 +62,7 @@ use crate::hl7v2::exchange::Run;
 use crate::hl7v2::said::digest;
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
-use crate::identity::document::{Document, Documents};
+use crate::identity::document::Document;
 use crate::identity::placed::{self, Key, Record};
 use crate::identity::store::StoreError;
 use crate::identity::vaccination::{Dose, Vaccinations};
@@ -80,6 +82,14 @@ const PATIENT: &str = "placed.vaccinations.patient";
 pub enum Why {
     /// A document comes under the number of another one.
     DocumentNumber,
+    /// The letter was cancelled by its sender, and this one says it again.
+    DocumentCancelled,
+    /// The letter is obsolete, and this one says that it is not.
+    DocumentObsolete,
+    /// The letter that stands comes from a newer message than the one that takes it back.
+    DocumentNewer,
+    /// The record of the patient holds no letter that the message cancels.
+    DocumentUnfound,
     /// A vaccination comes under the order number of another one.
     VaccinationNumber,
     /// A vaccination has the vaccine, lot and time of one with other content.
@@ -267,6 +277,8 @@ pub struct Settling<'f> {
     open: Vec<Open>,
     /// The document that is new, with what it is found by.
     document: Option<(Key, New<Document>)>,
+    /// The document that stands and that the message cancels.
+    cancelled: Option<Cancelled>,
     /// The vaccinations that are new.
     doses: Vec<New<Dose>>,
     /// The numbers it brings for vaccinations that stand without one.
@@ -633,6 +645,10 @@ impl<'f> Settling<'f> {
     pub fn apply_to<'i>(&self, ingest: Ingest<'i>) -> Ingest<'i> {
         let next = self.next.clone().into_iter();
         let ingest = self.allergies.apply_to(ingest);
+        let ingest = match &self.cancelled {
+            Some(letter) => letter.apply_to(ingest),
+            None => ingest,
+        };
         ingest.with_results(
             self.passed.clone(),
             next.chain(self.allergies.updates().clone())
@@ -744,17 +760,19 @@ impl<'f> Settling<'f> {
         if let Some((key, new)) = self.document
             && let Some(one) = new.stored(ingested, look_at)
         {
-            let id = one.id.as_str().to_owned();
-            let (after, mut held) = row::<Documents>(facade, &key).await?;
-            held.documents.retain(|document| document.reference != id);
-            held.documents.push(Document {
-                reference: id,
+            let document = Document {
+                reference: one.id.as_str().to_owned(),
                 version: Some(one.version.value().to_owned()),
                 ..new.record
-            });
-            if !placed::write(facade.store(), &key, &held, after).await? {
+            };
+            if !documents::remember(facade, &key, document).await? {
                 return Ok(false);
             }
+        }
+        if let Some(letter) = self.cancelled
+            && !letter.remember(facade).await?
+        {
+            return Ok(false);
         }
         let stored: Vec<Dose> = self
             .doses
