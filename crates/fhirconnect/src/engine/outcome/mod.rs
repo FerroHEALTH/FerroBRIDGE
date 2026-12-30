@@ -571,6 +571,12 @@ pub enum Loss {
     /// An element of the resource that the composition does not hold, going
     /// into openEHR ([`crate::engine::kept`]).
     NotStored,
+    /// An element of an update that the record has no place for, since it stays under an earlier
+    /// version of its template.
+    EarlierTemplate {
+        /// The template the record stands under.
+        template: String,
+    },
     /// A result or a report of a laboratory document that the record holds nothing
     /// of, going into openEHR.
     Unlinked(Unlinked),

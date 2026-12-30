@@ -105,7 +105,8 @@ pub(super) fn refuse_all(
                 .at(entry.full_url.clone()),
         );
     }
-    Refused::of(row.status(), issues).with_upstream(Some(answered))
+    let refused = Refused::of(row.status(), issues).with_upstream(Some(answered));
+    naming_the_earlier(refused, mapped)
 }
 
 /// Returns the refusal an EHR resolution of a single write renders as.
@@ -184,13 +185,47 @@ pub(super) fn unprocessable(
         StatusCode::UNPROCESSABLE_ENTITY,
         body,
     );
-    let (held, mapped) = (stated_template(next), next.template_id());
-    if held == mapped {
-        return refused;
+    match under_an_earlier(next) {
+        Some(why) => refused.with_issue(why),
+        None => refused,
     }
-    refused.with_issue(Issue::error(IssueType::NotSupported).diagnosing(format!(
-        "the record stands under the template {held}, and its next version has to stay under it, so it can hold nothing that only {mapped} has a place for; nothing is changed; leave out what the CDR names above, or store it as a new record, which stands under {mapped}"
-    )))
+}
+
+/// Returns why the CDR can refuse `next`, an update of a record that stays under an earlier
+/// version of its template, `None` for one under the present version.
+fn under_an_earlier(next: &CanonicalComposition) -> Option<Issue> {
+    let (held, mapped) = (stated_template(next), next.template_id());
+    (held != mapped).then(|| {
+        Issue::error(IssueType::NotSupported).diagnosing(format!(
+            "the record stands under the template {held}, and its next version has to stay under it, so it can hold nothing that only {mapped} has a place for; nothing is changed; leave out what the CDR names above, or store it as a new record, which stands under {mapped}"
+        ))
+    })
+}
+
+/// Returns `refused`, what the CDR answered to a contribution of `mapped`, with why beside it for
+/// each entry whose record stays under an earlier version of its template, at its `fullUrl`.
+pub(super) fn naming_the_earlier(refused: Refused, mapped: &[Mapped]) -> Refused {
+    let earlier = mapped.iter().filter_map(|entry| {
+        let why = under_an_earlier(&entry.built)?;
+        Some(why.at(entry.full_url.clone()))
+    });
+    earlier.fold(refused, Refused::with_issue)
+}
+
+/// Returns the refusal of an update whose record stands under a template the CDR does not give.
+pub(super) fn held_template_refusal(error: &crate::mappings::Error) -> Refused {
+    match error {
+        crate::mappings::Error::TemplateFetch { source, .. } => cdr_refusal(source),
+        other => unreadable_template(other),
+    }
+}
+
+/// Returns the refusal of an update whose record stands under a template that cannot be read.
+pub(super) fn unreadable_template(error: &(dyn std::error::Error + 'static)) -> Refused {
+    Refused::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Issue::error(IssueType::Exception).diagnosing(chain(error)),
+    )
 }
 
 /// Returns the refusal of an update of a record under `held`, a later version of the template

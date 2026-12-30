@@ -25,6 +25,7 @@ mod ehr_status;
 mod entries;
 pub mod files;
 pub(crate) mod finish;
+mod fitted;
 mod held;
 pub(crate) mod ingested;
 mod judged;

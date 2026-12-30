@@ -94,6 +94,10 @@ impl fmt::Display for Loss {
                 standing.beside_words()
             ),
             Self::NotStored => f.write_str(NOT_STORED),
+            Self::EarlierTemplate { ref template } => write!(
+                f,
+                "this element is not stored: the record stands under {template}, an earlier version of its template that has no place for it. The rest of the update is stored"
+            ),
             Self::Unlinked(ref entry) => fmt::Display::fmt(entry, f),
             Self::Contradicted => f.write_str(CONTRADICTED),
             Self::Corrected => f.write_str(CORRECTED),

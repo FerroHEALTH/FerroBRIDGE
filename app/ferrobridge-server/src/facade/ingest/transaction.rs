@@ -69,6 +69,7 @@ use super::reconcile::one_contribution;
 use super::reconcile::unbound_of;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
+use super::refusal::naming_the_earlier;
 use super::refusal::refuse_all;
 use super::refusal::store_refusal;
 use super::refusal::stored_identifier;
@@ -631,12 +632,27 @@ impl Ingest<'_> {
             if let Some(unquoted) = unquoted {
                 entry.inbound = unquoted;
             }
+            let fitted = self
+                .fitted(
+                    &entry.inbound,
+                    &rooted,
+                    &revision,
+                    (&entry.built, &entry.arrived),
+                )
+                .await?;
+            let is_fitted = fitted.is_some();
+            let told = fitted.map_or_default(|(inbound, told)| {
+                entry.inbound = inbound;
+                told
+            });
             if is_quoting
+                || is_fitted
                 || rooted.program().inbound_place() != entry.program.program().inbound_place()
             {
                 let order = self.order_under(&rooted, &revision).await?;
                 self.rebuild(entry, rooted, provenance, &order).await?;
             }
+            entry.losses.extend(told);
             entry.corrects = correction.is_some_and(|correction| correction.corrects);
             let before = correction.map(|_| canonical_of(&standing, &entry.built));
             let before = before.transpose()?;
@@ -733,7 +749,7 @@ impl Ingest<'_> {
                     .upstream_status()
                     .is_some_and(|status| status.is_client_error());
                 if refused {
-                    return Err(cdr_refusal(&error));
+                    return Err(naming_the_earlier(cdr_refusal(&error), mapped));
                 }
                 return match self.held_already(ehr_id, provenance).await {
                     Ok(Some(held)) => Ok((held, Returned::Minimal)),

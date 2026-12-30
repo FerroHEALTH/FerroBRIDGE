@@ -94,6 +94,7 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         | Loss::Uncovered { .. }
         | Loss::Beside { .. }
         | Loss::NotStored
+        | Loss::EarlierTemplate { .. }
         | Loss::Unlinked(_)
         | Loss::Contradicted
         | Loss::Corrected
