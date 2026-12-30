@@ -296,26 +296,35 @@ async fn a_cancelled_letter_is_taken_back_where_the_feed_sent_it() -> Result<(),
     record.serving.stop().await
 }
 
-/// HL7 v2.5.1 §9.2.1.3 has a cancelled document removed, for which its text is not needed.
+/// HL7 v2.5.1 §9.2.1.3 has a cancelled document removed, for which its text is not needed. The
+/// OBX is: the structure MDM_T02 requires one (§9.5.2).
 #[tokio::test]
 async fn a_cancel_without_a_text_is_done() -> Result<(), Box<dyn Error>> {
-    for content in [&["OBX|1|TX|1^Findings^L||||||||F"][..], &[]] {
-        let Some(record) = Record::open(DOCUMENTS).await? else {
-            return Ok(());
-        };
-        let bare = |control| later(&mdm(control, (NUMBER, "", "LA||CA"), content));
-        refused(&record, &bare("M-1"), "nothing was cancelled").await?;
-        let (code, errors) = record.answered(&letter("M-2", "LA", "AV")).await?;
-        assert_eq!("AA", code, "{errors:?}");
-        for control in ["M-3", "M-4"] {
-            let (code, errors) = record.answered(&bare(control)).await?;
-            assert_eq!("AA", code, "{content:?} {control}: {errors:?}");
-            assert_eq!(record.held().await?, NONE, "{content:?}");
-        }
-        assert_eq!(StatusCode::GONE, record.given(NUMBER).await?);
-        record.serving.stop().await?;
+    let Some(record) = Record::open(DOCUMENTS).await? else {
+        return Ok(());
+    };
+    let cancel = |control, content: &[&str]| {
+        let bare = mdm(control, (NUMBER, "", "LA||CA"), content);
+        later(&bare)
+    };
+    let empty = |control| cancel(control, &["OBX|1|TX|1^Findings^L||||||||F"]);
+    refused(&record, &empty("M-1"), "nothing was cancelled").await?;
+    let (code, errors) = record.answered(&letter("M-2", "LA", "AV")).await?;
+    assert_eq!("AA", code, "{errors:?}");
+
+    let (code, errors) = record.answered(&cancel("M-3", &[])).await?;
+    assert_eq!("AE", code, "{errors:?}");
+    let is_told = |one: &String| one.contains("OBSERVATION is missing");
+    assert!(errors.iter().any(is_told), "{errors:?}");
+    assert_eq!(StatusCode::OK, record.given(NUMBER).await?);
+
+    for control in ["M-4", "M-5"] {
+        let (code, errors) = record.answered(&empty(control)).await?;
+        assert_eq!("AA", code, "{control}: {errors:?}");
+        assert_eq!(record.held().await?, NONE, "{control}");
     }
-    Ok(())
+    assert_eq!(StatusCode::GONE, record.given(NUMBER).await?);
+    record.serving.stop().await
 }
 
 /// An earlier release kept a cancelled letter as one with the status `CA`. The query of the

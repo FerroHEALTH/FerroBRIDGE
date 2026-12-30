@@ -1952,7 +1952,7 @@ an obsolete one kept "for historical reference" (v2.5.1 §9.2.1).
 
 | TXA-19 of the new message | What happens to the letter that stands |
 |---|---|
-| `CA`, cancelled | `AA`. The composition is deleted. The message needs no text: OBX-5 can be empty, or the OBX left out. The CDR keeps its versions, and a read as FHIR is answered `410 Gone` |
+| `CA`, cancelled | `AA`. The composition is deleted. The message needs no text: OBX-5 can be empty. The OBX itself has to be there, since HL7 requires one in a `T02` (v2.5.1 §9.5.2): without it the answer is `AE`, `100`, and the letter stays. The CDR keeps its versions, and a read as FHIR is answered `410 Gone` |
 | `OB`, obsolete, or `UN`, unavailable for patient care | `AA`. The composition gets a new version with that status. A read as FHIR is answered `404`, since FHIR would call it current |
 | `AV`, available, or none, after `UN` | `AA`. A new version, which is read as FHIR again. Not when its TXA-17 is a step back: `AE`, `document-number-reused` |
 
