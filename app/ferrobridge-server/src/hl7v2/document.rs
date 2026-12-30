@@ -10,6 +10,9 @@
 
 use ferrobridge_hl7v2::parse::{Location, Message};
 
+use crate::hl7v2::said::component;
+use crate::identity::document::Availability;
+
 /// The event of a new document with its content (HL7 v2.5.1 §9.5.2).
 const NEW: &str = "T02";
 
@@ -42,6 +45,13 @@ pub fn meaning(event: &str) -> &'static str {
         "T11" => "it cancels a document",
         _ => "its event is none this receiver knows",
     }
+}
+
+/// Whether `message` cancels its document (TXA-19, HL7 table 0273).
+pub(super) fn is_cancel(message: &Message) -> bool {
+    let header = message.segments().iter().find(|one| one.id() == "TXA");
+    let code = header.and_then(|header| component(header, 19, 1));
+    code.and_then(Availability::of) == Some(Availability::Canceled)
 }
 
 /// Returns the first field of the document of `message` that is `lost` because

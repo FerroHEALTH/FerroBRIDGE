@@ -224,6 +224,21 @@ impl Record {
         Ok((version, statuses, row[1].to_string()))
     }
 
+    /// Returns what the CDR says of who changed the composition of `version`, when and why.
+    pub(super) async fn history(&self, version: &str) -> Result<String, Box<dyn Error>> {
+        let query = "SELECT e/ehr_id/value FROM EHR e";
+        let rows = self.rows(query).await?;
+        let ehr = rows.first().and_then(|row| row[0].as_str());
+        let container = version.split("::").next().ok_or("a container")?;
+        let path = format!(
+            "{}/ehr/{}/versioned_composition/{container}/revision_history",
+            self.cdr.base_url(),
+            ehr.ok_or("an EHR")?
+        );
+        let answered = reqwest::get(path).await?.error_for_status()?;
+        Ok(answered.text().await?)
+    }
+
     /// Returns the logical id of the one letter the bridge knows as `number`.
     async fn letter_id(&self, number: &str) -> Result<String, Box<dyn Error>> {
         let store: &dyn Store = self.facade.store();
@@ -238,6 +253,14 @@ impl Record {
             return Err(format!("{} letters, not one", known.len()).into());
         };
         Ok(letter.reference.clone())
+    }
+
+    /// Returns the status a read of the one letter the bridge knows as `number` is answered with.
+    pub(super) async fn given(&self, number: &str) -> Result<StatusCode, Box<dyn Error>> {
+        let path = format!("/fhir/DocumentReference/{}", self.letter_id(number).await?);
+        let app = crate::facade_e2e::app(&self.facade);
+        let request = Request::get(path).body(Body::empty())?;
+        Ok(crate::facade_e2e::call(app, request).await?.0)
     }
 
     /// Reads `path` as FHIR.
@@ -272,6 +295,19 @@ impl Record {
             ))
             .header("If-Match", format!("\"{version}\""))
             .json(&composition)
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(())
+    }
+
+    /// Deletes the composition of `version` in the EHR `ehr` by hand.
+    pub(super) async fn delete(&self, ehr: &str, version: &str) -> Result<(), Box<dyn Error>> {
+        reqwest::Client::new()
+            .delete(format!(
+                "{}/ehr/{ehr}/composition/{version}",
+                self.cdr.base_url()
+            ))
             .send()
             .await?
             .error_for_status()?;

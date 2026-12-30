@@ -260,6 +260,7 @@ async fn an_entry_that_updates_the_withdrawn_composition_refuses_the_bundle()
             created: None,
         },
         standing: None,
+        withheld: false,
     };
     let refused = facade
         .ingest(facade.client().clone())

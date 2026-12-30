@@ -407,6 +407,8 @@ pub struct Update {
     /// The version of the composition the change was judged on, which it follows. One without
     /// follows the latest when it is stored.
     pub standing: Option<Arc<Stored>>,
+    /// Whether what stands may be no resource of the mapping: its source withheld it.
+    pub withheld: bool,
 }
 
 /// The composition version one update follows, and the entry of it the
@@ -656,6 +658,8 @@ pub struct Ingest<'a> {
     /// The version each withdrawn composition has to stand at, of those whose
     /// caller names one.
     withdrawn_at: Vec<String>,
+    /// Why the withdrawn compositions are deleted, which their last version says.
+    withdrawn_for: Option<&'static str>,
     /// The EHR the withdrawn compositions are in.
     withdrawn_from: Option<EhrId>,
 }
@@ -708,6 +712,7 @@ impl<'a> Ingest<'a> {
             finishes: false,
             hold: None,
             withdrawn_at: Vec::new(),
+            withdrawn_for: None,
             withdrawn_from: None,
         }
     }

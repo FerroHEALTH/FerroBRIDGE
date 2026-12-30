@@ -20,6 +20,7 @@ use ferrobridge_server::change_feed::Ledger;
 use ferrobridge_server::change_feed::Position;
 use ferrobridge_server::change_feed::Seq;
 use ferrobridge_server::change_feed::follow::Consumer;
+use ferrobridge_server::facade::Facade;
 use ferrobridge_server::outbound::Outbound;
 use ferrobridge_server::outbound::Settings;
 use ferrobridge_server::outbound::sink::Sink;
@@ -91,6 +92,23 @@ pub(super) async fn lane(harness: Harness, status: u16) -> Result<Option<Lane>, 
     if !containers::e2e_enabled() {
         return Ok(None);
     }
+    let (endpoint, outbound, term, postgres) =
+        delivering(std::sync::Arc::clone(&harness.facade), status).await?;
+    Ok(Some(Lane {
+        harness,
+        endpoint,
+        outbound,
+        term,
+        _postgres: postgres,
+    }))
+}
+
+/// Returns an endpoint that answers `status`, the lane that delivers to it what `facade` reads,
+/// the lease that lane commits under, and its state store.
+pub(crate) async fn delivering(
+    facade: std::sync::Arc<Facade>,
+    status: u16,
+) -> Result<(MockServer, Outbound, Term, containers::Postgres), Box<dyn Error>> {
     let postgres = containers::postgres().await?;
     let (store, term) = crate::change_feed::led(postgres.url()).await?;
     let endpoint = MockServer::start().await;
@@ -111,39 +129,42 @@ pub(super) async fn lane(harness: Harness, status: u16) -> Result<Option<Lane>, 
             &ServerTls,
         )?),
     };
-    let outbound = Outbound::start(
-        &settings,
-        std::sync::Arc::clone(&harness.facade),
-        harness.facade.client().clone(),
-        &store,
-    );
-    Ok(Some(Lane {
-        harness,
-        endpoint,
-        outbound,
-        term,
-        _postgres: postgres,
-    }))
+    let client = facade.client().clone();
+    let outbound = Outbound::start(&settings, facade, client, &store);
+    Ok((endpoint, outbound, term, postgres))
 }
 
 /// Returns the event that changed [`CONTAINER`] in [`EHR_ID`], an erasure
 /// when `erasure` is set.
+pub(super) fn event(seq: u64, change_type: &str, erasure: bool) -> Result<Event, Box<dyn Error>> {
+    let of = (EHR_ID, CONTAINER);
+    Ok(Event {
+        erasure,
+        ..changed(seq, change_type, of)?
+    })
+}
+
+/// Returns the event that changed the composition `container` in `ehr_id`.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-pub(super) fn event(seq: u64, change_type: &str, erasure: bool) -> Result<Event, Box<dyn Error>> {
+pub(crate) fn changed(
+    seq: u64,
+    change_type: &str,
+    (ehr_id, container): (&str, &str),
+) -> Result<Event, Box<dyn Error>> {
     Ok(Event {
         position: Position::Outbox {
             domain: Domain::Clinical,
             seq: Seq::new(seq),
         },
-        erasure,
+        erasure: false,
         contribution_id: None,
-        ehr_id: Some(EhrId::new(EHR_ID)?),
+        ehr_id: Some(EhrId::new(ehr_id)?),
         committed_at: None,
         versions: vec![ChangedVersion {
-            vo_id: Some(CONTAINER.parse()?),
+            vo_id: Some(container.parse()?),
             kind: String::from("COMPOSITION"),
             sys_version: None,
             version_tree_id: None,
@@ -159,7 +180,7 @@ pub(super) fn event(seq: u64, change_type: &str, erasure: bool) -> Result<Event,
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-pub(super) async fn bundles(endpoint: &MockServer) -> Vec<serde_json::Value> {
+pub(crate) async fn bundles(endpoint: &MockServer) -> Vec<serde_json::Value> {
     endpoint
         .received_requests()
         .await
@@ -212,7 +233,7 @@ pub(super) fn put<'a>(bundle: &'a serde_json::Value, kind: &str) -> Vec<&'a serd
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-pub(super) fn requests(bundle: &serde_json::Value) -> Vec<(String, String)> {
+pub(crate) fn requests(bundle: &serde_json::Value) -> Vec<(String, String)> {
     bundle["entry"].as_array().map_or_default(|entries| {
         entries
             .iter()
