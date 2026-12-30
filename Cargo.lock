@@ -2185,9 +2185,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-server"
-version = "0.17.2"
+version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43779384b69ca3c79c5d207f2324cb1078a53aedfef2e05723e8b0fcbb44d0fd"
+checksum = "b6907905fdad6b0e2a5272dfd41288f875f83136b5df054c209224a3040d8de4"
 dependencies = [
  "aws-lc-rs",
  "axum",
