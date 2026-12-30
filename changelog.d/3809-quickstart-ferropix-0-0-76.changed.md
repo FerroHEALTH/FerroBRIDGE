@@ -1,0 +1,1 @@
+- **The HL7 v2 quickstart (`compose.quickstart.yaml`) runs FerroPIX 0.0.76** in place of 0.0.74. When you keep its volumes, back them up first: the first start writes the matching fields of every patient again, and 0.0.74 cannot read them.
