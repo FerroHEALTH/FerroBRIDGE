@@ -363,6 +363,8 @@ reason. An entry on allergies that came in words (`allergy-stored-in-words`,
 `allergy-in-words-beside-another`) also names what it `asks` about: each `composition`, the `ehr` it stands in and what a person
 `says` of it, once somebody did. It lists at most 50 without an answer and then at most 50 with one,
 the newest first, and `waiting` counts all without one. No document here holds the words.
+An open entry of a patient event also says what waits `behind` it: how many `messages`, and how many of them are `merges`
+([the order of a sender's messages](hl7v2-face.md#the-order-of-a-senders-messages)).
 
 ### `POST /operator/failures/retry`
 
@@ -379,7 +381,8 @@ names nothing to read again, and a `resource-refused` one was in a file a load w
 given, so both answer `not-readable`. The answer names what became of
 each failure (`done`, `unknown`, `closed` for one already resolved or dismissed,
 `sender-resends`, `not-readable`, `report-not-reached` or `report-changed` for a dismissed HL7 v2 result whose report
-still says that it is in dispute, or `needs-decision` for one of the lane
+still says that it is in dispute, `merge-stays` for a dismissed patient event with a merge behind it, which stays open for a decision about the
+merge, or `needs-decision` for one of the lane
 `patient-record`, which a person moves or dismisses) and the started `run`. A
 missing reason answers `400`
 ([`reason-required`](problems.md#reason-required)).

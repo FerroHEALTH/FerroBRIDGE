@@ -16,6 +16,7 @@ use ferrobridge_server::failures::{PARKED, REMOVED, REMOVED_ASKS, STILL_HELD_ASK
 use ferrobridge_server::inbound::apply::{Resolve, Resolved, Step};
 use ferrobridge_server::inbound::event::Change;
 use ferrobridge_server::inbound::recover::Recoverer;
+use ferrobridge_server::inbound::settle::Settled;
 use ferrobridge_server::inbound::store::{InboxStore, Returned, WorkKey};
 use ferrobridge_server::inbound::worker::{Came, Handler as _, Pool};
 use ferrobridge_server::retry::Decision;
@@ -201,7 +202,7 @@ async fn a_told_removal_of_a_client_the_source_holds_registers_nobody() -> Resul
     };
     let retry = decided(Decision::Retry, "the client is back");
     let inbox = InboxStore::new(outage.pool.clone());
-    assert!(inbox.settle(&key, &retry).await?, "a retry");
+    assert_eq!(Settled::Done, inbox.settle(&key, &retry).await?, "a retry");
     outage.attempt().await?;
     assert_eq!(1, outage.upstreams.fed().await?.len(), "the client is fed");
     let states: Vec<State> = outage.asked().await?.into_iter().map(|one| one.0).collect();
@@ -345,7 +346,11 @@ async fn a_dismissed_removal_hides_nothing_that_comes_later() -> Result<(), Box<
         assert_eq!((state, reason), said, "step {nth}");
         if is_dismissed {
             let dismiss = decided(Decision::Discard, "the patient left");
-            assert!(inbox.settle(&key, &dismiss).await?, "step {nth}: dismissed");
+            assert_eq!(
+                Settled::Done,
+                inbox.settle(&key, &dismiss).await?,
+                "step {nth}: dismissed"
+            );
         }
     }
     Ok(())

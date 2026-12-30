@@ -25,7 +25,7 @@ pub mod keeper;
 pub mod order;
 pub mod recover;
 pub mod resolve;
-mod settle;
+pub mod settle;
 mod standing;
 pub mod store;
 pub mod subscription;

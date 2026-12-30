@@ -91,6 +91,14 @@ export const nl: ConsoleMessages = {
         'failures-dismissed': (count: number) => ({
             title: count === 1 ? '1 fout afgewezen' : `${count} fouten afgewezen`,
         }),
+        'failures-dismissed-merge': (count: number) => ({
+            title:
+                count === 0
+                    ? 'Het bericht vervalt, de samenvoeging blijft'
+                    : `${count} afgewezen, en een samenvoeging blijft`,
+            description:
+                'Achter een vervallen bericht wachtte een samenvoeging. Die staat nog open, voor een eigen besluit.',
+        }),
         'failures-dismissed-some': (count: number) => ({
             title: `${count} van de geselecteerde fouten afgewezen`,
             description:
@@ -397,6 +405,15 @@ export const nl: ConsoleMessages = {
             told: (failure: string) => `${failure} · De bron meldde de verwijdering van deze patiënt.`,
             fix: 'Wijs het af als de verwijdering klopt. Probeer opnieuw om de bron weer te lezen, zodra je weet dat het nummer nog van dezelfde persoon is.',
             step: 'Gevraagd',
+        },
+        behind: {
+            title: (messages: number, merges: number) => {
+                const waiting = messages === 1 ? '1 later bericht wacht' : `${messages} latere berichten wachten`;
+                const among = merges === 1 ? '1 daarvan is een samenvoeging' : `${merges} daarvan zijn samenvoegingen`;
+                return merges === 0 ? waiting : messages === 1 ? '1 samenvoeging wacht' : `${waiting}, ${among}`;
+            },
+            merge: 'Ze gaan over hetzelfde patiëntnummer. Afwijzen laat alleen dit bericht vallen. Een samenvoeging blijft dan hier staan, voor een eigen besluit.',
+            updates: 'Ze gaan over hetzelfde patiëntnummer, en gaan door zodra dit opnieuw is geprobeerd of afgewezen.',
         },
         another: {
             same: 'Eén patiënt',

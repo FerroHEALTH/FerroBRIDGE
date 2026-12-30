@@ -87,6 +87,10 @@ export const en = {
         'failures-dismissed': (count: number) => ({
             title: count === 1 ? 'Dismissed 1 failure' : `Dismissed ${count} failures`,
         }),
+        'failures-dismissed-merge': (count: number) => ({
+            title: count === 0 ? 'The message is dropped, the merge stays' : `Dismissed ${count}, and a merge stays`,
+            description: 'A merge waited behind a dropped message. It is still open, for a decision of its own.',
+        }),
         'failures-dismissed-some': (count: number) => ({
             title: `Dismissed ${count} of the selected failures`,
             description:
@@ -394,6 +398,15 @@ export const en = {
             told: (failure: string) => `${failure} · The source told the removal of this patient.`,
             fix: 'Dismiss it when the removal is right. Retry it to read the source again, once you know that the number is still of the same person.',
             step: 'Asked',
+        },
+        behind: {
+            title: (messages: number, merges: number) => {
+                const waiting = messages === 1 ? '1 later message waits' : `${messages} later messages wait`;
+                const among = merges === 1 ? '1 of them is a merge' : `${merges} of them are merges`;
+                return merges === 0 ? waiting : messages === 1 ? '1 merge waits' : `${waiting}, ${among}`;
+            },
+            merge: 'They are about the same patient number. Dismissing drops this message alone. A merge then stays here, for a decision of its own.',
+            updates: 'They are about the same patient number, and go on once this is retried or dismissed.',
         },
         another: {
             same: 'One patient',

@@ -4,3 +4,8 @@
   no other patient. After `[inbound]` `max_attempts` tries it is parked as `merge-awaits-registration` (#3813).
 - **A later message about the old number no longer takes the place of a merge that waits.** The merge was then never done, and
   nobody was told. Every waiting merge is now applied, in the order of the messages (#3813).
+- **A correction frees what waits behind a refused registration.** It is applied in the place of the refused message, and the merges
+  behind it follow (#3813).
+- **A discard drops one message and no merge.** The entry says how many messages wait behind it and how many are merges, and a merge
+  stays listed on its own after the discard. A message that is refused after a discard about the same patient is listed again: it was
+  parked and nobody was told (#3813).

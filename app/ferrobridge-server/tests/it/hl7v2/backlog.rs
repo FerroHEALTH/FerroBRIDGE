@@ -15,6 +15,7 @@ use std::time::Duration;
 use ferrobridge_operator_api::sources::{Kind, Write};
 use ferrobridge_server::hl7v2::intake::{Trigger, events};
 use ferrobridge_server::identity_source::domains::Domains;
+use ferrobridge_server::inbound::settle::Settled;
 use ferrobridge_server::inbound::store::{Accepted, Claimed, InboxStore, Returned, WorkKey};
 use ferrobridge_server::inbound::worker::{Pool, Settings};
 use ferrobridge_server::retry::{Backoff, Decided, Decision, Policy};
@@ -274,7 +275,8 @@ impl Backlog {
             by: String::from("operator-test"),
             reason: String::from("synthetic"),
         };
-        assert!(
+        assert_eq!(
+            Settled::Done,
             self.inbox.settle(&item, &decided).await?,
             "{number} is parked"
         );

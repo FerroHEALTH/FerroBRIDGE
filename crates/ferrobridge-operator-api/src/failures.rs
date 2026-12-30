@@ -141,6 +141,20 @@ pub struct Failure {
     /// How many compositions wait for an answer, also those `asks` has no place for.
     #[serde(default)]
     pub waiting: u64,
+    /// What the sender said later of the same patient number, which waits until this failure is
+    /// settled, `None` when nothing does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behind: Option<Behind>,
+}
+
+/// The messages that wait behind an open failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Behind {
+    /// How many messages.
+    pub messages: u64,
+    /// How many of them merge the patient into another one.
+    pub merges: u64,
 }
 
 /// A composition with an allergy whose allergen came in words. The words themselves are
@@ -327,6 +341,9 @@ pub enum OutcomeKind {
     /// retry, or its move stopped half way, which a move alone ends, or it asks about
     /// words, which an answer alone closes; nothing changes.
     NeedsDecision,
+    /// The message is dropped, and a merge that waited behind it waits for a decision of its own:
+    /// the failure stays open and says so.
+    MergeStays,
 }
 
 /// The body of `POST /operator/failures/{id}/move`: why the composition goes

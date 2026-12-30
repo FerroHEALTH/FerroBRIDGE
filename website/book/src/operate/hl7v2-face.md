@@ -718,6 +718,20 @@ whichever source sent it, and waits for it. The wait holds up the later messages
 of that one connection and no other connection, so they stay in order. Set
 `[hl7v2] registration_wait` under the time your senders wait for an answer.
 
+### Results while a registration is stuck
+
+A result of a patient whom the identity source does not know yet, and whose registration was refused, is stored nowhere. A patient whom the
+identity source knows is not touched by this: an update or a merge that is refused holds no result back.
+
+- While the registration is still tried, the result is answered `AR`, so the sender sends it again. With the shipped `[inbound]` values that lasts
+  about 17 minutes at most. A refusal ends it at once.
+- From then on each result is answered `AE`, `registration-parked`. **This has no end of its own**: it lasts until a correction arrives or somebody
+  settles the registration. An `AR` here would have the sender repeat this one result and hold up those of everybody else.
+- Do not expect a sender to repeat an `AE` by itself, since it says that the message cannot be taken as it is. Once the patient is registered, have the laboratory send the refused results again. Each is
+  in the failures queue with its MSH-10 until it was taken.
+- You are told by the failures queue, at once: one entry for the registration and one for each refused result. A
+  [notice](configuration.md#notifications) goes out for the parked registration when a destination is set. Set one, and look at the queue every day.
+
 ### The order of a sender's messages
 
 The order in which a sender's messages arrive is the order in which they are applied to a patient, also when they arrive
@@ -735,9 +749,15 @@ faster than the bridge applies them, as when an interface engine sends what it k
   merge applied, or discard it.
 - A merge into a number that nobody registered is refused by the identity source. It is parked at once, as `feed-refused`.
   Send the registration, and retry the merge.
-- A message about a patient that is parked holds the later ones about the same patient number, a merge too, since the refusal can
-  mean that the number is somebody else's. Correct what was refused and retry it, and the bridge applies the rest. When it cannot be
-  corrected, do the merge in the patient index by hand and discard the entry: a discard drops every message that waits there.
+- A message about a patient that is refused holds the later ones about the same patient number, a merge too, since the refusal can
+  mean that the number is somebody else's. The entry says how many messages wait behind it, and how many of them are merges.
+- A correction frees them. Send an A28, A08 or A31 of the same patient number with what was wrong put right: the bridge applies it
+  in the place of the refused message, then what waited in its order, and closes the entry. A correction that is refused too, or that names
+  another person, changes nothing.
+- A discard drops the refused message alone. When a merge waits behind it, the entry stays open with the reason
+  `merge-behind-discarded`: retry it to have the merge applied, or discard it too. Updates without a merge among them go on by themselves.
+- After `[inbound] parked_body_retention` (7 days unless set) the bridge clears the records that wait there. When a merge was among them, the
+  history of the entry says so: do the merge in the patient index by hand, or let the sender send it again.
 
 The sender has read `AA` in each case: the message is stored, and a merge that is parked is not lost. Until
 it is applied, the identity source knows two patients.

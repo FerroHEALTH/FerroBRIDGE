@@ -43,6 +43,7 @@ use crate::facade::Facade;
 use crate::failures::queue::{Filter, Queue, Target};
 use crate::failures::words::{close_unasked, is_on_words};
 use crate::hl7v2::correction::signed::{self, Unaligned};
+use crate::inbound::settle;
 use crate::inbound::store::InboxStore;
 use crate::misfiled::carry::CarryError;
 use crate::misfiled::{CheckError, Misfiled, Scope};
@@ -609,10 +610,18 @@ async fn lane_settled(
                     Refused::Problem(Kind::FailuresUnavailable, UNAVAILABLE)
                 })?
         }
-        (failures::Lane::Inbound, _, Some(key)) => InboxStore::new(queue.pool().clone())
-            .settle(key, decided)
-            .await
-            .map_err(|error| unavailable(&error))?,
+        (failures::Lane::Inbound, _, Some(key)) => {
+            let settled = InboxStore::new(queue.pool().clone())
+                .settle(key, decided)
+                .await
+                .map_err(|error| unavailable(&error))?;
+            return Ok(match settled {
+                settle::Settled::NotWaiting => OutcomeKind::Closed,
+                settle::Settled::Done => OutcomeKind::Done,
+                settle::Settled::MergeStays => OutcomeKind::MergeStays,
+            });
+        }
+
         (failures::Lane::PatientRecord, _, _) if decided.decision == Decision::Retry => {
             return Ok(OutcomeKind::NeedsDecision);
         }

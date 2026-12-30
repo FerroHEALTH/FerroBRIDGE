@@ -10,8 +10,11 @@
 use std::error::Error;
 use std::time::Duration;
 
+use ferrobridge_operator_api::failures::{Behind, EntryKind};
 use ferrobridge_operator_api::sources::{Kind, Write};
+use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::inbound::event::{Change, DedupeKey, Event};
+use ferrobridge_server::inbound::settle::Settled;
 use ferrobridge_server::inbound::store::{Accepted, Body, InboxStore, Returned, WorkKey};
 use ferrobridge_server::retry::{Decided, Decision};
 use serde_json::json;
@@ -205,7 +208,10 @@ async fn a_discarded_park_clears_its_bodies() -> Result<(), Box<dyn Error>> {
         by: String::from("operator-test"),
         reason: String::from("synthetic"),
     };
-    assert!(inbox.settle(&key(source, "PAT-3"), &decided).await?);
+    assert_eq!(
+        Settled::Done,
+        inbox.settle(&key(source, "PAT-3"), &decided).await?
+    );
     let kept = inbox.waiting(&claimed.key, claimed.generation).await?;
     assert_eq!(0, kept.len());
     Ok(())
@@ -242,5 +248,53 @@ async fn a_body_parked_past_its_retention_is_cleared() -> Result<(), Box<dyn Err
     assert_eq!(1, inbox.expire_parked_bodies(Duration::ZERO).await?);
     let kept = inbox.waiting(&claimed.key, claimed.generation).await?;
     assert_eq!(0, kept.len());
+    Ok(())
+}
+
+/// An entry says how many messages wait behind it and how many of them are merges, with no value,
+/// and its history says when the record of a merge was kept too long.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
+async fn an_entry_says_what_waits_behind_it_and_what_is_gone() -> Result<(), Box<dyn Error>> {
+    let Some((_held, source, inbox)) = inbox().await? else {
+        return Ok(());
+    };
+    let said = [
+        ("MSG-1", None),
+        ("MSG-2", Some(String::from("PAT-6"))),
+        ("MSG-3", None),
+    ];
+    for (message, survivor) in said {
+        let event = event("PAT-5", message, "2026-11-25T10:00:00Z");
+        let body = body("Doe").into_merge(survivor);
+        inbox
+            .accept_with_body(source, SYSTEM, &event, &body)
+            .await?;
+    }
+    let worker = Uuid::new_v4();
+    let claimed = inbox.claim(worker, LEASE, 1).await?.remove(0);
+    inbox
+        .give_back(&claimed, worker, Returned::Park("feed-refused".into()))
+        .await?;
+    let queue = Queue::new(inbox.pool().clone());
+    let id: i64 = sqlx::query_scalar("SELECT id FROM failure")
+        .fetch_one(inbox.pool())
+        .await?;
+    let entry = queue.one(id.cast_unsigned()).await?.ok_or("it is listed")?;
+    let behind = Behind {
+        messages: 2,
+        merges: 1,
+    };
+    assert_eq!(Some(behind), entry.behind);
+    assert_eq!(3, inbox.expire_parked_bodies(Duration::ZERO).await?);
+    let entry = queue.one(id.cast_unsigned()).await?.ok_or("it is listed")?;
+    assert_eq!(None, entry.behind);
+    let last = entry.history.last().ok_or("it has a history")?;
+    assert_eq!(EntryKind::Noted, last.kind);
+    let told = last.detail.as_deref().unwrap_or_default();
+    assert!(told.starts_with("a merge waited here"), "{told}");
     Ok(())
 }

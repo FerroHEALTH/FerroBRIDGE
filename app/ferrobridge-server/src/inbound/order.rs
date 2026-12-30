@@ -16,6 +16,9 @@ use super::bodies::{body_context, clear_bodies};
 use super::store::{Body, BodyError, InboxStore, WorkKey};
 use crate::store::seal::KeyId;
 
+/// What the history of an entry says once a later message took the place of the refused one.
+const CORRECTED: &str = "a later message about the same patient corrected it";
+
 /// An event whose record waits to be applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Waiting {
@@ -38,6 +41,44 @@ pub(super) struct Merge<'a> {
     pub(super) system: &'a str,
     /// The number of the patient that goes on.
     pub(super) survivor: &'a str,
+}
+
+/// What waits behind the event of a patient that is next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Behind {
+    /// How many events.
+    pub(crate) messages: i64,
+    /// How many of them are merges.
+    pub(crate) merges: i64,
+    /// Whether the first of them is a merge older than what its patient applied.
+    pub(super) is_held: bool,
+}
+
+/// Returns what waits of the patient `key` behind the event that is next.
+///
+/// # Errors
+/// Returns [`sqlx::Error`] when the statement fails.
+pub(crate) async fn behind(
+    connection: impl sqlx::PgExecutor<'_>,
+    key: &WorkKey,
+) -> Result<Behind, sqlx::Error> {
+    let (messages, merges, is_held) = sqlx::query_as(
+        "SELECT count(*), count(survivor), \
+           COALESCE((array_agg(superseded ORDER BY id))[1], false) \
+         FROM (SELECT id, survivor, superseded FROM inbound_event \
+           WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND body IS NOT NULL \
+           ORDER BY id OFFSET 1) AS later",
+    )
+    .bind(key.source_id)
+    .bind(&key.tenant)
+    .bind(&key.entity)
+    .fetch_one(connection)
+    .await?;
+    Ok(Behind {
+        messages,
+        merges,
+        is_held,
+    })
 }
 
 impl InboxStore {
@@ -89,6 +130,38 @@ impl InboxStore {
         clear_bodies(&mut tx, key, Some(event)).await?;
         let failure = crate::failures::inbound_key(key);
         crate::failures::resolved(&mut tx, Lane::Inbound, &[failure], "applied").await?;
+        tx.commit().await
+    }
+
+    /// Clears the records of the events of `key` up to `event`, updates that a later one, which was
+    /// refused, says again: the refused one is the next then, and alone in question.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when a statement fails.
+    pub(super) async fn said_again(&self, key: &WorkKey, event: Uuid) -> Result<(), sqlx::Error> {
+        let mut tx = self.begin().await?;
+        clear_bodies(&mut tx, key, Some(event)).await?;
+        tx.commit().await
+    }
+
+    /// Clears the records of the event `refused` of `key` and of its `correction`, which was applied
+    /// in its place, and closes what was asked about the refused one. What came in between waits on.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when a statement fails.
+    pub(super) async fn corrected(
+        &self,
+        key: &WorkKey,
+        (refused, correction): (Uuid, Uuid),
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.begin().await?;
+        clear_bodies(&mut tx, key, Some(refused)).await?;
+        sqlx::query("UPDATE inbound_event SET body = NULL, body_key_id = NULL WHERE id = $1")
+            .bind(correction)
+            .execute(&mut *tx)
+            .await?;
+        let failure = crate::failures::inbound_key(key);
+        crate::failures::resolved(&mut tx, Lane::Inbound, &[failure], CORRECTED).await?;
         tx.commit().await
     }
 

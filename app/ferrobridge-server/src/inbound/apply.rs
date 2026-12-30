@@ -14,6 +14,7 @@
 //! ITS-REST 1.1.0 EHR API.
 
 use std::borrow::Cow;
+use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -185,7 +186,8 @@ impl Apply {
     /// An update says all there is to know of the patient, so of updates of one person in a row the
     /// newest alone is applied. A merge is a fact of its own that no later update takes the place of.
     /// What is refused holds what came after it, so a merge never passes a question about who has
-    /// the number.
+    /// the number. A later update of the same person takes the place of the refused one, since it
+    /// corrects it: it is applied first, and then what waited.
     async fn carried(&self, source: &Source, item: &Claimed) -> Result<(), Failed> {
         let inbox = self
             .inbox
@@ -201,13 +203,13 @@ impl Apply {
         if waiting.is_empty() {
             return Err(refused("event-body-absent"));
         }
-        let told = waiting
+        let mut told = waiting
             .iter()
             .map(|one| match serde_json::from_slice(one.body.as_bytes()) {
                 Ok(patient) => Ok((one, patient)),
                 Err(_unread) => Err(refused("patient-unreadable")),
             })
-            .collect::<Result<Vec<(&Waiting, Value)>, Failed>>()?;
+            .collect::<Result<VecDeque<(&Waiting, Value)>, Failed>>()?;
         let tenant = Tenant {
             name: item.key.tenant.clone(),
             identifier_system: item.key.tenant.clone(),
@@ -215,28 +217,79 @@ impl Apply {
             base: None,
             enabled: true,
         };
-        let mut told = told.iter().peekable();
-        while let Some((one, patient)) = told.next() {
+        let mut again = None;
+        while let Some((one, patient)) = told.pop_front() {
             if one.is_held {
                 return Err(refused(OLDER_THAN_APPLIED));
             }
-            let has_next = told.peek().is_some();
-            if is_said_again(patient, told.clone().map(|(_, next)| next)) {
+            if is_said_again(&patient, told.iter().map(|(_, next)| next)) {
+                again = Some(one.event);
                 continue;
             }
-            self.upsert_resolved(source, &tenant, (item, Some(one.event)), patient)
-                .await?;
-            if has_next {
-                inbox
-                    .passed(&item.key, one.event)
-                    .await
-                    .map_err(|_unwritten| Failed {
-                        failure: Failure::Transient,
-                        reason: Cow::Borrowed("inbox-unavailable"),
-                    })?;
-            }
+            let applied = self
+                .upsert_resolved(source, &tenant, (item, Some(one.event)), &patient)
+                .await;
+            let stored = match applied {
+                Ok(()) if told.is_empty() => Ok(()),
+                Ok(()) => inbox.passed(&item.key, one.event).await,
+                Err(why) => {
+                    if let Some(again) = again.take() {
+                        inbox
+                            .said_again(&item.key, again)
+                            .await
+                            .map_err(|_unwritten| unavailable())?;
+                    }
+                    let correction = match why.failure {
+                        Failure::Poisoned => {
+                            self.correction(source, &tenant, item, (&patient, &told))
+                                .await?
+                        }
+                        Failure::Transient => None,
+                    };
+                    let Some((event, _)) = correction.and_then(|at| told.remove(at)) else {
+                        return Err(why);
+                    };
+                    let events = (one.event, event.event);
+                    inbox.corrected(&item.key, events).await
+                }
+            };
+            stored.map_err(|_unwritten| unavailable())?;
         }
         Ok(())
+    }
+
+    /// Applies the first update among `later` that says anew who the `refused` one is about and is
+    /// not refused itself, and returns its place, `None` when there is none.
+    ///
+    /// # Errors
+    /// Returns the failure of an update that may be taken at a repeat.
+    async fn correction(
+        &self,
+        source: &Source,
+        tenant: &Tenant,
+        item: &Claimed,
+        (refused, later): (&Value, &VecDeque<(&Waiting, Value)>),
+    ) -> Result<Option<usize>, Failed> {
+        if is_merge(refused) {
+            return Ok(None);
+        }
+        let stated = Stated::of(refused);
+        for (at, (one, patient)) in later.iter().enumerate() {
+            let behind = later.iter().skip(at.saturating_add(1));
+            if is_merge(patient)
+                || is_said_again(patient, behind.map(|(_, next)| next))
+                || Stated::of(patient).compared(&stated) == Compared::Another
+            {
+                continue;
+            }
+            let event = (item, Some(one.event));
+            match self.upsert_resolved(source, tenant, event, patient).await {
+                Ok(()) => return Ok(Some(at)),
+                Err(why) if why.failure == Failure::Transient => return Err(why),
+                Err(_refused) => {}
+            }
+        }
+        Ok(None)
     }
 
     /// Creates or updates the `resolved` patient, or forwards the source's
@@ -462,6 +515,14 @@ fn tells_removed(source: &Source) -> bool {
     };
     let resolve = webhook.resolve.as_ref();
     resolve.is_some_and(|resolve| resolve.removed_on.is_some())
+}
+
+/// Returns the failure, for now, of an intake that could not be written.
+const fn unavailable() -> Failed {
+    Failed {
+        failure: Failure::Transient,
+        reason: Cow::Borrowed("inbox-unavailable"),
+    }
 }
 
 /// Returns the failure for good of `reason`.

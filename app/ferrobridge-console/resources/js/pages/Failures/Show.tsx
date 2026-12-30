@@ -253,6 +253,15 @@ export default function FailuresShow({
                     <AlertDescription>{t.notSeenLine}</AlertDescription>
                 </Alert>
             ) : null}
+            {live && failure.behind ? (
+                <Alert>
+                    <CircleAlertIcon aria-hidden="true" />
+                    <AlertTitle>{t.behind.title(failure.behind.messages, failure.behind.merges)}</AlertTitle>
+                    <AlertDescription>
+                        {failure.behind.merges > 0 ? t.behind.merge : t.behind.updates}
+                    </AlertDescription>
+                </Alert>
+            ) : null}
             {asks && !unasked ? <AllergyQuestions failure={failure} /> : null}
             <div className={decided || asks ? 'grid gap-4' : 'grid gap-4 lg:grid-cols-2'}>
                 {decided || asks ? null : (

@@ -436,6 +436,7 @@ async fn a_failure_shows_whole_with_its_history() {
         similar: vec![40],
         asks: Vec::new(),
         waiting: 0,
+        behind: None,
     };
     mount(
         &console.bridge,
@@ -636,6 +637,27 @@ async fn a_dismissal_sends_the_selection_and_its_reason() {
 }
 
 #[tokio::test]
+async fn a_dismissal_that_leaves_a_merge_says_so() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    let outcomes = [(41, OutcomeKind::Done), (42, OutcomeKind::MergeStays)];
+    Mock::given(method("POST"))
+        .and(path("/operator/failures/dismiss"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(settled(&outcomes)))
+        .expect(1)
+        .mount(&console.bridge)
+        .await;
+    let dismissed = console
+        .app
+        .post("/failures/dismiss")
+        .json(settle(&[41, 42], "test data"))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    dismissed.assert_session_has("notice", "failures-dismissed-merge");
+    dismissed.assert_session_has("notice_count", 1);
+}
+
+#[tokio::test]
 async fn one_patient_is_said_with_its_reason_and_a_message_is_asked_for_again() {
     for (outcome, notice) in [
         (OutcomeKind::Done, "failures-same-patient"),
@@ -821,6 +843,7 @@ async fn a_failure_whose_mapping_no_file_names_has_no_mapping_file() {
         similar: Vec::new(),
         asks: Vec::new(),
         waiting: 0,
+        behind: None,
     };
     failure.summary.mapping = Some(String::from("no_such_mapping"));
     mount(
@@ -947,6 +970,7 @@ async fn an_allergy_in_words_names_its_compositions_and_no_word() {
             says: Some(Says::NamesAnAllergen),
         }],
         waiting: 0,
+        behind: None,
     };
     for (at, answer) in [
         (

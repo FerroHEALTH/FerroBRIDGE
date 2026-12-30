@@ -9,8 +9,8 @@
 use std::collections::BTreeSet;
 
 use ferrobridge_operator_api::failures::{
-    Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Outcome, OutcomeKind, Page, Place,
-    State,
+    Behind, Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Outcome, OutcomeKind, Page,
+    Place, State,
 };
 use sqlx::PgConnection;
 use sqlx::postgres::PgPool;
@@ -284,6 +284,7 @@ impl Queue {
         .await?;
         let summary = summary(row)?;
         let (asks, waiting) = self.asked(id).await?;
+        let behind = self.behind(id).await?;
         let history: Vec<(String, String, Option<String>, Option<String>)> =
             sqlx::query_as(concat!(
                 "SELECT to_char(at AT TIME ZONE 'UTC', ",
@@ -326,6 +327,35 @@ impl Queue {
             similar: similar.into_iter().map(i64::cast_unsigned).collect(),
             asks,
             waiting,
+            behind,
+        }))
+    }
+
+    /// Returns what waits behind the failure `id`, `None` when nothing does.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when a read fails.
+    async fn behind(&self, id: i64) -> Result<Option<Behind>, sqlx::Error> {
+        let item: Option<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT inbound_source, inbound_tenant, inbound_entity FROM failure \
+             WHERE id = $1 AND inbound_source IS NOT NULL \
+               AND state NOT IN ('resolved', 'dismissed')",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some((source_id, tenant, entity)) = item else {
+            return Ok(None);
+        };
+        let key = WorkKey {
+            source_id,
+            tenant,
+            entity,
+        };
+        let behind = crate::inbound::order::behind(&self.pool, &key).await?;
+        Ok((behind.messages > 0).then(|| Behind {
+            messages: behind.messages.cast_unsigned(),
+            merges: behind.merges.cast_unsigned(),
         }))
     }
 

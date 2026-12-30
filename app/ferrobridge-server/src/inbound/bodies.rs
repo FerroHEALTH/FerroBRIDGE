@@ -13,14 +13,33 @@ use uuid::Uuid;
 use super::store::{InboxStore, WorkKey};
 use crate::store::claim::millis;
 
+/// What the history of an entry says once the record of a merge that waited there is gone.
+const MERGE_GONE: &str = "a merge waited here longer than [inbound] parked_body_retention, so the bridge holds it no more: do it in the patient index by hand, or let the sender send it again";
+
 impl InboxStore {
     /// Clears the bodies of the events of items parked longer than `kept`,
-    /// returning how many (GDPR Art 5(1)(e)).
+    /// returning how many (GDPR Art 5(1)(e)). The entry of an item says it when a merge was among
+    /// them.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the statement fails.
     pub async fn expire_parked_bodies(&self, kept: Duration) -> Result<u64, sqlx::Error> {
-        Ok(sqlx::query(
+        let mut tx = self.begin().await?;
+        sqlx::query(
+            "INSERT INTO failure_history (failure_id, kind, detail) \
+             SELECT f.id, 'noted', $2 FROM failure f JOIN inbound_work w \
+               ON w.source_id = f.inbound_source AND w.tenant = f.inbound_tenant \
+                 AND w.entity_key = f.inbound_entity \
+             WHERE w.state = 'parked' AND w.updated_at < now() - $1 * interval '1 millisecond' \
+               AND EXISTS (SELECT FROM inbound_event e WHERE e.source_id = w.source_id \
+                 AND e.tenant = w.tenant AND e.entity_key = w.entity_key \
+                 AND e.body IS NOT NULL AND e.survivor IS NOT NULL)",
+        )
+        .bind(millis(kept))
+        .bind(MERGE_GONE)
+        .execute(&mut *tx)
+        .await?;
+        let cleared = sqlx::query(
             "UPDATE inbound_event e SET body = NULL, body_key_id = NULL, survivor = NULL \
              FROM inbound_work w \
              WHERE e.body IS NOT NULL AND w.state = 'parked' \
@@ -29,9 +48,11 @@ impl InboxStore {
                AND e.entity_key = w.entity_key",
         )
         .bind(millis(kept))
-        .execute(self.pool())
+        .execute(&mut *tx)
         .await?
-        .rows_affected())
+        .rows_affected();
+        tx.commit().await?;
+        Ok(cleared)
     }
 }
 

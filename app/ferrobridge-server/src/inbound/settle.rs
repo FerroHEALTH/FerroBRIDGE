@@ -9,21 +9,39 @@ use uuid::Uuid;
 
 use super::apply::OLDER_THAN_APPLIED;
 use super::bodies::clear_bodies;
+use super::order::behind;
 use super::store::{InboxStore, Replay, WorkKey};
-use crate::failures::REMOVED;
+use crate::failures::{Failed, Link, PARKED, REMOVED};
 use crate::retry::{Decided, Decision};
 use crate::store::listen::INBOUND;
 
+/// Why a merge waits for an operator: what stood before it about its old number was discarded.
+const BEHIND_DISCARDED: &str = "merge-behind-discarded";
+
+/// What an operator's decision about a work item did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settled {
+    /// Nothing: no item has the key that waits for a person.
+    NotWaiting,
+    /// What was decided.
+    Done,
+    /// The message was discarded, and a merge behind it waits for a decision of its own.
+    MergeStays,
+}
+
 impl InboxStore {
-    /// Settles the item `key` as `decided` says, recording who decided and why; `false` when no
-    /// item has the key that is parked or whose removal waits for a person.
+    /// Settles the item `key` as `decided` says, recording who decided and why.
+    ///
+    /// A discard drops the one message in question. A merge behind it is never dropped with it, nor
+    /// applied without a person, since the number can be somebody else's: it is listed on its own.
+    /// Updates alone go on.
     ///
     /// A retry reads the source again, also after a removal, since the source may hold the
     /// entity again.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when a statement fails.
-    pub async fn settle(&self, key: &WorkKey, decided: &Decided) -> Result<bool, sqlx::Error> {
+    pub async fn settle(&self, key: &WorkKey, decided: &Decided) -> Result<Settled, sqlx::Error> {
         let state = match decided.decision {
             Decision::Retry => "pending",
             Decision::Discard => "discarded",
@@ -53,18 +71,18 @@ impl InboxStore {
         .await?
         .rows_affected()
             > 0;
-        if settled {
-            crate::failures::decided(
-                &mut tx,
-                (Lane::Inbound, &crate::failures::inbound_key(key)),
-                decided,
-            )
-            .await?;
+        if !settled {
+            return Ok(Settled::NotWaiting);
         }
-        if settled && decided.decision == Decision::Retry {
+        crate::failures::decided(
+            &mut tx,
+            (Lane::Inbound, &crate::failures::inbound_key(key)),
+            decided,
+        )
+        .await?;
+        let mut became = Settled::Done;
+        if decided.decision == Decision::Retry {
             INBOUND.notify(&mut tx, &key.source_id.to_string()).await?;
-        }
-        if settled && decided.decision == Decision::Retry {
             // NOTE: our own design; the operator gives the merge its place, so its own time orders nothing.
             sqlx::query(
                 "UPDATE inbound_event e SET superseded = false, stamp = NULL FROM inbound_work w \
@@ -80,11 +98,11 @@ impl InboxStore {
             .execute(&mut *tx)
             .await?;
         }
-        if settled && decided.decision == Decision::Discard {
-            clear_bodies(&mut tx, key, None).await?;
+        if decided.decision == Decision::Discard {
+            became = dropped(&mut tx, key).await?;
         }
         tx.commit().await?;
-        Ok(settled)
+        Ok(became)
     }
 
     /// Runs again the items of `source_id` that `replay` names, each at a new
@@ -131,4 +149,62 @@ impl InboxStore {
         tx.commit().await?;
         Ok(replayed)
     }
+}
+
+/// Drops the event of the discarded item `key` that is next, and lets the updates behind it go on,
+/// or has a person asked about them when a merge is among them.
+async fn dropped(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    key: &WorkKey,
+) -> Result<Settled, sqlx::Error> {
+    let behind = behind(&mut **tx, key).await?;
+    let next: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM inbound_event \
+         WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND body IS NOT NULL \
+         ORDER BY id LIMIT 1",
+    )
+    .bind(key.source_id)
+    .bind(&key.tenant)
+    .bind(&key.entity)
+    .fetch_optional(&mut **tx)
+    .await?;
+    clear_bodies(tx, key, next).await?;
+    if behind.messages == 0 {
+        return Ok(Settled::Done);
+    }
+    let asks = (behind.merges > 0).then_some(if behind.is_held {
+        OLDER_THAN_APPLIED
+    } else {
+        BEHIND_DISCARDED
+    });
+    sqlx::query(
+        "UPDATE inbound_work SET park_reason = $4, \
+           state = CASE WHEN $4::text IS NULL THEN 'pending' ELSE 'parked' END \
+         WHERE source_id = $1 AND tenant = $2 AND entity_key = $3",
+    )
+    .bind(key.source_id)
+    .bind(&key.tenant)
+    .bind(&key.entity)
+    .bind(asks)
+    .execute(&mut **tx)
+    .await?;
+    let Some(reason) = asks else {
+        INBOUND.notify(tx, &key.source_id.to_string()).await?;
+        return Ok(Settled::Done);
+    };
+    let failed = Failed {
+        lane: Lane::Inbound,
+        record_key: &crate::failures::inbound_key(key),
+        record: &key.entity,
+        reason_code: PARKED,
+        reason,
+        mapping: None,
+        place: [None; 3],
+        composition: None,
+        run: None,
+        link: Link::Inbound(key),
+        state: State::Parked,
+    };
+    crate::failures::failed(tx, &failed).await?;
+    Ok(Settled::MergeStays)
 }
