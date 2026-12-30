@@ -21,6 +21,7 @@ mod clients;
 pub mod event;
 pub mod intake;
 pub mod keeper;
+mod notices;
 pub mod recover;
 pub mod resolve;
 mod settle;

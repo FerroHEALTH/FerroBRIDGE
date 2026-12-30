@@ -11,7 +11,7 @@ use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ferrobridge_operator_api::inbound::{ParkedItems, Replayed};
+use ferrobridge_operator_api::inbound::{NoticeKind, ParkedItems, PatientsToLookAt, Replayed};
 use ferrobridge_server::inbound::event::{EventMap, Reading};
 use ferrobridge_server::inbound::intake::Intake;
 use ferrobridge_server::inbound::recover::Recoverer;
@@ -371,5 +371,58 @@ async fn a_reconciliation_and_a_redelivery_each_log_one_audit_line() -> Result<(
     assert_eq!(StatusCode::NO_CONTENT, redelivered.status());
     assert_audited(&logs, "redeliver", source.id, 204);
     stub.verify().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_patients_to_look_at_are_listed_by_what_can_be_another_person()
+-> Result<(), Box<dyn Error>> {
+    let Some(Parked {
+        case,
+        store,
+        source,
+        _kept: _container,
+        ..
+    }) = parked_case().await?
+    else {
+        return Ok(());
+    };
+    let kept = "INSERT INTO index_notice (source_id, tenant, entity_key, kind) \
+        VALUES ($1, 't1', '7', 'number'), ($1, 't1', '8', 'number'), ($1, 't1', '8', 'birth-date')";
+    sqlx::query(kept).bind(source).execute(store.pool()).await?;
+    let listed = async |query: &str| -> Result<PatientsToLookAt, Box<dyn Error>> {
+        let path = format!("/operator/patients-to-look-at{query}");
+        let answer = case.get(&path, Some(OPERATOR)).await?;
+        assert_eq!(StatusCode::OK, answer.status(), "{query}");
+        Ok(serde_json::from_slice(&bytes(answer).await?)?)
+    };
+    let marked = listed("").await?;
+    let [one] = marked.patients.as_slice() else {
+        return Err(format!("one patient: {marked:?}").into());
+    };
+    assert_eq!(
+        ("ons", "t1", "8"),
+        (
+            one.source.as_str(),
+            one.tenant.as_str(),
+            one.entity.as_str()
+        )
+    );
+    assert_eq!([NoticeKind::BirthDate], *one.kinds);
+    let counts: Vec<_> = marked
+        .counts
+        .iter()
+        .map(|one| (one.kind, one.patients))
+        .collect();
+    assert_eq!(
+        [(NoticeKind::BirthDate, 1), (NoticeKind::Number, 2)],
+        *counts
+    );
+    assert_eq!(2, listed("?kind=number").await?.patients.len());
+    let unknown = "/operator/patients-to-look-at?kind=everything";
+    let refused = case.get(unknown, Some(OPERATOR)).await?;
+    assert_eq!(StatusCode::BAD_REQUEST, refused.status());
+    let refused = case.get("/operator/patients-to-look-at", None).await?;
+    assert_eq!(StatusCode::UNAUTHORIZED, refused.status());
     Ok(())
 }

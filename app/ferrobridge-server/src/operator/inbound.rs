@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `/operator/sources/{id}/parked`, `…/settle`, `…/replay`, `…/reconcile`
-//! and `…/redeliver`: the parked inbound work of one source, settled by an
+//! `/operator/patients-to-look-at`, `/operator/sources/{id}/parked`, `…/settle`, `…/replay`, `…/reconcile`
+//! and `…/redeliver`: the registered patients an operator looks at, the parked inbound work of one source, settled by an
 //! operator, work run again, and the source's recovery run on demand.
 //!
 //! A settlement records the subject of the operator's token and the reason
@@ -12,12 +12,14 @@
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::{FromRequestParts, Path, State};
+use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use ferrobridge_operator_api::inbound::{ParkedItem, ParkedItems, Replay, Replayed, Settle};
+use ferrobridge_operator_api::inbound::{
+    NoticeKind, ParkedItem, ParkedItems, Replay, Replayed, Settle,
+};
 use ferrohealth_smart::resource::Access;
 use uuid::Uuid;
 
@@ -38,6 +40,7 @@ type Held = State<Option<Arc<Intake>>>;
 /// The routes, behind the operator guard of `smart`.
 pub fn routes(intake: Option<Arc<Intake>>, smart: &crate::smart::Smart) -> Router {
     Router::new()
+        .route("/operator/patients-to-look-at", get(to_look_at))
         .route("/operator/sources/{id}/parked", get(parked))
         .route("/operator/sources/{id}/settle", post(settle))
         .route("/operator/sources/{id}/replay", post(replay))
@@ -186,6 +189,32 @@ async fn redeliver(
     )
     .await;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// The query of `GET /operator/patients-to-look-at`.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Asked {
+    /// The kind to list; every kind that can mean another person when absent.
+    kind: Option<NoticeKind>,
+}
+
+/// `GET /operator/patients-to-look-at`: how many registered patients there are to look at, by
+/// source and kind, and the newest ones.
+async fn to_look_at(
+    Lane(intake): Lane<Intake>,
+    Query(asked): Query<Asked>,
+) -> Result<Response, Refused> {
+    let kinds: Vec<NoticeKind> = match asked.kind {
+        Some(kind) => vec![kind],
+        None => NoticeKind::ALL
+            .into_iter()
+            .filter(|kind| kind.can_be_another_person())
+            .collect(),
+    };
+    let listed = intake.store().to_look_at(&kinds).await;
+    let listed = listed.map_err(unavailable("the patients to look at could not be read"))?;
+    Ok(axum::Json(listed).into_response())
 }
 
 /// `GET /operator/sources/{id}/parked`.

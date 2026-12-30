@@ -18,6 +18,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use ferrobridge_operator_api::inbound::NoticeKind;
 use fhir_types::codec::Value;
 use ihe_atna::balp::{NetworkAddress, Reserved};
 use ihe_atna::user::OnBehalfOf;
@@ -26,6 +27,7 @@ use ihe_iti::pixm::source::error::SourceError as FeedError;
 use secrecy::SecretString;
 
 use super::event::Change;
+use super::notices::warned;
 use super::store::{Claimed, InboxStore, WorkKey};
 use super::worker::{Attempt, Came, Failed, Handler};
 use crate::audit::AccessLog;
@@ -206,9 +208,14 @@ impl Apply {
             tenant: tenant.name.clone(),
             entity: entity.to_owned(),
         };
-        self.is_the_holder(&key, &local, &patient).await?;
+        let differs = self.is_the_holder(&key, &local, &patient).await?;
+        // Before the feed, since a second attempt finds the new one in the index. Two patients who
+        // are joined can well be named otherwise.
+        if let (Some(kind), Some(inbox), None) = (differs, self.inbox.as_ref(), &survivor) {
+            inbox.changed(&key, kind).await.map_err(unlisted)?;
+        }
         let place = self.reserve().await?;
-        match survivor.as_ref() {
+        let receipt = match survivor.as_ref() {
             // NOTE: PIXm 3.1.0 §2:3.104.4.2: the source's own merge goes to the identity
             // source as Resolve Duplicate; the survivor's own upsert ensures its EHR.
             Some(survivor) => self
@@ -221,8 +228,14 @@ impl Apply {
                 .feed(&local, &patient)
                 .await
                 .map_err(|error| fed_failed(&error))?,
-        }
+        };
+        let kinds = warned(&receipt, &source.name);
+        let listed = match (self.inbox.as_ref(), kinds) {
+            (Some(inbox), Some(kinds)) => inbox.index_warned(&key, &kinds).await,
+            _ => Ok(()),
+        };
         self.imported(place, source, tenant, entity).await?;
+        listed.map_err(unlisted)?;
         if survivor.is_some() {
             return Ok(());
         }
@@ -243,21 +256,23 @@ impl Apply {
 
     /// Fails the item `key` when `patient` is another person than the one who has the number
     /// `local`, before the index replaces the one by the other, but when an operator said that they
-    /// are the same.
+    /// are the same. Returns which of the two differs when one does.
     async fn is_the_holder(
         &self,
         key: &WorkKey,
         local: &SourceIdentifier,
         patient: &fhir_types::r4::patient::Patient,
-    ) -> Result<(), Failed> {
+    ) -> Result<Option<NoticeKind>, Failed> {
         let stated = Stated::of_typed(patient);
         let compared = self
             .identity
             .holder_compared(local, &stated, &OnBehalfOf::System);
         match compared.await {
-            Ok(Compared::Another) if self.is_said_the_same(key).await? => Ok(()),
+            Ok(Compared::Another) if self.is_said_the_same(key).await? => Ok(None),
             Ok(Compared::Another) => Err(refused(NUMBER_OF_ANOTHER_PERSON)),
-            Ok(Compared::Same | Compared::OtherName | Compared::OtherBirth) => Ok(()),
+            Ok(Compared::Same) => Ok(None),
+            Ok(Compared::OtherName) => Ok(Some(NoticeKind::GivenName)),
+            Ok(Compared::OtherBirth) => Ok(Some(NoticeKind::BirthDate)),
             Err(error) if error.transient() => Err(Failed {
                 failure: Failure::Transient,
                 reason: Cow::Borrowed("holder-unavailable"),
@@ -387,6 +402,16 @@ async fn record(
         None => log.recorder().record(exchange).await,
     }
     .map_err(|_unrecorded| unrecorded())
+}
+
+/// Returns the failure of an attempt whose patient could not be listed for an operator, which
+/// runs again.
+fn unlisted(error: sqlx::Error) -> Failed {
+    tracing::warn!(reason = %crate::indicators::reason(&error), "a patient to look at could not be recorded");
+    Failed {
+        failure: Failure::Transient,
+        reason: Cow::Borrowed("notice-unwritten"),
+    }
 }
 
 /// Returns the failure of a step whose record the outbox could not take,
