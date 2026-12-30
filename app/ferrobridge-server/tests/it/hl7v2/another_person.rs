@@ -212,7 +212,12 @@ async fn an_index_said_to_have_no_patient_search_is_compared_only_where_it_answe
     let mut stored = 0;
     for (place, (answer, expected)) in (1..).zip(answers) {
         mount_no_search(&first.cdr, answer, place).await;
-        let ack = silent.send(&oru_r01(&format!("MSG-{place}"))).await?;
+        // Each message is about an order of its own, so that each is stored by itself.
+        let sent = String::from_utf8(oru_r01(&format!("MSG-{place}")))?;
+        let sent = sent
+            .replace("PLC-1", &format!("PLC-{place}"))
+            .replace("FIL-1", &format!("FIL-{place}"));
+        let ack = silent.send(sent.as_bytes()).await?;
         assert_eq!(Some(expected), code(&ack), "{answer:?}: {ack}");
         stored += usize::from(expected == "AA");
         assert_eq!(stored, first.contributions().await, "{answer:?}");
