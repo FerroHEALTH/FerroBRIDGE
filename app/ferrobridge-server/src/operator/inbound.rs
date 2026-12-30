@@ -242,13 +242,13 @@ async fn settle(
                 .settle(&key, decided)
                 .await
                 .map_err(unavailable("a parked inbound item could not be settled"))?;
-            if settled != Settled::NotWaiting {
-                Ok(())
-            } else {
+            if settled == Settled::NotWaiting {
                 Err(Refused::Problem(
                     Kind::NotParked,
                     "no parked item has this entity",
                 ))
+            } else {
+                Ok(())
             }
         },
     )

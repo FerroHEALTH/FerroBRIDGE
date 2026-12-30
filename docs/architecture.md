@@ -3054,8 +3054,8 @@ the message (its sender, type, MSH-10 and a digest of its content) and
 stamped by EVN-2 or MSH-7. The work item names the event
 that moved it to its generation, and the handler applies the waiting events of
 the patient up to that one in the order they came in. An update is the whole
-`Patient`, so of updates in a row the newest alone is applied; a merge is a fact
-of its own that nothing replaces. A merge names two patients, so it waits, by
+`Patient`, so of updates in a row that name one person in one way the newest
+alone is applied; a merge is a fact nothing replaces. It names two patients, so it waits, by
 the retry policy of `[inbound]`, while an earlier event about either of them is
 on its way: a registration, from whichever source, or a merge into the patient
 that ends, which the event names beside its sealed body (`survivor`). After the

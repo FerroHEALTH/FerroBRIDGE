@@ -10,8 +10,8 @@ use uuid::Uuid;
 use super::apply::OLDER_THAN_APPLIED;
 use super::bodies::clear_bodies;
 use super::order::behind;
-use super::store::{InboxStore, Replay, WorkKey};
-use crate::failures::{Failed, Link, PARKED, REMOVED};
+use super::store::{InboxStore, Replay, WorkKey, listed};
+use crate::failures::{PARKED, REMOVED};
 use crate::retry::{Decided, Decision};
 use crate::store::listen::INBOUND;
 
@@ -192,19 +192,6 @@ async fn dropped(
         INBOUND.notify(tx, &key.source_id.to_string()).await?;
         return Ok(Settled::Done);
     };
-    let failed = Failed {
-        lane: Lane::Inbound,
-        record_key: &crate::failures::inbound_key(key),
-        record: &key.entity,
-        reason_code: PARKED,
-        reason,
-        mapping: None,
-        place: [None; 3],
-        composition: None,
-        run: None,
-        link: Link::Inbound(key),
-        state: State::Parked,
-    };
-    crate::failures::failed(tx, &failed).await?;
+    listed(tx, key, (PARKED, reason, State::Parked)).await?;
     Ok(Settled::MergeStays)
 }

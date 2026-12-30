@@ -22,7 +22,7 @@ use uuid::Uuid;
 use super::bodies::{body_context, clear_bodies};
 use super::event::{Change, Event};
 use crate::failures::same_patient::{NUMBER_OF_ANOTHER_PERSON, REGISTRATION_ASKS};
-use crate::failures::{REMOVED, REMOVED_ASKS, STILL_HELD_ASKS};
+use crate::failures::{Failed, Link, REMOVED, REMOVED_ASKS, STILL_HELD_ASKS};
 use crate::store::claim::{Claim, millis};
 use crate::store::listen::INBOUND;
 use crate::store::seal::SealKeys;
@@ -484,25 +484,9 @@ impl InboxStore {
             })
         };
         if same == Some(true)
-            && let Some((reason_code, reason, state)) = asks
+            && let Some(asks) = asks
         {
-            crate::failures::failed(
-                &mut tx,
-                &crate::failures::Failed {
-                    lane: Lane::Inbound,
-                    record_key: &crate::failures::inbound_key(&item.key),
-                    record: &item.key.entity,
-                    reason_code,
-                    reason,
-                    mapping: None,
-                    place: [None; 3],
-                    composition: None,
-                    run: None,
-                    link: crate::failures::Link::Inbound(&item.key),
-                    state,
-                },
-            )
-            .await?;
+            listed(&mut tx, &item.key, asks).await?;
         }
         tx.commit().await?;
         Ok(match same {
@@ -844,6 +828,30 @@ async fn older(
         .chain(waiting)
         .filter_map(|held| held.parse::<jiff::Timestamp>().ok())
         .any(|held| stamp < held))
+}
+
+/// Lists the item `key` in the failures queue: the reason code, what it asks of a person, and the
+/// state of the entry.
+pub(super) async fn listed(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    key: &WorkKey,
+    (reason_code, reason, state): (&str, &str, State),
+) -> Result<(), sqlx::Error> {
+    let failed = Failed {
+        lane: Lane::Inbound,
+        record_key: &crate::failures::inbound_key(key),
+        record: &key.entity,
+        reason_code,
+        reason,
+        mapping: None,
+        place: [None; 3],
+        composition: None,
+        run: None,
+        link: Link::Inbound(key),
+        state,
+    };
+    crate::failures::failed(tx, &failed).await?;
+    Ok(())
 }
 
 /// Records that the item `key` applied the event of its generation: its

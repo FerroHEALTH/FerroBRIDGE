@@ -183,8 +183,8 @@ impl Apply {
     /// Applies what the events of an MLLP source's `item` say, the oldest first: the tenant is
     /// the identifier system the face settled the patient's identifier in.
     ///
-    /// An update says all there is to know of the patient, so of updates of one person in a row the
-    /// newest alone is applied. A merge is a fact of its own that no later update takes the place of.
+    /// An update says all there is to know of the patient, so of updates in a row that name
+    /// one person in one way the newest alone is applied. A merge is a fact of its own that no later update takes the place of.
     /// What is refused holds what came after it, so a merge never passes a question about who has
     /// the number. A later update of the same person takes the place of the refused one, since it
     /// corrects it: it is applied first, and then what waited.
@@ -494,8 +494,8 @@ impl Handler for Apply {
 }
 
 /// Returns whether the updates among `later`, up to the next merge, say all that the update `patient`
-/// says: there is one, and none of them names another person. A person nobody showed to the identity
-/// source is compared with nobody.
+/// says: there is one, and each names the same person in the same way. A corrected name or birth date is
+/// applied by itself, since the next message is compared with whom the identity source has by then.
 fn is_said_again<'a>(patient: &Value, later: impl Iterator<Item = &'a Value>) -> bool {
     if is_merge(patient) {
         return false;
@@ -505,7 +505,7 @@ fn is_said_again<'a>(patient: &Value, later: impl Iterator<Item = &'a Value>) ->
         .take_while(|next| !is_merge(next))
         .map(|next| Stated::of(next).compared(&stated))
         .peekable();
-    compared.peek().is_some() && compared.all(|one| one != Compared::Another)
+    compared.peek().is_some() && compared.all(|one| one == Compared::Same)
 }
 
 /// Returns whether `source` says how it answers a read of a patient it holds no more.

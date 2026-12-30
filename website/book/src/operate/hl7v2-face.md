@@ -737,7 +737,8 @@ identity source knows is not touched by this: an update or a merge that is refus
 The order in which a sender's messages arrive is the order in which they are applied to a patient, also when they arrive
 faster than the bridge applies them, as when an interface engine sends what it kept during an outage:
 
-- Of updates of one patient in a row, the newest alone is applied: each one is the whole patient.
+- Of updates in a row that name the patient in the same way, the newest alone is applied: each one is the whole patient. A corrected
+  given name or birth date is applied by itself.
 - A merge (A40, A47) is never replaced by a later message. It is applied after what came before it about either of its two
   numbers: their registrations, and an earlier merge into the number that ends. It holds up no other patient.
 - A merge that waits is tried again after each wait of [`[inbound]`](configuration.md#inbound) `backoff`, up to `max_attempts` tries.

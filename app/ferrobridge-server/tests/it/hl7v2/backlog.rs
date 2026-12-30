@@ -282,8 +282,8 @@ impl Backlog {
         sent
     }
 
-    /// Lets an operator settle what waits of `number`.
-    async fn settle(&self, number: &str, decision: Decision) -> Result<(), Box<dyn Error>> {
+    /// Lets an operator settle what waits of `number`; returns what that did.
+    async fn settle(&self, number: &str, decision: Decision) -> Result<Settled, Box<dyn Error>> {
         let item = WorkKey {
             source_id: self.source,
             tenant: String::from(LOCAL),
@@ -294,12 +294,7 @@ impl Backlog {
             by: String::from("operator-test"),
             reason: String::from("synthetic"),
         };
-        assert_eq!(
-            Settled::Done,
-            self.inbox.settle(&item, &decided).await?,
-            "{number} is parked"
-        );
-        Ok(())
+        Ok(self.inbox.settle(&item, &decided).await?)
     }
 
     /// Registers `number`, whose registration a worker of another replica takes and holds.
@@ -533,7 +528,11 @@ async fn a_merge_older_than_what_was_applied_waits_for_an_operator() -> Result<(
         backlog.work().await?;
         assert_eq!(vec!["new", "old"], backlog.index.sent(), "nobody is merged");
         assert_eq!(vec![listed], backlog.parked().await?);
-        backlog.settle("old", decision).await?;
+        let settled = match decision {
+            Decision::Retry => Settled::Done,
+            Decision::Discard => Settled::MergeStays,
+        };
+        assert_eq!(settled, backlog.settle("old", decision).await?);
         backlog.work().await?;
         let merges = backlog.index.sent().split_off(2);
         if decision == Decision::Retry {
@@ -575,18 +574,20 @@ async fn the_next_holder_of_a_number_never_takes_the_place_of_the_first()
     Ok(())
 }
 
-/// A corrected birth date and a corrected name name nobody else: the newest alone is applied.
+/// A corrected birth date, then a corrected name: each is applied, since the last message beside the
+/// first one reads as another person. What is said twice is applied once.
 #[tokio::test]
-async fn corrections_in_a_row_are_applied_as_the_newest() -> Result<(), Box<dyn Error>> {
+async fn corrections_in_a_row_are_applied_one_by_one() -> Result<(), Box<dyn Error>> {
     let Some(mut backlog) = Backlog::open().await? else {
         return Ok(());
     };
-    for person in [FIRST, ("Anna", "19920403"), ("Anne", "19920304")] {
+    let (born, named) = (("Anna", "19920403"), ("Else", "19920403"));
+    for person in [FIRST, born, named, named] {
         backlog.person = person;
         backlog.send("A31", "one", None).await?;
     }
     backlog.work().await?;
-    assert_eq!(vec!["one"], backlog.index.sent());
+    assert_eq!(vec!["one", "one", "one"], backlog.index.sent());
     assert_eq!(0, backlog.parked().await?.len());
     Ok(())
 }
@@ -661,12 +662,13 @@ async fn a_discard_never_takes_the_merge_behind_it_along() -> Result<(), Box<dyn
         backlog.send_refused("old").await?;
         backlog.send("A40", "new", Some("old")).await?;
         backlog.work().await?;
-        backlog.settle("old", Decision::Discard).await?;
+        let dropped = backlog.settle("old", Decision::Discard).await?;
+        assert_eq!(Settled::MergeStays, dropped);
         backlog.work().await?;
         let listed = (String::from("old"), String::from("merge-behind-discarded"));
         assert_eq!(vec![listed], backlog.parked().await?);
         assert_eq!(1, backlog.open_entries().await?, "a person is asked");
-        backlog.settle("old", decision).await?;
+        assert_eq!(Settled::Done, backlog.settle("old", decision).await?);
         backlog.work().await?;
         let sent = backlog.index.sent();
         assert_eq!(merged, sent.contains(&String::from("old>new")), "{sent:?}");
@@ -685,7 +687,8 @@ async fn what_is_refused_after_a_discard_is_listed_again() -> Result<(), Box<dyn
     };
     backlog.send_refused("one").await?;
     backlog.work().await?;
-    backlog.settle("one", Decision::Discard).await?;
+    let dropped = backlog.settle("one", Decision::Discard).await?;
+    assert_eq!(Settled::Done, dropped);
     assert_eq!(0, backlog.open_entries().await?, "it is discarded");
     backlog.send_refused("one").await?;
     backlog.work().await?;
