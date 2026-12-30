@@ -5,7 +5,9 @@
 //! administration, as a read, an update and the outbound feed give them.
 
 use std::error::Error;
+use std::sync::Arc;
 
+use ferrobridge_server::facade::Facade;
 use ferrobridge_testkit::containers;
 use http::StatusCode;
 use serde_json::Value;
@@ -153,6 +155,108 @@ async fn a_visit_never_reads_as_another_class_than_its_update_said() -> Result<(
         assert_eq!(visit["period"], read["period"], "{read}");
     }
     Ok(())
+}
+
+/// Stores `visit` through `old` and returns it with the id it got, and its path.
+async fn stored(old: &Arc<Facade>, mut visit: Value) -> Result<(Value, String), Box<dyn Error>> {
+    let (status, body) = beside::send(old, "POST", "/Encounter", &visit).await?;
+    assert_eq!(StatusCode::CREATED, status, "{body}");
+    let id = body["id"].as_str().ok_or("an id")?.to_owned();
+    visit["id"] = serde_json::json!(id);
+    Ok((visit, format!("Encounter/{id}")))
+}
+
+/// Asserts that a transaction which updates the visit at `path` to `visit` is refused at its
+/// `fullUrl` for `element`, and that the record stays at its first version.
+async fn refused_in_a_transaction(
+    now: &Arc<Facade>,
+    (path, visit): (&str, &Value),
+    element: &str,
+) -> Result<(), Box<dyn Error>> {
+    let entry = "urn:uuid:7e4c2a52-0c2b-4b5e-9d5f-0a4d6c3b1e03";
+    let bundle = serde_json::json!({
+        "resourceType": "Bundle",
+        "type": "transaction",
+        "entry": [{
+            "fullUrl": entry,
+            "resource": visit,
+            "request": { "method": "PUT", "url": path }
+        }]
+    });
+    let (status, body) = beside::send(now, "POST", "", &bundle).await?;
+    assert_eq!(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        status,
+        "{element}: {body}"
+    );
+    let issue = &body["issue"][0];
+    let said = issue["diagnostics"].as_str().ok_or("a text")?;
+    assert!(said.contains(element), "{said}");
+    let places = issue["location"].as_array().ok_or("a place")?;
+    let named = places.iter().filter(|one| **one == entry).count();
+    assert_eq!(1, named, "{body}");
+    let (status, read) = got(now, path).await?;
+    assert_eq!(StatusCode::OK, status, "{read}");
+    assert_eq!("1", read["meta"]["versionId"], "nothing is changed: {read}");
+    Ok(())
+}
+
+/// The record of a visit of the earlier release has no place that says it is still open, so an
+/// update that says so is refused, by itself and in a transaction. Once the visit has an end, the
+/// update is stored.
+#[tokio::test]
+async fn an_open_visit_of_an_earlier_release_is_refused_until_it_has_an_end()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let (_pix, now) = shipped_facade(&cdr).await?;
+    let old = of_an_earlier_release(&cdr, &now).await?;
+    let group = group_named("EHDSEncounter")?;
+    let mut visit = about(group.resource, "SYN-OPEN-VISIT");
+    visit["meta"] = serde_json::json!({ "profile": [group.profile] });
+    // The earlier release read every visit as finished, so it took one without an end as that.
+    visit["period"] = serde_json::json!({ "start": "2026-09-01T08:00:00Z" });
+    let (mut visit, path) = stored(&old, visit).await?;
+
+    visit["status"] = serde_json::json!("in-progress");
+    visit["period"]["start"] = serde_json::json!("2026-09-01T09:00:00Z");
+    let updated = format!("/{path}");
+    let (status, body) = beside::send(&now, "PUT", &updated, &visit).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    assert!(body.to_string().contains("Encounter.status"), "{body}");
+    refused_in_a_transaction(&now, (&path, &visit), "Encounter.status").await?;
+
+    visit["status"] = serde_json::json!("finished");
+    visit["period"]["end"] = serde_json::json!("2026-09-03T12:00:00Z");
+    let (status, body) = beside::send(&now, "PUT", &updated, &visit).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let (_, read) = got(&now, &path).await?;
+    assert_eq!("2", read["meta"]["versionId"], "{read}");
+    assert_eq!("finished", read["status"], "{read}");
+    assert_eq!(visit["period"], read["period"], "{read}");
+    Ok(())
+}
+
+/// A transaction that updates an emergency of the earlier release to an admission is refused as
+/// the update by itself is, and says which entry it is about.
+#[tokio::test]
+async fn a_transaction_that_gives_a_visit_another_class_is_refused_at_its_entry()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let (_pix, now) = shipped_facade(&cdr).await?;
+    let old = of_an_earlier_release(&cdr, &now).await?;
+    let group = group_named("EHDSEncounter")?;
+    let mut visit = about(group.resource, "SYN-CLASS-IN-A-TRANSACTION");
+    visit["meta"] = serde_json::json!({ "profile": [group.profile] });
+    visit["class"]["code"] = serde_json::json!("EMER");
+    let (mut visit, path) = stored(&old, visit).await?;
+    visit["class"]["code"] = serde_json::json!("IMP");
+    refused_in_a_transaction(&now, (&path, &visit), "Encounter.class").await
 }
 
 /// The outbound feed sends no tag, so an administration whose category stands in the setting of

@@ -372,6 +372,13 @@ async fn carried(
     if group.name == "EHDSEncounter" && !not_carried(&answer).contains(&"Encounter.class") {
         failed.push(format!("the answer does not name the class: {answer}"));
     }
+    let own = format!("{posted}.");
+    let left_out: Vec<&str> = (not_carried(&answer).into_iter())
+        .filter(|place| place.starts_with(&own) && *place != "Encounter.class")
+        .collect();
+    if !left_out.is_empty() {
+        failed.push(format!("the answer leaves out {left_out:?}"));
+    }
     let stands = template_of(cdr, source).await?;
     if stands != stood {
         failed.push(format!("stood under {stood} and stands under {stands}"));
