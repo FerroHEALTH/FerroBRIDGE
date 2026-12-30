@@ -229,14 +229,14 @@ async fn mount_no_other(server: &MockServer, domain: &str, priority: u8) {
 /// Holds `store` to what it says of the earlier deliveries of the entries of one message.
 pub(crate) async fn is_told_how_far_entries_came(
     store: &dyn ferrobridge_server::identity::store::Store,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn Error>> {
     use ferrobridge_server::identity::ExternalResourceId;
     use ferrobridge_server::identity::record::{
         CommittedSource, ConsumedSource, Delivered, SourceVersion,
     };
     let entry = |version: &str| {
         let id = ExternalResourceId::new("sender-1")?;
-        Ok::<_, Box<dyn std::error::Error>>(SourceVersion::new(
+        Ok::<_, Box<dyn Error>>(SourceVersion::new(
             "message:ORU",
             id,
             Some(version.to_owned()),

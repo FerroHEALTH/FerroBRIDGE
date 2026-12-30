@@ -314,8 +314,9 @@ impl IdentitySource {
     }
 
     /// Whether what the identity source said when it was asked ahead can still be used: it names
-    /// somebody, and no pseudonym was forgotten since. A number nobody had can have been given
-    /// out in the meantime.
+    /// somebody, and no pseudonym was forgotten since.
+    ///
+    /// A number nobody had can have been given out in the meantime.
     #[must_use]
     pub fn stands(&self, held: &Held) -> bool {
         let is_nobodys = held.named.as_ref().is_some_and(Vec::is_empty);

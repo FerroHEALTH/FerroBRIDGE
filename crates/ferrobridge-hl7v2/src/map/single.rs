@@ -45,9 +45,10 @@ pub enum SegmentError {
     Map(#[from] MapError),
 }
 
-/// Maps the placed segment at `index` of `parsed` to one `resource_type` as [`segment`] does,
-/// but for its table values, of which none is asked and each is an outcome: what identifies the
-/// resource is known before the terminology server answers.
+/// Maps the placed segment at `index` of `parsed` to one `resource_type`, but for its table values.
+///
+/// It does what [`segment`] does and asks for no table value, each of which is an outcome: what
+/// identifies the resource is known before the terminology server answers.
 ///
 /// # Errors
 ///
