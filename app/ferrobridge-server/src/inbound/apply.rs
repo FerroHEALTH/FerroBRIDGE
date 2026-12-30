@@ -329,7 +329,8 @@ impl Apply {
             self.in_turn(item, event, (survivor, &named)).await?;
             self.is_survivor(survivor, &named).await?;
         }
-        self.is_the_holder((&item.key, event.or(item.event)), &local, &patient)
+        let update = event.or(item.event).filter(|_| survivor.is_none());
+        self.is_the_holder((&item.key, update), &local, &patient)
             .await?;
         let place = self.reserve().await?;
         self.hold_on(item).await?;
@@ -441,7 +442,7 @@ impl Apply {
     /// Fails the item `key` when `patient` is another person than the one who has the number
     /// `local`, before the index replaces the one by the other, but when an operator said that they
     /// are the same. While an operator is asked whose the number is, or once that was dismissed after
-    /// `event` came, a patient without a name or a birth date answers nothing.
+    /// the update `event` came, a patient without a name or a birth date answers nothing.
     async fn is_the_holder(
         &self,
         (key, event): (&WorkKey, Option<Uuid>),
