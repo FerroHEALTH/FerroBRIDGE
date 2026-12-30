@@ -244,6 +244,9 @@ async fn same_patient(
         let outcome = match targets.iter().find(|target| target.id == *id) {
             None => OutcomeKind::Unknown,
             Some(target) if !target.open => OutcomeKind::Closed,
+            Some(target) if settle.ids.len() > 1 && has_merge(&queue, target).await? => {
+                OutcomeKind::MergeStays
+            }
             Some(target) => said_the_same(&queue, target, &decided).await?,
         };
         outcomes.push(Outcome { id: *id, outcome });
@@ -579,11 +582,33 @@ async fn settled(
             Some(target) if decided.decision == Decision::Retry && !target.can_retry() => {
                 OutcomeKind::NotReadable
             }
+            Some(target)
+                if decided.decision == Decision::Retry
+                    && ids.len() > 1
+                    && has_merge(queue, target).await? =>
+            {
+                OutcomeKind::MergeStays
+            }
             Some(target) => lane_settled((queue, facade), target, decided).await?,
         };
         outcomes.push(Outcome { id: *id, outcome });
     }
     Ok(Settled { outcomes, run })
+}
+
+/// Whether a merge waits in `target`, which puts two patients together: an operator decides about
+/// it by itself, and never with others.
+///
+/// # Errors
+/// Returns the refusal of a store that could not be read.
+async fn has_merge(queue: &Queue, target: &Target) -> Result<bool, Refused> {
+    let Some(key) = &target.inbound else {
+        return Ok(false);
+    };
+    let waiting = crate::inbound::order::behind(queue.pool(), key).await;
+    waiting
+        .map(|waiting| waiting.has_merge())
+        .map_err(|error| unavailable(&error))
 }
 
 /// Settles the open failure `target` as `decided` says through its own

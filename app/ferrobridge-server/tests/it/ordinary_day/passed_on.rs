@@ -261,6 +261,8 @@ impl<'a> Told<'a> {
                 Change::Remove
             },
             attempts: 0,
+            holder: uuid::Uuid::from_u128(7),
+            lease: crate::inbound::store::LEASE,
         };
         let answer = match source.0.apply(&from, &item).await {
             Ok(_came) => String::from("applied"),

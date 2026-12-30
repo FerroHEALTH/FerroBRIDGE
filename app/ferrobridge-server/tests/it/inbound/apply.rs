@@ -135,6 +135,8 @@ pub(crate) fn item(entity: &str, change: Change) -> Claimed {
         change,
         attempts: 0,
         event: None,
+        holder: uuid::Uuid::from_u128(7),
+        lease: super::store::LEASE,
     }
 }
 

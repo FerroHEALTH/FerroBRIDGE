@@ -111,9 +111,12 @@ export default function FailuresShow({
     const removed = failure.reason_code === 'patient-removed-at-source';
     // The number names another person in the patient index, and a person says whether both are one.
     const another = failure.reason_code === 'number-of-another-person';
+    // The entry is about a merge, which a retry applies: its page says which two numbers, and what it waits for.
+    const merge = failure.merge ?? null;
+    const held = merge ? (t.merge.held[failure.reason_code] ?? t.merge.held.parked) : null;
     // Nobody has the words any more, as far as the bridge finds: there is nothing to answer.
     const unasked = asks && (failure.asks ?? []).length === 0;
-    const title = asks ? t.allergy.title : failure.reason;
+    const title = asks ? t.allergy.title : merge && failure.reason_code !== 'parked' ? t.merge.title : failure.reason;
     const name = (subject: string) => assigneeName(subject, assignees);
     const column = [failure.place.table, failure.place.column].filter(Boolean).join('.');
     const where: Definition[] = [
@@ -126,7 +129,20 @@ export default function FailuresShow({
     const record: Definition[] = [
         isMessageGone(failure)
             ? { id: 'record', label: t.lastMessage, value: t.notKept }
-            : { id: 'record', label: t.record, value: <code className="break-all">{failure.record}</code> },
+            : {
+                  id: 'record',
+                  label: merge ? t.merge.from : t.record,
+                  value: <code className="break-all">{failure.record}</code>,
+              },
+        ...(merge
+            ? [
+                  {
+                      id: 'into',
+                      label: t.merge.into,
+                      value: <code className="break-all">{merge.into}</code>,
+                  },
+              ]
+            : []),
         // The record of a decision, and the question on an allergy, name the composition already.
         ...(failure.composition && !decided && !asks
             ? [
@@ -243,7 +259,9 @@ export default function FailuresShow({
                               ? failure.lane === 'inbound'
                                   ? t.another.registration
                                   : t.another.message
-                              : t.fix[failure.state]}
+                              : live && held
+                                ? `${held} ${t.merge.fix}`
+                                : t.fix[failure.state]}
                 </AlertDescription>
             </Alert>
             {failure.not_seen ? (

@@ -122,6 +122,10 @@ pub struct Claimed {
     pub attempts: u32,
     /// The event that moved the entity to this generation.
     pub event: Option<Uuid>,
+    /// The worker that holds it.
+    pub holder: Uuid,
+    /// How long it is held at a time.
+    pub lease: Duration,
 }
 
 /// What became of a work item when its worker gave it back.
@@ -388,9 +392,32 @@ impl InboxStore {
                     },
                     attempts: attempts.unsigned_abs(),
                     event,
+                    holder,
+                    lease,
                 },
             )
             .collect())
+    }
+
+    /// Holds `item` for its lease again, and returns whether its worker still had it: once the lease
+    /// ran out and another worker took the item, this one applies nothing more.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the statement fails.
+    pub(super) async fn hold_on(&self, item: &Claimed) -> Result<bool, sqlx::Error> {
+        let held = sqlx::query(
+            "UPDATE inbound_work SET leased_until = now() + $5 * interval '1 millisecond' \
+             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \
+               AND holder = $4 AND state = 'running'",
+        )
+        .bind(item.key.source_id)
+        .bind(&item.key.tenant)
+        .bind(&item.key.entity)
+        .bind(item.holder)
+        .bind(millis(item.lease))
+        .execute(&self.pool)
+        .await?;
+        Ok(held.rows_affected() > 0)
     }
 
     /// Gives `item` back as `returned` says, while `holder` still holds it.
@@ -480,7 +507,10 @@ impl InboxStore {
                 NUMBER_OF_ANOTHER_PERSON => {
                     (NUMBER_OF_ANOTHER_PERSON, REGISTRATION_ASKS, State::Parked)
                 }
-                _ => (crate::failures::PARKED, reason, State::Parked),
+                _ => match super::asks::of(reason) {
+                    Some((code, asks)) => (code, asks, State::Parked),
+                    None => (crate::failures::PARKED, reason, State::Parked),
+                },
             })
         };
         if same == Some(true)
@@ -582,6 +612,22 @@ impl InboxStore {
                 since,
             })
             .collect())
+    }
+
+    /// Whether an operator is asked whose the number of the item `key` is, and did not answer yet.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the query fails.
+    pub(super) async fn is_asked_about(&self, key: &WorkKey) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM failure WHERE lane = $1 AND record_key = $2 \
+               AND reason_code = $3 AND state NOT IN ('resolved', 'dismissed'))",
+        )
+        .bind(crate::failures::lane_name(Lane::Inbound))
+        .bind(crate::failures::inbound_key(key))
+        .bind(NUMBER_OF_ANOTHER_PERSON)
+        .fetch_one(&self.pool)
+        .await
     }
 
     /// Whether an operator said that the item `key` is about the patient who has its number,
@@ -732,7 +778,7 @@ pub(super) struct Sealed<'a> {
 /// `body`, and moves its entity's
 /// work item to a new generation, notifying [`INBOUND`] when `tx` commits.
 ///
-/// A stored repeat changes nothing. An event that carries its record and
+/// A stored repeat changes nothing, and is answered as superseded when the first one was. An event that carries its record and
 /// whose stamp is older than the stamp its entity applied or waits on is
 /// stored as superseded, without its body, and moves no work item; a merge
 /// keeps its body and moves the item, since nothing newer says what it says.
@@ -750,7 +796,10 @@ pub(super) async fn store_event(
     body: Option<Sealed<'_>>,
 ) -> Result<Accepted, sqlx::Error> {
     let superseded = match (event.stamp.as_deref(), body) {
-        (Some(stamp), Some(_)) => older(tx, source_id, tenant, &event.entity, stamp).await?,
+        (Some(stamp), Some(body)) => {
+            let is_merge = body.survivor.is_some();
+            older(tx, (source_id, tenant, &event.entity), (stamp, is_merge)).await?
+        }
         _ => false,
     };
     let body = body.filter(|body| !superseded || body.survivor.is_some());
@@ -773,7 +822,19 @@ pub(super) async fn store_event(
     .fetch_optional(&mut **tx)
     .await?;
     let Some(id) = inserted else {
-        return Ok(Accepted::Repeated);
+        let was_left_out: bool = sqlx::query_scalar(
+            "SELECT superseded AND body IS NULL FROM inbound_event \
+             WHERE source_id = $1 AND dedupe_key = $2",
+        )
+        .bind(source_id)
+        .bind(event.dedupe_key.as_bytes().as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
+        return Ok(if was_left_out {
+            Accepted::Superseded
+        } else {
+            Accepted::Repeated
+        });
     };
     if superseded && body.is_none() {
         return Ok(Accepted::Superseded);
@@ -796,12 +857,13 @@ pub(super) async fn store_event(
 
 /// Returns whether `stamp` is older than the stamp the entity applied or
 /// one its item waits on, locking the item for the rest of `tx`.
+///
+/// While a person is asked about the item, an update is compared with the event in question alone:
+/// it can correct that one, and its sender may send it with the time it had at first.
 async fn older(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    source_id: Uuid,
-    tenant: &str,
-    entity: &str,
-    stamp: &str,
+    (source_id, tenant, entity): (Uuid, &str, &str),
+    (stamp, is_merge): (&str, bool),
 ) -> Result<bool, sqlx::Error> {
     // NOTE: our own design; a stamp that is no RFC 3339 instant orders nothing, so it is never older.
     let Ok(stamp) = stamp.parse::<jiff::Timestamp>() else {
@@ -810,7 +872,12 @@ async fn older(
     let held: Option<(Option<String>, Vec<String>)> = sqlx::query_as(
         "SELECT w.applied_stamp, ARRAY(SELECT e.stamp FROM inbound_event e \
            WHERE e.source_id = w.source_id AND e.tenant = w.tenant \
-             AND e.entity_key = w.entity_key AND e.body IS NOT NULL AND e.stamp IS NOT NULL) \
+             AND e.entity_key = w.entity_key AND e.body IS NOT NULL AND e.stamp IS NOT NULL \
+             AND ($4 OR NOT EXISTS (SELECT FROM failure f WHERE f.lane = $5 AND f.record_key = $6 \
+                 AND f.state NOT IN ('resolved', 'dismissed')) \
+               OR e.id = (SELECT o.id FROM inbound_event o \
+                 WHERE o.source_id = w.source_id AND o.tenant = w.tenant \
+                   AND o.entity_key = w.entity_key AND o.body IS NOT NULL ORDER BY o.id LIMIT 1))) \
          FROM inbound_work w \
          WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
          FOR UPDATE OF w",
@@ -818,6 +885,13 @@ async fn older(
     .bind(source_id)
     .bind(tenant)
     .bind(entity)
+    .bind(is_merge)
+    .bind(crate::failures::lane_name(Lane::Inbound))
+    .bind(crate::failures::inbound_key(&WorkKey {
+        source_id,
+        tenant: tenant.to_owned(),
+        entity: entity.to_owned(),
+    }))
     .fetch_optional(&mut **tx)
     .await?;
     let Some((applied, waiting)) = held else {

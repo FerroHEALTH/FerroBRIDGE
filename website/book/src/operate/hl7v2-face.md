@@ -350,12 +350,13 @@ What to do with an entry `number-of-another-person`:
 **A registration (A28, A31) of another person is still answered `AA`,** because the bridge
 registers a patient after it answers. It does not reach the patient index: it waits in the
 failures queue as `number-of-another-person`, in the lane `inbound`, until somebody looks. When you say that
-both are one patient, the bridge registers it. A later event about the number asks again.
+both are one patient, the bridge registers it. A later event about the number asks again, and one without a given name or a birth date answers nothing: the entry stays open.
 
 A message that is stored already and comes again is answered as the first time, whoever has the
 number now.
 
-The bridge does not compare a merge (A40, A47): the hospital decides whom it merges. Over
+Of a merge (A40, A47) the bridge compares the patient it goes into, as PID-5 and PID-7 state them, with the one who has that number
+([the order of a sender's messages](#the-order-of-a-senders-messages)). The message states nobody for the number that ends. Over
 FHIR it compares a `Patient` that the write carries, and answers `409`. A FHIR write with a
 number alone says nothing of the person, so the bridge cannot compare it.
 
@@ -737,24 +738,35 @@ identity source knows is not touched by this: an update or a merge that is refus
 The order in which a sender's messages arrive is the order in which they are applied to a patient, also when they arrive
 faster than the bridge applies them, as when an interface engine sends what it kept during an outage:
 
-- Of updates in a row that name the patient in the same way, the newest alone is applied: each one is the whole patient. A corrected
+- Of updates in a row that name the patient in the same way, the newest alone is applied when it states no less: each one is the whole patient. A corrected
   given name or birth date is applied by itself.
 - A merge (A40, A47) is never replaced by a later message. It is applied after what came before it about either of its two
   numbers: their registrations, and an earlier merge into the number that ends. It holds up no other patient.
 - A merge that waits is tried again after each wait of [`[inbound]`](configuration.md#inbound) `backoff`, up to `max_attempts` tries.
   Then it is parked with the reason `merge-awaits-registration`, and the [failures queue](operator-api.md#get-operatorfailures) lists it.
   Settle the registration it waits for, and retry the merge.
+- A merge is not applied while one of its two numbers has a parked entry that came before it, from whichever source: it is not certain
+  then whose number it is. It is parked at once as `merge-number-in-question`. Settle that entry first, by a correction or a decision, and
+  then retry the merge. A correction does not start it by itself.
+- A merge states the patient it goes into (PID-5 and PID-7). When the patient index has another person under that number, by the rule of
+  [another person](#a-number-of-another-person), nobody is merged: it is parked as `merge-into-another-person`, and a retry compares
+  again. A merge without a given name or a birth date is not compared.
 - A merge recorded before the last message about its old number is not applied by itself, since the number can be
   somebody else's by now. The answer is `AA` with a warning at MRG-1, and the merge is parked with the reason
   `merge-older-than-applied`. Look in the source system whether both numbers are of one patient. Retry the entry to have the
   merge applied, or discard it.
-- A merge into a number that nobody registered is refused by the identity source. It is parked at once, as `feed-refused`.
+- A merge into a number that nobody sent a registration of is refused by the identity source. It is parked at once, as `feed-refused`.
   Send the registration, and retry the merge.
 - A message about a patient that is refused holds the later ones about the same patient number, a merge too, since the refusal can
   mean that the number is somebody else's. The entry says how many messages wait behind it, and how many of them are merges.
-- A correction frees them. Send an A28, A08 or A31 of the same patient number with what was wrong put right: the bridge applies it
+- A correction frees them. Send an A28, A08 or A31 of the same patient number with what was wrong put right, and with a given name and a birth date
+  where the refused message had them. EVN-2 may be the time it had at first. The bridge applies it
   in the place of the refused message, then what waited in its order, and closes the entry. A correction that is refused too, or that names
-  another person, changes nothing.
+  another person, changes nothing. A message that leaves out the given name or the birth date changes nothing either, and waits: it does not
+  say whose number it is.
+- A message that is older than what the bridge has of the patient, by EVN-2 or else MSH-7, is left out. The answer has a warning at that field.
+- An entry about a merge shows both numbers. A retry of it, or of the message before it, puts the two patients together, and so does "One patient".
+  When you retry several entries at once, one with a merge in it stays (`merge-stays`): decide about it by itself.
 - A discard drops the refused message alone. When a merge waits behind it, the entry stays open with the reason
   `merge-behind-discarded`: retry it to have the merge applied, or discard it too. Updates without a merge among them go on by themselves.
 - After `[inbound] parked_body_retention` (7 days unless set) the bridge clears the records that wait there. When a merge was among them, the

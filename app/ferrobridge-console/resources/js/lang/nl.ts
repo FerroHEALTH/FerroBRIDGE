@@ -86,7 +86,8 @@ export const nl: ConsoleMessages = {
         }),
         'failures-retried-some': (count: number) => ({
             title: `Nieuwe poging gevraagd voor ${count} van de geselecteerde fouten`,
-            description: 'De andere zijn gesloten, of alleen hun afzender kan ze opnieuw sturen.',
+            description:
+                'De andere zijn gesloten, alleen hun afzender kan ze opnieuw sturen, of er wacht een samenvoeging van twee patiënten in. Beslis over een samenvoeging op haar eigen pagina.',
         }),
         'failures-dismissed': (count: number) => ({
             title: count === 1 ? '1 fout afgewezen' : `${count} fouten afgewezen`,
@@ -412,8 +413,26 @@ export const nl: ConsoleMessages = {
                 const among = merges === 1 ? '1 daarvan is een samenvoeging' : `${merges} daarvan zijn samenvoegingen`;
                 return merges === 0 ? waiting : messages === 1 ? '1 samenvoeging wacht' : `${waiting}, ${among}`;
             },
-            merge: 'Ze gaan over hetzelfde patiëntnummer. Afwijzen laat alleen dit bericht vallen. Een samenvoeging blijft dan hier staan, voor een eigen besluit.',
+            merge: 'Ze gaan over hetzelfde patiëntnummer. Afwijzen laat alleen dit bericht vallen. Een samenvoeging blijft dan hier staan, voor een eigen besluit. Opnieuw proberen en Eén patiënt passen ook de samenvoeging toe, en die voegt twee patiënten samen.',
             updates: 'Ze gaan over hetzelfde patiëntnummer, en gaan door zodra dit opnieuw is geprobeerd of afgewezen.',
+        },
+        merge: {
+            title: 'Een samenvoeging van twee patiënten wacht',
+            from: 'Nummer dat vervalt',
+            into: 'Gaat verder onder',
+            held: {
+                'merge-awaits-registration':
+                    'Een van de twee patiënten is niet op tijd geregistreerd. Kijk of beiden geregistreerd zijn.',
+                'merge-older-than-applied':
+                    'De samenvoeging is ouder dan wat is toegepast op het nummer dat vervalt, dat nu van iemand anders kan zijn.',
+                'merge-behind-discarded': 'Een eerder bericht over het nummer dat vervalt is afgewezen.',
+                'merge-number-in-question':
+                    'Een van de twee nummers staat hier zelf nog open, dus het is niet zeker van wie het is. Handel dat eerst af.',
+                'merge-into-another-person':
+                    'De patiëntenindex heeft een andere persoon onder het nummer waar deze in opgaat. Verbeter het nummer bij de bron, of de persoon in de patiëntenindex, voordat je opnieuw probeert.',
+                parked: 'Deze samenvoeging van twee patiënten is niet toegepast.',
+            },
+            fix: 'Kijk in het bronsysteem of beide nummers van één patiënt zijn. Opnieuw proberen voegt de twee patiënten samen. Afwijzen houdt ze apart.',
         },
         another: {
             same: 'Eén patiënt',

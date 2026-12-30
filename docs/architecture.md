@@ -3055,11 +3055,15 @@ stamped by EVN-2 or MSH-7. The work item names the event
 that moved it to its generation, and the handler applies the waiting events of
 the patient up to that one in the order they came in. An update is the whole
 `Patient`, so of updates in a row that name one person in one way the newest
-alone is applied; a merge is a fact nothing replaces. It names two patients, so it waits, by
+alone is applied when it states no less; a merge is a fact nothing replaces. It names two patients, so it waits, by
 the retry policy of `[inbound]`, while an earlier event about either of them is
 on its way: a registration, from whichever source, or a merge into the patient
 that ends, which the event names beside its sealed body (`survivor`). After the
-last attempt it is parked as `merge-awaits-registration` (#3813). An item that is
+last attempt it is parked as `merge-awaits-registration` (#3813). While an earlier event about
+either number waits for an operator the merge is parked at once, as `merge-number-in-question`. The sealed body
+holds the name and the birth date the message states of the survivor (PID-5, PID-7), and these are compared with who has that number
+(ITI-78): another person parks it as `merge-into-another-person`. Before each event is fed the
+worker holds its item for another lease, and stops when another replica took the item since. An item that is
 due keeps its place in the queue when more is said of its patient; a merge goes to
 the end, behind the registrations it needs. The body is cleared once its event is
 applied and a later one waits, in the transaction that marks the item done, when an operator
@@ -3070,7 +3074,7 @@ waits on is stored as superseded, with no body, and moves no item. A merge is
 no older state of its patient, so it keeps its body and its item is parked as
 `merge-older-than-applied`: the number can be somebody else's since, so an operator
 has it applied or drops it (#3816). A refused update holds what waits behind it, but for a later
-update of the same person: that one corrects it, so it is applied in its place and the rest
+update of the same person that states a given name and a birth date where the refused one did, also when its stamp is older than what waits behind that one: that one corrects it, so it is applied in its place and the rest
 follows in order. A discard drops the refused event alone; a merge behind it is parked on its own
 as `merge-behind-discarded`, since the number can be somebody else's (#3813).
 An A02, A03, A11, A12 or A13 enters the intake when PID-29 or PID-30 says anything

@@ -162,6 +162,15 @@ test('a refused registration with a merge behind it', async ({ page }) => {
     await capture(page, 'failure-merge-behind');
 });
 
+test('a merge that waits for an operator', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3118');
+    await expect(page.getByRole('heading', { level: 1, name: 'A merge of two patients waits' })).toBeVisible();
+    await expect(page.getByText('Goes on under', { exact: true })).toBeVisible();
+    await expect(page.getByText('Retry puts the two patients together.')).toBeVisible();
+    await capture(page, 'failure-merge-held');
+});
+
 test('a message whose number is of another person', async ({ page }) => {
     await signIn(page);
     await page.goto('/failures/3116');

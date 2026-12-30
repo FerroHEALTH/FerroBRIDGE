@@ -82,7 +82,8 @@ export const en = {
         }),
         'failures-retried-some': (count: number) => ({
             title: `Retry asked for ${count} of the selected failures`,
-            description: 'The others are closed, or only their sender can send them again.',
+            description:
+                'The others are closed, only their sender can send them again, or a merge of two patients waits in them. Decide about a merge on its own page.',
         }),
         'failures-dismissed': (count: number) => ({
             title: count === 1 ? 'Dismissed 1 failure' : `Dismissed ${count} failures`,
@@ -405,8 +406,26 @@ export const en = {
                 const among = merges === 1 ? '1 of them is a merge' : `${merges} of them are merges`;
                 return merges === 0 ? waiting : messages === 1 ? '1 merge waits' : `${waiting}, ${among}`;
             },
-            merge: 'They are about the same patient number. Dismissing drops this message alone. A merge then stays here, for a decision of its own.',
+            merge: 'They are about the same patient number. Dismissing drops this message alone. A merge then stays here, for a decision of its own. Retry and One patient also apply the merge, which puts two patients together.',
             updates: 'They are about the same patient number, and go on once this is retried or dismissed.',
+        },
+        merge: {
+            title: 'A merge of two patients waits',
+            from: 'Number that ends',
+            into: 'Goes on under',
+            held: {
+                'merge-awaits-registration':
+                    'One of the two patients was not registered in time. Look whether both are registered.',
+                'merge-older-than-applied':
+                    'The merge is older than what was applied about the number that ends, which can be of somebody else by now.',
+                'merge-behind-discarded': 'A message about the number that ends was dismissed before it.',
+                'merge-number-in-question':
+                    'One of the two numbers has an entry of its own here, so it is not certain whose it is. Settle that entry first.',
+                'merge-into-another-person':
+                    'The patient index has another person under the number it goes into. Correct the number at the source, or the person in the patient index, before you retry.',
+                parked: 'This merge of two patients was not applied.',
+            } as Record<string, string>,
+            fix: 'Look in the source system whether both numbers are of one patient. Retry puts the two patients together. Dismiss leaves them apart.',
         },
         another: {
             same: 'One patient',

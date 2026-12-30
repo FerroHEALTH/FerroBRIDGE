@@ -125,6 +125,14 @@ impl Stated {
         !self.given.is_empty() && self.birth.is_some()
     }
 
+    /// Whether this states a given name and a birth date wherever `earlier` does, the birth date as
+    /// precisely, without which it says nothing of whom the earlier one was about.
+    #[must_use]
+    pub fn says_no_less_than(&self, earlier: &Self) -> bool {
+        let born = |stated: &Self| stated.birth.as_ref().map_or(0, String::len);
+        (earlier.given.is_empty() || !self.given.is_empty()) && born(self) >= born(earlier)
+    }
+
     /// Compares this with `held`, what is stated of the holder of the number.
     ///
     /// One of the two alone may be corrected: a newborn is named, and a birth date is
@@ -290,6 +298,29 @@ mod tests {
             Compared::OtherBirth,
             compared((&["Bram"], "1985-06-15"), (&["."], "1940-01-01"))
         );
+    }
+
+    #[test]
+    fn what_states_less_says_nothing_of_whom_the_earlier_one_was_about() {
+        let earlier = stated(&["Bram"], "1985-06-15");
+        for (given, birth, is_full) in [
+            (&["Bram"][..], "1985-06-15", true),
+            (&["Anna"], "1940-01-01", true),
+            (&["Bram"], "", false),
+            (&["Bram"], "1985", false),
+            (&[], "1985-06-15", false),
+        ] {
+            let later = stated(given, birth);
+            assert_eq!(
+                is_full,
+                later.says_no_less_than(&earlier),
+                "{given:?} {birth}"
+            );
+            assert!(
+                later.says_no_less_than(&stated(&[], "")),
+                "nothing was stated"
+            );
+        }
     }
 
     #[test]

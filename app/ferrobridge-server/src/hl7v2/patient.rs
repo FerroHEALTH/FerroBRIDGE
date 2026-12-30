@@ -77,12 +77,17 @@ const LATE: (&str, &str) = (
 /// What the sender is told of a merge that is older than what its patient applied.
 const LATE_MERGE: &str = "the bridge took a newer message about this number already, so the two patients are not merged: a person decides about the merge";
 
+/// What the sender is told of a message that is older than what the bridge has of its patient.
+const OLDER: &str = "the bridge has a newer message about this patient, by the time in this field, so nothing of this message goes to the patient index: to correct the patient, send the message again with the time of the correction here";
+
 /// What of a message did not reach the patient index, or left it.
 enum Unsent {
     /// Nothing was handed on, since the message leaves this field out.
     Withheld(usize),
     /// The death, or its end, came after a newer message.
     Late,
+    /// The message is older than what the bridge has, by the time in this field.
+    Older(Location),
     /// The index lost these details, each with the field that says it.
     Lost(Vec<(Detail, usize)>),
     /// These merges, each by its place among the MRG segments, are older than what the patient who
@@ -121,6 +126,7 @@ impl Admitted {
         match &self.unsent {
             Some(Unsent::Withheld(field)) => death::list(at(*field), WITHHELD, key, tally),
             Some(Unsent::Late) => death::list(at(intake::PID_30), LATE, key, tally),
+            Some(Unsent::Older(at)) => tally.notices.push((at.clone(), OLDER)),
             Some(Unsent::Lost(details)) => {
                 for (detail, field) in details {
                     let key = key.map(|key| format!("{key}/PID-{field}"));
@@ -340,7 +346,13 @@ impl Face {
                 match accepted {
                     Accepted::Stored | Accepted::Held => {}
                     Accepted::Superseded => {
-                        admitted.unsent = (changed && moved).then_some(Unsent::Late);
+                        admitted.unsent = Some(if changed && moved {
+                            Unsent::Late
+                        } else {
+                            let zone = routed.mllp().zone();
+                            let zones = Zones::of(message, local(zone.as_ref()));
+                            Unsent::Older(times::recorded_at(message, &zones))
+                        });
                     }
                     // What the first delivery handed on was told then, unless it failed half way.
                     Accepted::Repeated if changed => {}

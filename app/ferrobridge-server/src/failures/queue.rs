@@ -9,8 +9,8 @@
 use std::collections::BTreeSet;
 
 use ferrobridge_operator_api::failures::{
-    Behind, Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Outcome, OutcomeKind, Page,
-    Place, State,
+    Behind, Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Merge, Outcome, OutcomeKind,
+    Page, Place, State,
 };
 use sqlx::PgConnection;
 use sqlx::postgres::PgPool;
@@ -284,7 +284,7 @@ impl Queue {
         .await?;
         let summary = summary(row)?;
         let (asks, waiting) = self.asked(id).await?;
-        let behind = self.behind(id).await?;
+        let (merge, behind) = self.behind(id).await?;
         let history: Vec<(String, String, Option<String>, Option<String>)> =
             sqlx::query_as(concat!(
                 "SELECT to_char(at AT TIME ZONE 'UTC', ",
@@ -327,15 +327,16 @@ impl Queue {
             similar: similar.into_iter().map(i64::cast_unsigned).collect(),
             asks,
             waiting,
+            merge,
             behind,
         }))
     }
 
-    /// Returns what waits behind the failure `id`, `None` when nothing does.
+    /// Returns the merge the failure `id` is about, when it is about one, and what waits behind it.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when a read fails.
-    async fn behind(&self, id: i64) -> Result<Option<Behind>, sqlx::Error> {
+    async fn behind(&self, id: i64) -> Result<(Option<Merge>, Option<Behind>), sqlx::Error> {
         let item: Option<(Uuid, String, String)> = sqlx::query_as(
             "SELECT inbound_source, inbound_tenant, inbound_entity FROM failure \
              WHERE id = $1 AND inbound_source IS NOT NULL \
@@ -345,18 +346,20 @@ impl Queue {
         .fetch_optional(&self.pool)
         .await?;
         let Some((source_id, tenant, entity)) = item else {
-            return Ok(None);
+            return Ok((None, None));
         };
         let key = WorkKey {
             source_id,
             tenant,
             entity,
         };
-        let behind = crate::inbound::order::behind(&self.pool, &key).await?;
-        Ok((behind.messages > 0).then(|| Behind {
-            messages: behind.messages.cast_unsigned(),
-            merges: behind.merges.cast_unsigned(),
-        }))
+        let waiting = crate::inbound::order::behind(&self.pool, &key).await?;
+        let behind = (waiting.messages > 0).then(|| Behind {
+            messages: waiting.messages.cast_unsigned(),
+            merges: waiting.merges.cast_unsigned(),
+        });
+        let from = key.entity;
+        Ok((waiting.into.map(|into| Merge { from, into }), behind))
     }
 
     /// Returns the failures among `ids` there are, newest seen first, with

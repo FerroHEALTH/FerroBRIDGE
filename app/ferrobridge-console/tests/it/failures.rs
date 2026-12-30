@@ -436,6 +436,7 @@ async fn a_failure_shows_whole_with_its_history() {
         similar: vec![40],
         asks: Vec::new(),
         waiting: 0,
+        merge: None,
         behind: None,
     };
     mount(
@@ -843,6 +844,7 @@ async fn a_failure_whose_mapping_no_file_names_has_no_mapping_file() {
         similar: Vec::new(),
         asks: Vec::new(),
         waiting: 0,
+        merge: None,
         behind: None,
     };
     failure.summary.mapping = Some(String::from("no_such_mapping"));
@@ -970,6 +972,7 @@ async fn an_allergy_in_words_names_its_compositions_and_no_word() {
             says: Some(Says::NamesAnAllergen),
         }],
         waiting: 0,
+        merge: None,
         behind: None,
     };
     for (at, answer) in [

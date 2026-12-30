@@ -269,7 +269,8 @@ pub fn events(
                 .map(|(index, mrg)| {
                     let patient = patients.get(index).ok_or(PID_3)?;
                     let pair = pair((patient, pids.get(index).copied()), mrg, domains)?;
-                    let merged = merge_statement(pair.system, pair.prior, pair.survivor);
+                    let mut merged = merge_statement(pair.system, pair.prior, pair.survivor);
+                    crate::inbound::apply::name_survivor(&mut merged, patient);
                     let (system, prior) = (pair.system.to_owned(), pair.prior.to_owned());
                     Ok(event(index, system, prior, merged))
                 })

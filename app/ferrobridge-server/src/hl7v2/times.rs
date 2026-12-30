@@ -379,6 +379,17 @@ pub fn recorded(message: &Message, zones: &Zones<'_>) -> Option<Recorded> {
     }
 }
 
+/// Returns the field [`recorded`] reads the time of the event from.
+#[must_use]
+pub fn recorded_at(message: &Message, zones: &Zones<'_>) -> Location {
+    let mut events = message.segments().iter().filter(|one| one.id() == "EVN");
+    let event = events.next().and_then(|event| event.text(2));
+    match event.and_then(|text| instant(text, zones)) {
+        Some(_) => Location::segment("EVN", 1).with_field(2),
+        None => Location::segment("MSH", 1).with_field(7),
+    }
+}
+
 /// Returns where the first of the `PAST` times is that lies after the message's
 /// own time (MSH-7).
 ///

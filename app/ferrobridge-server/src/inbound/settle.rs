@@ -7,16 +7,13 @@
 use ferrobridge_operator_api::failures::{Lane, State};
 use uuid::Uuid;
 
-use super::apply::OLDER_THAN_APPLIED;
+use super::asks::{self, BEHIND_DISCARDED, OLDER_THAN_APPLIED};
 use super::bodies::clear_bodies;
 use super::order::behind;
 use super::store::{InboxStore, Replay, WorkKey, listed};
-use crate::failures::{PARKED, REMOVED};
+use crate::failures::REMOVED;
 use crate::retry::{Decided, Decision};
 use crate::store::listen::INBOUND;
-
-/// Why a merge waits for an operator: what stood before it about its old number was discarded.
-const BEHIND_DISCARDED: &str = "merge-behind-discarded";
 
 /// What an operator's decision about a work item did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,10 +185,10 @@ async fn dropped(
     .bind(asks)
     .execute(&mut **tx)
     .await?;
-    let Some(reason) = asks else {
+    let Some((code, reason)) = asks.and_then(asks::of) else {
         INBOUND.notify(tx, &key.source_id.to_string()).await?;
         return Ok(Settled::Done);
     };
-    listed(tx, key, (PARKED, reason, State::Parked)).await?;
+    listed(tx, key, (code, reason, State::Parked)).await?;
     Ok(Settled::MergeStays)
 }

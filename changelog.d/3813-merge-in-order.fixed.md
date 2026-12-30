@@ -5,7 +5,16 @@
 - **A later message about the old number no longer takes the place of a merge that waits.** The merge was then never done, and
   nobody was told. Every waiting merge is now applied, in the order of the messages (#3813).
 - **A correction frees what waits behind a refused registration.** It is applied in the place of the refused message, and the merges
-  behind it follow (#3813).
+  behind it follow. A message that leaves out the given name or the birth date the refused one stated corrects nothing and waits, and a
+  correction may keep the time it had at first (#3813).
+- **Nobody is merged into a number that is in question.** A merge is parked while one of its two numbers waits for an operator
+  (`merge-number-in-question`), and when the patient index has another person under the number it goes into than the merge names
+  (`merge-into-another-person`). The entry of a merge shows both numbers and what a retry does, and a retry of several entries leaves
+  a merge where it is (#3813).
+- **An update that is older than what the bridge has of the patient is no longer left out without a word.** The sender reads a
+  warning at EVN-2, or MSH-7 (#3813).
+- **A replica whose lease ran out during a slow call applies nothing more,** so no older message of a patient is applied after a newer
+  one (#3813).
 - **A discard drops one message and no merge.** The entry says how many messages wait behind it and how many are merges, and a merge
   stays listed on its own after the discard. A message that is refused after a discard about the same patient is listed again: it was
   parked and nobody was told (#3813).
