@@ -150,11 +150,10 @@ pub(super) fn unread(
     // NOTE: the FLAT map keeps its keys in the order `serde_json` gives it, so the order
     // is taken from the template, whose nodes the index holds in template order.
     // Most reads name nothing, so it is built for the first warning.
-    let ordinals: LazyCell<BTreeMap<&FlatId, usize>> = LazyCell::new(|| {
+    let ordinals = LazyCell::new(|| {
         let nodes = index.nodes().enumerate();
-        nodes
-            .map(|(ordinal, node)| (node.flat_id(), ordinal))
-            .collect()
+        let ordinals = nodes.map(|(ordinal, node)| (node.flat_id(), ordinal));
+        ordinals.collect::<BTreeMap<&FlatId, usize>>()
     });
     let mut warnings = Vec::new();
     for key in flat.keys() {
