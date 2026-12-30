@@ -11,6 +11,8 @@
     reason = "the tests' fixtures and wire assertions are JSON"
 )]
 
+mod setting;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::path::Path;
@@ -200,11 +202,16 @@ fn differing(before: &Value, after: &Value) -> Vec<String> {
 /// Where a composition says in which setting of care it was made.
 const SETTING: &str = "/context/setting";
 
+/// What the tag of `resource` names as not in it.
+fn not_carried(resource: &Value) -> Vec<&str> {
+    let tags = resource["meta"]["tag"].as_array().into_iter().flatten();
+    let told = tags.filter_map(|tag| tag["extension"].as_array()).flatten();
+    told.filter_map(|one| one["valueString"].as_str()).collect()
+}
+
 /// Whether the tag of `resource` names the setting of care as what the record holds beside it.
 fn names_the_setting(resource: &Value) -> bool {
-    let tags = resource["meta"]["tag"].as_array().into_iter().flatten();
-    let mut held = tags.filter_map(|tag| tag["extension"].as_array()).flatten();
-    held.any(|one| one["valueString"] == SETTING)
+    not_carried(resource).contains(&SETTING)
 }
 
 /// The resource of `group` with what v0.0.43 had a place for: it kept no status of a medicine and
@@ -322,6 +329,9 @@ async fn carried(
     let mut sent = about(group.resource.clone(), &number);
     sent["meta"] = resource["meta"].clone();
     sent["id"] = created["id"].clone();
+    if group.name == "EHDSMedicationUse" {
+        sent["status"] = serde_json::json!("stopped");
+    }
     let updated = format!("/{posted}/{}", created["id"].as_str().ok_or("an id")?);
     let (mut status, mut answer) = beside::send(now, "PUT", &updated, &sent).await?;
     // R4 does not require the category of an administration, so it is refused by name and the
@@ -344,6 +354,12 @@ async fn carried(
     }
     if group.name == "EHDSEncounter" && !names_the_setting(&after) {
         failed.push(format!("the setting after the update: {after}"));
+    }
+    if after["status"] != sent["status"] {
+        failed.push(format!("the status after the update: {after}"));
+    }
+    if group.name == "EHDSEncounter" && !not_carried(&answer).contains(&"Encounter.class") {
+        failed.push(format!("the answer does not name the class: {answer}"));
     }
     let stands = template_of(cdr, source).await?;
     if stands != stood {
@@ -561,93 +577,6 @@ async fn a_refused_transaction_names_the_entry_and_the_version_its_record_stands
     let (status, held) = got(&now, &format!("MedicationAdministration/{id}")).await?;
     assert_eq!(StatusCode::OK, status, "{held}");
     assert_eq!("1", held["meta"]["versionId"], "nothing is changed: {held}");
-    Ok(())
-}
-
-/// The composition of `group` as v0.0.43 stored it: under the earlier version, without the entry
-/// that only the present one has, and with the `setting` that somebody stated or nobody did.
-fn with_setting(
-    harness: &Harness,
-    group: &Group,
-    (code, is_stated): (&str, bool),
-) -> Result<Value, Box<dyn Error>> {
-    let composition = composition_of(harness, group).to_string();
-    let mut held: Value = serde_json::from_str(&under(&composition, "v1.0.0"))?;
-    let content = held["content"].as_array_mut().ok_or("the content")?;
-    content.retain(|one| {
-        super::node_of(one, "openEHR-EHR-EVALUATION.reason_for_encounter.v1").is_none()
-    });
-    if content.is_empty() {
-        held.as_object_mut().ok_or("an object")?.remove("content");
-    }
-    let setting = &mut held["context"]["setting"]["defining_code"]["code_string"];
-    assert!(setting.is_string(), "the setting is filled in");
-    *setting = serde_json::json!(code);
-    if is_stated {
-        let filled = held["feeder_audit"]["feeder_system_item_ids"].as_array_mut();
-        let filled = filled.ok_or("what was filled in")?;
-        let before = filled.len();
-        filled.retain(|one| one["id"] != SETTING);
-        assert_eq!(before, filled.len() + 1, "the setting is among them");
-    }
-    Ok(held)
-}
-
-/// v0.0.43 kept the class of a visit and the category of an administration in the setting of
-/// care. The present set reads neither from there, so each read names where the record says it. A
-/// setting that nobody stated says nothing, and neither does it of a diagnosis.
-#[tokio::test]
-async fn a_stated_setting_of_an_earlier_release_is_named_and_a_filled_one_is_not()
--> Result<(), Box<dyn Error>> {
-    for (name, setting, is_named) in [
-        ("EHDSEncounter", ("232", true), true),
-        ("EHDSEncounter", ("232", false), false),
-        ("EHDSEncounter", ("225", true), false),
-        ("EHDSMedicationAdministration", ("232", true), true),
-        ("EHDSMedicationAdministration", ("238", true), true),
-        ("EHDSMedicationAdministration", ("238", false), false),
-        ("EHDSCondition", ("232", true), false),
-    ] {
-        let group = group_named(name)?;
-        let harness = annex_x().await?;
-        let held = with_setting(&harness, &group, setting)?;
-        mount_rows(&harness.cdr, &[entry_row(&held, group.archetype)?]).await;
-        mount_read(&harness.cdr, VERSION_ONE, &held).await;
-        mount_version_read(&harness.cdr, VERSION_ONE, &held).await;
-        let search = format!("{}?patient={SUBJECT}", group.resource_type);
-        let (status, body) = get(&harness, &search).await?;
-        assert_eq!(StatusCode::OK, status, "{name}: {body}");
-        let found = matches(&body);
-        let found = &found.first().ok_or("one is found")?["resource"];
-        let path = format!(
-            "{}/{}",
-            group.resource_type,
-            found["id"].as_str().ok_or("an id")?
-        );
-        let mut answers = vec![(*found).clone()];
-        for path in [path.clone(), format!("{path}/_history/1")] {
-            let (status, body) = get(&harness, &path).await?;
-            assert_eq!(StatusCode::OK, status, "{path}: {body}");
-            answers.push(body);
-        }
-        for read in answers {
-            assert_eq!(
-                is_named,
-                names_the_setting(&read),
-                "{name} {setting:?}: {read}"
-            );
-            assert!(
-                read["category"].is_null() || name == "EHDSCondition",
-                "{read}"
-            );
-            let class = (setting.0 == "225").then_some("HH");
-            assert_eq!(
-                class,
-                read["class"]["code"].as_str(),
-                "{name} {setting:?}: {read}"
-            );
-        }
-    }
     Ok(())
 }
 
