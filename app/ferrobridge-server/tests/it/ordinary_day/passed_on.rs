@@ -406,9 +406,12 @@ async fn passed_on_in_an_authoritative_domain() -> Result<(), Box<dyn Error>> {
     every_way("authoritative").await
 }
 
+/// A name as PID-5 has it, with PID-7 and PID-8.
+type Person = (&'static str, &'static str);
+
 /// What an ordinary hospital sends of one patient: the case, the patient as registered, the
 /// patient as the result names them, and what the sender is warned of.
-const ORDINARY: [(&str, (&str, &str), (&str, &str), &str); 10] = [
+const ORDINARY: [(&str, Person, Person, &str); 10] = [
     (
         "a newborn is named",
         ("Kind^Baby", "20261130|F"),

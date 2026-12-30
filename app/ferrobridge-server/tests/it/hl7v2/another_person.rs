@@ -6,6 +6,11 @@
 //! No specification governs what a receiver does with it: our own design. Every name, date
 //! and number is invented.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
@@ -103,7 +108,7 @@ async fn a_message_that_does_not_name_its_patient_costs_no_question() -> Result<
         .send(text.replacen(born, "||", 1).as_bytes())
         .await?;
     assert_eq!(Some("AA"), code(&ack), "{ack}");
-    assert!(running.requests("POST", PDQ_PATH).await.is_empty());
+    assert_eq!(0, running.requests("POST", PDQ_PATH).await.len());
     running.stop().await
 }
 
@@ -218,12 +223,12 @@ async fn a_message_said_to_be_of_the_same_patient_is_taken_when_it_comes_again()
     assert_eq!(Some("AE"), code(&next), "it holds for one message: {next}");
 
     // What is open for another reason asks nothing about a patient.
-    let reused = String::from_utf8(oru_r01(CONTROL_ID))?.replacen("|5.4|", "|9.1|", 1);
+    let again = String::from_utf8(oru_r01(CONTROL_ID))?.replacen("|5.4|", "|9.1|", 1);
     running.number_is_of(NAMED, 2).await;
-    running.send(reused.as_bytes()).await?;
-    let reused = open(&queue, "message-number-reused").await?;
-    assert_eq!(1, reused.len());
-    assert_eq!(json!("needs-decision"), same(&reused).await?);
+    running.send(again.as_bytes()).await?;
+    let numbered = open(&queue, "message-number-reused").await?;
+    assert_eq!(1, numbered.len());
+    assert_eq!(json!("needs-decision"), same(&numbered).await?);
     running.stop().await
 }
 
