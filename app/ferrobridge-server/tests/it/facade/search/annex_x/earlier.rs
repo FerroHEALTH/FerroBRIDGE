@@ -149,12 +149,11 @@ async fn of_an_earlier_release(
     let mut templates = BTreeMap::new();
     let mut refused = Vec::new();
     for template in library.iter() {
-        if TEMPLATES.iter().any(|one| template.id().starts_with(one)) {
-            if let UploadOutcome::Refused(answered) =
+        if TEMPLATES.iter().any(|one| template.id().starts_with(one))
+            && let UploadOutcome::Refused(answered) =
                 client.upload_template(template.form()).await?
-            {
-                refused.push(format!("{}: {}", template.id(), answered.body()));
-            }
+        {
+            refused.push(format!("{}: {}", template.id(), answered.body()));
         }
         templates.insert(template.id().to_owned(), Arc::clone(template.index()));
     }
@@ -241,13 +240,25 @@ async fn changed(
             resource["category"].take();
         }
     }
-    // The device of a statement has another id since each device is a statement of its own.
-    if let Some(reference) = read["device"]["reference"].as_str() {
-        let (status, _) = got(now, reference).await?;
-        if status == StatusCode::OK {
-            before["device"].take();
-            after["device"].take();
+    // The device of a statement and the medicine of an order have another id since each is a
+    // resource of its own.
+    for member in ["device", "medicationReference"] {
+        if let Some(reference) = read[member]["reference"].as_str() {
+            let (status, _) = got(now, reference).await?;
+            if status == StatusCode::OK {
+                before[member].take();
+                after[member].take();
+            }
         }
+    }
+    // R4 `ppc-1` asks for a policy or a rule, so a directive without one says that it is unknown.
+    let unknown = serde_json::json!({ "extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+        "valueCode": "unknown"
+    }] });
+    let is_unstated = before.get("policyRule").is_none() && read["policyRule"] == unknown;
+    if group.name == "EHDSAdvanceDirective" && is_unstated {
+        after["policyRule"].take();
     }
     Ok(differing(&before, &after))
 }
@@ -461,9 +472,9 @@ async fn an_update_of_one_entry_keeps_the_record_under_its_template() -> Result<
     let stood = beside::composition(&address).await?;
     let named = |held: &Value| held["archetype_details"]["template_id"]["value"].clone();
     assert_eq!(format!("{}.v1.0.0", TEMPLATES[0]), named(&stood));
-    let medicines = beside::read(&old, "MedicationStatement", &address).await?;
+    let medicines = beside::read(&now, "MedicationStatement", &address).await?;
     assert_eq!(2, medicines.len(), "the medicines beside the diagnosis");
-    let diagnoses = beside::read(&old, "Condition", &address).await?;
+    let diagnoses = beside::read(&now, "Condition", &address).await?;
     let id = diagnoses.first().and_then(|one| one["id"].as_str());
     let id = id.ok_or("the diagnosis has an id")?;
 
@@ -533,9 +544,16 @@ async fn a_refused_transaction_names_the_entry_and_the_version_its_record_stands
         "the diagnosis stands under no earlier version: {body}"
     );
     assert!(names_both(&body, TEMPLATES[2]), "{body}");
+    let refused = issues.iter().find(|one| one["code"] == "invalid");
+    let refused = refused.and_then(|one| one["diagnostics"].as_str());
+    let refused = refused.ok_or_else(|| format!("the refusal of the CDR: {body}"))?;
+    assert!(refused.contains("reason_for_encounter"), "{body}");
+    for value in ["387517004", "Paracetamol", "One gram"] {
+        assert!(!body.to_string().contains(value), "{value}: {body}");
+    }
     assert_eq!(
         serde_json::json!([entries[1]]),
-        named[0]["expression"],
+        named[0]["location"],
         "{body}"
     );
     let (status, held) = got(&now, &format!("MedicationAdministration/{id}")).await?;
