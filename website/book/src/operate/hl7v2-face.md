@@ -398,7 +398,8 @@ number now.
 IHE does not oblige a patient index to answer who has a number (ITI-78). Without an answer the bridge stores nothing.
 When yours does not offer the question, say so with `offers_patient_search = false` under
 [`[identity_source]`](configuration.md). The bridge then stores as 0.0.49 did, and **these patients are as unprotected as before**: a
-number that was given to somebody else leads to the record of the first patient.
+number that was given to somebody else leads to the record of the first patient. The patient a merge goes into is not
+compared either. A merge into a number whose registration was refused or dismissed then waits for a person, also when it names that patient in full.
 
 The setting opens nothing but an answer that the question is not offered (`404`, `405` or `501`). A missing right (`401`, `403`), a timeout and a fault
 of the index (`5xx`) still store nothing. An index that does answer is still compared. While the setting stands, readiness reports `patient-index` as

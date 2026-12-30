@@ -15,7 +15,7 @@ use super::{Failed, Link};
 pub const UNCOMPARED: &str = "patient-index-without-patient-search";
 
 /// What the entry says.
-const ASKS: &str = "the patient index does not offer the question who has a number (ITI-78), as [identity_source] offers_patient_search says, so no message is compared with it: what is sent for one person under the number of another is stored in the record of the other. Never give a number to somebody else, and look for a patient index that answers this question. This entry closes at the first start without the setting";
+const ASKS: &str = "the patient index does not offer the question who has a number (ITI-78), as [identity_source] offers_patient_search says, so no message and no merge is compared with it: what is sent for one person under the number of another is stored in the record of the other. Never give a number to somebody else, and look for a patient index that answers this question. This entry closes at the first start without the setting";
 
 /// Keeps the one entry in `queue`, or closes it when patients are compared, as `is_compared` says.
 ///

@@ -411,7 +411,8 @@ impl Apply {
     /// for the answer while a person is asked whose one of the numbers is.
     ///
     /// When a message about `survivor` was refused, or dismissed since the merge came, only a merge
-    /// that says in full whom it takes the survivor for, `named`, goes on, since that is compared.
+    /// that says in full whom it takes the survivor for, `named`, goes on, since that is compared:
+    /// never where the identity source offers no patient search.
     async fn in_turn(
         &self,
         item: &Claimed,
@@ -433,7 +434,11 @@ impl Apply {
             .map_err(|_unread| unavailable())?;
         match turn {
             Turn::Now => Ok(()),
-            Turn::Dismissed | Turn::Refused { .. } if named.tells() => Ok(()),
+            Turn::Dismissed | Turn::Refused { .. }
+                if named.tells() && self.identity.offers_patient_search() =>
+            {
+                Ok(())
+            }
             Turn::Dismissed => Err(refused(BEHIND_DISCARDED)),
             Turn::Early => Err(Failed {
                 failure: Failure::Transient,
