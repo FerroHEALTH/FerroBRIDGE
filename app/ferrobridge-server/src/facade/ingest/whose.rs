@@ -126,6 +126,17 @@ pub(crate) async fn compared(
     })
 }
 
+/// Returns each `Patient` among `resources` and contained in one of them.
+pub(crate) fn patients_in<'a>(resources: impl Iterator<Item = &'a Value>) -> Vec<&'a Value> {
+    let with_contained = resources.flat_map(|resource| {
+        let contained = resource.get("contained").and_then(Value::as_array);
+        std::iter::once(resource).chain(contained.unwrap_or_default())
+    });
+    with_contained
+        .filter(|one| one.get("resourceType").and_then(Value::as_str) == Some(PATIENT))
+        .collect()
+}
+
 impl Ingest<'_> {
     /// Returns the person `subject` is, its pseudonym asked of the identity
     /// source, with the number it was asked with.
@@ -151,24 +162,15 @@ impl Ingest<'_> {
         self.person_of(self.subject_of(patient)?).await
     }
 
-    /// Refuses a write that carries `resources` when a `Patient` among them, or contained in one
-    /// of them, is another person than the one who has their number at the identity source.
+    /// Refuses a write that names `patients` when one of them is another person than the one who
+    /// has their number at the identity source.
     ///
     /// # Errors
     ///
     /// Returns a `409` with [`Cause::AnotherPerson`], and the refusals of [`compared`].
-    pub(crate) async fn about_the_holder(
-        &self,
-        resources: impl Iterator<Item = &Value>,
-    ) -> Result<(), Refused> {
-        let with_contained = resources.flat_map(|resource| {
-            let contained = resource.get("contained").and_then(Value::as_array);
-            std::iter::once(resource).chain(contained.unwrap_or_default())
-        });
-        for patient in with_contained {
-            if patient.get("resourceType").and_then(Value::as_str) == Some(PATIENT)
-                && compared(self.settings, patient, &self.on_behalf).await? == Compared::Another
-            {
+    pub(crate) async fn about_the_holder(&self, patients: &[&Value]) -> Result<(), Refused> {
+        for patient in patients {
+            if compared(self.settings, patient, &self.on_behalf).await? == Compared::Another {
                 return Err(another_person());
             }
         }
