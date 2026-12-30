@@ -57,6 +57,15 @@ fn code(ack: &str) -> Option<&str> {
     segments(ack, "MSA").first()?.split('|').nth(1)
 }
 
+impl Running {
+    /// Has the identity source say from now on that the number is of a patient named `given`,
+    /// born on `birth`: the `place`-th answer of a case is before the earlier ones.
+    pub(crate) async fn number_is_of(&self, holder: (&str, &str), place: u8) {
+        let priority = u8::MAX.saturating_sub(place);
+        mount_holder(&self.cdr, holder, priority).await;
+    }
+}
+
 #[tokio::test]
 async fn a_result_of_another_person_is_refused_and_nothing_is_stored() -> Result<(), Box<dyn Error>>
 {

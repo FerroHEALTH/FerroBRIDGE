@@ -358,6 +358,7 @@ What to do with an entry `number-of-another-person`:
    plain `AA`. Give the second person a number of their own, and have the message sent again under that number. The number can stay only where the
    patient index hands numbers on by period: in FerroPIX a domain of the kind `authoritative`. State the last day of the first patient
    first, and then the first day of the second. In a `local` domain a period does not help.
+   Until the last day of the first patient is over, the registration of the second waits in the failures queue: retry it then.
 3. **One patient,** for example when a name and a birth date were both corrected: correct the patient index
    first, and then have the message sent again. No other decision is needed. Only when the index cannot be corrected now, say
    so in the failures queue ([`POST /operator/failures/same-patient`](operator-api.md#post-operatorfailuressame-patient)) and

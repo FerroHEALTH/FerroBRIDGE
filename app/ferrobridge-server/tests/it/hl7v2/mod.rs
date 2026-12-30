@@ -913,13 +913,6 @@ impl Running {
         registered
     }
 
-    /// Has the identity source say from now on that the number is of a patient named `given`,
-    /// born on `birth`: the `place`-th answer of a case is before the earlier ones.
-    pub(crate) async fn number_is_of(&self, holder: (&str, &str), place: u8) {
-        let priority = u8::MAX.saturating_sub(place);
-        crate::support::mount_holder(&self.cdr, holder, priority).await;
-    }
-
     /// Signals the stop and waits for the listener to end.
     pub(crate) async fn stop(self) -> Result<(), Box<dyn Error>> {
         self.serving.stop().await

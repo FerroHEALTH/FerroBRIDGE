@@ -235,18 +235,7 @@ async fn same_patient(
     access: Access,
     axum::Json(settle): axum::Json<Settle>,
 ) -> Result<Response, Refused> {
-    let decided = decided(&access, Decision::Retry, &settle)?;
-    let targets = queue.targets(&settle.ids).await;
-    let targets = targets.map_err(|error| unavailable(&error))?;
-    let mut outcomes = Vec::with_capacity(settle.ids.len());
-    for id in &settle.ids {
-        let outcome = match targets.iter().find(|target| target.id == *id) {
-            None => OutcomeKind::Unknown,
-            Some(target) if !target.open => OutcomeKind::Closed,
-            Some(target) => said_the_same(&queue, target, &decided).await?,
-        };
-        outcomes.push(Outcome { id: *id, outcome });
-    }
+    let (decided, outcomes) = each_said_the_same(&queue, &access, &settle).await?;
     audited!(
         decided.by.as_str(),
         "failures-same-patient",
@@ -260,6 +249,31 @@ async fn same_patient(
         run: None,
     };
     Ok(axum::Json(settled).into_response())
+}
+
+/// Records for each failure of `settle` what the operator of `access` says of it, and returns that
+/// with what became of each.
+///
+/// # Errors
+/// Returns the refusals of [`decided`] and of a store that does not answer.
+async fn each_said_the_same(
+    queue: &Queue,
+    access: &Access,
+    settle: &Settle,
+) -> Result<(Decided, Vec<Outcome>), Refused> {
+    let decided = decided(access, Decision::Retry, settle)?;
+    let targets = queue.targets(&settle.ids).await;
+    let targets = targets.map_err(|error| unavailable(&error))?;
+    let mut outcomes = Vec::with_capacity(settle.ids.len());
+    for id in &settle.ids {
+        let outcome = match targets.iter().find(|target| target.id == *id) {
+            None => OutcomeKind::Unknown,
+            Some(target) if !target.open => OutcomeKind::Closed,
+            Some(target) => said_the_same(queue, target, &decided).await?,
+        };
+        outcomes.push(Outcome { id: *id, outcome });
+    }
+    Ok((decided, outcomes))
 }
 
 /// Records what `decided` says of the open failure `target`, and applies it when the bridge
