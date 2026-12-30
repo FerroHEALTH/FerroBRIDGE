@@ -25,7 +25,7 @@ use ferrobridge_testkit::containers;
 use ferrobridge_testkit::stubs::its_rest;
 use fhir_types::codec::Value;
 use openehr_its::rest::generated::ehr::client::EhrGetBySubjectOutcome;
-use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
+use wiremock::{Mock, MockServer, Respond, ResponseTemplate, matchers};
 
 use crate::facade::{EHR_ID, client};
 use crate::support::{PIX_PATH, identity_source_accepting, pseudonym_answer};
@@ -40,7 +40,7 @@ const PSEUDONYM: &str = "synthetic-pseudonym-7";
 const TENANT: &str = "t1";
 
 /// The local identifier system of [`TENANT`].
-const LOCAL: &str = "urn:example:t1";
+pub(crate) const LOCAL: &str = "urn:example:t1";
 
 /// The path the identity source's `Patient` type is fed at (ITI-104).
 const FEED_PATH: &str = "/pix/Patient";
@@ -174,6 +174,18 @@ impl Upstreams {
             cdr,
             store: Arc::new(MemoryStore::default()),
         }
+    }
+
+    /// Starts the upstreams of [`Self::start`] with `index` answering every feed.
+    pub(crate) async fn indexed(index: impl Respond + 'static) -> Self {
+        let started = Self::start().await;
+        Mock::given(matchers::method("PUT"))
+            .and(matchers::path(FEED_PATH))
+            .respond_with(index)
+            .with_priority(1)
+            .mount(&started.cdr)
+            .await;
+        started
     }
 
     /// Returns the handler over `resolve`.

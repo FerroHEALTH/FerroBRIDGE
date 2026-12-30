@@ -932,6 +932,7 @@ fn assert_counted(counts: &Counts, (aa, ae, ar): (u64, u64, u64), mapping_failur
 
 mod answers;
 mod authors;
+mod backlog;
 mod certificate;
 mod clinician;
 mod correction_record;
