@@ -111,6 +111,35 @@ When the wrong person was registered, a dismissal repairs nothing: the EHR, what
 identity source all stay. Look in the EHR, correct what belongs to somebody else there, and give the second person
 a number of their own. When the identity source shows the second person under the number of the first, put the first one back.
 
+### Patients to look at
+
+A sender has its answer before the registration reaches the patient index. So what the index says of it cannot stand in
+that answer, and the bridge lists it for you: the page **Failures, Patients** of the console, or
+[`GET /operator/patients-to-look-at`](../operate/operator-api.md#get-operatorpatients-to-look-at). Nothing failed: each of these
+patients is registered and has an EHR. The list names no name, date or other number.
+
+| Kind | What it means | What to do |
+|---|---|---|
+| `given-name` | The source sent another given name than the index had, and the same birth date | See below |
+| `birth-date` | The source sent another birth date than the index had, and the same given name | See below |
+| `patient` | The index took the patient and warned about the whole of them. FerroPIX does so when a given name or a birth year changed or was left out, when the record no longer holds a number, and when another patient had the number of the source before | Open the patient in the index and compare them with the source |
+| `number` | The index does not find the patient by one of the numbers the source sent. The number of the source itself does find them | When it is most patients of a source, the index does not know the system of that number. Add its domain there, or leave the number out at the source |
+| `link` | The index does not keep a link the source sent | When the two records are of one patient, join them in the index |
+
+The first three can mean **another person**, and the list shows these when you pick no kind. Often it is normal: a newborn is
+named, or a birth date is corrected. It can also be a mistyped number, or one that was given to somebody else. Compare the
+patient at the source with the index. When they are two persons:
+
+1. Correct the number at the source, and let it send the second person under their own number.
+2. Correct the first person in the index, or let the source send them again.
+3. Look in the EHR for what belongs to the second person, and correct it there.
+
+One change can have two kinds, `given-name` of the bridge and `patient` of the index: it is one line. A message with results or a
+visit also tells its sender when one of the two differs, in the acknowledgment.
+
+A patient stays on the list for the first three kinds, and a newer change moves them up. There is nothing to close. `number` and
+`link` go once the source sends the patient again and the index keeps them. An erased patient goes from the list.
+
 A removal at the source is no request for erasure. For one, follow
 [An erased patient](../operate/patient-numbers.md#an-erased-patient).
 

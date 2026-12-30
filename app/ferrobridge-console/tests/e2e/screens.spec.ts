@@ -104,6 +104,18 @@ test('the dismissed failures', async ({ page }) => {
     await capture(page, 'failures-dismissed');
 });
 
+test('the patients to look at, and those of one kind', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures');
+    await page.getByRole('link', { name: 'Patients', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Patients to look at' })).toBeVisible();
+    await expect(page.getByText('The number can be of another person')).toBeVisible();
+    await capture(page, 'failures-patients');
+    await page.goto('/failures/patients?kind=number');
+    await expect(page.getByText('northhosp-adt: 41,872')).toBeVisible();
+    await capture(page, 'failures-patients-number');
+});
+
 test('a retry of the selected failures tells how many it reached', async ({ page }) => {
     // With reduced motion the toast appears without its fade, so the screen shows it whole.
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -577,6 +589,7 @@ const LISTS = [
     '/runs/5b0c2e94-6d5e-4f3a-9a51-2f0f7c1d8e11',
     '/failures',
     '/failures?tab=resolved',
+    '/failures/patients',
     '/failures?tab=dismissed',
     '/mappings',
     '/mappings/omocl',

@@ -386,6 +386,10 @@ registers a patient after it answers. It does not reach the patient index: it wa
 failures queue as `number-of-another-person`, in the lane `inbound`, until somebody looks. When you say that
 both are one patient, the bridge registers it. A later event about the number asks again.
 
+A registration of which only the given name or only the birth date is different reaches the patient index. Its sender cannot
+be told either, so the patient is listed under
+[Patients to look at](../integrate/inbound.md#patients-to-look-at).
+
 A message that is stored already and comes again is answered as the first time, whoever has the
 number now.
 

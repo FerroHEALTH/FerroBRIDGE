@@ -1077,6 +1077,15 @@ A source of another kind answers `422` [`invalid-source`](problems.md#invalid-so
 a message with no readable header `400` [`bad-sample`](problems.md#bad-sample),
 and a bridge with no HL7 v2 face `404`.
 
+### `GET /operator/patients-to-look-at`
+
+The registered patients of whom something changed, or of whom the patient index warned, over all sources
+([Patients to look at](../integrate/inbound.md#patients-to-look-at)). `counts` holds how many `patients` each `source` has of each
+`kind` (`given-name`, `birth-date`, `patient`, `number`, `link`). `patients` holds the newest 200, each with its `source`, `tenant`,
+`entity`, `kinds` and `seen_at`, and never a name, a date or another number. Without a query these are the patients who can be
+another person: `given-name`, `birth-date` and `patient`. `?kind=number` lists one kind. An unknown kind answers `400`. With
+`[inbound]` off it answers `404` [`not-found`](problems.md#not-found).
+
 ### `GET /operator/sources/{id}/parked`
 
 The parked inbound work items of one source, oldest first, each with its

@@ -303,6 +303,54 @@ export const nl: ConsoleMessages = {
             'Records die de bridge niet kon mappen of afleveren, uit elke lane. Alleen ids en redenen; de inhoud blijft in het CDR.',
         tabsLabel: 'Fouten per toestand',
         tabs: { open: 'Open', resolved: 'Opgelost', dismissed: 'Afgewezen' },
+        patients: {
+            tab: 'Patiënten',
+            title: 'Patiënten om na te kijken',
+            description:
+                'Patiënten die de bridge registreerde en van wie de patiëntindex of de bridge zegt dat er iets veranderde. Er is niets mislukt.',
+            caption: (count: string) => `${count} patiënten, de nieuwste eerst`,
+            patient: 'Patiënt',
+            why: 'Waarom',
+            source: 'Bron',
+            seenAt: 'Gezien',
+            kinds: {
+                'given-name': 'Andere voornaam',
+                'birth-date': 'Andere geboortedatum',
+                patient: 'De index waarschuwde over de patiënt',
+                number: 'Niet te vinden met een nummer',
+                link: 'Een koppeling is niet bewaard',
+            },
+            meaning: {
+                another: {
+                    title: 'Het nummer kan van iemand anders zijn',
+                    todo: 'Vaak is het gewoon: een pasgeborene krijgt een naam, of een geboortedatum is verbeterd. Het kan ook betekenen dat een nummer verkeerd is ingetypt of aan iemand anders is gegeven. Vergelijk de patiënt bij de bron met de patiëntindex. Zijn het twee personen, verbeter dan het nummer bij de bron en daarna de eerste patiënt in de index. Zoek in het dossier wat van de ander is.',
+                },
+                'given-name': {
+                    title: 'De bron stuurde een andere voornaam dan de index had',
+                    todo: 'Een pasgeborene die een naam krijgt is gewoon. Is het iemand anders, verbeter dan het nummer bij de bron en daarna de eerste patiënt in de index. Zoek in het dossier wat van de ander is.',
+                },
+                'birth-date': {
+                    title: 'De bron stuurde een andere geboortedatum dan de index had',
+                    todo: 'Een verbeterde geboortedatum is gewoon. Is het iemand anders, verbeter dan het nummer bij de bron en daarna de eerste patiënt in de index. Zoek in het dossier wat van de ander is.',
+                },
+                patient: {
+                    title: 'De index nam de patiënt aan en waarschuwde over de patiënt als geheel',
+                    todo: 'De index zegt dat een voornaam of een geboortejaar veranderde of ontbrak, dat hij een nummer niet meer heeft, of dat een andere patiënt het nummer van de bron eerder had. Open de patiënt in de index en vergelijk met de bron.',
+                },
+                number: {
+                    title: 'De index vindt deze patiënten niet met een van de nummers die de bron stuurde',
+                    todo: 'De patiënt is te vinden met het nummer van de bron zelf. Geldt dit voor de meeste patiënten van een bron, dan kent de index het systeem van het andere nummer niet: voeg het daar toe als domein, of laat het nummer weg bij de bron.',
+                },
+                link: {
+                    title: 'De index bewaart een koppeling die de bron stuurde niet',
+                    todo: 'Een koppeling zegt dat twee records van één patiënt zijn. Klopt dat, voeg dan de twee patiënten samen in de index.',
+                },
+            },
+            ofSource: (source: string, count: string) => `${source}: ${count}`,
+            none: 'Geen patiënt om na te kijken.',
+            off: 'Geen inkomende patiënten',
+            offLine: 'Deze bridge neemt geen patiënten van een bron aan: [inbound] staat niet aan.',
+        },
         caption: (count: string) => `${count} fouten`,
         failure: 'Fout',
         lane: 'Lane',

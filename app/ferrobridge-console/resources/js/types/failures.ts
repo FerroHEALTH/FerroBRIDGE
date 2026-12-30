@@ -89,3 +89,21 @@ export type FailuresPage = {
     /** The newest ETL run, which the page without an open failure names. */
     last_run: RunSummary | null;
 };
+
+/** Why a registered patient is one to look at (`ferrobridge_operator_api::inbound::NoticeKind`). */
+export type NoticeKind = 'given-name' | 'birth-date' | 'patient' | 'number' | 'link';
+
+/** One patient to look at (`ferrobridge_operator_api::inbound::NoticedPatient`). */
+export type NoticedPatient = {
+    source: string;
+    tenant: string;
+    entity: string;
+    kinds: NoticeKind[];
+    seen_at: string;
+};
+
+/** The patients to look at (`ferrobridge_operator_api::inbound::PatientsToLookAt`). */
+export type PatientsToLookAt = {
+    counts: { source: string; kind: NoticeKind; patients: number }[];
+    patients: NoticedPatient[];
+};

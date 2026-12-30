@@ -34,8 +34,8 @@ use ihe_iti::pixm::error::{InvalidInput, PixmError, Undecided};
 use ihe_iti::pixm::identifier::{
     CrossReference, CrossReferences, SourceIdentifier, TargetIdentifier, TargetSystem,
 };
-use ihe_iti::pixm::source::PixmSourceClient;
 use ihe_iti::pixm::source::error::SourceError as FeedError;
+use ihe_iti::pixm::source::{PixmSourceClient, Receipt};
 use secrecy::{ExposeSecret, SecretString};
 
 use crate::identity::PersonId;
@@ -416,23 +416,28 @@ impl IdentitySource {
     }
 
     /// Feeds `patient` as the patient `local` names in its source's domain
-    /// (ITI-104 Add or Revise Patient, §2:3.104.4.1).
+    /// (ITI-104 Add or Revise Patient, §2:3.104.4.1), and returns what it answered, which
+    /// holds its warnings.
     ///
     /// # Errors
     /// Returns the [`FeedError`] of a message not admitted or not applied.
-    pub async fn feed(&self, local: &SourceIdentifier, patient: &Patient) -> Result<(), FeedError> {
+    pub async fn feed(
+        &self,
+        local: &SourceIdentifier,
+        patient: &Patient,
+    ) -> Result<Receipt, FeedError> {
         let fed = self
             .feed
             .feed(local, patient, &OnBehalfOf::System, self.timeout)
             .await;
         // Also after a failure, since the identity source can have applied it.
         self.forget_number(local).await;
-        fed.map(drop)
+        fed.map(|fed| fed.receipt().clone())
     }
 
     /// Tells the identity source the patient `subsumed` names was merged into
     /// the one `survivor` names, sending `patient`, the subsumed patient
-    /// (ITI-104 Resolve Duplicate Patient, §2:3.104.4.2).
+    /// (ITI-104 Resolve Duplicate Patient, §2:3.104.4.2), and returns what it answered.
     ///
     /// # Errors
     /// Returns the [`FeedError`] of a message not admitted or not applied.
@@ -440,8 +445,9 @@ impl IdentitySource {
         &self,
         (subsumed, survivor): (&SourceIdentifier, &SourceIdentifier),
         patient: &Patient,
-    ) -> Result<(), FeedError> {
-        self.feed
+    ) -> Result<Receipt, FeedError> {
+        let fed = self
+            .feed
             .resolve_duplicate(
                 subsumed,
                 survivor,
@@ -458,7 +464,7 @@ impl IdentitySource {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a merge was forgotten on this replica and could not be announced to the others");
             }
         }
-        Ok(())
+        Ok(fed.receipt().clone())
     }
 
     /// Forgets every answer the replicas keep, for a patient whose record was erased:

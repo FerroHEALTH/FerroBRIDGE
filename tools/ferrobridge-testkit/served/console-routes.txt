@@ -42,6 +42,7 @@ GET /operator/omop/tables
 POST /operator/omop/transform
 GET /operator/omop/vocabulary
 GET /operator/operators
+GET /operator/patients-to-look-at
 GET /operator/overview
 GET /operator/programs/{*path}
 GET /operator/readiness

@@ -234,6 +234,10 @@ loads a page ahead of a click.
   /operator/operators`), and each goes back with a notice of how many
   failures the bridge reached (`POST /operator/failures/retry`, `/dismiss`
   and `/assign`). A bridge without a failures queue says so.
+- **Patients to look at** (`/failures/patients`): the registered patients whose given name or birth date changed, or of
+  whom the patient index warned, newest first, with what it can mean and what to do (`GET /operator/patients-to-look-at`). It
+  shows those who can be another person, or one kind you pick, with how many there are of it. Nothing failed, so there is
+  nothing to retry or dismiss. A bridge without `[inbound]` says so.
 - **A failure** (`/failures/{failure}`): why it failed and what to do in its
   state, where it failed (mapping, column and element), the record by id
   only, the diagnostic as the bridge reported it, the similar open failures,
