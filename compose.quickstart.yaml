@@ -87,7 +87,7 @@ services:
       - no-new-privileges:true
 
   ferroehr-postgres:
-    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc19@sha256:ab4e1c8ad136a7da7ef9b68b7126dcc601e1470d54e91b91619a114cce8959fa
+    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc20@sha256:c52359137463fc296095ae7fc25e717c556125298ee3d8a11adbadbcf0eaa52a
     network_mode: service:issuer
     restart: unless-stopped
     command: [postgres, -c, listen_addresses=127.0.0.1]
@@ -107,7 +107,7 @@ services:
 
   ferroehr:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc19@sha256:74877b356843ada1e56cde912b206ef5b0ac566ade18a44449c1aff146b052fe
+    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc20@sha256:d87ffa5168fd0ad6b173430677b3120981c3d952f91e066b752c0259fa00ac82
     depends_on:
       ferroehr-postgres: { condition: service_healthy }
     environment:

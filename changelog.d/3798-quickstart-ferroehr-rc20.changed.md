@@ -1,0 +1,1 @@
+- **The HL7 v2 quickstart (`compose.quickstart.yaml`) runs FerroEHR 6.0.0-rc20** in place of 6.0.0-rc19. When you keep its volumes, back them up first: the first start migrates FerroEHR's database, and rc19 does not start on it again.
