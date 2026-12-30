@@ -207,7 +207,7 @@ async fn a_discarded_park_clears_its_bodies() -> Result<(), Box<dyn Error>> {
     };
     assert!(inbox.settle(&key(source, "PAT-3"), &decided).await?);
     let kept = inbox.waiting(&claimed.key, claimed.generation).await?;
-    assert!(kept.is_empty());
+    assert_eq!(0, kept.len());
     Ok(())
 }
 
@@ -241,6 +241,6 @@ async fn a_body_parked_past_its_retention_is_cleared() -> Result<(), Box<dyn Err
     );
     assert_eq!(1, inbox.expire_parked_bodies(Duration::ZERO).await?);
     let kept = inbox.waiting(&claimed.key, claimed.generation).await?;
-    assert!(kept.is_empty());
+    assert_eq!(0, kept.len());
     Ok(())
 }

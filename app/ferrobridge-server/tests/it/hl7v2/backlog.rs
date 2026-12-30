@@ -3,7 +3,7 @@
 
 //! What a sender's messages come to when they arrive faster than the intake applies them, as an
 //! interface engine sends what it kept in an outage: the order of the messages is the order of the
-//! facts. The identity source is a stand-in that refuses what FerroPIX refuses:
+//! facts. The identity source is a stand-in that refuses what `FerroPIX` refuses:
 //! a merge into a patient it does not know, and an update of one that was merged away. Every person
 //! and number is invented.
 
@@ -294,7 +294,7 @@ async fn two_merges_in_a_row_are_applied_in_the_order_they_were_sent() -> Result
         merges,
         "after {sent:?}"
     );
-    assert!(backlog.parked().await?.is_empty());
+    assert_eq!(0, backlog.parked().await?.len());
     Ok(())
 }
 
