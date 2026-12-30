@@ -62,7 +62,8 @@ async fn result_of(hospital: &Hospital, number: &str, nth: u32) -> Result<String
     Ok((*ehr).clone())
 }
 
-/// Removes `number` at the source, and returns what the failures queue says of it.
+/// Removes `number` at the source, and returns what the failures queue says of it, null when it
+/// says nothing in time.
 async fn removed(hospital: &Hospital, number: &str) -> Result<Value, Box<dyn Error>> {
     let told = json!({"customerCode": "t1", "eventType": "DELETE", "id": number,
         "timestamp": "2026-12-02T10:00:00Z"});
@@ -75,7 +76,7 @@ async fn removed(hospital: &Hospital, number: &str) -> Result<Value, Box<dyn Err
             return Ok(entry.clone());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("the removal of {number} is not in the queue: {queue}").into());
+            return Ok(Value::Null);
         }
         tokio::time::sleep(PAUSE).await;
     }
