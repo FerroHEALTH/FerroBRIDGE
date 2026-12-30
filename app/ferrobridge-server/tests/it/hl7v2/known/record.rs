@@ -224,6 +224,21 @@ impl Record {
         Ok((version, statuses, row[1].to_string()))
     }
 
+    /// Returns what the CDR says of who changed the composition of `version`, when and why.
+    pub(super) async fn history(&self, version: &str) -> Result<String, Box<dyn Error>> {
+        let query = "SELECT e/ehr_id/value FROM EHR e";
+        let rows = self.rows(query).await?;
+        let ehr = rows.first().and_then(|row| row[0].as_str());
+        let container = version.split("::").next().ok_or("a container")?;
+        let path = format!(
+            "{}/ehr/{}/versioned_composition/{container}/revision_history",
+            self.cdr.base_url(),
+            ehr.ok_or("an EHR")?
+        );
+        let answered = reqwest::get(path).await?.error_for_status()?;
+        Ok(answered.text().await?)
+    }
+
     /// Returns the logical id of the one letter the bridge knows as `number`.
     async fn letter_id(&self, number: &str) -> Result<String, Box<dyn Error>> {
         let store: &dyn Store = self.facade.store();

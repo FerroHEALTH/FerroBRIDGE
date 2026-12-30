@@ -5,10 +5,14 @@
 //! cases run only when `FERROBRIDGE_E2E=1` admits the harness.
 
 use std::error::Error;
+use std::sync::Arc;
 
+use ferrobridge_operator_api::failures::State;
+use ferrobridge_server::failures::queue::Queue;
+use ferrobridge_testkit::containers;
 use http::StatusCode;
 
-use super::record::{OTHER, Record};
+use super::record::{OTHER, Record, listed};
 use super::{DOCUMENTS, LETTER, PATIENT, mdm};
 
 /// What somebody else makes of [`LETTER`]: "Seen today." and "Seen today!", in base64.
@@ -49,12 +53,15 @@ async fn a_letter_that_its_sender_cancels_leaves_the_record() -> Result<(), Box<
         let (code, errors) = record.answered(&letter("M-1", "LA", "AV")).await?;
         assert_eq!("AA", code, "{completion}: {errors:?}");
         assert_eq!(StatusCode::OK, record.given(NUMBER).await?, "{completion}");
+        let (version, ..) = record.letter().await?;
 
         let taken = later(&letter("M-2", completion, "CA"));
         let (code, errors) = record.answered(&taken).await?;
         assert_eq!("AA", code, "{completion}: {errors:?}");
         assert_eq!(record.held().await?, NONE, "{completion}");
         assert_eq!(StatusCode::GONE, record.given(NUMBER).await?);
+        let history = record.history(&version).await?;
+        assert!(history.contains("cancelled by its sender"), "{history}");
 
         // The first message comes late, in a message of its own, and the last one again.
         let again = taken.replace("M-2", "M-4");
@@ -137,6 +144,12 @@ async fn a_cancel_of_a_letter_the_record_does_not_hold_is_told() -> Result<(), B
     assert_eq!("AA", code, "{errors:?}");
     let of_other = later(&letter("M-4", "LA", "CA")).replace(PATIENT, OTHER);
     refused(&record, &of_other, "nothing was cancelled").await?;
+    refused(
+        &record,
+        &of_other.replace("M-4", "M-5"),
+        "one of another patient",
+    )
+    .await?;
     assert_eq!(StatusCode::OK, record.given(NUMBER).await?);
     record.serving.stop().await
 }
@@ -151,9 +164,155 @@ async fn a_letter_that_somebody_changed_is_cancelled_with_a_word() -> Result<(),
     let taken = later(&letter("M-2", "LA", "CA"));
     let (code, warnings) = record.answered(&taken).await?;
     assert_eq!("AA", code, "{warnings:?}");
-    let is_told = |one: &String| one.contains("somebody else changed this document");
+    let is_told = |one: &String| one.contains("somebody else had changed it");
     assert!(warnings.iter().any(is_told), "{warnings:?}");
     assert_eq!(record.held().await?, NONE);
     assert_eq!(StatusCode::GONE, record.given(NUMBER).await?);
+    record.serving.stop().await
+}
+
+/// The steps of an upgrade, with the query that finds the letters an earlier release kept.
+const UPGRADES: &str = include_str!("../../../../../../website/book/src/operate/upgrades.md");
+
+/// Returns the query of the section of [`UPGRADES`] with the title `section`.
+fn query_of(section: &str) -> Result<&'static str, Box<dyn Error>> {
+    let (_, text) = UPGRADES
+        .split_once(&format!("\n### {section}"))
+        .ok_or("the section")?;
+    let (_, query) = text.split_once("```sql\n").ok_or("a query")?;
+    Ok(query.split_once("```").ok_or("its end")?.0)
+}
+
+/// Two patients each have a letter under one number, and are merged: nothing says which of the
+/// two a cancel or a next version is about, so both stand and a person is told of both.
+#[tokio::test]
+async fn of_two_letters_under_one_number_none_is_deleted_or_changed() -> Result<(), Box<dyn Error>>
+{
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let Some(record) = Record::listing(DOCUMENTS, Some(Arc::clone(&queue))).await? else {
+        return Ok(());
+    };
+    let first = letter("M-1", "DI", "AV");
+    let other = letter("M-2", "DI", "AV").replace(PATIENT, OTHER);
+    for message in [&first, &other.replace("Seen today.", "Seen at home.")] {
+        let (code, errors) = record.answered(message).await?;
+        assert_eq!("AA", code, "{errors:?}");
+    }
+    let query = "SELECT c/uid/value FROM EHR e CONTAINS COMPOSITION c";
+    let stood = record.rows(query).await?;
+    assert_eq!(2, stood.len());
+    let merge = crate::support::merged(&record.answering.0, (OTHER, PATIENT)).await;
+
+    for (control, completion, availability) in [("M-3", "DI", "CA"), ("M-4", "LA", "AV")] {
+        let message = later(&letter(control, completion, availability));
+        refused(&record, &message, "more than one document").await?;
+        assert_eq!(stood, record.rows(query).await?, "{control}: both stand");
+    }
+    let open = listed(&queue).await?;
+    let mut twice = open
+        .iter()
+        .filter(|one| one.reason_code == "document-number-stands-twice");
+    let entry = twice.next().ok_or("an entry")?;
+    assert!(twice.next().is_none(), "one entry for the number");
+    for row in &stood {
+        let version = row[0].as_str().ok_or("a version")?;
+        let container = version.split("::").next().ok_or("a container")?;
+        assert!(entry.reason.contains(container), "{}", entry.reason);
+    }
+    assert!(!entry.reason.contains(PATIENT) && !entry.reason.contains(NUMBER));
+
+    // A copy of what one of them says changes nothing, so it needs nobody.
+    let (code, errors) = record.answered(&first.replace("M-1", "M-5")).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(stood, record.rows(query).await?);
+    drop(merge);
+    record.serving.stop().await
+}
+
+/// HL7 v2.5.1 §9.2.1.3 has a cancelled document removed, for which its text is not needed.
+#[tokio::test]
+async fn a_cancel_without_a_text_is_done() -> Result<(), Box<dyn Error>> {
+    for content in [&["OBX|1|TX|1^Findings^L||||||||F"][..], &[]] {
+        let Some(record) = Record::open(DOCUMENTS).await? else {
+            return Ok(());
+        };
+        let bare = |control| later(&mdm(control, (NUMBER, "", "LA||CA"), content));
+        refused(&record, &bare("M-1"), "nothing was cancelled").await?;
+        let (code, errors) = record.answered(&letter("M-2", "LA", "AV")).await?;
+        assert_eq!("AA", code, "{errors:?}");
+        for control in ["M-3", "M-4"] {
+            let (code, errors) = record.answered(&bare(control)).await?;
+            assert_eq!("AA", code, "{content:?} {control}: {errors:?}");
+            assert_eq!(record.held().await?, NONE, "{content:?}");
+        }
+        assert_eq!(StatusCode::GONE, record.given(NUMBER).await?);
+        record.serving.stop().await?;
+    }
+    Ok(())
+}
+
+/// An earlier release kept a cancelled letter as one with the status `CA`. The query of the
+/// upgrade finds it, and the cancel that is sent again takes it out.
+#[tokio::test]
+async fn a_letter_cancelled_before_the_upgrade_is_found_and_leaves_the_record()
+-> Result<(), Box<dyn Error>> {
+    let Some(record) = Record::open(DOCUMENTS).await? else {
+        return Ok(());
+    };
+    let query = query_of("Letters that were cancelled (0.0.50)")?;
+    record.answered(&letter("M-1", "LA", "AV")).await?;
+    record
+        .answered(&letter("M-2", "LA", "AV").replace(NUMBER, "DOC-0088"))
+        .await?;
+    assert_eq!(0, record.rows(query).await?.len());
+    record
+        .correct("\"code_string\":\"AV\"", "\"code_string\":\"CA\"")
+        .await?;
+    let found = record.rows(query).await?;
+    assert_eq!(1, found.len(), "{found:?}");
+
+    for (control, number) in [("M-3", NUMBER), ("M-4", "DOC-0088")] {
+        let cancel = later(&letter(control, "LA", "CA")).replace(NUMBER, number);
+        let (code, errors) = record.answered(&cancel).await?;
+        assert_eq!("AA", code, "{errors:?}");
+    }
+    assert_eq!(0, record.rows(query).await?.len());
+    assert_eq!(record.held().await?, NONE);
+    record.serving.stop().await
+}
+
+/// A letter that comes after its cancel is stored, and the entry of the cancel stays open for a
+/// person until the cancel is sent again.
+#[tokio::test]
+async fn a_letter_that_comes_after_its_cancel_is_left_to_a_person() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let Some(record) = Record::listing(DOCUMENTS, Some(Arc::clone(&queue))).await? else {
+        return Ok(());
+    };
+    let cancel = later(&letter("M-1", "LA", "CA"));
+    refused(&record, &cancel, "nothing was cancelled").await?;
+    let (code, errors) = record.answered(&letter("M-2", "LA", "AV")).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(StatusCode::OK, record.given(NUMBER).await?);
+    let open = listed(&queue).await?;
+    let [entry] = open.as_slice() else {
+        return Err(format!("{} entries, not one", open.len()).into());
+    };
+    assert_eq!("cancelled-document-unknown", entry.reason_code);
+    assert_ne!(State::Resolved, entry.state);
+
+    let (code, errors) = record.answered(&cancel).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(record.held().await?, NONE);
     record.serving.stop().await
 }

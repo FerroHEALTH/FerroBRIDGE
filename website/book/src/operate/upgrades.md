@@ -92,6 +92,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   refuses it.
 - [Stop every older replica](#stop-every-older-replica-0050): 0.0.50 is not rolled out one replica at a time. Begin
   here.
+- [Letters that were cancelled](#letters-that-were-cancelled-0050): 0.0.50 deletes a letter its sender cancels. Those
+  an earlier release kept have to be found and cancelled again.
 - [Records under an earlier template](#records-under-an-earlier-template-0049): 0.0.49 reads them by their
   id again, and needs FerroEHR 6.0.0-rc19 to correct laboratory reports from before 0.0.48.
 - [Stop every older replica](#stop-every-older-replica-0049): every step to 0.0.49 in order, and what to look at in
@@ -157,6 +159,31 @@ From an earlier release than 0.0.49, do [every step to 0.0.49](#stop-every-older
 **To go back,** stop every replica of 0.0.50, restore the backup of the state store and start 0.0.49. Without the backup
 0.0.49 cannot read the letters that 0.0.50 wrote. What 0.0.50 stored in the CDR stays there. The backup holds everybody
 who was erased since, so [forget them again](patient-numbers.md#after-a-restore).
+
+### Letters that were cancelled (0.0.50)
+
+This concerns you when a sender takes letters back with `CA` in TXA-19 of a `T02`
+([a letter that is cancelled](hl7v2-face.md#a-letter-that-is-cancelled-or-withheld)). 0.0.49 kept such a letter in
+the CDR: some as they were, and some as a version with the status `CA`. Those with the status are not read over FHIR, but
+whoever reads the CDR sees them. Do this once every replica runs 0.0.50:
+
+1. Find the letters with the status `CA` in the CDR:
+
+   ```sql
+   SELECT e/ehr_id/value, c/uid/value, c/context/start_time/value
+   FROM EHR e CONTAINS COMPOSITION c[openEHR-EHR-COMPOSITION.report.v1]
+   WHERE c/context/other_context[at0001]/items[at0005]/value/defining_code/terminology_id/value = 'http://terminology.hl7.org/CodeSystem/v2-0273'
+   AND c/context/other_context[at0001]/items[at0005]/value/defining_code/code_string = 'CA'
+   ```
+
+2. Have the sender send each of these cancels again, in a new message (MSH-10). The bridge deletes the letter then. Delete
+   a letter that came without a number (TXA-12) by hand, since no message can name it.
+3. Look in the failures queue for `document-number-reused`. When the message was a cancel, that letter still stands as it
+   was: have the sender send the cancel again.
+
+From 0.0.50 on, a cancel for a letter the record does not hold is answered `AE` and listed as
+`cancelled-document-unknown`. A sender that cancels letters from before the bridge ran gets one for each. An interface
+engine can stop at an `AE`, so tell its administrator before the upgrade.
 
 ### Records under an earlier template (0.0.49)
 
