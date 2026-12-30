@@ -11,8 +11,9 @@
 # request carries the stub issuer's token, which an arm without [auth] ignores. The creates
 # write into one subject's EHR and the read and the search read another's,
 # whose content never changes, so a read is as fast at the end of the window
-# as at its start. The ORU^R01 goes to the HL7 v2 face over MLLP with TLS as
-# the PERFLAB sender. No specification governs this: our own design.
+# as at its start. The three groups of ORU^R01 go to the HL7 v2 face over MLLP
+# with TLS as the PERFLAB sender, and each says what it measures. No
+# specification governs this: our own design.
 
 [idle]
 duration_secs = 60
@@ -27,13 +28,13 @@ max_transactions_per_second = 5.0
 settle_secs = 11
 
 [load]
-# The arrivals are spread evenly over the five groups, so each group answers
-# 40 * 126 / 5 = 1008 requests a phase and its p99 rests on its ten slowest
+# The arrivals are spread evenly over the seven groups, so each group answers
+# 40 * 177 / 7 = 1011 requests a phase and its p99 rests on its ten slowest
 # answers; at 240 a phase it rested on two or three, and one scheduler delay
 # breached code-identical arms (#2717).
 rate = 40.0
 warmup_secs = 10
-duration_secs = 126
+duration_secs = 177
 # The PERFLAB sender's certificate and key, and the CA of the face's
 # certificate, both written by the gate. The CA publishes no CRL or OCSP, so
 # its chains are trusted with no revocation check.
@@ -77,11 +78,31 @@ path = "/fhir/Condition?@SEARCH@"
 status = 200
 headers = { authorization = "Bearer @TOKEN@" }
 
-# A laboratory result written through the HL7 v2 face's Observation context,
-# acknowledged AA (HL7 v2.5.1 chapter 2 §2.9.2.2).
 [mllp]
 tls = true
 
+# The number of a message and of its order, another one for each message.
+[vars.sent]
+kind = "counter"
+start = 1
+
+# One ORU^R01 sent again and again under one MSH-10, acknowledged AA (HL7
+# v2.5.1 chapter 2 §2.9.2.2): the first is stored and each other one is
+# answered as a repeat, so this group holds no time of a stored result. The
+# patient index has another given name under its number, so the bridge asks
+# the index about each.
 [[messages]]
-group = "oru"
+group = "oru-repeated"
 file = "perf/messages/oru-r01.hl7"
+
+# A laboratory result with a number and an order of its own, stored each time.
+# The patient index has another given name under its number, so the bridge asks
+# the index about each before it stores it.
+[[messages]]
+group = "oru-asked"
+file = "perf/messages/oru-r01-asked.hl7"
+
+# The same for a patient the index has as the message names them.
+[[messages]]
+group = "oru-confirmed"
+file = "perf/messages/oru-r01-confirmed.hl7"
