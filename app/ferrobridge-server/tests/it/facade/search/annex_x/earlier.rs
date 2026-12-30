@@ -68,6 +68,10 @@ const RELEASED: &str = concat!(
 );
 
 /// The template files the server ships, without the [`TEMPLATES`], which come from [`RELEASED`].
+///
+/// The name of a section in the summary of that release has no node identifier, which AOM2 asks
+/// of every object node (VCOID), so `FerroEHR` refuses the file as it was. It gets the identifier
+/// that the next release gave it, as a site that stored records under it had to.
 fn released_templates() -> Result<Vec<(String, String)>, Box<dyn Error>> {
     let adl = |path: &Path| walk::has_extension(path, &["adl", "adls", "adlt"]);
     let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/eehrxf/templates");
@@ -84,6 +88,11 @@ fn released_templates() -> Result<Vec<(String, String)>, Box<dyn Error>> {
     })?);
     let read = |file: std::path::PathBuf| {
         let text = std::fs::read_to_string(&file)?;
+        let text = if file.starts_with(RELEASED) {
+            text.replace("DV_TEXT matches", "DV_TEXT[at0.1] matches")
+        } else {
+            text
+        };
         Ok((file.display().to_string(), text))
     };
     files.into_iter().map(read).collect()
