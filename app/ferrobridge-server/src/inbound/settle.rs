@@ -7,6 +7,7 @@
 use ferrobridge_operator_api::failures::{Lane, State};
 use uuid::Uuid;
 
+use super::apply::OLDER_THAN_APPLIED;
 use super::bodies::clear_bodies;
 use super::store::{InboxStore, Replay, WorkKey};
 use crate::failures::REMOVED;
@@ -62,6 +63,22 @@ impl InboxStore {
         }
         if settled && decided.decision == Decision::Retry {
             INBOUND.notify(&mut tx, &key.source_id.to_string()).await?;
+        }
+        if settled && decided.decision == Decision::Retry {
+            // NOTE: our own design; the operator gives the merge its place, so its own time orders nothing.
+            sqlx::query(
+                "UPDATE inbound_event e SET superseded = false, stamp = NULL FROM inbound_work w \
+                 WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
+                   AND w.park_reason = $4 AND e.id = (SELECT o.id FROM inbound_event o \
+                     WHERE o.source_id = $1 AND o.tenant = $2 AND o.entity_key = $3 \
+                       AND o.body IS NOT NULL AND o.superseded ORDER BY o.id LIMIT 1)",
+            )
+            .bind(key.source_id)
+            .bind(&key.tenant)
+            .bind(&key.entity)
+            .bind(OLDER_THAN_APPLIED)
+            .execute(&mut *tx)
+            .await?;
         }
         if settled && decided.decision == Decision::Discard {
             clear_bodies(&mut tx, key, None).await?;

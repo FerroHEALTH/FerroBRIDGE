@@ -48,6 +48,9 @@ pub enum Accepted {
     /// The event is stored as superseded: its stamp is older than the one
     /// its entity applied or waits on, so it moves no work item.
     Superseded,
+    /// The event is a merge whose stamp is older than the one its entity applied or waits on: it
+    /// is stored with its record, and is applied only when an operator says so.
+    Held,
 }
 
 /// The record an event carries, which the store seals before it is written
@@ -704,8 +707,9 @@ pub(super) struct Sealed<'a> {
 ///
 /// A stored repeat changes nothing. An event that carries its record and
 /// whose stamp is older than the stamp its entity applied or waits on is
-/// stored as superseded, without its body, and moves no work item; stamps
-/// that are not both RFC 3339 instants are not compared. An event without a
+/// stored as superseded, without its body, and moves no work item; a merge
+/// keeps its body and moves the item, since nothing newer says what it says.
+/// Stamps that are not both RFC 3339 instants are not compared. An event without a
 /// body always moves its item, since its worker reads the source's current
 /// state.
 ///
@@ -722,7 +726,7 @@ pub(super) async fn store_event(
         (Some(stamp), Some(_)) => older(tx, source_id, tenant, &event.entity, stamp).await?,
         _ => false,
     };
-    let body = body.filter(|_| !superseded);
+    let body = body.filter(|body| !superseded || body.survivor.is_some());
     let inserted: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO inbound_event (source_id, dedupe_key, tenant, entity_key, change, stamp, \
            body, body_key_id, superseded, survivor) \
@@ -744,7 +748,7 @@ pub(super) async fn store_event(
     let Some(id) = inserted else {
         return Ok(Accepted::Repeated);
     };
-    if superseded {
+    if superseded && body.is_none() {
         return Ok(Accepted::Superseded);
     }
     bump(
@@ -756,11 +760,15 @@ pub(super) async fn store_event(
         Some(id),
     )
     .await?;
-    Ok(Accepted::Stored)
+    Ok(if superseded {
+        Accepted::Held
+    } else {
+        Accepted::Stored
+    })
 }
 
 /// Returns whether `stamp` is older than the stamp the entity applied or
-/// the one its item waits on, locking the item for the rest of `tx`.
+/// one its item waits on, locking the item for the rest of `tx`.
 async fn older(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     source_id: Uuid,
@@ -772,9 +780,11 @@ async fn older(
     let Ok(stamp) = stamp.parse::<jiff::Timestamp>() else {
         return Ok(false);
     };
-    let held: Option<(Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT w.applied_stamp, e.stamp FROM inbound_work w \
-         LEFT JOIN inbound_event e ON e.id = w.event_id \
+    let held: Option<(Option<String>, Vec<String>)> = sqlx::query_as(
+        "SELECT w.applied_stamp, ARRAY(SELECT e.stamp FROM inbound_event e \
+           WHERE e.source_id = w.source_id AND e.tenant = w.tenant \
+             AND e.entity_key = w.entity_key AND e.body IS NOT NULL AND e.stamp IS NOT NULL) \
+         FROM inbound_work w \
          WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
          FOR UPDATE OF w",
     )
@@ -786,9 +796,9 @@ async fn older(
     let Some((applied, waiting)) = held else {
         return Ok(false);
     };
-    Ok([applied, waiting]
+    Ok(applied
         .into_iter()
-        .flatten()
+        .chain(waiting)
         .filter_map(|held| held.parse::<jiff::Timestamp>().ok())
         .any(|held| stamp < held))
 }
@@ -822,6 +832,9 @@ async fn applied(
 /// [`INBOUND`] when `tx` commits; a running item keeps running and reruns
 /// when its worker gives it back. An item moved by `event` applies that
 /// event's body; a mark or a replay keeps the event it had.
+///
+/// An item that is due keeps its place, so that a patient of whom more is said is not put behind
+/// everybody else. A merge takes a place at the end, behind the registrations it needs.
 async fn bump(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     source_id: Uuid,
@@ -839,7 +852,11 @@ async fn bump(
                event_id = COALESCE(EXCLUDED.event_id, inbound_work.event_id), \
                state = CASE WHEN inbound_work.state = 'running' THEN 'running' ELSE 'pending' END, \
                attempts = CASE WHEN inbound_work.state = 'running' THEN inbound_work.attempts ELSE 0 END, \
-               next_at = CASE WHEN inbound_work.state = 'running' THEN inbound_work.next_at ELSE now() END, \
+               next_at = CASE WHEN inbound_work.state = 'running' THEN inbound_work.next_at \
+                 WHEN inbound_work.state = 'pending' AND NOT EXISTS (SELECT FROM inbound_event e \
+                   WHERE e.id = EXCLUDED.event_id AND e.survivor IS NOT NULL) \
+                   THEN LEAST(inbound_work.next_at, now()) \
+                 ELSE now() END, \
                updated_at = now()",
     )
     .bind(source_id)

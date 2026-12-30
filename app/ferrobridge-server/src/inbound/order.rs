@@ -22,6 +22,8 @@ pub struct Waiting {
     pub event: Uuid,
     /// The record it carries.
     pub body: Body,
+    /// Whether it is a merge older than what its patient applied, which waits for an operator.
+    pub is_held: bool,
 }
 
 /// A merge whose turn is asked for.
@@ -47,8 +49,8 @@ impl InboxStore {
     /// or a body does not open.
     pub async fn waiting(&self, key: &WorkKey, generation: i64) -> Result<Vec<Waiting>, BodyError> {
         // NOTE: our own design; event ids are UUIDv7 (RFC 9562 §5.7), so they sort by when they were stored.
-        let rows: Vec<(Uuid, Vec<u8>, String)> = sqlx::query_as(
-            "SELECT e.id, e.body, e.body_key_id FROM inbound_work w \
+        let rows: Vec<(Uuid, Vec<u8>, String, bool)> = sqlx::query_as(
+            "SELECT e.id, e.body, e.body_key_id, e.superseded FROM inbound_work w \
              JOIN inbound_event e USING (source_id, tenant, entity_key) \
              WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
                AND w.generation = $4 AND e.id <= w.event_id AND e.body IS NOT NULL \
@@ -62,13 +64,14 @@ impl InboxStore {
         .await?;
         let context = body_context(key.source_id, &key.tenant, &key.entity);
         rows.into_iter()
-            .map(|(event, sealed, key_id)| {
+            .map(|(event, sealed, key_id, is_held)| {
                 let keys = self.seal().ok_or(BodyError::Unsealed)?;
                 let key_id = KeyId::new(&key_id).map_err(|_invalid| BodyError::KeyId)?;
                 let opened = keys.open(&key_id, &context, &sealed)?;
                 Ok(Waiting {
                     event,
                     body: Body::new(opened),
+                    is_held,
                 })
             })
             .collect()

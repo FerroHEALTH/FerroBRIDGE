@@ -27,7 +27,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 use uuid::Uuid;
 
 use super::event::Change;
-use super::order::Merge;
+use super::order::{Merge, Waiting};
 use super::store::{Claimed, InboxStore};
 use super::worker::{Attempt, Came, Failed, Handler};
 use crate::audit::AccessLog;
@@ -58,6 +58,10 @@ const KEPT: [&str; 8] = [
 
 /// Why a merge waits: what came before it about one of its two patients is still on its way.
 const AWAITS_REGISTRATION: &str = "merge-awaits-registration";
+
+/// Why a merge waits for an operator: it is older than what its patient applied, and the number it
+/// ends can be somebody else's since.
+pub(super) const OLDER_THAN_APPLIED: &str = "merge-older-than-applied";
 
 /// The future of one step that answers a value.
 pub type Step<'a, T> = Pin<Box<dyn Future<Output = Result<T, Failed>> + Send + 'a>>;
@@ -198,10 +202,10 @@ impl Apply {
         let told = waiting
             .iter()
             .map(|one| match serde_json::from_slice(one.body.as_bytes()) {
-                Ok(patient) => Ok((one.event, patient)),
+                Ok(patient) => Ok((one, patient)),
                 Err(_unread) => Err(refused("patient-unreadable")),
             })
-            .collect::<Result<Vec<(Uuid, Value)>, Failed>>()?;
+            .collect::<Result<Vec<(&Waiting, Value)>, Failed>>()?;
         let tenant = Tenant {
             name: item.key.tenant.clone(),
             identifier_system: item.key.tenant.clone(),
@@ -210,16 +214,19 @@ impl Apply {
             enabled: true,
         };
         let mut told = told.iter().peekable();
-        while let Some((event, patient)) = told.next() {
+        while let Some((one, patient)) = told.next() {
+            if one.is_held {
+                return Err(refused(OLDER_THAN_APPLIED));
+            }
             let next = told.peek().map(|(_, next)| next);
             if !is_merge(patient) && next.is_some_and(|next| !is_merge(next)) {
                 continue;
             }
-            self.upsert_resolved(source, &tenant, (item, Some(*event)), patient)
+            self.upsert_resolved(source, &tenant, (item, Some(one.event)), patient)
                 .await?;
             if next.is_some() {
                 inbox
-                    .passed(&item.key, *event)
+                    .passed(&item.key, one.event)
                     .await
                     .map_err(|_unwritten| Failed {
                         failure: Failure::Transient,

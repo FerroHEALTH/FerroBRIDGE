@@ -650,7 +650,7 @@ the patient with the identity source and ensure its one EHR
 - A [repeated message](#a-repeated-message) stores nothing again. Another
   message under the same MSH-10 is an event of its own. An event stamped
   (EVN-2, or MSH-7 when EVN-2 has no time) before the one its patient already applied or waits on is
-  kept as superseded and changes nothing. When it states or takes back a death, it is
+  kept as superseded and changes nothing, but for a [merge](#the-order-of-a-senders-messages). When it states or takes back a death, it is
   answered with a warning at PID-30 and listed as `death-not-in-index`, and the next
   message about the patient brings the death along.
 - The record is sealed under `[state.seal]` and cleared once applied, once
@@ -684,6 +684,10 @@ faster than the bridge applies them, as when an interface engine sends what it k
 - A merge that waits is tried again after each wait of [`[inbound]`](configuration.md#inbound) `backoff`, up to `max_attempts` tries.
   Then it is parked with the reason `merge-awaits-registration`, and the [failures queue](operator-api.md#get-operatorfailures) lists it.
   Settle the registration it waits for, and retry the merge.
+- A merge recorded before the last message about its old number is not applied by itself, since the number can be
+  somebody else's by now. The answer is `AA` with a warning at MRG-1, and the merge is parked with the reason
+  `merge-older-than-applied`. Look in the source system whether both numbers are of one patient. Retry the entry to have the
+  merge applied, or discard it.
 - A merge into a number that nobody registered is refused by the identity source. It is parked at once, as `feed-refused`.
   Send the registration, and retry the merge.
 - A message about a patient that is parked holds the later ones about the same patient number, a merge too, since the refusal can

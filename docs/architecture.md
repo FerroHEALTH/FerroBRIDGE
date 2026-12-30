@@ -3059,12 +3059,17 @@ of its own that nothing replaces. A merge names two patients, so it waits, by
 the retry policy of `[inbound]`, while an earlier event about either of them is
 on its way: a registration, from whichever source, or a merge into the patient
 that ends, which the event names beside its sealed body (`survivor`). After the
-last attempt it is parked as `merge-awaits-registration` (#3813). The body is
-cleared once its event is applied and a later one waits, in the transaction that marks the item done, when an operator
+last attempt it is parked as `merge-awaits-registration` (#3813). An item that is
+due keeps its place in the queue when more is said of its patient; a merge goes to
+the end, behind the registrations it needs. The body is cleared once its event is
+applied and a later one waits, in the transaction that marks the item done, when an operator
 discards its park, and once it has been parked past
 `[inbound] parked_body_retention` (GDPR Art 5(1)(c) and (e)); an event
 carrying a body whose stamp is older than the one its patient applied or
-waits on is stored as superseded, with no body, and moves no item.
+waits on is stored as superseded, with no body, and moves no item. A merge is
+no older state of its patient, so it keeps its body and its item is parked as
+`merge-older-than-applied`: the number can be somebody else's since, so an operator
+has it applied or drops it (#3816).
 An A02, A03, A11, A12 or A13 enters the intake when PID-29 or PID-30 says anything
 of a death, and so does an A13 that cancels the discharge which alone stated it. A
 row for each patient number (`placed`, kind `death`) keeps every statement that

@@ -74,6 +74,9 @@ const LATE: (&str, &str) = (
     "the patient index took a newer message about the patient already, so the death this message states or takes back is not in the index yet: send an A08 of the patient as they are now",
 );
 
+/// What the sender is told of a merge that is older than what its patient applied.
+const LATE_MERGE: &str = "the bridge took a newer message about this number already, so the two patients are not merged: a person decides about the merge";
+
 /// What of a message did not reach the patient index, or left it.
 enum Unsent {
     /// Nothing was handed on, since the message leaves this field out.
@@ -82,6 +85,9 @@ enum Unsent {
     Late,
     /// The index lost these details, each with the field that says it.
     Lost(Vec<(Detail, usize)>),
+    /// These merges, each by its place among the MRG segments, are older than what the patient who
+    /// ends applied, and wait for a person.
+    Merges(Vec<usize>),
 }
 
 /// What became of the patient of a message.
@@ -119,6 +125,12 @@ impl Admitted {
                 for (detail, field) in details {
                     let key = key.map(|key| format!("{key}/PID-{field}"));
                     death::list(at(*field), lost(*detail), key.as_deref(), tally);
+                }
+            }
+            Some(Unsent::Merges(places)) => {
+                for place in places {
+                    let at = Location::segment("MRG", *place).with_field(1);
+                    tally.notices.push((at, LATE_MERGE));
                 }
             }
             None => {}
@@ -164,7 +176,7 @@ impl Known {
     /// took of this one is not known: the death counts as not given, and a detail as
     /// given.
     fn hand(&mut self, message: &Message, patient: &PatientEvent, accepted: Accepted) {
-        if accepted == Accepted::Superseded {
+        if matches!(accepted, Accepted::Superseded | Accepted::Held) {
             return;
         }
         let stored = accepted == Accepted::Stored;
@@ -314,12 +326,19 @@ impl Face {
         if matches!(registration, Registration::Stored | Registration::Death) {
             let recorded = recorded.map(|at| at.event().to_string());
             let accepted = self.hand_on(&mut events, routed, recorded).await?;
+            let held: Vec<usize> = (1..)
+                .zip(&accepted)
+                .filter_map(|(place, one)| (*one == Accepted::Held).then_some(place))
+                .collect();
+            if !held.is_empty() {
+                admitted.unsent = Some(Unsent::Merges(held));
+            }
             if let (Some(known), Some(patient), Some(accepted)) =
-                (known.as_mut(), events.first(), accepted)
+                (known.as_mut(), events.first(), accepted.first().copied())
             {
                 let changed = known.stood.death() != known.next.death();
                 match accepted {
-                    Accepted::Stored => {}
+                    Accepted::Stored | Accepted::Held => {}
                     Accepted::Superseded => {
                         admitted.unsent = (changed && moved).then_some(Unsent::Late);
                     }
@@ -384,10 +403,10 @@ impl Face {
         events: &mut [PatientEvent],
         routed: &Routed,
         recorded: Option<String>,
-    ) -> Result<Option<Accepted>, Settled> {
-        let mut last = None;
+    ) -> Result<Vec<Accepted>, Settled> {
+        let mut became = Vec::with_capacity(events.len());
         let Some(inbox) = self.inbox.as_ref() else {
-            return Ok(last);
+            return Ok(became);
         };
         for patient in events {
             patient.event.stamp.clone_from(&recorded);
@@ -399,9 +418,9 @@ impl Face {
                     tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a patient event could not be stored");
                     Settled::Unstored
                 })?;
-            last = Some(accepted);
+            became.push(accepted);
         }
-        Ok(last)
+        Ok(became)
     }
 
     /// Returns the row of `patient`.

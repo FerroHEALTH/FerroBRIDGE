@@ -421,6 +421,31 @@ async fn a_death_the_index_did_not_take_goes_with_the_next_message() -> Result<(
 }
 
 #[tokio::test]
+async fn a_merge_older_than_the_last_update_is_told_at_the_number_that_ends()
+-> Result<(), Box<dyn Error>> {
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    desk.send(UPDATE).await?;
+    for (minute, warnings) in [(10, 1), (30, 0)] {
+        let merge = Adt {
+            event: "A40",
+            minute,
+            ..UPDATE
+        };
+        let ended = format!("\rMRG|{PATIENT}^^^&2.999.1&ISO^MR\rPV1");
+        let message = merge.message().replace(PATIENT, "synthetic-subject-0002");
+        let message = message.replace("\rPV1", &ended);
+        let ack = desk.running.send(message.as_bytes()).await?;
+        assert!(ack.contains("MSA|AA|"), "{ack}");
+        let told = segments(&ack, "ERR");
+        let told = told.iter().filter(|err| err.starts_with("ERR||MRG^1^1|"));
+        assert_eq!(warnings, told.count(), "minute {minute}: {ack}");
+    }
+    desk.running.stop().await
+}
+
+#[tokio::test]
 async fn a_death_older_than_its_denial_is_told_and_not_taken() -> Result<(), Box<dyn Error>> {
     for (event, visit) in [("A31", ""), ("A03", "VISIT-1"), ("A03", "")] {
         let Some(desk) = Desk::open().await? else {
@@ -462,6 +487,7 @@ impl Adt<'_> {
         let structure = match event {
             "A03" => "ADT_A03",
             "A31" => "ADT_A05",
+            "A40" => "ADT_A39",
             _ => "ADT_A01",
         };
         let at = format!("2026092514{minute:02}00+0200");

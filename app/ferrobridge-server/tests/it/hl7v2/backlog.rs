@@ -15,9 +15,9 @@ use std::time::Duration;
 use ferrobridge_operator_api::sources::{Kind, Write};
 use ferrobridge_server::hl7v2::intake::{Trigger, events};
 use ferrobridge_server::identity_source::domains::Domains;
-use ferrobridge_server::inbound::store::{Accepted, Claimed, InboxStore, Returned};
+use ferrobridge_server::inbound::store::{Accepted, Claimed, InboxStore, Returned, WorkKey};
 use ferrobridge_server::inbound::worker::{Pool, Settings};
-use ferrobridge_server::retry::{Backoff, Policy};
+use ferrobridge_server::retry::{Backoff, Decided, Decision, Policy};
 use uuid::Uuid;
 use wiremock::{Request, Respond, ResponseTemplate};
 
@@ -110,6 +110,8 @@ struct Backlog {
     workers: Pool,
     /// The messages sent.
     sent: u8,
+    /// The minute after 08:00 at which the sender records the next message.
+    minute: u8,
 }
 
 /// A registration a worker of another replica holds.
@@ -161,6 +163,7 @@ impl Backlog {
             inbox,
             index,
             sent: 0,
+            minute: 59,
         }))
     }
 
@@ -177,7 +180,8 @@ impl Backlog {
         );
         let pid = format!("PID|1||{number}^^^NORTHHOSP^MR||Doe^Anna^^^^^L||19920304|F");
         let mrg = prior.map(|prior| format!("MRG|{prior}^^^NORTHHOSP^MR"));
-        let mut segments = vec![header.as_str(), "EVN||20260925085900+0200", pid.as_str()];
+        let evn = format!("EVN||2026092508{:02}00+0200", self.minute);
+        let mut segments = vec![header.as_str(), evn.as_str(), pid.as_str()];
         segments.extend(mrg.as_deref());
         let asked = if prior.is_some() {
             Trigger::Merge
@@ -202,8 +206,40 @@ impl Backlog {
                     &patient.body(),
                 )
                 .await?;
-            assert_eq!(Accepted::Stored, accepted, "{trigger} of {number}");
+            let became = if self.minute < 59 {
+                Accepted::Held
+            } else {
+                Accepted::Stored
+            };
+            assert_eq!(became, accepted, "{trigger} of {number}");
         }
+        Ok(())
+    }
+
+    /// Stores the merge of `old` into `new` that the sender recorded before all it sent so far.
+    async fn send_late_merge(&mut self, new: &str, old: &str) -> Result<(), Box<dyn Error>> {
+        self.minute = 30;
+        let sent = self.send("A40", new, Some(old)).await;
+        self.minute = 59;
+        sent
+    }
+
+    /// Lets an operator settle what waits of `number`.
+    async fn settle(&self, number: &str, decision: Decision) -> Result<(), Box<dyn Error>> {
+        let item = WorkKey {
+            source_id: self.source,
+            tenant: String::from(LOCAL),
+            entity: String::from(number),
+        };
+        let decided = Decided {
+            decision,
+            by: String::from("operator-test"),
+            reason: String::from("synthetic"),
+        };
+        assert!(
+            self.inbox.settle(&item, &decided).await?,
+            "{number} is parked"
+        );
         Ok(())
     }
 
@@ -397,6 +433,56 @@ async fn an_update_right_after_the_registration_is_applied() -> Result<(), Box<d
         backlog.work().await?;
         assert_eq!(vec!["one"], backlog.index.sent(), "{trigger}");
         assert!(backlog.parked().await?.is_empty(), "{trigger}");
+    }
+    Ok(())
+}
+
+/// A patient of whom more is said while everybody waits keeps the place of the first message.
+#[tokio::test]
+async fn a_patient_of_whom_more_is_said_keeps_the_place() -> Result<(), Box<dyn Error>> {
+    let Some(mut backlog) = Backlog::open().await? else {
+        return Ok(());
+    };
+    backlog.send("A28", "first", None).await?;
+    backlog.send("A28", "second", None).await?;
+    backlog.send("A31", "first", None).await?;
+    backlog.work().await?;
+    assert_eq!(vec!["first", "second"], backlog.index.sent());
+    Ok(())
+}
+
+/// A merge recorded before the last message about its old number, which can be somebody else's
+/// since: it is not applied and not lost, a newer message does not take its place, and an operator
+/// has it applied or drops it.
+#[tokio::test]
+async fn a_merge_older_than_what_was_applied_waits_for_an_operator() -> Result<(), Box<dyn Error>> {
+    for decision in [Decision::Retry, Decision::Discard] {
+        let Some(mut backlog) = Backlog::open().await? else {
+            return Ok(());
+        };
+        backlog.send("A28", "new", None).await?;
+        backlog.send("A28", "old", None).await?;
+        backlog.work().await?;
+        backlog.send_late_merge("new", "old").await?;
+        backlog.work().await?;
+        let listed = (
+            String::from("old"),
+            String::from("merge-older-than-applied"),
+        );
+        assert_eq!(vec![listed.clone()], backlog.parked().await?);
+        backlog.send("A40", "new", Some("old")).await?;
+        backlog.work().await?;
+        assert_eq!(vec!["new", "old"], backlog.index.sent(), "nobody is merged");
+        assert_eq!(vec![listed], backlog.parked().await?);
+        backlog.settle("old", decision).await?;
+        backlog.work().await?;
+        let merges = backlog.index.sent().split_off(2);
+        if decision == Decision::Retry {
+            assert_eq!(Some("old>new"), merges.first().map(String::as_str));
+        } else {
+            assert!(merges.is_empty(), "{merges:?}");
+            assert!(backlog.parked().await?.is_empty());
+        }
     }
     Ok(())
 }
