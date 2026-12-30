@@ -98,7 +98,7 @@ fn released_set(
         let file = file?;
         let name = file.file_name();
         let name = name.to_str().ok_or("a name")?;
-        if keep(name) && !name.ends_with(".adlt") {
+        if keep(name) && !walk::has_extension(&file.path(), &["adlt"]) {
             let text = std::fs::read_to_string(file.path())?;
             std::fs::write(mapping.path().join(name), text)?;
         }
