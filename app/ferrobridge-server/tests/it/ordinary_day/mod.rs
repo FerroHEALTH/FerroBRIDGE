@@ -15,6 +15,7 @@
 mod differs;
 mod expected;
 mod hospital;
+mod looked_at;
 mod passed_on;
 mod record;
 mod removed;
