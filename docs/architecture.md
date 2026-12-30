@@ -3033,8 +3033,8 @@ identifier for the pseudonym and ensures exactly one EHR for it, a `409` on
 `POST /ehr` read again by subject (ITS-REST 1.1.0 EHR API). A `Patient` the
 source links `replaced-by` to another of its identifiers is forwarded as a
 Resolve Duplicate Patient (§2:3.104.4.2) and ensures no EHR: the bridge
-decides no merge. A removal at the source sends nothing, and the item is
-parked as `patient-removed-at-source`: a revision that states a number alone would take the name and the birth
+decides no merge. A removal at the source sends nothing, the item
+is done, and the failures queue asks a person to look (`needs-decision`, `patient-removed-at-source`): a revision that states a number alone would take the name and the birth
 date from the identity source (§2:3.104.4.1.1), and after a Remove Patient no query returns the number
 (§2:3.104.4.3.3), so a late result would not find the EHR. An inbound event
 never deletes an EHR (WGBO, BW 7:454 lid 3). A refused feed parks the item,

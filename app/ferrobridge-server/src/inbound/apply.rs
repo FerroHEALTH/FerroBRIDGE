@@ -9,7 +9,7 @@
 //!
 //! The bridge does no matching, linking or merging of its own; the identity
 //! source does. An inbound event never deletes an EHR, and a removal at the
-//! source changes nothing at the identity source ([`REMOVED`]). No specification
+//! source changes nothing at the identity source ([`REMOVED`](crate::failures::REMOVED)). No specification
 //! governs the order of the steps: our own design over `PIXm` 3.1.0 and the
 //! ITS-REST 1.1.0 EHR API.
 
@@ -27,7 +27,7 @@ use secrecy::SecretString;
 
 use super::event::Change;
 use super::store::{Claimed, InboxStore};
-use super::worker::{Attempt, Failed, Handler};
+use super::worker::{Attempt, Came, Failed, Handler};
 use crate::audit::AccessLog;
 use crate::cdr::CdrClient;
 use crate::identity::ehr::{self, EhrError, Policy};
@@ -53,15 +53,6 @@ const KEPT: [&str; 8] = [
     "multipleBirthBoolean",
     "multipleBirthInteger",
 ];
-
-/// The reason an item waits for a person with once its source removed the patient.
-///
-/// PIXm 3.1.0 §2:3.104.4.1.1 has a revision "when the patient information is revised", and one
-/// states the whole record, so a number alone would take the name and the birth date from the
-/// identity source. After a Remove Patient (§2:3.104.4.3.3) no query returns the number, and a late
-/// result would not find the EHR. So neither is sent, and a person sees the removal in the queue.
-/// No specification governs this: our own design.
-pub const REMOVED: &str = "patient-removed-at-source";
 
 /// The future of one step that answers a value.
 pub type Step<'a, T> = Pin<Box<dyn Future<Output = Result<T, Failed>> + Send + 'a>>;
@@ -141,12 +132,14 @@ impl Apply {
     }
 
     /// Reads the source's patient through its resolution and applies it.
-    async fn upsert(&self, source: &Source, tenant: &Tenant, entity: &str) -> Result<(), Failed> {
+    async fn upsert(&self, source: &Source, tenant: &Tenant, entity: &str) -> Result<Came, Failed> {
         match self.resolve.patient(source, tenant, entity).await? {
             Resolved::Patient(patient) => {
-                self.upsert_resolved(source, tenant, entity, &patient).await
+                self.upsert_resolved(source, tenant, entity, &patient)
+                    .await?;
+                Ok(Came::Applied)
             }
-            Resolved::Removed => Err(refused(REMOVED)),
+            Resolved::Removed => Ok(Came::Removed),
         }
     }
 
@@ -286,7 +279,7 @@ impl Handler for Apply {
     fn apply<'a>(&'a self, source: &'a Source, item: &'a Claimed) -> Attempt<'a> {
         Box::pin(async move {
             if matches!(source.parsed, Document::Mllp(_)) {
-                return self.carried(source, item).await;
+                return self.carried(source, item).await.map(|()| Came::Applied);
             }
             let tenant = source
                 .parsed
@@ -296,7 +289,7 @@ impl Handler for Apply {
                 .ok_or_else(|| refused("tenant-unknown"))?;
             match item.change {
                 Change::Upsert => self.upsert(source, tenant, &item.key.entity).await,
-                Change::Remove => Err(refused(REMOVED)),
+                Change::Remove => Ok(Came::Removed),
             }
         })
     }

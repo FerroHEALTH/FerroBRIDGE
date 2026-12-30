@@ -86,9 +86,10 @@ the patient's one EHR. [Inbound sources](inbound-sources.md) describes the
 resolution and the source templates.
 
 When the source removed a patient, the bridge tells the identity source nothing. The number, the name, the birth
-date and the EHR stay, so a result that comes later still finds the patient. The removal waits in the
-[failures queue](../operate/operator-api.md#get-operatorfailures) as `patient-removed-at-source`: discard it once you have
-looked at it, or retry it to read the source again. A removal at the source is no request for erasure. For one, follow
+date and the EHR stay, so a result that comes later still finds the patient. The
+[failures queue](../operate/operator-api.md#get-operatorfailures) asks you to look, as `patient-removed-at-source` in the
+state `needs-decision`. That is no failure: nothing is parked, and no notification of a parked item is sent. Dismiss the entry
+when the removal is right, or retry it to read the source again. A removal at the source is no request for erasure. For one, follow
 [An erased patient](../operate/patient-numbers.md#an-erased-patient).
 
 ## Source templates

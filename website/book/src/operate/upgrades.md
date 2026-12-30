@@ -145,21 +145,22 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 This is about webhook sources, such as Nedap Ons. When the source removed a patient, 0.0.49 and earlier fed the
 identity source a `Patient` with the number and `active` false alone. That replaced what the source had said before, so
 the name, the birth date and the sex are no longer in that record. The EHR was not touched. 0.0.50 feeds nothing, and
-the removal waits in the failures queue as `patient-removed-at-source`.
+the failures queue asks you to look, as `patient-removed-at-source` in the state `needs-decision`.
 
-To find the patients, ask the state store:
+To find the patients, ask the state store before you upgrade:
 
 ```sql
 SELECT source_id, tenant, entity_key, updated_at FROM inbound_work WHERE change = 'remove' AND state = 'done';
 ```
 
-This leaves out a patient whose removal the bridge saw when it read the source again after an update. In the identity
+After the upgrade this names the removals of 0.0.50 as well, which cost no name. It leaves out a patient whose removal
+the bridge saw when it read the source again after an update. In the identity
 source, look for records of the source without a name.
 
 To repair one, feed the patient again:
 
-- The source has the patient again: [replay the entity](operator-api.md#post-operatorsourcesidreplay). The bridge reads the source and feeds the
-  number, the name, the birth date and the sex.
+- The source has the patient again: [replay the entity](operator-api.md#post-operatorsourcesidreplay). 0.0.50 reads the source and feeds
+  the number, the name, the birth date and the sex. 0.0.49 did not read it after a removal, so replay after the upgrade.
 - The source does not: let the source, or who manages the identity source, register the patient under the same number
   with what the source still holds. The bridge keeps no copy of it.
 

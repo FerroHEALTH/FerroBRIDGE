@@ -4,7 +4,7 @@
 //! The one inbound handler: an upsert resolves, minimises and feeds the
 //! patient over ITI-104, asks ITI-83 for its pseudonym and ensures exactly
 //! one EHR; a source's merge is forwarded as Resolve Duplicate; a remove changes
-//! nothing at the identity source or in the CDR and waits for a person.
+//! nothing at the identity source or in the CDR.
 
 use std::collections::BTreeSet;
 use std::error::Error;
@@ -15,10 +15,10 @@ use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::cdr::ids::{EhrId, SubjectId, SubjectNamespace};
 use ferrobridge_server::identity::PersonId;
 use ferrobridge_server::identity::store::{MemoryStore, Store};
-use ferrobridge_server::inbound::apply::{Apply, REMOVED, Resolve, Resolved, Step};
+use ferrobridge_server::inbound::apply::{Apply, Resolve, Resolved, Step};
 use ferrobridge_server::inbound::event::Change;
 use ferrobridge_server::inbound::store::{Claimed, WorkKey};
-use ferrobridge_server::inbound::worker::Handler;
+use ferrobridge_server::inbound::worker::{Came, Handler};
 use ferrobridge_server::sources::Source;
 use ferrobridge_server::sources::document::Tenant;
 use ferrobridge_testkit::containers;
@@ -427,20 +427,14 @@ async fn two_workers_ensuring_one_patient_at_once_end_with_one_ehr() -> Result<(
 /// PIXm 3.1.0 §2:3.104.4.1.1, §2:3.104.4.3.3: a removal is no revision, and a Remove Patient would
 /// hide the number from a later query, so neither is sent.
 #[tokio::test]
-async fn a_removal_at_the_source_sends_nothing_and_waits_for_a_person() -> Result<(), Box<dyn Error>>
-{
+async fn a_removal_at_the_source_sends_nothing() -> Result<(), Box<dyn Error>> {
     let told: Arc<dyn Resolve> = Arc::new(Holding);
     let found: Arc<dyn Resolve> = Arc::new(Gone);
     for (resolve, change) in [(told, Change::Remove), (found, Change::Upsert)] {
         let upstreams = Upstreams::start().await;
         let handler = upstreams.handler(resolve);
-        let waits = handler.apply(&source(), &item("local-0001", change)).await;
-        let waits = waits.expect_err("a person looks at it");
-        assert_eq!(
-            (Failure::Poisoned, REMOVED),
-            (waits.failure, waits.reason.as_ref())
-        );
-        assert!(!waits.reason.contains("local-0001"), "it names no value");
+        let came = handler.apply(&source(), &item("local-0001", change)).await;
+        assert_eq!(Ok(Came::Removed), came);
         let asked = upstreams.cdr.received_requests().await.unwrap_or_default();
         assert_eq!(
             0,
@@ -471,7 +465,7 @@ async fn what_comes_after_a_removal_finds_the_same_ehr() -> Result<(), Box<dyn E
         let removed = handler
             .apply(&source(), &item("local-0001", Change::Remove))
             .await;
-        assert!(removed.is_err(), "the removal waits for a person");
+        assert_eq!(Ok(Came::Removed), removed);
         assert_eq!(fed, upstreams.fed().await?.len(), "nothing is fed");
 
         let again = handler.apply(&source(), &item(later, Change::Upsert)).await;

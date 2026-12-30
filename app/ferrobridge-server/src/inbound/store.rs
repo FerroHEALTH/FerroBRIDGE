@@ -20,7 +20,7 @@ use sqlx::postgres::PgPool;
 use uuid::Uuid;
 
 use super::event::{Change, Event};
-use crate::retry::{Decided, Decision};
+use crate::failures::{REMOVED, REMOVED_ASKS};
 use crate::store::claim::{Claim, millis};
 use crate::store::listen::INBOUND;
 use crate::store::seal::{KeyId, SealKeys};
@@ -121,6 +121,8 @@ pub enum Outcome {
 pub enum Returned {
     /// The work is done.
     Done,
+    /// The work is done, and the source holds the entity no more: a person looks at it.
+    Removed,
     /// The attempt failed; run it again after the delay.
     Retry(Duration),
     /// The attempt failed for good; park it with the reason, which names no
@@ -410,8 +412,9 @@ impl InboxStore {
         holder: Uuid,
         returned: Returned,
     ) -> Result<Outcome, sqlx::Error> {
+        let is_removed = returned == Returned::Removed;
         let (how, delay, reason) = match returned {
-            Returned::Done => ("done", Duration::ZERO, None),
+            Returned::Done | Returned::Removed => ("done", Duration::ZERO, None),
             Returned::Retry(delay) => ("retry", delay, None),
             Returned::Park(reason) => ("park", Duration::ZERO, Some(reason)),
             Returned::Defer(delay) => ("defer", delay, None),
@@ -449,6 +452,8 @@ impl InboxStore {
         .await?;
         if same == Some(true) && how == "done" {
             applied(&mut tx, &item.key).await?;
+        }
+        if same == Some(true) && how == "done" && !is_removed {
             crate::failures::resolved(
                 &mut tx,
                 Lane::Inbound,
@@ -457,8 +462,14 @@ impl InboxStore {
             )
             .await?;
         }
+        let asks = if is_removed {
+            Some((REMOVED, REMOVED_ASKS, State::NeedsDecision))
+        } else {
+            let parked = |reason| (crate::failures::PARKED, reason, State::Parked);
+            reason.as_deref().map(parked)
+        };
         if same == Some(true)
-            && let Some(reason) = reason.as_deref()
+            && let Some((reason_code, reason, state)) = asks
         {
             crate::failures::failed(
                 &mut tx,
@@ -466,14 +477,14 @@ impl InboxStore {
                     lane: Lane::Inbound,
                     record_key: &crate::failures::inbound_key(&item.key),
                     record: &item.key.entity,
-                    reason_code: crate::failures::PARKED,
+                    reason_code,
                     reason,
                     mapping: None,
                     place: [None; 3],
                     composition: None,
                     run: None,
                     link: crate::failures::Link::Inbound(&item.key),
-                    state: State::Parked,
+                    state,
                 },
             )
             .await?;
@@ -572,93 +583,6 @@ impl InboxStore {
                 since,
             })
             .collect())
-    }
-
-    /// Settles the parked item `key` as `decided` says, recording who
-    /// decided and why; `false` when no parked item has the key.
-    ///
-    /// # Errors
-    /// Returns [`sqlx::Error`] when a statement fails.
-    pub async fn settle(&self, key: &WorkKey, decided: &Decided) -> Result<bool, sqlx::Error> {
-        let state = match decided.decision {
-            Decision::Retry => "pending",
-            Decision::Discard => "discarded",
-        };
-        let mut tx = self.pool.begin().await?;
-        let settled = sqlx::query(
-            "UPDATE inbound_work SET state = $4, attempts = 0, next_at = now(), \
-               settled_by = $5, settled_reason = $6, settled_at = now(), updated_at = now() \
-             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND state = 'parked'",
-        )
-        .bind(key.source_id)
-        .bind(&key.tenant)
-        .bind(&key.entity)
-        .bind(state)
-        .bind(&decided.by)
-        .bind(&decided.reason)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected()
-            > 0;
-        if settled {
-            crate::failures::decided(
-                &mut tx,
-                (Lane::Inbound, &crate::failures::inbound_key(key)),
-                decided,
-            )
-            .await?;
-        }
-        if settled && decided.decision == Decision::Retry {
-            INBOUND.notify(&mut tx, &key.source_id.to_string()).await?;
-        }
-        if settled && decided.decision == Decision::Discard {
-            clear_bodies(&mut tx, key, None).await?;
-        }
-        tx.commit().await?;
-        Ok(settled)
-    }
-
-    /// Runs again the items of `source_id` that `replay` names, each at a new
-    /// generation; returns how many.
-    ///
-    /// # Errors
-    /// Returns [`sqlx::Error`] when a statement fails.
-    pub async fn replay(&self, source_id: Uuid, replay: &Replay) -> Result<u64, sqlx::Error> {
-        let (tenant, entity, from, to) = match replay {
-            Replay::Entity { tenant, entity } => {
-                (Some(tenant.as_str()), Some(entity.as_str()), None, None)
-            }
-            Replay::Received { from, to } => {
-                (None, None, Some(from.to_string()), Some(to.to_string()))
-            }
-        };
-        let mut tx = self.pool.begin().await?;
-        let replayed = sqlx::query(
-            "UPDATE inbound_work SET generation = generation + 1, \
-               state = CASE WHEN state = 'running' THEN 'running' ELSE 'pending' END, \
-               attempts = CASE WHEN state = 'running' THEN attempts ELSE 0 END, \
-               next_at = CASE WHEN state = 'running' THEN next_at ELSE now() END, \
-               updated_at = now() \
-             WHERE source_id = $1 AND ( \
-               ($2::text IS NOT NULL AND tenant = $2 AND entity_key = $3) \
-               OR ($2::text IS NULL AND (tenant, entity_key) IN \
-                 (SELECT tenant, entity_key FROM inbound_event \
-                  WHERE source_id = $1 AND received_at >= $4::timestamptz \
-                    AND received_at < $5::timestamptz)))",
-        )
-        .bind(source_id)
-        .bind(tenant)
-        .bind(entity)
-        .bind(from)
-        .bind(to)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        if replayed > 0 {
-            INBOUND.notify(&mut tx, &source_id.to_string()).await?;
-        }
-        tx.commit().await?;
-        Ok(replayed)
     }
 }
 
@@ -890,7 +814,7 @@ async fn applied(
 
 /// Clears the bodies of the events of `key`, every one or those up to and
 /// including `through`.
-async fn clear_bodies(
+pub(super) async fn clear_bodies(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     key: &WorkKey,
     through: Option<Uuid>,

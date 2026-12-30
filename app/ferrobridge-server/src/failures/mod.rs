@@ -38,6 +38,18 @@ pub const RESOURCE_REFUSED: &str = "resource-refused";
 /// The reason code of an event or an item a lane parked after its bound.
 pub const PARKED: &str = "parked";
 
+/// The reason code of a patient whom an inbound source removed.
+///
+/// `PIXm` 3.1.0 §2:3.104.4.1.1 has a revision "when the patient information is revised", and one
+/// states the whole record, so a number alone would take the name and the birth date from the
+/// identity source. After a Remove Patient (§2:3.104.4.3.3) no query returns the number, and a late
+/// result would not find the EHR. So neither is sent, and a person is asked to look. No
+/// specification governs this: our own design.
+pub const REMOVED: &str = "patient-removed-at-source";
+
+/// What [`REMOVED`] asks of a person.
+pub const REMOVED_ASKS: &str = "the source removed this patient: the identity source was told nothing, and the number, the name and the EHR stay. Dismiss this when that is right, or retry it to read the source again";
+
 /// A record a lane failed.
 #[derive(Debug, Clone)]
 pub struct Failed<'a> {
