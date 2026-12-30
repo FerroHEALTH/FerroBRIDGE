@@ -102,6 +102,8 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         | Loss::InWords
         | Loss::StatedInWords { .. }
         | Loss::OtherWords
+        | Loss::StillOrdered
+        | Loss::InComment
         | Loss::FurtherAuthor
         | Loss::Replaced { .. }
         | Loss::LeftOut { .. }

@@ -332,7 +332,7 @@ pub(super) fn held(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn committed(composition: &str) -> Result<String, Box<dyn Error>> {
+pub(super) fn committed(composition: &str) -> Result<String, Box<dyn Error>> {
     let mut canonical: serde_json::Value = serde_json::from_str(composition)?;
     let object = canonical
         .as_object_mut()

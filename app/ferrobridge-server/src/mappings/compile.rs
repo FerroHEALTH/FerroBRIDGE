@@ -266,6 +266,9 @@ impl Templates {
 ///
 /// A template `library` ships comes from there: a program that writes under it
 /// waits until the CDR serves it as shipped ([`crate::mappings::shipped::holds`]).
+/// A set of the site can map a template the server ships as well. Where the CDR serves that one as
+/// shipped, the set is compiled against the form the shipped sets are, since the CDR serves the
+/// archetypes in ADL 2 and a mapping can name what only their ADL 1.4 form has.
 /// Of the others, a template the CDR does not hold, one that does not build and an
 /// identifier the route cannot carry are refusals against the first
 /// context, in name order, that names it.
@@ -274,7 +277,7 @@ impl Templates {
 ///
 /// Returns the fetch's [`Error`] when the CDR answers with neither a
 /// template nor a `404`, so an upstream failure never reads as a missing
-/// template.
+/// template, and [`Error::Shipped`] when a shipped template does not build.
 pub async fn cdr_templates(
     sets: &[MappingSet],
     client: &crate::cdr::CdrClient,
@@ -291,6 +294,8 @@ pub async fn cdr_templates(
             });
         }
     }
+    let own = wanted.keys().filter(|id| library.get(id).is_none());
+    let as_shipped = Library::among(own.cloned())?;
     let mut templates = Templates::default();
     for (template, (context, file)) in wanted {
         if let Some(shipped) = library.get(&template) {
@@ -298,12 +303,15 @@ pub async fn cdr_templates(
             continue;
         }
         let cause = match crate::mappings::held_template(client, &template).await {
-            Ok((_, index)) => {
+            Ok((held, index)) => {
+                let shipped = as_shipped.get(&template);
+                let shipped = shipped.filter(|one| one.difference(&held, &index).is_none());
+                let index = shipped.map_or_else(|| Arc::new(index), |one| Arc::clone(one.index()));
                 templates.entries.push(TemplateEntry {
                     id: template.clone(),
                     origin: TemplateOrigin::Cdr,
                 });
-                templates.indexes.insert(template, Arc::new(index));
+                templates.indexes.insert(template, index);
                 continue;
             }
             Err(Error::TemplateNotHeld { status, .. }) => TemplateCause::NotHeld(status),

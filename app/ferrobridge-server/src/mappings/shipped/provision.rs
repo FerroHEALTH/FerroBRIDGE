@@ -6,7 +6,7 @@
 //!
 //! A template the CDR lacks is stored when the operator allows it; one it
 //! holds is compared with the shipped one and never replaced. The two are the same
-//! when their definitions and their rules are ([`signature`]), so a copy that
+//! when their definitions and their rules are ([`signature`](crate::mappings::shipped::signature)), so a copy that
 //! differs in a terminology binding, an annotation, a translation or its
 //! description is the same template. The text a former release of the reference CDR
 //! shipped counts as the shipped one too. No specification governs which templates
@@ -23,7 +23,6 @@ use crate::mappings::shipped::Library;
 use crate::mappings::shipped::Template;
 use crate::mappings::shipped::holds::Fault;
 use crate::mappings::shipped::holds::Holds;
-use crate::mappings::shipped::signature;
 
 /// The texts former releases of the reference CDR shipped under the id of a
 /// definition that has gained something since, as `sha256sum` lines of the text
@@ -153,9 +152,7 @@ impl Keeper {
             }
             held => held?,
         };
-        let Some(difference) = signature::difference(&index, template.served())
-            .or_else(|| signature::rules(&held, template.source()))
-        else {
+        let Some(difference) = template.difference(&held, &index) else {
             return Ok(());
         };
         if self.is_former(template.id()).await? {

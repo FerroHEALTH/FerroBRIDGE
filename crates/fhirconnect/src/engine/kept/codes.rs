@@ -97,3 +97,9 @@ pub(super) const STANDING: [(&str, &[&str]); 4] = [
 
 /// Where HL7 publishes the code systems R4 binds each of these to.
 pub(super) const PUBLISHED: &str = "http://terminology.hl7.org/CodeSystem/";
+
+/// Whether a reader takes a resource whose `element` has `code` to be what the record says when
+/// it states none.
+pub(crate) fn is_assumed(element: &str, code: &str) -> bool {
+    (ASSUMED.iter()).any(|(path, codes)| *path == element && codes.contains(&code))
+}
