@@ -30,6 +30,18 @@ pub(super) const DOCUMENT_UNCLEAR: (&str, &str) = (
     "the bridge cannot tell whether somebody else changed this document in the record after its sender last sent it, and what this message says takes the place of what stood: the version before this one still shows it, and a person is asked to look at it",
 );
 
+/// Why a document that its sender cancelled and somebody else had changed is listed.
+pub(super) const CANCELLED_CHANGED: (&str, &str) = (
+    "changed-document-cancelled",
+    "the sender cancelled this document (TXA-19) and it is deleted, and somebody else had changed it in the record after its sender last sent it: the version before the deletion holds that change, and a person is asked to look at it",
+);
+
+/// Why a document that its sender cancelled is listed of which nobody can tell who wrote it last.
+pub(super) const CANCELLED_UNCLEAR: (&str, &str) = (
+    "unclear-document-cancelled",
+    "the sender cancelled this document (TXA-19) and it is deleted, and the bridge cannot tell whether somebody else had changed it in the record after its sender last sent it: the version before the deletion shows it, and a person is asked to look at it",
+);
+
 /// Why something the first delivery of a message stored in other words is listed.
 pub(super) const DIFFERS_BEFORE: (&str, &str) = (
     "differs-from-first-delivery",
@@ -75,6 +87,14 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
         Why::DocumentUnfound => (
             "cancelled-document-unknown",
             "nothing was cancelled: this receiver holds no document of this patient with this number (TXA-12). Look whether the document stands under another number or for another patient, or was refused and waits in the failures queue, and send the cancel again once it is stored",
+        ),
+        Why::DocumentOfAnother => (
+            "cancelled-document-of-another-patient",
+            "nothing was cancelled: this receiver holds no document of this patient with this number (TXA-12), and holds one of another patient. Ask the sender which patient is right, and have the document cancelled under the patient it is stored for",
+        ),
+        Why::DocumentTwice => (
+            "document-number-stands-twice",
+            "nothing was stored or cancelled: the record of this patient holds more than one document with this number (TXA-12), as it can after a merge, and nothing says which one is meant. Look at each of them, correct or delete by hand the one the sender means, and have the sender send what follows under a new number",
         ),
         Why::VaccinationNumber => (
             "vaccination-number-reused",
@@ -151,10 +171,12 @@ pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
         Why::Busy | Why::Unfinished | Why::AwaitsMove | Why::OfAnother | Why::DocumentWaits => {
             (Code::Reject, ErrorCode::Application)
         }
-        Why::DocumentNumber | Why::VaccinationNumber | Why::InPart => {
+        Why::DocumentNumber | Why::DocumentTwice | Why::VaccinationNumber | Why::InPart => {
             (Code::Error, ErrorCode::DuplicateKeyIdentifier)
         }
-        Why::DocumentUnfound => (Code::Error, ErrorCode::UnknownKeyIdentifier),
+        Why::DocumentUnfound | Why::DocumentOfAnother => {
+            (Code::Error, ErrorCode::UnknownKeyIdentifier)
+        }
         Why::Vaccination
         | Why::Allergy
         | Why::DocumentCancelled
@@ -186,6 +208,8 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
         Note::OtherPatient => OTHER_PATIENT.1,
         Note::DocumentChanged => DOCUMENT_CHANGED.1,
         Note::DocumentUnclear => DOCUMENT_UNCLEAR.1,
+        Note::CancelledChanged => CANCELLED_CHANGED.1,
+        Note::CancelledUnclear => CANCELLED_UNCLEAR.1,
         Note::Beside => {
             "this is stored, and it may stand in the record twice: an earlier message that may have brought it too was never acknowledged, or came at the same time, so look in the record of the patient and delete one by hand if two are the same"
         }

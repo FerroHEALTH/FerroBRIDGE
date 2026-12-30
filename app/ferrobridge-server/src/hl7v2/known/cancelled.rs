@@ -24,6 +24,9 @@ use crate::identity::document::Document;
 use crate::identity::placed::Key;
 use crate::identity::store::StoreError;
 
+/// Why the record no longer holds the letter, as the version that deletes it says.
+const BY_ITS_SENDER: &str = "cancelled by its sender (HL7 v2 TXA-19 CA)";
+
 /// A letter that stands and that its sender cancels.
 #[derive(Debug)]
 pub(super) struct Cancelled {
@@ -65,6 +68,7 @@ impl Cancelled {
         ingest
             .with_withdrawals(self.ehr_id.clone(), vec![self.container.clone()])
             .withdrawn_at(self.version.clone())
+            .withdrawn_for(BY_ITS_SENDER)
     }
 
     /// Remembers that the letter is cancelled.

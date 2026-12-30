@@ -1952,7 +1952,7 @@ an obsolete one kept "for historical reference" (v2.5.1 §9.2.1).
 
 | TXA-19 of the new message | What happens to the letter that stands |
 |---|---|
-| `CA`, cancelled | `AA`. The composition is deleted. The CDR keeps its versions, and a read as FHIR is answered `410 Gone` |
+| `CA`, cancelled | `AA`. The composition is deleted. It needs no text: OBX-5 can be empty, or the OBX left out. The CDR keeps its versions, and a read as FHIR is answered `410 Gone` |
 | `OB`, obsolete, or `UN`, unavailable for patient care | `AA`. The composition gets a new version with that status. A read as FHIR is answered `404`, since FHIR would call it current |
 | `AV`, available, or none, after `UN` | `AA`. A new version, which is read as FHIR again. Not when its TXA-17 is a step back: `AE`, `document-number-reused` |
 
@@ -1965,9 +1965,16 @@ An older message, or a copy of what an earlier version said, changes nothing and
 | `AV` or `UN` for an obsolete letter, from a newer message. Send it under a new number | `document-obsolete-before` |
 | `CA` or `OB` that is older (MSH-7) than the letter that stands. Ask the sender which holds | `document-changed-after-cancel` |
 | `CA` for a number under which the record of this patient holds no letter. Nothing is stored. When the letter waits in the failures queue, store it first and send the cancel again | `cancelled-document-unknown` |
+| The same, when the record of another patient holds a letter under the number. Ask the sender which patient is right | `cancelled-document-of-another-patient` |
+| `CA`, or a new version, when the record of this patient holds more than one letter under the number, as it can after a merge. None of them is changed or deleted, and the entry names each composition. Look which one the sender means, and correct or delete it by hand | `document-number-stands-twice` |
 
-A letter that somebody else changed in the record since is cancelled all the same, with the
-warning and the entry of `changed-document-replaced`. The cancel notification `T11` is not
+**A letter that comes after its cancel is stored and visible** until the cancel is sent again. The entry of the cancel
+stays open in the failures queue, so send the cancel again before you close it.
+
+A letter that somebody else changed in the record since is cancelled all the same. The sender gets a warning at
+TXA-12, and the failures queue lists it as `changed-document-cancelled` with the version that held the change, or as
+`unclear-document-cancelled` where nobody can tell who wrote what stood. The history of the composition in the CDR says
+that its sender cancelled it, and an outbound feed takes back what it sent of the letter. The cancel notification `T11` is not
 taken ([documents](../evaluate/hl7v2-document-mapping.md#which-messages-it-takes)).
 
 Two messages about one document, or about the vaccinations of one patient, that arrive

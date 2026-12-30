@@ -4,5 +4,6 @@
   `410`. A letter made obsolete (`OB`) or unavailable (`UN`) gets a new version with that status and is no longer read
   over FHIR, and an unavailable one that becomes available (`AV`) is read again. A late copy brings no letter back. A
   cancel for a number the record of the patient does not hold is refused with `AE`, and nothing is stored for
-  it. **To do:** look in the failures queue for `document-number-reused` entries of letters that were
-  cancelled, and have the sender send those cancels again (#3803).
+  it. Where the record holds two letters under the number, as it can after a merge, neither a cancel nor a new version
+  touches one, and the failures queue names both. **To do:** find the letters that were cancelled before the upgrade, and
+  have their sender cancel them again: `upgrades.md` has the query (#3803).

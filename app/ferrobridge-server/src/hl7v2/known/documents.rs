@@ -22,16 +22,12 @@ use fhir_types::codec::Value;
 use super::beside::Beside;
 use super::cancelled::Cancelled;
 use super::document_since::{Since, since};
-use super::{
-    About, New, Note, Refusal, Settling, Stands, Unsettled, Why, answer, ehrs_of, first, row,
-    stands,
-};
+use super::one_letter::{Letters, several};
+use super::{About, New, Note, Refusal, Settling, Unsettled, Why, answer, first, row};
 use crate::facade::Facade;
-use crate::facade::ingest::whose::Touch;
-use crate::facade::ingest::{Cause, Ingest};
+use crate::facade::ingest::Ingest;
 use crate::hl7v2::author::is_same;
 use crate::hl7v2::correction::bundle::of_kind;
-use crate::hl7v2::correction::patient::{awaits, is_its_own};
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::origin::person;
@@ -80,7 +76,7 @@ const CONTENT: &str = "placed.document.content";
 
 /// What a message does to the document stored under its number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Plan {
+pub(super) enum Plan {
     /// The record holds what it says, or something newer.
     Pass,
     /// It is the next version of the document.
@@ -107,9 +103,11 @@ enum Plan {
 /// a higher level than the one that stands, so a step up is never a late copy.
 ///
 /// Another availability than the one that stands decides before all that ([`moved`]).
-fn decide(held: &Document, said: &Document) -> Plan {
+pub(super) fn decide(held: &Document, said: &Document) -> Plan {
     if held.content == said.content {
-        return Plan::Pass;
+        // A release that did not know the availability stored a cancel as a letter.
+        let is_kept = is_cancel(said) && held.availability.is_none();
+        return if is_kept { Plan::Withdraw } else { Plan::Pass };
     }
     let time = said.at.zip(held.at).map(|(said, held)| said.cmp(&held));
     let is_known = held.before.contains(&said.content);
@@ -210,7 +208,7 @@ pub(super) async fn remember(
 }
 
 /// Whether `said` cancels its document.
-fn is_cancel(said: &Document) -> bool {
+pub(super) fn is_cancel(said: &Document) -> bool {
     said.availability == Some(Availability::Canceled)
 }
 
@@ -332,45 +330,20 @@ fn left_unsaid(header: &Segment, document: &Value) -> Vec<(Location, Note)> {
     writers.chain(signers).chain(undated).collect()
 }
 
-/// Whether a letter comes under the number of one that `stands` where a person has to decide
-/// in whose record it belongs, listed for one or not yet.
-///
-/// # Errors
-///
-/// Returns the refusal of a store or an identity source that does not answer.
-async fn undecided(
-    (ingest, bundle): (&Ingest<'_>, &Value),
-    stands: &Stands,
-    said: &Document,
-) -> Result<bool, Unsettled> {
-    let what = if is_cancel(said) {
-        Touch::Withdrawal
-    } else {
-        Touch::Change
-    };
-    let judged = match stands {
-        Stands::Here(update) => {
-            let container = update.binding.container(&update.id)?;
-            is_its_own((ingest, bundle), (&container, what)).await
-        }
-        Stands::Elsewhere(container) => awaits(ingest, bundle, container).await,
-        Stands::Nowhere => return Ok(false),
-    };
-    match judged {
-        Ok(()) => Ok(false),
-        Err(refused) if refused.cause() == Some(Cause::AwaitsDecision) => Ok(true),
-        Err(refused) => Err(Unsettled::Upstream(refused)),
-    }
-}
-
 impl<'f> Settling<'f> {
-    /// Notes for the sender and for a person that the message takes the place of what somebody else
-    /// made of its document, shown by the field `at`.
-    fn tell_since(&mut self, since: Since, at: &Location) {
-        let (version, note, (code, reason)) = match since {
+    /// Notes for the sender and for a person that the message does what `plan` says to a document
+    /// that somebody else changed, shown by the field `at`.
+    fn tell_since(&mut self, (since, plan): (Since, Plan), at: &Location) {
+        let (version, is_told) = match since {
             Since::Same => return,
-            Since::Changed(version) => (version, Note::DocumentChanged, answer::DOCUMENT_CHANGED),
-            Since::Unclear(version) => (version, Note::DocumentUnclear, answer::DOCUMENT_UNCLEAR),
+            Since::Changed(version) => (version, true),
+            Since::Unclear(version) => (version, false),
+        };
+        let (note, (code, reason)) = match (plan == Plan::Withdraw, is_told) {
+            (false, true) => (Note::DocumentChanged, answer::DOCUMENT_CHANGED),
+            (false, false) => (Note::DocumentUnclear, answer::DOCUMENT_UNCLEAR),
+            (true, true) => (Note::CancelledChanged, answer::CANCELLED_CHANGED),
+            (true, false) => (Note::CancelledUnclear, answer::CANCELLED_UNCLEAR),
         };
         self.notes.push((at.clone(), note));
         self.open.push(Open {
@@ -397,9 +370,19 @@ impl<'f> Settling<'f> {
     /// Leaves out what is told of a document that somebody else changed, for a message that is
     /// stored already: what stands now is what it stored, and the change before it was told then.
     pub(super) fn forget_changed(&mut self) {
-        let of_a_change = [Note::DocumentChanged, Note::DocumentUnclear];
+        let of_a_change = [
+            Note::DocumentChanged,
+            Note::DocumentUnclear,
+            Note::CancelledChanged,
+            Note::CancelledUnclear,
+        ];
         self.notes.retain(|(_, note)| !of_a_change.contains(note));
-        let codes = [answer::DOCUMENT_CHANGED.0, answer::DOCUMENT_UNCLEAR.0];
+        let codes = [
+            answer::DOCUMENT_CHANGED.0,
+            answer::DOCUMENT_UNCLEAR.0,
+            answer::CANCELLED_CHANGED.0,
+            answer::CANCELLED_UNCLEAR.0,
+        ];
         self.open.retain(|open| !codes.contains(&open.code));
     }
 
@@ -421,87 +404,85 @@ impl<'f> Settling<'f> {
         run: Run,
     ) -> Result<(), Unsettled> {
         let entries = of_kind(bundle, DOCUMENT);
-        let (Some(header), Some((position, url, resource))) =
-            (first(message, TXA), entries.first())
-        else {
+        let Some(header) = first(message, TXA) else {
             return Ok(());
         };
-        self.brought.insert(*position);
+        let mut record = said(facade.store(), message, zones);
+        let entry = entries.first();
+        // A cancel needs no text, and without one the maps write no document.
+        self.is_bare = entry.is_none() && is_cancel(&record);
+        if entry.is_none() && !self.is_bare {
+            return Ok(());
+        }
+        let position = entry.map(|(position, ..)| *position);
+        self.brought.extend(position);
         if named(header).any(|(field, _)| field == PARENT) {
             let at = Location::segment(TXA, 1).with_field(PARENT);
             self.notes.push((at, Note::Parent));
         }
-        let told = left_unsaid(header, resource);
         let at = Location::segment(TXA, 1).with_field(NUMBER);
-        let mut record = said(facade.store(), message, zones);
         let Some((issuer, number)) = number(header, NUMBER, sender) else {
             if is_cancel(&record) {
                 return Err(refused(Why::DocumentUnfound, at));
             }
             self.notes.push((at, Note::Unnumbered));
-            self.notes.extend(told);
+            let told = entry.map(|(_, _, resource)| left_unsaid(header, resource));
+            self.notes.extend(told.unwrap_or_default());
             return Ok(());
         };
         let key = Key::of::<Documents>(facade.store(), issuer, number);
         let claimed = BTreeSet::from([key.claim()]);
         self.claim((facade, underway), &claimed, (run, latest), &at)
             .await?;
-        let beside = Beside::those(&underway.let_go(&claimed), resource);
+        let earlier = underway.let_go(&claimed);
         let (_, held) = row::<Documents>(facade, &key).await?;
-        let mut elsewhere = false;
-        let mut waits = false;
-        if !held.documents.is_empty() {
-            let ehrs = ehrs_of(ingest, bundle, run).await?;
-            for document in held.documents {
-                let stands = stands(facade, (DOCUMENT, &document.reference), &ehrs).await?;
-                if undecided((ingest, bundle), &stands, &record).await? {
-                    // The patient can have a letter of their own under the number too.
-                    waits = true;
-                    continue;
+        let asked = (ingest, bundle, run);
+        let mut letters = Letters::of(facade, asked, (held.documents, &record)).await?;
+        let about = letters.one(&record);
+        let about = about.map_err(|standing| several(&standing, &key, at.clone()))?;
+        if let Some((document, mut update)) = about {
+            match decide(&document, &record) {
+                Plan::Pass => {
+                    self.passed.extend(position);
+                    return Ok(());
                 }
-                let mut update = match stands {
-                    Stands::Here(update) => update,
-                    Stands::Elsewhere(_) => {
-                        elsewhere = true;
-                        continue;
-                    }
-                    Stands::Nowhere => continue,
-                };
-                match decide(&document, &record) {
-                    Plan::Pass => {
-                        self.passed.insert(*position);
+                Plan::Refuse(why) => return Err(refused(why, at)),
+                plan @ (Plan::Change | Plan::Withdraw) => {
+                    let since = since(facade, ingest, &document, &mut update).await?;
+                    self.tell_since((since, plan), &at);
+                    update.withheld = document
+                        .availability
+                        .is_some_and(|stood| stood != Availability::Available);
+                    record = after(document, record);
+                    if plan == Plan::Withdraw {
+                        self.cancelled = Some(Cancelled::new(&update, key, record)?);
+                        self.passed.extend(position);
                         return Ok(());
                     }
-                    Plan::Refuse(why) => return Err(refused(why, at)),
-                    plan @ (Plan::Change | Plan::Withdraw) => {
-                        let since = since(facade, ingest, &document, &mut update).await?;
-                        self.tell_since(since, &at);
-                        update.withheld = document
-                            .availability
-                            .is_some_and(|stood| stood != Availability::Available);
-                        record = after(document, record);
-                        if plan == Plan::Withdraw {
-                            self.cancelled = Some(Cancelled::new(&update, key, record)?);
-                            self.passed.insert(*position);
-                            return Ok(());
-                        }
-                        self.next = Some((*position, *update));
-                        elsewhere = false;
-                        break;
-                    }
+                    self.next = position.map(|position| (position, *update));
+                    letters.elsewhere = false;
                 }
             }
         }
-        if self.next.is_none() && waits {
+        if self.next.is_none() && letters.waits {
             return Err(refused(Why::DocumentWaits, at));
         }
         if is_cancel(&record) {
-            return Err(refused(Why::DocumentUnfound, at));
+            let why = if letters.elsewhere {
+                Why::DocumentOfAnother
+            } else {
+                Why::DocumentUnfound
+            };
+            return Err(refused(why, at));
         }
-        if elsewhere {
+        let Some((_, url, resource)) = entry else {
+            return Ok(());
+        };
+        if letters.elsewhere {
             self.tell_of_another((&key, &record), &at);
         }
-        self.notes.extend(told);
+        self.notes.extend(left_unsaid(header, resource));
+        let beside = Beside::those(&earlier, resource);
         let new = New {
             url: (*url).to_owned(),
             at,
@@ -702,6 +683,16 @@ mod tests {
             assert_eq!(Plan::Withdraw, decide(&as_available("AV", 10), &said));
             assert_eq!(Plan::Pass, decide(&as_available("CA", 10), &said));
         }
+    }
+
+    /// A release that did not know TXA-19 stored the cancel as the letter it now is.
+    #[test]
+    fn a_cancel_that_an_earlier_release_stored_is_done_when_it_comes_again() {
+        let said = as_available("CA", 10);
+        let mut held = said.clone();
+        held.availability = None;
+        assert_eq!(Plan::Withdraw, decide(&held, &said));
+        assert_eq!(Plan::Pass, decide(&said, &said), "it is done once");
     }
 
     #[test]

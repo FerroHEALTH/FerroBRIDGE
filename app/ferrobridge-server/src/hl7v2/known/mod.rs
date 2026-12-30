@@ -29,6 +29,7 @@ mod document_since;
 mod documents;
 pub mod doses;
 mod numbers;
+mod one_letter;
 pub mod open;
 pub(in crate::hl7v2) mod underway;
 
@@ -90,6 +91,10 @@ pub enum Why {
     DocumentNewer,
     /// The record of the patient holds no letter that the message cancels.
     DocumentUnfound,
+    /// The letter that the message cancels stands in the record of another patient.
+    DocumentOfAnother,
+    /// The record of the patient holds more than one letter under the number.
+    DocumentTwice,
     /// A vaccination comes under the order number of another one.
     VaccinationNumber,
     /// A vaccination has the vaccine, lot and time of one with other content.
@@ -190,6 +195,10 @@ pub enum Note {
     DocumentChanged,
     /// Nobody can tell whether somebody else changed the document since its sender last sent it.
     DocumentUnclear,
+    /// Somebody else changed the document that its sender cancels.
+    CancelledChanged,
+    /// Nobody can tell whether somebody else changed the document that its sender cancels.
+    CancelledUnclear,
     /// It is stored although an earlier message may have brought it too.
     Beside,
     /// The first delivery of the message stored something that later messages did not
@@ -279,6 +288,8 @@ pub struct Settling<'f> {
     document: Option<(Key, New<Document>)>,
     /// The document that stands and that the message cancels.
     cancelled: Option<Cancelled>,
+    /// Whether the message cancels a document without its text, so that no entry brings it.
+    is_bare: bool,
     /// The vaccinations that are new.
     doses: Vec<New<Dose>>,
     /// The numbers it brings for vaccinations that stand without one.
@@ -630,13 +641,16 @@ impl<'f> Settling<'f> {
     /// already.
     #[must_use]
     pub fn whole(&self) -> bool {
-        !self.brought.is_empty() && self.brought.is_subset(&self.passed)
+        (self.is_bare || !self.brought.is_empty()) && self.brought.is_subset(&self.passed)
     }
 
     /// Whether the record holds something of the message already.
     #[must_use]
     pub fn meets(&self) -> bool {
-        !self.passed.is_empty() || self.next.is_some() || !self.allergies.updates().is_empty()
+        self.is_bare
+            || !self.passed.is_empty()
+            || self.next.is_some()
+            || !self.allergies.updates().is_empty()
     }
 
     /// Returns `ingest` passing over what the record holds already, and making the
