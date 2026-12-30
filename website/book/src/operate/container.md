@@ -58,11 +58,12 @@ no checkout. Download it, create the secret files beside it, and start:
 
 ```sh
 curl -fsSLO https://github.com/FerroHEALTH/FerroBRIDGE/releases/latest/download/compose.yaml
-mkdir -p secrets
+mkdir -p secrets && chmod 700 secrets
 printf '%s' "$CDM_PASSWORD" > secrets/cdm_password
 printf 'postgresql://ferrobridge:%s@cdm:5432/omop?sslmode=verify-full&sslrootcert=/etc/cdm-ca/ca.pem' "$CDM_PASSWORD" > secrets/cdm_url
 printf '%s' "$CDR_PASSWORD" > secrets/cdr_password
 printf '%s' "$TX_PASSWORD" > secrets/terminology_password
+chmod 644 secrets/*
 
 docker compose up --wait
 curl http://127.0.0.1:8080/health/liveness
@@ -70,6 +71,8 @@ curl http://127.0.0.1:8080/health/liveness
 
 Compose refuses to start a service whose secret source file is missing, so
 create all four even when a lane is off; a file nothing reads may be empty.
+Compose mounts each file with the mode it has on your machine and the bridge
+runs as uid 65532, so the files are `0644`, in a directory only you can open.
 Never commit them.
 
 The published port binds `127.0.0.1` by default. A published port is DNAT'd

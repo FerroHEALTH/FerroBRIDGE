@@ -27,6 +27,7 @@ printf '%s' "$PASSWORD" > secrets/cdm_password
 printf 'postgresql://ferrobridge:%s@cdm:5432/omop?sslmode=verify-full&sslrootcert=/etc/cdm-ca/ca.pem' \
   "$PASSWORD" > secrets/cdm_url
 printf '%s' "$CDR_PASSWORD" > secrets/cdr_password
+chmod 644 secrets/*
 # ANCHOR_END: secrets
 
 # ANCHOR: settings

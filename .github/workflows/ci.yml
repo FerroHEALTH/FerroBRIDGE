@@ -226,12 +226,6 @@ jobs:
       - name: compose.yaml resolves under every profile
         run: |
           set -euo pipefail
-          mkdir -p secrets
-          : > secrets/cdm_url
-          : > secrets/cdm_password
-          : > secrets/cdr_password
-          : > secrets/terminology_password
-          : > secrets/console_oidc_client_secret
           docker compose --profile console config
           docker compose --profile cdm --profile vocab --profile etl --profile console config --quiet
           docker compose --profile facade --profile summary config --quiet
@@ -307,7 +301,11 @@ jobs:
             echo "::notice::$image is not published yet; the tour runs once its release is."
             exit 0
           fi
+          # A file made before the tour keeps its mode and hides the page's own (#3849).
+          [ ! -e secrets ] || { echo "::error::an earlier step made ./secrets" >&2; exit 1; }
           bash scripts/quickstart/tour.sh
+          [ "$(stat -c %a secrets secrets/* | sort -u | xargs)" = "644 700" ] \
+            || { echo "::error::the page leaves secret files the containers cannot read, or others can" >&2; exit 1; }
           docker compose down --volumes
       - name: docker/console/Dockerfile builds from a staged tree
         run: |
