@@ -379,6 +379,11 @@ export const nl: ConsoleMessages = {
         refused: (failure: string, lane: string) => `${failure} · ${lane} weigerde het.`,
         found: (failure: string) => `${failure} · Gevonden nadat twee patiënten weer gescheiden zijn.`,
         foundStep: 'Gevonden',
+        removed: {
+            told: (failure: string) => `${failure} · De bron verwijderde deze patiënt.`,
+            fix: 'Wijs het af als de verwijdering klopt. Probeer opnieuw om de bron weer te lezen, zodra je weet dat het nummer nog van dezelfde persoon is.',
+            step: 'Gevraagd',
+        },
         tries: (count: number) => (count === 1 ? '1 poging' : `${count} pogingen`),
         assignedTo: (name: string) => `Toegewezen aan ${name}`,
         fix: {

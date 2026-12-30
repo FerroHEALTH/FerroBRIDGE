@@ -279,9 +279,24 @@ const MISFILED: Fixture = (
     None,
 );
 
-/// That failure whole.
-fn misfiled() -> Failure {
-    let summary = failure_summary(&MISFILED);
+/// A patient whom the source removed.
+const REMOVED: Fixture = (
+    3115,
+    failures::Lane::Inbound,
+    "4711004",
+    None,
+    "patient-removed-at-source",
+    "the source removed this patient: the identity source was told nothing, and what was registered stays. Dismiss this when that is right, or retry it to read the source again",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    1,
+    failures::State::NeedsDecision,
+    None,
+);
+
+/// The failure `fixture` whole, about `composition` if it is about one.
+fn asked(fixture: &Fixture, composition: Option<&str>) -> Failure {
+    let summary = failure_summary(fixture);
     Failure {
         history: vec![Entry {
             at: summary.first_seen.clone(),
@@ -291,7 +306,7 @@ fn misfiled() -> Failure {
         }],
         summary,
         place: Place::default(),
-        composition: Some(String::from("2f6b9d10-4c3a-4e87-b1d5-7a8c9e0f1b23")),
+        composition: composition.map(String::from),
         run: None,
         similar: Vec::new(),
         asks: Vec::new(),
@@ -541,11 +556,16 @@ pub(super) async fn mount(bridge: &MockServer) {
         .respond_with(ResponseTemplate::new(200).set_body_json(failure()))
         .mount(bridge)
         .await;
-    Mock::given(method("GET"))
-        .and(path(format!("/operator/failures/{}", MISFILED.0)))
-        .respond_with(ResponseTemplate::new(200).set_body_json(misfiled()))
-        .mount(bridge)
-        .await;
+    for (fixture, composition) in [
+        (MISFILED, Some("2f6b9d10-4c3a-4e87-b1d5-7a8c9e0f1b23")),
+        (REMOVED, None),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("/operator/failures/{}", fixture.0)))
+            .respond_with(ResponseTemplate::new(200).set_body_json(asked(&fixture, composition)))
+            .mount(bridge)
+            .await;
+    }
     let ehrs = [
         "7d44c2ae-91b0-4f6e-8a37-0c5d6e7f8a90",
         "15b8e0d3-62c4-4f7a-9e01-3a4b5c6d7e8f",
