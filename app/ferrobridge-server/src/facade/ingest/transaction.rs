@@ -677,7 +677,9 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns the refusals of [`writing_under`], of the CDR and of the mapping.
+    /// Returns the refusals of [`writing_under`], of the CDR and of the mapping, and
+    /// that of an entry which the record would give back in another meaning
+    /// ([`super::meaning::all_kept`]).
     async fn written_as_it_stands(
         &self,
         entry: &mut Mapped,
@@ -697,7 +699,8 @@ impl Ingest<'_> {
                 revision,
                 (&entry.built, &entry.arrived),
             )
-            .await?;
+            .await
+            .map_err(|refused| refused.at(&entry.full_url))?;
         let is_fitted = fitted.is_some();
         let told = fitted.map_or_default(|(inbound, told)| {
             entry.inbound = inbound;
@@ -709,6 +712,7 @@ impl Ingest<'_> {
         {
             let order = self.order_under(&rooted, revision).await?;
             self.rebuild(entry, rooted, provenance, &order).await?;
+            super::meaning::all_kept(std::slice::from_ref(entry))?;
         }
         entry.losses.extend(told);
         Ok(())

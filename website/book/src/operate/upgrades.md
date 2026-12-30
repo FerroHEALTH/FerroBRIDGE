@@ -169,12 +169,18 @@ This concerns you when 0.0.43 or an earlier release stored records over `annex-x
   `Encounter.class` in the tag, and with `Prefer: return=OperationOutcome` it says why. A visit that stands as an
   emergency or as care at home keeps reading as that, so an update to another class is refused with `422`. Correct
   such a visit in the CDR.
+- **A visit that is still open is refused until it has an end**, with `422`, because such a record cannot say that it is
+  open. That is so by itself and in a transaction.
+- **An update reads the earlier template from the CDR.** Where the CDR does not give it, the update fails and nothing is
+  changed.
 - **An update never leaves out an element that changes the meaning of the rest**, such as a status. Where the
   template has no place for one, the answer is `422` and nothing is changed.
+- **An administration sent with a `category` is refused** with `422`, as before. Leave the `category` out.
 - **The class of a visit and the category of an administration** stand in the record as the setting of care alone.
   A read gives neither of them from it. It marks the resource as `SUBSETTED` and names the place, `/context/setting`:
-  look there in the composition. An administration says so in a `note` too, which the outbound feed sends as well. A
-  visit has no `note` in FHIR, so the feed sends its class as unknown and does not name the place.
+  look there in the composition. After an update the setting still says what the visit was stored with. An
+  administration says so in a `note` too, which the outbound feed sends as well. A visit has no `note` in FHIR, so the
+  feed sends its class as unknown and does not name the place.
 - **The day a medicine statement was made** (`dateAsserted`): 0.0.43 stored it as the start time of the composition, and
   a read of such a record does not give it. Look at `/context/start_time` in the composition.
 - **A `Medication` and a `Device`** that such a record gives have another id than they had in 0.0.43. The id from

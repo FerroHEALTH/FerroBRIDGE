@@ -1,7 +1,8 @@
 - **A visit that 0.0.43 or an earlier release stored can be updated over FHIR.** Its template has no place for the class
   of the visit, which R4 requires, so every update was refused with `422`. The class is left out now, the `SUBSETTED` tag of
   the answer names it, and the rest is stored. A visit that would still read as another class is refused with `422`. So is
-  an element that R4 does not require, and one that changes the meaning of the rest, such as a status (#3795).
+  a visit that is still open, until it has an end. An element that R4 does not require is refused as well, and so is one
+  that changes the meaning of the rest, such as a status (#3795).
 - **A transaction whose content the CDR refuses is answered `422`, with the words of the CDR.** It was a `500`. When a
   record stands under an earlier template, the answer says under which version, at the `fullUrl` of its entry (#3794).
 - **A visit or an administration of 0.0.43 or an earlier release says where its class or category is.** The record has it
