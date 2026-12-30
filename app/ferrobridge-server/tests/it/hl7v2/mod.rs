@@ -947,6 +947,7 @@ mod correction_record;
 mod disposition;
 mod documents;
 mod domains;
+mod doubt;
 mod dry_run;
 mod facility;
 mod feeder_audit;

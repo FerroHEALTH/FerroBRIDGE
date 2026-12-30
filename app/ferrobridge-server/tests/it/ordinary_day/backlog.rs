@@ -127,3 +127,34 @@ async fn two_people_at_once_under_one_number_never_share_a_record() -> Result<()
     }))
     .await
 }
+
+/// A merge that the index has already, as it is told once more after a crash between the answer of
+/// the index and the bridge's own note of it: the index takes it again, and nobody has to look.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_merge_the_index_has_already_is_taken_again() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    Box::pin(hospital::open(async |hospital: &mut Hospital| {
+        let (old, new) = ("4702301", "4702302");
+        for number in [old, new] {
+            taken(hospital, &registration(&[number], &format!("REG-{number}"))).await?;
+        }
+        for time in ["first", "again"] {
+            let merge = format!(
+                "MSH|^~\\&|ADT|EXAMPLE|EHR|EXAMPLE|20261130130000||ADT^A40^ADT_A39|MERGE-{time}|P|2.5.1\rEVN||20261130130000\r{}\rMRG|{old}^^^&2.999.1.1&ISO^PI\r",
+                pid(&[new])
+            );
+            taken(hospital, &merge).await?;
+            // A result under the number that ended waits until the merge before it is through.
+            let nth = if time == "again" { 2 } else { 1 };
+            landed(hospital, &result(old, nth)).await?;
+            let retired = hospital.person(&pid(&[old]), "").await?;
+            assert_eq!("", retired, "{time}: the index has the merge");
+        }
+        let queue = hospital.operator("failures?lane=inbound").await?;
+        assert_eq!(json!([]), queue["failures"], "nobody has to look: {queue}");
+        Ok(())
+    }))
+    .await
+}

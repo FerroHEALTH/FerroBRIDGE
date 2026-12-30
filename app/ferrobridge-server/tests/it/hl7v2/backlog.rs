@@ -30,13 +30,13 @@ use crate::inbound::store::{LEASE, create, event, settings, sources, webhook};
 use crate::support::mount_holder;
 
 /// How often an item is tried before a person is asked.
-const TRIES: u32 = 4;
+pub(super) const TRIES: u32 = 4;
 
 /// Whom the messages are about, unless a case says otherwise.
-const FIRST: (&str, &str) = ("Anna", "19920304");
+pub(super) const FIRST: (&str, &str) = ("Anna", "19920304");
 
 /// The same person with a birth date that the stand-in refuses.
-const REFUSED: (&str, &str) = ("Anna", "19010101");
+pub(super) const REFUSED: (&str, &str) = ("Anna", "19010101");
 
 /// The patients of the stand-in, each with the one it was merged into, and what it was sent.
 #[derive(Debug, Default)]
@@ -70,11 +70,11 @@ impl Patients {
 
 /// The identity source of a case.
 #[derive(Debug, Clone, Default)]
-struct Index(Arc<Mutex<Patients>>);
+pub(super) struct Index(Arc<Mutex<Patients>>);
 
 impl Index {
     /// What it was sent, in order.
-    fn sent(&self) -> Vec<String> {
+    pub(super) fn sent(&self) -> Vec<String> {
         let patients = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         patients.sent.clone()
     }
@@ -106,46 +106,52 @@ impl Respond for Index {
     }
 }
 
-/// What the maps make of a message about `number`, given to `person`.
+/// What the maps make of a message about `number`, given to `person`, whose empty parts it leaves out.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn registered(number: &str, (given, born): (&str, &str)) -> Value {
-    let (year, day) = born.split_at(4);
-    let (month, day) = day.split_at(2);
-    let patient = serde_json::json!({
+    let mut patient = serde_json::json!({
         "resourceType": "Patient",
         "identifier": [{"system": LOCAL, "value": number}],
-        "name": [{"family": "Doe", "given": [given]}],
-        "birthDate": format!("{year}-{month}-{day}")
+        "name": [{"family": "Doe"}]
     });
+    if !given.is_empty() {
+        patient["name"][0]["given"] = serde_json::json!([given]);
+    }
+    if let Some((year, day)) = born.split_at_checked(4) {
+        let (month, day) = day.split_at(2);
+        patient["birthDate"] = serde_json::json!(format!("{year}-{month}-{day}"));
+    }
     let bundle = serde_json::json!({"resourceType": "Bundle", "entry": [{"resource": patient}]});
     serde_json::from_value(bundle).expect("a legal Bundle")
 }
 
 /// The intake of one sender, its workers driven by the case.
-struct Backlog {
+pub(super) struct Backlog {
     /// The state store and its secrets, held so they stay.
     _state: Box<dyn std::any::Any + Send>,
     /// The identity source and the CDR, held so they answer.
-    upstreams: Upstreams,
+    pub(super) upstreams: Upstreams,
     /// Every source of the bridge.
-    sources: Arc<Sources>,
+    pub(super) sources: Arc<Sources>,
     /// The sender.
-    source: Uuid,
+    pub(super) source: Uuid,
     /// The intake.
-    inbox: InboxStore,
+    pub(super) inbox: InboxStore,
     /// The identity source.
-    index: Index,
+    pub(super) index: Index,
     /// The workers.
-    workers: Pool,
+    pub(super) workers: Pool,
     /// The messages sent.
     sent: u8,
     /// The given name and the birth date of whom the next message is about.
-    person: (&'static str, &'static str),
+    pub(super) person: (&'static str, &'static str),
     /// The minute after 08:00 at which the sender records the next message.
-    minute: u8,
+    pub(super) minute: u8,
+    /// What the intake says of the next message.
+    became: Accepted,
 }
 
 /// A registration a worker of another replica holds.
@@ -157,7 +163,7 @@ impl Backlog {
         clippy::disallowed_types,
         reason = "the test's fixtures and wire assertions are JSON"
     )]
-    async fn open() -> Result<Option<Self>, Box<dyn Error>> {
+    pub(super) async fn open() -> Result<Option<Self>, Box<dyn Error>> {
         let Some((postgres, store)) = crate::store::sealed_store().await? else {
             return Ok(None);
         };
@@ -205,11 +211,12 @@ impl Backlog {
             sent: 0,
             person: FIRST,
             minute: 59,
+            became: Accepted::Stored,
         }))
     }
 
     /// Stores what the message `trigger` says of `number`, which takes the place of `prior`.
-    async fn send(
+    pub(super) async fn send(
         &mut self,
         trigger: &str,
         number: &str,
@@ -248,18 +255,13 @@ impl Backlog {
                     &patient.body(),
                 )
                 .await?;
-            let became = if self.minute < 59 {
-                Accepted::Held
-            } else {
-                Accepted::Stored
-            };
-            assert_eq!(became, accepted, "{trigger} of {number}");
+            assert_eq!(self.became, accepted, "{trigger} of {number}");
         }
         Ok(())
     }
 
     /// Stores a registration of `number` that the identity source refuses.
-    async fn send_refused(&mut self, number: &str) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn send_refused(&mut self, number: &str) -> Result<(), Box<dyn Error>> {
         self.person = REFUSED;
         let sent = self.send("A28", number, None).await;
         self.person = FIRST;
@@ -267,7 +269,7 @@ impl Backlog {
     }
 
     /// How many entries of the failures queue ask a person.
-    async fn open_entries(&self) -> Result<i64, Box<dyn Error>> {
+    pub(super) async fn open_entries(&self) -> Result<i64, Box<dyn Error>> {
         let open = "SELECT count(*) FROM failure WHERE state NOT IN ('resolved', 'dismissed')";
         Ok(sqlx::query_scalar(open)
             .fetch_one(self.inbox.pool())
@@ -276,14 +278,18 @@ impl Backlog {
 
     /// Stores the merge of `old` into `new` that the sender recorded before all it sent so far.
     async fn send_late_merge(&mut self, new: &str, old: &str) -> Result<(), Box<dyn Error>> {
-        self.minute = 30;
+        (self.minute, self.became) = (30, Accepted::Held);
         let sent = self.send("A40", new, Some(old)).await;
-        self.minute = 59;
+        (self.minute, self.became) = (59, Accepted::Stored);
         sent
     }
 
     /// Lets an operator settle what waits of `number`; returns what that did.
-    async fn settle(&self, number: &str, decision: Decision) -> Result<Settled, Box<dyn Error>> {
+    pub(super) async fn settle(
+        &self,
+        number: &str,
+        decision: Decision,
+    ) -> Result<Settled, Box<dyn Error>> {
         let item = WorkKey {
             source_id: self.source,
             tenant: String::from(LOCAL),
@@ -318,13 +324,13 @@ impl Backlog {
     }
 
     /// Works until nothing is due.
-    async fn work(&self) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn work(&self) -> Result<(), Box<dyn Error>> {
         while self.workers.step().await? {}
         Ok(())
     }
 
     /// The numbers that wait for a person, with the reason of each.
-    async fn parked(&self) -> Result<Vec<(String, String)>, Box<dyn Error>> {
+    pub(super) async fn parked(&self) -> Result<Vec<(String, String)>, Box<dyn Error>> {
         let parked = self.inbox.parked(self.source).await?;
         Ok(parked
             .into_iter()
@@ -452,7 +458,7 @@ async fn a_merge_that_waits_too_long_is_listed_for_a_person() -> Result<(), Box<
 }
 
 /// Nobody is waited for whose registration is not on its way: one that nobody sent, and one that
-/// failed for good.
+/// failed for good, which is itself in question, so that nobody is merged into it.
 #[tokio::test]
 async fn a_merge_into_somebody_nobody_registers_is_listed_at_once() -> Result<(), Box<dyn Error>> {
     for failed in [false, true] {
@@ -466,10 +472,15 @@ async fn a_merge_into_somebody_nobody_registers_is_listed_at_once() -> Result<()
         }
         backlog.send("A40", "new", Some("old")).await?;
         backlog.work().await?;
-        assert_eq!(vec!["!old>new"], backlog.index.sent());
+        let (sent, reason) = if failed {
+            (vec![], "merge-number-in-question")
+        } else {
+            (vec!["!old>new"], "feed-refused")
+        };
+        assert_eq!(sent, backlog.index.sent());
         let parked = backlog.parked().await?;
-        let refused = (String::from("old"), String::from("feed-refused"));
-        assert!(parked.contains(&refused), "{parked:?}");
+        let listed = (String::from("old"), String::from(reason));
+        assert!(parked.contains(&listed), "{parked:?}");
     }
     Ok(())
 }

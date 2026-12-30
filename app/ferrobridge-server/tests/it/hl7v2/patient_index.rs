@@ -658,3 +658,27 @@ async fn a_refused_message_still_says_what_became_of_its_patient() -> Result<(),
     assert_eq!(json!(true), patient["deceasedBoolean"], "{patient}");
     desk.running.stop().await
 }
+
+/// An update that is older than what the intake has is left out, and its sender is told at the
+/// time that orders it, also when the message is sent again.
+#[tokio::test]
+async fn an_update_older_than_the_last_one_is_told_at_its_time() -> Result<(), Box<dyn Error>> {
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    desk.send(UPDATE).await?;
+    let older = Adt {
+        minute: 10,
+        ..UPDATE
+    };
+    for time in ["first", "again"] {
+        let ack = desk.send(older).await?;
+        assert!(ack.contains("MSA|AA|"), "{time}: {ack}");
+        let told = segments(&ack, "ERR");
+        let told = told.iter().filter(|err| err.starts_with("ERR||EVN^1^2|"));
+        assert_eq!(1, told.count(), "{time}: {ack}");
+    }
+    let (events, _) = desk.handed().await?;
+    assert_eq!(1, events, "it moves nothing");
+    desk.running.stop().await
+}
